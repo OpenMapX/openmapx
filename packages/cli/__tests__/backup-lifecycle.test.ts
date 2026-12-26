@@ -1829,7 +1829,7 @@ it.each([true, false])(
     const targets = ["postgis", svc];
     await coreServices.withBackupStoreLock(infra, () =>
       withHostTargets({ kind: "extension.update", targets }, async () => {
-        await expect(prepareExtensionBackup(intent, registry)).rejects.toThrow(
+        await expect(prepareExtensionBackup(intent, registry, [])).rejects.toThrow(
           "archive interrupted",
         );
         expect(crashed).toMatchObject({
@@ -1854,7 +1854,7 @@ it.each([true, false])(
           ...intent,
           pending: intent.pending ? { ...intent.pending, backup: undefined } : null,
         };
-        await prepareExtensionBackup(retry, registry);
+        await prepareExtensionBackup(retry, registry, []);
         const backup = coreServices.readExtensionRecord(infra, id)?.pending?.backup;
         if (!backup?.complete) throw Error("Missing published backup");
         const manifest = readBackupManifest(join(infra, "backups", backup.name, "manifest.json"));
@@ -1875,14 +1875,17 @@ it.each([
   { state: "disabled", databaseRuns: false },
   { state: "enabled", databaseRuns: true },
 ] as const)(
-  "backs up every installed volume before an update (%o)",
+  "backs up every volume the extension has or uses again before an update (%o)",
   async ({ state, databaseRuns }) => {
     dumpAndTwoTarServices({
       fenceHeld: false,
       replayPending: false,
       installedExtensions: [{ id: EXTENSION, version: "1.0.0" }],
     });
-    const volume = (name: string, more = {}) => ({
+    const volume = (
+      name: string,
+      more: Partial<coreServices.ServiceVolume> = {},
+    ): coreServices.ServiceVolume => ({
       name: `openmapx-sample-${name}`,
       mountAt: `/${name}`,
       backup: true,
@@ -1930,7 +1933,35 @@ it.each([
         "future-data",
         "future-cache",
         "future-index",
+        "service-old",
+        "returning-pgdata",
+        "returning-cache",
       ].map((name) => `fixture_openmapx-sample-${name}`),
+    );
+    const database = {
+      image: "registry.example.test/postgres",
+      tag: "18",
+      environment: { POSTGRES_USER: "sample", POSTGRES_DB: "sample" },
+    };
+    // Versions before the installed one left volumes that the new version uses again.
+    const incoming = [
+      { id: "sample-service", volumes: [volume("service-files"), volume("service-old")] },
+      {
+        id: "sample-returning",
+        volumes: [
+          volume("returning-pgdata", { backupMode: "pg_dump" }),
+          volume("returning-new"),
+          volume("returning-cache", { backup: false, backupMode: undefined }),
+        ],
+      },
+    ].map(
+      (manifest): coreServices.ServiceManifest => ({
+        name: manifest.id,
+        version: "2.0.0",
+        quality: "community",
+        container: database,
+        ...manifest,
+      }),
     );
     const registry = new coreServices.ServiceRegistry({ rootDir: root });
     await registry.load();
@@ -1939,10 +1970,11 @@ it.each([
     const targets = [
       "postgis",
       ...(update.next.manifest.services ?? []).map(({ service }) => service),
+      "sample-returning",
     ];
     await coreServices.withBackupStoreLock(infra, () =>
       withHostTargets({ kind: "extension.update", targets }, () =>
-        prepareExtensionBackup(update, registry),
+        prepareExtensionBackup(update, registry, incoming),
       ),
     );
 
@@ -1955,6 +1987,7 @@ it.each([
       "postgis",
       "sample-database",
       "sample-future",
+      "sample-returning",
       "sample-service",
     ]);
     expect(
@@ -1965,7 +1998,9 @@ it.each([
       // Only a running database can be dumped.
       ...(databaseRuns ? [] : ["fixture_openmapx-sample-database-pgdata"]),
       "fixture_openmapx-sample-future-data",
+      "fixture_openmapx-sample-returning-pgdata",
       "fixture_openmapx-sample-service-files",
+      "fixture_openmapx-sample-service-old",
     ]);
     expect(vi.mocked(pgDumpToFile).mock.calls.map(([, service]) => service)).toEqual([
       "postgis",
@@ -2001,7 +2036,7 @@ it("restores a stopped service and one this release cannot run from an update's 
   registry.applyEnabledIds(new Set(["postgis"]));
   await coreServices.withBackupStoreLock(infra, () =>
     withHostTargets({ kind: "extension.update", targets: ["postgis", ...services] }, () =>
-      prepareExtensionBackup(update, registry),
+      prepareExtensionBackup(update, registry, []),
     ),
   );
   const backupId = coreServices.readExtensionRecord(infra, EXTENSION)?.pending?.backup?.name ?? "";

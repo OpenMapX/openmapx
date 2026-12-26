@@ -498,6 +498,7 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   await executeExtensionChange(update);
   expect(read()?.next.manifest.version).toBe("2.0.0");
   expect(effects.backup).toHaveBeenCalledTimes(1);
+  expect(effects.backup.mock.calls[0]?.[2]).toMatchObject([{ id: svc, version: "2.0.0" }]);
   await executeExtensionChange({ id, action: "disable" });
   expect(running).toBe(false);
   await executeExtensionChange({ id, action: "disable" });

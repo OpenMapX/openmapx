@@ -948,11 +948,13 @@ function retiredBackupableService(service: coreServices.RetiredService): Backupa
  * The extension's volumes that its services flag for backup and that exist on
  * this host. Other backups follow the service selection. An update can start
  * a service that was off, on the volume it left, so this also covers services
- * that are not selected or that this release cannot run.
+ * that are not selected or that this release cannot run, and the volumes of
+ * the `incoming` manifests that an earlier version left.
  */
 async function extensionBackupServices(
   { manifest, repositories }: coreServices.ExtensionDecision,
   registry: InstanceType<typeof ServiceRegistry>,
+  incoming: readonly coreServices.ServiceManifest[],
   running: ReadonlySet<string>,
 ): Promise<BackupableService[]> {
   const declared = registry
@@ -970,11 +972,13 @@ async function extensionBackupServices(
       declared.push(...error.inventory.map(retiredBackupableService));
     }
   }
-  if (declared.length === 0) return [];
+  const updated = incoming.flatMap((next) => backupableService(next) ?? []);
+  if (declared.length === 0 && updated.length === 0) return [];
   const names = await resolveVolumeNames(
     ctxFromRepo(),
-    declared.flatMap((service) => service.volumes.map((volume) => volume.volumeName)),
+    [...declared, ...updated].flatMap((service) => service.volumes.map((v) => v.volumeName)),
   );
+  const nameOf = ({ volumeName }: BackupableVolume) => names.get(volumeName) ?? volumeName;
   // Mounting a volume that does not exist would create it.
   const { stdout } = await execa(
     "docker",
@@ -982,12 +986,25 @@ async function extensionBackupServices(
     cliProcessOptions(),
   );
   const existing = new Set(stdout.split("\n"));
+  const covered = new Set(declared.flatMap((service) => service.volumes.map(nameOf)));
+  for (const service of updated) {
+    for (const volume of service.volumes) {
+      const name = nameOf(volume);
+      if (!existing.has(name) || covered.has(name)) continue;
+      covered.add(name);
+      // Which database runs now is only known from the installed manifests, so copy the files.
+      const copied = { ...volume, mode: "tar" as const };
+      const installed = declared.find(({ id }) => id === service.id);
+      if (installed) installed.volumes.push(copied);
+      else declared.push({ ...service, volumes: [copied] });
+    }
+  }
   return declared
     .map((service) => ({
       ...service,
       volumes: service.volumes
-        .filter(({ volumeName }) => {
-          const name = names.get(volumeName) ?? volumeName;
+        .filter((volume) => {
+          const name = nameOf(volume);
           if (!existing.has(name)) log.info(`${service.id} has no volume ${name} to back up`);
           return existing.has(name);
         })
@@ -1018,13 +1035,14 @@ export function extensionBackupOptions(
 export async function prepareExtensionBackup(
   record: coreServices.ExtensionRecord,
   registry: InstanceType<typeof ServiceRegistry>,
+  incoming: readonly coreServices.ServiceManifest[],
   publishIntent?: () => Promise<void>,
 ) {
   const { pending, previous, id } = record;
   if (pending?.action !== "update" || pending.phase !== "prepared" || pending.backup || !previous)
     throw new Error("Expected a fresh update");
   const running = await listRunningServices(ctxFromRepo());
-  const targets = await extensionBackupServices(previous, registry, running);
+  const targets = await extensionBackupServices(previous, registry, incoming, running);
   const services = targets.map((service) => service.id);
   const options = extensionBackupOptions(id, targets);
   const held = currentHostLease();
