@@ -213,12 +213,14 @@ async function execute<T>(
   url: string,
   deadline: number,
   decode: (value: unknown) => T,
-): Promise<{ outcome: ProbeOutcome; value?: T }> {
+): Promise<{ outcome: ProbeOutcome; value?: T; status?: number }> {
   const start = Date.now();
+  let status: number | undefined;
   try {
     const remaining = deadline - start;
     if (remaining <= 0) throw new Error("functional probe deadline exceeded");
     const response = await fetchWithTimeout(url, Math.min(DEFAULT_PROBE_TIMEOUT_MS, remaining));
+    status = response.status;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("json"))
@@ -234,6 +236,7 @@ async function execute<T>(
         ok: false,
         evidence: (error as Error).message,
       },
+      status,
     };
   }
 }
@@ -269,14 +272,18 @@ function operatorJourney(
   return { from: formatPoint(origin), to: formatPoint(destination), origin, destination };
 }
 
-/** The ride to the farthest stop a departure still serves. The last stop of a ring line is near its first. */
+/**
+ * The ride to the farthest stop a departure still serves. The last stop of a ring line is near its first.
+ * It is planned between the stops themselves: from coordinates, MOTIS finds no way to a stop outside
+ * the street data, and the timetable can cover more than that.
+ */
 function departureJourney({ place, nextStops = [] }: StopTime): CanaryJourney[] {
   const distance = (stop: StopTime["place"]) =>
     haversineMeters(place.lat, place.lon, stop.lat, stop.lon);
   const [farthest] = nextStops
     .filter(({ dropoffType }) => dropoffType !== "NOT_ALLOWED")
     .sort((a, b) => distance(b) - distance(a));
-  if (!place.stopId || !farthest?.stopId) return [];
+  if (!place.stopId || place.pickupType === "NOT_ALLOWED" || !farthest?.stopId) return [];
   return [
     {
       from: place.stopId,
@@ -293,6 +300,8 @@ const DEPARTURES_TRIED = 5;
 const HALF_EARTH_METERS = 20_040_000;
 /** From one kilometre to half the Earth takes nine circles; the others narrow one that is too wide. */
 const CIRCLES_TRIED = 16;
+/** How MOTIS answers when more departures than it may return leave a circle in one minute. */
+const TOO_MANY_DEPARTURES = 422;
 
 /** Journeys of the next departures around a point, from a circle just wide enough to hold some. */
 async function timetableJourneys(
@@ -304,19 +313,23 @@ async function timetableJourneys(
   let empty = 0;
   let refused = Number.POSITIVE_INFINITY;
   for (let circle = 1; ; circle++) {
-    const { outcome, value: journeys = [] } = await execute(
+    const {
+      outcome,
+      value: journeys = [],
+      status,
+    } = await execute(
       "departures",
       departuresUrl(baseUrl, { ...center, radiusMeters, count: DEPARTURES_TRIED }),
       deadline,
       (value) => decodeDepartures(value).flatMap(departureJourney).slice(0, DEPARTURES_TRIED),
     );
-    if (journeys.length > 0) return { outcome, journeys };
+    const failed = !outcome.ok && status !== TOO_MANY_DEPARTURES;
+    if (journeys.length > 0 || failed) return { outcome, journeys };
     if (outcome.ok && (radiusMeters === HALF_EARTH_METERS || circle === CIRCLES_TRIED)) {
       const evidence = "found no departures ahead in the timetable";
       return { outcome: { ...outcome, ok: false, evidence }, journeys };
     }
     if (circle === CIRCLES_TRIED) return { outcome, journeys };
-    // MOTIS refuses a circle with too many departures in one minute.
     if (outcome.ok) empty = radiusMeters;
     else refused = radiusMeters;
     radiusMeters = Math.min(
@@ -348,8 +361,9 @@ async function planCanary(
   for (const journey of journeys) {
     const url = scheduledPlanUrl(baseUrl, journey);
     const { outcome } = await execute("plan", url, deadline, (value) => {
-      if (decodePlan(value, false).itineraries.length === 0)
-        throw new Error("plan response contains no itinerary");
+      const { itineraries } = decodePlan(value, false);
+      if (!itineraries.some(({ legs }) => legs?.some(({ tripId }) => tripId)))
+        throw new Error("plan response contains no journey by public transport");
     });
     outcomes.push(outcome);
     if (outcome.ok) return { outcomes, journey };

@@ -249,9 +249,10 @@ describe("typed MOTIS functional probes", () => {
     });
     const beach = stop("nz_beach", -36.848, 174.833);
     /** What MOTIS answers for a circle: departures, or a refusal of too many. */
-    type Departures = (radiusMeters: number) => unknown[] | "refused";
+    type Departures = (radiusMeters: number) => unknown[] | "refused" | "unavailable";
+    const ride = { itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }], direct: [] };
 
-    function setup(departures: Departures, plan: (from: string) => unknown = () => validBody("")) {
+    function setup(departures: Departures, plan: (from: string) => unknown = () => ride) {
       const candidate = manifest();
       candidate.canary = { expectedRentalProviderIds: ["provider-1"] };
       const calls: URL[] = [];
@@ -262,9 +263,9 @@ describe("typed MOTIS functional probes", () => {
           return response({ lat: -39.1, lon: 174.8, zoom: 6, serverConfig: {} });
         if (url.pathname.endsWith("/stoptimes")) {
           const stopTimes = departures(Number(url.searchParams.get("radius")));
-          return stopTimes === "refused"
-            ? new Response("too many", { status: 422 })
-            : response({ stopTimes });
+          if (stopTimes === "refused") return new Response("too many", { status: 422 });
+          if (stopTimes === "unavailable") return new Response("later", { status: 503 });
+          return response({ stopTimes });
         }
         if (url.pathname.endsWith("/plan"))
           return response(plan(url.searchParams.get("fromPlace") ?? ""));
@@ -276,7 +277,7 @@ describe("typed MOTIS functional probes", () => {
           calls.filter((url) => url.pathname.endsWith(path)).map((url) => url.searchParams),
       };
     }
-    const noItinerary = { itineraries: [], direct: [{}] };
+    const noRide = { itineraries: [{ legs: [{ mode: "WALK" }] }], direct: [{}] };
 
     it("plans a ride from the timetable to the farthest stop it may leave at", async () => {
       const ring = departure(
@@ -327,9 +328,11 @@ describe("typed MOTIS functional probes", () => {
     it("tries the next departures, up to five, when one cannot be planned", async () => {
       const ferry = departure("nz_ferry", stop("nz_island", -44, 183));
       const bus = departure("nz_bus", beach);
+      const closed = departure("nz_closed", beach);
+      Object.assign(closed.place, { pickupType: "NOT_ALLOWED" });
       const { run, query } = setup(
-        () => [departure("nz_last"), ferry, bus],
-        (from) => (from === "nz_bus" ? validBody("") : noItinerary),
+        () => [departure("nz_last"), closed, ferry, bus],
+        (from) => (from === "nz_bus" ? ride : noRide),
       );
       expect((await run()).ok).toBe(true);
       expect(query("/plan").map((params) => params.get("fromPlace"))).toEqual([
@@ -341,11 +344,14 @@ describe("typed MOTIS functional probes", () => {
 
       const hopeless = setup(
         () => Array.from({ length: 8 }, () => ferry),
-        () => noItinerary,
+        () => noRide,
       );
       expect(await hopeless.run()).toMatchObject({
         ok: false,
-        failure: { name: "plan", evidence: "plan response contains no itinerary" },
+        failure: {
+          name: "plan",
+          evidence: "plan response contains no journey by public transport",
+        },
       });
       expect(hopeless.query("/plan")).toHaveLength(5);
     });
@@ -364,6 +370,15 @@ describe("typed MOTIS functional probes", () => {
         failure: { name: "departures", evidence: "HTTP 422" },
       });
       expect(query("/stoptimes")).toHaveLength(16);
+    });
+
+    it("does not take a server error for a circle that is too wide", async () => {
+      const { run, query } = setup((radius) => (radius > 1_000 ? "unavailable" : []));
+      expect(await run()).toMatchObject({
+        ok: false,
+        failure: { name: "departures", evidence: "HTTP 503" },
+      });
+      expect(query("/stoptimes")).toHaveLength(2);
     });
   });
 });

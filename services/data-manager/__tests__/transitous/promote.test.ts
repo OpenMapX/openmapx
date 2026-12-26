@@ -70,7 +70,7 @@ function successfulBody(url: string): unknown {
         },
       ],
     };
-  return { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} };
+  return { itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }], direct: [], requestParameters: {}, debugOutput: {} };
 }
 function healthyMotis(primaryHealth = 200) {
   globalThis.fetch = vi.fn(async (input: unknown) => {

@@ -107,7 +107,7 @@ function successfulBody(url: string): unknown {
         },
       ],
     };
-  return { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} };
+  return { itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }], direct: [], requestParameters: {}, debugOutput: {} };
 }
 
 describe("motis-health stage", () => {

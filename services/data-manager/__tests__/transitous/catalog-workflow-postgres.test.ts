@@ -101,7 +101,7 @@ it.skipIf(!enabled)(
                       },
                     ],
                   }
-                : { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} },
+                : { itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }], direct: [], requestParameters: {}, debugOutput: {} },
       );
       const fetchOriginal = globalThis.fetch;
       vi.stubGlobal(
