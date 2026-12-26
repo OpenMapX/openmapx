@@ -9,17 +9,23 @@ vi.mock("../../src/jobs/transitous/slot-state.js", async () =>
 );
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", () => ({
   recordPromotedSource: vi.fn(async () => {}),
+  removeUnpromotedFeeds: vi.fn(async () => {}),
 }));
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
+import { withDataExecutionScope } from "../../src/jobs/execution/worker-scope.js";
 import {
   CANDIDATE_PROXY_DIRNAME,
   createCandidateManifest,
 } from "../../src/jobs/transitous/candidate.js";
-import { recordPromotedSource } from "../../src/jobs/transitous/feed-state-writer.js";
+import {
+  recordPromotedSource,
+  removeUnpromotedFeeds,
+} from "../../src/jobs/transitous/feed-state-writer.js";
 import { IMPORT_MARKER_FILE } from "../../src/jobs/transitous/internal.js";
 import { probeHttp } from "../../src/jobs/transitous/motis-probe.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
@@ -41,7 +47,8 @@ const originalProbeGet = probeHttp.get;
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   probeHttp.get = (url) => fetch(url);
-  vi.mocked(recordPromotedSource).mockClear();
+  vi.mocked(recordPromotedSource).mockReset();
+  vi.mocked(removeUnpromotedFeeds).mockReset();
   wrapper.reset();
 });
 afterEach(() => {
@@ -179,6 +186,30 @@ describe("promote stage", () => {
     expect(recordPromotedSource).toHaveBeenCalledWith(
       expect.objectContaining({ sourceId: "catalog:de:demo" }),
     );
+    expect(removeUnpromotedFeeds).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ sourceId: "catalog:de:demo" }),
+    ]);
+  });
+
+  it("keeps a served promotion when the freshness records cannot be written", async () => {
+    const ctx = readyContext();
+    vi.mocked(recordPromotedSource).mockRejectedValue(new Error("connection refused"));
+    vi.mocked(removeUnpromotedFeeds).mockRejectedValue(new Error("connection refused"));
+    const publications: unknown[] = [];
+    const execution = {
+      execution: { deadlineAt: Date.now() + 60_000 },
+      signal: ctx.abortSignal,
+      assertForward: async () => {},
+      record: async () => ({ status: { publication: "not_started" } }),
+      checkpoint: async (patch: { publication?: unknown }) => {
+        publications.push(patch.publication);
+      },
+    } as unknown as DataExecutionContext;
+
+    const result = await withDataExecutionScope(execution, () => promoteRun(ctx));
+
+    expect(result).toMatchObject({ status: "succeeded" });
+    expect(publications.at(-1)).toBe("committed");
   });
 
   it("does not touch either MOTIS when staging probes fail", async () => {
@@ -219,6 +250,7 @@ describe("promote stage", () => {
     expect(readMotisSlotState(ctx.dataDir)).toMatchObject({ activeSlot: "A" });
     expect(readMotisSlotState(ctx.dataDir)?.datasetEpoch).toBeUndefined();
     expect(recordPromotedSource).not.toHaveBeenCalled();
+    expect(removeUnpromotedFeeds).not.toHaveBeenCalled();
   });
 
   it("rolls back when the primary serves the candidate but does not become healthy", async () => {

@@ -1,4 +1,5 @@
 import { is, SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => {
   const state = {
+    deletes: [] as unknown[],
     upserts: [] as Array<{
       values: Record<string, unknown>;
       target: unknown;
@@ -35,6 +37,12 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("../../src/db/index.js", () => ({
   db: {
+    delete: () => ({
+      where: (condition: unknown) =>
+        mocks.lazy(() => {
+          mocks.state.deletes.push(condition);
+        }),
+    }),
     insert: () => {
       if (mocks.state.insertThrows) throw mocks.state.insertThrows;
       return {
@@ -56,11 +64,13 @@ vi.mock("../../src/db/index.js", () => ({
 }));
 
 import { feedState } from "@openmapx/db-schema";
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
+import { withDataExecutionScope } from "../../src/jobs/execution/worker-scope.js";
 import {
   recordFetchOutcome,
   recordPromotedSource,
   recordValidateOutcome,
-  resetFeedStateCircuitForTests,
+  removeUnpromotedFeeds,
 } from "../../src/jobs/transitous/feed-state-writer.js";
 
 const CIRCUIT_OPEN = "feed_state writes disabled (previous write failed)";
@@ -69,21 +79,19 @@ const state = mocks.state;
 
 function resetState(): void {
   state.upserts.length = 0;
+  state.deletes.length = 0;
   state.gate = () => Promise.resolve();
   state.insertThrows = undefined;
 }
 
 function queryCount(): number {
-  return state.upserts.length;
+  return state.upserts.length + state.deletes.length;
 }
 
 /** Let any queued microtasks (and thus any admitted queries) run. */
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-beforeEach(() => {
-  resetState();
-  resetFeedStateCircuitForTests();
-});
+beforeEach(resetState);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -173,6 +181,27 @@ describe("closed-circuit persistence", () => {
   });
 });
 
+describe("removeUnpromotedFeeds", () => {
+  it("deletes every feed outside the promoted set", async () => {
+    await removeUnpromotedFeeds([
+      { region: "DE", name: "Demo" },
+      { region: "us-ca", name: "bart" },
+    ]);
+
+    expect(state.deletes).toHaveLength(1);
+    expect(new PgDialect().sqlToQuery(state.deletes[0] as SQL)).toMatchObject({
+      sql: '("data_manager"."feed_state"."region", "data_manager"."feed_state"."name") NOT IN (($1, $2), ($3, $4))',
+      params: ["de", "demo", "us-ca", "bart"],
+    });
+  });
+
+  it("deletes nothing when the promoted set is empty", async () => {
+    await removeUnpromotedFeeds([]);
+
+    expect(state.deletes).toEqual([]);
+  });
+});
+
 const branches: Array<[string, () => Promise<void>]> = [
   ["fetch success", () => recordFetchOutcome({ region: "de", name: "demo", ok: true, hash: "h" })],
   ["fetch failure", () => recordFetchOutcome({ region: "de", name: "demo", ok: false })],
@@ -182,14 +211,21 @@ const branches: Array<[string, () => Promise<void>]> = [
     () => recordValidateOutcome({ region: "de", name: "demo", ok: false, message: "bad" }),
   ],
   ["promotion", () => recordPromotedSource({ region: "de", name: "demo" })],
+  ["removal", () => removeUnpromotedFeeds([{ region: "de", name: "demo" }])],
 ];
 
 describe("circuit breaker admission", () => {
+  let run: DataExecutionContext;
+  beforeEach(() => {
+    run = {} as DataExecutionContext;
+  });
+  const inRun = <T>(call: () => Promise<T>): Promise<T> => withDataExecutionScope(run, call);
+
   async function openCircuit(): Promise<void> {
     state.gate = () => Promise.reject(new Error("connection refused"));
-    await expect(recordFetchOutcome({ region: "de", name: "opener", ok: true })).rejects.toThrow(
-      "connection refused",
-    );
+    await expect(
+      inRun(() => recordFetchOutcome({ region: "de", name: "opener", ok: true })),
+    ).rejects.toThrow("connection refused");
     // The failed attempt did execute its statement; later calls must add nothing.
     expect(queryCount()).toBe(1);
     resetState();
@@ -198,7 +234,7 @@ describe("circuit breaker admission", () => {
   it.each(branches)("%s starts no query once the circuit is open", async (_label, call) => {
     await openCircuit();
 
-    await expect(call()).rejects.toThrow(CIRCUIT_OPEN);
+    await expect(inRun(call)).rejects.toThrow(CIRCUIT_OPEN);
     await settle();
 
     expect(queryCount()).toBe(0);
@@ -208,7 +244,9 @@ describe("circuit breaker admission", () => {
     await openCircuit();
 
     const results = await Promise.allSettled(
-      Array.from({ length: 50 }, (_, i) => branches[i % branches.length]?.[1]()),
+      branches
+        .flatMap((branch) => Array.from({ length: 10 }, () => branch))
+        .map(([, call]) => inRun(call)),
     );
     await settle();
 
@@ -219,25 +257,22 @@ describe("circuit breaker admission", () => {
     expect(queryCount()).toBe(0);
   });
 
-  it("admits work again after the test reset", async () => {
+  it("admits the writes of the next run", async () => {
     await openCircuit();
 
-    resetFeedStateCircuitForTests();
-    await recordFetchOutcome({ region: "de", name: "demo", ok: true });
+    run = {} as DataExecutionContext;
+    await inRun(() => recordFetchOutcome({ region: "de", name: "demo", ok: true }));
 
     expect(state.upserts).toHaveLength(1);
   });
 
   it("opens the circuit when query setup throws synchronously", async () => {
     state.insertThrows = new Error("pool exhausted");
-    await expect(recordFetchOutcome({ region: "de", name: "demo", ok: true })).rejects.toThrow(
-      "pool exhausted",
-    );
+    const write = () => recordFetchOutcome({ region: "de", name: "demo", ok: true });
+    await expect(inRun(write)).rejects.toThrow("pool exhausted");
 
     state.insertThrows = undefined;
-    await expect(recordFetchOutcome({ region: "de", name: "demo", ok: true })).rejects.toThrow(
-      CIRCUIT_OPEN,
-    );
+    await expect(inRun(write)).rejects.toThrow(CIRCUIT_OPEN);
     await settle();
 
     expect(queryCount()).toBe(0);
@@ -252,7 +287,7 @@ describe("circuit breaker admission", () => {
       });
 
     // Handler attached before timers advance so the rejection is never unhandled.
-    const first = recordFetchOutcome({ region: "de", name: "demo", ok: true }).then(
+    const first = inRun(() => recordFetchOutcome({ region: "de", name: "demo", ok: true })).then(
       () => undefined,
       (err: Error) => err,
     );
@@ -264,7 +299,7 @@ describe("circuit breaker admission", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect((await first)?.message).toBe("feed_state write timed out after 800ms");
 
-    const later = await Promise.allSettled(branches.map(([, call]) => call()));
+    const later = await Promise.allSettled(branches.map(([, call]) => inRun(call)));
     await vi.advanceTimersByTimeAsync(0);
     expect(later.every((r) => r.status === "rejected" && r.reason.message === CIRCUIT_OPEN)).toBe(
       true,
