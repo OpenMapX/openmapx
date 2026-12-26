@@ -19,6 +19,7 @@ import {
 } from "./common.js";
 import {
   resolveSwissStopIdentity,
+  type SwissOccupancyForecastDataset,
   type SwissOccupancyForecastFareClassLevel,
   type SwissOccupancyForecastSection,
   type SwissOccupancyForecastTrain,
@@ -69,12 +70,11 @@ function swissDateTimeParts(iso: string | undefined): { date: string; time: stri
   };
 }
 
-function swissDayShift(
-  iso: string | undefined,
+function swissDayShiftFromDate(
+  actualDate: string | undefined,
   operatingDayRef: string | undefined,
 ): number | undefined {
-  const parts = swissDateTimeParts(iso);
-  if (!parts || !operatingDayRef) return undefined;
+  if (!actualDate || !operatingDayRef) return undefined;
   const parseDay = (value: string) => {
     const [year, month, day] = value.split("-").map((segment) => Number.parseInt(segment, 10));
     if (
@@ -88,7 +88,7 @@ function swissDayShift(
       return null;
     return Date.UTC(year, month - 1, day) / 86_400_000;
   };
-  const actual = parseDay(parts.date);
+  const actual = parseDay(actualDate);
   const scheduled = parseDay(operatingDayRef);
   if (actual == null || scheduled == null) return undefined;
   return actual - scheduled;
@@ -127,7 +127,7 @@ function scoreSwissOccupancySection(
   options: {
     dayShift?: number;
     stopRefs: Set<string>;
-    stopName?: string;
+    stopNameLower?: string;
     time?: string;
   },
 ): number {
@@ -135,8 +135,8 @@ function scoreSwissOccupancySection(
   if (options.dayShift != null && section.departureDayShift === options.dayShift) score += 8;
   if (section.departureStationId && options.stopRefs.has(section.departureStationId)) score += 10;
   if (
-    options.stopName &&
-    normalizeText(section.departureStationName).toLowerCase() === options.stopName.toLowerCase()
+    options.stopNameLower &&
+    normalizeText(section.departureStationName).toLowerCase() === options.stopNameLower
   ) {
     score += 4;
   }
@@ -158,13 +158,110 @@ function swissOccupancyTrainKeys(serviceInfo: TransitServiceInfo): Set<string> {
   return keys;
 }
 
-function swissForecastTrainKeys(train: SwissOccupancyForecastTrain): Set<string> {
-  const keys = new Set<string>();
+function swissForecastTrainKeyList(train: SwissOccupancyForecastTrain): readonly string[] {
   const normalized = normalizeText(train.trainNumber);
-  if (normalized) keys.add(normalized);
   const extracted = extractSwissTrainNumber(train.trainNumber);
-  if (extracted) keys.add(extracted);
-  return keys;
+  if (normalized && extracted && extracted !== normalized) return [normalized, extracted];
+  if (normalized) return [normalized];
+  if (extracted) return [extracted];
+  return [];
+}
+
+interface IndexedOccupancyTrain {
+  readonly train: SwissOccupancyForecastTrain;
+  readonly trainKeys: readonly string[];
+  readonly journeyRef: string;
+  readonly lineRef: string;
+}
+
+interface OccupancyTrainIndex {
+  readonly trainsRef: SwissOccupancyForecastTrain[];
+  readonly length: number;
+  readonly firstTrain: SwissOccupancyForecastTrain | undefined;
+  readonly lastTrain: SwissOccupancyForecastTrain | undefined;
+  readonly entries: IndexedOccupancyTrain[];
+  readonly byTrainKey: Map<string, number[]>;
+  readonly byJourneyRef: Map<string, number[]>;
+  readonly byLineRef: Map<string, number[]>;
+}
+
+const occupancyTrainIndexCache = new WeakMap<SwissOccupancyForecastDataset, OccupancyTrainIndex>();
+
+function pushIndexEntry(map: Map<string, number[]>, key: string, idx: number): void {
+  const list = map.get(key);
+  if (list) list.push(idx);
+  else map.set(key, [idx]);
+}
+
+function getOccupancyTrainIndex(
+  dataset: SwissOccupancyForecastDataset,
+  trains: SwissOccupancyForecastTrain[],
+): OccupancyTrainIndex {
+  const cached = occupancyTrainIndexCache.get(dataset);
+  if (
+    cached &&
+    cached.trainsRef === trains &&
+    cached.length === trains.length &&
+    cached.firstTrain === trains[0] &&
+    cached.lastTrain === trains[trains.length - 1]
+  ) {
+    return cached;
+  }
+
+  const entries = new Array<IndexedOccupancyTrain>(trains.length);
+  const byTrainKey = new Map<string, number[]>();
+  const byJourneyRef = new Map<string, number[]>();
+  const byLineRef = new Map<string, number[]>();
+
+  for (let idx = 0; idx < trains.length; idx++) {
+    const train = trains[idx];
+    if (!train) continue;
+    const trainKeys = swissForecastTrainKeyList(train);
+    const journeyRef = normalizeText(train.journeyRef);
+    const lineRef = normalizeText(train.lineRef);
+    entries[idx] = { train, trainKeys, journeyRef, lineRef };
+
+    for (const key of trainKeys) {
+      pushIndexEntry(byTrainKey, key, idx);
+    }
+    if (journeyRef) pushIndexEntry(byJourneyRef, journeyRef, idx);
+    if (lineRef) pushIndexEntry(byLineRef, lineRef, idx);
+  }
+
+  const index: OccupancyTrainIndex = {
+    trainsRef: trains,
+    length: trains.length,
+    firstTrain: trains[0],
+    lastTrain: trains[trains.length - 1],
+    entries,
+    byTrainKey,
+    byJourneyRef,
+    byLineRef,
+  };
+  occupancyTrainIndexCache.set(dataset, index);
+  return index;
+}
+
+function collectSortedCandidateIndices(lists: readonly (readonly number[])[]): readonly number[] {
+  if (lists.length === 0) return [];
+  if (lists.length === 1) return lists[0] ?? [];
+  const unique = new Set<number>();
+  for (const list of lists) {
+    for (const idx of list) {
+      unique.add(idx);
+    }
+  }
+  return [...unique].sort((a, b) => a - b);
+}
+
+function matchesAnyTrainKey(
+  trainKeys: readonly string[],
+  queryTrainKeys: ReadonlySet<string>,
+): boolean {
+  for (const key of trainKeys) {
+    if (queryTrainKeys.has(key)) return true;
+  }
+  return false;
 }
 
 export async function resolveSwissOccupancyForecast(
@@ -202,19 +299,23 @@ export async function resolveSwissOccupancyForecast(
     return null;
   }
 
-  const trains = dataset.trains.filter((train) => {
-    if ([...swissForecastTrainKeys(train)].some((key) => trainKeys.has(key))) {
-      return true;
-    }
-    if (journeyRef && normalizeText(train.journeyRef) === journeyRef) {
-      return true;
-    }
-    if (lineRef && normalizeText(train.lineRef) === lineRef) {
-      return true;
-    }
-    return false;
-  });
-  if (!trains.length) return null;
+  const index = getOccupancyTrainIndex(dataset, dataset.trains);
+
+  // Train-key (+6) and journeyRef (+4) matches always outscore lineRef-only (+2)
+  // matches whenever any high-priority match has sections.
+  const highPriorityLists: Array<readonly number[]> = [];
+  for (const key of trainKeys) {
+    const list = index.byTrainKey.get(key);
+    if (list) highPriorityLists.push(list);
+  }
+  if (journeyRef) {
+    const list = index.byJourneyRef.get(journeyRef);
+    if (list) highPriorityLists.push(list);
+  }
+  const lineRefList = lineRef ? index.byLineRef.get(lineRef) : undefined;
+  if (highPriorityLists.length === 0 && !lineRefList?.length) {
+    return null;
+  }
 
   const datasets = options.stopId
     ? await runtime.datasets.loadSwissStopDatasets().catch(() => null)
@@ -224,50 +325,76 @@ export async function resolveSwissOccupancyForecast(
       ? collectSwissStopRefs(stripProviderPrefix(options.stopId), datasets)
       : [],
   );
-  const stopName = normalizeText(options.stopName);
-  const time = swissDateTimeParts(options.scheduledAt)?.time;
-  const dayShift = swissDayShift(options.scheduledAt, serviceInfo.operatingDayRef);
+  const stopNameLower = normalizeText(options.stopName).toLowerCase() || undefined;
+  const dateTimeParts = swissDateTimeParts(options.scheduledAt);
+  const time = dateTimeParts?.time;
+  const dayShift = swissDayShiftFromDate(dateTimeParts?.date, serviceInfo.operatingDayRef);
+  const sectionOptions = { dayShift, stopNameLower, stopRefs, time };
 
-  let bestSection: SwissOccupancyForecastSection | null = null;
-  let bestTrainScore = -1;
-  let bestSectionScore = -1;
+  const best: {
+    section: SwissOccupancyForecastSection | null;
+    trainScore: number;
+    sectionScore: number;
+  } = {
+    section: null,
+    trainScore: -1,
+    sectionScore: -1,
+  };
 
-  for (const train of trains) {
-    let trainScore = 0;
-    if ([...swissForecastTrainKeys(train)].some((key) => trainKeys.has(key))) {
-      trainScore += 6;
-    }
-    if (journeyRef && normalizeText(train.journeyRef) === journeyRef) {
-      trainScore += 4;
-    }
-    if (lineRef && normalizeText(train.lineRef) === lineRef) {
-      trainScore += 2;
-    }
+  const evaluateCandidates = (candidateIndices: readonly number[], scoreFixed?: number) => {
+    for (const candidateIdx of candidateIndices) {
+      const entry = index.entries[candidateIdx];
+      if (!entry) continue;
+      const sections = entry.train.sections;
+      if (!sections?.length) continue;
 
-    const sections = train.sections ?? [];
-    if (!sections.length) continue;
-    const scoredSections = sections
-      .map((section) => ({
-        score: scoreSwissOccupancySection(section, {
-          dayShift,
-          stopName,
-          stopRefs,
-          time,
-        }),
-        section,
-      }))
-      .sort((left, right) => right.score - left.score);
-    const bestForTrain = scoredSections[0];
-    if (!bestForTrain) continue;
-    if (
-      trainScore > bestTrainScore ||
-      (trainScore === bestTrainScore && bestForTrain.score > bestSectionScore)
-    ) {
-      bestTrainScore = trainScore;
-      bestSectionScore = bestForTrain.score;
-      bestSection = bestForTrain.section;
+      let trainScore: number;
+      if (scoreFixed !== undefined) {
+        trainScore = scoreFixed;
+      } else {
+        trainScore = 0;
+        if (matchesAnyTrainKey(entry.trainKeys, trainKeys)) {
+          trainScore += 6;
+        }
+        if (journeyRef && entry.journeyRef === journeyRef) {
+          trainScore += 4;
+        }
+        if (lineRef && entry.lineRef === lineRef) {
+          trainScore += 2;
+        }
+      }
+
+      if (trainScore < best.trainScore) continue;
+
+      let bestForTrainSection: SwissOccupancyForecastSection | null = null;
+      let bestForTrainScore = -1;
+      for (const section of sections) {
+        const score = scoreSwissOccupancySection(section, sectionOptions);
+        if (score > bestForTrainScore) {
+          bestForTrainScore = score;
+          bestForTrainSection = section;
+        }
+      }
+      if (!bestForTrainSection) continue;
+      if (
+        trainScore > best.trainScore ||
+        (trainScore === best.trainScore && bestForTrainScore > best.sectionScore)
+      ) {
+        best.trainScore = trainScore;
+        best.sectionScore = bestForTrainScore;
+        best.section = bestForTrainSection;
+      }
     }
+  };
+
+  if (highPriorityLists.length > 0) {
+    evaluateCandidates(collectSortedCandidateIndices(highPriorityLists));
   }
+  if (best.section === null && lineRefList?.length) {
+    evaluateCandidates(lineRefList, 2);
+  }
+
+  const bestSection = best.section;
 
   const levels =
     bestSection?.expectedDepartureOccupancies ?? bestSection?.expectedArrivalOccupancies;
