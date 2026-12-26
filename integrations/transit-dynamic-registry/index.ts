@@ -12,6 +12,7 @@ import { OtpError } from "@openmapx/otp-client";
 import { getAdapter } from "./adapters.js";
 import { fetchRegistryEntries } from "./fetcher.js";
 import { createHafasMgateAdapter } from "./hafas-mgate.js";
+import { trackDynamicRegistryHydration } from "./readiness.js";
 import { RegistryManager, registry } from "./registry.js";
 import { REGISTRY_CACHE_KEY, type RegistryEntry } from "./registry-types.js";
 
@@ -228,7 +229,9 @@ export async function setup(ctx: HostIntegrationContext): Promise<void> {
   }
 
   let releaseRefresh: (() => void) | null = null;
+  let clearHydration: (() => void) | null = null;
   ctx.onShutdown(async () => {
+    clearHydration?.();
     generation.abort(new ProviderRetiredError());
     releaseRefresh?.();
   });
@@ -250,7 +253,7 @@ export async function setup(ctx: HostIntegrationContext): Promise<void> {
     releaseRefresh = registry.startRefresh();
     if (hydratedFromCache || hydrationStarted) return;
     hydrationStarted = true;
-    void stagedRegistry
+    const hydration = stagedRegistry
       .initialize(() =>
         fetchRegistryEntries({
           http: ctx.http,
@@ -272,6 +275,7 @@ export async function setup(ctx: HostIntegrationContext): Promise<void> {
           err instanceof Error ? err.message : String(err),
         );
       });
+    clearHydration = trackDynamicRegistryHydration(hydration);
   });
 }
 

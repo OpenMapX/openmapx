@@ -3,6 +3,7 @@ import { assertRideProviderContract } from "@openmapx/integration-framework";
 import { type CatalogEntry, createGofsCatalog } from "./catalog.js";
 import type { GofsFetchJson } from "./feed.js";
 import { createGofsRideProvider } from "./provider.js";
+import { trackGofsHydration } from "./readiness.js";
 
 /**
  * GOFS ride provider integration. Every feed the catalog resolves — from
@@ -10,10 +11,13 @@ import { createGofsRideProvider } from "./provider.js";
  * own list — becomes one ride provider offering that system's service brands,
  * wait times, fares and booking links.
  *
- * Catalog resolution runs asynchronously after activation so slow or
- * unreachable external feeds never hold up API boot. Shutdown aborts any
- * in-flight fetches so retired generations never register stale providers or
- * write late cache entries.
+ * Warm cache hits register synchronously inside `setup()` within a tight read
+ * budget; cold starts return immediately and resolve feeds asynchronously after
+ * activation so slow or unreachable external hosts never hold up API boot.
+ * Incoming ride requests during initial cold-start hydration wait briefly on
+ * the tracked hydration promise so they still receive live feeds. Shutdown
+ * aborts any in-flight fetches so retired generations never register stale
+ * providers or write late cache entries.
  *
  * Feeds are fetched through the SSRF-safe downloader: their URLs come from a
  * third-party registry and from operator input, neither of which is trusted.
@@ -26,17 +30,22 @@ export async function setup(ctx: IntegrationContext, fetchJson?: GofsFetchJson):
   const generation = new AbortController();
   const catalog = createGofsCatalog(ctx, fetchJson);
   const registeredIds = new Set<string>();
+  let clearHydration: (() => void) | null = null;
 
-  function registerFeeds(feeds: CatalogEntry[]): void {
-    if (generation.signal.aborted) return;
-    for (const feed of feeds) {
-      if (registeredIds.has(feed.id)) continue;
-      registeredIds.add(feed.id);
-      const provider = createGofsRideProvider(ctx, feed, fetchJson);
-      assertRideProviderContract(provider);
-      ctx.registerRideProvider(provider);
-    }
+  ctx.onShutdown(async () => {
+    clearHydration?.();
+    generation.abort();
+  });
 
+  function registerFeed(feed: CatalogEntry): void {
+    if (generation.signal.aborted || registeredIds.has(feed.id)) return;
+    registeredIds.add(feed.id);
+    const provider = createGofsRideProvider(ctx, feed, fetchJson);
+    assertRideProviderContract(provider);
+    ctx.registerRideProvider(provider);
+  }
+
+  function logSummary(feeds: CatalogEntry[]): void {
     const live = feeds.filter((f) => f.status === "live").length;
     const credentialRequired = feeds.filter((f) => f.status === "credential-required").length;
     ctx.log.info(
@@ -44,15 +53,25 @@ export async function setup(ctx: IntegrationContext, fetchJson?: GofsFetchJson):
     );
   }
 
+  // Hydrate immediately from warm cache without network I/O; on cold cache,
+  // return right away so remote registry/feed probes never stall API boot.
+  const cached = await catalog.resolveCachedFeeds({ signal: generation.signal });
+  for (const feed of cached.feeds) registerFeed(feed);
+  const hydratedFromCache = cached.complete;
+  if (hydratedFromCache && !generation.signal.aborted) {
+    logSummary(cached.feeds);
+  }
+
   let hydrationStarted = false;
   ctx.onActivate(() => {
-    if (generation.signal.aborted || hydrationStarted) return;
+    if (generation.signal.aborted || hydratedFromCache || hydrationStarted) return;
     hydrationStarted = true;
-    void catalog
-      .resolveFeeds({ signal: generation.signal })
+    const hydration = catalog
+      .resolveFeeds({ signal: generation.signal, onFeedResolved: registerFeed })
       .then((feeds) => {
         if (generation.signal.aborted) return;
-        registerFeeds(feeds);
+        for (const feed of feeds) registerFeed(feed);
+        logSummary(feeds);
       })
       .catch((err) => {
         if (generation.signal.aborted) return;
@@ -61,9 +80,6 @@ export async function setup(ctx: IntegrationContext, fetchJson?: GofsFetchJson):
           err instanceof Error ? err.message : String(err),
         );
       });
-  });
-
-  ctx.onShutdown(async () => {
-    generation.abort();
+    clearHydration = trackGofsHydration(hydration);
   });
 }

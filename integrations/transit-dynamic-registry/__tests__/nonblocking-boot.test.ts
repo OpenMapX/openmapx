@@ -1,12 +1,26 @@
 import { performance } from "node:perf_hooks";
+import type { UpstreamRuntime } from "@openmapx/integration-framework";
 import {
+  fakeHttpClient as baseFakeHttpClient,
   createMockIntegrationContext,
-  fakeHttpClient,
+  installHostCapabilities,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTransitOrchestrator } from "../../transit/orchestrator.js";
 import { setup } from "../index.js";
+import { waitForDynamicRegistryHydration } from "../readiness.js";
 import { registry } from "../registry.js";
 import { REGISTRY_CACHE_KEY, type RegistryEntry } from "../registry-types.js";
+
+const fakeHttpClient = baseFakeHttpClient;
+
+const PEATUS_JSON = {
+  name: "Peatus",
+  type: { otpGraphQl: {} },
+  coverage: { realtimeCoverage: { region: ["EE"] } },
+  options: { endpoint: "https://api.peatus.ee/routing/v1/routers/estonia/" },
+  attribution: { name: "Peatus", homepage: "https://www.peatus.ee" },
+};
 
 const OEBB_JSON = {
   name: "ÖBB",
@@ -163,5 +177,125 @@ describe("transit-dynamic-registry non-blocking boot", () => {
     expect(aborted).toBe(true);
     expect(set).not.toHaveBeenCalled();
     expect(ctx.registered.transit).toEqual([]);
+  });
+
+  it("awaits in-flight cold-start hydration on transit requests so callers get populated dynamic results", async () => {
+    const shutdowns: Array<() => Promise<void>> = [];
+    let releaseListing!: (value: unknown) => void;
+    const http = fakeHttpClient(({ url, method }) => {
+      if (url.includes("data.jsdelivr.com")) {
+        return new Promise((resolve) => {
+          releaseListing = resolve;
+        });
+      }
+      if (url.includes("peatus-otp.json")) return PEATUS_JSON;
+      if (method === "postText") {
+        return {
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            data: {
+              stops: [
+                {
+                  gtfsId: "EE:1",
+                  name: "Tallinn Balti jaam",
+                  lat: 59.44,
+                  lon: 24.737,
+                  vehicleMode: "RAIL",
+                  platformCode: null,
+                  parentStation: null,
+                },
+              ],
+            },
+          }),
+        };
+      }
+      return {};
+    });
+    const dynCtx = createMockIntegrationContext({
+      id: "transit-dynamic-registry",
+      http,
+    });
+    installHostCapabilities(dynCtx, {
+      upstreamRuntime: {
+        admitSharedRequest: vi.fn(async () => ({ allowed: true, remaining: null })),
+        deferSharedRequests: vi.fn(async () => {}),
+      } as unknown as UpstreamRuntime,
+    });
+    dynCtx.onShutdown = (fn) => shutdowns.push(fn);
+
+    await setup(dynCtx);
+    expect(dynCtx.registered.transit).toEqual([]);
+
+    const transitCtx = createMockIntegrationContext({ id: "transit" });
+    transitCtx.getIntegrationsByDomain = ((domain: string) =>
+      domain === "transit"
+        ? [
+            {
+              id: "transit-dynamic-registry",
+              manifest: { id: "transit-dynamic-registry", domains: ["transit"], dataSources: [] },
+              providers: new Map([["transit", dynCtx.registered.transit]]),
+            },
+          ]
+        : []) as unknown as typeof transitCtx.getIntegrationsByDomain;
+
+    const orchestrator = createTransitOrchestrator(transitCtx);
+    const searchPromise = orchestrator.searchByName("Tallinn", 5);
+
+    await vi.waitFor(() => expect(releaseListing).toBeTypeOf("function"));
+    releaseListing({ files: [{ name: "/data/ee/peatus-otp.json" }] });
+
+    const result = await searchPromise;
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        id: "peatus:EE:1",
+        name: "Tallinn Balti jaam",
+        provider: "peatus",
+      }),
+    ]);
+
+    for (const fn of shutdowns) await fn();
+  });
+
+  it("respects caller abort and bounded timeout when dynamic registry hydration hangs", async () => {
+    const shutdowns: Array<() => Promise<void>> = [];
+    const http = fakeHttpClient(() => new Promise(() => {}));
+    const dynCtx = createMockIntegrationContext({
+      id: "transit-dynamic-registry",
+      http,
+    });
+    dynCtx.onShutdown = (fn) => shutdowns.push(fn);
+
+    await setup(dynCtx);
+
+    const transitCtx = createMockIntegrationContext({ id: "transit" });
+    transitCtx.getIntegrationsByDomain = ((domain: string) =>
+      domain === "transit"
+        ? [
+            {
+              id: "transit-dynamic-registry",
+              manifest: { id: "transit-dynamic-registry", domains: ["transit"], dataSources: [] },
+              providers: new Map([["transit", dynCtx.registered.transit]]),
+            },
+          ]
+        : []) as unknown as typeof transitCtx.getIntegrationsByDomain;
+
+    const orchestrator = createTransitOrchestrator(transitCtx);
+
+    // Caller abort rejects immediately without waiting for timeout.
+    const caller = new AbortController();
+    const abortedSearch = orchestrator.searchByName("Wien", 5, {
+      signal: caller.signal,
+      deadlineAt: Date.now() + 5_000,
+    });
+    caller.abort(new Error("caller disconnected"));
+    await expect(abortedSearch).rejects.toThrow("caller disconnected");
+
+    // Bounded wait fails open cleanly when upstream is blackholed.
+    const t0 = performance.now();
+    await expect(waitForDynamicRegistryHydration({ timeoutMs: 25 })).resolves.toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(500);
+
+    for (const fn of shutdowns) await fn();
   });
 });

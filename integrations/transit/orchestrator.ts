@@ -47,6 +47,10 @@ import type {
   TransitReachabilitySurfaceRequest,
 } from "@openmapx/mobility-core/transit-reachability";
 import { pMapSettled } from "p-map";
+import {
+  hasPendingDynamicRegistryHydration,
+  waitForDynamicRegistryHydration,
+} from "../transit-dynamic-registry/readiness.js";
 import { deduplicateStops, stationLineName } from "./dedup.js";
 import { enrichJourneyPlatforms } from "./journey-platforms";
 import { transitProviderSources } from "./provider-sources.js";
@@ -309,6 +313,8 @@ export interface LookupOptions {
    * place fan-outs. Defaults to `request`: an identifier the caller supplied.
    */
   idOrigin?: "request" | "derived";
+  /** Optional caller abort signal propagated to cold-start readiness waits. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -469,6 +475,14 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     return ids;
   }
 
+  async function ensureDynamicRegistryReady(signal?: AbortSignal): Promise<void> {
+    if (!hasPendingDynamicRegistryHydration()) return;
+    if (!ctx.getIntegrationsByDomain("transit").some((i) => i.id === "transit-dynamic-registry")) {
+      return;
+    }
+    await waitForDynamicRegistryHydration({ signal });
+  }
+
   /**
    * Walk the providers in served order and return the first one that both
    * matches the id's prefix AND is currently healthy. When the first match
@@ -482,14 +496,26 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * into an empty `MobilityResult`, which is preferable to hammering a
    * known-disabled upstream and stretching its cooldown (G1 / plan §4.9).
    */
-  async function resolveByPrefix(id: string): Promise<TransitProvider | null> {
-    const banned = await disallowedProviderIds();
-    for (const provider of collectProviders()) {
-      if (!id.startsWith(provider.prefix)) continue;
-      if (banned.has(provider.id)) continue;
-      if (await providerHealth.isHealthy(provider.id)) return provider;
-    }
-    return null;
+  async function resolveByPrefix(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<TransitProvider | null> {
+    const scan = async (): Promise<{ matched: boolean; provider: TransitProvider | null }> => {
+      const banned = await disallowedProviderIds();
+      let matched = false;
+      for (const provider of collectProviders()) {
+        if (!id.startsWith(provider.prefix)) continue;
+        matched = true;
+        if (banned.has(provider.id)) continue;
+        if (await providerHealth.isHealthy(provider.id)) return { matched: true, provider };
+      }
+      return { matched, provider: null };
+    };
+
+    const first = await scan();
+    if (first.matched || !hasPendingDynamicRegistryHydration()) return first.provider;
+    await ensureDynamicRegistryReady(signal);
+    return (await scan()).provider;
   }
 
   /**
@@ -501,16 +527,29 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   async function resolveLookup(
     id: string,
     offers: (provider: TransitProvider) => boolean,
+    signal?: AbortSignal,
   ): Promise<TransitProvider | "unavailable" | null> {
-    const banned = await disallowedProviderIds();
-    let coolingDown = false;
-    for (const provider of collectProviders()) {
-      if (!id.startsWith(provider.prefix)) continue;
-      if (banned.has(provider.id)) continue;
-      if (await providerHealth.isHealthy(provider.id)) return provider;
-      if (offers(provider)) coolingDown = true;
-    }
-    return coolingDown ? "unavailable" : null;
+    const scan = async (): Promise<{
+      matched: boolean;
+      result: TransitProvider | "unavailable" | null;
+    }> => {
+      const banned = await disallowedProviderIds();
+      let matched = false;
+      let coolingDown = false;
+      for (const provider of collectProviders()) {
+        if (!id.startsWith(provider.prefix)) continue;
+        matched = true;
+        if (banned.has(provider.id)) continue;
+        if (await providerHealth.isHealthy(provider.id)) return { matched: true, result: provider };
+        if (offers(provider)) coolingDown = true;
+      }
+      return { matched, result: coolingDown ? "unavailable" : null };
+    };
+
+    const first = await scan();
+    if (first.matched || !hasPendingDynamicRegistryHydration()) return first.result;
+    await ensureDynamicRegistryReady(signal);
+    return (await scan()).result;
   }
 
   /**
@@ -595,7 +634,11 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     bbox: BBox,
     method: "getStopsInBbox" | "getVehicleRadar",
     call: (provider: TransitProvider) => (() => Promise<MobilityResult<T[]>>) | undefined,
+    signal?: AbortSignal,
   ): Promise<MobilityResult<T[]>[]> {
+    if (method === "getStopsInBbox") {
+      await ensureDynamicRegistryReady(signal);
+    }
     const banned = await disallowedProviderIds();
     const matches = collectOrderedProviders<TransitProvider>(ctx, "transit").flatMap(
       ({ integrationId, provider }) => {
@@ -638,12 +681,18 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   async function getStopsInBbox(
     bbox: BBox,
     modes?: string[],
+    signal?: AbortSignal,
   ): Promise<MobilityResult<TransitStop[]>> {
     const { lat, lng, radiusMeters } = bboxToCenter(bbox);
-    const results = await boxResults<TransitStop>(bbox, "getStopsInBbox", (p) => {
-      const nearby = p.getStopsNearby?.bind(p, lat, lng, radiusMeters);
-      return getProviderBbox(p) ? nearby : (p.getStopsInBbox?.bind(p, bbox) ?? nearby);
-    });
+    const results = await boxResults<TransitStop>(
+      bbox,
+      "getStopsInBbox",
+      (p) => {
+        const nearby = p.getStopsNearby?.bind(p, lat, lng, radiusMeters);
+        return getProviderBbox(p) ? nearby : (p.getStopsInBbox?.bind(p, bbox) ?? nearby);
+      },
+      signal,
+    );
     const deduped = deduplicateStops(
       results.flatMap((r) => r.data),
       providerPriorities(),
@@ -673,7 +722,11 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   ): Promise<MobilityResult<Departure[]>> {
     const lookupTimed = { derivedIds: lookup.idOrigin === "derived" };
     if (time) {
-      const provider = await resolveLookup(stopId, (p) => Boolean(p.getDeparturesAt));
+      const provider = await resolveLookup(
+        stopId,
+        (p) => Boolean(p.getDeparturesAt),
+        lookup.signal,
+      );
       if (provider === "unavailable")
         throw new TripReferenceUnavailableError("Transit timetable source unavailable");
       if (!provider?.getDeparturesAt) throw new AnchoredDeparturesUnsupported();
@@ -690,7 +743,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
         throw new TripReferenceUnavailableError("Transit timetable source unavailable");
       return result.value;
     }
-    const provider = await resolveByPrefix(stopId);
+    const provider = await resolveByPrefix(stopId, lookup.signal);
     if (!provider?.getDepartures) throw new Error("Transit timetable source unavailable");
     const fn = provider.getDepartures.bind(provider);
     const outcome = await timed(
@@ -817,6 +870,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     context?: ProviderCallContext,
     place?: { lat: number; lng: number },
   ): Promise<MobilityResult<TransitStop[]>> {
+    await ensureDynamicRegistryReady(context?.signal);
     return rawStops(
       "searchStopsByName",
       (bbox ? providersOverlapping(bbox) : collectProviders()).filter((p) => p.searchStopsByName),
@@ -830,7 +884,9 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   async function getStopsNearbyRaw(
     place: { lat: number; lng: number },
     radiusMeters: number,
+    signal?: AbortSignal,
   ): Promise<MobilityResult<TransitStop[]>> {
+    await ensureDynamicRegistryReady(signal);
     const { lat, lng } = place;
     const { west, south, east, north } = bboxAroundPoint([lng, lat], radiusMeters);
     return rawStops(
@@ -840,6 +896,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       ),
       (p) => p.getStopsNearby?.(lat, lng, radiusMeters),
       place,
+      signal,
     );
   }
 
