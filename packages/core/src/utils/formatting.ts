@@ -51,9 +51,30 @@ export function measurementDistanceParts(
     : { value: tenths, unit: "km", decimals: 1 };
 }
 
+const MAX_NUMBER_FORMAT_CACHE = 64;
+const decimalFormatCache = new Map<string, Intl.NumberFormat>();
+const durationFormatCache = new Map<string, Intl.NumberFormat>();
+
+function cachedNumberFormat(
+  cache: Map<string, Intl.NumberFormat>,
+  key: string,
+  locale: string,
+  options: Intl.NumberFormatOptions,
+): Intl.NumberFormat {
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const formatter = new Intl.NumberFormat(locale, options);
+  if (cache.size >= MAX_NUMBER_FORMAT_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, formatter);
+  return formatter;
+}
+
 /** A number with a fixed count of decimals in the viewer's language: "3.7", German "3,7". */
 export function formatDecimal(value: number, decimals: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
+  return cachedNumberFormat(decimalFormatCache, `${locale}|${decimals}`, locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
     useGrouping: false,
@@ -100,7 +121,11 @@ export function formatArea(squareMetres: number, system: UnitSystem, locale: str
 }
 
 function durationPart(locale: string, unit: "second" | "minute" | "hour", value: number): string {
-  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short" }).format(value);
+  return cachedNumberFormat(durationFormatCache, `${locale}|${unit}`, locale, {
+    style: "unit",
+    unit,
+    unitDisplay: "short",
+  }).format(value);
 }
 
 /**
