@@ -179,6 +179,7 @@ vi.mock("../../services/extension-state.js", () => ({
   extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
 }));
 vi.mock("../../services/extension-compatibility.js", () => ({
+  extensionHeldBack: () => false,
   installedExtensionRequirements: async (ids: string[]) =>
     new Map(ids.map((id) => [id, lifecycle.requirements.get(id) ?? []])),
 }));

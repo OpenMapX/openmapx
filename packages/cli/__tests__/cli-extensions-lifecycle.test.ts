@@ -312,6 +312,14 @@ describe("the API commands that remain", () => {
             disabledReason: "incompatible",
             advisoryKey: null,
           },
+          {
+            ...row,
+            id: "old-adv",
+            enabled: false,
+            incompatible: true,
+            disabledReason: "incompatible",
+            critical,
+          },
         ],
       },
     });
@@ -327,6 +335,7 @@ describe("the API commands that remain", () => {
     expect(state("off")).toMatch(/\bdisabled\s/);
     expect(state("adv")).toContain("disabled (advisory)");
     expect(state("old")).toContain("disabled (incompatible)");
+    expect(state("old-adv")).toContain("disabled (incompatible; advisory)");
     expect(stdout()).not.toContain("acknowledged");
   });
 

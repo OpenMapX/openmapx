@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     }
   >(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
+  heldBack: new Set<string>(),
   feed: {
     removed: [] as [string, string][],
     critical: [] as [string, { reason: string; maxVersion?: string }][],
@@ -51,6 +52,7 @@ vi.mock("../extension-state", () => ({
   }),
 }));
 vi.mock("../extension-compatibility", () => ({
+  extensionHeldBack: (id: string) => state.heldBack.has(id),
   installedExtensionRequirements: vi.fn(
     async (ids: readonly string[]) =>
       new Map(ids.map((id) => [id, state.requirements.get(id) ?? []])),
@@ -67,6 +69,7 @@ beforeEach(() => {
     ["wx", { enabled: true, installedVersion: "2.0.0" }],
   ]);
   state.requirements.clear();
+  state.heldBack.clear();
   state.feed.removed = [];
   state.feed.critical = [];
   state.feed.unverified = false;
@@ -197,5 +200,13 @@ describe("installedExtensionStates", () => {
       advisoryKey: null,
       pendingErasures: 0,
     });
+  });
+
+  it("reports what is held back while the services of an extension cannot be read", async () => {
+    state.heldBack.add("wx");
+    const states = await installedExtensionStates([
+      { id: "wx", installedVersion: "2.0.0", enabled: true },
+    ]);
+    expect(states.get("wx")).toMatchObject({ incompatible: true, disabledReason: null });
   });
 });

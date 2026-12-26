@@ -30,7 +30,6 @@ export type { ExtensionDisabledReason };
 async function requirementsOf(
   ids: readonly string[],
 ): Promise<Map<string, ComponentRequirement[]>> {
-  if (ids.length === 0) return new Map();
   const { installedExtensionRequirements } = await import("./extension-compatibility");
   return installedExtensionRequirements(ids);
 }
@@ -53,12 +52,16 @@ export interface InstalledExtensionState {
 export async function installedExtensionStates(
   installed: readonly { id: string; installedVersion: string; enabled: boolean }[],
 ): Promise<Map<string, InstalledExtensionState>> {
+  if (installed.length === 0) return new Map();
   const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
   const requirements = await requirementsOf(installed.map(({ id }) => id));
+  const { extensionHeldBack } = await import("./extension-compatibility");
   const states = new Map<string, InstalledExtensionState>();
   for (const extension of installed) {
     const advisory = feedAdvisoryFor(document, extension.id, extension.installedVersion);
-    const incompatible = incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0;
+    const incompatible =
+      incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0 ||
+      extensionHeldBack(extension.id);
     states.set(extension.id, {
       incompatible,
       disabledReason: extension.enabled ? null : incompatible ? "incompatible" : "admin",
