@@ -33,12 +33,13 @@ permissive ones, and the product that ties them together is copyleft.
 
 The intent is for it to become Apache-2.0, so that the shell is as reusable as
 the libraries beneath it. That has not happened yet, and the reason is specific:
-the shell links `@openmapx/i18n`, which is AGPL-3.0-or-later. An Apache-2.0
-`apps/mobile` linking it would be a combined work distributable only under the
-AGPL, so the label would be wrong rather than merely early.
+the shell links `@openmapx/i18n` and `@openmapx/navigation-session`, which are
+AGPL-3.0-or-later. An Apache-2.0 `apps/mobile` linking them would be a combined
+work distributable only under the AGPL, so the label would be wrong rather than
+merely early.
 
-Relicensing `packages/i18n` to Apache-2.0 would clear it — the code is ours and
-the CLA supports it, and the AGPL product could keep consuming it unchanged. But
+Relicensing both packages to Apache-2.0 would clear it — the code is ours and
+the CLA supports it, and the AGPL product could keep consuming them unchanged. But
 that changes the terms third parties receive, so it is a maintainer decision
 rather than a refactor. See
 [the mobile release runbook](docs/docs/developer/mobile-release.md) for the full

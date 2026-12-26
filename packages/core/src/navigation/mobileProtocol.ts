@@ -38,10 +38,10 @@ import { nativeSnapshotWireSchema } from "./nativeSnapshot";
  * Three properties matter more than convenience here:
  *
  *  - **There is no escape hatch.** No `invokeNative(method, args)`, no URL to
- *    fetch, no JavaScript to evaluate, no SQL, no file path, no arbitrary
- *    notification or speech text. A same-origin XSS in the page can reach
- *    whatever this protocol exposes, so it exposes only bounded navigation
- *    and shell commands.
+ *    fetch, no JavaScript to evaluate, no SQL, no file path, and no command to
+ *    speak or notify a text: prompts and reminders are built from the trip. A
+ *    same-origin XSS in the page can reach whatever this protocol exposes, so it
+ *    exposes only bounded navigation and shell commands.
  *  - **Bounds are checked before side effects.** Byte size first, then JSON,
  *    then a closed schema, then aggregate route limits. A message that fails any
  *    stage produces a typed error and changes nothing. Fields the schema does not
