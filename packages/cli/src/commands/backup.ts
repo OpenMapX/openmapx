@@ -39,6 +39,7 @@ import {
   type HostUpdateBackupDatabaseState,
   isHostUpdateId,
   isValidBackupName,
+  listReadyServices,
   listRunningServices,
   manifestTotalBytes,
   preUpdateBackupUpdateId,
@@ -49,6 +50,7 @@ import {
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
+  stoppedDatabases,
 } from "../lib/backup-common";
 import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
@@ -516,6 +518,11 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 
   const ctx = ctxFromRepo(opts.rootDir);
+  const stopped = stoppedDatabases(targets, await listReadyServices(ctx));
+  if (stopped.length > 0)
+    throw new BackupPreflightError(
+      `Not running: ${stopped.join(", ")}. A backup dumps these databases while they run. Start them with openmapx services start ${stopped.join(" ")}, then try again`,
+    );
 
   // Resolve docker-side volume names up-front so a missing compose file fails
   // before we mutate anything.

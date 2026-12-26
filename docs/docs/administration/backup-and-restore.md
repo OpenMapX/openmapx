@@ -153,7 +153,7 @@ If you use cron instead, add this line to the deployment account’s crontab. Ad
 */5 * * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx backup run-due
 ```
 
-After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers work for a busy store, an open update or a restore in progress. A stopped database defers the daily backup, retention and restore test. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
+After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers work for a busy store, an open update or a restore in progress. If `postgis` is stopped, the daily backup, retention and restore test all wait. If another database in the backup is stopped, such as the one of managed Dawarich, only the daily backup waits. The log then names the service to start. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
 
 The host records one attempt per scheduled time. After an interruption, let the next check [recover the service](#listing-and-inspecting-backups) and inspect the recorded attempt, or run `openmapx backup run-due` yourself. A failed attempt is not retried that day. Inspect any existing backup under that name and [take a manual backup](#creating-a-backup) if necessary.
 

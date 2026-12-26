@@ -95,7 +95,7 @@ const file = name => path.join(path.dirname(__dirname), name);
 const mode = fs.readFileSync(file('mode'), 'utf8');
 fs.appendFileSync(file('commands'), JSON.stringify(args) + '\\n');
 if (args[0] === 'compose' && args.includes('ps')) {
-  process.stdout.write(JSON.stringify([{Service:'postgis'}]));
+  process.stdout.write(JSON.stringify([{Service:'postgis',State:'running',Name:'openmapx-postgis'}]));
   process.exit(0);
 }
 if (args[0] === 'compose' && args.includes('config')) {

@@ -73,6 +73,8 @@ let steps: string[];
 let failedStops: Set<string>;
 let failedStarts: Map<string, number>;
 let failedArchives: Set<string>;
+/** Docker reports these as running, beside the services a backup leases. */
+let runningDatabases: string[];
 
 const infraDir = () => join(root, "infra/docker");
 const held = () => heldTargets(infraDir());
@@ -287,11 +289,18 @@ beforeEach(() => {
   failedStops = new Set();
   failedStarts = new Map();
   failedArchives = new Set();
+  runningDatabases = ["postgis"];
   vi.mocked(execa).mockImplementation(((_command: string, args: string[]) => {
     if (args.includes("ps"))
       return Promise.resolve({
         exitCode: 0,
-        stdout: JSON.stringify(held().map((Service) => ({ Service }))),
+        stdout: JSON.stringify(
+          [...runningDatabases, ...held()].map((Service) => ({
+            Service,
+            State: "running",
+            Name: `openmapx-${Service}`,
+          })),
+        ),
         stderr: "",
       });
     if (args.includes("config"))
@@ -371,7 +380,7 @@ it.each(["exited", "created", "dead", "restarting", "paused"])(
       return;
     }
     expect(events).toEqual(["archive"]);
-    expect(steps).toEqual(["ps[postgis]", "archive:postgis[postgis]"]);
+    expect(steps).toEqual(["ps[]", "ps[postgis]", "archive:postgis[postgis]"]);
   },
 );
 
@@ -483,6 +492,24 @@ it("keeps the lease when the restart after a failed archive fails", async () => 
   expect(held()).toEqual(["traefik"]);
   expect(leaseOf("traefik")?.settlement?.outcome).toBe("unknown");
   expect(existsSync(join(root, "infra/docker/backups/b3"))).toBe(false);
+});
+
+it("refuses before dumping anything and names a database that is not running", async () => {
+  dumpAndTwoTarServices();
+  service("dawarich-postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "dawarich" },
+  });
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,dawarich-postgis,dawarich");
+  const refusal = createBackup({ rootDir: root, name: "b4" });
+  await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+  await expect(refusal).rejects.toThrow("openmapx services start dawarich-postgis");
+  expect(steps).toEqual([]);
+  expect(existsSync(join(root, "infra/docker/backups/b4"))).toBe(false);
+
+  runningDatabases.push("dawarich-postgis");
+  await createBackup({ rootDir: root, name: "b4" });
+  expect(steps.slice(0, 2)).toEqual(["dump:dawarich-postgis[]", "dump:postgis[]"]);
 });
 
 it("stops nothing and removes the directory when a dump fails", async () => {
@@ -1825,7 +1852,10 @@ it.each([true, false])(
       if (args.includes("ps"))
         return Promise.resolve({
           exitCode: 0,
-          stdout: JSON.stringify([{ Service: svc, State: running ? "running" : "exited" }]),
+          stdout: JSON.stringify([
+            { Service: "postgis", State: "running", Name: "openmapx-postgis" },
+            { Service: svc, State: running ? "running" : "exited" },
+          ]),
           stderr: "",
         });
       if (args.includes("stop")) running = false;
@@ -1848,7 +1878,7 @@ it.each([true, false])(
         );
         expect(crashed).toMatchObject({
           pending: {
-            runningBefore: initial ? [svc] : [],
+            runningBefore: ["postgis", ...(initial ? [svc] : [])],
             backup: { complete: false, services: [svc] },
           },
         });

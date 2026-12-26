@@ -93,7 +93,7 @@ it.each([
   try {
     const host = {
       create: vi.fn(),
-      discover: async () => [{ id: "postgis" }],
+      discover: async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }],
       remove: vi.fn(),
       prune: vi.fn(),
       restoreTest: vi.fn(),

@@ -158,7 +158,7 @@ it("defers the daily host timer under the lock for an open release update", asyn
   publishOpenUpdate();
   const host = {
     create: vi.fn(),
-    discover: async () => [{ id: "postgis" }],
+    discover: async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }],
     remove: vi.fn(),
     prune: vi.fn(),
     restoreTest: vi.fn(),
