@@ -18,7 +18,7 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
-import { readUpdateFacts } from "./data-operations.js";
+import { appliedRegion } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import {
   assertDataMutationAdmission,
@@ -590,8 +590,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         // Both are checked on every attempt, because the job this run waited for
         // may have changed them. Data Manager keeps its region until it is
         // recreated, and an import then would replace the places of the new one.
-        const applied = readUpdateFacts(options.configurationInfraDir)?.facts;
-        if (applied && applied.region !== overtureRegion)
+        const applied = appliedRegion(options.configurationInfraDir);
+        if (applied !== undefined && applied !== overtureRegion)
           throw new ScheduledJobDeferred(
             "overture-sync",
             "the region has changed. Run openmapx system converge to start Data Manager with it",

@@ -236,14 +236,17 @@ describe("Overture cron durable ownership", () => {
   it("does not import its earlier region once the host has applied another one", async () => {
     const applied = join(dataDir, "state/data-manager/applied");
     mkdirSync(applied, { recursive: true });
-    const publish = (region: string | null) =>
+    // Without facts, the host has put back a configuration of an earlier release.
+    const publish = (region: string | null, facts = true) =>
       writeFileSync(
         join(applied, "plan.json"),
         JSON.stringify({
           revisionId: `cfg1_${"a".repeat(43)}`,
           region,
           plan: [],
-          facts: { version: 1, enabled: [], countries: [], region, basemap: "build" },
+          ...(facts && {
+            facts: { version: 1, enabled: [], countries: [], region, basemap: "build" },
+          }),
         }),
       );
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
@@ -252,10 +255,11 @@ describe("Overture cron durable ownership", () => {
       getInstalledOvertureRelease: async () => null,
       executionReceiver: receiverFixture({ admitLocal }),
     });
-    for (const region of ["europe/monaco", null]) {
-      publish(region);
-      await h.runOvertureNow();
-    }
+    for (const facts of [true, false])
+      for (const region of ["europe/monaco", null]) {
+        publish(region, facts);
+        await h.runOvertureNow();
+      }
     expect(admitLocal).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("the region has changed"));
 
