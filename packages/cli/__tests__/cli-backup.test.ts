@@ -1142,7 +1142,8 @@ describe("backup volume modes", () => {
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
-          stdout: '{"Service":"timeline"}\n{"Service":"postgis","State":"running"}\n',
+          stdout:
+            '{"Service":"timeline","State":"running"}\n{"Service":"postgis","State":"running"}\n',
           stderr: "",
         });
       }
