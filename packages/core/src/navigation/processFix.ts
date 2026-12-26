@@ -200,9 +200,16 @@ function snapFix(
         snapWithinStretch(matcher, fix.coords, previous, nearest.alongMeters - limit),
         nearest,
       );
-    // So can the pass that the trip left for such a later one by mistake.
+    // So can the pass that the trip left for such a later one by mistake. A traveller
+    // who turned round on the later one goes against the route there.
+    const heading = motionBearing(fix, state.lastRaw, speed > opts.minMovingSpeedMps);
+    const turnedRound =
+      heading !== null &&
+      angularDifference(heading, routeBearingAt(matcher.geometry, nearest.segmentIndex)) >
+        WRONG_DIRECTION_DEG;
     const returned =
       jumpMeters < -limit &&
+      !turnedRound &&
       state.laterPasses?.some((pass) => pass.alongMeters - nearest.alongMeters > limit);
     // A single fix nearer to the current pass does not refute another one while
     // the traveller goes back on the current pass.
