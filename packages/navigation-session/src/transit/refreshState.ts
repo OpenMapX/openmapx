@@ -1,4 +1,4 @@
-/** Native refresh retries ambiguous replies only within the server replay window. */
+/** An ambiguous reply is retried only within the replay window of the server. */
 
 /** How often live data is worth refetching while riding. */
 export const REFRESH_INTERVAL_MS = 30_000;

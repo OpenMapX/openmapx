@@ -94,7 +94,7 @@ export class NavigationCoordinator {
           { kind: "cancel-session-alerts", sessionId: previous.sessionId },
           { kind: "reconcile-surface" },
         ],
-        "native",
+        "session",
       );
     },
     recoverTerminalAck: (sessionId) => this.recoverTerminalAck(sessionId),
@@ -124,7 +124,7 @@ export class NavigationCoordinator {
         return false;
       }
       if (current.sessionId !== expectedSessionId) return false;
-      return (await this.endSession(current, "stopped", now, "native")) !== null;
+      return (await this.endSession(current, "stopped", now, "session")) !== null;
     });
   }
 
@@ -143,7 +143,7 @@ export class NavigationCoordinator {
       const session = await this.deps.repository.loadActive(now);
       if (!session || session.sessionId !== expectedSessionId) return "gone";
       if (isMobileSessionExpired(session, now)) {
-        await this.endSession(session, "expired", now, "native");
+        await this.endSession(session, "expired", now, "session");
         return "ended";
       }
       if (session.status === "active") return "active";
@@ -151,7 +151,7 @@ export class NavigationCoordinator {
         await this.recoverArrival(session, now);
         return "kept";
       }
-      await this.endSession(session, "stopped", now, "native");
+      await this.endSession(session, "stopped", now, "session");
       return "ended";
     });
   }
@@ -365,8 +365,8 @@ export class NavigationCoordinator {
   /**
    * The one way a session ends. It removes the row, runs the device effects
    * (location, audio, alerts, surface, snapshot), then tells every consumer
-   * once. The page hears it as the reply to its own command, or, when native
-   * ended the trip, as an unsolicited `session.stopped`: never both, so a page
+   * once. The page hears it as the reply to its own command, or, when the
+   * session ended the trip, as an unsolicited `session.stopped`: never both, so a page
    * neither misses an end nor hears it twice. A page that is not loaded learns
    * it from the next handshake, which reports no active session.
    */
@@ -374,7 +374,7 @@ export class NavigationCoordinator {
     session: MobileNavigationSession,
     finalStatus: SessionEnded["finalStatus"],
     now: number,
-    origin: "command" | "native",
+    origin: "command" | "session",
   ): Promise<SessionEnded | null> {
     const { ack, effects } = await this.deps.repository.terminate(
       session.sessionId,
@@ -388,7 +388,7 @@ export class NavigationCoordinator {
   private async finishSessionEnd(
     ack: MobileTerminalAck,
     effects: SessionEffect[],
-    origin: "command" | "native",
+    origin: "command" | "session",
   ): Promise<SessionEnded> {
     this.cancelLocationRelease?.();
     this.cancelLocationRelease = null;
@@ -403,7 +403,7 @@ export class NavigationCoordinator {
       finalStatus: ack.finalStatus,
       revision: ack.finalRevision,
     };
-    if (origin === "native") {
+    if (origin === "session") {
       this.deps.bridge.send(
         "session.stopped",
         { sessionId: ended.sessionId, finalStatus: ended.finalStatus, revision: ended.revision },

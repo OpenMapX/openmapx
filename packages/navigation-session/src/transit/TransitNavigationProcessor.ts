@@ -53,7 +53,7 @@ import {
  * rider underground produces no position for twenty minutes, so a tick with no
  * fix is normal rather than exceptional. And the itinerary can change under the
  * rider — a delay, a platform change, a cancellation — so the session carries a
- * rotating token whose only consumer is native.
+ * rotating token that nothing else uses.
  */
 export class TransitNavigationProcessor implements NavigationProcessor<"transit"> {
   readonly kind = "transit" as const;

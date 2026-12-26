@@ -184,6 +184,29 @@ describe("a trip that the page guides itself", () => {
     expect(kept.size).toBe(0);
   });
 
+  it("goes on when a screen that shows it fails", async () => {
+    const failures: unknown[] = [];
+    // The browser reports what a microtask throws and nothing else notices.
+    vi.stubGlobal("queueMicrotask", (task: () => void) => {
+      try {
+        task();
+      } catch (error) {
+        failures.push(error);
+      }
+    });
+    const page = openPage();
+    const unsubscribe = useNavigationStore.subscribe(() => {
+      throw new Error("a broken screen");
+    });
+    await page.start(road(0, 20, "Main Street"));
+    await page.drive(0, 5);
+    unsubscribe();
+    expect(failures).not.toHaveLength(0);
+    await page.drive(3, 5);
+    expect(shown()).toMatchObject({ status: "navigating" });
+    expect(shown().progress?.alongMeters).toBeGreaterThan(150);
+  });
+
   it("finds another way for a driver who left the route", async () => {
     const page = openPage();
     const detour = road(5, 20, "Detour Road");

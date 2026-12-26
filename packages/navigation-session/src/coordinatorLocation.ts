@@ -30,7 +30,7 @@ export async function processLocationBatch(
   }
 
   if (isMobileSessionExpired(session, now)) {
-    await ops.endSession(session, "expired", now, "native");
+    await ops.endSession(session, "expired", now, "session");
     return;
   }
   if (session.status !== "active") {

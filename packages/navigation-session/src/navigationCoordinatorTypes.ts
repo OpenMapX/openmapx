@@ -129,7 +129,7 @@ export interface CoordinatorDeps {
 }
 
 /**
- * The channel of commands native issues itself, such as the car's start and
+ * The channel of commands the app issues itself, such as the car's start and
  * stop. No page sent them, so their answer is news for whichever page is open
  * rather than a reply bound to one document.
  */
@@ -146,7 +146,7 @@ export interface CoordinatorSessionOps {
     session: MobileNavigationSession,
     finalStatus: SessionEnded["finalStatus"],
     now: number,
-    origin: "command" | "native",
+    origin: "command" | "session",
   ): Promise<SessionEnded | null>;
   finishCarReplacement(previous: MobileNavigationSession, now: number): Promise<void>;
   recoverTerminalAck(sessionId: string): Promise<MobileTerminalAck | null>;

@@ -127,6 +127,8 @@ interface CueCandidate {
   cueId: string;
   effect: Extract<SessionEffect, { kind: "speak" }>;
   atMs: number;
+  /** The prompt at the destination, which says that the trip has arrived. */
+  atDestination: boolean;
 }
 
 export interface ProcessGroundBatchInput {
@@ -241,7 +243,12 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
       );
       if (built && !ledger.includes(built.cueId)) {
         spokenCueIds.push(built.cueId);
-        cueCandidates.push({ ...built, atMs: fix.timestampMs });
+        const { step, stepIndex, tier } = result.voiceCue;
+        const atDestination =
+          tier === "now" &&
+          step.maneuver?.type === "arrive" &&
+          stepIndex === route.steps.length - 1;
+        cueCandidates.push({ ...built, atMs: fix.timestampMs, atDestination });
       }
     }
 
@@ -259,8 +266,10 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   // ahead. An older cue in the same batch is already recorded as spoken, so it
   // will not be re-announced later either.
   const newest = cueCandidates.at(-1);
+  const arrivalId = arrivalCueId(session.sessionId, fingerprint);
   if (startPackage.settings.voiceEnabled && newest && nowMs - newest.atMs <= MAX_CUE_AGE_MS) {
     effects.push(newest.effect);
+    if (newest.atDestination) eventIds.push(arrivalId);
   }
 
   if (offRouteEpisodeStart !== null) {
@@ -276,14 +285,11 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     }
   }
 
-  if (arrived) {
-    const cueId = arrivalCueId(session.sessionId, fingerprint);
-    if (!session.cueLedger.events.includes(cueId)) {
-      eventIds.push(cueId);
-      if (startPackage.settings.voiceEnabled) {
-        const spoken = statusCueEffect(session, cueId, "arrival");
-        if (spoken) effects.push(spoken);
-      }
+  if (arrived && ![...session.cueLedger.events, ...eventIds].includes(arrivalId)) {
+    eventIds.push(arrivalId);
+    if (startPackage.settings.voiceEnabled) {
+      const spoken = statusCueEffect(session, arrivalId, "arrival");
+      if (spoken) effects.push(spoken);
     }
   }
 

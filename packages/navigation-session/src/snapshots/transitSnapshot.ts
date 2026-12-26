@@ -14,9 +14,9 @@ import type { NavigationSessionStore } from "../sessionStore";
 /**
  * What the page is told about a transit session.
  *
- * The rotating refresh token is the value this file exists to keep out. Native
- * is its exclusive consumer; it must not reach the page, a diagnostic, a
- * notification row or an error string. So the projection strips it
+ * The rotating refresh token is the value this file exists to keep out. Only
+ * the session uses it; it must not reach a screen, a diagnostic, a notification
+ * row or an error string. So the projection strips it
  * rather than assembling around it: an allowlist would leak the first time the
  * server moved the field, and a session's itinerary is server-shaped.
  */

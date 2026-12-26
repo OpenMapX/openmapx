@@ -8,7 +8,7 @@ import {
 import type { LocationProfileKind } from "../location/profileKinds";
 
 /**
- * Turning a captured route into a session native can own.
+ * Turning a captured route into a trip session.
  *
  * Everything the engine needs must survive here, and nothing it does not need
  * may. Two rules follow from that:

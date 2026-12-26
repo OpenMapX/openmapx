@@ -20,7 +20,7 @@ import {
 
 export interface PublishPortDeps {
   repository: NavigationSessionStore;
-  /** Sends a native-to-web message; false when no document can receive it. */
+  /** Sends the page a message; false when no document can receive it. */
   send(type: "snapshot.update", payload: NativeToWebPayload<"snapshot.update">): boolean;
   now: () => number;
   progressIntervalMs?: number;

@@ -10,12 +10,12 @@ import { itineraryTimeMs } from "../alerts/AlightAlertPolicy";
 import type { LocationProfileKind } from "../location/profileKinds";
 
 /**
- * Turning a captured itinerary into a session native can own.
+ * Turning a captured itinerary into a trip session.
  *
  * The rotating refresh token is the delicate part. It arrives inside the
- * captured package, and from the moment the session exists native is its
- * exclusive consumer: it lives in the persisted payload and in an outbound
- * request body, and nowhere else. Every projection strips it.
+ * captured package, and from the moment the session exists only the session
+ * uses it: it lives in the stored payload and in an outbound request body, and
+ * nowhere else. Every projection strips it.
  */
 
 export type TransitPackageError =

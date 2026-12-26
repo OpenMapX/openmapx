@@ -43,7 +43,7 @@ function errorResponse(code: string): CommandResponse {
 
 /**
  * Bind cached and fresh replies to the requesting document. Only commands
- * issued by native itself are answered to whichever page is open.
+ * that no page sent are answered to whichever page is open.
  */
 function replyToCommand(
   deps: CoordinatorDeps,
@@ -82,7 +82,7 @@ function isTerminalSession(session: MobileNavigationSession): boolean {
  * It delegates to the mode-specific snapshot builders rather than reshaping
  * the session here. An earlier version blanked `payload.refreshToken` and
  * looked correct — but the transit token also lives *inside* the itinerary the
- * server shaped, so the reply still carried it. Anything leaving native goes
+ * server shaped, so the reply still carried it. What leaves the session goes
  * through the builders, which strip by key at every depth.
  */
 async function snapshotForSession(

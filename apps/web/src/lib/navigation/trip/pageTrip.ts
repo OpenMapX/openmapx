@@ -16,6 +16,7 @@ import {
   type RawLocation,
   SerialExecutor,
 } from "@openmapx/navigation-session";
+import { clientLog } from "../../clientLog";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { speakOnce, stopSpeaking } from "../useNavigationVoice";
 import type { TripCheckpoint } from "./tripCheckpoint";
@@ -72,7 +73,8 @@ export function createPageTrip(
           type === "snapshot.update" ||
           (type === "session.stopped" && options?.forMessageId === undefined)
         ) {
-          onNews({ type, payload } as PageTripNews);
+          // Whatever fails on a screen that shows the trip must not end the trip.
+          queueMicrotask(() => onNews({ type, payload } as PageTripNews));
         }
         return "sent";
       },
@@ -99,7 +101,12 @@ export function createPageTrip(
     onSessionEnded: () => checkpoint.clear(),
     plansRoutes: () => !useNavRecordingStore.getState().replaying,
     progressIntervalMs: 0,
-    diagnostics: { record: () => {} },
+    diagnostics: {
+      record(type, fields) {
+        // The session goes on after a failure, which would otherwise leave no trace.
+        if (type === "typed.error") clientLog.warn("Navigation failure", fields);
+      },
+    },
     clock: () => Date.now(),
     schedule: (callback, delayMs) => {
       const timer = setTimeout(callback, delayMs);

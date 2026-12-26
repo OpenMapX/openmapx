@@ -257,6 +257,43 @@ describe("processGroundBatch rejected and stale fixes", () => {
   });
 });
 
+it.each([
+  ["at a slow pace", 5],
+  ["at speed, where the last prompt already says so", 40],
+])("says once that the trip has arrived %s", (_when, metersPerFix) => {
+  let current = session();
+  const { route } = current.payload.startPackage;
+  const end = nth(route.geometry, 59);
+  route.steps = [
+    ...route.steps,
+    {
+      instruction: "You have arrived",
+      distance: 0,
+      duration: 0,
+      name: "",
+      maneuver: { type: "arrive" },
+      coordinates: [end],
+    },
+  ] as never;
+  const cache = new GroundRouteCache();
+  const spoken: string[] = [];
+  for (let i = 0; i <= 400 / metersPerFix && current.status === "active"; i++) {
+    const timestampMs = NOW + i * 1_000;
+    const lng = end[0] - (400 - i * metersPerFix) / (111_195 * Math.cos((50.11 * Math.PI) / 180));
+    const outcome = processGroundBatch({
+      session: current,
+      fixes: [{ coords: [lng, 50.11], accuracy: 5, speed: metersPerFix, timestampMs }],
+      nowMs: timestampMs,
+      cache,
+    });
+    current = outcome.session as GroundMobileSession;
+    for (const effect of outcome.effects ?? [])
+      if (effect.kind === "speak") spoken.push(effect.text);
+  }
+  expect(current.status).toBe("arrived");
+  expect(spoken.filter((text) => text === "You have arrived")).toHaveLength(1);
+});
+
 it("shows no speed limit while the driver is off the route", () => {
   const current = session();
   Object.assign(current.payload.startPackage.route, {

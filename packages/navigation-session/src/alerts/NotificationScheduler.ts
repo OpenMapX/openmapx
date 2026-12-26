@@ -1,4 +1,4 @@
-/** Only trusted native code composes and schedules local alighting alerts. */
+/** Only the session composes and schedules local alighting alerts, never a page. */
 export interface ScheduledNotification {
   id: string;
   category: "alight";

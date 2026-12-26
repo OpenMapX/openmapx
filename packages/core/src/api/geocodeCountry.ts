@@ -11,10 +11,10 @@ export async function fetchCountry(
   client: ApiClient = apiClient,
   options?: ApiRequestOptions,
 ): Promise<string | null> {
-  const { countryCode } = await client.get<{ countryCode: string | null }>(
+  const { countryCode } = await client.get<{ countryCode?: string | null }>(
     API_ENDPOINTS.geocodeCountry,
     { lat: String(lat), lng: String(lng) },
     options,
   );
-  return countryCode;
+  return countryCode ?? null;
 }

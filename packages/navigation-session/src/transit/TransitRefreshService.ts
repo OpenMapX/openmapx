@@ -12,7 +12,7 @@ import { REQUEST_TIMEOUT_MS } from "./refreshState";
 
 export { MAX_JOURNEY_CONCURRENCY } from "./journeyCaptures";
 
-/** Native owns the rotating handle and classifies failures for bounded replay. */
+/** Asks for live times with the rotating handle and classifies failures for bounded replay. */
 
 export type RefreshOutcome =
   | {

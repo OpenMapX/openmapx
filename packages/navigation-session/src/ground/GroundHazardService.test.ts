@@ -154,6 +154,8 @@ describe("GroundHazardService", () => {
     it("stays unknown when the lookup fails, and is not asked for twice", async () => {
       const failed = await ask({ ...answers, [COUNTRY]: new Error("offline") }, spans(null));
       expect(answered(failed.outcome).alerts.items[0]?.countries).toEqual([null, null]);
+      const nameless = await ask({ ...answers, [COUNTRY]: {} }, spans(null));
+      expect(answered(nameless.outcome).alerts.items[0]?.countries).toEqual([null, null]);
 
       const known: RoadHazards = {
         incidents: [],

@@ -22,7 +22,7 @@ import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
  *
  * Where a route passes one place twice and the trip goes back to the earlier
  * pass, its cues are due again. They get identifiers of their own, because the
- * native audio module speaks each one only once.
+ * app's audio module speaks each one only once.
  *
  * Localisation happens here, in TypeScript, against the same catalogs the web
  * app uses — not in Swift or Kotlin. Two implementations of the same sentence
