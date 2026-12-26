@@ -180,6 +180,48 @@ export async function getSecret(integrationId: string, key: string): Promise<str
   }
 }
 
+export type IntegrationSecretRow = typeof integrationSecret.$inferSelect;
+
+/** Decrypts a set of raw `integration_secret` rows for one integration, omitting corrupted rows. */
+export function decryptVaultSecretRows(
+  integrationId: string,
+  rows: readonly Pick<IntegrationSecretRow, "key" | "ciphertext" | "iv" | "tag" | "keyVersion">[],
+): Record<string, string> {
+  if (rows.length === 0 || !isSecretsConfigured()) return {};
+  const result: Record<string, string> = {};
+  for (const row of rows) {
+    try {
+      result[row.key] = decrypt(row, secretAad.integrationSecret(integrationId, row.key));
+    } catch (err) {
+      processLogger.warn(
+        { component: "secrets", err, integrationId, secretKey: row.key },
+        "Failed to decrypt a secret",
+      );
+    }
+  }
+  return result;
+}
+
+/**
+ * Bulk-loads all `integration_secret` rows grouped by integration id for
+ * generation-wide config resolution. Returns an empty map without querying the
+ * database when the secrets key is not configured.
+ */
+export async function loadAllVaultSecretRows(): Promise<Map<string, IntegrationSecretRow[]>> {
+  if (!isSecretsConfigured()) return new Map();
+  const rows = await db.select().from(integrationSecret);
+  if (!Array.isArray(rows)) {
+    throw new Error("Unexpected integration_secret query result");
+  }
+  const byIntegration = new Map<string, IntegrationSecretRow[]>();
+  for (const row of rows) {
+    const list = byIntegration.get(row.integrationId);
+    if (list) list.push(row);
+    else byIntegration.set(row.integrationId, [row]);
+  }
+  return byIntegration;
+}
+
 /** Resolve all decrypted vault secrets for an integration in a single DB query. */
 export async function resolveVaultSecrets(integrationId: string): Promise<Record<string, string>> {
   if (!isSecretsConfigured()) return {};
@@ -188,18 +230,7 @@ export async function resolveVaultSecrets(integrationId: string): Promise<Record
       .select()
       .from(integrationSecret)
       .where(eq(integrationSecret.integrationId, integrationId));
-    const result: Record<string, string> = {};
-    for (const row of rows) {
-      try {
-        result[row.key] = decrypt(row, secretAad.integrationSecret(integrationId, row.key));
-      } catch (err) {
-        processLogger.warn(
-          { component: "secrets", err, integrationId, secretKey: row.key },
-          "Failed to decrypt a secret",
-        );
-      }
-    }
-    return result;
+    return decryptVaultSecretRows(integrationId, rows);
   } catch (err) {
     processLogger.warn(
       { component: "secrets", err, integrationId },
