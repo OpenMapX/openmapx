@@ -287,4 +287,30 @@ describe("createConfiguredAiProvider", () => {
       order: ["OpenAI"],
     });
   });
+
+  it("defers lazy model loading until parseQuery and retries if an initial load fails", async () => {
+    const model = new MockLanguageModelV4({ doGenerate: generation(JSON.stringify(WIRE_INTENT)) });
+    let attempts = 0;
+    const loader = vi.fn(async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("transient load failure");
+      return model;
+    });
+    const provider = createAiSdkNlpProvider({
+      id: "lazy-test",
+      label: "Lazy Test",
+      model: loader,
+      timeoutMs: 3_000,
+      requiresNetwork: false,
+      cloudProcessors: [],
+      cacheKey: "lazy:test",
+    });
+
+    expect(loader).not.toHaveBeenCalled();
+    await expect(provider.parseQuery("museums", CTX)).rejects.toThrow("transient load failure");
+    await expect(provider.parseQuery("museums", CTX)).resolves.toMatchObject({ confidence: 0.9 });
+    await expect(provider.parseQuery("museums", CTX)).resolves.toMatchObject({ confidence: 0.9 });
+    // Loaded once on failed attempt + once on recovery, then cached for the third call.
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
 });
