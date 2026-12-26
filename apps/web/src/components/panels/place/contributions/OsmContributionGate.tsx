@@ -16,6 +16,9 @@ import {
   FreshSignInPrompt,
   useCredentialRefusalMessage,
 } from "@/components/auth/freshSignIn";
+import { useMountedOwner } from "@/components/auth/useMountedOwner";
+import { ACCOUNT_CHANGE_OUTCOME_TEXT } from "@/lib/mobile/systemAuth";
+import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 
 /** The marker the OAuth callback carries back. Deliberately a boolean only. */
 export const OSM_CONTRIBUTE_CALLBACK_PARAM = MAP_INTENT_PARAMS.osmContribution;
@@ -23,14 +26,33 @@ export const OSM_CONTRIBUTE_CALLBACK_PARAM = MAP_INTENT_PARAMS.osmContribution;
 export type OsmContributionIntent = "edit" | "note";
 
 /**
- * The scope set for this contribution action. Better Auth 1.7 retains scopes
- * already granted on the linked account, so this request names only the base
- * identity scopes and the action currently being authorized.
+ * The scope set for this contribution action. The token for this request replaces
+ * the stored one, so it also names what the account already allows.
  */
-export function linkScopesFor(intent: OsmContributionIntent): string[] {
+export function linkScopesFor(
+  intent: OsmContributionIntent,
+  granted: Pick<OsmContributionCapabilities, "canWriteApi" | "canWriteNotes">,
+): string[] {
   const scopes = ["openid", "read_prefs"];
-  scopes.push(intent === "edit" ? "write_api" : "write_notes");
+  if (intent === "edit" || granted.canWriteApi) scopes.push("write_api");
+  if (intent === "note" || granted.canWriteNotes) scopes.push("write_notes");
   return scopes;
+}
+
+/** Whether the operator lets people take this contribution action at all. */
+export function isOffered(
+  intent: OsmContributionIntent,
+  capabilities: Pick<OsmContributionCapabilities, "enabled" | "directEditingEnabled">,
+): boolean {
+  return capabilities.enabled && (intent === "note" || capabilities.directEditingEnabled);
+}
+
+/** Whether the linked OpenStreetMap account granted what this contribution action needs. */
+export function isPermitted(
+  intent: OsmContributionIntent,
+  capabilities: OsmContributionCapabilities,
+): boolean {
+  return intent === "edit" ? capabilities.canWriteApi : capabilities.canWriteNotes;
 }
 
 /** Same-origin return URL carrying only a boolean reopen marker. */
@@ -47,13 +69,15 @@ interface Props {
   isError: boolean;
   /** True when the person has typed something that navigation would discard. */
   hasUnsentInput: boolean;
-  onRetry: () => void;
+  /** Reads the capabilities again. */
+  onRetry: () => Promise<{ data: OsmContributionCapabilities | undefined; isError: boolean }>;
 }
 
 /**
  * Explains, and resolves, why contributing is not possible yet. Every action
  * either calls Better Auth's own link method or follows a trusted URL the
- * server supplied — never one built here.
+ * server supplied — never one built here. In the installed app the link method
+ * runs in the system browser, and this page stays as it is.
  */
 export function OsmContributionGate({
   intent,
@@ -64,10 +88,15 @@ export function OsmContributionGate({
   onRetry,
 }: Props) {
   const t = useTranslations("osmContributions");
+  const tMobile = useTranslations("mobileAuth");
+  const systemAuth = useSystemAuth();
+  const route = systemAuth.routeFor("link-provider");
   const refusalMessage = useCredentialRefusalMessage();
   // Linking OpenStreetMap for the first time needs a recent sign-in; more
   // scopes for an account that is already linked never do.
   const [refusal, setRefusal] = useState<AccountMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const captureMounted = useMountedOwner(null);
 
   if (isLoading) {
     return (
@@ -90,14 +119,48 @@ export function OsmContributionGate({
     );
   }
 
-  const authorize = async () => {
-    setRefusal(null);
+  if (!capabilities.enabled) {
+    return <Panel title={t("gateUnavailableTitle")} body={t("errorFeatureDisabled")} />;
+  }
+
+  const authorizeInBrowser = async () => {
+    const outcome = await systemAuth.runSystemAuth("link-provider");
+    // Whatever the outcome says: closing the browser does not undo a permission given there.
+    await onRetry();
+    // Only seen if this gate is still needed, so "ok" did not bring the permission either.
+    setRefusal({
+      type: "error",
+      text:
+        outcome === "ok" ? t("gateStillMissing") : tMobile(ACCOUNT_CHANGE_OUTCOME_TEXT[outcome]),
+    });
+  };
+
+  const authorizeInPage = async () => {
+    const isMounted = captureMounted();
+    // The new token replaces the old one, so it has to name what is allowed by now.
+    const { data: granted, isError: unread } = await onRetry();
+    if (!isMounted() || unread || !granted) return;
+    if (!isOffered(intent, granted) || isPermitted(intent, granted)) return;
     const { error } = await authClient.linkSocial({
       provider: "openstreetmap",
       callbackURL: callbackUrlFor(window.location.href),
-      scopes: linkScopesFor(intent),
+      scopes: linkScopesFor(intent, granted),
     });
     if (error) setRefusal(refusalMessage(error));
+  };
+
+  const authorize = async () => {
+    setRefusal(null);
+    if (route !== "in-page" && route !== "system-browser") {
+      setRefusal({ type: "error", text: tMobile("changeNeedsUpdate") });
+      return;
+    }
+    setBusy(true);
+    try {
+      await (route === "in-page" ? authorizeInPage() : authorizeInBrowser());
+    } finally {
+      setBusy(false);
+    }
   };
 
   const refusalNotice =
@@ -112,7 +175,7 @@ export function OsmContributionGate({
       <Panel title={t("gateLinkTitle")} body={t("gateLinkBody")}>
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize}>
+        <Button variant="contained" disabled={busy} onClick={authorize}>
           {t("gateLinkAction")}
         </Button>
       </Panel>
@@ -134,7 +197,7 @@ export function OsmContributionGate({
       <Panel title={t("gateScopeTitle")} body={t("gateScopeBody")}>
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize}>
+        <Button variant="contained" disabled={busy} onClick={authorize}>
           {t("gateScopeAction")}
         </Button>
       </Panel>
@@ -167,8 +230,7 @@ export function OsmContributionGate({
     );
   }
 
-  const permitted = intent === "edit" ? capabilities.canWriteApi : capabilities.canWriteNotes;
-  if (!permitted) {
+  if (!isPermitted(intent, capabilities)) {
     return (
       <Panel
         title={t("gateScopeTitle")}
@@ -176,14 +238,14 @@ export function OsmContributionGate({
       >
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize}>
+        <Button variant="contained" disabled={busy} onClick={authorize}>
           {t("gateScopeAction")}
         </Button>
       </Panel>
     );
   }
 
-  if (intent === "edit" && !capabilities.directEditingEnabled) {
+  if (!isOffered(intent, capabilities)) {
     return <Panel title={t("gateUnavailableTitle")} body={t("errorDirectEditingDisabled")} />;
   }
 

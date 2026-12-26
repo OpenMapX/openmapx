@@ -159628,9 +159628,7 @@
                   "purpose": {
                     "type": "string",
                     "enum": [
-                      "sign-in",
-                      "link-provider",
-                      "add-passkey"
+                      "sign-in"
                     ]
                   },
                   "codeChallenge": {

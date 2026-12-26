@@ -49,7 +49,7 @@ describe("redeemSystemAuth", () => {
     const h = deps();
 
     await expect(redeemSystemAuth(HANDOFF, h.deps)).resolves.toBe("ok");
-    expect(nth(h.calls, 0).url).toBe("https://api.example.test/mobile-auth/exchange");
+    expect(nth(h.calls, 0).url).toBe("https://api.example.test/api/mobile-auth/exchange");
     // Better Auth's own verify is what actually sets the cookie.
     expect(h.verified).toEqual(["ott-value"]);
     expect(h.refreshed()).toBe(1);

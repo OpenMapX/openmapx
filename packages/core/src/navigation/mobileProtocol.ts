@@ -206,6 +206,10 @@ export const NATIVE_TO_WEB_TYPES = [
   "voice.event",
 ] as const;
 
+/** What a person can do in the system browser for the app. A closed list, never a URL. */
+export const AUTH_PURPOSES = ["sign-in", "link-provider", "add-passkey"] as const;
+export type AuthPurpose = (typeof AUTH_PURPOSES)[number];
+
 export type WebToNativeType = (typeof WEB_TO_NATIVE_TYPES)[number];
 export type NativeToWebType = (typeof NATIVE_TO_WEB_TYPES)[number];
 
@@ -804,7 +808,7 @@ const webToNativeStrict = z.discriminatedUnion("type", [
          * verifier that had left the device, which defeats the point of having
          * one.
          */
-        purpose: z.enum(["sign-in", "link-provider", "add-passkey"]),
+        purpose: z.enum(AUTH_PURPOSES),
       })
       .strict(),
   ),

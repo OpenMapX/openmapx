@@ -188,6 +188,8 @@ export {
   prepareManeuverPositions,
 } from "./maneuverPosition";
 export {
+  AUTH_PURPOSES,
+  type AuthPurpose,
   type CarDestination,
   type CarDestinations,
   carDestinationSchema,
