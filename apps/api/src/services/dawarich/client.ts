@@ -142,7 +142,8 @@ export class DawarichClient {
     return this.request("/api/v1/settings", settingsSchema, this.limits.timelineOrSettingsMaxBytes);
   }
 
-  async getTimeline(range: DawarichRange, distanceUnit: string): Promise<DawarichTimelineResponse> {
+  /** Dawarich answers in the user's current distance unit and names it in each day's summary. */
+  async getTimeline(range: DawarichRange): Promise<DawarichTimelineResponse> {
     return this.request(
       "/api/v1/timeline",
       timelineResponseSchema,
@@ -150,7 +151,6 @@ export class DawarichClient {
       {
         start_at: range.startAt,
         end_at: range.endAt,
-        distance_unit: distanceUnit,
         ...PRIVACY_ZONES,
       },
     );
