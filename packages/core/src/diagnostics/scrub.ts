@@ -56,9 +56,9 @@ export function normalizeDiagnosticLine(line: string): string {
         // biome-ignore lint/suspicious/noControlCharactersInRegex: detect interrupted keys before spacing controls.
         /(?<![\w\x00-\x1f\x7f\p{Cf}\p{M}-])[\w\x00-\x1f\x7f\p{Cf}\p{M}-]+(?=["']? *[:=])/gu,
         (key) => {
-          // A word before the interrupted key can belong to the line above it.
+          // Join no more than the key needs: what stands before it can belong to the line above.
           const parts = key.split(/[^\w-]+/);
-          for (let from = 0; from < parts.length - 1; from++) {
+          for (let from = parts.length - 1; from >= 0; from--) {
             const joined = parts.slice(from).join("");
             if (isCredentialKey(joined)) return [...parts.slice(0, from), joined].join(" ");
           }

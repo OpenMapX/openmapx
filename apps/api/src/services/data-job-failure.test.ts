@@ -13,6 +13,8 @@ describe("dataJobMessage", () => {
     "fetch exited 1: process failed\npass\nword=synthetic-key",
     "fetch exited 1: script pass\n  word=synthetic-key",
     "fetch exited 1: \u001b[31mto\u001b[0mken: synthetic-key",
+    "fetch exited 1: Headers:\n  X-Api-Key: synthetic-key-1\n  X-Auth-Token: synthetic-key-2",
+    "fetch exited 1: X-Api-Key: synthetic-key-1\nX-Api-K\ney: synthetic-key-2",
   ])("hides a credential in %j", (message) => {
     const shown = dataJobMessage(message);
     expect(shown).toMatch(/^fetch exited 1: /);
