@@ -95,7 +95,8 @@ function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: stri
   const dayQuery = usePersonalTimelineDay(ownerId, date, true);
   const selectedEntryId = usePersonalTimelineStore((state) => state.selectedEntryId);
   const selectEntry = usePersonalTimelineStore((state) => state.selectEntry);
-  const day = dayQuery.data?.date === date ? dayQuery.data : null;
+  // Like the panel, show nothing of a day that could not be read again.
+  const day = dayQuery.data?.date === date && !dayQuery.error ? dayQuery.data : null;
   const group = useMemo(
     () => (day ? buildTimelineLayerGroup(day, selectedEntryId) : null),
     [day, selectedEntryId],

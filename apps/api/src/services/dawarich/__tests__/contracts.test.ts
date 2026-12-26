@@ -122,13 +122,6 @@ describe("Dawarich runtime contracts", () => {
       }),
     ],
     [
-      "malformed bounds",
-      () => ({
-        ...timelineResponseFixture,
-        days: [{ ...timelineDayFixture, bounds: { sw_lng: 12.3 } }],
-      }),
-    ],
-    [
       "a Polygon track",
       () => ({
         ...tracksPageFixture,

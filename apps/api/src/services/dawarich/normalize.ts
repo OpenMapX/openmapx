@@ -4,6 +4,7 @@ import type {
   PersonalTimelineVisitV1,
 } from "@openmapx/core";
 import type { DawarichTimelineDay, DawarichTrackFeatureCollection } from "./contracts";
+import { DAWARICH_LIMITS } from "./limits";
 
 export interface NormalizeDawarichDayInput {
   day: DawarichTimelineDay;
@@ -22,9 +23,9 @@ function toIsoString(value: string): string {
 function normalizeVisit(
   visit: Extract<DawarichTimelineDay["entries"][number], { type: "visit" }>,
 ): PersonalTimelineVisitV1 {
-  // In Dawarich's own order.
-  const position = visit.place ?? visit.area ?? visit.center;
-  const location = position ? { longitude: position.lng, latitude: position.lat } : null;
+  // In Dawarich's own order. A hidden place stays hidden instead of falling back to its area.
+  const { lat, lng } = visit.place ?? visit.area ?? visit.center ?? { lat: null, lng: null };
+  const location = lat === null || lng === null ? null : { longitude: lng, latitude: lat };
   return {
     type: "visit",
     id: String(visit.visit_id),
@@ -89,22 +90,27 @@ function visitCollection(
   };
 }
 
-/** The extent of a day. Dawarich leaves out visits it locates by an area. */
-function dayBounds(
-  stated: DawarichTimelineDay["bounds"],
-  visits: ReturnType<typeof visitCollection>,
-): PersonalTimelineDayV1["bounds"] {
-  const positions = visits.features.map((feature) => feature.geometry.coordinates);
-  if (stated) positions.push([stated.sw_lng, stated.sw_lat], [stated.ne_lng, stated.ne_lat]);
-  if (positions.length === 0) return null;
-  const longitudes = positions.map(([longitude = 0]) => longitude);
-  const latitudes = positions.map(([, latitude = 0]) => latitude);
-  return [
-    Math.min(...longitudes),
-    Math.min(...latitudes),
-    Math.max(...longitudes),
-    Math.max(...latitudes),
+/**
+ * The extent of what the map shows. Dawarich states one too, but it leaves out
+ * visits at an area and could reveal where a hidden visit is.
+ */
+function dayBounds({
+  tracks,
+  visits,
+}: PersonalTimelineDayV1["map"]): PersonalTimelineDayV1["bounds"] {
+  const positions = [
+    ...visits.features.map((feature) => feature.geometry.coordinates),
+    ...tracks.features.flatMap((feature) => feature.geometry.coordinates),
   ];
+  if (positions.length === 0) return null;
+  let [west, south, east, north] = [180, 90, -180, -90];
+  for (const [longitude = 0, latitude = 0] of positions) {
+    west = Math.min(west, longitude);
+    south = Math.min(south, latitude);
+    east = Math.max(east, longitude);
+    north = Math.max(north, latitude);
+  }
+  return [west, south, east, north];
 }
 
 export function normalizeDawarichDay(input: NormalizeDawarichDayInput): PersonalTimelineDayV1 {
@@ -119,22 +125,23 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
         type: "FeatureCollection" as const,
         features: input.tracks.features.flatMap((feature) => {
           const id = String(feature.properties.id);
-          return journeyTrackIds.has(id)
-            ? [
-                {
-                  type: "Feature" as const,
-                  geometry: feature.geometry,
-                  properties: { id },
-                },
-              ]
-            : [];
+          if (!journeyTrackIds.has(id)) return [];
+          const { type, coordinates } = feature.geometry;
+          return (type === "LineString" ? [coordinates] : coordinates).map((line) => ({
+            type: "Feature" as const,
+            geometry: { type: "LineString" as const, coordinates: line },
+            properties: { id },
+          }));
         }),
       }
     : emptyLineCollection();
   const visits = visitCollection(entries);
   const warnings: PersonalTimelineDayV1["warnings"] = [];
   if (input.trackFetchFailed) warnings.push("TRACK_GEOMETRY_UNAVAILABLE");
-  if (input.acceptedPartialTrackPageLimit) warnings.push("PARTIAL_TRACK_PAGE_LIMIT");
+  // The pages were counted in tracks, which can hold several lines each.
+  const linesLeftOut = tracks.features.splice(DAWARICH_LIMITS.maxTrackFeaturesPerDay).length > 0;
+  if (input.acceptedPartialTrackPageLimit || linesLeftOut)
+    warnings.push("PARTIAL_TRACK_PAGE_LIMIT");
 
   return {
     version: 1,
@@ -147,7 +154,7 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
       movingMinutes: input.day.summary.time_moving_minutes,
       stationaryMinutes: input.day.summary.time_stationary_minutes,
     },
-    bounds: dayBounds(input.day.bounds, visits),
+    bounds: dayBounds({ tracks, visits }),
     entries,
     map: { tracks, visits },
     capabilities: {

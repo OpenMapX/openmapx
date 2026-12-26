@@ -1,7 +1,23 @@
-import { PERSONAL_TIMELINE_QUERY_KEY, usePersonalTimelineStore } from "@openmapx/core";
+import {
+  API_ENDPOINTS,
+  apiClient,
+  PANEL,
+  PERSONAL_TIMELINE_QUERY_KEY,
+  type PersonalTimelineDayV1,
+  type TimelineConnectionView,
+  usePersonalTimelineStore,
+  useSidebarStore,
+} from "@openmapx/core";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, createTestQueryClient, render, waitFor } from "@/test";
+import {
+  act,
+  createFakeMap,
+  createQueryWrapper,
+  createTestQueryClient,
+  render,
+  waitFor,
+} from "@/test";
 
 const session = { current: { data: null as unknown, isPending: false } };
 vi.mock("@openmapx/core", async (importOriginal) => {
@@ -9,12 +25,26 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   return { ...actual, useSession: () => session.current };
 });
 
+const fake = createFakeMap();
+const fitBounds = vi.fn();
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMap: () => ({ mapRef: { current: fake.map }, mapReady: true, styleVersion: 0, fitBounds }),
+}));
+
+import {
+  PERSONAL_TIMELINE_VISITS_SOURCE_ID,
+  TimelineMapLayer,
+} from "@/components/map/layers/TimelineMapLayer";
 import { PersonalTimelineSessionGuard } from "./PersonalTimelineSessionGuard";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   onlineManager.setOnline(true);
   session.current = { data: null, isPending: false };
-  usePersonalTimelineStore.getState().resetForSession();
+  act(() => {
+    usePersonalTimelineStore.getState().resetForSession();
+    useSidebarStore.getState().closeAll();
+  });
 });
 
 function seedPrivateState() {
@@ -122,5 +152,86 @@ describe("PersonalTimelineSessionGuard", () => {
       client.getMutationCache().findAll({ mutationKey: PERSONAL_TIMELINE_QUERY_KEY, exact: false }),
     ).toEqual([]);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("keeps the days read while the timeline is open and none after it closes", async () => {
+    const connection: TimelineConnectionView = {
+      connected: true,
+      connection: {
+        mode: "external",
+        publicOrigin: "https://dawarich.example.test",
+        displayName: "Dawarich",
+        upstreamEmail: null,
+        timeZone: "Etc/UTC",
+        distanceUnit: "km",
+        status: "connected",
+        validatedAt: "2026-08-09T10:00:00.000Z",
+        lastReadAt: null,
+      },
+      managed: { available: false, healthy: false, publicOrigin: null, reason: "disabled" },
+    };
+    const day = (date: string): PersonalTimelineDayV1 => ({
+      version: 1,
+      date,
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+      summary: { totalDistance: 0, placesVisited: 1, movingMinutes: 0, stationaryMinutes: 30 },
+      bounds: [13.4, 52.5, 13.4, 52.5],
+      entries: [],
+      map: {
+        tracks: { type: "FeatureCollection", features: [] },
+        visits: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { id: `visit-${date}` },
+              geometry: { type: "Point", coordinates: [13.4, 52.5] },
+            },
+          ],
+        },
+      },
+      capabilities: { trackGeometry: true, elevation: false },
+      warnings: [],
+    });
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockImplementation(async (url) =>
+        url === API_ENDPOINTS.timelineConnection ? connection : day(url.slice(-10)),
+      );
+    const choose = (date: string) =>
+      act(() => usePersonalTimelineStore.getState().setSelectedDate(date));
+    const shown = () => fake.state.sources.get(PERSONAL_TIMELINE_VISITS_SOURCE_ID)?.data;
+
+    session.current = { data: { user: { id: "user-a" } }, isPending: false };
+    render(
+      <>
+        <PersonalTimelineSessionGuard />
+        <TimelineMapLayer />
+      </>,
+      { wrapper: createQueryWrapper(createTestQueryClient()) },
+    );
+    act(() => useSidebarStore.getState().openSidebar(PANEL.TIMELINE));
+    choose("2026-08-08");
+    await waitFor(() => expect(shown()).toEqual(day("2026-08-08").map.visits));
+    choose("2026-08-09");
+    await waitFor(() => expect(shown()).toEqual(day("2026-08-09").map.visits));
+    get.mockClear();
+    choose("2026-08-08");
+    expect(shown()).toEqual(day("2026-08-08").map.visits);
+    expect(get).not.toHaveBeenCalled();
+
+    // Whatever is shown from here on, no new answer has arrived.
+    get.mockReturnValue(new Promise(() => {}));
+    fitBounds.mockClear();
+    act(() => useSidebarStore.getState().closeAll());
+    act(() => useSidebarStore.getState().openSidebar(PANEL.TIMELINE));
+    for (const date of ["2026-08-08", "2026-08-09"]) {
+      choose(date);
+      const url = `${API_ENDPOINTS.timelineDay}/${date}`;
+      await waitFor(() => expect(get.mock.calls.map(([called]) => called)).toContain(url));
+      expect(shown()).toBeUndefined();
+    }
+    expect(fitBounds).not.toHaveBeenCalled();
   });
 });

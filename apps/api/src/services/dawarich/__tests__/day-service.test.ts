@@ -80,7 +80,7 @@ function transportResponse<T>(data: T, headers: Record<string, string> = {}): Sa
     text: JSON.stringify(data),
     status: 200,
     headers: new Headers(headers),
-    finalUrl: "https://timeline.example.test/api",
+    finalUrl: "https://timeline.example.test/api?mask_privacy_zones=true",
   };
 }
 

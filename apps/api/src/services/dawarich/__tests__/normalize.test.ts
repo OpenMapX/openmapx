@@ -1,8 +1,13 @@
 import { personalTimelineDayV1Schema } from "@openmapx/core";
 import { describe, expect, it } from "vitest";
-import { timelineDayFixture, visitEntryFixture } from "../__fixtures__/timeline-day";
+import {
+  journeyEntryFixture,
+  timelineDayFixture,
+  visitEntryFixture,
+} from "../__fixtures__/timeline-day";
 import { trackFeatureFixture, tracksPageFixture } from "../__fixtures__/tracks-page";
 import { timelineResponseSchema } from "../contracts";
+import { DAWARICH_LIMITS } from "../limits";
 import { normalizeDawarichDay } from "../normalize";
 
 describe("normalizeDawarichDay", () => {
@@ -79,7 +84,6 @@ describe("normalizeDawarichDay", () => {
       tracks: tracksPageFixture,
     });
 
-    expect(result.bounds).toEqual([12.3, 45.6, 12.5, 45.8]);
     expect(result.entries.map((entry) => entry.type)).toEqual(["visit", "journey"]);
     expect(result.entries[0]).toMatchObject({
       type: "visit",
@@ -95,15 +99,31 @@ describe("normalizeDawarichDay", () => {
   });
 
   it.each([
-    ["grows the extent of the day", timelineDayFixture.bounds, [12.3, 45.6, 12.7, 45.8]],
-    ["is the extent of a day without one", null, [12.7, 45.7, 12.7, 45.7]],
-  ])("a visit at an area %s", (_, bounds, expected) => {
-    const visit = { ...visitEntryFixture, place: null, area: { lat: 45.7, lng: 12.7 } };
+    ["a visit at an area and a track", { lat: 45.9, lng: 12.7 }, true, [12.4, 45.7, 12.7, 45.9]],
+    ["a visit alone", { lat: 45.9, lng: 12.7 }, false, [12.7, 45.9, 12.7, 45.9]],
+    ["a track alone", { lat: null, lng: null }, true, [12.4, 45.7, 12.5, 45.8]],
+    ["nothing when the only visit is hidden", { lat: null, lng: null }, false, null],
+  ])("the extent of a day covers %s", (_, area, moved, expected) => {
+    const { days } = timelineResponseSchema.parse({
+      days: [
+        {
+          ...timelineDayFixture,
+          bounds: { sw_lng: 10, sw_lat: 40, ne_lng: 10, ne_lat: 40 },
+          entries: [
+            { ...visitEntryFixture, place: null, area },
+            ...(moved ? [journeyEntryFixture] : []),
+          ],
+        },
+      ],
+    });
+    const [day] = days;
+    if (!day) throw new Error("the response needs a day");
     const result = normalizeDawarichDay({
-      day: { ...timelineDayFixture, bounds, entries: [visit] },
+      day,
       selectedDate: "2026-01-02",
       timeZone: "Etc/UTC",
       distanceUnit: "km",
+      tracks: tracksPageFixture,
     });
     expect(result.bounds).toEqual(expected);
   });
@@ -146,6 +166,11 @@ describe("normalizeDawarichDay", () => {
     ],
     ["nothing", { place: null, area: null, center: null }, null],
     ["nothing in an older response", { place: null }, null],
+    [
+      "nothing in a privacy zone",
+      { place: { lat: null, lng: null }, area: { lat: 45.8, lng: 12.5 }, center: null },
+      null,
+    ],
   ])("locates a visit by %s", (_, position, coordinates) => {
     const { days } = timelineResponseSchema.parse({
       days: [{ ...timelineDayFixture, entries: [{ ...visitEntryFixture, ...position }] }],
@@ -199,9 +224,9 @@ describe("normalizeDawarichDay", () => {
     expect(normalizedJourney).not.toHaveProperty("dayDurationSeconds");
   });
 
-  it("normalizes an empty day with null bounds and no geometry", () => {
+  it("normalizes an empty day without bounds and geometry", () => {
     const result = normalizeDawarichDay({
-      day: { ...timelineDayFixture, entries: [], bounds: null },
+      day: { ...timelineDayFixture, entries: [] },
       selectedDate: "2026-01-02",
       timeZone: "Etc/UTC",
       distanceUnit: "km",
@@ -246,6 +271,64 @@ describe("normalizeDawarichDay", () => {
     expect(partial.map.tracks.features).toHaveLength(1);
     expect(partial.capabilities).toEqual({ trackGeometry: true, elevation: true });
     expect(partial.warnings).toEqual(["PARTIAL_TRACK_PAGE_LIMIT"]);
+  });
+
+  it("draws both sides of a track that crosses a privacy zone", () => {
+    const before: [number, number][] = [
+      [12.4, 45.7],
+      [12.5, 45.8],
+    ];
+    const after: [number, number][] = [
+      [12.7, 45.9],
+      [12.8, 46],
+    ];
+    const result = normalizeDawarichDay({
+      day: timelineDayFixture,
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+      tracks: {
+        type: "FeatureCollection",
+        features: [
+          {
+            ...trackFeatureFixture,
+            geometry: { type: "MultiLineString", coordinates: [before, after] },
+          },
+        ],
+      },
+    });
+
+    expect(personalTimelineDayV1Schema.parse(result)).toEqual(result);
+    expect(result.map.tracks.features).toEqual(
+      [before, after].map((coordinates) => ({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates },
+        properties: { id: "track-fixture-1" },
+      })),
+    );
+  });
+
+  it("says when the pieces of cut tracks exceed what a day may show", () => {
+    const line: Array<[number, number]> = [
+      [12.3, 45.6],
+      [12.4, 45.7],
+    ];
+    const coordinates = Array.from(
+      { length: DAWARICH_LIMITS.maxTrackFeaturesPerDay + 1 },
+      () => line,
+    );
+    const result = normalizeDawarichDay({
+      day: timelineDayFixture,
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+      tracks: {
+        type: "FeatureCollection",
+        features: [{ ...trackFeatureFixture, geometry: { type: "MultiLineString", coordinates } }],
+      },
+    });
+    expect(result.map.tracks.features).toHaveLength(DAWARICH_LIMITS.maxTrackFeaturesPerDay);
+    expect(result.warnings).toEqual(["PARTIAL_TRACK_PAGE_LIMIT"]);
   });
 
   it("joins tracks to selected-day journeys and omits unrelated geometry", () => {
