@@ -771,6 +771,18 @@ describe("operator admission through the installed API", () => {
     await expect(previewHostExtension({ id })).rejects.toThrow(/extension.json.*manifestSha256/);
     expect(mocks.run).toHaveBeenCalledOnce();
   });
+  it.each(["catalog-version", "manifest-digest"])(
+    "says who has to act when refreshing the catalog does not resolve %s",
+    async (reason) => {
+      mocks.run.mockResolvedValue({
+        exitCode: 0,
+        stdout: JSON.stringify({ outcome: "refused", reason }),
+      });
+      await expect(previewHostExtension({ id })).rejects.toThrow(
+        /Refresh catalogue.*Admin → Extensions.*catalog's maintainer/s,
+      );
+    },
+  );
   it("explains refusals using local messages", async () => {
     mocks.run.mockResolvedValue({
       exitCode: 0,

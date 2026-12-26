@@ -189,7 +189,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     });
 
     return {
-      entries: entries.map(({ catalogUrl: _catalogUrl, ...e }) => {
+      entries: entries.map(({ catalogUrl: _catalogUrl, versionFromManifest: _live, ...e }) => {
         const inst = installedMap.get(e.id);
         return {
           ...e,
@@ -228,11 +228,18 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     const entry = await getExtensionCatalogEntry(request.params.id);
     if (!entry) return reply.status(404).send({ error: "Not found" });
     const kill = await getKillSwitch();
+    const { catalogUrl: _catalogUrl, versionFromManifest, ...detail } = entry;
 
     let components: { kind: string; id: string }[] = [];
     try {
       const manifest = await resolveExtensionManifest(entry);
       components = coreServices.extensionComponentSummary(manifest);
+      // The manifest can be newer than what the store cached of it.
+      if (versionFromManifest) {
+        detail.version = manifest.version;
+        detail.minPlatform = manifest.platform;
+        detail.minWebPlatform = manifest.webPlatform;
+      }
     } catch (err) {
       request.log.warn(
         { errorClass: safeErrorClass(err) },
@@ -240,14 +247,13 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       );
     }
 
-    const { catalogUrl: _catalogUrl, ...detail } = entry;
     return {
       ...detail,
       componentList: components,
-      compatible: isExtensionCompatible(entry),
+      compatible: isExtensionCompatible(detail),
       platformVersion: PLATFORM_VERSION,
       removed: kill.removed.get(entry.id) ?? null,
-      critical: criticalAdvisoryFor(kill, entry.id, entry.version) ?? null,
+      critical: criticalAdvisoryFor(kill, entry.id, detail.version) ?? null,
     };
   });
 

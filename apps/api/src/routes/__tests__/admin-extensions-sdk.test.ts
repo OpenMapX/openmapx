@@ -17,7 +17,12 @@ import {
 } from "./helpers/extension-admin-fixtures";
 
 const session = mockAdminSession();
-const catalogEntry = { ...entry, catalogUrl: "https://example.test/catalog.json" };
+/** `entry` with the fields the store keeps to itself. */
+const catalogEntry = {
+  ...entry,
+  catalogUrl: "https://example.test/catalog.json",
+  versionFromManifest: true,
+};
 const getSession = vi.fn();
 vi.mock("../../auth", () => ({
   auth: { api: { getSession: (...args: unknown[]) => getSession(...args) } },
@@ -133,7 +138,7 @@ beforeEach(async () => {
   recorded.length = 0;
   registered.length = 0;
   getSession.mockResolvedValue(session);
-  catalog.mockResolvedValue([entry]);
+  catalog.mockResolvedValue([catalogEntry]);
   detail.mockResolvedValue(catalogEntry);
   resolve.mockResolvedValue(manifest);
   installedManifest.mockResolvedValue(manifest);
