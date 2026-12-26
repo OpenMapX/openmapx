@@ -85,7 +85,9 @@ function expectLauncherPrintRun(calls: ExternalCall[], cliImage: string) {
     ],
   });
 }
-let staged: { approved: Record<string, unknown>; state: string } | undefined;
+type ReleaseSnapshot = { approved: Record<string, unknown>; state: string };
+let staged: ReleaseSnapshot | undefined;
+let publishedBeforePreview: ReleaseSnapshot | undefined;
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -190,7 +192,22 @@ function setup() {
   };
   const publish = (approved: Record<string, unknown>) =>
     invoke("publish", { ...approved, expectedCandidateHash: candidateHash(candidate) });
-  return { read, update, invoke, prepare, inspect, stage, publish, candidate };
+  // All alias retries start at the same outage. Replay publication once,
+  // then restore the serialized state into each case's own directory.
+  const resumeAfterOutage = () => {
+    if (!publishedBeforePreview) {
+      const approved = stage();
+      update((state) => {
+        state.previewFailure = true;
+      });
+      expect(() => publish(approved)).toThrow();
+      expect(read().published).toBe(1);
+      publishedBeforePreview = { approved, state: readFileSync(statePath, "utf8") };
+    }
+    writeFileSync(statePath, publishedBeforePreview.state);
+    return structuredClone(publishedBeforePreview.approved);
+  };
+  return { read, update, invoke, prepare, inspect, stage, publish, resumeAfterOutage, candidate };
 }
 it("rejects a second eligible approver alongside the owner", () => {
   const t = setup();
@@ -260,12 +277,7 @@ it.each(
   ),
 )("does not repair a $mode published $image alias on retry", ({ mode, image }) => {
   const t = setup();
-  const approved = t.stage();
-  t.update((s) => {
-    s.previewFailure = true;
-  });
-  expect(() => t.publish(approved)).toThrow();
-  expect(t.read().published).toBe(1);
+  const approved = t.resumeAfterOutage();
   t.update((s) => {
     s.previewFailure = false;
     const ref = `ghcr.io/openmapx/${image}:2027.1.0-beta.1`;
