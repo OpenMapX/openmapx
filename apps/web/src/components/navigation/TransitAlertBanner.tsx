@@ -83,13 +83,16 @@ export function TransitAlertBanner({
 
   // Announce the most urgent alert once (keyed on its id), using the feed's
   // TTS-optimized text when present. Effect must precede the early return.
+  // The first progress of a trip can bring the prompt to board, which would cut
+  // off news that is already being spoken, so the news waits for that progress.
   const topAlert = shown[0];
   const topId = topAlert?.id;
+  const underway = transitProgress !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per distinct alert.
   useEffect(() => {
-    if (browserAuthority && topAlert && voiceEnabled)
+    if (browserAuthority && topAlert && voiceEnabled && underway)
       speak(topAlert.ttsTitle ?? topAlert.title, { wait: true });
-  }, [topId]);
+  }, [topId, underway]);
 
   if (shown.length === 0) return null;
 

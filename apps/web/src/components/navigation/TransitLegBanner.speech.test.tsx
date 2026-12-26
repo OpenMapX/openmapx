@@ -59,6 +59,25 @@ const walk: TripLeg = {
 };
 const S1 = "Board the S1 towards Wiesbaden on platform 3";
 
+function progressAt(
+  legIndex: number,
+  phase: TransitProgress["phase"],
+  extra: { lng?: number; offPlan?: boolean } = {},
+): TransitProgress {
+  return {
+    currentLegIndex: legIndex,
+    snapped: [extra.lng ?? 8.68, 50.11],
+    position: [extra.lng ?? 8.68, 50.11],
+    fractionAlongLeg: 0,
+    phase,
+    confidence: "gps",
+    stopCursor: 1,
+    deviationMeters: 0,
+    arrived: false,
+    offPlan: extra.offPlan,
+  };
+}
+
 function banner(
   leg: TripLeg,
   legIndex: number,
@@ -70,18 +89,7 @@ function banner(
       leg={leg}
       legIndex={legIndex}
       transfer={extra.transfer}
-      transitProgress={{
-        currentLegIndex: legIndex,
-        snapped: [extra.lng ?? 8.68, 50.11],
-        position: [extra.lng ?? 8.68, 50.11],
-        fractionAlongLeg: 0,
-        phase,
-        confidence: "gps",
-        stopCursor: 1,
-        deviationMeters: 0,
-        arrived: false,
-        offPlan: extra.offPlan,
-      }}
+      transitProgress={progressAt(legIndex, phase, extra)}
     />
   );
 }
@@ -276,21 +284,33 @@ describe("spoken transit prompts", () => {
     });
   });
 
-  it("says a change of platform after the prompt to board, not instead of it", () => {
+  it.each([
+    ["after a walk", [walk, ride], progressAt(0, "walking"), progressAt(1, "waiting-to-board")],
+    ["at the start of the trip", [ride], null, progressAt(0, "waiting-to-board")],
+  ])("says a change of platform after the prompt to board %s", (_, legs, before, after) => {
     const queue = speechQueue();
-    const legs = [walk, { ...ride, from: { ...ride.from, scheduledPlatformCode: "2" } }];
-    const trip = (legIndex: number, phase: TransitProgress["phase"]) => (
-      <>
-        {banner(nth(legs, legIndex), legIndex, phase)}
-        <TransitAlertBanner
-          itinerary={{ legs } as TripItinerary}
-          currentLegIndex={legIndex}
-          transitProgress={null}
-        />
-      </>
+    const changed = legs.map((leg) =>
+      leg === ride ? { ...ride, from: { ...ride.from, scheduledPlatformCode: "2" } } : leg,
     );
-    const { rerender } = render(trip(0, "walking"));
-    rerender(trip(1, "waiting-to-board"));
+    const trip = (transitProgress: TransitProgress | null) => {
+      const legIndex = transitProgress?.currentLegIndex ?? 0;
+      return (
+        <>
+          <TransitLegBanner
+            leg={nth(changed, legIndex)}
+            legIndex={legIndex}
+            transitProgress={transitProgress}
+          />
+          <TransitAlertBanner
+            itinerary={{ legs: changed } as TripItinerary}
+            currentLegIndex={legIndex}
+            transitProgress={transitProgress}
+          />
+        </>
+      );
+    };
+    const { rerender } = render(trip(before));
+    rerender(trip(after));
     expect(queue()).toEqual([S1, "S1: platform 3 (was 2)"]);
   });
 
