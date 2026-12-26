@@ -324,7 +324,8 @@ export function createDataExecutionRuntime(deps: {
   /** Settles an execution without a worker, trying again until it succeeds.
    * Resolves after the first attempt. While one fails, the row is interrupted, so
    * that operators see that it blocks new jobs. An unknown outcome also refuses
-   * live traffic, which has to go on while Valhalla works on the job's request. */
+   * live traffic. That has to go on while Valhalla works on the job's request, and
+   * a job with such a request is one that may have changed data. */
   async function recover(
     record: DataExecutionRecord,
     reason = WORKER_GONE,
@@ -352,7 +353,7 @@ export function createDataExecutionRuntime(deps: {
           if (latest && !isDataExecutionTerminal(latest.status))
             await store.checkpoint(id, latest.version, {
               status: latest.status.cancellationRequestedAt ? "cancel_pending" : "interrupted",
-              publication: error instanceof ValhallaPending ? record.status.publication : "unknown",
+              publication: error instanceof ValhallaPending ? "committed" : "unknown",
             });
         } catch {}
         return false;

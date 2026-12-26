@@ -515,6 +515,25 @@ it("uses server cancellation capability for an interrupted retained execution", 
   expect(await screen.findByRole("button", { name: "Cancel" })).not.toBeDisabled();
 });
 
+it("follows an interrupted data job until Data Manager has settled it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let settled = false;
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      job({
+        source: "data-manager",
+        status: settled ? "failed" : "interrupted",
+        cancelable: !settled,
+      }),
+    ),
+  );
+  mount(<JobDetail jobId="job-1" source="data-manager" />);
+  expect(await screen.findByRole("button", { name: "Cancel" })).toBeEnabled();
+  settled = true;
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull());
+});
+
 it("opens a direct source-qualified job even when the filtered list fails", async () => {
   const { adminTestHistory } = await import("@/test/adminNavigation");
   adminTestHistory.reset(

@@ -356,6 +356,13 @@ describe.skipIf(
             graphGeneration: "a".repeat(64),
           }),
         );
+      const left = await h.store.inspect(admitted.id);
+      // As a process leaves it that could not ask Valhalla before it died as well.
+      if (expired && left)
+        await h.store.checkpoint(admitted.id, left.version, {
+          status: "interrupted",
+          publication: "unknown",
+        });
       try {
         await next.reconcile();
         // Visible as waiting at once, also while Valhalla still has time left.
@@ -363,7 +370,7 @@ describe.skipIf(
           .poll(() => h.store.inspect(admitted.id), { timeout: 5_000 })
           .toMatchObject({
             finishedAt: null,
-            status: { status: "interrupted", publication: "not_started" },
+            status: { status: "interrupted", publication: "committed" },
           });
         expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
         const live = await h.admit(next, { kind: "traffic-live" }, async () => {});
