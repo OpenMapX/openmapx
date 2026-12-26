@@ -249,6 +249,48 @@ describe("canonical current route", () => {
     });
     expect(cached.payload).not.toMatchObject({ meta: { warnings: ["stale_cache"] } });
   });
+
+  it("coalesces 50 concurrent cold requests into one upstream call and isolates caller abort", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    let releaseUpstream: (() => void) | undefined;
+    const getCurrent = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof evidence>[]>((resolve) => {
+          releaseUpstream = () => resolve([evidence({ at: now, value: 55 })]);
+        }),
+    );
+    const ctx = context(provider(getCurrent));
+    Object.assign(ctx, { upstreamRuntime: new MemoryUpstreamRuntime(() => Date.parse(now)) });
+    setup(ctx);
+    const handler = ctx.registered.routes.find(({ path }) => path === "/current")?.handler;
+    if (!handler) throw new Error("current route missing");
+
+    const aborted = new AbortController();
+    const abortedReply = fakeReply();
+    const abortedPromise = handler(
+      routeRequest({ query: { lat: "52.52", lng: "13.405" }, signal: aborted.signal }),
+      abortedReply.reply,
+    );
+    const siblingReplies = Array.from({ length: 49 }, () => fakeReply());
+    const siblingPromises = siblingReplies.map((out) =>
+      handler(routeRequest({ query: { lat: "52.52", lng: "13.405" } }), out.reply),
+    );
+
+    await vi.waitFor(() => expect(releaseUpstream).toBeDefined());
+    aborted.abort(new Error("client_disconnected"));
+    await abortedPromise;
+    expect(abortedReply.state.statusCode).toBe(502);
+
+    releaseUpstream?.();
+    await Promise.all(siblingPromises);
+
+    expect(getCurrent).toHaveBeenCalledTimes(1);
+    for (const out of siblingReplies) {
+      expect(out.state.statusCode).toBe(200);
+      expect(out.state.payload).toMatchObject({ status: "ok" });
+    }
+  });
 });
 
 it("rejects two competing terms within one provider observation", async () => {
