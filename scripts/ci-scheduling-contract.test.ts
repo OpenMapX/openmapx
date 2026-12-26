@@ -88,7 +88,7 @@ describe("CI scheduling and context preservation", () => {
     }
   });
   it.each([
-    ["test-node", 4, "node"],
+    ["test-node", 6, "node"],
     ["test-web", 2, "'web*'"],
   ])("runs each partition of the complete project exactly once (%s)", (id, total, project) => {
     const job = ci.jobs[id];
