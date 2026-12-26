@@ -39,7 +39,7 @@ If someone lost both the authenticator app and the backup codes, run this comman
 openmapx users reset-two-factor person@example.org
 ```
 
-It turns two-factor authentication off and signs the account out everywhere. The person signs in with the password alone and can then set up two-factor authentication again, unless new enrollment is turned off. This also works for the only administrator.
+It turns two-factor authentication off and signs the account out everywhere. Password links sent before stop working, so run the command before you send a new one. The person signs in with the password alone and can then set up two-factor authentication again, unless new enrollment is turned off. This also works for the only administrator.
 
 Setup and reset links expire after one hour, work once and are replaced by a new invitation or reset. Limits are three mail actions per target and twenty per administrator per hour. Check **Settings → Email** and send a test if messages fail. The API queues verification, reset and email-code messages in memory. A restart can interrupt delivery. Look for the provider, error type and status code in the application log. The failure entry omits the message and recipient.
 

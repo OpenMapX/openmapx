@@ -55,7 +55,7 @@ import {
 } from "../../../services/data-manager/src/jobs/search-index/schema";
 import { pinnedRestoreReplayColumns } from "../../core/src/jobs/__tests__/restore-replay-columns";
 import { pgDumpToFile } from "../src/commands/backup-processes";
-import { execPsql } from "../src/commands/users";
+import { execPsql, resetTwoFactor } from "../src/commands/users";
 import { restoreBackup } from "../src/lib/backup-restore";
 import { databaseClientExec } from "../src/lib/database-session";
 import { backupRestoredInput, psqlMetaArgument, replayAndClose } from "../src/lib/restore-replay";
@@ -1711,6 +1711,84 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
     } finally {
       await psql(`ALTER DATABASE ${DATABASE} RESET timezone;`, "postgres");
     }
+  }, 120_000);
+
+  it("signs a person out everywhere when their second factor is reset", async () => {
+    await resetMigratedDatabase();
+    const manifests = join(fixture.root, "services", "postgis");
+    mkdirSync(manifests);
+    writeFileSync(
+      join(manifests, "service.json"),
+      JSON.stringify({
+        id: "postgis",
+        name: "PostGIS",
+        version: "1.0.0",
+        quality: "built-in",
+        container: { image: "t/x", tag: "latest", environment: { POSTGRES_DB: DATABASE } },
+      }),
+    );
+    const issue = (id: string, sessionId: string, userId: string) =>
+      `INSERT INTO oauth_access_token (id, token, client_id, user_id, session_id, scopes, created_at, expires_at)
+         VALUES ('${id}', '${id}', 'timeline', '${userId}', '${sessionId}', ARRAY['openid'], now(), now() + interval '1 hour');`;
+    await psql(
+      `INSERT INTO "user" (id, name, email, two_factor_enabled) VALUES ('ada', 'Ada', 'ada@example.test', true), ('ben', 'Ben', 'ben@example.test', true);
+       INSERT INTO session (id, token, user_id, impersonated_by, expires_at, updated_at)
+         SELECT id, id, user_id, impersonated_by, now() + interval '1 day', now()
+         FROM (VALUES ('laptop', 'ada', NULL), ('support', 'ben', 'ada'), ('ben-laptop', 'ben', NULL)) AS s (id, user_id, impersonated_by);
+       INSERT INTO two_factor (id, secret, backup_codes, user_id) VALUES ('ada-factor', 's', 'c', 'ada'), ('ben-factor', 's', 'c', 'ben');
+       INSERT INTO verification (id, identifier, value, expires_at)
+         SELECT identifier, identifier, value, now() + interval '30 days'
+         FROM (VALUES ('trust-device-ada', 'ada'), ('trust-device-ben', 'ben')) AS v (identifier, value);
+       INSERT INTO oauth_client (id, client_id, redirect_uris) VALUES ('timeline', 'timeline', '{}');
+       ${issue("ben-token", "ben-laptop", "ben")}`,
+    );
+
+    // A connected service is still being given this token when the command starts,
+    // and has it once the command waits for that.
+    const issuing = psql(
+      `BEGIN;
+       ${issue("late-token", "laptop", "ada")}
+       DO $$ BEGIN
+         FOR attempt IN 1..300 LOOP
+           PERFORM pg_sleep(0.1), pg_stat_clear_snapshot();
+           EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0);
+         END LOOP;
+       END $$;
+       COMMIT;`,
+    );
+    await vi.waitFor(
+      async () =>
+        expect(
+          await psql("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';"),
+        ).toBe("1"),
+      10_000,
+    );
+    const warned = vi.spyOn(console, "error").mockImplementation(() => {});
+    await resetTwoFactor("ada@example.test", fixture.root);
+    // It prints one ID; anything else would count as another matching account.
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+    await issuing;
+
+    expect(
+      await psql(
+        `SELECT id || ' ' || two_factor_enabled FROM "user" ORDER BY id;
+         SELECT id FROM session;
+         SELECT id FROM two_factor;
+         SELECT identifier FROM verification;
+         SELECT id || ' ' || (revoked IS NOT NULL) FROM oauth_access_token ORDER BY id;`,
+      ),
+    ).toBe(
+      [
+        "ada false",
+        "ben true",
+        "ben-laptop",
+        "ben-factor",
+        "trust-device-ben",
+        "ben-token false",
+        "late-token true",
+      ].join("\n"),
+    );
   }, 120_000);
 
   it("restores durable data before rebuilding search and place indexes", async () => {
