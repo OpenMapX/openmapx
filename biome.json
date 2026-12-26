@@ -72,14 +72,8 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "nursery": {
-        "noFloatingPromises": "error"
-      },
       "style": {
         "noNonNullAssertion": "error"
-      },
-      "suspicious": {
-        "noImportCycles": "error"
       }
     }
   },

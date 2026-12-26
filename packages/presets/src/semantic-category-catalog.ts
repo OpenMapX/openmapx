@@ -78,8 +78,17 @@ const GERMAN_CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   viewpoints: "Aussichtspunkte",
 });
 
-function selectorKey(key: string, value: string): string {
-  return `${key}=${value}`;
+function selectorKey(tags: Readonly<Record<string, string>>): string {
+  return Object.entries(tags)
+    .map(([key, value]) => `${key}=${value}`)
+    .sort()
+    .join("+");
+}
+
+function categorySelectors(categoryId: string): string[] {
+  return (CATEGORY_FILTERS[categoryId] ?? []).map(({ key, value, tags }) =>
+    selectorKey({ [key]: value, ...tags }),
+  );
 }
 
 function sortedUnique(values: Iterable<string>): string[] {
@@ -117,8 +126,7 @@ export function buildSemanticCategoryCatalog(): readonly SemanticCategoryDocumen
 
   const ownersBySelector = new Map<string, string[]>();
   for (const definition of executable) {
-    for (const { key, value } of CATEGORY_FILTERS[definition.id] ?? []) {
-      const selector = selectorKey(key, value);
+    for (const selector of categorySelectors(definition.id)) {
       const owners = ownersBySelector.get(selector) ?? [];
       if (!owners.includes(definition.id)) owners.push(definition.id);
       ownersBySelector.set(selector, owners);
@@ -161,7 +169,10 @@ export function buildSemanticCategoryCatalog(): readonly SemanticCategoryDocumen
     }
     const concrete = Object.entries(preset.concreteTags);
     if (concrete.length === 0) continue;
-    const owners = concrete.map(([key, value]) => ownerBySelector.get(selectorKey(key, value)));
+    const owner = ownerBySelector.get(selectorKey(preset.concreteTags));
+    const owners = owner
+      ? [owner]
+      : concrete.map(([key, value]) => ownerBySelector.get(selectorKey({ [key]: value })));
     if (owners.some((owner) => owner === undefined)) continue;
     const uniqueOwners = new Set(owners as string[]);
     if (uniqueOwners.size !== 1) continue;
@@ -191,9 +202,9 @@ export function buildSemanticCategoryCatalog(): readonly SemanticCategoryDocumen
       ...(localizedTerms?.de.values() ?? []),
     ]);
     const concepts = sortedUnique(
-      (CATEGORY_FILTERS[definition.id] ?? [])
-        .filter(({ key, value }) => ownerBySelector.get(selectorKey(key, value)) === definition.id)
-        .map(({ key, value }) => selectorKey(key, value)),
+      categorySelectors(definition.id).filter(
+        (selector) => ownerBySelector.get(selector) === definition.id,
+      ),
     );
     const germanLabel = GERMAN_CATEGORY_LABELS[definition.id];
     if (!germanLabel) throw new Error(`Missing German category label: ${definition.id}`);

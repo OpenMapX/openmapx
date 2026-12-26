@@ -5,6 +5,7 @@ import {
 } from "@openmapx/core/navigation";
 import { CONNECTIVITY_DEBOUNCE_MS } from "../connectivity/ConnectivityDriver";
 import { PREPARING_GRACE_MS } from "../lifecycle/NavigationRecoveryController";
+import { profileFor } from "../location/profiles";
 import { nth } from "../testing/nth";
 import { ARRIVAL_CUE_GRACE_MS } from "./arrival";
 import {
@@ -281,6 +282,41 @@ describe("a recovery hold on the shell", () => {
     expect((await harness.session())?.connectivity).toBe("offline");
     expect(harness.navigatingReports).toEqual([]);
   });
+
+  it.each(["ios", "android"] as const)(
+    "does not restart location when a chosen connection arrives before Resume (%s)",
+    async (os) => {
+      const phone = createFakePhone({ os });
+      phone.location.permission = "foreground";
+      phone.permissionScreens.disclosure = "foreground-only";
+      harness = await startForegroundHarness({ phone });
+      const { sessionId } = await harness.start(transitStartPackageFixture());
+
+      // The stops of the other connection are still being fetched meanwhile.
+      await harness.setVisible(false);
+      await harness.setVisible(true);
+      expect(harness.recoveryEvents.at(-1)).toBe("resume-required");
+      const itinerary = transitItineraryFixture();
+      const replaced = await harness.command(
+        "session.replace",
+        {
+          startPackage: transitStartPackageFixture({
+            itineraryFingerprint: "it-other-2",
+            itinerary: { ...itinerary, legs: itinerary.legs.slice(1) },
+            captures: [],
+          }),
+          expectedItineraryFingerprint: FIXTURE_FINGERPRINT,
+        },
+        { sessionId },
+      );
+
+      expect(replaced?.type).toBe("session.replaced");
+      expect(phone.location.running).toBe(false);
+
+      expect(await harness.navigation.recovery.resume()).toBe("session-started");
+      expect(phone.location.profile).toEqual(profileFor("transit-near-event", os));
+    },
+  );
 
   it(
     "reports guidance again once the user resumes",

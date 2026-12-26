@@ -36,6 +36,19 @@ describe("rankAndLimitPoiResults", () => {
     expect(results).toEqual([complete]);
   });
 
+  it("takes places without a name at one spot for the same only when their kind is", () => {
+    const toilets = { category: "toilets" };
+    const results = rankAndLimitPoiResults(
+      [
+        place("osm:node/1", "", [6.1, 50.75], toilets),
+        place("osm:way/1", "", [6.1, 50.75], toilets),
+        place("osm:node/2", "", [6.1, 50.75], { category: "drinking_water" }),
+      ],
+      BBOX,
+    );
+    expect(results.map(({ id }) => id)).toEqual(["osm:node/1", "osm:node/2"]);
+  });
+
   it("does not collapse nearby branches without corroborating identity", () => {
     const first = place("overture:1", "Tchibo", [6.1, 50.75]);
     const second = place("overture:2", "Tchibo", [6.1003, 50.75]);

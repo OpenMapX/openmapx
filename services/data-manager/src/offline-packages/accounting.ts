@@ -97,9 +97,11 @@ export interface OfflinePackageAccountingStore {
     candidate: OfflinePackageJobRecord,
     options: OfflinePackageAdmissionOptions,
   ): Promise<OfflinePackageAdmission>;
+  /** A reference that was last requested before `staleBeforeMs` does not keep the artifact. */
   removeUnreferencedArtifact(
     packageId: string,
     storage: OfflinePackageArtifactAccess,
+    staleBeforeMs?: number,
   ): Promise<OfflinePackageRemoval>;
   getOwnedJob(principal: string, jobId: string): Promise<OfflinePackageJobRecord | undefined>;
   loadRunnable(): Promise<OfflinePackageJobRecord[]>;
@@ -298,14 +300,16 @@ export class MemoryOfflinePackageAccountingStore implements OfflinePackageAccoun
         // Stage all quota effects. atomic() is a mutex, not rollback support.
         const refs = new Map(this.references.get(principal) ?? []);
         const removed = new Set<string>();
-        if (!refs.has(manifest.packageId)) {
+        if (!refs.has(manifest.packageId))
           this.evictForNewReference(refs, manifest.archive.byteLength, removed);
-          refs.set(manifest.packageId, {
-            packageId: manifest.packageId,
-            byteLength: manifest.archive.byteLength,
-            retainedAtMs: candidate.createdAtMs,
-          });
-        }
+        refs.set(manifest.packageId, {
+          packageId: manifest.packageId,
+          byteLength: manifest.archive.byteLength,
+          retainedAtMs: Math.max(
+            refs.get(manifest.packageId)?.retainedAtMs ?? 0,
+            candidate.createdAtMs,
+          ),
+        });
         const stored = shared ?? { record: cloneRecord(candidate), owners: new Set<string>() };
         const owned = stored.owners.has(principal);
         stored.record = {
@@ -351,11 +355,14 @@ export class MemoryOfflinePackageAccountingStore implements OfflinePackageAccoun
   async removeUnreferencedArtifact(
     packageId: string,
     storage: OfflinePackageArtifactAccess,
+    staleBeforeMs = 0,
   ): Promise<OfflinePackageRemoval> {
     return await this.atomic(async () => {
       if (
         this.isBeingPrepared(packageId) ||
-        [...this.references.values()].some((refs) => refs.has(packageId))
+        [...this.references.values()].some(
+          (refs) => (refs.get(packageId)?.retainedAtMs ?? -1) >= staleBeforeMs,
+        )
       )
         return { status: "retained" };
       return await removeOfflineArtifact(packageId, storage, () =>
@@ -454,7 +461,7 @@ export class MemoryOfflinePackageAccountingStore implements OfflinePackageAccoun
           refs.set(manifest.packageId, {
             packageId: manifest.packageId,
             byteLength: manifest.archive.byteLength,
-            retainedAtMs: stored.record.createdAtMs,
+            retainedAtMs: Date.parse(manifest.dataset.generatedAt),
           });
         }
         planned.set(principal, refs);

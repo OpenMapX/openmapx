@@ -55,7 +55,7 @@ import {
   prepareGenerationConfig,
   readInstalledLoadGates,
   setCompatibilityResolver,
-  setDisabledExtensionResolver,
+  setHeldBackExtensionResolver,
 } from "./integration-host-gates";
 import {
   errorMessage,
@@ -109,9 +109,9 @@ export {
   integrationConfigRefusal,
   resolveConfigWithSources,
   setCompatibilityResolver,
-  setDisabledExtensionResolver,
   setDisallowedIntegrationResolver,
   setDisallowedSourceResolver,
+  setHeldBackExtensionResolver,
   setInstalledIntegrationResolver,
   setIntegrationSourcesChangedHook,
   setRoadConditionsPolicyResolver,

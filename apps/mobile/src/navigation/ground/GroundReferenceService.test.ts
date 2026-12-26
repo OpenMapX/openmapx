@@ -1,4 +1,8 @@
-import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
+import {
+  cumulativeDistances,
+  type GroundMobileSession,
+  routeFingerprint,
+} from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import { GroundReferenceService } from "./GroundReferenceService";
@@ -115,6 +119,101 @@ describe("GroundReferenceService", () => {
     ]);
     const landmarkCall = calls.find((call) => call.path.endsWith("/landmarks"));
     expect((landmarkCall?.body as { points: unknown[] }).points).toHaveLength(2);
+  });
+
+  it("returns the speed limit of each matched point", async () => {
+    const { client } = fakeClient((path, body) =>
+      path.endsWith("/match")
+        ? {
+            ...MATCH,
+            points: GEOMETRY.map((_, i) => ({ edgeIndex: i < 6 ? 0 : 1 })),
+            edges: [
+              { endShapeIndex: 6, speedLimit: 50 },
+              { endShapeIndex: 12, speedLimit: 30 },
+            ],
+          }
+        : landmarkAnswer(body.points ?? []),
+    );
+    const outcome = await new GroundReferenceService({ apiOrigin: "https://x", client }).request({
+      requestId: "q1",
+      session: session(),
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      speedLimits: {
+        startIndex: 0,
+        byPoint: GEOMETRY.map((_, i) => (i < 6 ? 50 : 30)),
+      },
+    });
+  });
+
+  it("continues where the known stretch ends", async () => {
+    const known = session();
+    const covered = cumulativeDistances(GEOMETRY)[6];
+    if (covered === undefined) throw new Error("no such point");
+    known.payload.startPackage.signalsAlong = [];
+    known.payload.startPackage.signalSpans = [{ from: 0, to: covered }];
+    const rest = GEOMETRY.slice(6);
+    const { client, calls } = fakeClient((path) =>
+      path.endsWith("/match")
+        ? {
+            geometry: rest,
+            points: rest.map(() => ({ edgeIndex: 0 })),
+            edges: [{ endShapeIndex: 1, endNodeTrafficSignal: true, speedLimit: 70 }],
+          }
+        : { results: [{ candidates: [] }] },
+    );
+    const outcome = await new GroundReferenceService({ apiOrigin: "https://x", client }).request({
+      requestId: "q1",
+      session: known,
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      signalsAlong: [expect.closeTo(1_001, -1)],
+      signalSpans: [{ from: covered, to: expect.closeTo(1_716, -1) }],
+      speedLimits: { startIndex: 6, byPoint: rest.map(() => 70) },
+    });
+    const bodies = Object.fromEntries(
+      calls.map(({ path, body }) => [path.split("/").at(-1), body]),
+    );
+    expect((bodies.match as { trace: unknown[] }).trace).toHaveLength(rest.length);
+    // Only the turn at vertex 8: the one at vertex 4 lies in the known stretch.
+    expect(bodies.landmarks).toEqual({ points: [{ lat: 50.11, lon: GEOMETRY[8]?.[0] }] });
+  });
+
+  it("starts from a driver who is beyond the known stretch", async () => {
+    const ahead = session();
+    const cum = cumulativeDistances(GEOMETRY);
+    ahead.payload.startPackage.signalSpans = [{ from: 0, to: cum[2] ?? 0 }];
+    ahead.payload.progress = { alongMeters: (cum[7] ?? 0) + 50 };
+    const { client, calls } = fakeClient(answerAll);
+    const outcome = await new GroundReferenceService({ apiOrigin: "https://x", client }).request({
+      requestId: "q1",
+      session: ahead,
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      signalSpans: [{ from: cum[7], to: expect.closeTo(1_716, -1) }],
+    });
+    const match = calls.find(({ path }) => path.endsWith("/match"));
+    expect((match?.body as { trace: unknown[] }).trace[0]).toEqual({
+      lat: 50.11,
+      lng: GEOMETRY[7]?.[0],
+    });
+  });
+
+  it("asks nothing once the whole route is known", async () => {
+    const known = session();
+    known.payload.startPackage.signalSpans = [
+      { from: 0, to: cumulativeDistances(GEOMETRY).at(-1) ?? 0 },
+    ];
+    const { client, calls } = fakeClient(answerAll);
+    const outcome = await new GroundReferenceService({ apiOrigin: "https://x", client }).request({
+      requestId: "q1",
+      session: known,
+    });
+    expect(outcome).toMatchObject({ ok: false, code: "unsupported" });
+    expect(calls).toHaveLength(0);
   });
 
   it("sends its requests with credentials omitted", async () => {

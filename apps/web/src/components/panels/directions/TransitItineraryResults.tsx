@@ -42,11 +42,17 @@ export function openTransitItinerary(
   return index >= 0 ? itineraries[index] : undefined;
 }
 
-/** The trip's ends and the zones their times render in. */
-function useTripEnds(imported?: TransitItinerary) {
+/**
+ * The trip's ends and the zones their times render in. A segment of a trip with
+ * stops on the way runs between two of its waypoints.
+ */
+function useTripEnds(
+  imported?: TransitItinerary,
+  segment?: { fromIndex: number; toIndex: number },
+) {
   const waypoints = useDirectionsStore((s) => s.waypoints);
-  const origin = waypoints[0];
-  const destination = waypoints.at(-1);
+  const origin = waypoints.at(segment?.fromIndex ?? 0);
+  const destination = waypoints.at(segment?.toIndex ?? -1);
   const first = imported?.legs[0]?.from;
   const last = imported?.legs.at(-1)?.to;
   const zones = useTripTimeZones(
@@ -182,7 +188,10 @@ export function TransitItineraryDetails({
 }: TransitItineraryDetailsProps) {
   const tc = useTranslations("common");
   const { originLabel, destinationLabel, zones } = useTripEnds(
-    transit.isImported || transit.isChained ? itinerary : undefined,
+    transit.isImported ? itinerary : undefined,
+    transit.isChained
+      ? transit.chainQuery.data?.segments.find((segment) => segment.itinerary === itinerary)
+      : undefined,
   );
   const lowestCo2 = lowestCo2Grams(transit.itineraries);
   return (

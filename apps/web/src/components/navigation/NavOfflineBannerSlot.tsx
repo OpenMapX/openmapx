@@ -20,6 +20,7 @@ export function NavOfflineBannerSlot({ coverage }: Props) {
   const liveDataUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
   const offRoute = useNavigationStore((s) => s.offRoute);
   const rerouting = useNavigationStore((s) => s.status === "rerouting");
+  const browserNavigates = useNavigationStore((s) => s.navigationAuthority === "browser");
   const requestRerouteRetry = useNavigationStore((s) => s.requestRerouteRetry);
 
   return (
@@ -30,7 +31,7 @@ export function NavOfflineBannerSlot({ coverage }: Props) {
       coverage={coverage}
       offRoute={offRoute}
       rerouting={rerouting}
-      onRetryReroute={requestRerouteRetry}
+      onRetryReroute={browserNavigates ? requestRerouteRetry : undefined}
     />
   );
 }

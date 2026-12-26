@@ -472,9 +472,11 @@ describe("installed extensions", () => {
         id: "old",
         name: "Old one",
         enabled: false,
+        incompatible: true,
         disabledReason: "incompatible",
         hasUpdate: true,
       }),
+      installed({ id: "held", name: "Held back", incompatible: true }),
       installed({
         id: "run-adv",
         name: "Running advised",
@@ -507,6 +509,17 @@ describe("installed extensions", () => {
       within(row("Old one")).getByText("Disabled: not compatible with this OpenMapX version"),
     ).toBeInTheDocument();
     expect(within(row("Old one")).getByText(/Update it to a compatible version/)).toBeVisible();
+    expect(within(row("Held back")).queryByText("Enabled")).toBeNull();
+    expect(
+      within(row("Held back")).getByText(
+        "Enabled, but not loaded: not compatible with this OpenMapX version",
+      ),
+    ).toBeVisible();
+    expect(
+      within(row("Held back")).getByText(
+        "Its integrations are not loaded. Its services keep running. Disable it on the host, then update or uninstall it.",
+      ),
+    ).toBeVisible();
     expect(
       within(row("Running advised")).getByText("Running under a security advisory"),
     ).toBeInTheDocument();
@@ -537,7 +550,11 @@ describe("installed extensions", () => {
       "It does not stop code that is already running. Disable or update them on the host.",
     );
     expect(running.textContent).not.toContain("Stopped advised");
-    expect(screen.getByText(/This OpenMapX version cannot run Old one/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This OpenMapX version cannot run Old one, Held back. Update or uninstall them.",
+      ),
+    ).toBeInTheDocument();
     expect(writes()).toEqual([]);
   });
 

@@ -35,7 +35,11 @@ import {
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { appendBounded, processTransitBatch, TransitItineraryCache } from "./transitBatch";
 import { transitBoardCueEffect } from "./transitCue";
-import { createTransitPreparingSession, validateTransitStartPackage } from "./transitSession";
+import {
+  createTransitPreparingSession,
+  transitProfileForTime,
+  validateTransitStartPackage,
+} from "./transitSession";
 
 /**
  * Transit navigation, as the coordinator sees it.
@@ -483,6 +487,8 @@ export function applyTransitReplacement(
   return {
     session: next,
     effects: [
+      // Later fixes ask for a profile only when it changes from the new trip's own.
+      { kind: "update-location-profile", profile: transitProfileForTime(next, nowMs) },
       // Superseded alerts are cancelled before anything new is scheduled: an
       // alighting alert for a train the rider is no longer on is worse than none.
       { kind: "cancel-session-alerts", sessionId: session.sessionId },

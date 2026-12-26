@@ -26,10 +26,6 @@ function useCredentials(credentials: RisCredentials): void {
   dbRisGeocodingService = createDbRisGeocodingService(risClient);
 }
 
-function mockOk(data: unknown) {
-  return data;
-}
-
 const KOELN_HBF: RisStopPlace = {
   evaNumber: "8000207",
   names: { DE: { nameLong: "Köln Hbf" }, EN: { nameLong: "Cologne Central" } },
@@ -50,7 +46,7 @@ afterEach(() => {
 
 describe("dbRisGeocodingService.geocode", () => {
   it("maps stop places to eva-prefixed search results", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ stopPlaces: [KOELN_HBF] }));
+    mockFetch.mockResolvedValueOnce({ stopPlaces: [KOELN_HBF] });
 
     const results = await dbRisGeocodingService.geocode("Köln", "en");
 
@@ -83,7 +79,7 @@ describe("dbRisGeocodingService.geocode", () => {
 
 describe("dbRisGeocodingService.autocomplete", () => {
   it("maps stop places to transit_stop autocomplete results", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ stopPlaces: [KOELN_HBF] }));
+    mockFetch.mockResolvedValueOnce({ stopPlaces: [KOELN_HBF] });
 
     const results = await dbRisGeocodingService.autocomplete("Köln");
 
@@ -114,7 +110,7 @@ describe("dbRisGeocodingService.autocomplete", () => {
 
 describe("dbRisGeocodingService.reverseGeocode", () => {
   it("returns the nearest station name and city for the requested language", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ stopPlaces: [KOELN_HBF] }));
+    mockFetch.mockResolvedValueOnce({ stopPlaces: [KOELN_HBF] });
 
     const result = await dbRisGeocodingService.reverseGeocode(50.9431, 6.9589, "en");
 
@@ -126,18 +122,16 @@ describe("dbRisGeocodingService.reverseGeocode", () => {
   });
 
   it("falls back to the EVA number when no localized name exists", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        stopPlaces: [{ evaNumber: "999", names: {}, position: { longitude: 1, latitude: 2 } }],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      stopPlaces: [{ evaNumber: "999", names: {}, position: { longitude: 1, latitude: 2 } }],
+    });
 
     const result = await dbRisGeocodingService.reverseGeocode(2, 1);
     expect(result).toEqual({ address: "EVA 999", city: "" });
   });
 
   it("returns null when no station is near the point", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ stopPlaces: [] }));
+    mockFetch.mockResolvedValueOnce({ stopPlaces: [] });
     expect(await dbRisGeocodingService.reverseGeocode(0, 0)).toBeNull();
   });
 });
@@ -145,16 +139,12 @@ describe("dbRisGeocodingService.reverseGeocode", () => {
 describe("lookupDbStation", () => {
   it("merges the base place with a station detail built from all sub-endpoints", async () => {
     mockFetch
-      .mockResolvedValueOnce(mockOk(KOELN_HBF))
-      .mockResolvedValueOnce(
-        mockOk({
-          platforms: [{ name: "1", length: 400, accessibility: { stepFreeAccess: true } }],
-        }),
-      )
-      .mockResolvedValueOnce(
-        mockOk({ connectingTimes: [{ type: "COMMUTER", defaultDuration: 5 }] }),
-      )
-      .mockResolvedValueOnce(mockOk({ localServices: [{ name: "Lockers", category: "storage" }] }));
+      .mockResolvedValueOnce(KOELN_HBF)
+      .mockResolvedValueOnce({
+        platforms: [{ name: "1", length: 400, accessibility: { stepFreeAccess: true } }],
+      })
+      .mockResolvedValueOnce({ connectingTimes: [{ type: "COMMUTER", defaultDuration: 5 }] })
+      .mockResolvedValueOnce({ localServices: [{ name: "Lockers", category: "storage" }] });
 
     const result = await lookupDbStation(risClient, "8000207", "en");
 
@@ -170,7 +160,7 @@ describe("lookupDbStation", () => {
 
   it("tolerates failures in the optional detail endpoints", async () => {
     mockFetch
-      .mockResolvedValueOnce(mockOk(KOELN_HBF))
+      .mockResolvedValueOnce(KOELN_HBF)
       .mockRejectedValueOnce(new Error("HTTP 500"))
       .mockRejectedValueOnce(new Error("HTTP 500"))
       .mockRejectedValueOnce(new Error("HTTP 500"));
@@ -192,7 +182,7 @@ describe("autocomplete cancellation through the suggestion adapter", () => {
         (request: { options?: { signal?: AbortSignal } }) =>
           new Promise((resolve) => {
             downstreamSignal = request.options?.signal;
-            release = () => resolve(mockOk({ stopPlaces: [] }));
+            release = () => resolve({ stopPlaces: [] });
           }),
       );
       const provider = createGeocoderSuggestionProvider({
@@ -223,7 +213,7 @@ describe("autocomplete cancellation through the suggestion adapter", () => {
         release();
         await outcome;
       }
-      mockFetch.mockResolvedValueOnce(mockOk({ stopPlaces: [] }));
+      mockFetch.mockResolvedValueOnce({ stopPlaces: [] });
       await expect(
         provider.searchSuggestions(
           { query: "station", lang: "en", limit: 8 },
@@ -237,7 +227,7 @@ describe("autocomplete cancellation through the suggestion adapter", () => {
     const controller = new AbortController();
     const reason = new Error("caller left before autocomplete");
     controller.abort(reason);
-    mockFetch.mockResolvedValue(mockOk({ stopPlaces: [] }));
+    mockFetch.mockResolvedValue({ stopPlaces: [] });
     await expect(
       dbRisGeocodingService.autocomplete("station", "en", undefined, { signal: controller.signal }),
     ).rejects.toBe(reason);

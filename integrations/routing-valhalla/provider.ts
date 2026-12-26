@@ -936,6 +936,12 @@ export function buildTrafficRequestExtras(
  */
 const DIRECTED_EXCLUSION_TOLERANCE_DEG = 45;
 
+/**
+ * How far from the direction of travel the street at the start may run. The
+ * engine prefers such a street and takes another one when there is none.
+ */
+const DEPARTURE_HEADING_TOLERANCE_DEG = 60;
+
 type ValhallaExclusions = {
   exclude_locations?: Array<{
     lon: number;
@@ -988,6 +994,8 @@ interface ValhallaLocation {
   lat: number;
   type: "break" | "through" | "via";
   waiting?: number;
+  heading?: number;
+  heading_tolerance?: number;
   /** 0 lets an end snap onto a street only reachable through a closed road. */
   minimum_reachability?: number;
   search_filter?: { exclude_closures: false };
@@ -1017,6 +1025,9 @@ export function buildLocations(
       lat: wp[1],
       type: "break" as const,
       ...(waiting > 0 ? { waiting } : {}),
+      ...(index === 0 && options.heading !== undefined
+        ? { heading: options.heading, heading_tolerance: DEPARTURE_HEADING_TOLERANCE_DEG }
+        : {}),
       ...(end ? { minimum_reachability: 0 } : {}),
       ...(end?.snapOntoClosure ? { search_filter: { exclude_closures: false as const } } : {}),
     };

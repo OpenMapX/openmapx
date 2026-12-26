@@ -17,7 +17,7 @@ import { writeOvertureRelease } from "../../src/jobs/overture/release-state";
 import {
   recordFetchOutcome,
   recordValidateOutcome,
-  resetFeedStateCircuitForTests,
+  removeUnpromotedFeeds,
 } from "../../src/jobs/transitous/feed-state-writer";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
@@ -30,7 +30,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await state.db?.stop();
     });
     beforeEach(async () => {
-      resetFeedStateCircuitForTests();
       await state.db.sql`DELETE FROM data_manager.feed_state`;
       await state.db.sql`DELETE FROM data_manager.overture_release`;
     });
@@ -101,6 +100,22 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(
         await state.db.sql`SELECT consecutive_failures, status FROM data_manager.feed_state`,
       ).toEqual([{ consecutive_failures: 0, status: "active" }]);
+    });
+
+    it("removes the feeds a promotion no longer holds and keeps the others", async () => {
+      await state.db.sql`INSERT INTO data_manager.feed_state (region, name, status)
+        VALUES ('de', 'kept', 'active'), ('de', 'dropped', 'active'), ('at', 'kept', 'active')`;
+
+      await removeUnpromotedFeeds([]);
+      expect(await state.db.sql`SELECT * FROM data_manager.feed_state`).toHaveLength(3);
+
+      await removeUnpromotedFeeds([
+        { region: "DE", name: "Kept" },
+        { region: "de", name: "unseen" },
+      ]);
+      expect(await state.db.sql`SELECT region, name FROM data_manager.feed_state`).toEqual([
+        { region: "de", name: "kept" },
+      ]);
     });
 
     it("refuses a feed status outside the closed set", async () => {

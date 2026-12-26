@@ -70,7 +70,7 @@ import { getWheelchairStatus } from "./transitAccessibility";
  * access): line colour, glyph, and the i18n duration key. One table instead of
  * three parallel ternaries so a new street mode is added in a single place.
  */
-const STREET_LEG: Partial<
+export const STREET_LEG: Partial<
   Record<TransportMode, { color: string; Icon: SvgIconComponent; durationKey: string }>
 > = {
   walking: { color: "#757575", Icon: DirectionsWalkIcon, durationKey: "walkDuration" },

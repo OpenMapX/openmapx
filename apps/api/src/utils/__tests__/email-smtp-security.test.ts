@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const transport = vi.hoisted(() => ({
@@ -74,9 +76,68 @@ describe("SMTP connection security", () => {
   });
 });
 
+describe("SMTP login", () => {
+  /** A relay that offers AUTH, accepts mail without it and records each command. */
+  async function startRelay() {
+    const commands: string[] = [];
+    const server = createServer((socket) => {
+      let inMessage = false;
+      let buffered = "";
+      socket.write("220 relay.example.test ESMTP\r\n");
+      socket.on("data", (chunk) => {
+        const lines = (buffered + chunk).split("\r\n");
+        buffered = lines.pop() ?? "";
+        for (const line of lines) {
+          if (inMessage) {
+            if (line !== ".") continue;
+            inMessage = false;
+            socket.write("250 Accepted\r\n");
+            continue;
+          }
+          const command = line.split(/[ :]/, 1)[0] ?? "";
+          commands.push(command);
+          if (command === "EHLO") socket.write("250-relay.example.test\r\n250 AUTH PLAIN\r\n");
+          else if (command === "AUTH") socket.write("235 Authenticated\r\n");
+          else if (command === "DATA") {
+            inMessage = true;
+            socket.write("354 Go ahead\r\n");
+          } else if (command === "QUIT") socket.end("221 Bye\r\n");
+          else socket.write("250 OK\r\n");
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    return { commands, server, port: (server.address() as AddressInfo).port };
+  }
+
+  it.each([
+    { name: "sends without logging in when no username is set", user: "", pass: "", login: false },
+    { name: "logs in when a username is set", user: "u", pass: "p", login: true },
+  ])("$name", async ({ user, pass, login }) => {
+    const nodemailer = await vi.importActual<typeof import("nodemailer")>("nodemailer");
+    transport.createTransport.mockImplementationOnce(nodemailer.createTransport as never);
+    const relay = await startRelay();
+    try {
+      await sendViaSmtp(
+        { to: "person@example.test", subject: "s", text: "t" },
+        {
+          ...config,
+          smtp: { host: "127.0.0.1", port: relay.port, security: "none", user, pass },
+        },
+      );
+    } finally {
+      relay.server.close();
+    }
+    expect(relay.commands).toContain("DATA");
+    expect(relay.commands.includes("AUTH")).toBe(login);
+  });
+});
+
 it("keeps the SMTP host and password together across a rotation and closes before delivery", async () => {
   for (const key of ["SMTP_HOST", "SMTP_PASSWORD", "EMAILLABS_APP_KEY", "LETTERMINT_API_TOKEN"])
     vi.stubEnv(key, "");
+  vi.stubEnv("SMTP_USER", "mailer");
   let revision = 1;
   let open = false;
   const reader = (snapshot?: number) => ({

@@ -1,4 +1,4 @@
-import type { Departure, TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
+import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import {
   type DigitransitDepartures,
   type DigitransitNearby,
@@ -37,9 +37,6 @@ function text(value: string): string {
 function namespaced(entry: RegistryEntry, id: string): string {
   return entry.prefix + text(id);
 }
-function mode(value: string | null | undefined): TransportMode | undefined {
-  return otpTransportMode(value);
-}
 function position(lat: number | null, lng: number | null) {
   if (
     lat === null ||
@@ -63,7 +60,7 @@ function timestamp(seconds: number) {
   return new Date(seconds * 1000).toISOString();
 }
 export function gtfsStop(entry: RegistryEntry, stop: GtfsStop): TransitStop {
-  const transport = mode(stop.vehicleMode);
+  const transport = otpTransportMode(stop.vehicleMode);
   return {
     id: namespaced(entry, stop.gtfsId),
     name: text(stop.name),
@@ -113,7 +110,7 @@ export function gtfsDepartures(
       scheduled = required(call.scheduledDeparture);
     if (!Number.isSafeInteger(day) || !Number.isSafeInteger(scheduled) || scheduled < 0)
       throw new OtpError("payload");
-    const transport = mode(route.mode);
+    const transport = otpTransportMode(route.mode);
     if (!transport) throw new OtpError("payload");
     const realtime = call.realtime === true;
     const expected = realtime ? required(call.realtimeDeparture) : undefined;
@@ -148,7 +145,7 @@ export function trufiDepartures(
     .map((call) => {
       const trip = call.serviceJourney,
         line = trip.line,
-        transport = mode(trip.transportMode ?? line.transportMode);
+        transport = otpTransportMode(trip.transportMode ?? line.transportMode);
       if (!transport) throw new OtpError("payload");
       const scheduled = Date.parse(call.aimedDepartureTime),
         expected = Date.parse(call.expectedDepartureTime);

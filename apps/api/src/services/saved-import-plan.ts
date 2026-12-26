@@ -12,6 +12,9 @@ interface PlacedName {
 /** Grid cells are 1e-5° wide, so a duplicate is always in a place's cell or a neighbour. */
 const DUPLICATE_DEGREES = 1e-5;
 
+/** The highest position the integer columns of saved lists and places hold. */
+export const MAX_SORT_ORDER = 2_147_483_647;
+
 /**
  * Which incoming places to import into a list and at which sort order. A place
  * is a duplicate when the list, or an earlier place in the same batch, holds one
@@ -62,7 +65,8 @@ export function planSavedImport<T extends PlacedName>(
     if (duplicate || keys(place).some((id) => placeIds.has(id))) continue;
     remember(place);
     for (const id of keys(place)) placeIds.add(id);
-    accepted.push({ place, sortOrder: ++order });
+    order = Math.min(order + 1, MAX_SORT_ORDER);
+    accepted.push({ place, sortOrder: order });
   }
   return { accepted, skippedDuplicates: incoming.length - accepted.length };
 }

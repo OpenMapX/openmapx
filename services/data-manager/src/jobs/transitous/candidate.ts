@@ -85,20 +85,27 @@ function parseFloatSetting(name: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** Whether the operator set one of the coordinates with this prefix. */
+function hasCoordinates(prefix: string): boolean {
+  return Object.entries(process.env).some(([name, value]) => name.startsWith(prefix) && value);
+}
+
 export function resolveCandidateCanary(): MotisCandidateManifest["canary"] {
+  const bbox = {
+    minLat: parseFloatSetting("MOTIS_HEALTH_BBOX_MIN_LAT", 52.515),
+    minLng: parseFloatSetting("MOTIS_HEALTH_BBOX_MIN_LNG", 13.359),
+    maxLat: parseFloatSetting("MOTIS_HEALTH_BBOX_MAX_LAT", 52.535),
+    maxLng: parseFloatSetting("MOTIS_HEALTH_BBOX_MAX_LNG", 13.379),
+  };
+  const plan = {
+    fromLat: parseFloatSetting("MOTIS_HEALTH_PLAN_FROM_LAT", 52.525),
+    fromLng: parseFloatSetting("MOTIS_HEALTH_PLAN_FROM_LNG", 13.369),
+    toLat: parseFloatSetting("MOTIS_HEALTH_PLAN_TO_LAT", 48.14),
+    toLng: parseFloatSetting("MOTIS_HEALTH_PLAN_TO_LNG", 11.558),
+  };
   const canary: MotisCandidateManifest["canary"] = {
-    bbox: {
-      minLat: parseFloatSetting("MOTIS_HEALTH_BBOX_MIN_LAT", 52.515),
-      minLng: parseFloatSetting("MOTIS_HEALTH_BBOX_MIN_LNG", 13.359),
-      maxLat: parseFloatSetting("MOTIS_HEALTH_BBOX_MAX_LAT", 52.535),
-      maxLng: parseFloatSetting("MOTIS_HEALTH_BBOX_MAX_LNG", 13.379),
-    },
-    plan: {
-      fromLat: parseFloatSetting("MOTIS_HEALTH_PLAN_FROM_LAT", 52.525),
-      fromLng: parseFloatSetting("MOTIS_HEALTH_PLAN_FROM_LNG", 13.369),
-      toLat: parseFloatSetting("MOTIS_HEALTH_PLAN_TO_LAT", 48.14),
-      toLng: parseFloatSetting("MOTIS_HEALTH_PLAN_TO_LNG", 11.558),
-    },
+    ...(hasCoordinates("MOTIS_HEALTH_BBOX_") && { bbox }),
+    ...(hasCoordinates("MOTIS_HEALTH_PLAN_") && { plan }),
     expectedRentalProviderIds: (process.env.MOTIS_HEALTH_RENTAL_PROVIDER_IDS ?? "")
       .split(",")
       .map((value) => value.trim())
@@ -114,7 +121,7 @@ export function resolveCandidateCanary(): MotisCandidateManifest["canary"] {
       return values.length > 0 ? values.sort() : undefined;
     };
     canary.rentalPlan = {
-      ...canary.plan,
+      ...plan,
       providerGroups: csv("MOTIS_HEALTH_RENTAL_PROVIDER_GROUPS"),
       providers: csv("MOTIS_HEALTH_RENTAL_PROVIDERS"),
       formFactors: csv("MOTIS_HEALTH_RENTAL_FORM_FACTORS"),

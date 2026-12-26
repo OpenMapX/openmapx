@@ -1,9 +1,16 @@
+import { type StatsFs, statfsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { curlAtomicWithResult } from "../src/jobs/atomic-download.js";
 import { serve, withLoopbackServer } from "./helpers/loopback-server.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+});
 
 let dir: string;
 let target: string;
@@ -14,6 +21,7 @@ beforeEach(async () => {
   await writeFile(target, "previous");
 });
 afterEach(async () => {
+  vi.mocked(statfsSync).mockReset();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -39,6 +47,19 @@ it("publishes the new bytes inside the publication lock", async () => {
   await onlyTarget();
 });
 
+it("names every partial file so that the clean-up of the OSM extracts knows it", async () => {
+  vi.spyOn(Math, "random").mockReturnValueOnce(0.5);
+  let partial = "";
+  await withLoopbackServer(serve("new bytes"), (url) =>
+    curlAtomicWithResult(url, target, {
+      beforePublish: async (path) => {
+        partial = path;
+      },
+    }),
+  );
+  expect(partial).toBe(`${target}.tmp.i0000000`);
+});
+
 it("keeps the existing target when the server answers 304 Not Modified", async () => {
   let conditional = false;
   let locked = false;
@@ -61,6 +82,86 @@ it("keeps the existing target when the server answers 304 Not Modified", async (
   expect(locked).toBe(false);
   expect(await readFile(target, "utf8")).toBe("previous");
   await onlyTarget();
+});
+
+/** The free space at each look, the last of them from then on. */
+function freeSpace(...bytes: number[]) {
+  const space = vi.mocked(statfsSync);
+  const stats = (bavail: number) => ({ bavail, bsize: 1 }) as StatsFs;
+  for (const amount of bytes.slice(0, -1)) space.mockReturnValueOnce(stats(amount));
+  space.mockReturnValue(stats(bytes.at(-1) ?? 0));
+}
+
+it.each([
+  ["of a known size", 108, { "content-length": "9" }],
+  ["of an unknown size", 100, {}],
+])("starts no download %s that would use up the reserve", async (_, free, headers) => {
+  freeSpace(free);
+  const methods: Array<string | undefined> = [];
+  await expect(
+    withLoopbackServer(
+      (request, response) => {
+        methods.push(request.method);
+        response.writeHead(200, headers).end("new bytes");
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
+    ),
+  ).rejects.toThrow("Insufficient disk for snapshot");
+  expect(methods).toEqual(["HEAD"]);
+  await onlyTarget();
+});
+
+it("needs no space for a file that has not changed, not even behind a redirect", async () => {
+  freeSpace(0);
+  await expect(
+    withLoopbackServer(
+      (request, response) => {
+        if (request.url === "/file") response.writeHead(304, { "content-length": "9" }).end();
+        else response.writeHead(302, { location: "/file", "content-length": "4" }).end("gone");
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
+    ),
+  ).resolves.toEqual({ published: false });
+});
+
+const endless = (response: ServerResponse) => response.write("endless ".repeat(5000));
+
+it.each([
+  // Before version 8.4, curl does not stop at its limit here; the check of the space does.
+  ["larger than the space", [150, 50], endless],
+  ["while others use up the space", [1e9, 50], endless],
+  [
+    "that is complete when the space is used up",
+    [1e9, 50],
+    (response: ServerResponse) => response.end("new bytes"),
+  ],
+])("drops a download of unknown size %s", async (_, free, answer) => {
+  freeSpace(...free);
+  await expect(
+    withLoopbackServer(
+      (request, response) => {
+        if (request.method === "HEAD") response.writeHead(405).end();
+        else answer(response.writeHead(200));
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
+    ),
+  ).rejects.toThrow("Discarded the download of snapshot");
+  expect(await readFile(target, "utf8")).toBe("previous");
+  await onlyTarget();
+});
+
+it("takes the size from the file, not from a redirect to it", async () => {
+  const totals: Array<number | undefined> = [];
+  await withLoopbackServer(
+    (request, response) => {
+      if (request.url === "/file")
+        response.writeHead(200, { "content-length": "9" }).end("new bytes");
+      else response.writeHead(302, { location: "/file", "content-length": "4" }).end("gone");
+    },
+    (url) =>
+      curlAtomicWithResult(url, target, { onProgress: (_bytes, total) => totals.push(total) }),
+  );
+  expect(totals.at(-1)).toBe("new bytes".length);
 });
 
 it("asks for a newer file by the server's time, not by the time of the download", async () => {

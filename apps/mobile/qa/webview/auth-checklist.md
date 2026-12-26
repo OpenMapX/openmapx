@@ -100,6 +100,22 @@ a clean failure; the session helper itself returns `failed` for a mismatched URL
       change. A passkey or provider re-sign-in through the system browser
       returns to the app, and the change succeeds when repeated.
 
+### Account changes in the system browser
+
+- [ ] In account settings, connect OpenStreetMap and Mapillary and add a passkey.
+      Confirm the page names the signed-in account, returns to itself after the
+      provider's consent page, and that the app shows the change after
+      **Continue to the app** and after closing the browser instead.
+- [ ] Sign in to a different account in the system browser and repeat. Confirm the
+      app stays signed in to its own account and reports that nothing was connected.
+- [ ] Choose **Improve this place** with an account that has not allowed notes or
+      edits. Allow one of them in the browser. Confirm OpenStreetMap's consent page
+      lists only that permission and that the app continues after the return without
+      a reload. Allow the other one too and confirm that both stay allowed. Return
+      without allowing any and confirm the app says so.
+- [ ] Refuse the consent at OpenStreetMap. Confirm the browser returns to the page,
+      which reports the failure and offers another attempt.
+
 ### Platform-specific offerings
 
 - [ ] iOS build: no third-party identity provider is offered as a way to sign in

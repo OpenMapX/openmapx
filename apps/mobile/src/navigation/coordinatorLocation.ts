@@ -5,6 +5,7 @@ import {
 } from "@openmapx/core/navigation";
 import { type RawLocation, sanitiseFixes } from "../location/sanitiseFixes";
 import { type CoastOrigin, canCoast } from "./ground/GroundCoastingScheduler";
+import { referenceRequestEffects } from "./ground/groundReferences";
 import type { CoordinatorDeps, CoordinatorSessionOps } from "./navigationCoordinatorTypes";
 import type { ProcessorMutation } from "./processor";
 import { profileForSession } from "./sessionProfile";
@@ -149,8 +150,12 @@ async function applyConfirmedConnectivity(
     session,
     {
       ...mutation,
-      // Rare, and shown on the page, so the page hears it at once.
-      effects: [...(mutation.effects ?? []), { kind: "publish-snapshot", immediate: true }],
+      effects: [
+        ...(mutation.effects ?? []),
+        ...(confirmed === "online" ? referenceRequestEffects(mutation.session) : []),
+        // Rare, and shown on the page, so the page hears it at once.
+        { kind: "publish-snapshot", immediate: true },
+      ],
     },
     now,
   );

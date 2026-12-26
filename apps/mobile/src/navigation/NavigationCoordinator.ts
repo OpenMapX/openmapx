@@ -17,6 +17,7 @@ import {
   refreshActiveLocationProfile,
 } from "./coordinatorLocation";
 import {
+  commitOverdueReroute,
   commitReferencesOutcome,
   commitRerouteOutcome,
   commitTransitRefreshOutcome,
@@ -272,6 +273,17 @@ export class NavigationCoordinator {
     });
   }
 
+  /** Ends a reroute request that is overdue, also while no position comes in. */
+  expireOverdueReroute(): Promise<void> {
+    return this.queue.run(async () => {
+      try {
+        await commitOverdueReroute(this.deps, this.sessionOps);
+      } catch {
+        this.deps.diagnostics.record("typed.error", { scope: "reroute" });
+      }
+    });
+  }
+
   /**
    * Applies a voice-reference answer. Like a reroute it ran outside the queue;
    * it is committed only for the session and route it was fetched for.
@@ -448,11 +460,6 @@ export class NavigationCoordinator {
     );
     if (committed.ok) this.scheduleLocationRelease(committed.session, now);
     return committed;
-  }
-
-  /** Effects awaiting nothing; exposed so lifecycle code can run cleanup intents. */
-  async runEffects(effects: readonly SessionEffect[]): Promise<void> {
-    await this.queue.run(() => this.deps.effects.run(effects));
   }
 
   /** Resolves once every queued operation has settled. */

@@ -1,4 +1,5 @@
 import { Unzip, UnzipInflate } from "fflate";
+import { decodeImportedText } from "../decodeImportedText";
 import { parseCsv } from "./csv";
 import { isSavedPlacesJson, parseGeojson } from "./geojson";
 import { parseGpx } from "./gpx";
@@ -97,7 +98,7 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
     const source = `${file.name}/${path}`;
     try {
       result.lists.push(
-        ...parseImportText(path, new TextDecoder().decode(bytes), options, !kmz).map((list) => ({
+        ...parseImportText(path, decodeImportedText(bytes), options, !kmz).map((list) => ({
           ...list,
           source,
         })),
@@ -137,7 +138,7 @@ export async function parseImportFiles(
         result.errors.push(...parsed.errors);
         result.skippedLists.push(...parsed.skippedLists);
       } else {
-        const input = await file.text();
+        const input = decodeImportedText(new Uint8Array(await file.arrayBuffer()));
         options.signal?.throwIfAborted();
         result.lists.push(...parseImportText(file.name, input, options));
       }

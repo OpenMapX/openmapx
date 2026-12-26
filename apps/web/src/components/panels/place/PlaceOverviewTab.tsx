@@ -683,7 +683,6 @@ export function PlaceOverviewTab({
             </DetailRow>
           )}
 
-          {/* Opening hours */}
           {isLoading && !place.openingHours ? (
             <DetailRow icon={<AccessTimeIcon />}>
               <Skeleton variant="text" width="60%" />

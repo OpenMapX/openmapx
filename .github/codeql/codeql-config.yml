@@ -1,0 +1,8 @@
+name: OpenMapX
+# Test code never runs in an installation, but it was almost half of what CodeQL
+# read and doubled the time of the scan. Everything that ships and every script
+# and workflow tool is still scanned.
+paths-ignore:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/__tests__/**"

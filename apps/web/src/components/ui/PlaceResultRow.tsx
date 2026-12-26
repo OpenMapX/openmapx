@@ -42,6 +42,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
+import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { plugFields, useStationText } from "@/lib/useStationText";
 
 type CardSummary = CategoryCardEnrichmentResponse["results"][number];
@@ -70,9 +71,7 @@ export function categoryCardContributors(
     ...(place.address ? ["address"] : []),
     ...(resultDistanceMetres(distanceReference, place.coordinates) !== null ? ["coordinates"] : []),
     ...selectResultAttributes(place.osmTags).flatMap((attribute) =>
-      attribute.kind === "plugs"
-        ? plugFields(attribute.plugs)
-        : `osmTags.${attribute.kind.startsWith("wheelchair_") ? "wheelchair" : attribute.kind}`,
+      attribute.kind === "plugs" ? plugFields(attribute.plugs) : `osmTags.${attribute.tag}`,
     ),
     ...(place.openingHoursInfo?.status
       ? ["openingHours", "openingHoursInfo"]
@@ -172,6 +171,7 @@ export function PlaceResultRow({
   const registry = useIntegrationRegistry();
   const tc = useTranslations("common");
   const tcat = useTranslations("category");
+  const osmLabel = useOsmValueLabel();
   const units = useSettingsStore((s) => s.units);
   const ohText = useOpeningHoursText();
   const station = useStationText();
@@ -190,6 +190,13 @@ export function PlaceResultRow({
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
   const showPhoto = Boolean(photoUrl && failedPhotoUrl !== photoUrl);
   const rating = summary?.rating;
+  // A hospital can name dozens; the place itself shows them all.
+  const listed = (kind: string, values: string[]) => {
+    const names = values.map((value) => osmLabel(kind, value));
+    return names.length > 4
+      ? tcat("valuesAndMore", { values: names.slice(0, 3).join(", "), count: names.length - 3 })
+      : names.join(", ");
+  };
 
   const renderCard = (mark?: ReactNode, credits?: ReactNode) => (
     <>
@@ -288,8 +295,8 @@ export function PlaceResultRow({
                   >
                     {attribute.kind === "plugs"
                       ? station.plugsSummary(attribute.plugs)
-                      : attribute.kind === "cuisine"
-                        ? `${tcat("cuisine")}: ${attribute.value}`
+                      : "values" in attribute
+                        ? `${tcat(attribute.kind)}: ${listed(attribute.kind, attribute.values)}`
                         : attribute.kind === "outdoor_seating"
                           ? tp("outdoorSeating")
                           : attribute.kind === "wheelchair_yes"

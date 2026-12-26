@@ -3,7 +3,6 @@ import {
   type PermissionFlowState,
   type PermissionPlatform,
   permissionReducer,
-  requiresVisibleStart,
 } from "./permissionMachine";
 
 const IOS: PermissionPlatform = { os: "ios" };
@@ -228,12 +227,6 @@ describe("permissionReducer", () => {
         platform: "android",
         reason: "precise-required",
       });
-    });
-
-    it("records that Android 14 needs a visible start", () => {
-      expect(requiresVisibleStart({ os: "android", sdkInt: 34 })).toBe(true);
-      expect(requiresVisibleStart({ os: "android", sdkInt: 33 })).toBe(false);
-      expect(requiresVisibleStart(IOS)).toBe(false);
     });
 
     it("reports a refused foreground request as denied, with whether it may ask again", () => {

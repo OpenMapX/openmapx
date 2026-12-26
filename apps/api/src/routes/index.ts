@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { accountSessionsRoute } from "./account-sessions";
 import { adminRoute } from "./admin";
 import { adminAccountsRoute } from "./admin-accounts";
 import { adminActivityRoute } from "./admin-activity";
@@ -123,6 +124,7 @@ export async function registerCoreRoutes(
   await server.register(osmContributionsRoute(), { prefix: "/api" });
   await server.register(timelineRoute, { prefix: "/api" });
   await server.register(meRoute, { prefix: "/api" });
+  await server.register(accountSessionsRoute, { prefix: "/api" });
   await server.register(statusRoute, { prefix: "/api" });
   await server.register(adminRoute, { prefix: "/api" });
   await server.register(adminServicesRoute, { prefix: "/api" });

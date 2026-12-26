@@ -147,7 +147,6 @@ export function DataSourceLayer() {
 
   const { data: sourcesData } = useDataSources();
 
-  // Find meta for the active source
   const activeMeta = useMemo(() => {
     if (!activeSource || !sourcesData?.sources) return null;
     return sourcesData.sources.find((s) => s.id === activeSource) ?? null;

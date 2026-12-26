@@ -249,7 +249,7 @@ export function TransitNavigation() {
                     {controls}
                   </>
                 }
-                footer={<TransitNavBottomBar itinerary={itinerary} currentLeg={currentLeg} />}
+                footer={<TransitNavBottomBar itinerary={itinerary} />}
               >
                 <TransitJourneySheet
                   itinerary={itinerary}
@@ -284,11 +284,7 @@ export function TransitNavigation() {
                 <Box sx={{ flexShrink: 0 }}>
                   {chain}
                   {controls}
-                  <TransitNavBottomBar
-                    itinerary={itinerary}
-                    currentLeg={currentLeg}
-                    menuToggle={desktopMenuToggle}
-                  />
+                  <TransitNavBottomBar itinerary={itinerary} menuToggle={desktopMenuToggle} />
                 </Box>
                 {/* Header stays pinned; the expanded journey + menu scroll. */}
                 <Box sx={{ minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>

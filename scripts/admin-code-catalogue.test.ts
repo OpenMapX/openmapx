@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ADMIN_OPERATIONS } from "../apps/api/src/services/admin-operation-catalog";
 import {
   AUDIT_ACTION_GROUPS,
@@ -831,8 +831,13 @@ describe("audit code collector", () => {
 });
 
 describe("admin audit catalogue", () => {
+  let writtenActions: string[];
+  beforeAll(() => {
+    writtenActions = auditActions();
+  });
+
   it("collects literal and derived audit actions", () => {
-    expect(auditActions()).toEqual(
+    expect(writtenActions).toEqual(
       expect.arrayContaining([
         "extension.enable",
         "extension.remove",
@@ -848,7 +853,7 @@ describe("admin audit catalogue", () => {
   });
 
   it("records exactly the writable audit actions, each following the action grammar", () => {
-    expect(auditActions()).toEqual(sorted(AUDIT_ACTION_NAMES));
+    expect(writtenActions).toEqual(sorted(AUDIT_ACTION_NAMES));
     expect(AUDIT_ACTION_NAMES.filter((action) => !AUDIT_ACTION_PATTERN.test(action))).toEqual([]);
     expect(ADMIN_REAUTH_PURPOSES.filter((purpose) => !AUDIT_ACTION_PATTERN.test(purpose))).toEqual(
       [],

@@ -123,7 +123,9 @@ export function classifySharedText(raw: string, config: Config): SharedTextInten
   const direct = readPlaceText(text);
   if (!direct) return { kind: "unsupported", reason: "unsupported" };
   if (direct.lngLat) return placeIntent(direct);
+  // Many apps write "name link" on one line.
   const lines = text
+    .replace(/https?:\/\/\S+/gi, "\n$&\n")
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);

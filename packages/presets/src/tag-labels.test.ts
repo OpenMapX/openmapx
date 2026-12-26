@@ -32,10 +32,13 @@ describe("getExactTagLabel", () => {
     [{ amenity: "vending_machine", vending: "cigarettes" }, "Zigarettenautomat"],
     [{ tourism: "information", information: "guidepost" }, "Wegweiser"],
     [{ amenity: "parking", parking: "underground" }, "Tiefgarage"],
+    [{ amenity: "place_of_worship", religion: "muslim" }, "Moschee"],
+    [{ amenity: "place_of_worship", religion: "hindu" }, "Hindutempel"],
     // Nothing more exact is known, or it would be wrong.
     [{ leisure: "pitch" }, "Sportplatz"],
     [{ leisure: "pitch", sport: "soccer;basketball" }, "Sportplatz"],
     [{ amenity: "restaurant", sport: "swimming" }, "Restaurant"],
+    [{ amenity: "place_of_worship", religion: "bahai" }, "Andachtsstätte"],
     [
       {
         amenity: "social_facility",
@@ -56,10 +59,14 @@ describe("getCategoryLabel", () => {
     // The same value is something else as an amenity.
     expect(getCategoryLabel("kitchen", { shop: "kitchen" }, "de")).toBe("Küchenfachmarkt");
     expect(getCategoryLabel("yes", { building: "yes", wheelchair: "yes" }, "de")).toBe("Gebäude");
+    expect(getCategoryLabel("parking", { amenity: "parking", parking: "underground" }, "de")).toBe(
+      "Tiefgarage",
+    );
   });
 
   it("takes the main tag of our own categories", () => {
     expect(getCategoryLabel("supermarkets", undefined, "de")).toBe("Supermarkt");
+    expect(getCategoryLabel("mosques", undefined, "en")).toBe("Mosque");
     expect(getCategoryLabel("restaurants", { brand: "Acme" }, "de")).toBe("Restaurant");
   });
 
