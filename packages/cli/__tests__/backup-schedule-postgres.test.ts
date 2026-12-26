@@ -3,7 +3,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createMigratedPostgresContainer } from "../../../apps/api/src/test/postgres-fixture";
 import { dockerCompose, listReadyServices } from "../src/lib/backup-common";
 import { runDueBackup } from "../src/lib/backup-schedule";
-import { FORMAT_ONE_FIXTURE } from "./helpers/backup-manifest";
+import { writeScheduledBackup } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("../src/lib/backup-common", async (original) => ({
@@ -44,7 +43,11 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     );
     const discover = vi.fn(async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }]);
     const run = (now = "2026-03-16T06:00:00Z") =>
-      runDueBackup(root, { create, discover, remove, restoreTest }, () => new Date(now));
+      runDueBackup(
+        root,
+        { create, discover, remove, prune: async () => {}, restoreTest },
+        () => new Date(now),
+      );
     const jobs =
       () => db.sql`SELECT id, payload, result, status, error, created_by_user_id, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished
       FROM admin_job WHERE type='backup.schedule.run'`;
@@ -115,6 +118,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(create).toHaveBeenCalledExactlyOnceWith({
         name: NAME,
         labels: { "openmapx.purpose": "scheduled", "openmapx.job": rows[0]?.id },
+        retentionDays: 30,
       });
     });
 
@@ -356,27 +360,8 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       );
     });
 
-    const publish = (changes: Record<string, unknown> = {}, name = NAME) => {
-      const directory = join(infra, "backups", name);
-      mkdirSync(directory, { mode: 0o700 });
-      const manifest = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8"));
-      for (const member of manifest.components) {
-        member.sizeBytes = 1;
-        writeFileSync(join(directory, member.file), "x", { mode: 0o600 });
-      }
-      Object.assign(
-        manifest,
-        {
-          name,
-          instanceId: instance,
-          keys: services.readBackupKeyFingerprints(infra),
-          labels: { "openmapx.purpose": "scheduled" },
-        },
-        changes,
-      );
-      writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), { mode: 0o400 });
-      return services.parseBackupManifest(manifest, "fixture");
-    };
+    const publish = (changes: Record<string, unknown> = {}, name = NAME) =>
+      writeScheduledBackup(infra, name, changes);
 
     it("recognises an existing local instance backup after database restore", async () => {
       publish();

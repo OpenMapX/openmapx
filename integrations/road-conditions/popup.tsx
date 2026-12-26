@@ -341,7 +341,7 @@ export function directionText(
             : undefined) ||
           (DIRECTION_VALUES.has(direction.value) ? undefined : humanizeToken(direction.value));
   const parts = [loop, way].filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+  return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
 function sameAcross(events: RoadConditionEvent[], field: keyof RoadConditionEvent): boolean {
@@ -425,7 +425,7 @@ export function buildIncidentCard(
     glyph: markerGlyph(representative),
     future,
     title,
-    ...(roads || direction ? { where: [roads, direction].filter(Boolean).join(" · ") } : {}),
+    ...(roads || direction ? { where: [roads, direction].filter(Boolean).join(", ") } : {}),
     ...(severity !== "unknown" ? { impact: translate(`impactLevel.${severity}`) } : {}),
     ...(events.every(isUnconfirmedCrowd) ? { unconfirmed: translate("report.unconfirmed") } : {}),
     when: whenText(groupValidity(events, representative), future, input),

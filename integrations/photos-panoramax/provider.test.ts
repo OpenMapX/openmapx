@@ -63,6 +63,25 @@ describe("Panoramax gallery creator receipts", () => {
 });
 
 describe("Panoramax gallery images", () => {
+  it("shows one picture of every sequence", async () => {
+    const fetch = vi.fn(async (_url: unknown) =>
+      Response.json({
+        type: "FeatureCollection",
+        features: [
+          { ...item, id: "a1", collection: "a" },
+          { ...item, id: "a2", collection: "a" },
+          { ...item, id: "b1", collection: "b" },
+          { ...item, id: "alone" },
+          { ...item, id: "c1", collection: "c" },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const photos = await panoramaxPhotoProvider.search({ lat: 48.8573, lng: 2.3521, limit: 3 });
+    expect(photos.map((photo) => photo.pageUrl?.split("pic=")[1])).toEqual(["a1", "b1", "alone"]);
+    expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get("limit")).toBe("15");
+  });
+
   it("loads federated pictures through the catalogue's per-picture endpoint", async () => {
     // This picture lives on another instance of the federation; the
     // catalogue's endpoint redirects there, so the proxy trusts one host.

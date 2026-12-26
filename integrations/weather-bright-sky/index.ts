@@ -6,7 +6,7 @@ import type {
   WeatherOptions,
   WeatherResponse,
 } from "@openmapx/core";
-import { localDateInZone } from "@openmapx/core";
+import { FetchJsonHttpError, localDateInZone } from "@openmapx/core";
 import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import {
   fetchJsonWithTimeout,
@@ -17,6 +17,7 @@ import {
 } from "@openmapx/provider-kit/weather";
 
 const BASE_URL = "https://api.brightsky.dev";
+const HOUR_MS = 60 * 60 * 1000;
 
 type Intensity = "slight" | "moderate" | "heavy";
 
@@ -91,6 +92,7 @@ interface BrightSkyCurrent {
   condition?: string | null;
   icon: string | null;
   precipitation_10: number | null;
+  precipitation_60?: number | null;
   pressure_msl: number | null;
   relative_humidity: number | null;
   temperature: number | null;
@@ -110,11 +112,47 @@ interface BrightSkyHourly {
   relative_humidity: number | null;
   temperature: number | null;
   wind_direction: number | null;
+  wind_gust_speed?: number | null;
   wind_speed: number | null;
 }
 
 function fetchBrightSky<T>(url: string): Promise<T> {
   return fetchJsonWithTimeout<T>(url, { label: "Bright Sky" });
+}
+
+/**
+ * The observed weather near a place. Bright Sky answers 404 without a station
+ * that reported in the last hours, as it does everywhere outside Germany.
+ */
+async function fetchObserved(lat: number, lon: number): Promise<BrightSkyCurrent | undefined> {
+  try {
+    const { weather } = await fetchBrightSky<{ weather?: BrightSkyCurrent }>(
+      `${BASE_URL}/current_weather?lat=${lat}&lon=${lon}`,
+    );
+    return weather?.temperature == null ? undefined : weather;
+  } catch (error) {
+    if (error instanceof FetchJsonHttpError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+/** The forecast for the hour nearest to now, in the shape of an observation. DWD forecasts worldwide. */
+async function fetchForecastNow(lat: number, lon: number): Promise<BrightSkyCurrent | undefined> {
+  const hour = `${new Date(Date.now() + HOUR_MS / 2).toISOString().slice(0, 13)}:00Z`;
+  const { weather } = await fetchBrightSky<{ weather?: BrightSkyHourly[] }>(
+    `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${hour}&last_date=${hour}`,
+  );
+  const h = weather?.[0];
+  return (
+    h && {
+      ...h,
+      precipitation_10: null,
+      precipitation_60: h.precipitation,
+      wind_direction_10: h.wind_direction,
+      wind_gust_speed_10: h.wind_gust_speed ?? null,
+      wind_speed_10: h.wind_speed,
+    }
+  );
 }
 
 const brightSkyProvider: WeatherProvider = {
@@ -129,15 +167,11 @@ const brightSkyProvider: WeatherProvider = {
   async getCurrentWeather(coords: LngLat, options?: WeatherOptions): Promise<WeatherResponse> {
     const lat = round4(coords[1]);
     const lon = round4(coords[0]);
-    const data = await fetchBrightSky<{ weather: BrightSkyCurrent }>(
-      `${BASE_URL}/current_weather?lat=${lat}&lon=${lon}`,
-    );
-
-    const w = data.weather;
-    if (!w || w.temperature == null) throw new Error("No Bright Sky data (outside Germany?)");
+    const w = (await fetchObserved(lat, lon)) ?? (await fetchForecastNow(lat, lon));
+    if (w?.temperature == null) throw new Error("No Bright Sky data");
     const weatherCode = brightSkyWeatherCode(
       w,
-      w.precipitation_10 == null ? null : w.precipitation_10 * 6,
+      w.precipitation_10 == null ? (w.precipitation_60 ?? null) : w.precipitation_10 * 6,
     );
     if (weatherCode === undefined) throw new Error("No Bright Sky condition or cloud cover");
     const isDay = iconIsDay(w.icon);
@@ -174,11 +208,13 @@ const brightSkyProvider: WeatherProvider = {
   ): Promise<WeatherForecastResponse<HourlyForecastPoint>> {
     const lat = round4(coords[1]);
     const lon = round4(coords[0]);
-    const now = new Date();
-    const end = new Date(now.getTime() + hours * 60 * 60 * 1000);
+    const fullHour = (time: number) => `${new Date(time).toISOString().slice(0, 13)}:00Z`;
+    const now = Date.now();
+    const first = fullHour(now);
+    const last = fullHour(now + (hours - 1) * HOUR_MS);
 
     const data = await fetchBrightSky<{ weather: BrightSkyHourly[] }>(
-      `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${now.toISOString().slice(0, 10)}&last_date=${end.toISOString().slice(0, 10)}`,
+      `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${first}&last_date=${last}`,
     );
 
     if (!data.weather?.length) throw new ProviderDeclinedError("no-data");

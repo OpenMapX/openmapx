@@ -1,0 +1,105 @@
+"use client";
+
+import {
+  computeProgress,
+  departureAfter,
+  journeyWithoutStop,
+  type LngLat,
+  prepareRouteMatcher,
+  resolveScheduleConstraints,
+  routeStopWaypointPositions,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
+import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { groundTripPlan } from "./groundTripPlan";
+import type { TripStopsChange } from "./useTripStopsChange";
+
+/** A stop of the trip under way that is still ahead. */
+export interface TripStopAhead {
+  /** Its place among the points of the journey. */
+  index: number;
+  coordinates: LngLat;
+  label: string;
+  distanceMeters: number;
+  /** When the trip gets there, planned stays and departure times on the way included. */
+  arrivalMs: number;
+}
+
+/** The stops ahead on the trip under way, the destination last. */
+export function useTripStops(): TripStopAhead[] {
+  const trip = useNavigationStore(
+    useShallow((s) => ({
+      navigationAuthority: s.navigationAuthority,
+      destinationWaypoints: s.destinationWaypoints,
+      routeOptions: s.routeOptions,
+      journey: s.journey,
+      parkingLeg: s.parkingLeg,
+      route: s.route,
+      mode: s.mode,
+    })),
+  );
+  const progress = useNavigationStore((s) => s.progress);
+  const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
+  const { journey, route } = trip;
+
+  /** Every stop of the route, with the drive left from there. */
+  const routeStops = useMemo(() => {
+    const plan = groundTripPlan(trip, avoidClosures);
+    const { route } = trip;
+    if (!plan || !route) return [];
+    return routeStopWaypointPositions(prepareRouteMatcher(route.geometry), plan.waypoints).map(
+      (stop) => ({
+        ...stop,
+        left: stop.final
+          ? { distanceRemaining: 0, durationRemaining: 0 }
+          : computeProgress(route, stop.alongMeters),
+      }),
+    );
+  }, [trip, avoidClosures]);
+  const constraints = useMemo(() => {
+    if (!journey?.schedules) return null;
+    const waypoints = journey.waypoints.map(({ lng, lat }, i) => ({
+      coords: [lng, lat] as LngLat,
+      schedule: journey.schedules?.[i] ?? undefined,
+    }));
+    return resolveScheduleConstraints({ waypoints, anchor: { kind: "now" } }).stops;
+  }, [journey]);
+
+  if (!route) return [];
+  const alongMeters = progress?.alongMeters ?? 0;
+  const ahead = routeStops.filter((stop) => stop.final || stop.alongMeters > alongMeters);
+  const passed = (journey?.waypoints.length ?? 0) - ahead.length;
+  const distanceLeft = progress?.distanceRemaining ?? route.distance;
+  const driveEndsMs = progress?.etaEpochMs ?? Date.now() + route.duration * 1000;
+  let stayMs = 0;
+  return ahead.map((stop, i) => {
+    const index = passed + i;
+    const arrivalMs = driveEndsMs - stop.left.durationRemaining * 1000 + stayMs;
+    const constraint = constraints?.[index];
+    if (constraint) stayMs += departureAfter(constraint, arrivalMs) - arrivalMs;
+    return {
+      index,
+      coordinates: stop.coordinates,
+      label: journey?.waypoints[index]?.label ?? "",
+      distanceMeters: distanceLeft - stop.left.distanceRemaining,
+      arrivalMs,
+    };
+  });
+}
+
+/** The trip under way from its current position without one of the stops ahead. */
+export function tripWithoutStop(
+  stops: readonly TripStopAhead[],
+  index: number,
+): TripStopsChange | null {
+  const { journey, progress, route } = useNavigationStore.getState();
+  const rest = stops.filter((stop) => stop.index !== index);
+  const from = progress?.snapped ?? route?.geometry[0];
+  if (!journey || !from || rest.length === 0 || rest.length === stops.length) return null;
+  return {
+    waypoints: [from, ...rest.map((stop) => stop.coordinates)],
+    journey: journeyWithoutStop(journey, index),
+  };
+}

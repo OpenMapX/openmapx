@@ -1,11 +1,11 @@
 ---
 title: Directions and navigation
-description: Plan a route, add timed stops, compare charging options and follow turn-by-turn directions.
+description: Plan a route, add timed stops, compare charging options, follow turn-by-turn directions and export a route as GPX.
 ---
 
 # Directions and navigation
 
-1. Choose **Directions** on a place or open the directions panel. Enter your start and destination.
+1. Choose **Directions** on a place or open the directions panel. Enter your start and destination as a name, an address, [coordinates or a link from another map](./search.md#what-you-can-search-for).
 2. Select driving, motorcycle, cycling or walking. For buses and trains, use [public transit](./public-transit.md).
 3. Compare the route cards and check the highlighted path, distance, duration and warnings. Choose **Start** and allow device location to follow a route.
 
@@ -25,7 +25,7 @@ Each account can hold 500 trips. A trip that OpenMapX cannot open still takes up
 
 ## Route options
 
-To compare alternatives, start with just two points. Adding intermediate stops removes alternatives. You can avoid ferries and closures where supported, and highways and tolls when driving. Choose a departure or arrival time for driving or motorcycle trips to account for scheduled restrictions where available.
+To compare alternatives, start with just two points. Adding intermediate stops removes alternatives. You can avoid ferries and closures where supported, and highways and tolls when driving. Choose when to leave or when to arrive. With an arrival time, the route cards say when to leave. For a trip with timed stops the timeline shows it. Driving and motorcycle routes also take scheduled restrictions at that time into account where available.
 
 When cycling, select a touring, road, mountain or gravel profile. Preferences for hills, road surfaces and speed depend on the provider. On cycling and walking routes with elevation data, move over the profile to locate a climb on the map.
 
@@ -45,9 +45,9 @@ Each stop uses its own local time. Check the timeline for waiting, visits and mi
 
 ### Find stops before you start
 
-For driving and motorcycle trips, open **Stops along the route** under the route cards. Choose a category or open **Chain or category** to look up a chain by name. You can also type a short request such as “coffee on my route”, “Tankstelle an der Route” or “supermarché sur l’itinéraire”. Choose the suggested category to search the route. These phrases do not support opening hours or detour limits.
+Open **Stops along the route** under the route cards. The categories depend on how you travel. By car and motorcycle they include fuel, charging and parking. By bike and on foot they include drinking water and toilets, and by bike also bike shops. Results lie within about 1.2 km of the route, or 500 m on foot. Choose a category or open **Chain or category** to look up a chain by name. You can also type a short request such as “coffee on my route”, “Tankstelle an der Route” or “supermarché sur l’itinéraire”. Choose the suggested category to search the route. These phrases do not support opening hours or detour limits.
 
-Select a result to compare the extra time and distance by road. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
+Select a result to compare the extra time and distance. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
 
 Search covers the first 1,000 km. A partial result can omit places. Check the detour and opening hours before adding a stop. A nearby station may be across a divided road. Fuel prices show the reported grade and age where available. This search is unavailable on EV plans and trips with scheduled stops or visit durations.
 
@@ -59,11 +59,13 @@ Use one start and one destination. The planner selects charging stops. It needs 
 
 Review the arrival charge and driving and charging times. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
+Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
+
 ## Turn-by-turn navigation
 
 The banner shows your next maneuver. Watch for exit numbers, lane guidance and posted signs. Speed limits and alerts depend on the map and a connection. Prompts can refer to a landmark or traffic light. Looking up landmarks can send turn locations to an OpenStreetMap query service.
 
-<span id="3d-navigation" />Use the navigation menu to adjust voice guidance, timing and screen wake settings. Pan to look ahead and recenter to follow your position again. **Overview** shows the whole route north-up. **3D view** brings the camera closer on driving and motorcycle trips and remembers your choice.
+<span id="3d-navigation" />Use the navigation menu to adjust voice guidance, timing and screen wake settings. Pan to look ahead and recenter to follow your position again. On a trip with stops, **Stops** lists the ones ahead with their distance and arrival time. Remove a stop there to drive on without it. Arrival times include the visits you planned on the way. **Overview** shows the whole route north-up. **3D view** brings the camera closer on driving and motorcycle trips and remembers your choice.
 
 If you leave the route, OpenMapX tries to replan from your location. Repeated reroutes can pause briefly. In a tunnel or another gap in reception, the displayed position can advance along the route for up to two minutes without a new location fix. [Download map coverage](./offline-maps.md) before losing connectivity. Offline continuation cannot plan an arbitrary new route.
 
@@ -78,6 +80,12 @@ Sign in and choose **Share → Create share link** for a ground or transit route
 Choose **Open route in OpenMapX** to plan the trip from those inputs. The path, transit connections and travel time can change.
 
 The link has no automatic expiry and counts toward your limit of 100 stored links. Rotate or delete it in **Account settings → Shared links** to revoke the old URL.
+
+## Save a route as a file
+
+Open the **Details** of a driving, motorcycle, cycling or walking route and choose **Export as GPX** to take it to a GPS device or another app. The file holds the path as a track, which the device follows as planned, and every stop as a waypoint. It includes heights where the routing provider supplies them. The map data is credited in the file. You can also [open the file in OpenMapX](./map-layers.md#your-own-files).
+
+The phone app cannot save files yet. Open OpenMapX in the phone's browser for the export.
 
 ## Flights and rides {/* #flights-a-deep-link-not-live-data */}
 

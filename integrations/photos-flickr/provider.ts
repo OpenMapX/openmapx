@@ -40,6 +40,8 @@ interface FlickrPhoto {
   url_z?: string;
   url_l?: string;
   url_sq?: string;
+  latitude?: string | number;
+  longitude?: string | number;
 }
 
 interface FlickrResponse {
@@ -50,6 +52,12 @@ interface FlickrResponse {
 
 function buildFlickrUrl(photo: FlickrPhoto, size: string): string {
   return `https://live.staticflickr.com/${photo.server}/${photo.id}_${photo.secret}_${size}.jpg`;
+}
+
+/** Where the photo was taken. Flickr writes 0, 0 for a photo without a location. */
+function location(photo: FlickrPhoto): PlacePhoto["coordinates"] {
+  const [lng, lat] = [Number(photo.longitude), Number(photo.latitude)];
+  return Number.isFinite(lng + lat) && (lng || lat) ? [lng, lat] : undefined;
 }
 
 /**
@@ -83,7 +91,7 @@ export function createFlickrPhotoProvider(options: {
           radius_units: "km",
           license: COMMERCIAL_LICENSES,
           sort: "interestingness-desc",
-          extras: "url_sq,url_m,url_z,url_l,owner_name,license,date_taken",
+          extras: "url_sq,url_m,url_z,url_l,owner_name,license,date_taken,geo",
           per_page: String(limit),
           format: "json",
           nojsoncallback: "1",
@@ -121,6 +129,7 @@ export function createFlickrPhotoProvider(options: {
             ),
             pageUrl: `https://www.flickr.com/photos/${photo.owner}/${photo.id}`,
             capturedAt,
+            coordinates: location(photo),
           },
           "Flickr",
         );

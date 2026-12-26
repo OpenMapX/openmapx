@@ -534,7 +534,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
                           {source.name}
                         </Typography>
                         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                          {source.id} · {source.region}
+                          {source.id}, {source.region}
                         </Typography>
                       </Stack>
                     </TableCell>
@@ -552,7 +552,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
                             variant="caption"
                             sx={{ color: "text.secondary" }}
                           >
-                            {t("validation")} ·{" "}
+                            {t("validation")}:{" "}
                             {t("validationStatus", { status: source.validationStatus })}
                           </Typography>
                         )}
@@ -576,7 +576,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
                         <summary>{t("feedDetails")}</summary>
                         <Stack spacing={0.75} sx={{ maxWidth: "34ch", py: 0.5 }}>
                           <span>
-                            {t("origin")} · {t("sourceOrigin", { origin: source.origin })}
+                            {t("origin")}: {t("sourceOrigin", { origin: source.origin })}
                           </span>
                           {source.originUrl && (
                             <Typography
@@ -599,10 +599,10 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
                               : source.format.toUpperCase()}
                           </span>
                           <span>
-                            {t("lastFetched")} · {format.timestamp(source.lastFetchedAt)}
+                            {t("lastFetched")}: {format.timestamp(source.lastFetchedAt)}
                           </span>
                           <span>
-                            {t("validation")} ·{" "}
+                            {t("validation")}:{" "}
                             {source.validationStatus
                               ? t("validationStatus", { status: source.validationStatus })
                               : t("notValidated")}

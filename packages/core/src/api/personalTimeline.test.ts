@@ -18,47 +18,55 @@ afterEach(() => {
 });
 
 describe("personal timeline API", () => {
-  describe.each(["get", "put", "post"] as const)("%s connection response", (method) => {
-    const invoke = () =>
-      method === "get"
-        ? getTimelineConnection()
-        : method === "put"
-          ? connectTimeline({ mode: "managed", apiKey: "fixture-key" })
-          : testTimelineConnection();
-    it.each([
-      { connected: true },
-      { ...connected, connection: null },
-      { ...disconnected, connected: true },
-      { ...connected, connection: { ...connected.connection, validatedAt: "invalid" } },
-      { ...connected, connection: { ...connected.connection, status: "unknown" } },
-      {
-        ...connected,
-        connection: {
-          ...connected.connection,
-          publicOrigin: "https://user:secret@timeline.example.test",
-        },
+  // All three connection requests parse the same response schema. Exercise
+  // its field checks on GET and prove each write also rejects invalid data.
+  it.each([
+    { connected: true },
+    { ...connected, connection: null },
+    { ...disconnected, connected: true },
+    { ...connected, connection: { ...connected.connection, validatedAt: "invalid" } },
+    { ...connected, connection: { ...connected.connection, status: "unknown" } },
+    {
+      ...connected,
+      connection: {
+        ...connected.connection,
+        publicOrigin: "https://user:secret@timeline.example.test",
       },
-      { ...disconnected, managed: undefined },
-      null,
-    ])("rejects malformed successful metadata without private diagnostics", async (payload) => {
-      vi.spyOn(apiClient, method).mockResolvedValue(payload as never);
-      await expect(invoke()).rejects.toMatchObject({
+    },
+    { ...disconnected, managed: undefined },
+    null,
+  ])(
+    "rejects malformed connection metadata without private diagnostics (case %#)",
+    async (payload) => {
+      vi.spyOn(apiClient, "get").mockResolvedValue(payload as never);
+      await expect(getTimelineConnection()).rejects.toMatchObject({
         name: "PersonalTimelineApiError",
         status: 200,
         code: "TIMELINE_RESPONSE_INVALID",
         retryAfterSeconds: null,
       });
-    });
-    it.each([
-      disconnected,
-      connected,
-      {
-        ...disconnected,
-        managed: { available: false, healthy: true, publicOrigin: null, reason: "unprovisioned" },
-      },
-    ])("preserves complete metadata including healthy unprovisioned instances", async (payload) => {
-      vi.spyOn(apiClient, method).mockResolvedValue(payload as never);
-      expect(await invoke()).toEqual(payload);
+    },
+  );
+  it("preserves metadata for a healthy but unprovisioned instance", async () => {
+    const payload = {
+      ...disconnected,
+      managed: { available: false, healthy: true, publicOrigin: null, reason: "unprovisioned" },
+    };
+    vi.spyOn(apiClient, "get").mockResolvedValue(payload);
+    await expect(getTimelineConnection()).resolves.toEqual(payload);
+  });
+
+  it.each(["put", "post"] as const)("validates the %s connection response", async (method) => {
+    vi.spyOn(apiClient, method).mockResolvedValue({ connected: true });
+    const result =
+      method === "put"
+        ? connectTimeline({ mode: "managed", apiKey: "fixture-key" })
+        : testTimelineConnection();
+    await expect(result).rejects.toMatchObject({
+      name: "PersonalTimelineApiError",
+      status: 200,
+      code: "TIMELINE_RESPONSE_INVALID",
+      retryAfterSeconds: null,
     });
   });
 
@@ -220,14 +228,6 @@ describe("personal timeline API", () => {
     );
   });
 
-  it("types normalized map features with identifier-only properties", () => {
-    type TrackProperties = PersonalTimelineDayV1["map"]["tracks"]["features"][number]["properties"];
-    type VisitProperties = PersonalTimelineDayV1["map"]["visits"]["features"][number]["properties"];
-
-    expectTypeOf<TrackProperties>().toEqualTypeOf<{ id: string }>();
-    expectTypeOf<VisitProperties>().toEqualTypeOf<{ id: string }>();
-  });
-
   it("gets connection metadata from the provider-neutral endpoint", async () => {
     const response = disconnected;
     const get = vi.spyOn(apiClient, "get").mockResolvedValue(response as never);
@@ -247,8 +247,8 @@ describe("personal timeline API", () => {
     const post = vi.spyOn(apiClient, "post").mockResolvedValue(connected as never);
     const deleteRequest = vi.spyOn(apiClient, "delete").mockResolvedValue({ ok: true } as never);
 
-    await connectTimeline(request);
-    await testTimelineConnection();
+    await expect(connectTimeline(request)).resolves.toEqual(connected);
+    await expect(testTimelineConnection()).resolves.toEqual(connected);
     await disconnectTimeline();
 
     expect(put).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, request, {});
@@ -312,3 +312,10 @@ describe("personal timeline API", () => {
     expect(JSON.stringify(error)).not.toContain("private thrown value");
   });
 });
+
+// Normalized timeline features carry only their identifier.
+type TrackProperties = PersonalTimelineDayV1["map"]["tracks"]["features"][number]["properties"];
+type VisitProperties = PersonalTimelineDayV1["map"]["visits"]["features"][number]["properties"];
+
+expectTypeOf<TrackProperties>().toEqualTypeOf<{ id: string }>();
+expectTypeOf<VisitProperties>().toEqualTypeOf<{ id: string }>();

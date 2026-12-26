@@ -57,7 +57,12 @@ export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, on
             </Typography>
             <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
               {formatMeasurementDistance(snapshot.route.distance, units, locale)}
-              {coverageText && ` · ${coverageText}`}
+              {coverageText && (
+                <>
+                  <br />
+                  {coverageText}
+                </>
+              )}
             </Typography>
             {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}
           </>

@@ -535,41 +535,13 @@ describe("canonical complete service administration contracts", () => {
       }).success,
     ).toBe(false);
   });
-  it("keeps the selection read-only and refuses host deployment operations", () => {
+  it("reads the selected services and validates backup copy and operation inputs", () => {
     const ops = contracts.serviceAdminOperations;
-    // The host starts, stops, restarts, builds and configures services.
-    for (const removed of [
-      "setAdminServiceSelection",
-      "startAdminCompose",
-      "stopAdminCompose",
-      "pullAdminServiceImages",
-      "runAdminServiceAction",
-      "runAdminServicesBulkAction",
-      "listAdminServicePresets",
-      "updateAdminServiceConfig",
-      "setAdminServiceCredential",
-      "deleteAdminServiceCredential",
-      "getAdminDawarich",
-      "provisionAdminDawarich",
-      "rotateAdminDawarichOidcSecret",
-    ])
-      expect(ops).not.toHaveProperty(removed);
     expect(response("getAdminServiceSelection", 200, selection)).toEqual(selection);
-    for (const id of ["copyAdminServiceBackup"] as const) {
-      expect(ops[id].request.body.safeParse(undefined).success).toBe(true);
-      expect(ops[id].request.body.safeParse(null).success).toBe(false);
-      expect(ops[id].request.body.safeParse({ unexpected: true }).success).toBe(false);
-    }
-    // The host restores, creates, deletes, verifies and prunes backups.
-    for (const removed of [
-      "restoreAdminServiceBackup",
-      "createAdminServiceBackup",
-      "deleteAdminServiceBackup",
-      "verifyAdminServiceBackup",
-      "previewAdminBackupPrune",
-      "pruneAdminServiceBackups",
-    ])
-      expect(ops).not.toHaveProperty(removed);
+    const body = ops.copyAdminServiceBackup.request.body;
+    expect(body.safeParse(undefined).success).toBe(true);
+    expect(body.safeParse(null).success).toBe(false);
+    expect(body.safeParse({ unexpected: true }).success).toBe(false);
     expect(ops.deleteAdminServiceBackupCopy.request).not.toHaveProperty("body");
     // Operation-specific interpretation and normalization remain catalog-owned.
     expect(

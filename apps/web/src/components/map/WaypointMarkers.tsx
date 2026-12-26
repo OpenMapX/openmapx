@@ -1,9 +1,14 @@
 "use client";
 
-import type { LngLat } from "@openmapx/core";
-import { useDirectionsStore } from "@openmapx/core";
+import {
+  decodeJourneyIntent,
+  isLiveNavigationStatus,
+  type LngLat,
+  useDirectionsStore,
+  useNavigationStore,
+} from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
 import { BRAND } from "@/integration-api/runtime/theme";
@@ -12,7 +17,6 @@ const PIN_SVG_NS = "http://www.w3.org/2000/svg";
 
 function createOriginElement(): HTMLDivElement {
   const el = document.createElement("div");
-  el.style.cssText = "cursor:grab;";
   const dot = document.createElement("div");
   dot.style.cssText =
     "width:16px;height:16px;border-radius:50%;border:3px solid #555;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);";
@@ -22,7 +26,6 @@ function createOriginElement(): HTMLDivElement {
 
 function createWaypointElement(number: number): HTMLDivElement {
   const el = document.createElement("div");
-  el.style.cssText = "cursor:grab;";
   const badge = document.createElement("div");
   badge.style.cssText = `width:24px;height:24px;border-radius:4px;background:${BRAND};color:var(--omx-brand-contrast);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,0.3);line-height:1;`;
   badge.textContent = String(number);
@@ -32,7 +35,6 @@ function createWaypointElement(number: number): HTMLDivElement {
 
 function createDestinationElement(): HTMLDivElement {
   const el = document.createElement("div");
-  el.style.cssText = "cursor:grab;";
 
   const svg = document.createElementNS(PIN_SVG_NS, "svg");
   svg.setAttribute("width", "20");
@@ -73,23 +75,45 @@ function markerRole(index: number, count: number): string {
   return `stop:${index}`;
 }
 
+/**
+ * The points to mark: those of the trip form while it is open or, during a trip
+ * by road or path, the stops of that trip, which stay where they are.
+ */
+function useMarkedWaypoints() {
+  const { isOpen, waypoints } = useDirectionsStore();
+  const journey = useNavigationStore((s) =>
+    s.kind === "ground" && isLiveNavigationStatus(s.status) ? s.journey : null,
+  );
+  const stops = useMemo(
+    () =>
+      journey &&
+      decodeJourneyIntent(journey).waypoints.map(({ coords }, i) => ({ id: `trip:${i}`, coords })),
+    [journey],
+  );
+  return {
+    shown: isOpen || stops !== null,
+    editable: stops === null,
+    waypoints: stops ?? waypoints,
+  };
+}
+
 export function WaypointMarkers() {
   const { mapRef, mapReady } = useMap();
-  const { isOpen, waypoints } = useDirectionsStore();
+  const { shown, editable, waypoints } = useMarkedWaypoints();
   const markersRef = useRef<Map<string, WaypointMarkerEntry>>(new Map());
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!shown) {
       for (const entry of markersRef.current.values()) {
         entry.marker.remove();
       }
       markersRef.current.clear();
       return;
     }
-  }, [isOpen]);
+  }, [shown]);
 
   useEffect(() => {
-    if (!isOpen || !mapReady) return;
+    if (!shown || !mapReady) return;
 
     let destroyed = false;
 
@@ -138,7 +162,8 @@ export function WaypointMarkers() {
           // A waypoint is moved by dragging; a plain tap on it must not fill the
           // next empty waypoint or drop a pin at the spot it covers.
           bindMapMarkerActivation(el);
-          const marker = new maplibregl.Marker({ element: el, anchor, draggable: true })
+          el.style.cursor = editable ? "grab" : "default";
+          const marker = new maplibregl.Marker({ element: el, anchor, draggable: editable })
             .setLngLat(wp.coords)
             .addTo(map);
 
@@ -176,7 +201,7 @@ export function WaypointMarkers() {
     return () => {
       destroyed = true;
     };
-  }, [isOpen, waypoints, mapRef, mapReady]);
+  }, [shown, editable, waypoints, mapRef, mapReady]);
 
   // Cleanup on unmount
   useEffect(() => {

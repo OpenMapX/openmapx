@@ -233,7 +233,6 @@ export function WaypointRow({
         />
       </Box>
 
-      {/* Remove button */}
       {canRemove && (
         <Tooltip title={removeLabel}>
           <IconButton

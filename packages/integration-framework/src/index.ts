@@ -491,6 +491,7 @@ export {
   type TideStationResponse,
   type TidesIntegrationConfig,
   type TidesResponse,
+  tidePredictionWindow,
   type WaterLevelObservation,
 } from "./tides-integration-factory";
 export {

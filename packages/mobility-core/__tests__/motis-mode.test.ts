@@ -11,6 +11,7 @@ describe("motisMode", () => {
     ["WALK", "walking"],
     ["BIKE", "cycling"],
     ["COACH", "bus"],
+    ["AIRPLANE", "other"],
   ])("maps %s to %s", (mode, expected) => {
     expect(motisMode(mode)).toBe(expected);
   });

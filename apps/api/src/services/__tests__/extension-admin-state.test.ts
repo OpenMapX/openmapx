@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
     }
   >(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
-  active: new Set<string>(),
   feed: {
     removed: [] as [string, string][],
     critical: [] as [string, { reason: string; maxVersion?: string }][],
@@ -44,13 +43,7 @@ vi.mock("../extension-revocations", async (importOriginal) => ({
     unverified: state.feed.unverified,
   })),
 }));
-vi.mock("../extension-rollback-retry", () => ({
-  findExtensionJobPendingRecovery: vi.fn(async () => null),
-}));
-const acknowledgedAdvisoryKeys = vi.hoisted(() => vi.fn(async () => new Set<string>()));
 vi.mock("../extension-state", () => ({
-  acknowledgedAdvisoryKeys,
-  activeExtensionJobIds: vi.fn(async () => new Set(state.active)),
   extensionPendingErasures: vi.fn(async () => 0),
   installedExtensionRecord: vi.fn(async (id: string) => {
     const record = state.records.get(id);
@@ -74,7 +67,6 @@ beforeEach(() => {
     ["wx", { enabled: true, installedVersion: "2.0.0" }],
   ]);
   state.requirements.clear();
-  state.active.clear();
   state.feed.removed = [];
   state.feed.critical = [];
   state.feed.unverified = false;
@@ -92,11 +84,10 @@ describe("admitEnable", () => {
     expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: 0 });
   });
 
-  it("refuses an extension a current critical advisory covers, whatever was acknowledged", async () => {
+  it("refuses an extension a current critical advisory covers", async () => {
     const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
     const key = advisoryKey("critical", "maps", advisory);
     state.feed.critical = [["maps", advisory]];
-    vi.mocked(acknowledgedAdvisoryKeys).mockResolvedValue(new Set([key]));
     await expect(admitEnable("maps")).resolves.toEqual({
       refusal: {
         status: 409,
@@ -120,7 +111,6 @@ describe("admitEnable", () => {
         },
       },
     });
-    expect(acknowledgedAdvisoryKeys).not.toHaveBeenCalled();
   });
 
   it("refuses when neither the feed nor the stored copy can be read", async () => {
@@ -194,6 +184,5 @@ describe("installedExtensionStates", () => {
       advisoryKey: null,
       pendingErasures: 0,
     });
-    expect(acknowledgedAdvisoryKeys).not.toHaveBeenCalled();
   });
 });

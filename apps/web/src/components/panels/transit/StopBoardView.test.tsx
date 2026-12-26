@@ -59,6 +59,7 @@ vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) => {
     if (namespace === "common" && key === "back") return "Back";
     if (namespace === "common" && key === "dataSources") return "Data sources";
+    if (key === "fromOrigin") return `From ${String(values?.origin)}`;
     if (key === "noDeparturesGeneric") return `No ${String(values?.tab ?? "departures")} found.`;
     return (
       {
@@ -137,10 +138,11 @@ describe("StopBoardView", () => {
         onDepartureClick={() => {}}
       />
     );
+    // An arrival's headsign is where the train comes from.
     board.arrivals = [arrival];
     const view = render(renderBoard());
     fireEvent.click(screen.getByRole("button", { name: "Arrivals" }));
-    expect(screen.getByText("Lillestrøm:ok")).toBeTruthy();
+    expect(screen.getByText("From Lillestrøm:ok")).toBeTruthy();
 
     // A refetch returns no arrivals while the Arrivals tab is selected.
     board.arrivals = [];

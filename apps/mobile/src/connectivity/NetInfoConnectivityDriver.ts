@@ -31,6 +31,3 @@ export class NetInfoConnectivityDriver implements ConnectivityDriver {
     return this.state;
   }
 }
-
-/** Exposed for the driver's own tests; the mapping is the only logic here. */
-export const netInfoStateToConnectivity = toState;

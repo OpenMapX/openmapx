@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { TimeMode } from "./TimeModePicker";
 
 /**
- * The depart/arrive choice of the active trip. Transit and driving keep
+ * The depart/arrive choice of the active trip. Transit and the ground modes keep
  * separate times in the store; this adapts the one shared picker to whichever
  * flow is active.
  */

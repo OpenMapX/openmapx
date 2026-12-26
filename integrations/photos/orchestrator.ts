@@ -336,10 +336,28 @@ async function resolveImageValue(
 }
 
 /**
+ * The photos of a place, best first. A file named in the tags and the lead
+ * image of the Wikidata item or Wikipedia article were each picked to show the
+ * place. A Commons category lists whatever is filed under it, old plans and
+ * details included, so its files come last.
+ */
+export function mergePlacePhotos(
+  osmTags: Record<string, string> | undefined,
+  tagPhotos: PlacePhoto[],
+  leadPhotos: PlacePhoto[],
+): PlacePhoto[] {
+  const commons = osmTags?.wikimedia_commons?.trim();
+  const onlyCategory = commons && !commons.startsWith("File:") && !osmTags?.image;
+  return deduplicatePhotos(
+    onlyCategory ? [...leadPhotos, ...tagPhotos] : [...tagPhotos, ...leadPhotos],
+  );
+}
+
+/**
  * Deduplicate photos by extracting a stable key from each URL.
  * Handles Wikimedia URL variants (Special:FilePath vs upload.wikimedia.org).
  */
-export function deduplicatePhotos(photos: PlacePhoto[], limit = 20): PlacePhoto[] {
+function deduplicatePhotos(photos: PlacePhoto[], limit = 20): PlacePhoto[] {
   const seen = new Set<string>();
   const unique: PlacePhoto[] = [];
   for (const p of photos) {

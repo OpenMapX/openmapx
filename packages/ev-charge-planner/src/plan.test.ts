@@ -576,7 +576,7 @@ describe("pickEvse", () => {
 
 describe("tariffMatches", () => {
   const conn = connector("e/1");
-  const session = (over: Partial<Parameters<typeof tariffMatches>[2]> = {}) => ({
+  const session = (over: Partial<Parameters<typeof tariffMatches>[1]> = {}) => ({
     connector: conn,
     powerKw: 150,
     arrivalLocal: monday("10:00"),
@@ -584,7 +584,6 @@ describe("tariffMatches", () => {
     chargeSeconds: 1200,
     ...over,
   });
-  const t = tariff("t", []);
 
   it("a weekday 18:00–08:00 rate applies at 19:30 and not at 10:00 station time", () => {
     const night = energy(0.29, {
@@ -592,12 +591,11 @@ describe("tariffMatches", () => {
       startTime: "18:00",
       endTime: "08:00",
     });
-    expect(tariffMatches(t, night, session({ arrivalLocal: monday("19:30") }))).toBe(true);
-    expect(tariffMatches(t, night, session({ arrivalLocal: monday("10:00") }))).toBe(false);
-    expect(tariffMatches(t, night, session({ arrivalLocal: monday("08:00") }))).toBe(false);
+    expect(tariffMatches(night, session({ arrivalLocal: monday("19:30") }))).toBe(true);
+    expect(tariffMatches(night, session({ arrivalLocal: monday("10:00") }))).toBe(false);
+    expect(tariffMatches(night, session({ arrivalLocal: monday("08:00") }))).toBe(false);
     expect(
       tariffMatches(
-        t,
         night,
         session({ arrivalLocal: { date: "2026-10-04", time: "19:30", day: "SU" } }),
       ),
@@ -613,23 +611,22 @@ describe("tariffMatches", () => {
     const at = (date: string, day: "MO" | "TU" | "SA", time: string) =>
       session({ arrivalLocal: { date, time, day } });
     // Monday 03:00 belongs to Sunday night; Tuesday and Saturday 03:00 to Monday and Friday nights.
-    expect(tariffMatches(t, night, at("2026-10-05", "MO", "03:00"))).toBe(false);
-    expect(tariffMatches(t, night, at("2026-10-06", "TU", "03:00"))).toBe(true);
-    expect(tariffMatches(t, night, at("2026-10-10", "SA", "03:00"))).toBe(true);
+    expect(tariffMatches(night, at("2026-10-05", "MO", "03:00"))).toBe(false);
+    expect(tariffMatches(night, at("2026-10-06", "TU", "03:00"))).toBe(true);
+    expect(tariffMatches(night, at("2026-10-10", "SA", "03:00"))).toBe(true);
   });
 
   it("checks dates, power, and current only where the connector states amperage", () => {
-    expect(tariffMatches(t, energy(1, { startDate: "2026-10-06" }), session())).toBe(false);
-    expect(tariffMatches(t, energy(1, { endDate: "2026-10-05" }), session())).toBe(false);
+    expect(tariffMatches(energy(1, { startDate: "2026-10-06" }), session())).toBe(false);
+    expect(tariffMatches(energy(1, { endDate: "2026-10-05" }), session())).toBe(false);
     expect(
-      tariffMatches(t, energy(1, { startDate: "2026-10-05", endDate: "2026-10-06" }), session()),
+      tariffMatches(energy(1, { startDate: "2026-10-05", endDate: "2026-10-06" }), session()),
     ).toBe(true);
-    expect(tariffMatches(t, energy(1, { minPowerKw: 50 }), session({ powerKw: 22 }))).toBe(false);
-    expect(tariffMatches(t, energy(1, { maxPowerKw: 50 }), session({ powerKw: 150 }))).toBe(false);
-    expect(tariffMatches(t, energy(1, { minCurrentA: 100 }), session())).toBe(true);
+    expect(tariffMatches(energy(1, { minPowerKw: 50 }), session({ powerKw: 22 }))).toBe(false);
+    expect(tariffMatches(energy(1, { maxPowerKw: 50 }), session({ powerKw: 150 }))).toBe(false);
+    expect(tariffMatches(energy(1, { minCurrentA: 100 }), session())).toBe(true);
     expect(
       tariffMatches(
-        t,
         energy(1, { minCurrentA: 100 }),
         session({ connector: connector("e/1", { maxAmperage: 32 }) }),
       ),
@@ -637,7 +634,7 @@ describe("tariffMatches", () => {
   });
 
   it("never applies a reservation element", () => {
-    expect(tariffMatches(t, energy(1, { reservation: "RESERVATION" }), session())).toBe(false);
+    expect(tariffMatches(energy(1, { reservation: "RESERVATION" }), session())).toBe(false);
   });
 });
 

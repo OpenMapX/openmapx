@@ -6,10 +6,14 @@ export type {
   SearchResult,
 } from "@openmapx/integration-framework";
 export type { AddressComponents } from "./geocoding/format-address.js";
-export { formatAddress, formatStreetLine } from "./geocoding/format-address.js";
+export {
+  formatAddress,
+  formatResultLabel,
+  formatStreetLine,
+} from "./geocoding/format-address.js";
 export {
   expandSearchQuery,
   fetchWithVariants,
   getQueryVariants,
 } from "./geocoding/query-expansion.js";
-export { lngLatOrNull, usableGeocoderRecords } from "./geocoding/records.js";
+export { boundingBoxOf, lngLatOrNull, usableGeocoderRecords } from "./geocoding/records.js";

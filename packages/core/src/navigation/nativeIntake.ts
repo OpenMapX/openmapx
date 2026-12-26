@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type MapLink, parseMapLink, readPlaceText } from "../deep-links/mapLink";
 import { MAP_INTENT_PARAMS, MAP_LINK_PARAMS } from "../deep-links/mapLinkParams";
 import { parseSharedTravelPlan, type TravelPlanParseResult } from "../travel-plans";
 import { coordinateId } from "../types/placeIds";
@@ -73,7 +74,8 @@ export type SharedTextIntent =
   | { kind: "unsupported"; reason: "unsupported" | "too-large" };
 interface Config {
   webOrigin: string;
-  scheme: string;
+  /** The native app's own link scheme. */
+  scheme?: string;
 }
 
 function queryIntent(params: URLSearchParams, summary: string): SharedTextIntent {
@@ -85,18 +87,12 @@ function queryIntent(params: URLSearchParams, summary: string): SharedTextIntent
 function search(text: string): SharedTextIntent {
   return queryIntent(new URLSearchParams({ [MAP_INTENT_PARAMS.query]: text }), text);
 }
-function point(text: string, name = ""): SharedTextIntent | null {
-  const m =
-    /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)),\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\(([^\n]*)\))?$/.exec(
-      text.trim(),
-    );
-  if (!m) return null;
-  const lat = Number(m[1]);
-  const lng = Number(m[2]);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
-    return { kind: "unsupported", reason: "unsupported" };
+/** Opens the position a text or link holds, or searches for the name it only mentions. */
+function placeIntent({ lngLat, name }: MapLink): SharedTextIntent {
+  if (!lngLat) return name ? search(name) : { kind: "unsupported", reason: "unsupported" };
+  const [lng, lat] = lngLat;
   const coords = `${lat},${lng}`;
-  const label = name || m[3] || coords;
+  const label = name || coords;
   return queryIntent(
     new URLSearchParams({
       [MAP_LINK_PARAMS.camera]: `${coords},16,0,0`,
@@ -124,9 +120,12 @@ export function classifySharedText(raw: string, config: Config): SharedTextInten
     return { kind: "unsupported", reason: "unsupported" };
   const travelPlan = parseSharedTravelPlan(text);
   if (travelPlan.kind !== "unrecognized") return travelPlan;
-  const direct = point(text);
-  if (direct) return direct;
+  const direct = readPlaceText(text);
+  if (!direct) return { kind: "unsupported", reason: "unsupported" };
+  if (direct.lngLat) return placeIntent(direct);
+  // Many apps write "name link" on one line.
   const lines = text
+    .replace(/https?:\/\/\S+/gi, "\n$&\n")
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -147,88 +146,18 @@ export function classifySharedText(raw: string, config: Config): SharedTextInten
     return { kind: "unsupported", reason: "unsupported" };
   }
   if (url.username || url.password) return { kind: "unsupported", reason: "unsupported" };
-  if (url.protocol === "geo:") {
-    if (url.host || url.hash) return { kind: "unsupported", reason: "unsupported" };
-    const [coords = "", ...attributes] = url.pathname.split(";");
-    const base = point(coords);
-    if (
-      !base ||
-      base.kind === "unsupported" ||
-      attributes.some((v) => v.startsWith("crs=") && v !== "crs=wgs84")
-    )
-      return { kind: "unsupported", reason: "unsupported" };
-    const q = url.searchParams.get("q")?.trim();
-    return q ? (point(q) ?? search(q)) : base;
-  }
-  if (url.protocol === "https:") {
-    const origin = new URL(config.webOrigin).origin;
-    if (url.origin === origin && url.pathname === "/")
-      return queryIntent(
-        url.searchParams,
-        url.searchParams.get(MAP_LINK_PARAMS.placeName) ||
-          url.searchParams.get(MAP_INTENT_PARAMS.query) ||
-          "OpenMapX",
-      );
-    if (url.port) return { kind: "unsupported", reason: "unsupported" };
-    if (url.hostname === "maps.apple.com") {
-      const q =
-        url.searchParams.get("query") ||
-        url.searchParams.get("q") ||
-        url.searchParams.get("address");
-      const label = url.searchParams.get("name") || q || "";
-      return (
-        point(
-          url.searchParams.get("coordinate") ||
-            url.searchParams.get("center") ||
-            url.searchParams.get("ll") ||
-            "",
-          label,
-        ) ?? (q ? (point(q) ?? search(q)) : { kind: "unsupported", reason: "unsupported" })
-      );
-    }
-    if (
-      ["www.google.com", "google.com", "maps.google.com"].includes(url.hostname) &&
-      (url.hostname === "maps.google.com" ||
-        url.pathname === "/maps" ||
-        url.pathname.startsWith("/maps/"))
-    ) {
-      const q = url.searchParams.get("query") || url.searchParams.get("q");
-      if (q) return point(q) ?? search(q);
-      const place = /^\/maps\/place\/([^/]+)/.exec(url.pathname)?.[1];
-      let name = "";
-      try {
-        if (place !== undefined) name = decodeURIComponent(place.replaceAll("+", " "));
-      } catch {
-        return { kind: "unsupported", reason: "unsupported" };
-      }
-      // The explicit @ segment is a viewport, not necessarily the selected place.
-      // Retain its label and location without claiming a fetched place identity.
-      const center = /\/@([^/,]+),([^/,]+)(?:,|\/|$)/.exec(url.pathname);
-      if (center && (place !== undefined || url.pathname.startsWith("/maps/@")))
-        return (
-          point(`${center[1]},${center[2]}`, name) ?? { kind: "unsupported", reason: "unsupported" }
-        );
-      if (name) return search(name);
-      const searchText = /^\/maps\/search\/([^/]+)(?:\/@[^/]*)?\/?$/.exec(url.pathname)?.[1];
-      if (searchText !== undefined) {
-        try {
-          const value = decodeURIComponent(searchText);
-          return point(value) ?? search(value);
-        } catch {
-          /* invalid encoding */
-        }
-      }
-    }
-    if (["openstreetmap.org", "www.openstreetmap.org"].includes(url.hostname)) {
-      const lat = url.searchParams.get("mlat");
-      const lng = url.searchParams.get("mlon");
-      if (lat !== null && lng !== null)
-        return point(`${lat},${lng}`) ?? { kind: "unsupported", reason: "unsupported" };
-      const m = /^#map=\d+(?:\.\d+)?\/([+-]?[\d.]+)\/([+-]?[\d.]+)$/.exec(url.hash);
-      if (m) return point(`${m[1]},${m[2]}`) ?? { kind: "unsupported", reason: "unsupported" };
-    }
-  }
+  const link = parseMapLink(text);
+  // Only the search box can look up where an OpenStreetMap element is.
+  if (link) return link.osmId ? search(text) : placeIntent(link);
+  if (url.origin === new URL(config.webOrigin).origin && url.pathname === "/")
+    return queryIntent(
+      url.searchParams,
+      url.searchParams.get(MAP_LINK_PARAMS.placeName) ||
+        url.searchParams.get(MAP_INTENT_PARAMS.query) ||
+        "OpenMapX",
+    );
   if (
+    config.scheme &&
     url.protocol === `${config.scheme.toLowerCase()}:` &&
     !url.host &&
     (url.pathname === "/" || url.pathname === "")

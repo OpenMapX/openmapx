@@ -2,7 +2,6 @@ import { nativeSnapshotWireSchema } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import {
   applyNativeSnapshot,
-  browserEngineAllowed,
   envelopeOf,
   type NativeReadModel,
   projectionOf,
@@ -174,18 +173,6 @@ describe("applyNativeSnapshot", () => {
     const outcome = applyNativeSnapshot(seeded(), envelope(fullSnapshot()));
 
     expect(outcome).toMatchObject({ ok: true, changed: false });
-  });
-});
-
-describe("browserEngineAllowed", () => {
-  it("allows the browser engine only in an ordinary browser", () => {
-    expect(browserEngineAllowed("browser")).toBe(true);
-  });
-
-  it.each(["native", "negotiating", "error"] as const)("refuses it while %s", (authority) => {
-    // Two engines would produce two answers to "where am I", spoken over each
-    // other.
-    expect(browserEngineAllowed(authority)).toBe(false);
   });
 });
 

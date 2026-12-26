@@ -64,11 +64,6 @@ interface WriterState {
 const scope = new AsyncLocalStorage<WriterState>();
 const jobs = new AsyncLocalStorage<JobContext>();
 
-export function currentAdministrativeConfigurationWriter(): AdministrativeConfigurationWriter {
-  const state = scope.getStore();
-  if (!state?.active || state.job.signal.aborted) throw rejected();
-  return state.writer;
-}
 export function administrativeConfigurationState(writer: AdministrativeConfigurationWriter) {
   const state = scope.getStore();
   if (!state?.active || state.writer !== writer || state.job.signal.aborted) throw rejected();

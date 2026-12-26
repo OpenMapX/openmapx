@@ -284,17 +284,17 @@ export function providerLabel(definition: ProviderDefinition): string {
     case "keyword":
       return "Keyword parser";
     case "ollama":
-      return `Ollama · ${definition.model}`;
+      return `Ollama (${definition.model})`;
     case "anthropic":
-      return `Claude · ${definition.model}`;
+      return `Claude (${definition.model})`;
     case "openai":
-      return `OpenAI · ${definition.model}`;
+      return `OpenAI (${definition.model})`;
     case "google":
-      return `Gemini · ${definition.model}`;
+      return `Gemini (${definition.model})`;
     case "openrouter":
-      return `OpenRouter · ${definition.model}`;
+      return `OpenRouter (${definition.model})`;
     case "openai-compatible":
-      return `${definition.id} · ${definition.model}`;
+      return `${definition.id} (${definition.model})`;
   }
 }
 

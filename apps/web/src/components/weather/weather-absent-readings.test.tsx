@@ -38,6 +38,7 @@ vi.mock("@openmapx/core", async (original) => ({
     data: { current, location: [6, 51], source: "bright-sky", contributors: [] },
     isLoading: false,
   }),
+  useWeatherForecast: () => ({ data: undefined, isError: false, fetchStatus: "idle" }),
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: MAP_REF, mapReady: true }),
@@ -109,12 +110,17 @@ it("widget shows only the humidity and wind it has", () => {
   expect(container).toHaveTextContent("humidity: 60%windSpeed: 14 km/h E");
 });
 
-it("converts metric readings for imperial settings", () => {
+it.each([
+  ["widget", <WeatherWidget key="widget" />],
+  ["place weather", <PlaceWeather key="place" lat={51} lng={6} />],
+])("%s converts metric readings for imperial settings", (_, view) => {
   useSettingsStore.setState({ units: "imperial" });
   try {
-    const { container } = render(<WeatherWidget />);
+    const { container } = render(view);
     expect(container).toHaveTextContent("68°F");
     expect(container).toHaveTextContent("9 mph");
+    expect(container).not.toHaveTextContent("°C");
+    expect(container).not.toHaveTextContent("km/h");
   } finally {
     useSettingsStore.setState({ units: "metric" });
   }

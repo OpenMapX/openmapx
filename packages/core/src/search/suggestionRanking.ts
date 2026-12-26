@@ -68,7 +68,9 @@ function mainPresetRow(
   rows: readonly AutocompleteResult[] = [],
 ): AutocompleteResult | undefined {
   const main = CATEGORY_FILTERS[category.id.slice("category-".length)]?.[0];
-  return main && rows.find((row) => row.id === `category-preset:${main.key}/${main.value}`);
+  if (!main) return undefined;
+  const presetId = [main.key, main.value, ...Object.values(main.tags ?? {})].join("/");
+  return rows.find((row) => row.id === `category-preset:${presetId}`);
 }
 
 /** The category standing in for that preset, found by the preset's name where that fits better. */

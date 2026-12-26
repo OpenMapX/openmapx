@@ -1,7 +1,9 @@
 "use client";
 
+import DownloadIcon from "@mui/icons-material/Download";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Collapse from "@mui/material/Collapse";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
@@ -54,6 +56,7 @@ function stepCountries(
 export function DetailsView({
   route,
   attributions,
+  stopAttributions = [],
   originLabel,
   destinationLabel,
   waypointLabels,
@@ -62,9 +65,12 @@ export function DetailsView({
   onStart,
   startDisabled,
   startError,
+  onExportGpx,
 }: {
   route: Route;
   attributions?: readonly Attribution[];
+  /** The sources of stop names that were planned rather than entered. */
+  stopAttributions?: readonly Attribution[];
   originLabel: string;
   destinationLabel: string;
   waypointLabels?: string[];
@@ -74,8 +80,11 @@ export function DetailsView({
   onStart?: () => void;
   startDisabled?: boolean;
   startError?: StartFailure | null;
+  /** Omitted where the route cannot be saved to a file. */
+  onExportGpx?: () => void;
 }) {
   const t = useTranslations("directions");
+  const tSaved = useTranslations("saved");
   const locale = useLocale();
   const hasLegs = route.legs && route.legs.length > 1;
   const [expandedLegs, setExpandedLegs] = useState<Set<number>>(
@@ -117,6 +126,7 @@ export function DetailsView({
     );
   const routeCredits = snapshotContributors(
     headerCredits,
+    stopAttributions,
     hasLegs
       ? snapshotContributors(
           ...route.legs.map((leg, index) =>
@@ -193,6 +203,16 @@ export function DetailsView({
           )}
         </Box>
         <RouteStartError error={startError} />
+        {onExportGpx && (
+          <Button
+            size="small"
+            startIcon={<DownloadIcon />}
+            onClick={onExportGpx}
+            sx={{ mt: 1, ml: -1, px: 1 }}
+          >
+            {tSaved("exportAsGpx")}
+          </Button>
+        )}
       </Box>
       <Divider />
       {hasLegs ? (
@@ -330,7 +350,7 @@ function LegByLegView({
                     color: "text.secondary",
                   }}
                 >
-                  {formatDuration(leg.duration, locale)} · {legDist}
+                  {formatDuration(leg.duration, locale)} ({legDist})
                 </Typography>
               </Box>
             </ClickableRow>

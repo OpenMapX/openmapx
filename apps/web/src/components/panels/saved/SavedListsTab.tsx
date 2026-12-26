@@ -12,16 +12,17 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
-import type { SavedList } from "@openmapx/core";
+import type { ReceivedList, SavedList } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
   useCreateList,
+  useReceivedLists,
   useSavedLists,
   useSavedPlacesStore,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { EmptyState } from "@/components/ui/EmptyState";
 import Menu from "@/components/ui/Menu";
@@ -33,6 +34,7 @@ import { DeleteListDialog } from "./DeleteListDialog";
 
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
+import { RemoveAccessDialog } from "./RemoveAccessDialog";
 import { useSavedListName } from "./useSavedListName";
 
 export function SavedListsTab() {
@@ -42,14 +44,15 @@ export function SavedListsTab() {
   const resolveListName = useSavedListName();
 
   const query = useSavedLists();
+  const received = useReceivedLists();
   const selectList = useSavedPlacesStore((s) => s.selectList);
 
   const createListMutation = useCreateList(CALLER_SHOWS_ERRORS);
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const [menuList, setMenuList] = useState<SavedList | null>(null);
+  const [menuList, setMenuList] = useState<SavedList | ReceivedList | null>(null);
 
-  const [deleteTarget, setDeleteTarget] = useState<SavedList | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SavedList | ReceivedList | null>(null);
 
   const [createError, setCreateError] = useState<SavedWriteError | null>(null);
 
@@ -71,7 +74,7 @@ export function SavedListsTab() {
     );
   };
 
-  const handleMenuOpen = (e: React.MouseEvent<HTMLElement>, list: SavedList) => {
+  const handleMenuOpen = (e: React.MouseEvent<HTMLElement>, list: SavedList | ReceivedList) => {
     e.stopPropagation();
     setMenuAnchor(e.currentTarget);
     setMenuList(list);
@@ -119,60 +122,47 @@ export function SavedListsTab() {
       >
         {(lists) =>
           lists.map((list) => (
-            <Box
+            <ListRow
               key={list.id}
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                borderRadius: RADIUS.field,
-                "&:hover": { bgcolor: "action.hover" },
-              }}
-            >
-              <ClickableRow
-                onClick={() => selectList(list.id)}
-                sx={{ flex: 1, gap: 1.5, py: 1.5, px: 1 }}
-              >
-                {/* In a tinted circle, like the other lists' leading icons. */}
-                <Box
-                  sx={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: RADIUS.full,
-                    bgcolor: "var(--omx-hover-bg)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  {resolveListIcon(list.icon)}
-                </Box>
-
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography
-                    variant="body2"
-                    noWrap
-                    sx={{
-                      fontWeight: 500,
-                    }}
-                  >
-                    {resolveListName(list.name)}
-                  </Typography>
-                  <ListSharingStatus listId={list.id} placeCount={list.placeCount} />
-                </Box>
-              </ClickableRow>
-              <IconButton
-                size="small"
-                aria-label={t("itemOptions", { name: resolveListName(list.name) })}
-                onClick={(e) => handleMenuOpen(e, list)}
-                sx={{ flexShrink: 0 }}
-              >
-                <MoreVertIcon fontSize="small" />
-              </IconButton>
-            </Box>
+              list={list}
+              status={<ListSharingStatus listId={list.id} placeCount={list.placeCount} />}
+              onOpenMenu={handleMenuOpen}
+            />
           ))
         }
       </QueryState>
+      {query.data && (
+        <QueryState
+          query={received}
+          loading={<></>}
+          isEmpty={(lists) => !lists.length}
+          empty={null}
+        >
+          {(lists) => (
+            <>
+              <Typography variant="subtitle2" sx={{ mt: 2, px: 1 }}>
+                {t("sharedWithMe")}
+              </Typography>
+              {lists.map((list) => (
+                <ListRow
+                  key={list.id}
+                  list={list}
+                  status={
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ color: "text.secondary", display: "block" }}
+                    >
+                      {t("sharedBy", { count: list.placeCount, name: list.ownerName })}
+                    </Typography>
+                  }
+                  onOpenMenu={handleMenuOpen}
+                />
+              ))}
+            </>
+          )}
+        </QueryState>
+      )}
       <Menu
         anchorEl={menuAnchor}
         open={Boolean(menuAnchor)}
@@ -184,12 +174,87 @@ export function SavedListsTab() {
           <ListItemIcon>
             <DeleteIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>{t("deleteList")}</ListItemText>
+          <ListItemText>
+            {t(menuList && "grantId" in menuList ? "removeSharedList" : "deleteList")}
+          </ListItemText>
         </MenuItem>
       </Menu>
-      {deleteTarget && (
-        <DeleteListDialog list={deleteTarget} onClose={() => setDeleteTarget(null)} />
-      )}
+      {deleteTarget &&
+        ("grantId" in deleteTarget ? (
+          <RemoveAccessDialog
+            grantId={deleteTarget.grantId}
+            title={t("removeSharedListTitle", { name: resolveListName(deleteTarget.name) })}
+            message={t("removeSharedListWarning", { name: deleteTarget.ownerName })}
+            confirmLabel={t("removeSharedListConfirm")}
+            onClose={() => setDeleteTarget(null)}
+          />
+        ) : (
+          <DeleteListDialog list={deleteTarget} onClose={() => setDeleteTarget(null)} />
+        ))}
+    </Box>
+  );
+}
+
+/** A list with its icon, name and status. It opens on click; the button holds its menu. */
+function ListRow<T extends SavedList | ReceivedList>({
+  list,
+  status,
+  onOpenMenu,
+}: {
+  list: T;
+  status: ReactNode;
+  onOpenMenu: (e: React.MouseEvent<HTMLElement>, list: T) => void;
+}) {
+  const t = useTranslations("saved");
+  const name = useSavedListName()(list.name);
+  const selectList = useSavedPlacesStore((s) => s.selectList);
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        borderRadius: RADIUS.field,
+        "&:hover": { bgcolor: "action.hover" },
+      }}
+    >
+      <ClickableRow onClick={() => selectList(list.id)} sx={{ flex: 1, gap: 1.5, py: 1.5, px: 1 }}>
+        {/* In a tinted circle, like the other lists' leading icons. */}
+        <Box
+          sx={{
+            width: 40,
+            height: 40,
+            borderRadius: RADIUS.full,
+            bgcolor: "var(--omx-hover-bg)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          {resolveListIcon(list.icon)}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            variant="body2"
+            noWrap
+            sx={{
+              fontWeight: 500,
+            }}
+          >
+            {name}
+          </Typography>
+          {status}
+        </Box>
+      </ClickableRow>
+      <IconButton
+        size="small"
+        aria-label={t("itemOptions", { name })}
+        onClick={(e) => onOpenMenu(e, list)}
+        sx={{ flexShrink: 0 }}
+      >
+        <MoreVertIcon fontSize="small" />
+      </IconButton>
     </Box>
   );
 }

@@ -1,3 +1,4 @@
+import type { PlacePhoto } from "@openmapx/core";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -37,10 +38,18 @@ vi.mock("@/components/map/MapCredits", () => ({
   ),
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: vi.fn() }) }));
-function open(onClose = vi.fn()) {
+function open(onClose = vi.fn(), placePhotos: PlacePhoto[] = [], placeName = "Place") {
   return render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <PlacePhotoGallery open onClose={onClose} placeName="Place" placeId="p1" lat={50} lng={8} />
+      <PlacePhotoGallery
+        open
+        onClose={onClose}
+        placePhotos={placePhotos}
+        placeName={placeName}
+        placeId="p1"
+        lat={50}
+        lng={8}
+      />
     </NextIntlClientProvider>,
   );
 }
@@ -54,6 +63,81 @@ function photo(name: string, license: string) {
     contributors: [{ sourceId: "wikimedia-commons", name: "Captured Commons" }],
   };
 }
+describe("photos of the place and of its surroundings", () => {
+  it("starts with the place's own photos and adds the ones from nearby under a heading", () => {
+    const own = photo("Own", "CC BY 4.0");
+    // The search finds the place's photo again, under another thumbnail.
+    photos.items = [
+      { ...photo("Around", "CC BY 4.0"), coordinates: [8, 50.001] },
+      { ...own, url: `${own.url}?width=800`, coordinates: [8, 50] },
+    ];
+    open(undefined, [own]);
+
+    expect(screen.getByRole("heading", { name: "Photos from nearby" })).toBeInTheDocument();
+    const stage = within(screen.getByTestId("gallery-photo-stage"));
+    const information = screen.getByTestId("gallery-information");
+    expect(information).toHaveTextContent("Own artist");
+    expect(information).toHaveTextContent("1 / 2");
+    expect(information).not.toHaveTextContent("nearby");
+    expect(stage.getByRole("img", { name: "Place" })).toBeInTheDocument();
+
+    fireEvent.click(nth(screen.getAllByRole("button", { name: "Show photo 2" }), 0));
+    expect(information).toHaveTextContent("Around artist");
+    expect(information).toHaveTextContent("Photo from nearby, 111 m away");
+    expect(stage.getByRole("img", { name: "Photo taken near Place" })).toBeInTheDocument();
+  });
+
+  it("keeps showing the same image when the place refreshes with newly signed links", () => {
+    photos.items = [];
+    const signed = (signature: string) => ({
+      ...photo("Own", "CC BY 4.0"),
+      url: `https://upload.wikimedia.org/wikipedia/commons/a/ab/Own.jpg#omx=${signature}`,
+    });
+    const gallery = (signature: string) => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <PlacePhotoGallery
+          open
+          onClose={vi.fn()}
+          placePhotos={[signed(signature)]}
+          placeName="Place"
+          placeId="p1"
+          lat={50}
+          lng={8}
+        />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(gallery("first"));
+    const image = () => screen.getByRole("img", { name: "Place" });
+    const before = image().getAttribute("src");
+    rerender(gallery("second"));
+    expect(image()).toHaveAttribute("src", before);
+  });
+
+  it.each([
+    ["Café Sperl", "Wien_Cafe_Sperl%2C_innen", true],
+    ["Café Sperl", "Cafe_Sperlgasse", false],
+    ["1460", "K%C3%B6ln_1460", false],
+    ["???", "K%C3%B6ln", false],
+  ])("counts for %s a Commons file %s as a photo of the place: %s", (placeName, file, ofPlace) => {
+    photos.items = [{ ...photo(file, "CC BY 4.0"), coordinates: [8, 50] }];
+    open(undefined, [], placeName);
+    expect(screen.queryAllByRole("heading", { name: "Photos from nearby" })).toHaveLength(
+      ofPlace ? 0 : 1,
+    );
+  });
+
+  it("names a photo from nearby without a location, and no heading when there is none", () => {
+    photos.items = [photo("Around", "CC BY 4.0")];
+    const { unmount } = open();
+    expect(screen.getByTestId("gallery-information")).toHaveTextContent("Photo from nearby");
+    unmount();
+
+    photos.items = [];
+    open(undefined, [photo("Own", "CC BY 4.0")]);
+    expect(screen.queryByRole("heading", { name: "Photos from nearby" })).toBeNull();
+    expect(screen.getByTestId("gallery-information")).toHaveTextContent("1 / 1");
+  });
+});
 describe("gallery file credits", () => {
   it("defers cached Commons images with incomplete file metadata", () => {
     photos.items = [

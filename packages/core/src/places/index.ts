@@ -4,7 +4,7 @@ export {
   formatAddressLocality,
   sanitizeAddressComponents,
 } from "./addressEvidence";
-export { isCityOrSmaller } from "./administrativePlace";
+export { isCityOrSmaller, isLargerThanCity } from "./administrativePlace";
 export {
   BRAND_QID_KEYS,
   brandForPlaceLogo,
@@ -18,14 +18,18 @@ export {
   applyFacetFilters,
   brandOptions,
   CATEGORY_FACETS,
-  cuisineOptions,
+  facetOptions,
   facetsForCategory,
+  isTagValueFacet,
 } from "./categoryFacets";
 export { applyHoursFilter } from "./categoryFilter";
 export { connectorStandardOf } from "./connector-standard";
+export { contactsFromOsmTags, contactValues, phoneHref } from "./contacts";
 export { isFoodPlace, resolveOsmMenuUrl } from "./foodPlace";
 export { isLodging } from "./lodgingPlace";
 export { matchesAnyOperator, normalizeOperator, operatorKeyMatches } from "./normalize-operator";
+export { type CategoryFilter, matchesCategoryFilter } from "./osmCategoryFilters";
+export { osmListValues } from "./osmValues";
 export {
   isOverpassRuntimeLimit,
   OverpassRateLimitError,
@@ -46,10 +50,11 @@ export type {
   OverpassWay,
   PolygonGeometry,
 } from "./overpass/types";
-export type { OsmFilter } from "./overpass.service";
+export type { OsmFilter, OverpassPoiOutcome } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
+  operatorName,
   POI_CATEGORY_KEYS,
   searchByCategory,
   searchByCategoryWithAttributes,
@@ -109,3 +114,10 @@ export {
 export { fusePoiResults } from "./poiFusion";
 export type { RankedPoiResults } from "./poiRanking";
 export { MAX_POI_SEARCH_RESULTS, rankAndLimitPoiResults, rankPoiResults } from "./poiRanking";
+export {
+  type StationFuel,
+  type StationPlug,
+  stationFuels,
+  stationPlugs,
+  stationPowerKw,
+} from "./stationTags";

@@ -11,7 +11,7 @@ Choose **Directions** to set a destination, **Nearby** to search around it, or *
 
 ## Read the place panel {/* #what-a-place-card-shows */}
 
-**Overview** shows the available address, contact details, local time and opening hours. Expand the hours to check another day. A partial address or a pin on a building may leave the correct entrance unclear. Look for an entrance on the map before [planning a route](./directions.md).
+**Overview** shows the available address, contact details, local time and opening hours. Expand the hours to check another day. **No set closing time** means that only the opening time is known. A partial address or a pin on a building may leave the correct entrance unclear. Look for an entrance on the map before [planning a route](./directions.md).
 
 Use **Info** for facts, accessibility details and links to the original records. Open **Reviews** to read or [publish a public review](./reviews.md). Stations can show [departures](./public-transit.md), and coastal places can show [sea conditions and tides](./weather.md).
 
@@ -21,7 +21,7 @@ When you reopen a [saved place](./saved-places.md), OpenMapX looks up its exact 
 
 ## Check the source
 
-Look at the credits beside the information you want to use. Photos can come from [nearby streets](./street-level-imagery.md) and may show another building. Opening a photo's original source connects to that website.
+Look at the credits beside the information you want to use. The photo gallery starts with photos of the place itself. Those under **Photos from nearby** can come from [nearby streets](./street-level-imagery.md) and may show another building. The caption gives their distance when it is known. Opening a photo's original source connects to that website.
 
 OpenStreetMap and [Overture](./overture-places.md) can describe the same business. OpenMapX keeps the OpenStreetMap identity for a match and can fill gaps from Overture. You may still see duplicates or outdated information. An operating status of “open” means the business operates, regardless of today's hours.
 

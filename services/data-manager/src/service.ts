@@ -18,7 +18,7 @@ import { DATA_MANAGER_CONTROL_SERVICE_IDS } from "./control-targets.js";
 import { awaitInflightSync, type CronHandles, setupCron } from "./cron.js";
 import { API_SCHEMA_WAIT_TIMEOUT_MS, waitForApiSchema } from "./db/api-schema.js";
 import { connectDatabase, sql } from "./db/index.js";
-import { installDataMutationAdmission } from "./jobs/execution/admission.js";
+import { installDataMutationAdmission, ScheduledJobDeferred } from "./jobs/execution/admission.js";
 import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { createDataConfigurationMaintenance } from "./jobs/execution/configuration-maintenance.js";
 import { createDataExecutionDispatcher } from "./jobs/execution/dispatch.js";
@@ -318,19 +318,20 @@ async function start(): Promise<void> {
 
   // These maintenance operations already contain/log their own failures and
   // do not affect whether the registered HTTP and scheduled work is safe.
+  const { admitInTurn } = cronHandles;
   void cronHandles.runTrafficExtractStartupNow();
   notablePlacesSchedule = scheduleNotablePlaces({
     sql,
     logger: app.log,
     ...notablePlaces,
     runOwned: async (trigger) => {
-      if (!executionReceiver) throw Error("Durable data receiver is unavailable");
-      const admitted = await executionReceiver.admitLocal(
-        { kind: "notable-places-build" },
-        { trigger },
+      const receiver = executionReceiver;
+      if (!receiver) throw Error("Durable data receiver is unavailable");
+      const admitted = await admitInTurn("notable-places-build", () =>
+        receiver.admitLocal({ kind: "notable-places-build" }, { trigger }),
       );
       for (;;) {
-        const status = await executionReceiver.inspect(admitted.id);
+        const status = await receiver.inspect(admitted.id);
         if (!status) throw Error("Notable build observation remains unknown");
         if (isDataExecutionTerminal(status)) {
           if (status.status !== "succeeded") throw Error("Notable build did not complete");
@@ -343,7 +344,7 @@ async function start(): Promise<void> {
     },
   });
   void notablePlacesSchedule.buildIfMissingOrOutdated();
-  void rebuildOutdatedSearchIndex();
+  void rebuildOutdatedSearchIndex(admitInTurn);
   if ((process.env.OVERTURE_ENABLED || "").trim().toLowerCase() === "true") {
     void cronHandles.runOvertureStartupNow();
   }
@@ -354,17 +355,22 @@ async function start(): Promise<void> {
  * rebuild it for its region; the previous snapshot stays until the new one
  * is published.
  */
-async function rebuildOutdatedSearchIndex(): Promise<void> {
+async function rebuildOutdatedSearchIndex(admitInTurn: CronHandles["admitInTurn"]): Promise<void> {
   try {
-    const region = await outdatedSearchIndexRegion(sql);
-    if (!region) return;
-    if (!executionReceiver) throw Error("Durable data receiver is unavailable");
-    const admitted = await executionReceiver.admitLocal(
-      { kind: "search-index-build", region },
-      { trigger: "bootstrap" },
-    );
-    app.log.info({ region, jobId: admitted.id }, "search-index: rebuilding an outdated layout");
+    // Checked on every attempt: the job this run waited for may have rebuilt it.
+    const rebuild = await admitInTurn("search-index-build", async () => {
+      const region = await outdatedSearchIndexRegion(sql);
+      if (!region) return null;
+      if (!executionReceiver) throw Error("Durable data receiver is unavailable");
+      const admitted = await executionReceiver.admitLocal(
+        { kind: "search-index-build", region },
+        { trigger: "bootstrap" },
+      );
+      return { region, jobId: admitted.id };
+    });
+    if (rebuild) app.log.info(rebuild, "search-index: rebuilding an outdated layout");
   } catch (err) {
+    if (err instanceof ScheduledJobDeferred) return app.log.info(err.message);
     app.log.warn({ err: (err as Error).message }, "search-index: outdated layout rebuild failed");
   }
 }
