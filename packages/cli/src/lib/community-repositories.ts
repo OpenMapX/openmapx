@@ -404,12 +404,8 @@ export class CommunityRepositoryStore {
     );
     try {
       const problems = [...staged.reading.problems];
-      if (problems.length === 0) {
-        const found = new Set(staged.reading.services.map(({ service }) => service.manifest.id));
-        for (const id of operation.serviceIds ?? [])
-          if (!found.has(id)) problems.push(`The repository contains no service "${id}"`);
-        if (found.size === 0 && !operation.serviceIds)
-          problems.push("The repository contains no service.json");
+      if (staged.reading.services.length === 0 && problems.length === 0) {
+        problems.push("The repository contains no service.json");
       }
       problems.push(...(await this.conflicts(repository, staged)));
       // Oversized results are not echoed back: they would exceed the result's

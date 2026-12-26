@@ -12,6 +12,7 @@ import {
   transaction,
 } from "./extension-components";
 import {
+  HostExtensionError,
   planExtensionInstall,
   reconcileStableExtension,
   reviewHostExtension,
@@ -326,6 +327,12 @@ async function begin(
               operation: action,
               ...(old?.pending ? { transactionId: old.pending.transactionId } : {}),
             },
+          }).catch((error: unknown) => {
+            if (!(error instanceof HostExtensionError) || error.reason !== "not-installed")
+              throw error;
+            throw new ExtensionChangeError(
+              `The database has no entry for this extension, but this host has its record. Run openmapx ext recover ${id} to restore the entry, then repeat the command. Nothing was changed.`,
+            );
           });
     if (result.outcome !== "admitted") throw Error("Extension preflight refused");
     next = {

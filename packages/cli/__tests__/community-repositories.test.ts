@@ -384,7 +384,7 @@ describe("community repository store", () => {
     for (const serviceIds of [["gamma"], ["alpha", "gamma"]])
       expect(await store.inspect({ url: URL, serviceIds }, signal())).toMatchObject({
         valid: false,
-        problems: ['The repository contains no service "gamma"'],
+        problems: ['No readable service.json in the repository declares service "gamma"'],
       });
     await expect(
       store.publish(
@@ -392,6 +392,21 @@ describe("community repository store", () => {
         signal(),
       ),
     ).rejects.toThrow("could not be installed");
+  });
+
+  it("reports a missing service next to the problems of another one", async () => {
+    const store = storeWith({
+      "a/service.json": manifest("alpha", "1.0.0", {
+        container: { image: "registry.example.test/alpha", tag: "1", memory: "256m" },
+      }),
+    });
+    const { problems } = await store.inspect(
+      { url: URL, serviceIds: ["alpha", "gamma"] },
+      signal(),
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(/^a\/service\.json: .*digest/);
+    expect(problems[1]).toBe('No readable service.json in the repository declares service "gamma"');
   });
 
   it("refuses a publish whose approved grants differ from the derived ones", async () => {

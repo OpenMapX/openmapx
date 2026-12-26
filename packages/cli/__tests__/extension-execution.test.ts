@@ -11,11 +11,13 @@ import { SettingsInputError } from "../src/lib/extension-admin";
 import { ExtensionChangeError, executeExtensionChange } from "../src/lib/extension-execution";
 import {
   extensionStores,
+  HostExtensionError,
   planExtensionInstall,
   reconcileStableExtension,
   reviewHostExtension,
   sendHostExtension,
 } from "../src/lib/extension-host";
+import { stageHostValues } from "../src/lib/extension-values";
 import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
 
 vi.mock("@openmapx/core/server", async (original) => {
@@ -995,6 +997,63 @@ it("names the setting it refuses and never its value", async () => {
     { ...settings, set: ["zone=hidden"] },
     `setting "zone" is not valid for integration "${client}"`,
   );
+}, 60000);
+
+it("gives only advice about settings that the command can follow", async () => {
+  type Config = NonNullable<services.ExtensionDecision["manifest"]["config"]>;
+  const key: Config[number] = {
+    key: "key",
+    secret: true,
+    generated: true,
+    targets: [{ component: `service:${svc}`, key: "KEY" }],
+  };
+  const layer: Config[number] = {
+    key: "layer",
+    secret: true,
+    targets: [{ component: `integration:${client}`, key: "layer" }],
+  };
+  const token: Config[number] = { ...key, key: "token", generated: undefined };
+  const refusal = async (config: Config, set: string[] = []) => {
+    const record = {
+      id,
+      previous: null,
+      next: { manifest: { id, config } },
+      pending: { action: "settings" },
+    } as unknown as services.ExtensionRecord;
+    const error = await stageHostValues(infra, record, { set }, new Map()).catch(
+      (failure: unknown) => failure,
+    );
+    expect(error).toBeInstanceOf(SettingsInputError);
+    return (error as Error).message;
+  };
+  const all = [key, layer, token];
+  expect(await refusal(all, ["key=hidden"])).toBe(
+    'Setting "key" is a generated secret and cannot be set',
+  );
+  expect(await refusal(all, ["layer=hidden"])).toBe(
+    'Only integrations use setting "layer". Change it under Admin → Extensions → Installed',
+  );
+  expect(await refusal(all, ["token=hidden"])).toContain("pass it with --set-file token=<path>");
+  expect(await refusal(all)).toContain("Pass at least one setting");
+  expect(await refusal([key, layer])).toBe(
+    "Only integrations use the settings of this extension. Change them under Admin → Extensions → Installed",
+  );
+  for (const config of [[key], []])
+    expect(await refusal(config)).toBe("This extension has no setting that can be changed");
+});
+
+it("points to recovery when only the host still has the extension's record", async () => {
+  await executeExtensionChange(install);
+  const old = read();
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(
+    new HostExtensionError("This extension is not installed.", "not-installed"),
+  );
+  const error = await executeExtensionChange({ id, action: "disable" }).catch(
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(ExtensionChangeError);
+  expect((error as ExtensionChangeError).operatorMessage).toContain(`openmapx ext recover ${id}`);
+  expect(read()).toEqual(old);
 }, 60000);
 
 it("asks the API why an extension without a host record cannot be changed", async () => {

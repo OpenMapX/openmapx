@@ -73,6 +73,29 @@ export async function stageHostValues(
   }
   const config = next.manifest.config ?? [];
   const collected = collectSettings(inputs.set, inputs.setFile);
+  const given = Object.keys(collected.settings ?? {});
+  if (collected.fromStandardInput) given.push(collected.fromStandardInput);
+  for (const key of given) {
+    const entry = config.find((c) => c.key === key);
+    if (!entry) throw new SettingsInputError(`This extension has no setting "${key}"`);
+    if (entry.generated)
+      throw new SettingsInputError(`Setting "${key}" is a generated secret and cannot be set`);
+    if (!services.hostOwnsSetting(entry) && pending.action === "settings")
+      throw new SettingsInputError(
+        `Only integrations use setting "${key}". Change it under Admin → Extensions → Installed`,
+      );
+  }
+  if (pending.action === "settings" && given.length === 0) {
+    const settable = config.filter((entry) => !entry.generated);
+    if (settable.length === 0)
+      throw new SettingsInputError("This extension has no setting that can be changed");
+    throw new SettingsInputError(
+      settable.some(services.hostOwnsSetting)
+        ? "Pass at least one setting with --set <key>=<value> or --set-file <key>=<path>"
+        : "Only integrations use the settings of this extension. Change them under Admin → Extensions → Installed",
+    );
+  }
+  // Only a setting this command can change gets the advice to pass it in a file.
   refuseSecretsOnCommandLine({ settings: config }, collected);
   if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
   const supplied = collected.settings ?? {};
@@ -106,20 +129,6 @@ export async function stageHostValues(
   const manifests = new Map([...inspected].map(([id, s]) => [id, s.manifest]));
   const saved: Values = [],
     deltas: Values = [];
-  for (const key of Object.keys(supplied)) {
-    const entry = config.find((c) => c.key === key);
-    if (!entry) throw new SettingsInputError(`This extension has no setting "${key}"`);
-    if (entry.generated)
-      throw new SettingsInputError(`Setting "${key}" is a generated secret and cannot be set`);
-    if (!services.hostOwnsSetting(entry) && pending.action === "settings")
-      throw new SettingsInputError(
-        `Only integrations use setting "${key}". Change it under Admin → Extensions → Installed`,
-      );
-  }
-  if (pending.action === "settings" && !Object.keys(supplied).length)
-    throw new SettingsInputError(
-      "Pass at least one setting with --set <key>=<value> or --set-file <key>=<path>",
-    );
   if (pending.action === "settings") {
     const changed = new Set(
       config

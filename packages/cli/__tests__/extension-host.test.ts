@@ -776,7 +776,10 @@ describe("operator admission through the installed API", () => {
       exitCode: 0,
       stdout: JSON.stringify({ outcome: "refused", reason: "revoked" }),
     });
-    await expect(reconcile()).rejects.toThrow(/advisory|withdrawn/);
+    await expect(reconcile()).rejects.toMatchObject({
+      message: expect.stringMatching(/advisory|withdrawn/),
+      reason: "revoked",
+    });
     expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
       action: "extension.reconcile",
       phase: "refused",

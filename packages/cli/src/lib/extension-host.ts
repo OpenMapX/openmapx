@@ -30,7 +30,15 @@ import { repoPaths } from "./paths";
 import { loadRegistryWithSelection } from "./service-selection";
 
 /** Only locally authored messages may reach the terminal. */
-export class HostExtensionError extends Error {}
+export class HostExtensionError extends Error {
+  constructor(
+    message: string,
+    /** Why the API refused the request. */
+    readonly reason?: keyof typeof REFUSALS,
+  ) {
+    super(message);
+  }
+}
 const REFUSALS = {
   invalid: "The extension request is invalid.",
   "manifest-digest":
@@ -181,7 +189,7 @@ export async function sendHostExtension(request: HostExtensionRequest) {
       throw new HostExtensionError(
         "The host refused this extension. Check its source and compatibility.",
       );
-    throw new HostExtensionError(REFUSALS[response.reason]);
+    throw new HostExtensionError(REFUSALS[response.reason], response.reason);
   }
   return response;
 }
