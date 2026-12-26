@@ -5,7 +5,7 @@ describe("profileFor", () => {
     expect(profileFor("driving")).toMatchObject({
       accuracy: "navigation",
       timeIntervalMs: 1_000,
-      distanceIntervalMeters: 3,
+      distanceIntervalMeters: 0,
       activityType: "automotive-navigation",
       pausesUpdatesAutomatically: false,
     });
@@ -18,7 +18,7 @@ describe("profileFor", () => {
   it("uses a fitness activity type for cycling", () => {
     expect(profileFor("cycling")).toMatchObject({
       accuracy: "navigation",
-      distanceIntervalMeters: 5,
+      distanceIntervalMeters: 0,
       activityType: "fitness",
     });
   });
@@ -26,7 +26,7 @@ describe("profileFor", () => {
   it("uses a pedestrian cadence for walking", () => {
     const walking = profileFor("walking");
     expect(walking.activityType).toBe("other-navigation");
-    expect(walking.distanceIntervalMeters).toBe(5);
+    expect(walking.distanceIntervalMeters).toBe(0);
     expect(walking.timeIntervalMs).toBeGreaterThanOrEqual(2_000);
     expect(walking.timeIntervalMs).toBeLessThanOrEqual(3_000);
   });
@@ -64,11 +64,11 @@ describe("profileFor", () => {
     );
   });
 
-  it("keeps iOS distance filters and drops them on Android, keeping the time interval", () => {
+  it("filters by distance only on iOS and only for transit, keeping the time interval", () => {
     for (const kind of LOCATION_PROFILE_KINDS) {
       const ios = profileFor(kind, "ios");
       const android = profileFor(kind, "android");
-      expect(ios.distanceIntervalMeters).toBeGreaterThan(0);
+      expect(ios.distanceIntervalMeters > 0).toBe(kind.startsWith("transit-"));
       expect(android.distanceIntervalMeters).toBe(0);
       expect(android.timeIntervalMs).toBe(ios.timeIntervalMs);
       expect(android.accuracy).toBe(ios.accuracy);

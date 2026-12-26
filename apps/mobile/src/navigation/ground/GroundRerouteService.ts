@@ -3,6 +3,7 @@ import {
   REROUTE_REQUEST_TIMEOUT_MS,
   remainingWaypoints,
   rerouteCandidate,
+  visitedRouteMeters,
 } from "@openmapx/core/navigation";
 import {
   type ApiClient,
@@ -63,14 +64,17 @@ export interface RerouteServiceDeps {
  *
  * The origin is the raw fix. Snapping it to the route being abandoned would ask
  * the server to route from a road the user has left — which is exactly how a
- * reroute sends someone back to the turn they just missed. The snapped progress
- * is used only to decide which intermediate stops are already behind them; the
+ * reroute sends someone back to the turn they just missed. The progress
+ * is used only to decide which intermediate stops are already visited; the
  * destination is always kept.
  */
 export function rerouteWaypoints(request: RerouteRequest): Array<[number, number]> {
   const { session, origin } = request;
   const waypoints = session.payload.startPackage.destinationWaypoints as Array<[number, number]>;
-  const progress = session.payload.progress as { alongMeters?: number } | null;
+  const progress = session.payload.progress as {
+    alongMeters?: number;
+    visitedMeters?: number;
+  } | null;
 
   // `remainingWaypoints` re-anchors the list at `origin` itself, so the raw fix
   // becomes the start and only genuinely-passed intermediate stops are pruned.
@@ -78,7 +82,7 @@ export function rerouteWaypoints(request: RerouteRequest): Array<[number, number
     session.payload.startPackage.route.geometry as Array<[number, number]>,
     waypoints,
     origin,
-    progress?.alongMeters ?? 0,
+    visitedRouteMeters(progress),
   ) as Array<[number, number]>;
 }
 
@@ -150,9 +154,10 @@ export class GroundRerouteService {
       // Validated through exactly the schema a captured package uses. A server
       // response is not more trustworthy than the page, and a malformed route
       // must leave the old one in place rather than half-replace it.
-      // Signals and landmarks are positions on the old route; the new one gets
-      // its own once fetched, and plain prompts until then.
+      // Signals, landmarks and matched speed limits are positions on the old
+      // route; the new one gets its own once fetched, and plain prompts until then.
       const {
+        capturedLiveSpeedLimits: _capturedLiveSpeedLimits,
         signalsAlong: _signalsAlong,
         signalSpans: _signalSpans,
         landmarkReferences: _landmarkReferences,
@@ -163,6 +168,7 @@ export class GroundRerouteService {
         locale: session.locale,
         units: session.units,
         route: candidate,
+        ...(result.provider && { routeProvider: result.provider }),
         alternatives: [],
         destinationWaypoints: waypoints,
       };

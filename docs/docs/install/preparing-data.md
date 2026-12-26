@@ -23,7 +23,7 @@ openmapx data download osm europe/monaco
 openmapx data status
 ```
 
-Check **Admin → Data → OSM** for the source, size and date of the data. The extract can be older than the download. An interrupted download leaves the prior file in place. The example produces `infra/docker/data/osm/europe-monaco.osm.pbf`.
+Check **Admin → Data → OSM** for the source, size and date of the data. The extract can be older than the download. An interrupted download leaves the prior file in place. A download needs the size of the new file plus 5 GiB of free space, because the previous extract stays until the new one is complete. The example produces `infra/docker/data/osm/europe-monaco.osm.pbf`.
 
 Choose the same region when building. An explicit argument overrides engine settings such as `OSRM_REGION`, then the shared `OPENMAPX_REGION` default. Avoid relying on automatic selection when multiple extracts exist. Photon and BRouter use their own regions. Transit uses countries or feed IDs.
 

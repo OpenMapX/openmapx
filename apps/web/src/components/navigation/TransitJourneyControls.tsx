@@ -10,7 +10,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { haversineDistance, useNavigationStore } from "@openmapx/core";
-import { selectLegPlatform } from "@openmapx/core/navigation";
+import { continuingRideFor, selectLegPlatform } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
@@ -85,8 +85,10 @@ export function TransitJourneyControls({
     p?.position &&
     p.deviationMeters < 75 &&
     haversineDistance(p.position, [ride.from.lng, ride.from.lat]) > 150;
-  const alightNudge =
+  const continuing = riding && !!continuingRideFor(itinerary.legs, current);
+  const nearStop =
     riding && leg && p?.position && haversineDistance(p.position, [leg.to.lng, leg.to.lat]) < 75;
+  const alightNudge = nearStop && !continuing;
   const undoAvailable = p?.canUndo && (!p.lastActionAtMs || now - p.lastActionAtMs <= 120000);
   const walking = leg?.mode === "walking";
   const recovering = !riding && (!!ride?.cancelled || !!p?.offPlan);
@@ -214,9 +216,9 @@ export function TransitJourneyControls({
           {t("transitActionFailed")}
         </Alert>
       )}
-      {riding && itinerary.legs[current + 1]?.interlineWithPrevious && (
+      {continuing && (
         <Button
-          variant="outlined"
+          variant={nearStop ? "contained" : "outlined"}
           disabled={pending || !supported}
           onClick={() => void run("continue")}
           sx={{ minHeight: 44 }}

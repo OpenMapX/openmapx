@@ -1,8 +1,9 @@
 import Typography from "@mui/material/Typography";
+import { AUTH_PURPOSES, type AuthPurpose } from "@openmapx/core/navigation";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PageFrame } from "@/components/ui/PageFrame";
-import { type AuthPurpose, MobileAuthClient } from "./MobileAuthClient";
+import { MobileAuthClient } from "./MobileAuthClient";
 
 /**
  * The fixed-origin entry point for system-browser authentication.
@@ -12,12 +13,6 @@ import { type AuthPurpose, MobileAuthClient } from "./MobileAuthClient";
  * is nothing here for a search engine or a shared link to usefully reach.
  */
 export const dynamic = "force-dynamic";
-
-const PURPOSES: ReadonlySet<string> = new Set<AuthPurpose>([
-  "sign-in",
-  "link-provider",
-  "add-passkey",
-]);
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -34,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 function readPurpose(value: string | undefined): AuthPurpose {
-  return value && PURPOSES.has(value) ? (value as AuthPurpose) : "sign-in";
+  return AUTH_PURPOSES.find((purpose) => purpose === value) ?? "sign-in";
 }
 
 /** Bounded exactly like the server's own check, so neither side is the loose one. */
@@ -80,7 +75,12 @@ export default async function MobileAuthPage({
 
   return (
     <PageFrame card>
-      <MobileAuthClient purpose={purpose} state={state} codeChallenge={codeChallenge} />
+      <MobileAuthClient
+        purpose={purpose}
+        state={state}
+        codeChallenge={codeChallenge}
+        providerFailed={single("error") !== undefined}
+      />
     </PageFrame>
   );
 }

@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { API_ENDPOINTS } from "@openmapx/core";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTestApp } from "../test/app.js";
@@ -88,7 +89,7 @@ afterEach(() => {
 const issue = (payload: Record<string, unknown>, headers: Record<string, string> = {}) =>
   app.inject({
     method: "POST",
-    url: "/api/mobile-auth/issue",
+    url: API_ENDPOINTS.mobileAuthIssue,
     headers: { origin: WEB_ORIGIN, ...headers },
     payload,
   });
@@ -96,7 +97,7 @@ const issue = (payload: Record<string, unknown>, headers: Record<string, string>
 const exchange = (payload: Record<string, unknown>, headers: Record<string, string> = {}) =>
   app.inject({
     method: "POST",
-    url: "/api/mobile-auth/exchange",
+    url: API_ENDPOINTS.mobileAuthExchange,
     headers: { origin: WEB_ORIGIN, ...headers },
     payload,
   });
@@ -187,7 +188,7 @@ describe("POST /mobile-auth/issue", () => {
     // browsers.
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/issue",
+      url: API_ENDPOINTS.mobileAuthIssue,
       payload: validIssue,
     });
 
@@ -227,7 +228,7 @@ describe("POST /mobile-auth/issue", () => {
   it("accepts an exactly 4096-byte JSON body", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/issue",
+      url: API_ENDPOINTS.mobileAuthIssue,
       headers: { origin: WEB_ORIGIN, "content-type": "application/json" },
       payload: jsonBodyWithExactBytes(validIssue, 4_096),
     });
@@ -239,7 +240,7 @@ describe("POST /mobile-auth/issue", () => {
   it("rejects a 4097-byte JSON body before doing any work", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/issue",
+      url: API_ENDPOINTS.mobileAuthIssue,
       headers: { origin: WEB_ORIGIN, "content-type": "application/json" },
       payload: jsonBodyWithExactBytes(validIssue, 4_097),
     });
@@ -278,18 +279,23 @@ describe("POST /mobile-auth/issue", () => {
     expect(handoff.issued).toEqual([]);
   });
 
-  it("accepts only a declared handoff purpose", async () => {
-    const response = await issue({ ...validIssue, purpose: "sign-in-with-an-unlisted-flow" });
+  // A change to an account brings no session back to the app.
+  it.each(["sign-in-with-an-unlisted-flow", "link-provider", "add-passkey"])(
+    "issues nothing for the purpose %s",
+    async (purpose) => {
+      const response = await issue({ ...validIssue, purpose });
 
-    expect(response.statusCode).toBe(400);
-    expectMobilePrivacy(response);
-    expect(handoff.issued).toEqual([]);
-  });
+      expect(response.statusCode).toBe(400);
+      expectMobilePrivacy(response);
+      expect(authState.generated).toBe(0);
+      expect(handoff.issued).toEqual([]);
+    },
+  );
 
   it("rejects malformed JSON with privacy headers before issuing", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/issue",
+      url: API_ENDPOINTS.mobileAuthIssue,
       headers: { origin: WEB_ORIGIN, "content-type": "application/json" },
       payload: "{",
     });
@@ -349,7 +355,7 @@ describe("POST /mobile-auth/exchange", () => {
   it("rejects a 4097-byte fixed-length body before exchange", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/exchange",
+      url: API_ENDPOINTS.mobileAuthExchange,
       headers: { origin: WEB_ORIGIN, "content-type": "application/json" },
       payload: jsonBodyWithExactBytes(validExchange, 4_097),
     });
@@ -392,7 +398,7 @@ describe("POST /mobile-auth/exchange", () => {
   it("rejects malformed JSON with privacy headers before exchange", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/mobile-auth/exchange",
+      url: API_ENDPOINTS.mobileAuthExchange,
       headers: { origin: WEB_ORIGIN, "content-type": "application/json" },
       payload: "{",
     });

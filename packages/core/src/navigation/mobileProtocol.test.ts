@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 import {
+  AUTH_PURPOSES,
   MAX_MESSAGE_BYTES,
   MAX_TOTAL_COORDINATES,
   MAX_TOTAL_STEPS,
@@ -507,6 +508,16 @@ describe("current protocol vocabulary", () => {
         envelope("deep-link.open", { kind: "map", url: "https://elsewhere.example/" }),
       ).success,
     ).toBe(false);
+  });
+
+  it("opens the system browser only for the listed purposes", () => {
+    const open = (purpose: string) =>
+      webToNativeSchema.safeParse(envelope("auth.open", { requestId: "r1", purpose })).success;
+
+    expect(AUTH_PURPOSES).toEqual(["sign-in", "link-provider", "add-passkey"]);
+    expect(AUTH_PURPOSES.every(open)).toBe(true);
+    expect(open("delete-account")).toBe(false);
+    expect(open("https://elsewhere.example/")).toBe(false);
   });
 
   it("carries an opaque handoff code and never a token", () => {

@@ -11,6 +11,7 @@ import {
   useNavigationStore,
   useSession,
 } from "@openmapx/core";
+import { withPlannedTiming } from "@openmapx/core/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shellFeatureBoundary } from "../mobile/mobileShellEnvironment";
 import { OFFLINE_PACKAGE_CHANGED_EVENT } from "../offlineAreas/packageDownload";
@@ -101,6 +102,10 @@ function createSnapshotForState(
     return null;
   const routeList = routeListForState(state);
   try {
+    // The answer that brought a newer time is not stored, so that time goes too.
+    const { progress } = state;
+    const planned =
+      progress && state.routeTiming ? withPlannedTiming(progress, state.route) : progress;
     return createNavigationSessionSnapshot({
       ownerId: state.navigationOwnerId,
       route: state.route,
@@ -114,7 +119,7 @@ function createSnapshotForState(
       routeOptions: state.routeOptions,
       routeProvider: state.routeProvider,
       destinationWaypoints: state.destinationWaypoints,
-      progress: state.progress,
+      progress: planned,
       packageIds: [...packageIds],
       startedAtMs: state.navigationStartedAtMs ?? nowMs,
       updatedAtMs: nowMs,

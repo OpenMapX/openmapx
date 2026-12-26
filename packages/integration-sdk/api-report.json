@@ -3939,7 +3939,7 @@
       },
       "CATEGORY_FILTERS": {
         "kind": "const",
-        "signature": "Record<string, OsmFilter[]>"
+        "signature": "Record<string, CategoryFilter[]>"
       },
       "CategoryDefinition": {
         "kind": "interface",
@@ -6319,6 +6319,9 @@
           },
           "excludePolygons?": {
             "signature": "LngLat[][] | undefined"
+          },
+          "heading?": {
+            "signature": "number | undefined"
           },
           "lang?": {
             "signature": "string | undefined"
@@ -10676,6 +10679,21 @@
     "CategoryDefinition@packages/air-quality/src/standards/adapter.ts": {
       "kind": "type",
       "signature": "{ id: string; labelKey: string; minimum: number; maximum: null | number; color: string; rasterValue?: number | undefined; }"
+    },
+    "CategoryFilter": {
+      "kind": "interface",
+      "members": {
+        "key": {
+          "signature": "string"
+        },
+        "tags?": {
+          "signature": "Readonly<Record<string, string>> | undefined"
+        },
+        "value": {
+          "signature": "string"
+        }
+      },
+      "signature": "extends OsmFilter"
     },
     "CoherenceIdentity": {
       "kind": "type",

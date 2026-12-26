@@ -25,17 +25,30 @@ export type {
   OpeningInterval,
 } from "../types/openingHoursInfo";
 
+/**
+ * The library lists these states under their names in two languages, and by
+ * their code it finds the one without the public holidays.
+ */
+const STATE_NAMES: Record<string, string> = {
+  "CH-FR": "Freiburg",
+  "CH-TI": "Tessin",
+  "ES-CT": "Cataluña",
+  "ES-NC": "Comunidad Foral de Navarra",
+};
+
 /** The place as the library reads it, with `sun` where the hours follow the sun. */
 function buildNominatim(
   loc: LocationContext | undefined,
   sun: SunPosition | undefined,
 ): nominatim_object | undefined {
   if (!loc?.countryCode) return sun;
+  const state = loc.state && (STATE_NAMES[loc.state] ?? loc.state);
   return {
     ...sun,
     address: {
       country_code: loc.countryCode,
-      state: loc.state ?? "",
+      "ISO3166-2-lvl4": state,
+      state: state ?? "",
     },
   };
 }

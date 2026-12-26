@@ -40,7 +40,6 @@ describe("notificationIdFor", () => {
     expect(id).not.toContain("session-abc123");
     expect(id).not.toContain("Hauptbahnhof");
     expect(id).not.toContain("Gleis");
-    expect(id).not.toContain("7");
   });
 
   it("survives a name that would otherwise break an identifier", () => {

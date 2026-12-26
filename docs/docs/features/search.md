@@ -9,7 +9,7 @@ Type in the search bar and choose a suggestion to open the [place panel](./place
 
 Matching [saved places](./saved-places.md) already on this device, labels, recent destinations and past searches can appear while the map is still waiting for suggestions. Choose a recent destination to return to its pin. Choose a past search to run it again. These suggestions work with AI search turned off.
 
-As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup.
+As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup. Without a connection, the search bar looks in your [downloaded areas](./offline-maps.md#search-downloaded-areas).
 
 ## What you can search for
 
@@ -31,6 +31,8 @@ Shortened links such as `maps.app.goo.gl` do not say where they lead, and OpenMa
 To search somewhere else, type a kind of place and a town, district, station or landmark, in either order: `pharmacy Cologne`, `Köln Apotheke` or `restaurants near Alexanderplatz`. English and German words work in both languages. Choose the first suggestion or press Enter, and the map moves there and searches the visible area. If a business has exactly the name you typed, such as Hotel Berlin, it stays first. The suggestion only appears if the place is found, and states or countries are too large for it. This works with AI search turned off.
 
 <span id="keeping-distinct-places-in-the-list" />In category results, **Open now** hides places known to be closed. If the hours are unconfirmed, check with the place before you go. Missing addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
+
+Many places have no name in OpenStreetMap, for example post boxes, benches or table tennis tables. Search for the kind of place, such as `Briefkasten`, and choose it from the suggestions. Results without a name are listed by what they are or by who runs them, such as the bank of an ATM.
 
 ## Search in a sentence {/* #natural-language-search */}
 

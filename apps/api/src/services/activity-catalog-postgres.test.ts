@@ -180,6 +180,18 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           status: "interrupted",
           cancelable: true,
         });
+        const message = "curl: (28) Connection timed out\nX-Api-Key: synthetic-key";
+        const tail = [{ stream: "stderr", message }];
+        await fixture.sql`UPDATE data_manager.job
+          SET status='failed', finished_at=now(),
+            execution_state=execution_state || ${JSON.stringify({ diagnostics: { tail } })}::jsonb
+          WHERE id=${record.status.id}`;
+        const failed = {
+          status: "failed",
+          error: "curl: (28) Connection timed out X-Api-Key: [redacted]",
+        };
+        expect(await getActivityJob(record.status.id, "data-manager")).toMatchObject(failed);
+        expect((await listActivityJobs({ limit: 100, offset: 0 })).jobs).toMatchObject([failed]);
         // One catalog job runs at a time; the next one is admitted once this row is gone.
         await fixture.sql`DELETE FROM data_manager.job WHERE id=${record.status.id}`;
       }

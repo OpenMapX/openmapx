@@ -477,6 +477,14 @@ describe("NavigationCoordinator commands", () => {
 });
 
 describe("NavigationCoordinator command replay", () => {
+  it("processes no batch of its own when a trip by car starts", async () => {
+    const context = await harness();
+    const batch = jest.spyOn(context.coordinator, "handleLocationBatch");
+    expect(code((await running(context)).started)).toBe("session.started");
+    expect(batch).not.toHaveBeenCalled();
+    await context.close();
+  });
+
   it("returns the cached response instead of running a mutation twice", async () => {
     const context = await harness();
     const prepared = await context.coordinator.dispatch(

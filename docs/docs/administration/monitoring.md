@@ -43,6 +43,8 @@ openmapx services logs api --tail 100
 openmapx services logs postgis --tail 100
 ```
 
+`openmapx check` names every selected service that is not running and exits with a nonzero code. `openmapx services status` lists stopped containers too, but not services that were never started.
+
 If the host works but public access fails, check DNS, the certificate, proxy logs and [network exposure](../install/managing-services.md#check-network-exposure). If the API cannot start, collect [offline diagnostics](#health-page-and-the-report). If PostgreSQL is down, admin sessions and internal monitoring also stop. Check space, permissions and database startup messages before attempting a [restore](./backup-and-restore.md#restoring).
 
 If Admin shows missing or stale host status, check the [watchdog timer](#set-up-the-watchdog-timer). From the instance directory, run `openmapx services recover-due` as the deployment account. This updates service health, free space, backup policy and release information. It can also restart unhealthy services under the watchdog policy. If the reading is three minutes old or newer than the API clock, Admin treats it as unavailable. Data Manager refuses an Overture import without a fresh PostGIS capacity reading. Restore the timer and retry the import.
@@ -110,11 +112,13 @@ For systemd logs, run `sudo journalctl -u openmapx-watchdog.service`. Each resta
 
 ## Notifications
 
-Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). A webhook is optional. Choose **Test saved alert channels** to check delivery. The test ignores unsaved edits and the severity threshold. It reaches all active administrators if email is enabled and also goes to the saved webhook if configured. Review host overrides if your changes have no effect.
+Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). An account without an email address, as after a sign-in with OpenStreetMap or Mapillary, gets none. A webhook is optional. Choose **Test saved alert channels** to check delivery. The test ignores unsaved edits and the severity threshold. It reaches the same administrators if email is enabled and also goes to the saved webhook if configured. Review host overrides if your changes have no effect.
 
-OpenMapX waits five minutes before sending an alert. Resolved or acknowledged items, informational notices and old notifications recovered from backups stay silent. A channel normally sends a given problem once per 24 hours unless the severity rises. There is no separate recovery message.
+OpenMapX waits five minutes before sending an alert. Resolved or acknowledged items, informational notices and old notifications recovered from backups stay silent. A channel sends a given problem at most once in 24 hours unless the severity rises. If the problem returns in that time and is still open at its end, another message follows then. There is no separate recovery message.
 
-Failed sends retry after 1, 2, 4 and 8 minutes. After the last attempt, check `notification-delivery-failing:<channel>` and test again after fixing delivery. A successful test clears the warning.
+OpenMapX repeats a failed send for a day: five times in the first half hour, again half an hour later and then every hour. An alert therefore still arrives when the host had no connection or the mail server was down for some hours, unless the problem is over by then. An email that reached at least one administrator is not sent again.
+
+After five failed attempts, or if one administrator could not be reached, the warning `notification-delivery-failing:<channel>` appears in the administration. The other channel sends it if it is on and the lowest severity is `warning`. Fix delivery and test again. A successful test clears the warning, and the next successful alert does too.
 
 ### Webhook
 

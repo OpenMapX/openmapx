@@ -1,0 +1,68 @@
+import { platformChanged } from "@openmapx/mobility-core/platform";
+import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { TransitLegCapture } from "./mobileProtocol";
+import { changedFromPlatform, type TransitTransfer } from "./transitConnection";
+import { selectLegPlatform } from "./transitStops";
+
+/**
+ * What a rider is told at the two moments that need them to act: boarding once
+ * a ride is the current leg, and getting off once its last stop is near. Where the
+ * vehicle continues as another line, the second tells them to stay seated.
+ *
+ * A rider's own confirmation of either is not such a moment, so both shells stay
+ * silent on the taps.
+ */
+export type TransitPrompt =
+  | { kind: "board"; line: string; destination: string; platform?: string }
+  | { kind: "alight"; stop: string }
+  | { kind: "transfer"; stop: string; line: string }
+  | { kind: "stay"; stop: string; line: string };
+
+function lineName(leg: TripLeg): string | undefined {
+  return leg.route?.shortName || leg.route?.longName;
+}
+
+/**
+ * The prompt while waiting for a ride; null for a walk, a cancelled ride or a missing name.
+ *
+ * The trip and its captured stops are fetched separately, so one can lag behind the other.
+ * A move the trip reports is news of its own; the prompt names no platform that contradicts it.
+ */
+export function transitBoardPrompt(
+  leg: TripLeg,
+  legIndex: number,
+  captures: readonly TransitLegCapture[],
+): Extract<TransitPrompt, { kind: "board" }> | null {
+  if (leg.mode === "walking" || leg.cancelled) return null;
+  const line = lineName(leg);
+  const destination = leg.headsign || leg.to.name;
+  if (!line || !destination) return null;
+  const platform = selectLegPlatform(leg, legIndex, captures, "departure").code;
+  const contradicted =
+    !!changedFromPlatform(leg.from) && platformChanged(leg.from.platformCode, platform);
+  return {
+    kind: "board",
+    line,
+    destination,
+    ...(platform && !contradicted ? { platform } : {}),
+  };
+}
+
+/**
+ * The prompt near the last stop of a ride, naming the next line when the rider
+ * changes or when the vehicle itself continues as that line.
+ */
+export function transitAlightPrompt(
+  leg: TripLeg,
+  transfer: TransitTransfer | null | undefined,
+  continuesAs: TripLeg | null | undefined,
+): Exclude<TransitPrompt, { kind: "board" }> | null {
+  const stop = leg.to.name;
+  if (!stop || leg.cancelled) return null;
+  if (continuesAs) {
+    const onward = lineName(continuesAs);
+    return onward ? { kind: "stay", stop, line: onward } : null;
+  }
+  const line = transfer && !transfer.nextLeg.cancelled ? lineName(transfer.nextLeg) : undefined;
+  return line ? { kind: "transfer", stop, line } : { kind: "alight", stop };
+}

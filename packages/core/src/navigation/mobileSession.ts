@@ -109,6 +109,8 @@ const groundPayloadSchema = z
       })
       .strict()
       .optional(),
+    /** How far along the route signals and speed limits for its next stretch were last requested. */
+    referencesAskedAtMeters: z.number().finite().nonnegative().optional(),
     reroute: groundRerouteStateSchema,
     /** Recent successful reroutes and the pause they imposed, for the churn guard. */
     rerouteChurn: z
@@ -153,10 +155,12 @@ const transitTickStateSchema = z
         previous: z
           .object({
             currentLegIndex: safeInteger,
+            legEnteredAtMs: safeInteger.optional(),
             phase: z.enum(["walking", "waiting-to-board", "riding", "transferring", "arrived"]),
             currentWalkStepIndex: safeInteger,
             stopCursor: z.number().int().min(0).max(2000),
             alongMeters: z.number().finite().nonnegative(),
+            offPlan: z.boolean().optional(),
             emittedEventIds: z.array(boundedId).max(MOBILE_SESSION_LEDGER_LIMIT).optional(),
           })
           .strict(),

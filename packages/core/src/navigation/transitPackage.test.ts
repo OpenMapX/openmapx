@@ -225,11 +225,25 @@ describe("stripTransitSecretsForSnapshot", () => {
     expect(stripTransitSecretsForSnapshot(null)).toBeNull();
   });
 
-  it("survives a deeply nested structure without recursing forever", () => {
-    let deep: Record<string, unknown> = { refreshToken: TOKEN };
-    for (let index = 0; index < 100; index += 1) deep = { nested: deep };
+  it("filters every token key at depth while keeping the visible data and the original", () => {
+    const leaf = { name: "Messe", refreshToken: TOKEN, refresh_token: TOKEN, token: TOKEN };
+    let deep: unknown = [leaf];
+    for (let i = 0; i < 100; i++) deep = { nested: deep };
 
-    expect(() => stripTransitSecretsForSnapshot(deep)).not.toThrow();
+    const snapshot = JSON.stringify(stripTransitSecretsForSnapshot(deep));
+    expect(snapshot).not.toContain(TOKEN);
+    expect(snapshot).toContain('[{"name":"Messe"}]');
+    expect(leaf.refreshToken).toBe(TOKEN);
+  });
+
+  it("projects long chains without using the call stack", () => {
+    type Link = { next?: Link; token?: string; label?: string };
+    let chain: Link = { token: TOKEN, label: "end" };
+    for (let i = 0; i < 20_000; i++) chain = { next: chain };
+
+    let end = stripTransitSecretsForSnapshot(chain);
+    while (end.next) end = end.next;
+    expect(end).toEqual({ label: "end" });
   });
 
   it("removes the token from a built package before it is published", () => {

@@ -6,6 +6,7 @@ import {
 } from "@openmapx/core/saved-place-contributors";
 import { withFeatureContributors } from "@openmapx/mobility-core/contributors";
 import { gpx, kml } from "@tmcw/togeojson";
+import { decodeImportedText } from "./decodeImportedText";
 import { showImportedGeometry } from "./importedTracks";
 import {
   boundedImportText,
@@ -136,7 +137,7 @@ export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCol
 export async function importGeoFromFile(file: File): Promise<boolean> {
   try {
     if (file.size > MAX_IMPORT_BYTES) return false;
-    const text = await file.text();
+    const text = decodeImportedText(new Uint8Array(await file.arrayBuffer()));
     const geojson = parseGeoFile(file.name, text);
     if (!geojson) return false;
     showImportedGeometry({ name: file.name, geojson });

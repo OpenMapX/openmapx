@@ -98,14 +98,14 @@ const freshRoute = (): Route => {
   } as unknown as Route;
 };
 
-const publishProgress = (alongMeters: number) => {
+const publishProgress = (alongMeters: number, bearing = 90) => {
   useNavigationStore.getState().applyProgress({
     snapped: [alongMeters / 111_000, 0],
     alongMeters,
     deviationMeters: 0,
     segmentIndex: 0,
     etaEpochMs: Date.now() + 60_000,
-    bearing: 90,
+    bearing,
     speedMps: 12,
   } as never);
 };
@@ -173,6 +173,21 @@ describe("useRouteSearch route index ownership", () => {
         final,
       ],
       schedules: [null, null, null, { dwellSeconds: 120 }],
+    });
+  });
+  it("adds a stop from the current direction of travel, not from where detours were measured", async () => {
+    const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+    await act(async () => {});
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({ heading: 90 });
+
+    act(() => publishProgress(40, 75));
+    directions.mockClear();
+    await act(async () => {
+      await result.current.addStop(places[2]);
+    });
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [[40 / 111_000, 0], places[2].coordinates, waypoints[1]],
+      heading: 75,
     });
   });
   it("pins and retains the baseline-selected provider when the active route has none", async () => {
@@ -278,6 +293,7 @@ describe("useRouteSearch route index ownership", () => {
     for (const [params, , options] of directions.mock.calls) {
       expect(params).toMatchObject({
         provider: "routing-fixture",
+        heading: 90,
         avoidTolls: true,
         avoidHighways: true,
         avoidFerries: true,

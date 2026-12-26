@@ -57,6 +57,7 @@ export type NavigationCueIntent =
   | { kind: "board"; line: string; destination: string; platform?: string }
   | { kind: "alight"; stop: string }
   | { kind: "transfer"; stop: string; line: string }
+  | { kind: "stay"; stop: string; line: string }
   | { kind: "platform-change"; platform: string }
   | { kind: "off-route" }
   | { kind: "weak-gps" }
@@ -93,6 +94,7 @@ export const NAVIGATION_CUE_KEYS = [
   "voiceBoard",
   "voiceAlight",
   "voiceTransfer",
+  "voiceStayAboard",
   "voicePlatformChange",
   "voiceOffRoute",
   "weakGps",
@@ -312,6 +314,11 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         return format(locale, "voiceAlight", { stop: assertText(intent.stop, "stop") });
       case "transfer":
         return format(locale, "voiceTransfer", {
+          stop: assertText(intent.stop, "stop"),
+          line: assertText(intent.line, "line"),
+        });
+      case "stay":
+        return format(locale, "voiceStayAboard", {
           stop: assertText(intent.stop, "stop"),
           line: assertText(intent.line, "line"),
         });

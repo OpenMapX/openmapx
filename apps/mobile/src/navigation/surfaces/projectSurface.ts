@@ -1,4 +1,5 @@
 import {
+  continuingRideFor,
   formatMeasurementDistance,
   type MobileNavigationSession,
   REROUTE_UPDATE_REQUIRED,
@@ -100,7 +101,9 @@ export function projectSurface(
           ? copy.board
           : tick.phase === "transferring"
             ? copy.transfer
-            : copy.ride;
+            : continuingRideFor(legs, tick.currentLegIndex)
+              ? copy.stay
+              : copy.ride;
     instruction = `${phase} ${destination}`.trim();
     const captures = s.payload.startPackage.captures;
     const capture = captures.find((c) => c.legIndex === tick.currentLegIndex);

@@ -192,10 +192,10 @@ describe("POST /admin/operations/:id/run", () => {
     );
   });
 
-  it("rejects caller URL/output/argv/environment for the retired remote API-key generator", async () => {
+  it("returns 404 for an unknown operation without enqueueing or auditing its input", async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/admin/operations/generate-api-keys/run",
+      url: "/admin/operations/rm-rf/run",
       payload: {
         repoUrl: "https://attacker.example/catalog.git",
         output: "/etc/passwd",
@@ -229,16 +229,6 @@ describe("POST /admin/operations/:id/run", () => {
       { operation: "link", version: 1, input: {} },
       fakeSession.user.id,
     );
-  });
-
-  it("returns 404 for unknown operations", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/operations/rm-rf/run",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(404);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
 });
 

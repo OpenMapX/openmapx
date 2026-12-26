@@ -126,9 +126,12 @@ export async function cancelAndSettleRetainedTransitousScripts(
 export type TransitousScriptRunner = (run: TransitousRunnerScript) => Promise<void>;
 
 export class TransitousScriptError extends Error {
-  constructor(message: string) {
+  /** The runner stopped the script or its output early, so it may name only some failures. */
+  readonly truncated: boolean;
+  constructor(message: string, options: { truncated?: boolean } = {}) {
     super(message);
     this.name = "TransitousScriptError";
+    this.truncated = options.truncated ?? false;
   }
 }
 
@@ -252,6 +255,7 @@ export function createTransitousScriptRunner(
       const output = scrubSecrets(parsed.data.output).trim();
       throw new TransitousScriptError(
         `${describe(run)} exited ${parsed.data.exitCode}${output ? `: ${output}` : ""}`,
+        { truncated: parsed.data.truncated },
       );
     }
   };

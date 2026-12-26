@@ -723,21 +723,22 @@ describe("makeRateLimitTierHook", () => {
     { url: "/%68ealth/missing", tier: "unmatched" },
   ];
 
-  for (const { method = "GET", url, tier } of cases) {
-    it(`routes ${method} ${url} to the ${tier ?? "no"} tier`, async () => {
-      const { hook, stubs } = stubTiers();
-      const app = await tierApp(hook);
-      await app.inject({ method, url, remoteAddress: "198.51.100.7" });
-      for (const key of Object.keys(stubs) as Array<keyof RateLimitTiers>) {
-        if (key === tier) {
-          expect(stubs[key]).toHaveBeenCalledTimes(1);
-        } else {
-          expect(stubs[key]).not.toHaveBeenCalled();
-        }
+  it("dispatches each request to exactly its expected rate limit tier", async () => {
+    const { hook, stubs } = stubTiers();
+    const app = await tierApp(hook);
+    try {
+      for (const { method = "GET", url, tier } of cases) {
+        await app.inject({ method, url, remoteAddress: "198.51.100.7" });
+        const called = Object.entries(stubs).flatMap(([name, stub]) =>
+          stub.mock.calls.map(() => name),
+        );
+        expect.soft(called, `${method} ${url}`).toEqual(tier ? [tier] : []);
+        for (const stub of Object.values(stubs)) stub.mockClear();
       }
+    } finally {
       await app.close();
-    });
-  }
+    }
+  });
 
   it("rate limits the satellite handler before the settings lookup on plain and encoded paths", async () => {
     const { hook } = stubTiers();

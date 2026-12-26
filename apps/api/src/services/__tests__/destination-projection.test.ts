@@ -201,6 +201,22 @@ it.each(["blocked", "gtfs", "disabled", "unknown", "gated"])(
   },
 );
 
+it("keeps an owner's name and address that need no credit beside a credited position", async () => {
+  const facts = await loadDestinationFacts();
+  const input = {
+    ...point,
+    name: "Café Einstein",
+    address: "Main Street",
+    fieldContributors: { name: [], address: [], lat: [receipt], lng: [receipt] },
+  };
+  expect(projectSavedRow(input, facts)).toEqual(input);
+  const { name: _, address: __, ...position } = input.fieldContributors;
+  expect(projectSavedRow({ ...input, fieldContributors: position }, facts)).toMatchObject({
+    name: "",
+    address: null,
+  });
+});
+
 it("refuses conflicting references without inferring a new primary from a secondary identifier", async () => {
   const facts = await loadDestinationFacts();
   expect(

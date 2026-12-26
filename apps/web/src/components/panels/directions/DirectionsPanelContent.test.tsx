@@ -1546,7 +1546,7 @@ describe("EV and chained transit recovery", () => {
     expect(screen.queryByRole("button", { name: "common.retry" })).toBeNull();
   });
 
-  it("opens a segment with its own endpoints and returns to the chain", () => {
+  it("opens a segment between its own two waypoints and returns to the chain", () => {
     seedOriginDestination();
     act(() => {
       useDirectionsStore.getState().addWaypoint(0);
@@ -1574,6 +1574,8 @@ describe("EV and chained transit recovery", () => {
     });
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+    expect(screen.getByText("Berlin")).toBeInTheDocument();
+    expect(screen.getByText("Leipzig")).toBeInTheDocument();
     expect(screen.getAllByText("Aachen").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Köln").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "common.back" }));

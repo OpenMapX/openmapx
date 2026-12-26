@@ -87,92 +87,37 @@ const REQUIRED_PRACTICES = [
 ];
 
 describe("coverage", () => {
-  it.each(REQUIRED_PRACTICES)("declares %s", (id) => {
-    expect(byId.has(id)).toBe(true);
-  });
-
-  it("has no duplicate ids", () => {
+  it("covers the required practices without duplicate ids", () => {
+    expect(REQUIRED_PRACTICES.filter((id) => !byId.has(id))).toEqual([]);
     expect(byId.size).toBe(practices.length);
   });
 });
 
-describe("every practice answers the questions a reviewer asks", () => {
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s names a recipient if it leaves the device",
-    (_id, practice) => {
-      if (!practice.leavesDevice) return;
+describe("data practices", () => {
+  it.each(practices)("$id has consistent privacy and store disclosures", (practice) => {
+    expect(practice.legalSection).toBeTruthy();
+    expect(practice.appleLabel.usedForTracking ?? false).toBe(false);
+
+    if (practice.leavesDevice) {
       expect(practice.recipient).toBeTruthy();
-      // "unclassified" is not a recipient; it is the absence of one.
       expect(practice.recipient?.toLowerCase()).not.toContain("unclassified");
       expect(practice.recipient?.toLowerCase()).not.toContain("various");
-    },
-  );
-
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s encrypts anything it sends",
-    (_id, practice) => {
-      if (!practice.leavesDevice) return;
       expect(practice.encryptedInTransit).toBe(true);
-    },
-  );
+      // Apple's real-time processing exception needs a reason.
+      if (!practice.appleLabel.collected) {
+        expect(practice.appleLabel.exemptionReason ?? practice.notes ?? "").not.toBe("");
+      }
+    }
 
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s bounds its retention",
-    (_id, practice) => {
-      if (practice.retention.kind !== "bounded") return;
-      // A bounded retention with no number is an unbounded retention wearing a
-      // label.
-      expect(typeof practice.retention.maxHours).toBe("number");
+    if (practice.retention.kind === "bounded") {
       expect(practice.retention.maxHours).toBeGreaterThan(0);
-    },
-  );
-
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s points at a section of the published policy",
-    (_id, practice) => {
-      expect(practice.legalSection).toBeTruthy();
-    },
-  );
-});
-
-describe("store answers cannot contradict the behaviour", () => {
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s justifies any 'not collected' answer about data that travels",
-    (_id, practice) => {
-      if (!practice.leavesDevice) return;
-      if (practice.appleLabel.collected) return;
-      // Apple permits a real-time-processing exception, but claiming it without
-      // saying why is how an app ends up with a label it cannot defend.
-      expect(practice.appleLabel.exemptionReason ?? practice.notes ?? "").not.toBe("");
-    },
-  );
-
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s does not claim retention it says elsewhere it has",
-    (_id, practice) => {
-      if (practice.retention.kind !== "ephemeral") return;
-      // Ephemeral means processed and discarded. A row cannot be ephemeral and
-      // also linked to an account for its lifetime.
-      expect(
-        practice.googleDataSafety.collected === false || practice.googleDataSafety.ephemeral,
-      ).toBeTruthy();
-    },
-  );
-
-  it.each(practices.map((practice) => [practice.id, practice] as const))(
-    "%s declares onward sharing consistently",
-    (_id, practice) => {
-      const sharesOnward = practice.shared === "third-party-controller";
-      if (!sharesOnward) return;
-      expect(practice.googleDataSafety.shared || !practice.googleDataSafety.collected).toBe(true);
-    },
-  );
-
-  it("declares no tracking anywhere", () => {
-    // The app has no analytics, no advertising identifier, and no cross-app
-    // measurement. If that ever changes, this test is where it is noticed.
-    for (const practice of practices) {
-      expect(practice.appleLabel.usedForTracking ?? false).toBe(false);
+    }
+    const safety = practice.googleDataSafety;
+    if (practice.retention.kind === "ephemeral" && safety.collected !== false) {
+      expect(safety.ephemeral).toBe(true);
+    }
+    if (practice.shared === "third-party-controller" && safety.collected !== false) {
+      expect(safety.shared).toBe(true);
     }
   });
 });

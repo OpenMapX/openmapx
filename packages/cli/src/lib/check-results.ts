@@ -11,7 +11,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { StorageStatus } from "@openmapx/core/storage";
-import { type ProbeResult, skippedProbeDetail } from "./check-facts";
+import { type ProbeResult, type ServiceRow, skippedProbeDetail } from "./check-facts";
 import { formatBytes, log, table } from "./output";
 
 export interface CheckFacts {
@@ -22,7 +22,7 @@ export interface CheckFacts {
   serviceFileReport: Array<{ level: "info" | "warn" | "err"; message: string }>;
   integrationWarnings: string[];
   userProblems: string[];
-  rows: Array<{ Service?: string; State?: string; Health?: string }>;
+  rows: ServiceRow[];
   /** The services probed, by service id. */
   probes: ReadonlyMap<string, ProbeResult>;
   storage: StorageStatus | null;
@@ -50,11 +50,6 @@ function check(
     status,
     message: bounded(message),
   };
-}
-
-function serviceState(state: string): DiagnosticCheck["status"] {
-  if (state === "running") return "pass";
-  return state === "restarting" ? "fail" : "warn";
 }
 
 function serviceHealth(state: string, health: string): DiagnosticCheck["status"] {
@@ -126,7 +121,14 @@ export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
     if (!serviceIdSchema.safeParse(service).success) continue;
     const state = (row.State ?? "unknown").toLowerCase();
     const health = (row.Health ?? "").toLowerCase();
-    checks.push(check(`service.state:${service}`, serviceState(state), state, service));
+    checks.push(
+      check(
+        `service.state:${service}`,
+        state === "running" || row.stoppedReason !== undefined ? "pass" : "fail",
+        row.stoppedReason === undefined ? state : `${state} (${row.stoppedReason})`,
+        service,
+      ),
+    );
     checks.push(
       check(
         `service.health:${service}`,
@@ -190,7 +192,7 @@ export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
   return checks.slice(0, DIAGNOSTIC_CHECKS_MAX);
 }
 
-/** 1 exactly when a service check fails, as `openmapx check` has always exited. */
+/** 1 exactly when a service check fails. */
 export function checkExitCode(checks: readonly DiagnosticCheck[]): 0 | 1 {
   return checks.some((entry) => entry.id.startsWith("service.") && entry.status === "fail") ? 1 : 0;
 }
@@ -257,7 +259,8 @@ export function printCheckReport(
     const state = (row.State ?? "unknown").toLowerCase();
     const health = (row.Health ?? "").toLowerCase();
     let status = "ok";
-    if (state !== "running") status = "not-running";
+    if (row.stoppedReason !== undefined) status = "expected";
+    else if (state !== "running") status = "not-running";
     else if (health === "unhealthy") status = "unhealthy";
     else if (health === "starting") status = "starting";
     let probe = "—";
@@ -296,18 +299,16 @@ export function printCheckReport(
       row.status === "unhealthy" || row.status === "probe-fail" || row.state === "restarting",
   );
   const starting = report.filter((row) => row.status === "starting");
-  const stopped = report.filter((row) => row.status === "not-running");
-  if (stopped.length > 0) {
-    log.warn(`${stopped.length} service${stopped.length === 1 ? "" : "s"} not running (skipped).`);
-  }
+  const down = report.filter((row) => row.status === "not-running" && row.state !== "restarting");
   if (starting.length > 0) {
     log.warn(`${starting.length} service${starting.length === 1 ? "" : "s"} still starting.`);
   }
+  if (down.length > 0) log.err(`Not running: ${down.map((row) => row.service).join(", ")}.`);
   if (failures.length > 0) {
     log.err(
       `${failures.length} service${failures.length === 1 ? "" : "s"} unhealthy, restarting, or failing app-level probe.`,
     );
-    return;
   }
+  if (down.length > 0 || failures.length > 0) return;
   if (!report.some((row) => row.probe === "warn")) log.ok("All running services look healthy.");
 }

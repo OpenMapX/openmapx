@@ -25,6 +25,7 @@ import type {
   WalkRepairRoute,
 } from "../processor";
 import { transitFullSnapshot } from "../snapshots/transitSnapshot";
+import { itineraryTimeMs } from "./AlightAlertPolicy";
 import {
   isCurrentGeneration,
   onRefreshFailed,
@@ -33,8 +34,13 @@ import {
   shouldRefresh,
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
-import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
-import { createTransitPreparingSession, validateTransitStartPackage } from "./transitSession";
+import { appendBounded, processTransitBatch, TransitItineraryCache } from "./transitBatch";
+import { transitBoardCueEffect } from "./transitCue";
+import {
+  createTransitPreparingSession,
+  transitProfileForTime,
+  validateTransitStartPackage,
+} from "./transitSession";
 
 /**
  * Transit navigation, as the coordinator sees it.
@@ -258,9 +264,19 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
     };
     // A terminal itinerary chain must not prevent the same owner polling journey evidence.
     if (payload.refresh.status === "broken") payload.refreshToken = null;
+    const next = { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload };
+    // A cancelled ride may run after all, and someone who stands still at its stop may get no fix.
+    const cue = transitBoardCueEffect(next, payload.tickState);
+    const prompt = cue && !session.cueLedger.spoken.includes(cue.cueId) ? cue : null;
+    if (prompt)
+      next.cueLedger = {
+        ...session.cueLedger,
+        spoken: appendBounded(session.cueLedger.spoken, [prompt.cueId]),
+      };
     return {
-      session: { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload },
+      session: next,
       effects: [
+        ...(prompt && payload.startPackage.settings.voiceEnabled ? [prompt.effect] : []),
         { kind: "reconcile-alerts", sessionId: session.sessionId },
         { kind: "publish-snapshot", immediate: true },
       ],
@@ -344,7 +360,7 @@ function adoptRefresh(
       current.legs,
       // Each stop is read defensively: one without a usable id and position is skipped.
       outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
-      nowMs,
+      itineraryTimeMs(refreshed.itinerary),
     ),
   });
   const payload: TransitMobileSession["payload"] = {
@@ -357,6 +373,7 @@ function adoptRefresh(
         ? merged.itinerary.refreshToken
         : null,
     refresh: onRefreshSucceeded(session.payload.refresh, nowMs),
+    ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
   };
   if (!merged.resetWalk) return payload;
 
@@ -449,6 +466,8 @@ export function applyTransitReplacement(
     ...session,
     revision: session.revision + 1,
     updatedAtMs: nowMs,
+    // The same trip chosen again has the same events, and all of its prompts are due anew.
+    cueLedger: { spoken: [], events: [] },
     payload: {
       startPackage: structuredClone(startPackage),
       tickState: freshTransitTickState(nowMs, storedItinerary(startPackage.itinerary)),
@@ -469,6 +488,8 @@ export function applyTransitReplacement(
   return {
     session: next,
     effects: [
+      // Later fixes ask for a profile only when it changes from the new trip's own.
+      { kind: "update-location-profile", profile: transitProfileForTime(next, nowMs) },
       // Superseded alerts are cancelled before anything new is scheduled: an
       // alighting alert for a train the rider is no longer on is worse than none.
       { kind: "cancel-session-alerts", sessionId: session.sessionId },

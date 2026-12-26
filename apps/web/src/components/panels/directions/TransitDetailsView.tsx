@@ -42,6 +42,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
 import { otherDayText } from "@/lib/transitTime";
+import { JourneyCalendarButton } from "./JourneyCalendarButton";
 import { legToMergedDeparture } from "./legDeparture";
 import { TimetableAge } from "./TimetableAge";
 import { arrivalClock } from "./useTripTimeZones";
@@ -230,6 +231,12 @@ export function TransitDetailsView({
             <TransitEmissionsBadge co2Grams={itinerary.co2Grams} isLowest={isLowestCo2} />
           </Box>
         )}
+        <JourneyCalendarButton
+          itinerary={itinerary}
+          originLabel={originLabel}
+          destinationLabel={destinationLabel}
+          attributions={selectedAttributions}
+        />
       </Box>
       <Divider />
       <TransitLegTimeline

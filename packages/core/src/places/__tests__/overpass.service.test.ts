@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildCategoryQuery,
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
   escapeOverpassRegex,
@@ -9,6 +10,32 @@ import {
 } from "../overpass.service";
 
 const bbox = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
+
+describe("buildCategoryQuery", () => {
+  const lines = (category: string) =>
+    buildCategoryQuery(CATEGORY_FILTERS[category] ?? [], bbox).match(/nwr.*(?=\()/g);
+
+  it("asks for places without a name only for what the category is named after", () => {
+    expect(lines("toilets")).toEqual(['nwr["amenity"="toilets"]']);
+    expect(lines("parking")).toEqual([
+      'nwr["amenity"="parking"]',
+      'nwr["amenity"="parking_space"]["name"]',
+    ]);
+    expect(lines("activities")).toContain('nwr["leisure"="playground"]["name"]');
+    expect(lines("dentists")).toEqual(['nwr["amenity"="dentist"]["name"]']);
+  });
+
+  it("asks for the further tags a kind of place needs to belong to a category", () => {
+    expect(lines("mosques")).toEqual([
+      'nwr["amenity"="place_of_worship"]["religion"="muslim"]["name"]',
+      'nwr["building"="mosque"]["name"]',
+    ]);
+    expect(lines("atms")?.slice(0, 2)).toEqual([
+      'nwr["amenity"="atm"]',
+      'nwr["amenity"="bank"]["atm"="yes"]["name"]',
+    ]);
+  });
+});
 
 describe("buildCategoryWithAttributesQuery", () => {
   it("asks for each kind of place with ANDed attributes", () => {
@@ -21,10 +48,10 @@ describe("buildCategoryWithAttributesQuery", () => {
       bbox,
     );
     expect(query).toContain(
-      'nwr["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"]["name"](48.85,2.33,48.87,2.37);',
     );
     expect(query).toContain(
-      'nwr["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"]["name"](48.85,2.33,48.87,2.37);',
     );
   });
 
@@ -39,8 +66,7 @@ describe("buildCategoryWithAttributesQuery", () => {
 
   it("omits attribute predicates when attributes is empty", () => {
     const query = buildCategoryWithAttributesQuery([{ key: "amenity", value: "cafe" }], {}, bbox);
-    expect(query).toContain('nwr["amenity"="cafe"](48.85,2.33,48.87,2.37);');
-    expect(query).not.toMatch(/\["amenity"="cafe"\]\[/);
+    expect(query).toContain('nwr["amenity"="cafe"]["name"](48.85,2.33,48.87,2.37);');
   });
 
   it("escapes double-quote in exact-match attribute values so the QL is not broken", () => {
@@ -96,11 +122,22 @@ describe("query length", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it.each(Object.entries(CATEGORY_FILTERS))("accepts %s with facets", async (_, filters) => {
+  it("accepts the longest built-in query with facets", async () => {
     const area = { south: 48.123456789012, west: -122.12345678901, north: 48.9, east: -121.9 };
+    // Only the compiled length controls admission. Send the worst case
+    // through the real search path and verify which query reached dispatch.
+    const [longest] = Object.values(CATEGORY_FILTERS)
+      .map((filters) => ({
+        filters,
+        query: buildCategoryWithAttributesQuery(filters, facets, area),
+      }))
+      .sort((a, b) => b.query.length - a.query.length);
+    if (!longest) throw new Error("Missing built-in category filters");
+    const send = vi.fn().mockResolvedValue({ elements: [] });
     await expect(
-      searchByCategoryWithAttributes(filters, facets, area, undefined, dispatch),
+      searchByCategoryWithAttributes(longest.filters, facets, area, undefined, send),
     ).resolves.toMatchObject({ results: [] });
+    expect(send).toHaveBeenCalledWith(longest.query, expect.objectContaining({ area }));
   });
 });
 
@@ -139,34 +176,46 @@ describe("mapOverpassElements positions", () => {
 describe("mapOverpassElements names", () => {
   const node = (id: number, tags: Record<string, string>) =>
     ({ type: "node", id, lat: 48.7, lon: 9.1, tags }) as const;
-  const names = (tags: Record<string, string>) =>
-    mapOverpassElements([node(1, tags)]).map((place) => place.name);
 
   it.each([
-    [{ amenity: "charging_station", brand: "EnBW", operator: "EnBW AG", network: "x" }, ["EnBW"]],
-    [{ amenity: "charging_station", operator: "Stadtwerke", network: "Ladenetz" }, ["Stadtwerke"]],
-    [{ amenity: "charging_station", network: "Ladenetz" }, ["Ladenetz"]],
-    [{ amenity: "charging_station", name: "Parkhaus Mitte", brand: "EnBW" }, ["Parkhaus Mitte"]],
-    [{ amenity: "fuel", brand: "Aral", operator: "BP" }, ["Aral"]],
-    [{ amenity: "fuel", operator: "Raiffeisen" }, ["Raiffeisen"]],
-    [{ amenity: "fuel", network: "Ladenetz" }, []],
-    [{ amenity: "charging_station" }, []],
-    [{ amenity: "atm", brand: "Euronet", operator: "Euronet Worldwide" }, ["Euronet"]],
-    [{ amenity: "atm", operator: "Berliner Sparkasse" }, ["Berliner Sparkasse"]],
-    [{ amenity: "atm", network: "Cash Group" }, []],
-    [{ amenity: "parcel_locker", brand: "DHL Packstation", ref: "208" }, ["DHL Packstation"]],
-    [{ amenity: "bicycle_rental", network: "nextbike Berlin" }, ["nextbike Berlin"]],
-    [{ amenity: "car_sharing", operator: "Cambio" }, ["Cambio"]],
-    [{ amenity: "cafe", brand: "Starbucks" }, []],
-    [{ amenity: "drinking_water" }, ["Drinking Water"]],
-    [{ amenity: "drinking_water", name: "Georgsbrunnen" }, ["Georgsbrunnen"]],
-    [{ amenity: "parking" }, []],
-  ])("names %o as %o", (tags, expected) => {
-    expect(names(tags)).toEqual(expected);
+    [{ amenity: "charging_station", brand: "EnBW", operator: "EnBW AG", network: "x" }, "EnBW"],
+    [{ amenity: "charging_station", operator: "Stadtwerke", network: "Ladenetz" }, "Stadtwerke"],
+    [{ amenity: "charging_station", network: "Ladenetz" }, "Ladenetz"],
+    [{ amenity: "charging_station", name: "Parkhaus Mitte", brand: "EnBW" }, "Parkhaus Mitte"],
+    [{ amenity: "fuel", brand: "Aral", operator: "BP" }, "Aral"],
+    [{ amenity: "fuel", operator: "Raiffeisen" }, "Raiffeisen"],
+    [{ amenity: "fuel", network: "Ladenetz" }, ""],
+    [{ amenity: "charging_station" }, ""],
+    [{ amenity: "atm", brand: "Euronet", operator: "Euronet Worldwide" }, "Euronet"],
+    [{ amenity: "atm", operator: "Berliner Sparkasse" }, "Berliner Sparkasse"],
+    [{ amenity: "atm", network: "Cash Group" }, ""],
+    [{ amenity: "parcel_locker", brand: "DHL Packstation", ref: "208" }, "DHL Packstation"],
+    [{ amenity: "bicycle_rental", network: "nextbike Berlin" }, "nextbike Berlin"],
+    [{ amenity: "car_sharing", operator: "Cambio" }, "Cambio"],
+    [{ amenity: "cafe", brand: "Starbucks" }, "Starbucks"],
+    [{ amenity: "drinking_water" }, ""],
+    [{ amenity: "drinking_water", name: "Georgsbrunnen" }, "Georgsbrunnen"],
+  ])("names %o as '%s'", (tags, name) => {
+    expect(mapOverpassElements([node(1, tags)])).toMatchObject([{ name }]);
+  });
+
+  it("leaves out private places without a name, unless they can save a life", () => {
+    const places = mapOverpassElements([
+      node(1, { amenity: "toilets", access: "private" }),
+      node(2, { amenity: "parking", access: "no" }),
+      node(3, { amenity: "toilets", access: "customers" }),
+      node(4, { amenity: "parking", access: "private", name: "Werkstor" }),
+      node(5, { emergency: "defibrillator", access: "private" }),
+      node(6, { amenity: "charging_station", access: "private", operator: "Tesla" }),
+      node(7, { amenity: "clinic", access: "private", emergency: "no" }),
+    ]);
+    expect(places.map(({ id }) => id)).toEqual(["osm:node/3", "osm:node/4", "osm:node/5"]);
   });
 
   it("takes the kind of a place before the building it is in", () => {
     const [terminal] = mapOverpassElements([node(1, { building: "yes", aeroway: "terminal" })]);
     expect(terminal).toMatchObject({ category: "terminal", osmTags: { aeroway: "terminal" } });
+    const [turbine] = mapOverpassElements([node(1, { building: "yes", power: "generator" })]);
+    expect(turbine).toMatchObject({ category: "generator", osmTags: { power: "generator" } });
   });
 });

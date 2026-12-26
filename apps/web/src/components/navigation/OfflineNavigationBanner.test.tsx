@@ -41,6 +41,11 @@ describe("OfflineNavigationBanner", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it("shows no retry where the app retries by itself", () => {
+    renderBanner({ connectivity: "online", offRoute: true, onRetryReroute: undefined });
+    expect(screen.queryByTestId("offline-navigation-retry-reroute")).toBeNull();
+  });
+
   it("does not show retry while the browser is offline", () => {
     renderBanner({ offRoute: true });
     expect(screen.queryByTestId("offline-navigation-retry-reroute")).toBeNull();

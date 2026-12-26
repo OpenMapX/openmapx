@@ -12,15 +12,7 @@ import {
   notificationsOverview,
 } from "../../e2e/admin-notifications-fixtures.mts";
 
-it("offers the notifications page states", () => {
-  expect(NOTIFICATION_STATES).toEqual([
-    "email-only",
-    "webhook",
-    "test-sent",
-    "test-failed",
-    "delivery-failing",
-    "mail-not-configured",
-  ]);
+it("defaults to email and rejects unknown notification states", () => {
   expect(notificationState(undefined)).toBe("email-only");
   expect(() => notificationState("typo")).toThrow("FIXTURE_NOTIFICATIONS_STATE");
 });

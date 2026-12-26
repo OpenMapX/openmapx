@@ -1,3 +1,4 @@
+export { fameFromLanguages } from "./fame";
 export {
   geocodeStopAsPlace,
   makeSyntheticStopPlace,
@@ -20,11 +21,13 @@ export {
   localityScore,
   MIN_NEAR_SPELLING_LENGTH,
   MIN_SUGGESTION_TEXT_SCORE,
+  matchKey,
   mergeAutocompleteSuggestions,
   nearSpellingEdits,
   normalizeSearchTerm,
   osmResultType,
   type SuggestionScoreContext,
+  sameSuggestion,
   suggestionScore,
   textMatchScore,
 } from "./searchSuggestion";

@@ -256,6 +256,16 @@ export function journeyWithStop(
   return { ...journey, waypoints, schedules };
 }
 
+/** The journey without the stop at `index` of its points. */
+export function journeyWithoutStop(journey: JourneyIntent, index: number): JourneyIntent {
+  const kept = (_: unknown, i: number) => i !== index;
+  return {
+    ...journey,
+    waypoints: journey.waypoints.filter(kept),
+    schedules: journey.schedules?.filter(kept),
+  };
+}
+
 export interface LabeledPointDeepLink {
   coords: LngLat;
   label: string;

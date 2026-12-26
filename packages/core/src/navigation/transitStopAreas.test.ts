@@ -236,6 +236,13 @@ describe("transitStopsNeedingAreas", () => {
       },
     ]);
   });
+
+  it("includes the stops of a ride without a trip id", () => {
+    const { legs, ...rest } = trip([east(LNG, -500), LAT]);
+    const route = { shortName: "52", longName: "" };
+    const unnamed = legs.map((leg) => (leg.tripId ? { ...leg, tripId: undefined, route } : leg));
+    expect(transitStopsNeedingAreas({ ...rest, legs: unnamed })).toHaveLength(2);
+  });
 });
 
 describe("transitStopAreaKey", () => {

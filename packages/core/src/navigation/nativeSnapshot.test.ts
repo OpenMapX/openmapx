@@ -144,25 +144,16 @@ describe("what a page accepts", () => {
   });
 });
 
-describe("typed payloads", () => {
-  it("accepts every produced snapshot where a native sender supplies one", () => {
-    expectTypeOf<{ snapshot: NativeSnapshot }>().toExtend<NativeToWebPayload<"snapshot.update">>();
-  });
-
-  it("leaves the correlation id to the bridge", () => {
-    expectTypeOf<NativeToWebPayload<"session.prepared">>().toEqualTypeOf<{
-      sessionId: string;
-      revision: number;
-    }>();
-  });
-
-  it("does not accept one message's payload for another", () => {
-    expectTypeOf<NativeToWebPayload<"permission.state">>().not.toExtend<
-      NativeToWebPayload<"session.stopped">
-    >();
-    const stopNotice = { sessionId: "s1", finalStatus: "stopped", revision: 1 } as const;
-    // @ts-expect-error A snapshot update carries a snapshot, not a stop notice.
-    const wrong: NativeToWebPayload<"snapshot.update"> = stopNotice;
-    expect(wrong).toBeDefined();
-  });
-});
+// The bridge supplies the correlation ID. Payloads for different messages must stay distinct.
+expectTypeOf<{ snapshot: NativeSnapshot }>().toExtend<NativeToWebPayload<"snapshot.update">>();
+expectTypeOf<NativeToWebPayload<"session.prepared">>().toEqualTypeOf<{
+  sessionId: string;
+  revision: number;
+}>();
+expectTypeOf<NativeToWebPayload<"permission.state">>().not.toExtend<
+  NativeToWebPayload<"session.stopped">
+>();
+const stopNotice = { sessionId: "s1", finalStatus: "stopped", revision: 1 } as const;
+// @ts-expect-error A snapshot update carries a snapshot, not a stop notice.
+const wrong: NativeToWebPayload<"snapshot.update"> = stopNotice;
+void wrong;

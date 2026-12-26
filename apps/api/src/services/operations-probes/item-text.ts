@@ -222,7 +222,7 @@ export const OPERATIONS_ITEM_TEXT = {
   "notifications-unconfigured": (): OperationsItemText => ({
     code: "notifications-unconfigured",
     params: {},
-    title: "No notification channel is configured",
+    title: "No notification channel can reach an administrator",
     action: openNotificationSettings,
   }),
   "notification-delivery-failing": ({ channel }: { channel: string }): OperationsItemText => ({

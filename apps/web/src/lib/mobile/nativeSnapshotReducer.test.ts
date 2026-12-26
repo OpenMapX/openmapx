@@ -2,7 +2,6 @@ import { nativeSnapshotWireSchema } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import {
   applyNativeSnapshot,
-  browserEngineAllowed,
   envelopeOf,
   type NativeReadModel,
   projectionOf,
@@ -177,15 +176,54 @@ describe("applyNativeSnapshot", () => {
   });
 });
 
-describe("browserEngineAllowed", () => {
-  it("allows the browser engine only in an ordinary browser", () => {
-    expect(browserEngineAllowed("browser")).toBe(true);
+describe("projectionOf for ground", () => {
+  it("shows no speed limit off the route", () => {
+    const limitOf = (type: SnapshotEnvelope["type"], raw: unknown, onto?: NativeReadModel) => {
+      const outcome = applyNativeSnapshot(onto ?? null, envelope(raw));
+      if (!outcome.ok) throw new Error("not applied");
+      return projectionOf(outcome.model, type).currentSpeedLimit;
+    };
+    const limit = { currentSpeedLimit: 100 };
+    expect(limitOf("full", fullSnapshot(limit))).toBe(100);
+    expect(limitOf("full", fullSnapshot({ ...limit, offRoute: true }))).toBeNull();
+    expect(limitOf("progress", progressSnapshot(limit), seeded())).toBe(100);
+    expect(
+      limitOf("progress", progressSnapshot({ ...limit, offRoute: true }), seeded()),
+    ).toBeNull();
+  });
+});
+
+describe("projectionOf for a reroute", () => {
+  const during = (reroute: Record<string, unknown>, connectivity = "online") => {
+    const outcome = applyNativeSnapshot(
+      seeded(),
+      envelope(progressSnapshot({ offRoute: true, connectivity, reroute })),
+    );
+    if (!outcome.ok) throw new Error("not applied");
+    return projectionOf(outcome.model, "progress");
+  };
+
+  it("says that a new route is being calculated", () => {
+    expect(during({ status: "in-flight", requestId: "r1", attempts: 0 })).toMatchObject({
+      status: "rerouting",
+      rerouteUnavailable: false,
+    });
+    expect(during({ status: "idle", attempts: 0 }).status).toBe("navigating");
   });
 
-  it.each(["native", "negotiating", "error"] as const)("refuses it while %s", (authority) => {
-    // Two engines would produce two answers to "where am I", spoken over each
-    // other.
-    expect(browserEngineAllowed(authority)).toBe(false);
+  it("reports each failure once", () => {
+    const failure = { status: "pending", lastFailureCode: "no-route" };
+    const first = during({ ...failure, attempts: 1, nextAttemptAtMs: 5_000 });
+    const second = during({ ...failure, attempts: 2, nextAttemptAtMs: 15_000 });
+    expect(first).toMatchObject({ status: "navigating", rerouteFailedNonce: 5_000 });
+    expect(second.rerouteFailedNonce).toBe(15_000);
+    expect(during({ status: "in-flight", attempts: 2 })).not.toHaveProperty("rerouteFailedNonce");
+  });
+
+  it("says that rerouting waits for a connection only while offline", () => {
+    const waiting = { status: "unavailable", attempts: 0 };
+    expect(during(waiting, "offline").rerouteUnavailable).toBe(true);
+    expect(during(waiting).rerouteUnavailable).toBe(false);
   });
 });
 

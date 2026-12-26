@@ -6,6 +6,7 @@ import ApartmentIcon from "@mui/icons-material/Apartment";
 import AttachMoneyIcon from "@mui/icons-material/AttachMoney";
 import BabyChangingStationIcon from "@mui/icons-material/BabyChangingStation";
 import BusinessIcon from "@mui/icons-material/Business";
+import ChairIcon from "@mui/icons-material/Chair";
 import DeckIcon from "@mui/icons-material/Deck";
 import DriveEtaIcon from "@mui/icons-material/DriveEta";
 import EmailIcon from "@mui/icons-material/Email";
@@ -16,11 +17,13 @@ import GroupIcon from "@mui/icons-material/Group";
 import HeightIcon from "@mui/icons-material/Height";
 import InstagramIcon from "@mui/icons-material/Instagram";
 import LandscapeIcon from "@mui/icons-material/Landscape";
+import LanguageIcon from "@mui/icons-material/Language";
 import LinkedInIcon from "@mui/icons-material/LinkedIn";
 import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import LockIcon from "@mui/icons-material/Lock";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
+import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
 import MeetingRoomIcon from "@mui/icons-material/MeetingRoom";
 import MoneyOffIcon from "@mui/icons-material/MoneyOff";
 import NotesIcon from "@mui/icons-material/Notes";
@@ -31,6 +34,7 @@ import RedditIcon from "@mui/icons-material/Reddit";
 import RestaurantIcon from "@mui/icons-material/Restaurant";
 import SmokeFreeIcon from "@mui/icons-material/SmokeFree";
 import SmokingRoomsIcon from "@mui/icons-material/SmokingRooms";
+import SportsIcon from "@mui/icons-material/Sports";
 import StairsIcon from "@mui/icons-material/Stairs";
 import StarIcon from "@mui/icons-material/Star";
 import StorefrontIcon from "@mui/icons-material/Storefront";
@@ -52,6 +56,8 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import {
   contactValues,
+  formatDecimal,
+  osmListValues,
   type Place,
   type StationFuel,
   type StationPlug,
@@ -59,9 +65,11 @@ import {
   stationFuels,
   stationPlugs,
   stationPowerKw,
+  type UnitSystem,
+  useSettingsStore,
 } from "@openmapx/core";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import {
   SiBluesky,
@@ -72,75 +80,15 @@ import {
   SiVimeo,
   SiVk,
 } from "react-icons/si";
+import { formatElevation } from "@/components/elevation/ElevationStats";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { FUEL_SOURCE_ID } from "@/lib/fuel/fuelGrades";
 import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
 import { EV_CHARGING_SOURCE_ID } from "@/lib/openChargerPlace";
+import { osmListLabels, readableOsmValue, useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { useStationText } from "@/lib/useStationText";
-
-/** Language code → country code for emoji flag rendering. */
-const LANG_TO_COUNTRY: Record<string, string> = {
-  en: "GB",
-  de: "DE",
-  fr: "FR",
-  es: "ES",
-  it: "IT",
-  pt: "PT",
-  nl: "NL",
-  pl: "PL",
-  ru: "RU",
-  ja: "JP",
-  zh: "CN",
-  ko: "KR",
-  ar: "SA",
-  cs: "CZ",
-  da: "DK",
-  sv: "SE",
-  fi: "FI",
-  el: "GR",
-  uk: "UA",
-  no: "NO",
-  hu: "HU",
-  ro: "RO",
-  bg: "BG",
-  hr: "HR",
-  sk: "SK",
-  sl: "SI",
-  et: "EE",
-  lv: "LV",
-  lt: "LT",
-  tr: "TR",
-  vi: "VN",
-  th: "TH",
-  he: "IL",
-  id: "ID",
-  ms: "MY",
-  ca: "AD",
-  ga: "IE",
-  eu: "ES",
-  gl: "ES",
-  cy: "GB",
-  sq: "AL",
-  sr: "RS",
-  bs: "BA",
-  mk: "MK",
-  ka: "GE",
-  hy: "AM",
-  az: "AZ",
-  kk: "KZ",
-  uz: "UZ",
-};
-
-function countryToFlag(cc: string): string {
-  const upper = cc.toUpperCase();
-  return String.fromCodePoint(...Array.from(upper).map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-}
-
-function langFlag(lang: string): string {
-  const cc = LANG_TO_COUNTRY[lang.toLowerCase()];
-  return cc ? countryToFlag(cc) : lang.toUpperCase();
-}
 
 /** Social media platform definitions: OSM tag key → label, icon, URL resolver. */
 const SOCIAL_PLATFORMS: Array<{
@@ -250,107 +198,46 @@ const SOCIAL_PLATFORMS: Array<{
   },
 ];
 
-/** Prefixed description-style tag patterns that carry multilingual values. */
-const MULTILINGUAL_BASE_KEYS = ["description", "note"] as const;
+/** The free texts written for visitors; notes between mappers stay in the list of all tags. */
+const TEXT_TAGS = [
+  { key: "description", labelKey: "description" },
+  { key: "wheelchair:description", labelKey: "wheelchairDescription" },
+  { key: "defibrillator:location", labelKey: "defibrillatorLocation" },
+] as const;
 
-/** Test whether a key is a multilingual tag consumed by this component. */
-function isMultilingualKey(key: string): boolean {
-  for (const mk of [...MULTILINGUAL_BASE_KEYS, "location"] as const) {
-    if (
-      key === mk ||
-      new RegExp(`^${mk}:[a-z]{2,3}$`).test(key) ||
-      new RegExp(`^[^:]+:${mk}$`).test(key) ||
-      new RegExp(`^[^:]+:${mk}:[a-z]{2,3}$`).test(key)
-    ) {
-      return true;
-    }
-  }
-  return false;
+/**
+ * The tag that holds a text in the reader's language: `description:de`, else the
+ * plain `description` in the language of the place, else English or whichever exists.
+ */
+function textTag(tags: Record<string, string>, key: string, locale: string): string | undefined {
+  return (
+    [`${key}:${locale}`, key, `${key}:en`].find((candidate) => tags[candidate]) ??
+    Object.keys(tags).find(
+      (tag) => tag.startsWith(`${key}:`) && /^[a-z]{2,3}$/.test(tag.slice(key.length + 1)),
+    )
+  );
 }
 
-interface MultilingualEntry {
-  keys: string[];
-  label: string;
-  defaultValue?: string;
-  translations: Array<{ lang: string; flag: string; value: string }>;
+/** A tag in metres in the reader's units; a value with its own unit stays as it is. */
+function formatMetres(value: string, { units, locale }: RowContext): string {
+  if (!/^-?\d+(\.\d+)?( ?m)?$/.test(value)) return value;
+  const metres = Number.parseFloat(value);
+  return units === "imperial"
+    ? formatElevation(metres, units)
+    : `${formatDecimal(metres, Number.isInteger(metres) ? 0 : 1, locale)} m`;
 }
 
-function collectMultilingualEntries(tags: Record<string, string>): MultilingualEntry[] {
-  const groups = new Map<
-    string,
-    { keys: string[]; defaultValue?: string; translations: Map<string, string> }
-  >();
-
-  for (const [key, value] of Object.entries(tags)) {
-    let baseKey: string | null = null;
-    let lang: string | null = null;
-
-    for (const mk of MULTILINGUAL_BASE_KEYS) {
-      if (key === mk) {
-        baseKey = mk;
-        break;
-      }
-      const suffix = key.match(new RegExp(`^${mk}:([a-z]{2,3})$`))?.[1];
-      if (suffix !== undefined) {
-        baseKey = mk;
-        lang = suffix;
-        break;
-      }
-    }
-
-    if (!baseKey) {
-      for (const mk of [...MULTILINGUAL_BASE_KEYS, "location"] as const) {
-        if (new RegExp(`^[^:]+:${mk}$`).test(key)) {
-          baseKey = key;
-          break;
-        }
-        const [, namespace, suffix] = key.match(new RegExp(`^([^:]+):${mk}:([a-z]{2,3})$`)) ?? [];
-        if (namespace !== undefined && suffix !== undefined) {
-          baseKey = `${namespace}:${mk}`;
-          lang = suffix;
-          break;
-        }
-      }
-    }
-
-    if (!baseKey) continue;
-
-    let group = groups.get(baseKey);
-    if (!group) {
-      group = { keys: [], translations: new Map() };
-      groups.set(baseKey, group);
-    }
-    group.keys.push(key);
-    if (lang) group.translations.set(lang, value);
-    else group.defaultValue = value;
-  }
-
-  const entries: MultilingualEntry[] = [];
-  for (const [baseKey, group] of groups) {
-    if (!group.defaultValue && group.translations.size === 0) continue;
-    const translations = Array.from(group.translations.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([l, v]) => ({ lang: l, flag: langFlag(l), value: v }));
-    entries.push({
-      keys: group.keys,
-      label: formatKey(baseKey),
-      defaultValue: group.defaultValue,
-      translations,
-    });
-  }
-  return entries;
-}
-
-function formatKey(key: string): string {
-  return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")}: `)
-    .replace(/_/g, " ")
-    .replace(/^\w/, (c) => c.toUpperCase());
-}
-
-/** Capitalize an OSM value for display (e.g. "italian" → "Italian"). */
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
+/** "1898", "1898-05" or "1898-05-12" as a date; null for anything less exact. */
+function formatStartDate(value: string, { locale, date }: RowContext): string | null {
+  // An ISO date without a time is UTC.
+  const parsed = /^\d{4}(-\d{2}){0,2}$/.test(value) ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return null;
+  if (value.length === 10) return date(parsed);
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: value.length === 7 ? "long" : undefined,
+    timeZone: "UTC",
+  }).format(parsed);
 }
 
 /**
@@ -372,14 +259,6 @@ function resolveLinkedUrl(tags: Record<string, string>, prefix: string): string 
   const wd = tags[`${prefix}:wikidata`];
   if (wd) return `https://www.wikidata.org/wiki/${encodeURIComponent(wd)}`;
   return null;
-}
-
-/** Format semicolon-separated OSM values (e.g. "italian;pizza" → "Italian, Pizza"). */
-function formatList(s: string): string {
-  return s
-    .split(";")
-    .map((v) => capitalize(v.trim().replace(/_/g, " ")))
-    .join(", ");
 }
 
 /** Regex to detect URLs in free text. */
@@ -449,7 +328,18 @@ function DetailItem({ icon, children }: { icon: ReactNode; children: ReactNode }
   );
 }
 
-type Translate = (key: string, values?: Record<string, string>) => string;
+/** What a row needs besides the tags to put them into the reader's words. */
+interface RowContext {
+  t: (key: string, values?: Record<string, string | number>) => string;
+  /** The name of an OSM value, such as `("surface", "grass")`. */
+  label: ReturnType<typeof useOsmValueLabel>;
+  locale: string;
+  units: UnitSystem;
+  /** A calendar day (UTC) in the reader's date format. */
+  date: (value: Date) => string;
+  /** The email address the card's own contact row already shows. */
+  representedEmail?: string;
+}
 
 /** One shown row: its icon, its content and the tags it credits. */
 interface TagRow {
@@ -460,19 +350,16 @@ interface TagRow {
 }
 
 /**
- * One kind of detail row. `keys` are every tag the row reads, including linked
- * metadata it uses only for a link; all of them stay out of "Other details".
- * Practical rows answer what a visitor needs; the rest describe the place.
+ * One kind of detail row. Practical rows answer what a visitor needs; the rest describe the place.
  * `list` rows come first, one per line; `grid` rows share a two-column grid.
  */
 interface TagSpec {
   id: string;
-  keys: readonly string[];
   section: "practical" | "remaining";
   layout: "list" | "grid";
   /** The data source whose live details tell the same, and replace the row. */
   liveSource?: string;
-  render: (tags: Record<string, string>, t: Translate, representedEmail?: string) => TagRow | null;
+  render: (tags: Record<string, string>, context: RowContext) => TagRow | null;
 }
 
 const ICON = { typography: "h6" } as const;
@@ -512,21 +399,21 @@ function humanized(tags: Record<string, string>, key: string): string | undefine
   return humanizeOsmTagValue(tags[key] ?? "") || tags[key];
 }
 
-/** A row with a fixed label for an OSM value, falling back to the capitalized value. */
+/** A row with a fixed label for an OSM value, falling back to the value itself. */
 function labelled(
   key: string,
   labels: Record<string, string>,
   icon: (value: string) => ReactNode,
   muted: (value: string) => boolean = () => false,
 ): TagSpec["render"] {
-  return (tags, t) => {
+  return (tags, { t }) => {
     const value = tags[key];
-    if (!value) return null;
+    if (!value || value === "unknown") return null;
     const labelKey = labels[value];
     return {
       icon: icon(value),
       content: text(
-        labelKey ? t(labelKey) : capitalize(value),
+        labelKey ? t(labelKey) : readableOsmValue(value),
         muted(value) ? "text.secondary" : "text.primary",
       ),
       credits: [key],
@@ -536,19 +423,51 @@ function labelled(
 
 /** A row shown only for `key=yes`, with a fixed label. */
 function onlyYes(key: string, labelKey: string, icon: ReactNode): TagSpec["render"] {
-  return (tags, t) =>
+  return (tags, { t }) =>
     tags[key] === "yes" ? { icon, content: text(t(labelKey)), credits: [key] } : null;
+}
+
+/** A row for a service a place offers, or offers as its only one. */
+function yesOrOnly(
+  key: string,
+  labels: { yes: string; only: string },
+  icon: ReactNode,
+): TagSpec["render"] {
+  return (tags, { t }) => {
+    const value = tags[key];
+    return value === "yes" || value === "only"
+      ? { icon, content: text(t(labels[value])), credits: [key] }
+      : null;
+  };
+}
+
+/** Outdoor and indoor seating: the value may name the kind, such as "terrace". */
+function seating(key: string, labelKey: string, icon: ReactNode): TagSpec["render"] {
+  return (tags, { t }) => {
+    const value = tags[key];
+    return value && value !== "no" && value !== "unknown"
+      ? { icon, content: text(t(labelKey)), credits: [key] }
+      : null;
+  };
 }
 
 /** A row showing the tag's value through `format`. */
 function valued(
   key: string,
   icon: ReactNode,
-  format: (value: string, t: Translate) => ReactNode,
+  format: (value: string, context: RowContext) => ReactNode,
 ): TagSpec["render"] {
-  return (tags, t) => {
+  return (tags, context) => {
     const value = tags[key];
-    return value ? { icon, content: text(format(value, t)), credits: [key] } : null;
+    return value ? { icon, content: text(format(value, context)), credits: [key] } : null;
+  };
+}
+
+/** A row with the names of a tag's `;`-separated values. */
+function namedValues(key: string, kind: string, icon: ReactNode): TagSpec["render"] {
+  return (tags, { label }) => {
+    const names = osmListValues(kind, tags[key]).map((value) => label(kind, value));
+    return names.length > 0 ? { icon, content: text(names.join(", ")), credits: [key] } : null;
   };
 }
 
@@ -573,6 +492,8 @@ const ACCESS_LABELS: Record<string, string> = {
   agricultural: "accessAgricultural",
   forestry: "accessForestry",
   military: "accessMilitary",
+  residents: "accessResidents",
+  employees: "accessEmployees",
   private: "accessPrivate",
   no: "accessNo",
 };
@@ -613,11 +534,16 @@ function StationFuels({ fuels }: { fuels: StationFuel[] }) {
   return text(fuels.map(station.fuelName).join(", "));
 }
 
+const INTERNET_FEE: Record<string, string> = {
+  no: "internetFree",
+  customers: "internetFreeForCustomers",
+  yes: "internetPaid",
+};
+
 /** Every detail row this component knows, in the order they are shown. */
 const TAG_SPECS: readonly TagSpec[] = [
   {
     id: "plugs",
-    keys: [],
     section: "practical",
     layout: "list",
     liveSource: EV_CHARGING_SOURCE_ID,
@@ -637,7 +563,6 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "fuels",
-    keys: [],
     section: "practical",
     layout: "list",
     liveSource: FUEL_SOURCE_ID,
@@ -653,7 +578,6 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "operator",
-    keys: ["operator", "operator:wikidata", "operator:wikipedia"],
     section: "remaining",
     layout: "list",
     render: (tags) => {
@@ -668,7 +592,6 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "brand",
-    keys: ["brand", "network", "brand:wikidata", "brand:wikipedia"],
     section: "remaining",
     layout: "list",
     render: (tags) => {
@@ -691,10 +614,9 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "email",
-    keys: ["email", "contact:email"],
     section: "practical",
     layout: "list",
-    render: (tags, _t, representedEmail) => {
+    render: (tags, { representedEmail }) => {
       // The card's own contact row may already show one of the addresses.
       const emails = contactValues(tags.email, tags["contact:email"]).filter(
         (email) => email.toLowerCase() !== representedEmail?.trim().toLowerCase(),
@@ -719,17 +641,16 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "wheelchair",
-    keys: ["wheelchair"],
     section: "practical",
     layout: "list",
-    render: (tags, t) => {
+    render: (tags, { t }) => {
       const value = tags.wheelchair;
-      if (!value) return null;
+      if (!value || value === "unknown") return null;
       const known = WHEELCHAIR[value];
       return {
         icon: <AccessibleIcon sx={{ ...ICON, color: known?.color ?? "text.secondary" }} />,
         content: text(
-          known ? t(known.labelKey) : capitalize(value),
+          known ? t(known.labelKey) : readableOsmValue(value),
           known?.color ?? "text.primary",
         ),
         credits: ["wheelchair"],
@@ -738,7 +659,6 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "access",
-    keys: ["access"],
     section: "practical",
     layout: "list",
     render: labelled("access", ACCESS_LABELS, (value) =>
@@ -751,11 +671,11 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "fee",
-    keys: ["fee", "charge"],
     section: "practical",
     layout: "list",
-    render: (tags, t) => {
-      const { fee, charge } = tags;
+    render: (tags, { t }) => {
+      const { charge } = tags;
+      const fee = tags.fee === "unknown" ? undefined : tags.fee;
       if (!fee && !charge) return null;
       return {
         icon: fee === "no" ? <MoneyOffIcon sx={ICON} /> : <AttachMoneyIcon sx={ICON} />,
@@ -768,26 +688,36 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "cuisine",
-    keys: ["cuisine"],
     section: "practical",
     layout: "list",
-    render: valued("cuisine", <RestaurantIcon sx={ICON} />, formatList),
+    render: namedValues("cuisine", "cuisine", <RestaurantIcon sx={ICON} />),
+  },
+  {
+    id: "speciality",
+    section: "practical",
+    layout: "list",
+    render: namedValues("healthcare:speciality", "speciality", <MedicalServicesIcon sx={ICON} />),
+  },
+  {
+    id: "sport",
+    section: "practical",
+    layout: "list",
+    render: namedValues("sport", "sport", <SportsIcon sx={ICON} />),
   },
   {
     id: "religion",
-    keys: ["religion", "denomination"],
     section: "remaining",
     layout: "list",
-    render: (tags) => {
+    render: (tags, { label }) => {
       const { religion, denomination } = tags;
       if (!religion && !denomination) return null;
       return {
         icon: <AccountBalanceIcon sx={ICON} />,
         content: text(
-          [religion, denomination]
-            .filter((value): value is string => Boolean(value))
-            .map(capitalize)
-            .join(", "),
+          [
+            ...osmListLabels(religion ?? "", (value) => label("religion", value)),
+            ...osmListLabels(denomination ?? "", (value) => label("denomination", value)),
+          ].join(", "),
         ),
         credits: [...(religion ? ["religion"] : []), ...(denomination ? ["denomination"] : [])],
       };
@@ -795,26 +725,28 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "indoor",
-    keys: ["indoor"],
     section: "remaining",
     layout: "grid",
-    render: valued("indoor", <MeetingRoomIcon sx={ICON} />, (value, t) =>
-      value === "yes" ? t("indoor") : t("outdoor"),
+    render: valued("indoor", <MeetingRoomIcon sx={ICON} />, (value, { t }) =>
+      // Rooms, corridors and areas are indoors too.
+      value === "no" ? t("outdoor") : t("indoor"),
     ),
   },
   {
     id: "level",
-    keys: ["level"],
     section: "remaining",
     layout: "grid",
-    render: valued("level", <StairsIcon sx={ICON} />, (value, t) => `${t("level")} ${value}`),
+    render: valued(
+      "level",
+      <StairsIcon sx={ICON} />,
+      (value, { t }) => `${t("level")} ${value.replace(/\s*;\s*/g, ", ")}`,
+    ),
   },
   {
     id: "locked",
-    keys: ["locked"],
     section: "remaining",
     layout: "grid",
-    render: (tags, t) =>
+    render: (tags, { t }) =>
       tags.locked
         ? {
             icon: tags.locked === "yes" ? <LockIcon sx={ICON} /> : <LockOpenIcon sx={ICON} />,
@@ -825,64 +757,75 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "capacity",
-    keys: ["capacity"],
     section: "remaining",
     layout: "grid",
-    render: valued("capacity", <GroupIcon sx={ICON} />, (value, t) => `${t("capacity")} ${value}`),
+    render: valued(
+      "capacity",
+      <GroupIcon sx={ICON} />,
+      (value, { t }) => `${t("capacity")} ${value}`,
+    ),
   },
   {
     id: "stars",
-    keys: ["stars"],
     section: "remaining",
     layout: "grid",
-    render: valued("stars", <StarIcon sx={ICON} />, (value) => {
-      const n = parseInt(value, 10);
-      return !Number.isNaN(n) && n <= 7 ? "★".repeat(n) : `${value} ★`;
-    }),
+    render: (tags, { locale }) => {
+      // "4S" is a superior four-star hotel; ratings such as "2.5" exist too.
+      const [, stars, superior = ""] = tags.stars?.match(/^([1-7](?:\.\d)?)(S?)$/i) ?? [];
+      if (!stars) return null;
+      return {
+        icon: <StarIcon sx={ICON} />,
+        content: text(
+          stars.length === 1
+            ? "★".repeat(Number(stars)) + superior.toUpperCase()
+            : `${formatDecimal(Number(stars), 1, locale)} ★`,
+        ),
+        credits: ["stars"],
+      };
+    },
   },
   {
     id: "ele",
-    keys: ["ele"],
     section: "remaining",
     layout: "grid",
-    render: valued("ele", <LandscapeIcon sx={ICON} />, (value) => `${value} m`),
+    render: valued("ele", <LandscapeIcon sx={ICON} />, (value, context) =>
+      context.t("elevationValue", { value: formatMetres(value, context) }),
+    ),
   },
   {
     id: "surface",
-    keys: ["surface"],
     section: "remaining",
     layout: "grid",
-    render: valued("surface", <TerrainIcon sx={ICON} />, (value) =>
-      capitalize(value.replace(/_/g, " ")),
+    render: valued("surface", <TerrainIcon sx={ICON} />, (value, { label }) =>
+      osmListLabels(value, (surface) => label("surface", surface)).join(", "),
     ),
   },
   {
     id: "height",
-    keys: ["height"],
     section: "remaining",
     layout: "grid",
-    render: valued("height", <HeightIcon sx={ICON} />, (value) => `${value} m`),
+    render: valued("height", <HeightIcon sx={ICON} />, (value, context) =>
+      context.t("heightValue", { value: formatMetres(value, context) }),
+    ),
   },
   {
     id: "building:levels",
-    keys: ["building:levels"],
     section: "remaining",
     layout: "grid",
-    render: valued(
-      "building:levels",
-      <ApartmentIcon sx={ICON} />,
-      (value, t) => `${value} ${t("floors")}`,
+    render: valued("building:levels", <ApartmentIcon sx={ICON} />, (value, { t }) =>
+      t("floors", { value, count: Number(value) }),
     ),
   },
   {
     id: "smoking",
-    keys: ["smoking"],
     section: "practical",
     layout: "grid",
     render: labelled(
       "smoking",
       {
         yes: "smokingYes",
+        dedicated: "smokingYes",
+        designated: "smokingYes",
         no: "smokingNo",
         outside: "smokingOutside",
         separated: "smokingSeparated",
@@ -894,12 +837,18 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "dog",
-    keys: ["dog"],
     section: "practical",
     layout: "grid",
     render: labelled(
       "dog",
-      { yes: "dogYes", no: "dogNo", leashed: "dogLeashed" },
+      {
+        yes: "dogYes",
+        designated: "dogYes",
+        permissive: "dogYes",
+        unleashed: "dogYes",
+        leashed: "dogLeashed",
+        no: "dogNo",
+      },
       (value) => (
         <PetsIcon sx={{ ...ICON, color: value === "no" ? "text.secondary" : undefined }} />
       ),
@@ -908,77 +857,78 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "drive_through",
-    keys: ["drive_through"],
     section: "practical",
     layout: "grid",
     render: onlyYes("drive_through", "driveThrough", <DriveEtaIcon sx={ICON} />),
   },
   {
     id: "delivery",
-    keys: ["delivery"],
     section: "practical",
     layout: "grid",
-    render: onlyYes("delivery", "delivery", <LocalShippingIcon sx={ICON} />),
+    render: yesOrOnly(
+      "delivery",
+      { yes: "delivery", only: "deliveryOnly" },
+      <LocalShippingIcon sx={ICON} />,
+    ),
   },
   {
     id: "takeaway",
-    keys: ["takeaway"],
     section: "practical",
     layout: "grid",
-    render: (tags, t) => {
-      const labelKey = { yes: "takeawayYes", only: "takeawayOnly" }[tags.takeaway ?? ""];
-      return labelKey
-        ? {
-            icon: <TakeoutDiningIcon sx={ICON} />,
-            content: text(t(labelKey)),
-            credits: ["takeaway"],
-          }
-        : null;
-    },
+    render: yesOrOnly(
+      "takeaway",
+      { yes: "takeawayYes", only: "takeawayOnly" },
+      <TakeoutDiningIcon sx={ICON} />,
+    ),
   },
   {
     id: "outdoor_seating",
-    keys: ["outdoor_seating"],
     section: "practical",
     layout: "grid",
-    render: onlyYes("outdoor_seating", "outdoorSeating", <DeckIcon sx={ICON} />),
+    render: seating("outdoor_seating", "outdoorSeating", <DeckIcon sx={ICON} />),
+  },
+  {
+    id: "indoor_seating",
+    section: "practical",
+    layout: "grid",
+    render: seating("indoor_seating", "indoorSeating", <ChairIcon sx={ICON} />),
   },
   {
     id: "internet_access",
-    keys: ["internet_access"],
     section: "practical",
     layout: "grid",
-    render: (tags, t) => {
-      const value = tags.internet_access;
-      if (!value) return null;
-      const isNo = value === "no";
+    render: (tags, { t }) => {
+      const { internet_access: access, "internet_access:fee": fee } = tags;
+      if (!access || access === "unknown") return null;
+      if (access === "no") {
+        return {
+          icon: <WifiOffIcon sx={{ ...ICON, color: "text.secondary" }} />,
+          content: text(t("noWifi"), "text.secondary"),
+          credits: ["internet_access"],
+        };
+      }
+      const wifi = /\b(wlan|wifi)\b/.test(access);
+      const feeKey = INTERNET_FEE[fee ?? ""];
       return {
-        icon: isNo ? (
-          <WifiOffIcon sx={{ ...ICON, color: "text.secondary" }} />
-        ) : (
-          <WifiIcon sx={ICON} />
-        ),
+        icon: wifi ? <WifiIcon sx={ICON} /> : <LanguageIcon sx={ICON} />,
         content: text(
-          isNo ? t("noWifi") : t("wifiAvailable"),
-          isNo ? "text.secondary" : "text.primary",
+          `${t(wifi ? "wifiAvailable" : "internetAccess")}${feeKey ? ` (${t(feeKey)})` : ""}`,
         ),
-        credits: ["internet_access"],
+        credits: ["internet_access", ...(feeKey ? ["internet_access:fee"] : [])],
       };
     },
   },
   {
     id: "drinking_water",
-    keys: ["drinking_water"],
     section: "practical",
     layout: "grid",
     render: onlyYes("drinking_water", "drinkingWater", <WaterDropIcon sx={ICON} />),
   },
   {
     id: "toilets",
-    keys: ["toilets", "toilets:wheelchair"],
     section: "practical",
     layout: "grid",
-    render: (tags, t) => {
+    render: (tags, { t }) => {
       const wheelchair = tags["toilets:wheelchair"];
       if (tags.toilets !== "yes" && !wheelchair) return null;
       const wheelchairKey = wheelchair ? TOILETS_WHEELCHAIR[wheelchair] : null;
@@ -1015,48 +965,53 @@ const TAG_SPECS: readonly TagSpec[] = [
   },
   {
     id: "changing_table",
-    keys: ["changing_table"],
     section: "practical",
     layout: "grid",
     render: onlyYes("changing_table", "changingTable", <BabyChangingStationIcon sx={ICON} />),
   },
   {
     id: "shower",
-    keys: ["shower"],
     section: "remaining",
     layout: "grid",
     render: onlyYes("shower", "shower", <WaterDropIcon sx={ICON} />),
   },
   {
     id: "start_date",
-    keys: ["start_date"],
     section: "remaining",
     layout: "grid",
-    // OSM writes a span as "1788..1791".
-    render: valued("start_date", <EventIcon sx={ICON} />, (value) => value.replaceAll("..", "–")),
+    render: valued("start_date", <EventIcon sx={ICON} />, (value, context) => {
+      const since = formatStartDate(value, context);
+      // OSM writes a span as "1788..1791".
+      return since ? context.t("since", { date: since }) : value.replaceAll("..", "–");
+    }),
   },
   {
     id: "heritage",
-    keys: ["heritage"],
     section: "remaining",
     layout: "grid",
-    render: valued("heritage", <AccountBalanceIcon sx={ICON} />, (value, t) =>
-      t(
-        { "1": "heritageWorld", "2": "heritageNational", "3": "heritageRegional" }[value] ??
-          "heritageYes",
-      ),
-    ),
+    render: (tags, { t }) => {
+      const value = tags.heritage;
+      if (!value || value === "no") return null;
+      const labelKey = { "1": "heritageWorld", "2": "heritageNational", "3": "heritageRegional" }[
+        value
+      ];
+      return {
+        icon: <AccountBalanceIcon sx={ICON} />,
+        content: text(t(labelKey ?? "heritageYes")),
+        credits: ["heritage"],
+      };
+    },
   },
   {
     id: "min_age",
-    keys: ["min_age"],
     section: "remaining",
     layout: "grid",
-    render: valued("min_age", <GroupIcon sx={ICON} />, (value, t) => t("minAge", { age: value })),
+    render: valued("min_age", <GroupIcon sx={ICON} />, (value, { t }) =>
+      t("minAge", { age: value }),
+    ),
   },
   {
     id: "manufacturer",
-    keys: ["manufacturer", "model"],
     section: "remaining",
     layout: "grid",
     render: (tags) => {
@@ -1070,41 +1025,6 @@ const TAG_SPECS: readonly TagSpec[] = [
     },
   },
 ];
-
-/**
- * Tags other parts of the place card show (the overview's contact rows, the
- * reviews tab and the photo gallery), kept out of "Other details" too.
- */
-const SHOWN_ELSEWHERE_KEYS = [
-  "contact:phone",
-  "contact:mobile",
-  "mobile",
-  "contact:website",
-  "contact:tripadvisor",
-  "contact:yelp",
-  "ref:yelp",
-  "image",
-];
-
-const CONSUMED_SIMPLE_KEYS = new Set([
-  ...TAG_SPECS.flatMap((spec) => spec.keys),
-  ...SOCIAL_PLATFORMS.map((platform) => platform.tagKey),
-  ...SHOWN_ELSEWHERE_KEYS,
-]);
-
-/**
- * Set of all OSM tag keys consumed by this component.
- * Used by PlaceInfoTab to exclude them from all sections.
- */
-export function getOverviewConsumedKeys(tags: Record<string, string>): Set<string> {
-  const consumed = new Set<string>();
-  for (const key of Object.keys(tags)) {
-    if (CONSUMED_SIMPLE_KEYS.has(key) || isMultilingualKey(key) || /^image(:\d+)?$/.test(key)) {
-      consumed.add(key);
-    }
-  }
-  return consumed;
-}
 
 interface Props {
   osmTags: Record<string, string>;
@@ -1123,6 +1043,18 @@ export function PlaceTagDetails({
   place,
 }: Props) {
   const t = useTranslations("place");
+  const label = useOsmValueLabel();
+  const locale = useLocale();
+  const units = useSettingsStore((s) => s.units);
+  const { date } = useDateTimeFormat();
+  const context: RowContext = {
+    t,
+    label,
+    locale,
+    units,
+    date: (value) => date(value, { timeZone: "UTC" }),
+    representedEmail,
+  };
   const shows = (rowSection: TagSpec["section"]) => section === "all" || section === rowSection;
 
   const live = place?.dataSourceDetail?.sections.length
@@ -1132,10 +1064,16 @@ export function PlaceTagDetails({
   const rows = TAG_SPECS.filter(
     (spec) => shows(spec.section) && !(spec.liveSource && spec.liveSource === live),
   ).flatMap((spec) => {
-    const row = spec.render(osmTags, t, representedEmail);
+    const row = spec.render(osmTags, context);
     return row ? [{ ...row, id: spec.id, layout: spec.layout }] : [];
   });
-  const multilingualEntries = shows("remaining") ? collectMultilingualEntries(osmTags) : [];
+  const texts = shows("remaining")
+    ? TEXT_TAGS.flatMap(({ key, labelKey }) => {
+        const tag = textTag(osmTags, key, locale);
+        const value = tag && osmTags[tag];
+        return value ? [{ tag, labelKey, value }] : [];
+      })
+    : [];
   const socialLinks = shows("practical")
     ? SOCIAL_PLATFORMS.flatMap((p) => {
         const handle = osmTags[p.tagKey];
@@ -1144,7 +1082,7 @@ export function PlaceTagDetails({
           : [];
       })
     : [];
-  if (rows.length === 0 && multilingualEntries.length === 0 && socialLinks.length === 0) {
+  if (rows.length === 0 && texts.length === 0 && socialLinks.length === 0) {
     return null;
   }
 
@@ -1152,7 +1090,7 @@ export function PlaceTagDetails({
   const gridRows = rows.filter((row) => row.layout === "grid");
   const displayedKeys = [
     ...rows.flatMap((row) => row.credits),
-    ...multilingualEntries.flatMap((entry) => entry.keys),
+    ...texts.map((entry) => entry.tag),
     ...socialLinks.map((link) => link.tagKey),
   ];
   const attributions = place
@@ -1190,9 +1128,8 @@ export function PlaceTagDetails({
           </Box>
         )}
 
-        {/* Multilingual text entries (description, note, *:location, etc.) */}
-        {multilingualEntries.map((entry) => (
-          <Box key={entry.label} sx={{ display: "flex", gap: 2, py: 0.75 }}>
+        {texts.map((entry) => (
+          <Box key={entry.tag} sx={{ display: "flex", gap: 2, py: 0.75 }}>
             <Box
               sx={{
                 color: BRAND,
@@ -1213,34 +1150,11 @@ export function PlaceTagDetails({
                   fontWeight: 600,
                 }}
               >
-                {entry.label}
+                {t(entry.labelKey)}
               </Typography>
-              {entry.defaultValue && (
-                <Typography
-                  variant="body2"
-                  sx={{
-                    color: "text.primary",
-                    mt: 0.25,
-                  }}
-                >
-                  <Linkified text={entry.defaultValue} color={BRAND} />
-                </Typography>
-              )}
-              {entry.translations.map(({ lang, flag, value }) => (
-                <Box key={lang} sx={{ display: "flex", alignItems: "flex-start", gap: 1, mt: 0.5 }}>
-                  <Typography component="span" variant="body1" sx={{ flexShrink: 0 }}>
-                    {flag}
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: "text.secondary",
-                    }}
-                  >
-                    <Linkified text={value} color={BRAND} />
-                  </Typography>
-                </Box>
-              ))}
+              <Typography variant="body2" sx={{ color: "text.primary", mt: 0.25 }}>
+                <Linkified text={entry.value} color={BRAND} />
+              </Typography>
             </Box>
           </Box>
         ))}

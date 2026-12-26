@@ -357,6 +357,50 @@ describe("transit navigation end to end", () => {
     expect(session?.payload.tickState.currentLegIndex).toBe(0);
   });
 
+  it("prompts for a first ride before any position, when a trip starts and when it is replaced", async () => {
+    const context = await harness();
+    // Underground: the trip begins at the platform and no fix arrives.
+    const fromPlatform = (fingerprint: string) => {
+      const full = journeyPackage();
+      return {
+        ...full,
+        itineraryFingerprint: fingerprint,
+        itinerary: { ...full.itinerary, legs: full.itinerary.legs.slice(1) },
+        captures: full.captures.map((capture) => ({ ...capture, legIndex: 0 })),
+      };
+    };
+    await context.coordinator.dispatch(
+      cmd("session.prepare", { startPackage: fromPlatform("it-first") }),
+    );
+    expect(context.spoken).toEqual([]);
+    const start = cmd("session.start", {}, { sessionId: "journey-t1", revision: 1 });
+    await context.coordinator.dispatch(start);
+    const first = `journey-t1:transit:it-first:boarding:0:${START}`;
+    expect(context.spoken).toEqual([first]);
+    const revision = async () => (await context.repository.loadActive(START))?.revision;
+    const started = await revision();
+    await context.coordinator.dispatch(start);
+    expect(await revision()).toBe(started);
+
+    const replaceWith = async (fingerprint: string) => {
+      context.advance(60_000);
+      await context.coordinator.dispatch(
+        cmd(
+          "session.replace",
+          { startPackage: fromPlatform(fingerprint) },
+          { sessionId: "journey-t1", revision: await revision() },
+        ),
+      );
+    };
+    await replaceWith("it-second");
+    await replaceWith("it-second");
+    expect(context.spoken).toEqual([
+      first,
+      `journey-t1:transit:it-second:boarding:0:${START + 60_000}`,
+      `journey-t1:transit:it-second:boarding:0:${START + 120_000}`,
+    ]);
+  });
+
   it("stops the stream and leaves nothing location-bearing behind", async () => {
     const context = await harness();
     await begin(context);

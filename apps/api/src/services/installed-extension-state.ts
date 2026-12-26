@@ -1,5 +1,6 @@
 import {
   extensionManifestRequirement,
+  type Incompatibility,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
 import { eq } from "drizzle-orm";
@@ -7,15 +8,16 @@ import { db } from "../db";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 
 /**
- * The integrations that must not load: those whose owning extension an
- * operator disabled, and those of an enabled catalogue extension whose stored
- * `extension.json` this release cannot run. The second needs only the
- * database, so it holds from the first load of every process; what a
- * service of the extension needs is judged by the later compatibility check.
+ * The integrations that must not load, each with the reason: `null` when an
+ * operator disabled the owning extension, otherwise what the stored
+ * `extension.json` of an enabled catalogue extension needs and this release
+ * lacks. Both need only the database, so they hold from the first load of
+ * every process; what a service of the extension needs is judged by the later
+ * compatibility check.
  */
-export async function disabledExtensionIntegrationIds(
+export async function heldBackExtensionIntegrations(
   database: typeof db = db,
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlyMap<string, Incompatibility | null>> {
   const rows = await database
     .select({
       integrationId: installedExtensionComponent.componentId,
@@ -29,14 +31,12 @@ export async function disabledExtensionIntegrationIds(
       eq(installedExtension.id, installedExtensionComponent.extensionId),
     )
     .where(eq(installedExtensionComponent.kind, "integration"));
-  return new Set(
-    rows
-      .filter(
-        (row) =>
-          !row.enabled ||
-          incompatibleRequirements([extensionManifestRequirement(row.extensionId, row.manifest)])
-            .length > 0,
-      )
-      .map((row) => row.integrationId),
-  );
+  const heldBack = new Map<string, Incompatibility | null>();
+  for (const row of rows) {
+    const [problem] = row.enabled
+      ? incompatibleRequirements([extensionManifestRequirement(row.extensionId, row.manifest)])
+      : [null];
+    if (problem !== undefined) heldBack.set(row.integrationId, problem);
+  }
+  return heldBack;
 }

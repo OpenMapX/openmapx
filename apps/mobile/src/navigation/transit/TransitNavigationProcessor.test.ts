@@ -1,8 +1,12 @@
-import type { TransitMobileSession } from "@openmapx/core/navigation";
-import type { WalkRepairRoute } from "../processor";
+import { parseMobileSession, type TransitMobileSession } from "@openmapx/core/navigation";
+import { nth } from "../../testing/nth";
+import type { ProcessorMutation, WalkRepairRoute } from "../processor";
+import { ALIGHT_LEAD_MS, computeAlightAlert } from "./AlightAlertPolicy";
+import { alightAlertCopy } from "./alightAlertCopy";
 import { TransitNavigationProcessor } from "./TransitNavigationProcessor";
 import {
   FIXTURE_TOKEN,
+  transitItineraryFixture,
   transitSessionFixture,
   transitStartPackageFixture,
 } from "./testing/transitFixture";
@@ -75,6 +79,103 @@ it("keeps the previous itinerary if the refreshed snapshot exceeds the UTF-8 bud
   expect(next.payload.navigationDataRevision).toEqual(active.payload.navigationDataRevision);
 });
 
+it.each([true, false])(
+  "prompts once to board a cancelled ride that runs after all, with voice %s",
+  (voiceEnabled) => {
+    const waiting = session();
+    const { startPackage, tickState } = waiting.payload;
+    const { itinerary } = startPackage;
+    const legs = itinerary.legs as Array<Record<string, unknown>>;
+    startPackage.settings.voiceEnabled = voiceEnabled;
+    startPackage.itinerary = {
+      ...itinerary,
+      legs: legs.map((leg, index) => (index === 1 ? { ...leg, cancelled: true } : leg)),
+    };
+    waiting.payload.tickState = { ...tickState, currentLegIndex: 1, phase: "waiting-to-board" };
+    waiting.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
+    const speech = (mutation: ProcessorMutation | null) =>
+      (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+    expect(speech(processor().processFixes(waiting, [], NOW))).toEqual([]);
+
+    const refreshed = processor().applyRefresh(
+      waiting,
+      {
+        ok: true,
+        generation: 4,
+        requestId: "r1",
+        sessionId: waiting.sessionId,
+        itinerary,
+        journeys: {},
+      },
+      NOW,
+    );
+
+    expect(speech(refreshed)).toEqual(
+      voiceEnabled ? ["Board the S1 towards Wiesbaden on platform 3"] : [],
+    );
+    const next = refreshed?.session as TransitMobileSession;
+    next.payload.startPackage.settings.voiceEnabled = true;
+    expect(speech(processor().processFixes(next, [], NOW))).toEqual([]);
+  },
+);
+
+it("prompts again when the ride just announced is cancelled and then runs after all", () => {
+  const { itinerary } = transitStartPackageFixture();
+  const cancelled = {
+    ...itinerary,
+    legs: itinerary.legs.map((leg, index) => (index === 1 ? { ...leg, cancelled: true } : leg)),
+  };
+  let current = session();
+  current.payload.tickState = {
+    ...current.payload.tickState,
+    currentLegIndex: 1,
+    phase: "waiting-to-board",
+  };
+  let nowMs = NOW;
+  /** Takes the step as an app that has just been started again, and lists the prompts. */
+  const step = (take: (current: TransitMobileSession) => ProcessorMutation | null) => {
+    nowMs += 10_000;
+    const mutation = take(current);
+    const stored = parseMobileSession(JSON.stringify(mutation?.session));
+    if (!stored.ok || stored.session.kind !== "transit") throw new Error("not stored");
+    current = stored.session;
+    return (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e] : []));
+  };
+  const refresh = (next: typeof itinerary) =>
+    step((before) => {
+      before.payload.refresh = { status: "in-flight", generation: 4, requestId: "r", attempts: 1 };
+      return processor().applyRefresh(
+        before,
+        {
+          ok: true,
+          generation: 4,
+          requestId: "r",
+          sessionId: before.sessionId,
+          itinerary: next,
+          journeys: {},
+        },
+        nowMs,
+      );
+    });
+  const act = (type: "board" | "undo") =>
+    step((before) => {
+      const mutation = processor().transitAction(before, { type, legIndex: 1 }, nowMs);
+      return "ok" in mutation ? null : mutation;
+    });
+
+  const [first] = step((before) => processor().processFixes(before, [], nowMs));
+  expect(first?.text).toBe("Board the S1 towards Wiesbaden on platform 3");
+  expect(refresh(itinerary)).toEqual([]);
+  expect(refresh(cancelled)).toEqual([]);
+  const [second] = refresh(itinerary);
+  expect(second?.text).toBe(first?.text);
+  // The speech module says each identifier only once.
+  expect(second?.cueId).not.toBe(first?.cueId);
+
+  expect(refresh(itinerary)).toEqual([]);
+  expect([act("board"), act("undo")]).toEqual([[], []]);
+});
+
 describe("TransitNavigationProcessor.replace", () => {
   const replacement = () =>
     transitStartPackageFixture({
@@ -120,6 +221,25 @@ describe("TransitNavigationProcessor.replace", () => {
     expect(kinds).toContain("publish-snapshot");
   });
 
+  it("asks for the location updates the new trip needs", () => {
+    // Leaves a walk between two rides for a trip that begins at a stop.
+    const [, ...fromTheStop] = transitStartPackageFixture().itinerary.legs;
+    const outcome = processor().replace(
+      session(),
+      transitStartPackageFixture({
+        itineraryFingerprint: "it-replacement-3",
+        itinerary: { ...transitStartPackageFixture().itinerary, legs: fromTheStop },
+        captures: [],
+      }),
+      NOW,
+    );
+
+    expect((outcome as { effects: unknown[] }).effects).toContainEqual({
+      kind: "update-location-profile",
+      profile: "transit-near-event",
+    });
+  });
+
   it.each(["arrived", "stopped", "expired", "error"] as const)(
     "refuses a replacement after a %s session",
     (status) => {
@@ -139,6 +259,99 @@ describe("TransitNavigationProcessor.replace", () => {
       ok: false,
       code: "invalid-package",
     });
+  });
+});
+
+// The page dates the stops it captures by the phone's clock, the server its itineraries by its own.
+describe.each([
+  ["ahead of", 45_000],
+  ["behind", -45_000],
+])("a phone's clock %s the server's", (_label, skewMs) => {
+  const at = (time: string) => `2026-08-09T${time}Z`;
+
+  function itinerary(arrival: string, dated: { plannedAt?: string; refreshedAt?: string }) {
+    const planned = { ...transitItineraryFixture(), ...dated };
+    nth(planned.legs, 1).endTime = at(arrival);
+    return planned;
+  }
+
+  function stops(arrival: string) {
+    return nth(transitStartPackageFixture().captures, 0).stops.map((stop) =>
+      stop.stopId === "stop-d" ? { ...stop, expectedArrival: at(arrival) } : stop,
+    );
+  }
+
+  /** Planned at 08:05:00 with an arrival at 08:40, its stops captured 10 s later with 08:50. */
+  function captured() {
+    const startPackage = transitStartPackageFixture({
+      itinerary: itinerary("08:40:00", { plannedAt: at("08:05:00") }),
+    });
+    Object.assign(nth(startPackage.captures, 0), {
+      capturedAtMs: NOW + 10_000 + skewMs,
+      stops: stops("08:50:00"),
+    });
+    return startPackage;
+  }
+
+  function sessionOf(outcome: object | null): TransitMobileSession {
+    const next = (outcome as { session?: TransitMobileSession } | null)?.session;
+    if (!next) throw new Error("refused");
+    return next;
+  }
+
+  function refreshed(
+    current: TransitMobileSession,
+    answer: { itinerary: unknown; journeys: Record<string, unknown[]>; capturesOnly?: boolean },
+  ) {
+    const { sessionId } = current;
+    const request = { generation: 1, requestId: "r1" };
+    current.payload.refresh = { status: "in-flight", attempts: 0, ...request };
+    return sessionOf(
+      processor().applyRefresh(
+        current,
+        { ok: true, sessionId, ...request, ...answer },
+        NOW + 30_000 + skewMs,
+      ),
+    );
+  }
+
+  /** The arrival the get-off reminder of the ride goes by. */
+  function arrival(current: TransitMobileSession) {
+    const riding = structuredClone(current);
+    Object.assign(riding.payload.tickState, { currentLegIndex: 1, phase: "riding" });
+    const alert = computeAlightAlert(riding, NOW, alightAlertCopy("en"));
+    return new Date((alert?.triggerAtMs ?? 0) + ALIGHT_LEAD_MS).toISOString();
+  }
+
+  it.each([
+    [
+      "the first capture",
+      () =>
+        processor().prepare(captured() as never, {
+          sessionId: "session-t1",
+          nowMs: NOW + skewMs,
+          permissionMode: "background",
+        }),
+    ],
+    ["a replaced journey", () => processor().replace(session(), captured(), NOW + skewMs)],
+  ])("does not decide which arrival is the newest after %s", (_start, start) => {
+    const started = sessionOf(start());
+    expect(arrival(started)).toBe("2026-08-09T08:50:00.000Z");
+
+    // The next itinerary comes without the stops, whose request failed.
+    const renewed = refreshed(started, {
+      itinerary: itinerary("08:41:00", { refreshedAt: at("08:05:30") }),
+      journeys: {},
+    });
+    expect(arrival(renewed)).toBe("2026-08-09T08:41:00.000Z");
+
+    // Then the stops are renewed alone, without a token for the itinerary.
+    const stopsOnly = refreshed(renewed, {
+      itinerary: renewed.payload.startPackage.itinerary,
+      journeys: { "trip-1": stops("08:46:00") },
+      capturesOnly: true,
+    });
+    expect(arrival(stopsOnly)).toBe("2026-08-09T08:46:00.000Z");
   });
 });
 
