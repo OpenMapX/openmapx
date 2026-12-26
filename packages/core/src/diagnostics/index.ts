@@ -32,6 +32,8 @@ export {
 } from "./report";
 export {
   dataExecutionDiagnostic,
+  MAX_DIAGNOSTIC_LINE_LENGTH,
+  normalizeDiagnosticLine,
   type PersonalDataContext,
   removeLinks,
   safeProcessDiagnostic,
