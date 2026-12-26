@@ -240,12 +240,18 @@ function mergeAuthorities(
   return [...byAuthority.values()].sort((a, b) => a.authority.localeCompare(b.authority));
 }
 
+export interface RuntimeLookupIndexes {
+  integrationById: ReadonlyMap<string, LoadedIntegration>;
+  healthById: ReadonlyMap<string, IntegrationHealthSnapshot["results"][number]>;
+}
+
 function providerHealthStatus(
   provider: CoverageProviderDescriptor,
   observations: Map<string, ProviderHealthPeek>,
   scheduled: IntegrationHealthSnapshot,
   integration: LoadedIntegration,
   at: number,
+  healthById?: ReadonlyMap<string, IntegrationHealthSnapshot["results"][number]>,
 ): {
   status: RuntimeStatus;
   reason?: CoverageReasonCode;
@@ -256,7 +262,9 @@ function providerHealthStatus(
 } {
   if (!integration.enabled)
     return { status: "unconfigured", reason: "not_configured", observedAt: null };
-  const scheduledResult = scheduled.results.find((result) => result.id === integration.id);
+  const scheduledResult = healthById
+    ? healthById.get(integration.id)
+    : scheduled.results.find((result) => result.id === integration.id);
   const scheduledAt =
     scheduled.checkedAtById !== undefined
       ? (scheduled.checkedAtById[integration.id] ?? null)
@@ -329,10 +337,11 @@ export function runtimeForProvider(
   provider: CoverageProviderDescriptor,
   collection: Pick<CoverageCollection, "integrationHealth" | "providerHealth" | "catalog">,
   now: Date,
+  indexes?: RuntimeLookupIndexes,
 ): ReturnType<typeof providerHealthStatus> {
-  const integration = collection.catalog.integrations.find(
-    (item) => item.id === provider.integrationId,
-  );
+  const integration = indexes
+    ? indexes.integrationById.get(provider.integrationId)
+    : collection.catalog.integrations.find((item) => item.id === provider.integrationId);
   if (!integration) {
     return { status: "unknown", reason: "lineage_unknown", observedAt: null };
   }
@@ -342,6 +351,7 @@ export function runtimeForProvider(
     collection.integrationHealth,
     integration,
     now.getTime(),
+    indexes?.healthById,
   );
 }
 
@@ -597,7 +607,10 @@ export async function collectCoverageData(
   };
 }
 
-export function freshenStream(stream: StreamEvidence, now: Date): StreamEvidence {
+export function freshenStreamWithDeadline(
+  stream: StreamEvidence,
+  now: Date,
+): { stream: StreamEvidence; deadline: string | null } {
   const evaluation = evaluateFreshness({
     now: now.getTime(),
     presence: stream.presence,
@@ -609,18 +622,25 @@ export function freshenStream(stream: StreamEvidence, now: Date): StreamEvidence
     policy: stream.policy,
   });
   return {
-    ...stream,
-    freshness: evaluation.status,
-    publication:
-      evaluation.status === "expired"
-        ? { ...stream.publication, active: false }
-        : stream.publication,
-    // Collection reasons describe the evidence observation itself (for
-    // example a partially applied graph or an old active publication). Keep
-    // them when freshness is recomputed at response time; the evaluation
-    // contributes the additional deadline-dependent reasons.
-    reasons: uniqueReasons([...stream.reasons, ...evaluation.reasons]),
+    stream: {
+      ...stream,
+      freshness: evaluation.status,
+      publication:
+        evaluation.status === "expired"
+          ? { ...stream.publication, active: false }
+          : stream.publication,
+      // Collection reasons describe the evidence observation itself (for
+      // example a partially applied graph or an old active publication). Keep
+      // them when freshness is recomputed at response time; the evaluation
+      // contributes the additional deadline-dependent reasons.
+      reasons: uniqueReasons([...stream.reasons, ...evaluation.reasons]),
+    },
+    deadline: evaluation.deadline,
   };
+}
+
+export function freshenStream(stream: StreamEvidence, now: Date): StreamEvidence {
+  return freshenStreamWithDeadline(stream, now).stream;
 }
 
 export function freshnessUsable(stream: StreamEvidence): boolean {
