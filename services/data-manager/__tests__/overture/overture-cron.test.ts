@@ -3,8 +3,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CronSetupOptions, setupCron } from "../../src/cron.js";
+import { DataConfigurationMaintenanceBusy } from "../../src/jobs/execution/store.js";
 import { createSingleFlightController } from "../../src/jobs/transitous/single-flight.js";
 import { dataReceipt, receiverFixture } from "../helpers/execution-receiver.js";
+
+// Vitest's fake timers leave node:timers/promises alone, so the wait for another
+// job goes through the global timer here.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: (ms: number, value: unknown, options?: { signal?: AbortSignal }) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms, value);
+      const abort = () => {
+        clearTimeout(timer);
+        reject(options?.signal?.reason);
+      };
+      if (options?.signal?.aborted) abort();
+      else options?.signal?.addEventListener("abort", abort, { once: true });
+    }),
+}));
 
 describe("Overture cron durable ownership", () => {
   let dataDir: string;
@@ -59,6 +76,19 @@ describe("Overture cron durable ownership", () => {
     expect(
       start({ overtureEnabled: true, overtureCronExpression: "0 5 1 * *" }).overtureCron,
     ).not.toBeNull();
+  });
+  it("keeps the default release check off the minute of the daily traffic guard", () => {
+    vi.stubEnv("OVERTURE_SYNC_CRON", "");
+    vi.stubEnv("TRAFFIC_EXTRACT_CRON", "");
+    const h = start({
+      overtureEnabled: true,
+      overtureCronExpression: undefined,
+      trafficExtractCronExpression: undefined,
+    });
+    const from = new Date("2026-10-19T12:00:00Z"); // Monday
+    const sync = h.overtureCron?.nextRun(from);
+    expect(sync?.getDay()).toBe(2);
+    expect(sync).not.toEqual(h.trafficExtractCron?.nextRun(from));
   });
   it("registers the enabled independent retry", () => {
     expect(
@@ -125,6 +155,31 @@ describe("Overture cron durable ownership", () => {
       { trigger: "cron" },
     );
   });
+  it("does not import a release that the job it waited for has installed", async () => {
+    vi.useFakeTimers();
+    try {
+      const getInstalledOvertureRelease = vi
+        .fn(async () => "2026-07-22.0")
+        .mockResolvedValueOnce("2026-06-17.0");
+      const admitLocal = vi
+        .fn(async () => dataReceipt({ kind: "overture-conflate" }))
+        .mockImplementationOnce(async () => {
+          throw new DataConfigurationMaintenanceBusy();
+        });
+      const run = start({
+        getInstalledOvertureRelease,
+        executionReceiver: receiverFixture({ admitLocal }),
+      }).runOvertureNow();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await run;
+      expect(admitLocal.mock.calls).toEqual([
+        [{ kind: "overture-sync", region: "europe/germany/berlin" }, { trigger: "cron" }],
+        [{ kind: "overture-conflate", region: "europe/germany/berlin" }, { trigger: "cron" }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does not downgrade an installed newer release", async () => {
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-conflate" }));
     const h = start({
@@ -187,7 +242,7 @@ describe("Overture cron durable ownership", () => {
   it("contains failed or unavailable admission without publication or a success check", async () => {
     const staleness = vi.fn(async () => {}),
       admitLocal = vi.fn(async () => {
-        throw Error("configuration_maintenance_busy");
+        throw Error("Data execution runtime is closed");
       });
     const h = start({
       executionReceiver: receiverFixture({ admitLocal }),
