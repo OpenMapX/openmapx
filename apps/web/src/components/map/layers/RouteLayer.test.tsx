@@ -353,4 +353,87 @@ describe("alternative route taps", () => {
       view.unmount();
     }
   });
+
+  it("skips alternative-route hover queries during pointer drags and coalesces burst mousemoves per frame", async () => {
+    const view = render(<RouteLayer />);
+    const activeRafs = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      activeRafs.set(id, cb);
+      return id;
+    });
+    globalThis.cancelAnimationFrame = vi.fn((id: number) => {
+      activeRafs.delete(id);
+    });
+    const flushFrame = () => {
+      const batch = [...activeRafs.values()];
+      activeRafs.clear();
+      act(() => {
+        for (const cb of batch) cb(16);
+      });
+    };
+    const qrfSpy = vi.spyOn(fake.map, "queryRenderedFeatures");
+    try {
+      await act(async () => {});
+      fake.setRenderedFeatures("route-alt-line", [
+        {
+          type: "Feature",
+          properties: { routeIndex: 1 },
+          geometry: { type: "LineString", coordinates: [] },
+        },
+      ] as unknown as MapGeoJSONFeature[]);
+      qrfSpy.mockClear();
+
+      // Leading edge sets cursor immediately on a single mousemove.
+      act(() => fake.emit("mousemove", { point: { x: 10, y: 10 }, originalEvent: { buttons: 0 } }));
+      expect(fake.map.getCanvasContainer().style.cursor).toBe("pointer");
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
+
+      // Burst of 5 moves within one frame coalesces to 1 trailing rAF query with the last point.
+      qrfSpy.mockClear();
+      for (let i = 1; i <= 5; i++) {
+        act(() =>
+          fake.emit("mousemove", { point: { x: i * 10, y: 20 }, originalEvent: { buttons: 0 } }),
+        );
+      }
+      expect(qrfSpy).not.toHaveBeenCalled();
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
+      expect(qrfSpy).toHaveBeenLastCalledWith({ x: 50, y: 20 }, { layers: ["route-alt-line"] });
+
+      // Dragging (buttons !== 0) skips queryRenderedFeatures and resets owned cursor.
+      qrfSpy.mockClear();
+      for (let i = 0; i < 10; i++) {
+        act(() => fake.emit("mousemove", { point: { x: i, y: i }, originalEvent: { buttons: 1 } }));
+      }
+      flushFrame();
+      expect(qrfSpy).not.toHaveBeenCalled();
+      expect(fake.map.getCanvasContainer().style.cursor).toBe("");
+
+      // Pending trailing query is cancelled on mouseout and movestart.
+      act(() => fake.emit("mousemove", { point: { x: 1, y: 1 }, originalEvent: { buttons: 0 } }));
+      qrfSpy.mockClear();
+      act(() => fake.emit("mousemove", { point: { x: 2, y: 2 }, originalEvent: { buttons: 0 } }));
+      act(() => fake.emit("movestart"));
+      flushFrame();
+      expect(qrfSpy).not.toHaveBeenCalled();
+
+      act(() => fake.emit("mousemove", { point: { x: 3, y: 3 }, originalEvent: { buttons: 0 } }));
+      qrfSpy.mockClear();
+      act(() => fake.emit("mousemove", { point: { x: 4, y: 4 }, originalEvent: { buttons: 0 } }));
+      act(() => fake.emit("mouseout"));
+      flushFrame();
+      expect(qrfSpy).not.toHaveBeenCalled();
+      expect(fake.map.getCanvasContainer().style.cursor).toBe("");
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCaf;
+      qrfSpy.mockRestore();
+      fake.setRenderedFeatures("route-alt-line", []);
+      view.unmount();
+    }
+  });
 });

@@ -231,7 +231,7 @@ describe("TimelineMapLayer", () => {
     expect(fitBounds).toHaveBeenCalledTimes(2);
   });
 
-  it("selects an entry from a timeline click, keeps it from the plain map, and shows a pointer", () => {
+  it("selects an entry from a timeline click, keeps it from the plain map, and shows a pointer", async () => {
     openTimeline();
     render(<TimelineMapLayer />);
     const at = { point: { x: 4, y: 4 }, originalEvent: new MouseEvent("click") };
@@ -253,6 +253,7 @@ describe("TimelineMapLayer", () => {
     expect(fake.map.getCanvas().style.cursor).toBe("pointer");
     fake.setRenderedFeatures(PERSONAL_TIMELINE_VISITS_LAYER_ID, []);
     act(() => fake.emit("mousemove", at));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(fake.map.getCanvas().style.cursor).toBe("");
   });
 

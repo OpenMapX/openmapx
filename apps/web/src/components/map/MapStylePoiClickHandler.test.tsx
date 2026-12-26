@@ -325,7 +325,7 @@ describe("MapStylePoiClickHandler", () => {
     });
   });
 
-  it("sets the pointer cursor only over a named POI", () => {
+  it("sets the pointer cursor only over a named POI", async () => {
     const fake = new FakeMap({ "poi-label": [pointFeature({ name: "Smithsonian" })] });
     renderHandler(fake);
 
@@ -335,7 +335,74 @@ describe("MapStylePoiClickHandler", () => {
 
     fake.setFeatures({ "poi-label": [pointFeature({})] });
     act(() => fake.emit("mousemove", move));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(fake.canvas.style.cursor).toBe("");
+  });
+
+  it("skips queryRenderedFeatures during pointer drags and coalesces burst mousemoves per frame", () => {
+    const fake = new FakeMap({ "poi-label": [pointFeature({ name: "Smithsonian" }, { id: 42 })] });
+    const qrfSpy = vi.spyOn(fake, "queryRenderedFeatures");
+    renderHandler(fake);
+
+    const activeRafs = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      activeRafs.set(id, cb);
+      return id;
+    });
+    globalThis.cancelAnimationFrame = vi.fn((id: number) => {
+      activeRafs.delete(id);
+    });
+    const flushFrame = () => {
+      const batch = [...activeRafs.values()];
+      activeRafs.clear();
+      act(() => {
+        for (const cb of batch) cb(16);
+      });
+    };
+
+    try {
+      // Single event runs immediately (leading edge).
+      act(() => fake.emit("mousemove", { point: { x: 10, y: 10 }, originalEvent: { buttons: 0 } }));
+      expect(fake.canvas.style.cursor).toBe("pointer");
+      const leadingQueries = qrfSpy.mock.calls.length;
+      expect(leadingQueries).toBeGreaterThan(0);
+
+      // Burst of 5 more moves in the same frame causes 0 synchronous queries, then 1 trailing check.
+      qrfSpy.mockClear();
+      for (let i = 1; i <= 5; i++) {
+        act(() =>
+          fake.emit("mousemove", { point: { x: i * 10, y: 20 }, originalEvent: { buttons: 0 } }),
+        );
+      }
+      expect(qrfSpy).not.toHaveBeenCalled();
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(leadingQueries);
+      expect(qrfSpy.mock.calls.at(-1)?.[0]).toEqual({ x: 50, y: 20 });
+
+      // Pointer drag (buttons !== 0) skips queryRenderedFeatures entirely and clears owned cursor.
+      qrfSpy.mockClear();
+      for (let i = 0; i < 10; i++) {
+        act(() => fake.emit("mousemove", { point: { x: i, y: i }, originalEvent: { buttons: 1 } }));
+      }
+      flushFrame();
+      expect(qrfSpy).not.toHaveBeenCalled();
+      expect(fake.canvas.style.cursor).toBe("");
+
+      // Pending trailing move is cancelled on movestart.
+      act(() => fake.emit("mousemove", { point: { x: 1, y: 1 }, originalEvent: { buttons: 0 } }));
+      qrfSpy.mockClear();
+      act(() => fake.emit("mousemove", { point: { x: 2, y: 2 }, originalEvent: { buttons: 0 } }));
+      act(() => fake.emit("movestart"));
+      flushFrame();
+      expect(qrfSpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCaf;
+    }
   });
 
   it("refreshes registered POI layer ids on styledata", () => {

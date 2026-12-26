@@ -28,6 +28,7 @@ import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useMapObstructionInsets } from "@/lib/mapObstructions";
+import { createAnimationFrameCoalescer } from "@/lib/timers";
 import { useFinePointer } from "@/lib/useFinePointer";
 import { findStylePoiAtPoint, getStylePoiLayerIds, type StylePoiTarget } from "./mapStylePoiTarget";
 import { StylePoiHoverCard } from "./StylePoiHoverCard";
@@ -208,7 +209,12 @@ export function MapStylePoiClickHandler() {
       };
 
       let ownsCursor = false;
-      const onMouseMove = (e: MapMouseEvent) => {
+      const clearCursor = () => {
+        if (!ownsCursor) return;
+        map.getCanvasContainer().style.cursor = "";
+        ownsCursor = false;
+      };
+      const processMouseMove = (e: MapMouseEvent) => {
         const target = findStylePoiAtPoint(
           map,
           e.point,
@@ -220,11 +226,6 @@ export function MapStylePoiClickHandler() {
         if (target || ownsCursor) map.getCanvasContainer().style.cursor = target ? "pointer" : "";
         ownsCursor = Boolean(target);
         if (!finePointer) return;
-        // A held button means a drag is starting, which moves the POI away.
-        if (e.originalEvent.buttons !== 0) {
-          dismiss();
-          return;
-        }
         const key = target?.featureId ?? null;
         if (key === candidateRef.current) return;
         candidateRef.current = key;
@@ -238,30 +239,50 @@ export function MapStylePoiClickHandler() {
         if (cardShownRef.current) show(target);
         else showTimer.schedule(() => show(target), SHOW_DELAY_MS);
       };
+      const moveCoalescer = createAnimationFrameCoalescer(processMouseMove);
+
+      const onMouseMove = (e: MapMouseEvent) => {
+        // A held button means a drag is starting, which moves the POI away.
+        // Skip hit-testing before querying rendered features.
+        if (e.originalEvent?.buttons) {
+          moveCoalescer.cancel();
+          clearCursor();
+          if (finePointer) dismiss();
+          return;
+        }
+        moveCoalescer.schedule(e);
+      };
 
       const onMouseOut = () => {
-        if (ownsCursor) map.getCanvasContainer().style.cursor = "";
-        ownsCursor = false;
+        moveCoalescer.cancel();
+        clearCursor();
         candidateRef.current = null;
         showTimer.cancel();
         scheduleHide();
+      };
+
+      const onDismissInteraction = () => {
+        moveCoalescer.cancel();
+        dismiss();
       };
 
       map.on("mousemove", onMouseMove);
       map.on("mouseout", onMouseOut);
       // The card marks a spot on the map; once the map moves, it would point at
       // the wrong place.
-      map.on("movestart", dismiss);
-      map.on("mousedown", dismiss);
-      map.on("wheel", dismiss);
-      map.on("click", dismiss);
+      map.on("movestart", onDismissInteraction);
+      map.on("mousedown", onDismissInteraction);
+      map.on("wheel", onDismissInteraction);
+      map.on("click", onDismissInteraction);
       return () => {
+        moveCoalescer.cancel();
         map.off("mousemove", onMouseMove);
         map.off("mouseout", onMouseOut);
-        map.off("movestart", dismiss);
-        map.off("mousedown", dismiss);
-        map.off("wheel", dismiss);
-        map.off("click", dismiss);
+        map.off("movestart", onDismissInteraction);
+        map.off("mousedown", onDismissInteraction);
+        map.off("wheel", onDismissInteraction);
+        map.off("click", onDismissInteraction);
+        clearCursor();
         dismiss();
       };
     },

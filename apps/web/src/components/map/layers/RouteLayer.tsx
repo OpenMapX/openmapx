@@ -41,6 +41,7 @@ import { positionBounds } from "@/lib/positionBounds";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { type RouteGap, routeGaps } from "@/lib/routeGaps";
 import { ROUTE_ALT_OPACITY, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
+import { createAnimationFrameCoalescer } from "@/lib/timers";
 import { routeGeometryFeatures } from "./routeGeometryFeatures";
 import { routePillAnchors } from "./routePillAnchors";
 
@@ -454,18 +455,47 @@ export function RouteLayer() {
       };
       // Take back only a pointer this handler set; overlays show their own.
       let ownsCursor = false;
-      const onMouseMove = (e: maplibregl.MapMouseEvent) => {
-        if (!map.getLayer(LAYER_ALT_LINE)) return;
+      const clearCursor = () => {
+        if (!ownsCursor) return;
+        map.getCanvasContainer().style.cursor = "";
+        ownsCursor = false;
+      };
+      const processMouseMove = (e: maplibregl.MapMouseEvent) => {
+        if (!map.getLayer(LAYER_ALT_LINE)) {
+          clearCursor();
+          return;
+        }
         const over = map.queryRenderedFeatures(e.point, { layers: [LAYER_ALT_LINE] }).length > 0;
         if (over || ownsCursor) map.getCanvasContainer().style.cursor = over ? "pointer" : "";
         ownsCursor = over;
       };
+      const moveCoalescer = createAnimationFrameCoalescer(processMouseMove);
+      const onMouseMove = (e: maplibregl.MapMouseEvent) => {
+        if (e.originalEvent?.buttons) {
+          moveCoalescer.cancel();
+          clearCursor();
+          return;
+        }
+        moveCoalescer.schedule(e);
+      };
+      const onMouseOut = () => {
+        moveCoalescer.cancel();
+        clearCursor();
+      };
+      const onMoveStart = () => {
+        moveCoalescer.cancel();
+      };
       map.on("click", LAYER_ALT_LINE, onClick);
       map.on("mousemove", onMouseMove);
+      map.on("mouseout", onMouseOut);
+      map.on("movestart", onMoveStart);
       return () => {
+        moveCoalescer.cancel();
         map.off("click", LAYER_ALT_LINE, onClick);
         map.off("mousemove", onMouseMove);
-        if (ownsCursor) map.getCanvasContainer().style.cursor = "";
+        map.off("mouseout", onMouseOut);
+        map.off("movestart", onMoveStart);
+        clearCursor();
       };
     },
     { deps: [setActiveRouteIndex] },

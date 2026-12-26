@@ -340,7 +340,7 @@ describe("wildfire perimeter layers", () => {
     expect(controller.close).toHaveBeenCalledWith(effisLease);
   });
 
-  it("registers fill and line interactions and removes every listener and registry entry", () => {
+  it("registers fill and line interactions and removes every listener and registry entry", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => successFor(url)),
@@ -363,6 +363,7 @@ describe("wildfire perimeter layers", () => {
     expect(fake.state.canvas.style.cursor).toBe("pointer");
     fake.setRenderedFeatures(NIFC_LINE, []);
     act(() => fake.emit("mousemove", { point: { x: 0, y: 0 } }));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(fake.state.canvas.style.cursor).toBe("");
 
     unmount();

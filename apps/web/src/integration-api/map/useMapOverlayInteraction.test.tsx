@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe("useMapOverlayInteraction", () => {
-  it("routes clicks and hover on its layers to the latest handlers", () => {
+  it("routes clicks and hover on its layers to the latest handlers", async () => {
     addLayer("probe-layer");
     fake.setRenderedFeatures("probe-layer", [feature("probe-layer")]);
     const onClick = vi.fn();
@@ -81,6 +81,7 @@ describe("useMapOverlayInteraction", () => {
 
     fake.setRenderedFeatures("probe-layer", []);
     fake.emit("mousemove", pointer);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     expect(onHover).toHaveBeenLastCalledWith(null, pointer);
     expect(fake.map.getCanvasContainer().style.cursor).toBe("");
 
