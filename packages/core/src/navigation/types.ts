@@ -28,6 +28,17 @@ export interface NavProgress extends ProgressResult {
    * missing in progress stored by an earlier version.
    */
   onRouteMeters?: number | null;
+  /**
+   * Distance along the route up to which its stops count as visited. It does not
+   * follow estimated positions or ones off the route, as `alongMeters` does.
+   * Missing in progress stored by an earlier version.
+   */
+  visitedMeters?: number;
+  /**
+   * The changes to a later pass of the route that the trip has not returned from:
+   * where each began, m along the route, and the `visitedMeters` before it.
+   */
+  laterPasses?: { alongMeters: number; visitedMeters: number }[];
   deviationMeters: number;
   /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
@@ -167,6 +178,10 @@ export interface NavTickState {
   lastAlongMeters?: number;
   /** The last position measured on the route, which the next measured one is matched against. */
   onRoute?: RoutePosition;
+  /** See {@link NavProgress.visitedMeters}. */
+  visitedMeters?: number;
+  /** See {@link NavProgress.laterPasses}. */
+  laterPasses?: NavProgress["laterPasses"];
   /**
    * Set while another pass of the route is nearer than the one the trip follows:
    * where the traveller was on both, m along the route, when that began.

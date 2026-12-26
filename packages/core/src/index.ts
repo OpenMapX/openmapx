@@ -241,6 +241,7 @@ export {
   upcomingManeuverIndex,
   updateOffRouteScore,
   visibleToward,
+  visitedRouteMeters,
   windowGeometry,
 } from "./navigation";
 export {

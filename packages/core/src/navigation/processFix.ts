@@ -191,17 +191,31 @@ function snapFix(
   const uncertainty = alongUncertaintyMeters(fix, opts);
   const reach = 2 * Math.max(speed * secondsSince(origin, fix), moved) + uncertainty;
   const settled = opts.stepGateEntryMeters + uncertainty;
-  if (Math.abs(nearest.alongMeters - previous) <= reach) {
+  const jumpMeters = nearest.alongMeters - previous;
+  if (Math.abs(jumpMeters) <= reach) {
+    // After a long gap even another pass can be within reach.
+    const skipped =
+      jumpMeters > limit &&
+      isOtherPass(
+        snapWithinStretch(matcher, fix.coords, previous, nearest.alongMeters - limit),
+        nearest,
+      );
+    // So can the pass that the trip left for such a later one by mistake. A traveller who
+    // turned round on the later one can look the same, and a stop too many is better than
+    // one too few.
+    const returned =
+      jumpMeters < -limit &&
+      state.laterPasses?.some((pass) => pass.alongMeters - nearest.alongMeters > limit);
     // A single fix nearer to the current pass does not refute another one while
     // the traveller goes back on the current pass.
     const back = (state.otherPass?.currentMeters ?? 0) - nearest.alongMeters;
     return {
       snap: nearest,
+      jumpMeters: skipped || returned ? jumpMeters : undefined,
       otherPass: back > 0 && back <= settled + reach ? state.otherPass : undefined,
     };
   }
 
-  const jumpMeters = nearest.alongMeters - previous;
   const current = snapWithinStretch(matcher, fix.coords, previous - reach, previous + reach);
   if (!isOtherPass(current, nearest)) {
     // Too far for a bend, so the current pass has left the traveller's road.
@@ -414,6 +428,24 @@ export function processFix(
 
   const spokenCues = cue ? [...guided.spokenCues, cue.key] : guided.spokenCues;
 
+  // A stop counts as visited within the radius that also counts for the destination.
+  // Going back or leaving the route does not undo a visit. Only a trip that comes
+  // back from a later pass goes on with the visits from before it changed to that
+  // pass. A trip stored by an earlier version goes by its last position.
+  let visitedMeters = state.visitedMeters ?? state.lastAlongMeters ?? 0;
+  let laterPasses = state.laterPasses ?? [];
+  if (measuredOnRoute) {
+    const left = restarted && laterPasses.find((pass) => pass.alongMeters > snap.alongMeters);
+    if (left) {
+      ({ visitedMeters } = left);
+      laterPasses = laterPasses.slice(0, laterPasses.indexOf(left));
+    } else if (jumpMeters !== undefined && jumpMeters > 0) {
+      laterPasses = [...laterPasses, { alongMeters: snap.alongMeters, visitedMeters }];
+    }
+    const ahead = Math.max(0, opts.arrivalThresholdMeters - snap.deviationMeters);
+    visitedMeters = Math.max(visitedMeters, snap.alongMeters + ahead);
+  }
+
   // Grow the back-off on each reroute, reset it once back on route (or to allow
   // a prompt wrong-direction reroute), otherwise hold it.
   let nextBackoff: number;
@@ -435,6 +467,8 @@ export function processFix(
       snapped: snap.snapped,
       alongMeters: snap.alongMeters,
       onRouteMeters: onRoute?.alongMeters ?? null,
+      visitedMeters,
+      laterPasses,
       deviationMeters: snap.deviationMeters,
       segmentIndex: snap.segmentIndex,
       etaEpochMs: eta(prog.durationRemaining, fix.timestampMs),
@@ -456,6 +490,8 @@ export function processFix(
       restarts: restarted ? (state.restarts ?? 0) + 1 : state.restarts,
       lastAlongMeters: snap.alongMeters,
       onRoute,
+      visitedMeters,
+      laterPasses,
       otherPass,
       approachMeters:
         offRoute || weakGps || fix.coasted

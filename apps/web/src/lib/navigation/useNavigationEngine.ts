@@ -20,6 +20,7 @@ import {
   useNavigationStore,
   useSettingsStore,
   type VoiceCue,
+  visitedRouteMeters,
 } from "@openmapx/core";
 import {
   COAST_TICK_MS,
@@ -63,13 +64,19 @@ import { useSimulatedPosition } from "./useSimulatedPosition";
  */
 const freshTick = (restored: NavProgress | null = null): NavTickState => {
   // Before the first position on the route the trip has not begun.
-  const { onRouteMeters = restored?.alongMeters } = restored ?? {};
+  const {
+    onRouteMeters = restored?.alongMeters,
+    visitedMeters = restored?.alongMeters,
+    laterPasses,
+  } = restored ?? {};
   return {
     offRouteScore: 0,
     lastRerouteAtMs: null,
     rerouteBackoffMs: 0,
     spokenCues: [],
     ...(onRouteMeters != null && { onRoute: { alongMeters: onRouteMeters } }),
+    visitedMeters,
+    laterPasses,
   };
 };
 
@@ -108,7 +115,8 @@ interface RerouteExecutionRequest {
   route: Route;
   matcher: PreparedRouteMatcher;
   origin: LngLat;
-  alongMeters: number;
+  /** How much of the route counts as visited, for the stops still ahead. */
+  visitedMeters: number;
   destinationWaypoints: LngLat[];
   mode: TravelMode;
   routeOptions: NavigationRouteOptions;
@@ -209,7 +217,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
         request.matcher,
         request.destinationWaypoints,
         request.origin,
-        request.alongMeters,
+        request.visitedMeters,
       );
       fetchDirections({
         waypoints,
@@ -402,7 +410,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
             route,
             matcher,
             origin: fix.coords,
-            alongMeters: result.progress.alongMeters,
+            visitedMeters: visitedRouteMeters(result.progress),
             destinationWaypoints,
             mode,
             routeOptions,
@@ -505,7 +513,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       route,
       matcher: matcherFor(route.geometry),
       origin: progress.snapped,
-      alongMeters: progress.alongMeters,
+      visitedMeters: visitedRouteMeters(progress),
       destinationWaypoints,
       mode,
       routeOptions,

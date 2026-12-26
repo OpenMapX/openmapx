@@ -333,6 +333,7 @@ export {
   shouldReroute,
   shouldRerouteForClosure,
   updateOffRouteScore,
+  visitedRouteMeters,
 } from "./reroute";
 export { type AlongRange, projectRoadAlertsOntoRoute } from "./roadAlertProjection";
 export {
