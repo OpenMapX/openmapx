@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +45,7 @@ describe("Overture cron durable ownership", () => {
       overtureCronExpression: "disabled",
       overtureConflationRetryCronExpression: "disabled",
       executionReceiver: receiverFixture(),
+      overtureRegion: "europe/germany/berlin",
       discoverOvertureRelease: async () => "2026-07-22.0",
       getInstalledOvertureRelease: async () => "2026-06-17.0",
       runStalenessCheck: async () => {},
@@ -215,6 +216,89 @@ describe("Overture cron durable ownership", () => {
       executionReceiver: receiverFixture({ admitLocal }),
     }).runOvertureConflationRetryNow();
     expect(admitLocal).not.toHaveBeenCalled();
+  });
+  it("asks for the installed release of the configured region and imports a new region", async () => {
+    vi.stubEnv("OPENMAPX_REGION", "europe/monaco");
+    const installed = vi.fn(async () => null),
+      admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const h = start({
+      overtureRegion: undefined,
+      getInstalledOvertureRelease: installed,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    await h.runOvertureNow();
+    expect(installed).toHaveBeenCalledExactlyOnceWith("europe/monaco");
+    expect(admitLocal).toHaveBeenCalledExactlyOnceWith(
+      { kind: "overture-sync", region: "europe/monaco" },
+      { trigger: "cron" },
+    );
+  });
+  it("does not import its earlier region once the host has applied another one", async () => {
+    const applied = join(dataDir, "state/data-manager/applied");
+    mkdirSync(applied, { recursive: true });
+    // Without facts, the host has put back a configuration of an earlier release.
+    const publish = (region: string | null, facts = true) =>
+      writeFileSync(
+        join(applied, "plan.json"),
+        JSON.stringify({
+          revisionId: `cfg1_${"a".repeat(43)}`,
+          region,
+          plan: [],
+          ...(facts && {
+            facts: { version: 1, enabled: [], countries: [], region, basemap: "build" },
+          }),
+        }),
+      );
+    const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const installed = vi.fn(async (): Promise<string | null> => null);
+    const h = start({
+      configurationInfraDir: dataDir,
+      getInstalledOvertureRelease: installed,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    for (const facts of [true, false])
+      for (const region of ["europe/monaco", null]) {
+        publish(region, facts);
+        await h.runOvertureNow();
+      }
+    // The host can also finish the change while this run looks up what is installed.
+    publish("europe/germany/berlin");
+    installed.mockImplementationOnce(async () => {
+      publish("europe/monaco");
+      return null;
+    });
+    await h.runOvertureNow();
+    expect(admitLocal).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("the region has changed"));
+
+    publish("europe/germany/berlin");
+    await h.runOvertureNow();
+    expect(admitLocal).toHaveBeenCalledOnce();
+  });
+  it.each(["", " "])("does nothing without a region (OPENMAPX_REGION=%j)", async (region) => {
+    vi.stubEnv("OPENMAPX_REGION", region);
+    const discover = vi.fn(async () => "2026-07-22.0"),
+      admitLocal = vi.fn(async () => dataReceipt());
+    const h = start({
+      overtureEnabled: true,
+      overtureRegion: undefined,
+      overtureCronExpression: "0 5 1 * *",
+      overtureConflationRetryCronExpression: "*/15 * * * *",
+      discoverOvertureRelease: discover,
+      hasOutdatedOverturePlaces: async () => true,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    expect(h.overtureCron).toBeNull();
+    expect(h.overtureConflationRetryCron).toBeNull();
+    await h.runOvertureStartupNow();
+    await h.runOvertureNow();
+    await h.runOvertureConflationRetryNow();
+    expect(discover).not.toHaveBeenCalled();
+    expect(admitLocal).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(
+      logger.info.mock.calls.filter(([message]) => String(message).includes("OPENMAPX_REGION")),
+    ).toHaveLength(1);
   });
   it("re-imports at startup the places an older builder wrote", async () => {
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));

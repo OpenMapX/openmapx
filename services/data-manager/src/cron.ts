@@ -18,6 +18,7 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
+import { appliedRegion } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import {
   assertDataMutationAdmission,
@@ -136,8 +137,10 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   runStalenessCheck?: () => Promise<void>;
   /** Test seam: pre-built GitHub sink. Overrides env-var lookup. */
   githubIssueSink?: GithubIssueSink | null;
-  /** Region used by the Overture release sync. A Geofabrik path; defaults to OPENMAPX_REGION or "europe/germany/berlin". */
+  /** Region the Overture jobs refresh. A Geofabrik path; defaults to OPENMAPX_REGION. Without one they do not run. */
   overtureRegion?: string;
+  /** Override where the host publishes the applied configuration (e.g. for tests). */
+  configurationInfraDir?: string;
   /** Override the Overture release-check schedule (e.g. for tests). */
   overtureCronExpression?: string;
   /** Retry schedule for the independently durable OSM↔Overture link rebuild. */
@@ -149,8 +152,8 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   overtureEnabled?: boolean;
   /** Test seam: resolve the latest published Overture release. */
   discoverOvertureRelease?: () => Promise<string>;
-  /** Test seam: read the release currently installed in Postgres. */
-  getInstalledOvertureRelease?: () => Promise<string | null>;
+  /** Test seam: read the release installed in Postgres for a region. */
+  getInstalledOvertureRelease?: (region: string) => Promise<string | null>;
   /** Test seam: whether another builder version wrote the installed places. */
   hasOutdatedOverturePlaces?: () => Promise<boolean>;
   /** Override the traffic-extract guard cron schedule (e.g. for tests). */
@@ -312,13 +315,16 @@ function startJob(job: ScheduledJob, log: CronLogger): Cron | null {
   return cron;
 }
 
-/** The installed Overture release; none when an older builder wrote the places. */
-export async function getInstalledOvertureRelease(): Promise<string | null> {
+/**
+ * The Overture release installed for `region`; none when the places are those
+ * of another region or an older builder wrote them.
+ */
+export async function getInstalledOvertureRelease(region: string): Promise<string | null> {
   try {
-    const rows = await db.execute<{ release: string }>(
-      `SELECT release FROM overture_places.conflation_state
-       WHERE singleton = 1 AND schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}`,
-    );
+    const rows = await sql<{ release: string }[]>`
+      SELECT release FROM overture_places.conflation_state
+       WHERE singleton = 1 AND region = ${region}
+         AND schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}`;
     return rows[0]?.release ?? null;
   } catch {
     return null;
@@ -552,15 +558,22 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const overtureEnabled =
     options.overtureEnabled ?? (process.env.OVERTURE_ENABLED || "").trim().toLowerCase() === "true";
 
+  // Compose passes an unset region as an empty string.
+  const overtureRegion = options.overtureRegion ?? envString("OPENMAPX_REGION", "").trim();
+  const installedOvertureRelease =
+    options.getInstalledOvertureRelease ?? getInstalledOvertureRelease;
+
   const runOvertureConflationRetry = async (): Promise<void> => {
-    const region = options.overtureRegion ?? process.env.OPENMAPX_REGION ?? "europe/germany/berlin";
+    if (!overtureRegion) return;
     try {
-      if (!(await (options.getInstalledOvertureRelease ?? getInstalledOvertureRelease)())) return;
-      await requireSuccessful(
-        await admitInTurn("overture-conflate", () =>
-          receiver().admitLocal({ kind: "overture-conflate", region }, { trigger: "cron" }),
-        ),
-      );
+      const admitted = await admitInTurn("overture-conflate", async () => {
+        if (!(await installedOvertureRelease(overtureRegion))) return null;
+        return receiver().admitLocal(
+          { kind: "overture-conflate", region: overtureRegion },
+          { trigger: "cron" },
+        );
+      });
+      if (admitted) await requireSuccessful(admitted);
     } catch (err) {
       if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("overture-conflation: durable retry failed or remains pending", {
@@ -570,17 +583,25 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   const runOvertureSync = async (): Promise<void> => {
-    const region = options.overtureRegion ?? process.env.OPENMAPX_REGION ?? "europe/germany/berlin";
+    if (!overtureRegion) return;
     try {
       const latest = await (options.discoverOvertureRelease ?? discoverLatestOvertureRelease)();
       const admitted = await admitInTurn("overture-sync", async () => {
-        // Checked on every attempt: the job this run waited for may have
-        // installed the release.
-        const installed = await (
-          options.getInstalledOvertureRelease ?? getInstalledOvertureRelease
-        )();
+        const installed = await installedOvertureRelease(overtureRegion);
+        // Read after everything this run waited for, which leaves time to change it.
+        // Data Manager keeps its region until it is recreated, and an import then
+        // would replace the places of the new one.
+        const applied = appliedRegion(options.configurationInfraDir);
+        if (applied !== undefined && applied !== overtureRegion)
+          throw new ScheduledJobDeferred(
+            "overture-sync",
+            "the region has changed. Run openmapx system converge to start Data Manager with it",
+          );
         if (installed && compareOvertureReleases(latest, installed) <= 0) return null;
-        return receiver().admitLocal({ kind: "overture-sync", region }, { trigger: "cron" });
+        return receiver().admitLocal(
+          { kind: "overture-sync", region: overtureRegion },
+          { trigger: "cron" },
+        );
       });
       if (!admitted) {
         await runOvertureConflationRetry();
@@ -602,6 +623,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   const runOvertureStartup = async (): Promise<void> => {
+    if (!overtureRegion) return;
     if (await (options.hasOutdatedOverturePlaces ?? hasOutdatedOverturePlaces)()) {
       log.info("overture: installed places use an outdated layout; re-importing");
       await runOvertureSync();
@@ -783,7 +805,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     }
   };
 
-  const overtureExpr = overtureEnabled
+  const overtureScheduled = overtureEnabled && overtureRegion !== "";
+  const overtureExpr = overtureScheduled
     ? pickCronExpression(
         options.overtureCronExpression,
         "OVERTURE_SYNC_CRON",
@@ -886,13 +909,15 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       run: runOvertureSync,
       onReject: { level: "error", message: "overture-cron: unexpected rejection" },
       scheduled: "overture-cron: scheduled",
-      disabled: overtureEnabled
-        ? "overture-cron: disabled by cron expression sentinel"
-        : "overture-cron: disabled (OVERTURE_ENABLED not set or false)",
+      disabled: !overtureEnabled
+        ? "overture-cron: disabled (OVERTURE_ENABLED not set or false)"
+        : !overtureRegion
+          ? "overture-cron: disabled (no region; set OPENMAPX_REGION to the region to import)"
+          : "overture-cron: disabled by cron expression sentinel",
     },
     overtureConflationRetryCron: {
       name: "overture-conflation-retry",
-      expression: overtureEnabled
+      expression: overtureScheduled
         ? pickCronExpression(
             options.overtureConflationRetryCronExpression,
             "OVERTURE_CONFLATION_RETRY_CRON",
