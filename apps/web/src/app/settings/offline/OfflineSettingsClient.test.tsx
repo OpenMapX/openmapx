@@ -439,14 +439,22 @@ describe("OfflineSettingsClient download dialog", () => {
     mocks.storage.list.mockResolvedValue([
       { ...paused, bytesReceived: 256, bytesTotal: 1024, verifiedPrefixBytes: 256 },
     ]);
+    mocks.storage.get.mockResolvedValue(undefined);
     const prepared = { ...manifest, packageId: "again" };
-    mocks.api.prepare.mockResolvedValue({ status: "ready-to-download", manifest: prepared });
+    mocks.api.prepare
+      .mockResolvedValueOnce({ status: "preparing", jobId: "job" })
+      .mockResolvedValue({ status: "ready-to-download", manifest: prepared });
+    mocks.api.getJob.mockResolvedValue({ status: "preparing", jobId: "job", packageId: "again" });
     mocks.downloadOfflinePackage
       .mockRejectedValueOnce(new OfflinePackageApiError("HTTP_404", 404, "gone"))
       .mockResolvedValueOnce({ id: "again", status: "ready" });
     renderSettings();
 
     await user.click(await screen.findByText("Fixture"));
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    // A pause while the server prepares the new package must not forget the old one.
+    await screen.findByText("Preparing the offline package…");
+    await user.click(screen.getByRole("button", { name: "Pause" }));
     await user.click(await screen.findByRole("button", { name: "Resume" }));
 
     await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));

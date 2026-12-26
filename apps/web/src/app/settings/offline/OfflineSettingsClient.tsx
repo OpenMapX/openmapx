@@ -570,6 +570,8 @@ function DownloadAreaDialog({
   const [error, setError] = useState<string | null>(initialRecord?.lastError?.message ?? null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** The partial package to delete once its replacement is ready, also after a pause. */
+  const replacedIdRef = useRef<string | null>(null);
   const locale = useLocale();
   const network = useNetworkStatus();
   const [meteredConfirmed, setMeteredConfirmed] = useState(false);
@@ -666,7 +668,6 @@ function DownloadAreaDialog({
   const prepareAndDownload = async (
     submission: SubmittedDownload,
     signal: AbortSignal,
-    replacedId?: string,
   ): Promise<OfflinePackageRecord> => {
     await requestPersistentStorage();
     if (recentDataOptInVisible && recentDataOptIn) await setRecentMapDataCacheEnabled(true);
@@ -682,6 +683,7 @@ function DownloadAreaDialog({
         ? prepared.manifest
         : await waitForManifest(api, prepared.jobId, setProgress, signal);
     // Free the bytes of the part that can never be completed before asking for new space.
+    const replacedId = replacedIdRef.current;
     if (replacedId && replacedId !== manifest.packageId) {
       const storage = createOfflinePackageStorage();
       await withOfflinePackageLock(replacedId, "remove", async () => {
@@ -689,6 +691,7 @@ function DownloadAreaDialog({
       });
       notifyOfflinePackageChanged(replacedId);
     }
+    replacedIdRef.current = null;
     return await downloadManifest(manifest, submission.name, signal);
   };
 
@@ -782,7 +785,8 @@ function DownloadAreaDialog({
       } catch (reason) {
         // The server makes room by deleting archives nobody asked for in a while.
         if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
-        return await prepareAndDownload(submitted, signal, record.id);
+        replacedIdRef.current = record.id;
+        return await prepareAndDownload(submitted, signal);
       }
     });
   };
