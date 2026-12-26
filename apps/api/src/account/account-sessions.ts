@@ -1,5 +1,5 @@
-import { isAPIError } from "better-auth/api";
-import { and, arrayContains, eq, inArray, isNull, ne, not, or, type SQL } from "drizzle-orm";
+import { APIError, isAPIError } from "better-auth/api";
+import { and, arrayContains, eq, inArray, isNull, ne, not, type SQL } from "drizzle-orm";
 import { oauthAccessToken, oauthRefreshToken, session } from "../db/schema";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 
@@ -47,6 +47,8 @@ async function endSessions(database: SessionDatabase, ending: SQL | undefined): 
  * Ends every session of an account, and every session it opened on another
  * account by impersonating it. Those belong to the impersonated account, so a
  * delete by owner alone leaves an administrator who lost access signed in there.
+ * They are looked up once the account's own sessions are gone, because until
+ * then another one can be opened.
  */
 export async function endAccountSessions(
   database: SessionDatabase,
@@ -54,13 +56,13 @@ export async function endAccountSessions(
   keepSessionId?: string,
 ): Promise<void> {
   const own = eq(session.userId, userId);
-  await endSessions(
-    database,
-    or(
+  await database.transaction(async (tx) => {
+    await endSessions(
+      tx,
       keepSessionId === undefined ? own : and(own, ne(session.id, keepSessionId)),
-      eq(session.impersonatedBy, userId),
-    ),
-  );
+    );
+    await endSessions(tx, eq(session.impersonatedBy, userId));
+  });
 }
 
 /**
@@ -82,6 +84,9 @@ export async function endAccountSession(
   await endImpersonationsWithSession(ending, database);
 }
 
+/** The part of a Better Auth database hook context that holds the session a request was made with. */
+type SessionHookCtx<Own> = { context: { session?: { session: Own } | null } } | null;
+
 /**
  * Database hook that lets an impersonated session last no longer than the
  * administrator's own. It could otherwise outlive that session, and nothing
@@ -89,7 +94,7 @@ export async function endAccountSession(
  */
 export function limitImpersonatedSession(
   created: { expiresAt: Date; impersonatedBy?: unknown },
-  context: { context: { session?: { session: { expiresAt: Date } } | null } } | null,
+  context: SessionHookCtx<{ expiresAt: Date }>,
 ): { data: { expiresAt: Date } } | undefined {
   const own = context?.context.session?.session;
   if (!created.impersonatedBy || !own || own.expiresAt >= created.expiresAt) return;
@@ -97,10 +102,37 @@ export function limitImpersonatedSession(
 }
 
 /**
- * Ends an account's impersonations with one of its sessions. Also the database
- * hook for the sessions Better Auth itself ends: a ban, a password reset, a
- * sign-out and the administrator's revoke routes. Removing an expired row says
- * nothing about the account's access, so it ends no impersonation.
+ * Database hook that ends a new impersonated session if the administrator's own
+ * has ended since the request was authenticated. Whatever ended that one may
+ * have looked for impersonations before this one was stored. The lock waits for
+ * an ending that is not committed yet.
+ */
+export async function requireImpersonatorSession(
+  created: { id: string; impersonatedBy?: unknown },
+  context: SessionHookCtx<{ id: string }>,
+  database: SessionDatabase = currentAuthDatabase(),
+): Promise<void> {
+  const own = context?.context.session?.session;
+  if (!created.impersonatedBy || !own) return;
+  const [current] = await database
+    .select({ id: session.id })
+    .from(session)
+    .where(eq(session.id, own.id))
+    .for("key share");
+  if (current) return;
+  await endSessions(database, eq(session.id, created.id));
+  throw new APIError("UNAUTHORIZED", {
+    code: "UNAUTHORIZED",
+    message: "Authentication required",
+  });
+}
+
+/**
+ * Ends an account's impersonations with one of its sessions, which must be gone
+ * by then. Also the database hook for the sessions Better Auth itself ends: a
+ * ban, a password reset, a sign-out and the administrator's revoke routes.
+ * Removing an expired row says nothing about the account's access, so it ends
+ * no impersonation.
  */
 export async function endImpersonationsWithSession(
   ended: { userId: string; expiresAt: Date },

@@ -24,9 +24,9 @@ function callerOf(request: FastifyRequest) {
 }
 
 /**
- * Runs a write unless the caller's own session has ended since the request was
- * authenticated, so a device that was just signed out cannot sign out others.
- * Locks the account's sessions in the order in which they are ended.
+ * Runs a write unless the caller's own session has ended or expired since the
+ * request was authenticated, so a device that was just signed out cannot sign
+ * out others. Locks the account's sessions in the order in which they are ended.
  */
 async function whileSignedIn(
   caller: ReturnType<typeof callerOf>,
@@ -34,12 +34,16 @@ async function whileSignedIn(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const own = await tx
-      .select({ id: session.id })
+      .select({ id: session.id, expiresAt: session.expiresAt })
       .from(session)
       .where(eq(session.userId, caller.userId))
       .orderBy(session.id)
       .for("update");
-    requireCurrent(own, caller.sessionId);
+    const now = new Date();
+    requireCurrent(
+      own.filter(({ expiresAt }) => expiresAt > now),
+      caller.sessionId,
+    );
     await write(tx);
   });
 }

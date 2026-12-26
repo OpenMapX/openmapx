@@ -203,18 +203,22 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
     });
 
+    /** Resolves once one request waits for a lock that another connection holds. */
+    const oneWaits = () =>
+      vi.waitFor(async () => {
+        const [waiting] = await fixture.db.execute<{ count: number }>(
+          sql`select count(*)::int as count from pg_stat_activity
+            where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`,
+        );
+        expect(waiting?.count).toBe(1);
+      }, 10_000);
+
     it("revokes a token a service is being issued while the session ends", async () => {
       let ending: ReturnType<typeof sdk.endAccountSession> | undefined;
       await fixture.db.transaction(async (exchange) => {
         await exchange.insert(oauthAccessToken).values(issued("late-access", "phone", []));
         ending = sdk.endAccountSession("phone", { client });
-        await vi.waitFor(async () => {
-          const [waiting] = await fixture.db.execute<{ count: number }>(
-            sql`select count(*)::int as count from pg_stat_activity
-              where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`,
-          );
-          expect(waiting?.count).toBe(1);
-        }, 10_000);
+        await oneWaits();
       });
       expect((await ending)?.status).toBe(200);
       expect(await remaining()).not.toContain("phone");
@@ -236,6 +240,42 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect((await send()).status).toBe(401);
         expect(await remaining()).toEqual(ALL.filter((id) => id !== "laptop"));
       }
+    });
+
+    it("refuses a caller whose session expired while the request waited", async () => {
+      for (const send of [
+        () => sdk.endAccountSession("phone", { client }),
+        () => sdk.endOtherAccountSessions({ client }),
+      ]) {
+        let answer: ReturnType<typeof send> | undefined;
+        try {
+          await fixture.db.transaction(async (holding) => {
+            await holding.select().from(session).where(eq(session.id, "tablet")).for("update");
+            answer = send();
+            await oneWaits();
+            vi.setSystemTime(now + 25 * HOUR);
+          });
+          expect((await answer)?.status).toBe(401);
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(await remaining()).toEqual(ALL);
+      }
+    });
+
+    it("ends an impersonation opened while the administrator's sessions are being ended", async () => {
+      const { endAccountSessions } = await import("../../account/account-sessions");
+      let ending: Promise<void> | undefined;
+      await fixture.db.transaction(async (holding) => {
+        await holding.select().from(session).where(eq(session.id, "admin-laptop")).for("update");
+        ending = endAccountSessions(fixture.db, "admin");
+        await oneWaits();
+        await fixture.db
+          .insert(session)
+          .values(row("late-support", "ada", 0, { impersonatedBy: "admin" }));
+      });
+      await ending;
+      expect(await remaining()).toEqual(["ben-laptop", "expired", "laptop", "phone", "tablet"]);
     });
 
     it("lets the person end a session an administrator opened", async () => {
