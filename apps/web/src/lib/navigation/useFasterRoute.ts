@@ -84,9 +84,11 @@ export function useFasterRoute(): void {
     // implicitly clears it — the next run starts with a fresh `false`.
     let inFlight = false;
 
-    // A plan for a chosen time has no duration without traffic, even from a router
-    // that knows it. The router's first answer for now tells.
-    let knowsTraffic = hasTraffic(route);
+    // A plan for chosen times has no duration without traffic, even from a router
+    // that knows it. Then the router's first answer for now tells.
+    const { journey } = useNavigationStore.getState();
+    const forChosenTime = !!(journey?.timeMode || journey?.schedules);
+    let mayKnowTraffic = hasTraffic(route) || forChosenTime;
 
     const mayOffer = () =>
       useSettingsStore.getState().fasterRoutes &&
@@ -94,7 +96,7 @@ export function useFasterRoute(): void {
 
     // The installed app works out the arrival itself, from the route it was given.
     const keepsArrival = () =>
-      knowsTraffic && useNavigationStore.getState().navigationAuthority === "browser";
+      mayKnowTraffic && useNavigationStore.getState().navigationAuthority === "browser";
 
     // The answers belong to the route used to request them.
     const isCurrent = () => {
@@ -127,7 +129,7 @@ export function useFasterRoute(): void {
       const remainingSeconds = (progress.etaEpochMs - Date.now()) / 1000;
       // No non-negative candidate can save enough of a trip this short to clear
       // the acceptance floor, so only a newer time for the trip is worth asking.
-      if (!knowsTraffic && remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) {
+      if (!keepsArrival() && remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) {
         s.clearFasterRoute();
         return;
       }
@@ -157,7 +159,7 @@ export function useFasterRoute(): void {
         const { routes: candidates, provider } = await request(waypoints);
         const [preferred] = candidates;
         if (!isCurrent() || !preferred) return;
-        knowsTraffic ||= hasTraffic(preferred);
+        mayKnowTraffic = hasTraffic(route) || hasTraffic(preferred);
         const { divergent, ...ahead } = compareWithRouteAhead(route, alongMeters, candidates);
         let { refreshed } = ahead;
 

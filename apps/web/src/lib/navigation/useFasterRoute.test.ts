@@ -356,13 +356,40 @@ describe("useFasterRoute", () => {
       expect(((progress?.etaEpochMs ?? 0) - Date.now()) / 1000).toBeCloseTo(4000, 0);
     });
 
-    it("keeps the arrival current on a trip planned for a chosen time", async () => {
-      const { route } = useNavigationStore.getState();
-      if (!route) throw new Error("no route");
-      useNavigationStore.setState({ route: { ...route, baselineDuration: undefined } });
-      fetchDirections.mockResolvedValue(answer(thisRoad(4000)));
-      await check();
-      expect(useNavigationStore.getState().routeTiming?.route.duration).toBe(4000);
+    describe("on a trip planned for a chosen time", () => {
+      beforeEach(() => {
+        const { route } = useNavigationStore.getState();
+        if (!route) throw new Error("no route");
+        useNavigationStore.setState({
+          route: { ...route, baselineDuration: undefined },
+          journey: {
+            version: 2,
+            mode: "driving",
+            waypoints: [
+              { lng: 0, lat: 0 },
+              { lng: 0.18, lat: 0 },
+            ],
+            timeMode: "depart",
+            tripTime: "2026-01-01T08:00",
+          },
+        });
+        useSettingsStore.setState({ fasterRoutes: false });
+      });
+
+      it("keeps the arrival current, also with offers turned off", async () => {
+        fetchDirections.mockResolvedValue(answer(thisRoad(4000)));
+        await check();
+        expect(useNavigationStore.getState().routeTiming?.route.duration).toBe(4000);
+      });
+
+      it("stops asking a router that does not know the traffic", async () => {
+        const unaware = { ...thisRoad(4000), baselineDuration: undefined };
+        fetchDirections.mockResolvedValue(answer(unaware));
+        await check();
+        await act(async () => vi.advanceTimersByTimeAsync(600_000));
+        expect(fetchDirections).toHaveBeenCalledTimes(1);
+        expect(useNavigationStore.getState().routeTiming).toBeNull();
+      });
     });
 
     it("asks only the router the route came from", async () => {
@@ -672,7 +699,7 @@ describe("useFasterRoute", () => {
       resetRouteMatcherCounters();
     });
 
-    it("indexes the active route once and the corridor once per check", async () => {
+    it("indexes the active route once, and the corridor and the routes along it once per check", async () => {
       // A stop in the middle, so waypoint pruning really projects onto the route.
       useNavigationStore.getState().stopNavigation();
       useNavigationStore.getState().startGroundNavigation(routeOf(3600, 0), "driving", [
@@ -703,12 +730,14 @@ describe("useFasterRoute", () => {
 
       renderHook(() => useFasterRoute());
       await act(async () => vi.advanceTimersByTimeAsync(301_000));
-      // The route index the hook owns, plus the corridor sliced for this check.
-      expect(readRouteMatcherCounters().preparations).toBe(2);
+      // The route index the hook owns, plus the corridor sliced for this check
+      // and the two candidates.
+      expect(readRouteMatcherCounters().preparations).toBe(4);
 
       await act(async () => vi.advanceTimersByTimeAsync(300_000));
-      // Only the freshly sliced corridor is new; the route index is reused.
-      expect(readRouteMatcherCounters().preparations).toBe(3);
+      // Only the freshly sliced corridor is new; the route index is reused, and
+      // the second answer has the same candidates.
+      expect(readRouteMatcherCounters().preparations).toBe(5);
       expect(useNavigationStore.getState().fasterRoute).toBeNull();
     });
   });

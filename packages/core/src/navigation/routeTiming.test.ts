@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../types/geometry";
 import type { Route } from "../types/routing";
 import { cumulativeDistances, distanceAtVertex } from "./deadReckon";
-import { withRouteTiming } from "./routeTiming";
+import { withPlannedTiming, withRouteTiming } from "./routeTiming";
 import type { NavProgress } from "./types";
 
 const A: LngLat = [7, 50];
@@ -58,6 +58,15 @@ describe("withRouteTiming", () => {
     expect(halfway.durationRemaining).toBeCloseTo(300, 0);
     const after = withRouteTiming(progressAt(atB * 2, 100), followed, timing);
     expect(after.durationRemaining).toBeCloseTo(100, 0);
+  });
+
+  it("can be taken back", () => {
+    const planned = withPlannedTiming(
+      withRouteTiming(progressAt(atB, 200), followed, timing),
+      followed,
+    );
+    expect(planned.durationRemaining).toBeCloseTo(200, 5);
+    expect(planned.etaEpochMs).toBeCloseTo(1_200_000, 0);
   });
 
   it("ends at the destination", () => {

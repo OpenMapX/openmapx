@@ -27,6 +27,15 @@ export function timedDurationRemaining(
     .durationRemaining;
 }
 
+/** The progress with another remaining time, and the arrival moved with it. */
+function withDurationRemaining(progress: NavProgress, durationRemaining: number): NavProgress {
+  return {
+    ...progress,
+    durationRemaining,
+    etaEpochMs: eta(durationRemaining - progress.durationRemaining, progress.etaEpochMs),
+  };
+}
+
 /**
  * The progress with its remaining time and arrival taken from a newer answer.
  * Position, distances and steps still belong to the route being followed.
@@ -37,10 +46,11 @@ export function withRouteTiming(
   timing: RouteTiming,
 ): NavProgress {
   const durationRemaining = timedDurationRemaining(followed, timing, progress.alongMeters);
-  if (durationRemaining === null) return progress;
-  return {
-    ...progress,
-    durationRemaining,
-    etaEpochMs: eta(durationRemaining - progress.durationRemaining, progress.etaEpochMs),
-  };
+  return durationRemaining === null ? progress : withDurationRemaining(progress, durationRemaining);
+}
+
+/** The progress as the route being followed was planned, without a newer answer. */
+export function withPlannedTiming(progress: NavProgress, followed: Route): NavProgress {
+  const { durationRemaining } = computeProgress(followed, progress.alongMeters);
+  return withDurationRemaining(progress, durationRemaining);
 }

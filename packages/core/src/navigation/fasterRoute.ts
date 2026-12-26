@@ -144,9 +144,13 @@ export function compareWithRouteAhead(
     }
     const sameLength =
       Math.abs(lengthMeters(route.geometry) - aheadMeters) <= SKIP_TOLERANCE_METERS;
-    if (sameLength && (refreshed ? strayMeters < nearest : strayMeters <= nearest)) {
+    if (!sameLength) continue;
+    // A bypass can have all its points on the road ahead, but not the other way round.
+    const back = followCorridor(ahead, prepareRouteMatcher(route.geometry));
+    const apart = Math.max(strayMeters, back.strayMeters);
+    if (back.leavesAtMeters === null && (refreshed ? apart < nearest : apart <= nearest)) {
       refreshed = route;
-      nearest = strayMeters;
+      nearest = apart;
     }
   }
   return { refreshed, divergent };

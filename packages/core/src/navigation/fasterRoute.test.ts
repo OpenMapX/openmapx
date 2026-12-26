@@ -101,6 +101,32 @@ describe("a faster route check", () => {
     ).toBe(1400);
   });
 
+  it("takes no time from a bypass that has all its points on the road driven", () => {
+    const winding = routeOf(
+      [
+        [0, 0],
+        [lon(1_000), 0],
+        [lon(1_050), lon(40)],
+        [lon(1_350), lon(40)],
+        [lon(1_400), 0],
+        [lon(5_000), 0],
+      ],
+      1200,
+    );
+    const bypass = routeOf(
+      [
+        [0, 0],
+        [lon(1_000), 0],
+        [lon(1_400), 0],
+        [lon(5_000), 0],
+      ],
+      300,
+    );
+    const compare = (...candidates: Route[]) => compareWithRouteAhead(winding, 0, candidates);
+    expect(compare(bypass)).toEqual({ refreshed: null, divergent: [] });
+    expect(compare(bypass, { ...winding, duration: 1100 }).refreshed?.duration).toBe(1100);
+  });
+
   it("proposes a divergent candidate that saves enough time", () => {
     // Baseline 4500 s, candidate 3600 s -> saves 900 s (20%). Diverges 2 km
     // ahead; at 30 m/s the lead requirement is 1800 m.

@@ -383,7 +383,12 @@ export {
   routeStopInsertIndex,
   routeStopWaypointPositions,
 } from "./routeStopDetours";
-export { type RouteTiming, timedDurationRemaining, withRouteTiming } from "./routeTiming";
+export {
+  type RouteTiming,
+  timedDurationRemaining,
+  withPlannedTiming,
+  withRouteTiming,
+} from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";
 export {
   type AlongRouteOptions,
