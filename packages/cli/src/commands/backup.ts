@@ -928,19 +928,36 @@ const retiredServiceSchema = z.object({
   volumes: z.array(z.object({ name: z.string(), backup: z.boolean().optional() })).default([]),
 });
 
-/** As `backupableService`, for a service this release cannot run. Its volumes can only be copied. */
-function retiredBackupableService(service: coreServices.RetiredService): BackupableService {
+/** An installed service with the volumes it flags for backup, and the names of all it mounts. */
+interface InstalledService {
+  service: BackupableService;
+  mounts: string[];
+}
+
+function installedService(manifest: coreServices.ServiceManifest): InstalledService {
+  const { id, version, volumes = [] } = manifest;
+  return {
+    service: backupableService(manifest) ?? { id, version, volumes: [] },
+    mounts: volumes.map(({ name }) => name),
+  };
+}
+
+/** As `installedService`, for a service this release cannot run. Its volumes can only be copied. */
+function retiredService(service: coreServices.RetiredService): InstalledService {
   const { data } = retiredServiceSchema.safeParse(service);
   if (!data)
     throw new BackupPreflightError(
       `Cannot read which volumes of service "${service.id}" need a backup`,
     );
   return {
-    id: service.id,
-    version: data.version,
-    volumes: data.volumes
-      .filter((volume) => volume.backup)
-      .map((volume) => ({ serviceId: service.id, volumeName: volume.name, mode: "tar" })),
+    service: {
+      id: service.id,
+      version: data.version,
+      volumes: data.volumes
+        .filter((volume) => volume.backup)
+        .map((volume) => ({ serviceId: service.id, volumeName: volume.name, mode: "tar" })),
+    },
+    mounts: data.volumes.map(({ name }) => name),
   };
 }
 
@@ -948,8 +965,8 @@ function retiredBackupableService(service: coreServices.RetiredService): Backupa
  * The extension's volumes that its services flag for backup and that exist on
  * this host. Other backups follow the service selection. An update can start
  * a service that was off, on the volume it left, so this also covers services
- * that are not selected or that this release cannot run, and the volumes of
- * the `incoming` manifests that an earlier version left.
+ * that are not selected or that this release cannot run, and the volumes that
+ * the `incoming` manifests flag and that exist already.
  */
 async function extensionBackupServices(
   { manifest, repositories }: coreServices.ExtensionDecision,
@@ -957,10 +974,10 @@ async function extensionBackupServices(
   incoming: readonly coreServices.ServiceManifest[],
   running: ReadonlySet<string>,
 ): Promise<BackupableService[]> {
-  const declared = registry
+  const installed = registry
     .list()
     .filter((service) => service.extension?.id === manifest.id)
-    .flatMap((service) => backupableService(service.manifest) ?? []);
+    .map((service) => installedService(service.manifest));
   const { community } = coreServices.hostStatePaths(repoPaths().infraDir);
   for (const repository of Object.keys(repositories)) {
     const record = coreServices.readCommunityRepositoryRecord(community, repository);
@@ -969,16 +986,17 @@ async function extensionBackupServices(
       coreServices.verifyRecordedRepository(join(community, repository), record);
     } catch (error) {
       if (!(error instanceof coreServices.RecordedRepositoryIncompatible)) throw error;
-      declared.push(...error.inventory.map(retiredBackupableService));
+      installed.push(...error.inventory.map(retiredService));
     }
   }
   const updated = incoming.flatMap((next) => backupableService(next) ?? []);
-  if (declared.length === 0 && updated.length === 0) return [];
-  const names = await resolveVolumeNames(
-    ctxFromRepo(),
-    [...declared, ...updated].flatMap((service) => service.volumes.map((v) => v.volumeName)),
-  );
-  const nameOf = ({ volumeName }: BackupableVolume) => names.get(volumeName) ?? volumeName;
+  const targets = installed.map(({ service }) => service);
+  if (![...targets, ...updated].some(({ volumes }) => volumes.length > 0)) return [];
+  const names = await resolveVolumeNames(ctxFromRepo(), [
+    ...installed.flatMap(({ mounts }) => mounts),
+    ...updated.flatMap((service) => service.volumes.map((v) => v.volumeName)),
+  ]);
+  const nameOf = (volumeName: string) => names.get(volumeName) ?? volumeName;
   // Mounting a volume that does not exist would create it.
   const { stdout } = await execa(
     "docker",
@@ -986,25 +1004,30 @@ async function extensionBackupServices(
     cliProcessOptions(),
   );
   const existing = new Set(stdout.split("\n"));
-  const covered = new Set(declared.flatMap((service) => service.volumes.map(nameOf)));
+  const covered = new Set(
+    targets.flatMap((service) => service.volumes.map((v) => nameOf(v.volumeName))),
+  );
   for (const service of updated) {
     for (const volume of service.volumes) {
-      const name = nameOf(volume);
+      const name = nameOf(volume.volumeName);
       if (!existing.has(name) || covered.has(name)) continue;
       covered.add(name);
+      // The backup stops the service it copies a volume for, so that has to be the installed one
+      // that may write to it. There is one at most: rendering refuses a volume two services declare.
+      const user = installed.find(({ mounts }) => mounts.some((mount) => nameOf(mount) === name));
+      const owner = user?.service ?? targets.find(({ id }) => id === service.id);
       // Which database runs now is only known from the installed manifests, so copy the files.
-      const copied = { ...volume, mode: "tar" as const };
-      const installed = declared.find(({ id }) => id === service.id);
-      if (installed) installed.volumes.push(copied);
-      else declared.push({ ...service, volumes: [copied] });
+      const copied = { ...volume, serviceId: owner?.id ?? service.id, mode: "tar" as const };
+      if (owner) owner.volumes.push(copied);
+      else targets.push({ ...service, volumes: [copied] });
     }
   }
-  return declared
+  return targets
     .map((service) => ({
       ...service,
       volumes: service.volumes
         .filter((volume) => {
-          const name = nameOf(volume);
+          const name = nameOf(volume.volumeName);
           if (!existing.has(name)) log.info(`${service.id} has no volume ${name} to back up`);
           return existing.has(name);
         })

@@ -2013,6 +2013,63 @@ it.each([
   },
 );
 
+it("stops the installed service that still uses a volume the new version moves to another", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: EXTENSION, version: "1.0.0" }],
+  });
+  const volume = (name: string, backup: boolean): coreServices.ServiceVolume => ({
+    name: `openmapx-sample-${name}`,
+    mountAt: `/${name}`,
+    backup,
+    ...(backup ? { backupMode: "tar" } : {}),
+  });
+  // Neither flags the volume it mounts. This release cannot run the second one.
+  const { infra, update } = installedExtension("enabled", [
+    { id: "sample-writer", volumes: [volume("written", false)] },
+    { id: "sample-future", platform: "99.0", volumes: [volume("kept", false)] },
+    { id: "sample-reader", volumes: [volume("own", true)] },
+  ]);
+  dockerWith(
+    () => ["postgis", "sample-writer", "sample-reader"],
+    ["written", "kept", "own"].map((name) => `fixture_openmapx-sample-${name}`),
+  );
+  const registry = new coreServices.ServiceRegistry({ rootDir: root });
+  await registry.load();
+  const installed = ["sample-writer", "sample-future", "sample-reader"];
+  await coreServices.withBackupStoreLock(infra, () =>
+    withHostTargets({ kind: "extension.update", targets: ["postgis", ...installed] }, () =>
+      prepareExtensionBackup(update, registry, [
+        {
+          id: "sample-reader",
+          name: "sample-reader",
+          version: "2.0.0",
+          quality: "community",
+          container: { image: "registry.example.test/reader", tag: "2" },
+          volumes: ["written", "kept", "own"].map((name) => volume(name, true)),
+        },
+      ]),
+    ),
+  );
+
+  const backup = coreServices.readExtensionRecord(infra, EXTENSION)?.pending?.backup;
+  const manifest = readBackupManifest(join(infra, "backups", backup?.name ?? "", "manifest.json"));
+  expect(
+    manifest.components
+      .flatMap((component) =>
+        component.kind === "volume" ? [[component.service, component.resolvedName]] : [],
+      )
+      .sort(),
+  ).toEqual([
+    ["sample-future", "fixture_openmapx-sample-kept"],
+    ["sample-reader", "fixture_openmapx-sample-own"],
+    ["sample-writer", "fixture_openmapx-sample-written"],
+  ]);
+  const writer = steps.filter((name) => name.includes(":sample-writer["));
+  expect(writer.map((name) => name.split(":")[0])).toEqual(["stop", "archive", "start"]);
+});
+
 it("restores a stopped service and one this release cannot run from an update's backup", async () => {
   dumpAndTwoTarServices({
     fenceHeld: false,
