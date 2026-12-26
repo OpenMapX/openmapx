@@ -449,7 +449,8 @@ async function terminateSession(
       },
     };
   }
-  if (!isAbout(current, command)) return refusal("revision-conflict");
+  // One that arrives again must not end the trip after the one it was meant for.
+  if (command.sessionId !== current.sessionId) return refusal("revision-conflict");
 
   // The reply to this command is the page's notice of the end.
   const { sessionId, revision } = current;

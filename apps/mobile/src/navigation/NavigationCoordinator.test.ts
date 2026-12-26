@@ -427,6 +427,23 @@ describe("NavigationCoordinator commands", () => {
     await context.close();
   });
 
+  it("never ends the trip after the one that a repeated stop was meant for", async () => {
+    const context = await harness();
+    const { sessionId } = await running(context);
+    await context.coordinator.dispatch(cmd("session.stop", {}, { sessionId }));
+    const next = await running(context);
+    expect(next.sessionId).not.toBe(sessionId);
+
+    for (const type of ["session.stop", "session.complete"] as const) {
+      for (const meant of [{ sessionId }, {}]) {
+        const reply = await context.coordinator.dispatch(cmd(type, {}, meant));
+        expect(code(reply)).toBe("revision-conflict");
+      }
+    }
+    expect((await context.repository.loadActive(NOW))?.sessionId).toBe(next.sessionId);
+    await context.close();
+  });
+
   it("answers a stop that names no trip, when there is none, with no-session", async () => {
     const context = await harness();
 

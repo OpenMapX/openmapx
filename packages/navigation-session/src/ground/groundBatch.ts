@@ -221,10 +221,10 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   }
 
   // One snapshot for the batch, not one per historical fix. That the signal
-  // became too poor is said once, so it is not left to the next snapshot.
+  // became poor is said at once: positions too poor to use bring no other.
   effects.push({
     kind: "publish-snapshot",
-    immediate: arrived || offRouteEpisodeStart !== null || !moved,
+    immediate: arrived || offRouteEpisodeStart !== null || (weakGps && !session.payload.weakGps),
   });
 
   return {

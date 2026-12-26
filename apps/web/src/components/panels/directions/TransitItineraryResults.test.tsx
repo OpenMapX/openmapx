@@ -50,9 +50,10 @@ const bus = (hour: string, tripId: string): TripItinerary => ({
 });
 
 /** The panel over the itineraries of the store, as the plan provides them. */
-function Panel() {
+function Panel({ search = "first search" }: { search?: string }) {
   const itineraries = useDirectionsStore((s) => s.transitItineraries);
   const transit = {
+    queryIdentity: search,
     itineraries,
     planQuery: { isLoading: false, data: { itineraries } },
     paging: { isPage: false },
@@ -115,6 +116,20 @@ describe("starting a connection that is looked up again first", () => {
     await answer(bus("11", "second"));
 
     expect(chosen()).toBe(2);
+    expect(startTransit).not.toHaveBeenCalled();
+    expect(startButton()).toBeEnabled();
+  });
+
+  it("starts nothing once another search has put a connection in its place", async () => {
+    const { rerender } = render(<Panel />);
+    await userEvent.click(startButton());
+    act(() => {
+      useDirectionsStore.getState().setTransitItineraries([bus("10", "a"), bus("11", "b")]);
+      useDirectionsStore.getState().setActiveItineraryIndex(1);
+    });
+    rerender(<Panel search="another search" />);
+    await answer(bus("11", "second"));
+
     expect(startTransit).not.toHaveBeenCalled();
     expect(startButton()).toBeEnabled();
   });

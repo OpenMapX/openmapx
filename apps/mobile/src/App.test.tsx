@@ -29,7 +29,7 @@ import * as intakeModule from "./intake/nativeIntakeModule";
 import { resetLaunchClaimForTests } from "./links/useIncomingLinks";
 import { createLocationDriver } from "./location/createLocationDriver";
 import { ForegroundLocationService } from "./location/ForegroundLocationService";
-import { getTripCore, resetTripCore } from "./navigation/tripCore";
+import { getTripCore, navigationExecutor, resetTripCore } from "./navigation/tripCore";
 import { ExpoNotificationScheduler } from "./notifications/ExpoNotificationScheduler";
 import * as storage from "./storage/database";
 import { migrateSessionSchema } from "./storage/migrations";
@@ -81,6 +81,7 @@ const mockNavigation = {
   dispatch: (message: unknown) => mockNavigation.coordinator.dispatch(message),
   capabilities: jest.fn(),
   activeSession: jest.fn(),
+  isAskingToStart: jest.fn(() => false),
   reviewForegroundWork: jest.fn(async () => undefined),
   recovery: mockRecoveryController,
   reportInvalidSend: jest.fn(),
@@ -2068,6 +2069,30 @@ describe("server selection", () => {
       sessionId: "session-1",
     });
     expect(late).toEqual({ type: "native.error", payload: { code: "no-session" } });
+  });
+
+  it("neither switches nor removes behind a start whose question nobody can see", async () => {
+    await appDb.runAsync(SELECT_INSTANCE, ["https://other.example"]);
+    const alert = jest.spyOn(Alert, "alert");
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    // The start holds the queue until its question is answered.
+    let answer = () => {};
+    const start = navigationExecutor.run(() => new Promise<void>((resolve) => (answer = resolve)));
+    mockNavigation.isAskingToStart.mockReturnValue(true);
+    try {
+      await fireEvent.press(view.getByText("https://openmapx.com"));
+      expect(view.getByText("End your trip before switching servers.")).toBeTruthy();
+      await fireEvent.press(view.getByText("Remove server"));
+      await act(async () => alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.());
+      expect(view.getByText(/End your trip before removing/)).toBeTruthy();
+      expect(view.getByText("Close")).toBeTruthy();
+    } finally {
+      mockNavigation.isAskingToStart.mockReturnValue(false);
+      answer();
+      await start;
+    }
   });
 
   it.each(["active", "queued"] as const)(

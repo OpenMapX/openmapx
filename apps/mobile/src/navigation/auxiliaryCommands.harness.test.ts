@@ -129,6 +129,7 @@ describe("permission prompts during a start", () => {
         answerDisclosure = resolve;
       });
     const order: string[] = [];
+    expect(harness.navigation.isAskingToStart()).toBe(false);
 
     const starting = harness
       .command("session.prepare", { startPackage: groundStartPackage() })
@@ -142,11 +143,13 @@ describe("permission prompts during a start", () => {
     });
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     expect(order).toEqual([]);
+    expect(harness.navigation.isAskingToStart()).toBe(true);
 
     order.push("disclosure answered");
     answerDisclosure("dismiss");
     await starting;
     await other;
     expect(order).toEqual(["disclosure answered", "other prompt"]);
+    expect(harness.navigation.isAskingToStart()).toBe(false);
   });
 });

@@ -117,8 +117,10 @@ export function TransitItineraryResults({
   return (
     <RouteResultStates state={plan} recovery={recovery}>
       {itineraries.map((itin, i) => (
+        // Another search has cards of its own, so that a start still under way ends
+        // with the search it belongs to.
         // biome-ignore lint/suspicious/noArrayIndexKey: itineraries have no stable id
-        <Box key={i}>
+        <Box key={`${transit.queryIdentity} ${i}`}>
           <TransitItineraryCard
             itinerary={itin}
             freshness={transit.freshnessByItinerary.get(itin)}

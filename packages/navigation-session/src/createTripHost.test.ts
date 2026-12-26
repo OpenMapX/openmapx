@@ -14,6 +14,7 @@ import { drivingAt, pointAt, roadGeometry, routeAlong } from "./ground/testing/s
 import { MemorySessionStore } from "./MemorySessionStore";
 import type { SessionEnded, TripCommand } from "./navigationCoordinatorTypes";
 import { SerialExecutor } from "./serialExecutor";
+import { PROGRESS_INTERVAL_MS } from "./snapshots/createSnapshotPublisher";
 import { FakeClock, FIXTURE_FINGERPRINT, transitStartPackageFixture } from "./testing";
 
 const LENGTH = 60_000;
@@ -238,6 +239,17 @@ describe("a road trip", () => {
     const reply = await trip.command("route.offer", { offerId, answer: "switch" });
     expect(reply).toEqual({ type: "native.error", payload: { code: "app-not-visible" } });
     expect(await trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+  });
+
+  it("tells the page at once that the signal became poor, however soon after the last news", async () => {
+    trip = memoryTrip();
+    await trip.begin(drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage);
+    await trip.drive(10, PROGRESS_INTERVAL_MS);
+    await trip.drive(14, 200, 80);
+    expect(trip.snapshots.at(-1)).toMatchObject({ type: "full", weakGps: true });
+    const shown = trip.snapshots.length;
+    await trip.drive(18, 200, 80);
+    expect(trip.snapshots.length).toBe(shown);
   });
 
   it("commits and shows nothing for one more position that is too poor to use", async () => {
@@ -516,7 +528,7 @@ describe("the end of a trip", () => {
     await coordinator.dispatch({ type: "session.start", payload: {}, sessionId });
     await vi.waitFor(() => expect(trip.signals).toHaveLength(1));
     expect(trip.signals[0]?.aborted).toBe(false);
-    await coordinator.dispatch({ type: "session.stop", payload: {} });
+    await coordinator.dispatch({ type: "session.stop", payload: {}, sessionId });
     expect(trip.signals[0]?.aborted).toBe(true);
   });
 });

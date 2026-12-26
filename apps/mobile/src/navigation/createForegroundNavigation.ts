@@ -172,6 +172,11 @@ export interface ForegroundNavigation {
   /** The trip a page can show, which one that was only prepared is not. */
   activeSession(): Promise<ShellDescription["activeSession"]>;
   /**
+   * Whether a start waits for the user to grant the location. It holds the queue
+   * until then, so nothing that covers its question may wait for the queue.
+   */
+  isAskingToStart(): boolean;
+  /**
    * Re-reads visibility and the durable session for the work that runs only
    * while the user can see the trip: keep-awake, coasting and a route on offer.
    * Call it when the app's visibility changes, when a native screen covers or
@@ -311,9 +316,9 @@ export async function createForegroundNavigation(
     permissions: {
       state: () => driver.getPermissionState(),
       // The whole flow is one prompt sequence, so no other prompt interleaves.
-      requestForStart: () =>
-        withPermissionPrompt(async () => {
-          promptingForStart = true;
+      requestForStart: () => {
+        promptingForStart = true;
+        return withPermissionPrompt(async () => {
           const decision = await permissions.requestForStart();
           // The tracking notification and the get-off alert both need the
           // notification permission on Android 13 and later; the start is the
@@ -329,7 +334,8 @@ export async function createForegroundNavigation(
           return decision;
         }).finally(() => {
           promptingForStart = false;
-        }),
+        });
+      },
     },
     driver: {
       start: async (permissionMode) => {
@@ -477,6 +483,7 @@ export async function createForegroundNavigation(
       if (!session || session.status === "preparing") return null;
       return { sessionId: session.sessionId, revision: session.revision, kind: session.kind };
     },
+    isAskingToStart: () => promptingForStart,
     reviewForegroundWork: () => host.reviewForegroundWork(),
     recovery: {
       reconcile: (visibility) => recovered(recoveryController.reconcile(visibility)),

@@ -92,15 +92,17 @@ function ProductShell({
   }, [detached]);
   /**
    * Ends a trip that was only prepared. Nothing is guided yet, so another server
-   * is the later wish, and a start of that trip is refused from now on. One whose
-   * permission question is open stays: the user is answering it.
+   * is the later wish, and a start of that trip is refused from now on.
    */
   async function dropPreparation() {
     const { repository } = await getTripCore(config.webOrigin);
     const session = await repository.loadActive(Date.now());
-    if (session?.status !== "preparing" || prompter.current()) return;
+    if (session?.status !== "preparing") return;
     await (await navigation)?.coordinator.closeFinishedSession(session.sessionId);
   }
+
+  /** Its question is below the list of servers, where nobody can answer it. */
+  const startIsAsking = async () => Boolean((await navigation)?.isAskingToStart());
 
   async function clear(origin: string | null) {
     if (switching.current) throw new Error("Selection in progress");
@@ -110,6 +112,7 @@ function ProductShell({
     switching.current = replace || origin === null;
     let committed = false;
     try {
+      if (await startIsAsking()) return "removeTrip" as const;
       if (replace) await dropPreparation();
       return await navigationExecutor.run(async () => {
         const db = await getDatabase();
@@ -165,6 +168,7 @@ function ProductShell({
     switching.current = true;
     let committed = false;
     try {
+      if (await startIsAsking()) return "activeTrip" as const;
       await dropPreparation();
       const { executor, repository } = await getTripCore(config.webOrigin);
       const session = await repository.loadActive(Date.now());
@@ -172,7 +176,7 @@ function ProductShell({
         const blocked = await checkInbox();
         if (blocked) return blocked;
         const composed = await navigation;
-        // Its start is waiting for a permission screen below this modal.
+        // One prepared since then is about to start.
         if (!composed || session.status === "preparing") return "activeTrip" as const;
         if (!confirmedTrip) return { sessionId: session.sessionId };
         // Stop through the normal terminal path, outside its own executor.

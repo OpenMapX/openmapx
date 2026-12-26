@@ -18,6 +18,7 @@ import {
   MAX_QUARANTINE_RECORDS,
   SessionRepository,
 } from "./SessionRepository";
+import { encodeSessionState, SessionParseMemo } from "./sessionParseMemo";
 import {
   DELETE_ACTIVE,
   DIAGNOSTIC_USAGE,
@@ -884,6 +885,22 @@ describe("SessionRepository", () => {
       await change(2, { routeId: "another-route" });
       expect(await line()).not.toBe(first);
       expect(await line()).toEqual(first);
+    });
+
+    it("does not write to a package that it already has, because that is frozen", () => {
+      const session = groundSessionFixture();
+      const { startPackage } = session.payload;
+      const { geometry } = startPackage.route;
+      // Jest runs this without strict mode, which the app has and where such a write throws.
+      const write = jest.fn();
+      Object.defineProperty(startPackage.route, "geometry", { get: () => geometry, set: write });
+      const row = {
+        session_json: encodeSessionState(session),
+        start_package_id: 1,
+        package_json: null,
+      };
+      expect(new SessionParseMemo().parse(row, { id: 1, startPackage }).ok).toBe(true);
+      expect(write).not.toHaveBeenCalled();
     });
 
     it("keeps overlapping reads apart when the trip changes between them", async () => {
