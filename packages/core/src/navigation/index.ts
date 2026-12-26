@@ -295,6 +295,7 @@ export { processFix } from "./processFix";
 export {
   DEFAULT_TRANSIT_TICK_OPTIONS,
   freshTransitTickState,
+  isTransitRide,
   processTransitFix,
   TRANSIT_UNDO_WINDOW_MS,
   type TransitConfidence,
@@ -462,6 +463,7 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
+  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,
