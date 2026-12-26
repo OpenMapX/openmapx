@@ -1,10 +1,11 @@
 import { createWriteStream } from "node:fs";
-import { mkdtemp, open, rm } from "node:fs/promises";
+import { type FileHandle, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
+import { crc32, createInflateRaw } from "node:zlib";
 import { haversineMeters, USER_AGENT } from "@openmapx/core";
 import type { CacheClient, HttpClient } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -96,6 +97,24 @@ const MAX_OCCUPANCY_ZIP_BYTES = 64 * 1024 * 1024;
 const MAX_OCCUPANCY_ENTRY_BYTES = 32 * 1024 * 1024;
 
 const MAX_DATASET_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+
+const ZIP_LOCAL_FILE_HEADER_SIG = 0x04034b50;
+const ZIP_CENTRAL_DIR_HEADER_SIG = 0x02014b50;
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP_EOCD_MIN_SIZE = 22;
+const ZIP_EOCD_MAX_READ = 65_557;
+const ZIP_LOCAL_HEADER_SIZE = 30;
+const ZIP_CENTRAL_DIR_HEADER_SIZE = 46;
+const ZIP_METHOD_STORED = 0;
+const ZIP_METHOD_DEFLATE = 8;
+
+const SERVICE_POINT_NAME_COLLATOR = new Intl.Collator();
+const SPATIAL_GRID_CELL_DEG = 0.05;
+const SPATIAL_GRID_LAT_OFFSET = 2000;
+const SPATIAL_GRID_LNG_OFFSET = 4000;
+const SPATIAL_GRID_LNG_STRIDE = 8000;
+const SPATIAL_GRID_MAX_RADIUS_METERS = 100_000;
+const SPATIAL_GRID_MAX_CELLS = 2500;
 
 export interface SwissServicePoint {
   abbreviation?: string;
@@ -215,6 +234,43 @@ interface SwissOccupancyArchive {
   readonly ephemeral?: boolean;
 }
 
+interface ZipCentralDirEntry {
+  readonly compressionMethod: number;
+  readonly compressedSize: number;
+  readonly uncompressedSize: number;
+  readonly localHeaderOffset: number;
+  readonly crc32: number;
+  readonly generalPurposeBitFlag: number;
+}
+
+interface ZipCentralDirCache {
+  readonly size: number;
+  readonly ino: number;
+  readonly mtimeMs: number;
+  readonly entries: Map<string, ZipCentralDirEntry>;
+}
+
+interface ServicePointSearchIndex {
+  readonly servicePointsRef: SwissServicePoint[];
+  readonly length: number;
+  readonly orderedPoints: SwissServicePoint[];
+  readonly haystacks: string[];
+  readonly namesLower: string[];
+  readonly byNameLower: Map<string, number[]>;
+  readonly trigrams: Map<string, number[]>;
+  bigrams: Map<string, number[]> | null;
+}
+
+interface ServicePointSpatialIndex {
+  readonly servicePointsRef: SwissServicePoint[];
+  readonly length: number;
+  readonly cells: Map<number, number[]>;
+  readonly overflow: number[];
+}
+
+const servicePointSearchIndexCache = new WeakMap<SwissStopDatasets, ServicePointSearchIndex>();
+const servicePointSpatialIndexCache = new WeakMap<SwissStopDatasets, ServicePointSpatialIndex>();
+
 function normalizeWhitespace(value: string): string {
   return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -272,29 +328,646 @@ function extractDidok(ref: string | undefined): string | null {
   return null;
 }
 
-export async function extractZipEntryText(
-  zipPath: string,
+async function readExact(
+  file: FileHandle,
+  position: number,
+  length: number,
+  fileSize: number,
+): Promise<Buffer | null> {
+  if (position < 0 || length < 0 || position + length > fileSize) return null;
+  if (length === 0) return Buffer.alloc(0);
+  const buffer = Buffer.allocUnsafe(length);
+  let totalRead = 0;
+  while (totalRead < length) {
+    const { bytesRead } = await file.read(
+      buffer,
+      totalRead,
+      length - totalRead,
+      position + totalRead,
+    );
+    if (bytesRead <= 0) return null;
+    totalRead += bytesRead;
+  }
+  return buffer;
+}
+
+async function parseZipCentralDirectory(
+  archive: FileHandle,
+  fileSize: number,
+): Promise<
+  | { status: "ok"; entries: Map<string, ZipCentralDirEntry> }
+  | { status: "fallback" }
+  | { status: "invalid" }
+> {
+  if (fileSize < ZIP_EOCD_MIN_SIZE) return { status: "invalid" };
+  const tailLength = Math.min(fileSize, ZIP_EOCD_MAX_READ);
+  const tailOffset = fileSize - tailLength;
+  const tail = await readExact(archive, tailOffset, tailLength, fileSize);
+  if (!tail) return { status: "invalid" };
+
+  let eocdOffset = -1;
+  for (let i = tailLength - ZIP_EOCD_MIN_SIZE; i >= 0; i--) {
+    if (
+      tail.readUInt32LE(i) === ZIP_EOCD_SIG &&
+      i + ZIP_EOCD_MIN_SIZE + tail.readUInt16LE(i + 20) === tailLength
+    ) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return { status: "invalid" };
+
+  const diskNumber = tail.readUInt16LE(eocdOffset + 4);
+  const cdStartDisk = tail.readUInt16LE(eocdOffset + 6);
+  const diskEntries = tail.readUInt16LE(eocdOffset + 8);
+  const totalEntries = tail.readUInt16LE(eocdOffset + 10);
+  const cdSize = tail.readUInt32LE(eocdOffset + 12);
+  const cdOffset = tail.readUInt32LE(eocdOffset + 16);
+
+  if (
+    diskNumber === 0xffff ||
+    cdStartDisk === 0xffff ||
+    diskEntries === 0xffff ||
+    totalEntries === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  ) {
+    return { status: "fallback" };
+  }
+  if (diskNumber !== 0 || cdStartDisk !== 0 || diskEntries !== totalEntries) {
+    return { status: "fallback" };
+  }
+  if (cdOffset + cdSize > tailOffset + eocdOffset) {
+    return { status: "invalid" };
+  }
+
+  let cdBuffer: Buffer | null;
+  if (cdOffset >= tailOffset && cdOffset + cdSize <= fileSize) {
+    cdBuffer = tail.subarray(cdOffset - tailOffset, cdOffset - tailOffset + cdSize);
+  } else {
+    cdBuffer = await readExact(archive, cdOffset, cdSize, fileSize);
+  }
+  if (!cdBuffer) return { status: "invalid" };
+
+  const entries = new Map<string, ZipCentralDirEntry>();
+  let offset = 0;
+  let parsedCount = 0;
+  while (offset + ZIP_CENTRAL_DIR_HEADER_SIZE <= cdBuffer.length) {
+    if (cdBuffer.readUInt32LE(offset) !== ZIP_CENTRAL_DIR_HEADER_SIG) {
+      return { status: "invalid" };
+    }
+    const generalPurposeBitFlag = cdBuffer.readUInt16LE(offset + 8);
+    const compressionMethod = cdBuffer.readUInt16LE(offset + 10);
+    const entryCrc32 = cdBuffer.readUInt32LE(offset + 16);
+    const compressedSize = cdBuffer.readUInt32LE(offset + 20);
+    const uncompressedSize = cdBuffer.readUInt32LE(offset + 24);
+    const fileNameLength = cdBuffer.readUInt16LE(offset + 28);
+    const extraFieldLength = cdBuffer.readUInt16LE(offset + 30);
+    const commentLength = cdBuffer.readUInt16LE(offset + 32);
+    const localHeaderOffset = cdBuffer.readUInt32LE(offset + 42);
+
+    const nameStart = offset + ZIP_CENTRAL_DIR_HEADER_SIZE;
+    const nameEnd = nameStart + fileNameLength;
+    const nextOffset = nameEnd + extraFieldLength + commentLength;
+    if (nextOffset > cdBuffer.length) return { status: "invalid" };
+
+    if (
+      compressedSize === 0xffffffff ||
+      uncompressedSize === 0xffffffff ||
+      localHeaderOffset === 0xffffffff
+    ) {
+      return { status: "fallback" };
+    }
+
+    const name = cdBuffer.toString("utf8", nameStart, nameEnd);
+    entries.set(name, {
+      compressionMethod,
+      compressedSize,
+      uncompressedSize,
+      localHeaderOffset,
+      crc32: entryCrc32,
+      generalPurposeBitFlag,
+    });
+    parsedCount++;
+    offset = nextOffset;
+  }
+
+  if (parsedCount !== totalEntries || offset !== cdBuffer.length) {
+    return { status: "invalid" };
+  }
+
+  return { status: "ok", entries };
+}
+
+function inflateRawBounded(compressed: Buffer, maxBytes: number): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    const inflater = createInflateRaw({ maxOutputLength: maxBytes });
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const finish = (result: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    inflater.on("data", (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        inflater.destroy();
+        finish(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    inflater.on("end", () => {
+      const single = chunks.length === 1 ? chunks[0] : undefined;
+      finish(single ?? Buffer.concat(chunks, totalBytes));
+    });
+    inflater.on("error", () => {
+      finish(null);
+    });
+    inflater.end(compressed);
+  });
+}
+
+async function extractZipEntryTextFallback(
+  archive: FileHandle,
   entryName: string,
 ): Promise<string | null> {
-  let archive: Awaited<ReturnType<typeof open>> | undefined;
+  const files = unzipSync(new Uint8Array(await archive.readFile()), {
+    filter: (file) => file.name === entryName && file.originalSize <= MAX_OCCUPANCY_ENTRY_BYTES,
+  });
+  const entry = files[entryName];
+  if (!entry || entry.length > MAX_OCCUPANCY_ENTRY_BYTES) return null;
+  return strFromU8(entry).replace(/^\uFEFF/, "") || null;
+}
+
+async function extractZipEntryTextInternal(
+  zipPath: string,
+  entryName: string,
+  cachedCd?: ZipCentralDirCache | null,
+  onCdParsed?: (cd: ZipCentralDirCache) => void,
+): Promise<string | null> {
+  let archive: FileHandle | undefined;
   try {
     // Bind the size limit and bytes to one generation even if refresh removes
     // or replaces the archive path while an existing reader is using it.
     archive = await open(zipPath, "r");
-    const { size } = await archive.stat();
+    const stats = await archive.stat();
+    const { size } = stats;
     if (size > MAX_OCCUPANCY_ZIP_BYTES) return null;
-    const files = unzipSync(new Uint8Array(await archive.readFile()), {
-      filter: (file) => file.name === entryName && file.originalSize <= MAX_OCCUPANCY_ENTRY_BYTES,
-    });
-    const entry = files[entryName];
-    if (!entry || entry.length > MAX_OCCUPANCY_ENTRY_BYTES) return null;
-    return strFromU8(entry).replace(/^\uFEFF/, "") || null;
+
+    let entries: Map<string, ZipCentralDirEntry>;
+    if (
+      cachedCd &&
+      cachedCd.size === size &&
+      cachedCd.ino === stats.ino &&
+      cachedCd.mtimeMs === stats.mtimeMs
+    ) {
+      entries = cachedCd.entries;
+    } else {
+      const parsed = await parseZipCentralDirectory(archive, size);
+      if (parsed.status === "fallback") {
+        return await extractZipEntryTextFallback(archive, entryName);
+      }
+      if (parsed.status === "invalid") return null;
+      entries = parsed.entries;
+      onCdParsed?.({
+        size,
+        ino: stats.ino,
+        mtimeMs: stats.mtimeMs,
+        entries,
+      });
+    }
+
+    const entry = entries.get(entryName);
+    if (!entry) return null;
+    if ((entry.generalPurposeBitFlag & 0x0001) !== 0) return null;
+    if (
+      entry.compressionMethod !== ZIP_METHOD_STORED &&
+      entry.compressionMethod !== ZIP_METHOD_DEFLATE
+    ) {
+      return await extractZipEntryTextFallback(archive, entryName);
+    }
+    if (entry.uncompressedSize > MAX_OCCUPANCY_ENTRY_BYTES) return null;
+    if (
+      entry.compressionMethod === ZIP_METHOD_STORED &&
+      entry.compressedSize !== entry.uncompressedSize
+    ) {
+      return null;
+    }
+    if (entry.localHeaderOffset + ZIP_LOCAL_HEADER_SIZE > size) return null;
+
+    const probeExtra = Buffer.byteLength(entryName, "utf8") + 64;
+    const probeLength = Math.min(
+      size - entry.localHeaderOffset,
+      ZIP_LOCAL_HEADER_SIZE + probeExtra + entry.compressedSize,
+    );
+    const probe = await readExact(archive, entry.localHeaderOffset, probeLength, size);
+    if (!probe || probe.length < ZIP_LOCAL_HEADER_SIZE) return null;
+    if (probe.readUInt32LE(0) !== ZIP_LOCAL_FILE_HEADER_SIG) return null;
+
+    const localFileNameLength = probe.readUInt16LE(26);
+    const localExtraFieldLength = probe.readUInt16LE(28);
+    const relativeDataOffset = ZIP_LOCAL_HEADER_SIZE + localFileNameLength + localExtraFieldLength;
+    const dataOffset = entry.localHeaderOffset + relativeDataOffset;
+    if (dataOffset + entry.compressedSize > size) return null;
+
+    let compressed: Buffer | null;
+    if (relativeDataOffset + entry.compressedSize <= probe.length) {
+      compressed = probe.subarray(relativeDataOffset, relativeDataOffset + entry.compressedSize);
+    } else {
+      compressed = await readExact(archive, dataOffset, entry.compressedSize, size);
+    }
+    if (!compressed) return null;
+
+    let uncompressed: Buffer | null;
+    if (entry.compressionMethod === ZIP_METHOD_STORED) {
+      uncompressed = compressed;
+    } else {
+      uncompressed = await inflateRawBounded(compressed, MAX_OCCUPANCY_ENTRY_BYTES);
+    }
+    if (!uncompressed) return null;
+    if (
+      uncompressed.length > MAX_OCCUPANCY_ENTRY_BYTES ||
+      uncompressed.length !== entry.uncompressedSize ||
+      crc32(uncompressed) !== entry.crc32
+    ) {
+      return null;
+    }
+
+    return uncompressed.toString("utf8").replace(/^\uFEFF/, "") || null;
   } catch {
     return null;
   } finally {
     // Archive lookup is best-effort; cleanup must not replace its result.
     await archive?.close().catch(() => {});
   }
+}
+
+export async function extractZipEntryText(
+  zipPath: string,
+  entryName: string,
+): Promise<string | null> {
+  return extractZipEntryTextInternal(zipPath, entryName);
+}
+
+function pushSortedUniqueIndex(map: Map<string, number[]>, key: string, index: number): void {
+  const existing = map.get(key);
+  if (existing) {
+    if (existing[existing.length - 1] !== index) existing.push(index);
+  } else {
+    map.set(key, [index]);
+  }
+}
+
+function getServicePointSearchIndex(datasets: SwissStopDatasets): ServicePointSearchIndex {
+  const servicePoints = datasets.servicePoints;
+  const cached = servicePointSearchIndexCache.get(datasets);
+  if (
+    cached &&
+    cached.servicePointsRef === servicePoints &&
+    cached.length === servicePoints.length
+  ) {
+    return cached;
+  }
+
+  const count = servicePoints.length;
+  const order = Array.from({ length: count }, (_, idx) => idx);
+  order.sort((a, b) => {
+    const left = servicePoints[a];
+    const right = servicePoints[b];
+    if (!left || !right) return a - b;
+    return SERVICE_POINT_NAME_COLLATOR.compare(left.name, right.name) || a - b;
+  });
+
+  const orderedPoints = new Array<SwissServicePoint>(count);
+  const haystacks = new Array<string>(count);
+  const namesLower = new Array<string>(count);
+  const byNameLower = new Map<string, number[]>();
+  const trigrams = new Map<string, number[]>();
+
+  for (let i = 0; i < count; i++) {
+    const originalIndex = order[i];
+    if (originalIndex === undefined) continue;
+    const sp = servicePoints[originalIndex];
+    if (!sp) continue;
+    orderedPoints[i] = sp;
+    const haystack = normalizeWhitespace(
+      [sp.name, sp.localityName, sp.municipalityName, sp.didok].filter(Boolean).join(" "),
+    );
+    haystacks[i] = haystack;
+    const nameLower = sp.name.toLowerCase();
+    namesLower[i] = nameLower;
+    pushSortedUniqueIndex(byNameLower, nameLower, i);
+
+    for (let pos = 0; pos <= haystack.length - 3; pos++) {
+      pushSortedUniqueIndex(trigrams, haystack.slice(pos, pos + 3), i);
+    }
+  }
+
+  const index: ServicePointSearchIndex = {
+    servicePointsRef: servicePoints,
+    length: count,
+    orderedPoints,
+    haystacks,
+    namesLower,
+    byNameLower,
+    trigrams,
+    bigrams: null,
+  };
+  servicePointSearchIndexCache.set(datasets, index);
+  return index;
+}
+
+function getServicePointBigrams(index: ServicePointSearchIndex): Map<string, number[]> {
+  if (index.bigrams) return index.bigrams;
+  const bigrams = new Map<string, number[]>();
+  const { haystacks } = index;
+  for (let i = 0; i < haystacks.length; i++) {
+    const haystack = haystacks[i];
+    if (!haystack) continue;
+    for (let pos = 0; pos <= haystack.length - 2; pos++) {
+      pushSortedUniqueIndex(bigrams, haystack.slice(pos, pos + 2), i);
+    }
+  }
+  index.bigrams = bigrams;
+  return bigrams;
+}
+
+function binarySearchNumber(sorted: readonly number[], target: number): boolean {
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const value = sorted[mid];
+    if (value === undefined) return false;
+    if (value === target) return true;
+    if (value < target) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
+function intersectSortedIndices(a: readonly number[], b: readonly number[]): number[] {
+  const smaller = a.length <= b.length ? a : b;
+  const larger = a.length <= b.length ? b : a;
+  const result: number[] = [];
+  if (larger.length > smaller.length * 8) {
+    for (const value of smaller) {
+      if (binarySearchNumber(larger, value)) result.push(value);
+    }
+    return result;
+  }
+  let i = 0;
+  let j = 0;
+  while (i < smaller.length && j < larger.length) {
+    const av = smaller[i];
+    const bv = larger[j];
+    if (av === undefined || bv === undefined) break;
+    if (av === bv) {
+      result.push(av);
+      i++;
+      j++;
+    } else if (av < bv) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return result;
+}
+
+function searchIndexedServicePoints(
+  datasets: SwissStopDatasets,
+  query: string,
+  limit: number,
+): SwissServicePoint[] {
+  const normalizedQuery = normalizeWhitespace(query);
+  if (!normalizedQuery || limit === 0) return [];
+
+  const index = getServicePointSearchIndex(datasets);
+  const { orderedPoints, haystacks, byNameLower, trigrams } = index;
+  const queryLower = query.toLowerCase();
+  const canEarlyExit = Number.isFinite(limit) && limit > 0;
+
+  let candidates: readonly number[] | null = null;
+  if (normalizedQuery.length >= 3) {
+    const lists: number[][] = [];
+    const seenLists = new Set<number[]>();
+    for (let pos = 0; pos <= normalizedQuery.length - 3; pos++) {
+      const list = trigrams.get(normalizedQuery.slice(pos, pos + 3));
+      if (!list) {
+        candidates = [];
+        break;
+      }
+      if (!seenLists.has(list)) {
+        seenLists.add(list);
+        lists.push(list);
+      }
+    }
+    if (candidates === null) {
+      lists.sort((a, b) => a.length - b.length);
+      let current: readonly number[] = lists[0] ?? [];
+      const maxIntersections = Math.min(lists.length, 3);
+      for (let k = 1; k < maxIntersections && current.length > 32; k++) {
+        const nextList = lists[k];
+        if (!nextList) break;
+        current = intersectSortedIndices(current, nextList);
+        if (current.length === 0) break;
+      }
+      candidates = current;
+    }
+  } else if (normalizedQuery.length === 2) {
+    candidates = getServicePointBigrams(index).get(normalizedQuery) ?? [];
+  }
+
+  const exactMatches = byNameLower.get(queryLower);
+  const bucket175: SwissServicePoint[] = [];
+  const bucket150: SwissServicePoint[] = [];
+  const bucket75: SwissServicePoint[] = [];
+  const bucket50: SwissServicePoint[] = [];
+  const bucket25: SwissServicePoint[] = [];
+  const exactSet = exactMatches ? new Set<number>(exactMatches) : null;
+
+  if (exactMatches) {
+    for (const idx of exactMatches) {
+      const haystack = haystacks[idx];
+      const sp = orderedPoints[idx];
+      if (haystack === undefined || !sp) continue;
+      let score = 25;
+      if (haystack.startsWith(normalizedQuery)) score += 100;
+      if (haystack.includes(normalizedQuery)) score += 50;
+      if (score === 175) bucket175.push(sp);
+      else if (score === 75) bucket75.push(sp);
+      else bucket25.push(sp);
+    }
+    if (canEarlyExit && bucket175.length >= limit) {
+      return bucket175.slice(0, limit);
+    }
+  }
+
+  const candidateCount = candidates ? candidates.length : orderedPoints.length;
+  for (let i = 0; i < candidateCount; i++) {
+    const idx = candidates ? candidates[i] : i;
+    if (idx === undefined || exactSet?.has(idx)) continue;
+    const haystack = haystacks[idx];
+    const sp = orderedPoints[idx];
+    if (haystack === undefined || !sp || !haystack.includes(normalizedQuery)) continue;
+    if (haystack.startsWith(normalizedQuery)) {
+      bucket150.push(sp);
+      if (canEarlyExit && bucket175.length + bucket150.length >= limit) break;
+    } else if (
+      !canEarlyExit ||
+      bucket175.length + bucket150.length + bucket75.length + bucket50.length < limit
+    ) {
+      bucket50.push(sp);
+    }
+  }
+
+  const combined: SwissServicePoint[] = [];
+  const pushBucket = (bucket: SwissServicePoint[]) => {
+    for (const sp of bucket) {
+      if (canEarlyExit && combined.length >= limit) return;
+      combined.push(sp);
+    }
+  };
+  pushBucket(bucket175);
+  pushBucket(bucket150);
+  pushBucket(bucket75);
+  pushBucket(bucket50);
+  pushBucket(bucket25);
+  return canEarlyExit ? combined : combined.slice(0, limit);
+}
+
+function spatialGridKey(cellLat: number, cellLng: number): number {
+  return (
+    (cellLat + SPATIAL_GRID_LAT_OFFSET) * SPATIAL_GRID_LNG_STRIDE +
+    (cellLng + SPATIAL_GRID_LNG_OFFSET)
+  );
+}
+
+function getServicePointSpatialIndex(datasets: SwissStopDatasets): ServicePointSpatialIndex {
+  const servicePoints = datasets.servicePoints;
+  const cached = servicePointSpatialIndexCache.get(datasets);
+  if (
+    cached &&
+    cached.servicePointsRef === servicePoints &&
+    cached.length === servicePoints.length
+  ) {
+    return cached;
+  }
+
+  const cells = new Map<number, number[]>();
+  const overflow: number[] = [];
+  for (let i = 0; i < servicePoints.length; i++) {
+    const sp = servicePoints[i];
+    if (!sp) continue;
+    if (
+      !Number.isFinite(sp.lat) ||
+      !Number.isFinite(sp.lng) ||
+      Math.abs(sp.lat) > 90 ||
+      Math.abs(sp.lng) > 180
+    ) {
+      overflow.push(i);
+      continue;
+    }
+    const cellLat = Math.floor(sp.lat / SPATIAL_GRID_CELL_DEG);
+    const cellLng = Math.floor(sp.lng / SPATIAL_GRID_CELL_DEG);
+    const key = spatialGridKey(cellLat, cellLng);
+    const bucket = cells.get(key);
+    if (bucket) bucket.push(i);
+    else cells.set(key, [i]);
+  }
+
+  const index: ServicePointSpatialIndex = {
+    servicePointsRef: servicePoints,
+    length: servicePoints.length,
+    cells,
+    overflow,
+  };
+  servicePointSpatialIndexCache.set(datasets, index);
+  return index;
+}
+
+function findIndexedNearbyServicePoints(
+  datasets: SwissStopDatasets,
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  limit: number,
+): SwissServicePoint[] {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    Number.isNaN(radiusMeters) ||
+    radiusMeters < 0 ||
+    limit === 0
+  ) {
+    return [];
+  }
+
+  const servicePoints = datasets.servicePoints;
+  const useGrid =
+    Number.isFinite(radiusMeters) &&
+    radiusMeters <= SPATIAL_GRID_MAX_RADIUS_METERS &&
+    Math.abs(lat) < 85 &&
+    Math.abs(lng) <= 180;
+
+  if (useGrid) {
+    const latDeg = radiusMeters / 110_574 + 1e-4;
+    const maxAbsLatRad = (Math.min(89.9, Math.abs(lat) + latDeg) * Math.PI) / 180;
+    const lngDeg = radiusMeters / (110_574 * Math.max(Math.cos(maxAbsLatRad), 0.01)) + 1e-4;
+    if (lng - lngDeg >= -180 && lng + lngDeg <= 180) {
+      const minLatCell = Math.floor((lat - latDeg) / SPATIAL_GRID_CELL_DEG);
+      const maxLatCell = Math.floor((lat + latDeg) / SPATIAL_GRID_CELL_DEG);
+      const minLngCell = Math.floor((lng - lngDeg) / SPATIAL_GRID_CELL_DEG);
+      const maxLngCell = Math.floor((lng + lngDeg) / SPATIAL_GRID_CELL_DEG);
+      const cellCount = (maxLatCell - minLatCell + 1) * (maxLngCell - minLngCell + 1);
+
+      if (cellCount <= SPATIAL_GRID_MAX_CELLS) {
+        const index = getServicePointSpatialIndex(datasets);
+        const matches: Array<{ distance: number; index: number; servicePoint: SwissServicePoint }> =
+          [];
+        for (let cellLat = minLatCell; cellLat <= maxLatCell; cellLat++) {
+          for (let cellLng = minLngCell; cellLng <= maxLngCell; cellLng++) {
+            const bucket = index.cells.get(spatialGridKey(cellLat, cellLng));
+            if (!bucket) continue;
+            for (const spIndex of bucket) {
+              const servicePoint = servicePoints[spIndex];
+              if (!servicePoint) continue;
+              const distance = haversineMeters(lat, lng, servicePoint.lat, servicePoint.lng);
+              if (distance <= radiusMeters) {
+                matches.push({ distance, index: spIndex, servicePoint });
+              }
+            }
+          }
+        }
+        for (const spIndex of index.overflow) {
+          const servicePoint = servicePoints[spIndex];
+          if (!servicePoint) continue;
+          const distance = haversineMeters(lat, lng, servicePoint.lat, servicePoint.lng);
+          if (distance <= radiusMeters) {
+            matches.push({ distance, index: spIndex, servicePoint });
+          }
+        }
+        matches.sort((a, b) => a.distance - b.distance || a.index - b.index);
+        return matches.slice(0, limit).map((entry) => entry.servicePoint);
+      }
+    }
+  }
+
+  const matches: Array<{ distance: number; servicePoint: SwissServicePoint }> = [];
+  for (const servicePoint of servicePoints) {
+    const distance = haversineMeters(lat, lng, servicePoint.lat, servicePoint.lng);
+    if (distance <= radiusMeters) {
+      matches.push({ distance, servicePoint });
+    }
+  }
+  matches.sort((a, b) => a.distance - b.distance);
+  return matches.slice(0, limit).map((entry) => entry.servicePoint);
 }
 
 function buildServicePoints(records: SwissRecord<"service-point">[]): {
@@ -510,6 +1183,7 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     { expiresAt: number; value: SwissOccupancyForecastDataset | null }
   >();
   let occupancyZipCache: { expiresAt: number; archive: SwissOccupancyArchive } | null = null;
+  const occupancyZipCdCache = new WeakMap<SwissOccupancyArchive, ZipCentralDirCache>();
   let occupancyZipLoading: Promise<SwissOccupancyArchive | null> | null = null;
 
   let stopLoading: Promise<SwissStopDatasets> | null = null;
@@ -938,7 +1612,12 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     const archive = await ensureSwissOccupancyArchive().catch(() => null);
     if (!archive) return null;
     const entryName = `${normalizedDate}/operator-${normalizedOperator}.json`;
-    const text = await extractZipEntryText(archive.path, entryName).finally(async () => {
+    const text = await extractZipEntryTextInternal(
+      archive.path,
+      entryName,
+      occupancyZipCdCache.get(archive),
+      (cd) => occupancyZipCdCache.set(archive, cd),
+    ).finally(async () => {
       if (archive.ephemeral) await removeArchive(archive.path);
     });
     let raw: SwissOccupancyForecastDataset | null = null;
@@ -967,32 +1646,7 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     limit: number,
   ): Promise<SwissServicePoint[]> {
     const datasets = await loadSwissStopDatasets();
-    const normalizedQuery = normalizeWhitespace(query);
-    if (!normalizedQuery) return [];
-
-    const scored = datasets.servicePoints
-      .map((servicePoint) => {
-        const haystack = normalizeWhitespace(
-          [
-            servicePoint.name,
-            servicePoint.localityName,
-            servicePoint.municipalityName,
-            servicePoint.didok,
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
-        let score = 0;
-        if (haystack.startsWith(normalizedQuery)) score += 100;
-        if (haystack.includes(normalizedQuery)) score += 50;
-        if (servicePoint.name.toLowerCase() === query.toLowerCase()) score += 25;
-        return { score, servicePoint };
-      })
-      .filter((entry) => entry.score > 0)
-      .sort((a, b) => b.score - a.score || a.servicePoint.name.localeCompare(b.servicePoint.name))
-      .slice(0, limit);
-
-    return scored.map((entry) => entry.servicePoint);
+    return searchIndexedServicePoints(datasets, query, limit);
   }
 
   async function findSwissNearbyServicePoints(
@@ -1002,15 +1656,7 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     limit = 80,
   ): Promise<SwissServicePoint[]> {
     const datasets = await loadSwissStopDatasets();
-    return datasets.servicePoints
-      .map((servicePoint) => ({
-        distance: haversineMeters(lat, lng, servicePoint.lat, servicePoint.lng),
-        servicePoint,
-      }))
-      .filter((entry) => entry.distance <= radiusMeters)
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, limit)
-      .map((entry) => entry.servicePoint);
+    return findIndexedNearbyServicePoints(datasets, lat, lng, radiusMeters, limit);
   }
 
   async function dispose(): Promise<void> {
