@@ -1,5 +1,5 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { buildAttributionPresentation, parseAttributionHtml } from "./attribution-api";
+import { buildAttributionPresentation, parseAttributionHtml } from "./attribution";
 
 export type AttributionNotice = ReturnType<typeof parseAttributionHtml>;
 

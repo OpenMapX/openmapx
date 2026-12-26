@@ -16,6 +16,8 @@ When timetable data is at least two minutes old, look for its age on the journey
 
 A timetable can be available without live departures, prices or accessible routes. Your instance may send the trip to a [hosted planner](../guides/transit-engines.md). Confirm important connections with the transport operator.
 
+To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. The phone app cannot save files yet. Use OpenMapX in the phone's browser for this.
+
 ### Route options
 
 Select vehicle categories to restrict modes or leave the selection empty to allow all. **Fewer transfers** and **Less walking** reorder the available journeys. Wheelchair routing requests accessible paths where the planner supports them. Confirm any missing accessibility information before traveling.

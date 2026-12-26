@@ -446,6 +446,10 @@
       "types": "./src/ops/release-helper-records.ts",
       "default": "./src/ops/release-helper-records.ts"
     },
+    "./calendar-event": {
+      "types": "./src/calendar-event.ts",
+      "default": "./src/calendar-event.ts"
+    },
     "./catalog-pins": {
       "types": "./src/catalog-pins/index.ts",
       "default": "./src/catalog-pins/index.ts"
