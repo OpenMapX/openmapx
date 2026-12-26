@@ -286,12 +286,15 @@ export async function createForegroundNavigation(
     cancelRerouteExpiry();
     cancelRerouteExpiry = () => {};
     if (session?.kind !== "ground" || session.payload.reroute.status !== "in-flight") return;
-    const expiresAtMs = (session.payload.reroute.requestedAtMs ?? 0) + REROUTE_IN_FLIGHT_STALE_MS;
-    cancelRerouteExpiry = device.schedule(
-      () => void coordinatorRef?.expireOverdueReroute(),
-      // A clock that was set back must not stretch the wait.
-      Math.min(Math.max(expiresAtMs - now(), 0), REROUTE_IN_FLIGHT_STALE_MS),
-    );
+    const leftMs =
+      (session.payload.reroute.requestedAtMs ?? 0) + REROUTE_IN_FLIGHT_STALE_MS - now();
+    // The reroute rules also give up a request that a corrected clock puts in the future.
+    if (leftMs <= 0 || leftMs > REROUTE_IN_FLIGHT_STALE_MS) {
+      void coordinatorRef?.expireOverdueReroute();
+      return;
+    }
+    // The clock may be set back while this waits, so the time left is read again then.
+    cancelRerouteExpiry = device.schedule(() => reviewRerouteExpiry(session), leftMs);
   };
   /**
    * `loaded` is the committed row when the caller has just read it. The driver

@@ -314,6 +314,27 @@ describe("reroute guards on the native session", () => {
     expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
   });
 
+  it("still ends a lost request when the clock is set back while it waits", async () => {
+    await relaunchWithUnansweredReroute();
+    await harness.setVisible(true);
+    harness.phone.clock.setBack(5_000);
+    await harness.elapse(REROUTE_IN_FLIGHT_STALE_MS);
+    expect((await ground()).payload.reroute.status).toBe("in-flight");
+
+    await harness.elapse(5_000);
+
+    expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
+  });
+
+  it("drops a request that a clock set back puts in the future", async () => {
+    await relaunchWithUnansweredReroute();
+    harness.phone.clock.setBack(5_000);
+    await harness.setVisible(true);
+    await harness.elapse(0);
+
+    expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
+  });
+
   it("asks again after a request whose answer never came back", async () => {
     await relaunchWithUnansweredReroute();
     harness.phone.network.respond = async (url) =>
