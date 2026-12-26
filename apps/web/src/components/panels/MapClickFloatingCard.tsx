@@ -59,8 +59,10 @@ export function MapClickFloatingCard() {
   // Touch-first screens wider than a phone (tablets, a phone held sideways)
   // get the same actions: touch has no right-click menu to fall back on.
   const touchFirst = useMediaQuery("(pointer: coarse)");
-  const { clickedLngLat, setClickedLngLat } = useMapClickStore();
-  const { setQuery, setIsFocused } = useSearchStore();
+  const clickedLngLat = useMapClickStore((s) => s.clickedLngLat);
+  const setClickedLngLat = useMapClickStore((s) => s.setClickedLngLat);
+  const setQuery = useSearchStore((s) => s.setQuery);
+  const setIsFocused = useSearchStore((s) => s.setIsFocused);
   const { flyTo, mapRef } = useMap();
   const { saveAt } = useSaveParking();
   const [feedback, setFeedback] = useState<string | null>(null);

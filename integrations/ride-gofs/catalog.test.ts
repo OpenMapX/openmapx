@@ -1,6 +1,6 @@
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
-import { createGofsCatalog } from "./catalog.js";
+import { createGofsCatalog, FEED_PROBE_TIMEOUT_MS } from "./catalog.js";
 
 const UPSTREAM = {
   systems: [
@@ -143,6 +143,75 @@ describe("resolveFeeds", () => {
     const { catalog, fetchJson } = catalogWith({ useUpstreamCatalog: false });
     await catalog.resolveFeeds();
     expect(fetchJson.mock.calls.map(([u]) => u)).not.toContain(UPSTREAM_URL);
+  });
+
+  it("drops a hung feed after its per-probe timeout while keeping all healthy sibling feeds", async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = createMockIntegrationContext({
+        id: "ride-gofs",
+        config: {
+          useUpstreamCatalog: false,
+          feeds: [
+            { id: "healthy-1", name: "Healthy 1", url: "https://h1.example/gofs.json" },
+            { id: "blackhole", name: "Blackhole", url: "https://blackhole.example/gofs.json" },
+            { id: "healthy-2", name: "Healthy 2", url: "https://h2.example/gofs.json" },
+            { id: "healthy-3", name: "Healthy 3", url: "https://h3.example/gofs.json" },
+          ],
+        },
+      });
+      const fetchJson = vi.fn(async (url: string) => {
+        if (url.includes("blackhole.example")) return new Promise(() => {});
+        return { data: { en: { feeds: [{ name: "zones", url: "https://x/z" }] } } };
+      });
+
+      const pending = createGofsCatalog(ctx, fetchJson).resolveFeeds();
+      await vi.advanceTimersByTimeAsync(FEED_PROBE_TIMEOUT_MS + 10);
+      const feeds = await pending;
+
+      expect(feeds.map((f) => f.id)).toEqual(["healthy-1", "healthy-2", "healthy-3"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels in-flight probes cleanly on abort without writing late cache entries", async () => {
+    const store = new Map<string, unknown>();
+    const cacheSet = vi.fn(async (k: string, v: unknown) => {
+      store.set(k, v);
+    });
+    const ctx = createMockIntegrationContext({
+      id: "ride-gofs",
+      config: {
+        useUpstreamCatalog: false,
+        feeds: [{ id: "slow", name: "Slow", url: "https://slow.example/gofs.json" }],
+      },
+      cache: {
+        get: async (k: string) => (store.get(k) ?? null) as never,
+        set: cacheSet,
+        del: async (k: string) => void store.delete(k),
+        withCache: async <T>(_k: string, _t: number, fn: (signal: AbortSignal) => Promise<T>) =>
+          fn(new AbortController().signal),
+      },
+    });
+
+    const controller = new AbortController();
+    let resolveProbe!: (value: unknown) => void;
+    const fetchJson = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        }),
+    );
+
+    const pending = createGofsCatalog(ctx, fetchJson).resolveFeeds({ signal: controller.signal });
+    await vi.waitFor(() => expect(fetchJson).toHaveBeenCalledTimes(1));
+    controller.abort();
+    expect(await pending).toEqual([]);
+
+    resolveProbe({ data: { en: { feeds: [{ name: "zones", url: "https://x/z" }] } } });
+    await new Promise((r) => setImmediate(r));
+    expect(cacheSet).not.toHaveBeenCalled();
   });
 });
 

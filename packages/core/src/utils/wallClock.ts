@@ -1,3 +1,5 @@
+import { createBoundedIntlCache } from "./intlCache";
+
 /**
  * Wall-clock time in an IANA zone, through `Intl` alone: no zone database of
  * its own, so headless code (the navigation engine) can use it.
@@ -13,28 +15,73 @@ type WallClockParts = {
 };
 
 const WALL_CLOCK_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
+const partsFormatters = createBoundedIntlCache<Intl.DateTimeFormat, typeof Intl.DateTimeFormat>();
+const shortOffsetFormatters = createBoundedIntlCache<
+  Intl.DateTimeFormat,
+  typeof Intl.DateTimeFormat
+>();
+
+function getPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = partsFormatters.get(Intl.DateTimeFormat, timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    partsFormatters.set(Intl.DateTimeFormat, timeZone, formatter);
+  }
+  return formatter;
+}
+
+function getShortOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = shortOffsetFormatters.get(Intl.DateTimeFormat, timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    });
+    shortOffsetFormatters.set(Intl.DateTimeFormat, timeZone, formatter);
+  }
+  return formatter;
+}
 
 function partsAt(timeZone: string, instantMs: number): WallClockParts {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(instantMs));
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value);
-  return {
-    year: value("year"),
-    month: value("month"),
-    day: value("day"),
-    hour: value("hour"),
-    minute: value("minute"),
-    second: value("second"),
-  };
+  const parts = getPartsFormatter(timeZone).formatToParts(new Date(instantMs));
+  let year = Number.NaN;
+  let month = Number.NaN;
+  let day = Number.NaN;
+  let hour = Number.NaN;
+  let minute = Number.NaN;
+  let second = Number.NaN;
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value);
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "second":
+        second = Number(part.value);
+        break;
+    }
+  }
+  return { year, month, day, hour, minute, second };
 }
 
 function compareWallClock(left: WallClockParts, right: WallClockParts): number {
@@ -46,10 +93,7 @@ function compareWallClock(left: WallClockParts, right: WallClockParts): number {
 
 /** Minutes `timeZone` is ahead of UTC at the given instant (DST-aware). */
 function timeZoneOffsetMinutes(timeZone: string, utcMs: number): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "shortOffset",
-  }).formatToParts(new Date(utcMs));
+  const parts = getShortOffsetFormatter(timeZone).formatToParts(new Date(utcMs));
   const label = parts.find((part) => part.type === "timeZoneName")?.value ?? "GMT+0";
   const match = label.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
   if (!match) return 0;

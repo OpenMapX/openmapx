@@ -92,8 +92,41 @@ export type RegisteredIntegrationRoute = {
   score: number;
 };
 
-let integrationRoutes: RegisteredIntegrationRoute[] = [];
-let stagedIntegrationRoutes: RegisteredIntegrationRoute[] | null = null;
+type CompiledSegment =
+  | { kind: "wildcard" }
+  | { kind: "static"; value: string }
+  | { kind: "param"; name: string }
+  | { kind: "regex"; re: RegExp; names: string[] };
+
+interface CompiledRoute {
+  route: RegisteredIntegrationRoute;
+  order: number;
+  isStatic: boolean;
+  /** Index of the first `*` segment, or -1 if the route has no wildcard. */
+  wildcardIndex: number;
+  segments: CompiledSegment[];
+}
+
+interface RouteBucket {
+  /** Highest-priority static route per normalized path. */
+  exact: Map<string, CompiledRoute>;
+  /** Parameterized and wildcard routes sorted by score desc, then registration order asc. */
+  dynamic: CompiledRoute[];
+  /** Highest score among `dynamic` routes, or -Infinity when empty. */
+  maxDynamicScore: number;
+}
+
+interface RouteTable {
+  byIntegration: Map<string, Map<string, RouteBucket>>;
+  nextOrder: number;
+}
+
+function createRouteTable(): RouteTable {
+  return { byIntegration: new Map(), nextOrder: 0 };
+}
+
+let liveRouteTable: RouteTable = createRouteTable();
+let stagedRouteTable: RouteTable | null = null;
 export const ROUTE_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"] as const;
 // biome-ignore lint/suspicious/noExplicitAny: accept any Fastify logger variant
 let _routeDispatcherFastify: FastifyInstance<any, any, any, any> | null = null;
@@ -132,6 +165,54 @@ function routeScore(path: string): number {
     }, path.length);
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compileRoute(route: RegisteredIntegrationRoute, order: number): CompiledRoute {
+  const rawSegments = route.path === "/" ? [] : route.path.slice(1).split("/");
+  const segments: CompiledSegment[] = [];
+  let isStatic = true;
+  let wildcardIndex = -1;
+
+  for (let i = 0; i < rawSegments.length; i++) {
+    const seg = rawSegments[i] ?? "";
+    if (seg === "*") {
+      isStatic = false;
+      wildcardIndex = i;
+      segments.push({ kind: "wildcard" });
+      break;
+    }
+
+    const singleParam = /^:([A-Za-z_$][\w$]*)$/.exec(seg);
+    if (singleParam?.[1]) {
+      isStatic = false;
+      segments.push({ kind: "param", name: singleParam[1] });
+      continue;
+    }
+
+    if (seg.includes(":")) {
+      const names: string[] = [];
+      const regexSource = escapeRegex(seg).replace(
+        /:([A-Za-z_$][\w$]*)/g,
+        (_full, name: string) => {
+          names.push(name);
+          return "([^/]+)";
+        },
+      );
+      if (names.length > 0) {
+        isStatic = false;
+        segments.push({ kind: "regex", re: new RegExp(`^${regexSource}$`), names });
+        continue;
+      }
+    }
+
+    segments.push({ kind: "static", value: seg });
+  }
+
+  return { route, order, isStatic, wildcardIndex, segments };
+}
+
 export function registerIntegrationRoute<Path extends string>(
   integrationId: string,
   method: string,
@@ -139,16 +220,45 @@ export function registerIntegrationRoute<Path extends string>(
   handler: RouteHandler<RouteParams<Path>>,
   options?: RouteOptions,
 ): void {
-  const target = stagedIntegrationRoutes ?? integrationRoutes;
-  target.push({
+  const table = stagedRouteTable ?? liveRouteTable;
+  const normalizedMethod = method.toUpperCase();
+  const normalizedPath = normalizeRoutePath(path);
+  const route: RegisteredIntegrationRoute = {
     integrationId,
-    method: method.toUpperCase(),
-    path: normalizeRoutePath(path),
+    method: normalizedMethod,
+    path: normalizedPath,
     handler: storedRouteHandler(handler),
     options,
     score: routeScore(path),
-  });
-  target.sort((a, b) => b.score - a.score);
+  };
+  const compiled = compileRoute(route, table.nextOrder++);
+
+  let byMethod = table.byIntegration.get(integrationId);
+  if (!byMethod) {
+    byMethod = new Map();
+    table.byIntegration.set(integrationId, byMethod);
+  }
+  let bucket = byMethod.get(normalizedMethod);
+  if (!bucket) {
+    bucket = { exact: new Map(), dynamic: [], maxDynamicScore: Number.NEGATIVE_INFINITY };
+    byMethod.set(normalizedMethod, bucket);
+  }
+
+  if (compiled.isStatic) {
+    const existing = bucket.exact.get(normalizedPath);
+    if (!existing || route.score > existing.route.score) {
+      bucket.exact.set(normalizedPath, compiled);
+    }
+    return;
+  }
+
+  // Keep dynamic routes sorted by score desc, registration order asc (stable).
+  let insertAt = bucket.dynamic.length;
+  while (insertAt > 0 && (bucket.dynamic[insertAt - 1]?.route.score ?? 0) < route.score) {
+    insertAt--;
+  }
+  bucket.dynamic.splice(insertAt, 0, compiled);
+  bucket.maxDynamicScore = bucket.dynamic[0]?.route.score ?? Number.NEGATIVE_INFINITY;
 }
 
 /**
@@ -156,53 +266,53 @@ export function registerIntegrationRoute<Path extends string>(
  * currently go to: the staged one while staging is active, the live one otherwise.
  */
 export function dropIntegrationRoutes(integrationId: string): void {
-  const kept = (stagedIntegrationRoutes ?? integrationRoutes).filter(
-    (route) => route.integrationId !== integrationId,
-  );
-  if (stagedIntegrationRoutes) stagedIntegrationRoutes = kept;
-  else integrationRoutes = kept;
+  (stagedRouteTable ?? liveRouteTable).byIntegration.delete(integrationId);
 }
 
 export function resetIntegrationRoutes(): void {
-  integrationRoutes = [];
-  stagedIntegrationRoutes = null;
+  liveRouteTable = createRouteTable();
+  stagedRouteTable = null;
 }
 
 /** Begin collecting a detached route table for an integration reload. */
 export function beginIntegrationRouteStaging(): void {
-  if (stagedIntegrationRoutes) throw new Error("integration route staging is already active");
-  stagedIntegrationRoutes = [];
+  if (stagedRouteTable) throw new Error("integration route staging is already active");
+  stagedRouteTable = createRouteTable();
 }
 
 /** Atomically make the fully built staged route table visible to dispatchers. */
 export function commitIntegrationRouteStaging(): void {
-  if (!stagedIntegrationRoutes) throw new Error("integration route staging is not active");
-  integrationRoutes = stagedIntegrationRoutes;
-  stagedIntegrationRoutes = null;
+  if (!stagedRouteTable) throw new Error("integration route staging is not active");
+  liveRouteTable = stagedRouteTable;
+  stagedRouteTable = null;
 }
 
 /** Discard a failed staged route table, leaving active dispatch unchanged. */
 export function rollbackIntegrationRouteStaging(): void {
-  stagedIntegrationRoutes = null;
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  stagedRouteTable = null;
 }
 
 /**
- * Matches against the raw, still percent-encoded path, so an encoded `/` inside
- * a param stays inside its segment. Captures come back encoded; the dispatcher
- * decodes each exactly once.
+ * Matches a pre-compiled dynamic route against the raw, still percent-encoded
+ * path segments, so an encoded `/` inside a param stays inside its segment.
+ * Captures come back encoded; the dispatcher decodes each exactly once.
  */
-function matchRoutePath(pattern: string, path: string): Record<string, string> | null {
-  const patternSegments = pattern === "/" ? [] : pattern.slice(1).split("/");
-  const pathSegments = path === "/" ? [] : path.slice(1).split("/");
-  const params: Record<string, string> = {};
+function matchCompiledDynamic(
+  candidate: CompiledRoute,
+  pathSegments: string[],
+): Record<string, string> | null {
+  const { segments, wildcardIndex } = candidate;
+  if (wildcardIndex === -1) {
+    if (pathSegments.length !== segments.length) return null;
+  } else if (pathSegments.length < wildcardIndex) {
+    return null;
+  }
 
-  for (let i = 0; i < patternSegments.length; i++) {
-    const patternSegment = patternSegments[i];
-    if (patternSegment === "*") {
+  const params: Record<string, string> = {};
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg) return null;
+    if (seg.kind === "wildcard") {
       params["*"] = pathSegments.slice(i).join("/");
       return params;
     }
@@ -210,38 +320,64 @@ function matchRoutePath(pattern: string, path: string): Record<string, string> |
     const pathSegment = pathSegments[i];
     if (pathSegment === undefined) return null;
 
-    const names: string[] = [];
-    const regexSource = escapeRegex(patternSegment ?? "").replace(
-      /:([A-Za-z_$][\w$]*)/g,
-      (_full, name: string) => {
-        names.push(name);
-        return "([^/]+)";
-      },
-    );
-    const match = pathSegment.match(new RegExp(`^${regexSource}$`));
-    if (!match) return null;
-    for (const [j, name] of names.entries()) {
-      const captured = match[j + 1];
-      if (captured !== undefined) params[name] = captured;
+    if (seg.kind === "static") {
+      if (pathSegment !== seg.value) return null;
+    } else if (seg.kind === "param") {
+      if (pathSegment.length === 0) return null;
+      params[seg.name] = pathSegment;
+    } else {
+      const match = seg.re.exec(pathSegment);
+      if (!match) return null;
+      for (let j = 0; j < seg.names.length; j++) {
+        const name = seg.names[j];
+        const captured = match[j + 1];
+        if (name !== undefined && captured !== undefined) params[name] = captured;
+      }
     }
   }
 
-  return patternSegments.length === pathSegments.length ? params : null;
+  return params;
 }
 
-function findIntegrationRoute(
+export function findIntegrationRoute(
   integrationId: string,
   method: string,
   path: string,
 ): { route: RegisteredIntegrationRoute; params: Record<string, string> } | null {
-  const normalizedMethod = method.toUpperCase() === "HEAD" ? "GET" : method.toUpperCase();
+  const upperMethod = method.toUpperCase();
+  const normalizedMethod = upperMethod === "HEAD" ? "GET" : upperMethod;
+  const bucket = liveRouteTable.byIntegration.get(integrationId)?.get(normalizedMethod);
+  if (!bucket) return null;
+
   const normalizedPath = normalizeRoutePath(path);
-  for (const route of integrationRoutes) {
-    if (route.integrationId !== integrationId || route.method !== normalizedMethod) continue;
-    const params = matchRoutePath(route.path, normalizedPath);
-    if (params) return { route, params };
+  const exact = bucket.exact.get(normalizedPath);
+  const firstDynamic = bucket.dynamic[0];
+
+  if (
+    exact &&
+    (!firstDynamic ||
+      exact.route.score > bucket.maxDynamicScore ||
+      (exact.route.score === bucket.maxDynamicScore && exact.order < firstDynamic.order))
+  ) {
+    return { route: exact.route, params: {} };
   }
-  return null;
+
+  if (bucket.dynamic.length > 0) {
+    const pathSegments = normalizedPath === "/" ? [] : normalizedPath.slice(1).split("/");
+    for (const candidate of bucket.dynamic) {
+      if (
+        exact &&
+        (candidate.route.score < exact.route.score ||
+          (candidate.route.score === exact.route.score && candidate.order > exact.order))
+      ) {
+        return { route: exact.route, params: {} };
+      }
+      const params = matchCompiledDynamic(candidate, pathSegments);
+      if (params !== null) return { route: candidate.route, params };
+    }
+  }
+
+  return exact ? { route: exact.route, params: {} } : null;
 }
 
 /**

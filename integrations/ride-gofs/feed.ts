@@ -14,7 +14,16 @@ import type { GofsAuth, GofsFeedConfig, GofsPointQuery, GofsStaticFeed } from ".
 const DEFAULT_STATIC_TTL_SECONDS = 3600;
 const MIN_TTL_SECONDS = 60;
 
-export type GofsFetchJson = (url: string, headers?: Record<string, string>) => Promise<unknown>;
+export interface GofsFetchOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export type GofsFetchJson = (
+  url: string,
+  headers?: Record<string, string>,
+  options?: GofsFetchOptions,
+) => Promise<unknown>;
 
 /**
  * Feed URLs come from a third-party registry and from operator input, so every
@@ -28,9 +37,11 @@ export type GofsFetchJson = (url: string, headers?: Record<string, string>) => P
  *
  * GOFS feeds are feed downloads, so the operator's private feed mirrors apply.
  */
-const defaultFetchJson: GofsFetchJson = (url, headers) =>
+const defaultFetchJson: GofsFetchJson = (url, headers, options) =>
   safeFetchJson(url, {
     headers,
+    signal: options?.signal,
+    timeoutMs: options?.timeoutMs,
     allowPrivateHosts: privateFeedHostAllowlist(),
     allowedRedirectHosts:
       headers && Object.keys(headers).length > 0 ? [new URL(url).hostname] : undefined,

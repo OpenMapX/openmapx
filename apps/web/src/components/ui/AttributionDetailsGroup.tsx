@@ -2,7 +2,15 @@
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { mergeAttributionDetails } from "@openmapx/core/attribution";
-import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
 import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
@@ -14,6 +22,143 @@ import {
   type AttributionGroupPlacement,
 } from "./attributionGroupContext";
 import { projectPlaceListCredits } from "./placeListNotices";
+
+interface AttributionGroupStore {
+  members: Map<string, string>;
+  refCounts: Map<string, number>;
+  mutationSeq: number;
+  notify: (() => void) | null;
+  register: (id: string, snapshot: string | null) => void;
+}
+
+function createAttributionGroupStore(): AttributionGroupStore {
+  const store: AttributionGroupStore = {
+    members: new Map(),
+    refCounts: new Map(),
+    mutationSeq: 0,
+    notify: null,
+    register(id, snapshot) {
+      const prev = store.members.get(id);
+      if ((prev ?? null) === snapshot) return;
+      let uniqueChanged = false;
+      if (prev !== undefined) {
+        const nextCount = (store.refCounts.get(prev) ?? 1) - 1;
+        if (nextCount <= 0) {
+          store.refCounts.delete(prev);
+          uniqueChanged = true;
+        } else {
+          store.refCounts.set(prev, nextCount);
+        }
+      }
+      if (snapshot) {
+        store.members.set(id, snapshot);
+        const prevCount = store.refCounts.get(snapshot) ?? 0;
+        if (prevCount === 0) uniqueChanged = true;
+        store.refCounts.set(snapshot, prevCount + 1);
+      } else {
+        store.members.delete(id);
+      }
+      if (uniqueChanged) {
+        store.mutationSeq += 1;
+        store.notify?.();
+      }
+    },
+  };
+  return store;
+}
+
+/** Leaf subscriber so unique-credit updates re-render only the footer, never traversing group children. */
+function AttributionDetailsFooter({
+  store,
+  owner,
+  placement,
+  label,
+  footerSx,
+}: {
+  store: AttributionGroupStore;
+  owner: RefObject<HTMLDivElement | null>;
+  placement?: AttributionGroupPlacement;
+  label?: string;
+  footerSx?: SxProps<Theme>;
+}) {
+  const outlet = useContext(DetailChromeContext)?.listCreditsOutlet;
+  const pendingFlushRef = useRef(false);
+  const [version, setVersion] = useState(() => store.mutationSeq);
+  const versionRef = useRef(version);
+  versionRef.current = version;
+
+  useLayoutEffect(() => {
+    const flush = () => {
+      if (pendingFlushRef.current) return;
+      pendingFlushRef.current = true;
+      setVersion(() => {
+        pendingFlushRef.current = false;
+        return store.mutationSeq;
+      });
+    };
+    store.notify = flush;
+    if (store.mutationSeq !== versionRef.current) flush();
+    return () => {
+      if (store.notify === flush) store.notify = null;
+      pendingFlushRef.current = false;
+    };
+  }, [store]);
+
+  const { entries, logos, listNotices, mapEligible } = useMemo(() => {
+    void version;
+    const values = Array.from(
+      store.refCounts.keys(),
+      (snapshot) => JSON.parse(snapshot) as AttributionGroupContribution,
+    );
+    return {
+      entries: mergeAttributionDetails(values.flatMap((value) => value.entries)),
+      logos: values.flatMap((value) => value.logos),
+      listNotices: [...new Set(values.flatMap((value) => value.listNotices ?? []))],
+      mapEligible: values.every((value) => value.mapEligible),
+    };
+  }, [store, version]);
+
+  const map = useVisibleMapCredits((state) => (listNotices.length ? state.credits : null));
+  const { notices, covered } = useMemo(
+    () => projectPlaceListCredits(listNotices, entries, mapEligible, map),
+    [listNotices, entries, mapEligible, map],
+  );
+
+  if (!entries.length && !logos.length) return null;
+
+  return (
+    <AttributionDetails
+      entries={entries}
+      logos={logos}
+      fallbackFocusTarget={owner}
+      renderTrigger={(trigger, open) => {
+        if (covered && !open) return null;
+        const row = (
+          <AttributionRow
+            inset
+            notices={notices}
+            label={label}
+            action={trigger}
+            sx={[
+              notices.length > 0 && {
+                position: "sticky",
+                bottom: 0,
+                zIndex: 1,
+                bgcolor: "background.paper",
+                borderTop: 1,
+                borderColor: "divider",
+              },
+              ...(Array.isArray(footerSx) ? footerSx : footerSx ? [footerSx] : []),
+            ]}
+          />
+        );
+        // The sheet's own scrollport can extend below the screen until
+        // fully expanded. Only a visible notice needs the pinned slot.
+        return placement === "footer" && notices.length && outlet ? createPortal(row, outlet) : row;
+      }}
+    />
+  );
+}
 
 /** Share one disclosure. Only opted-in place notices can leave a row. */
 export function AttributionDetailsGroup({
@@ -29,73 +174,24 @@ export function AttributionDetailsGroup({
   label?: string;
   footerSx?: SxProps<Theme>;
 }) {
-  const outlet = useContext(DetailChromeContext)?.listCreditsOutlet;
-  const [members, setMembers] = useState(new Map<string, string>());
+  const storeRef = useRef<AttributionGroupStore | null>(null);
+  if (!storeRef.current) storeRef.current = createAttributionGroupStore();
+  const store = storeRef.current;
   const owner = useRef<HTMLDivElement>(null);
-  const register = useCallback((id: string, snapshot: string | null) => {
-    setMembers((previous) => {
-      if ((previous.get(id) ?? null) === snapshot) return previous;
-      const next = new Map(previous);
-      if (snapshot) next.set(id, snapshot);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-  const { entries, logos, listNotices, mapEligible } = useMemo(() => {
-    const values = Array.from(
-      new Set(members.values()),
-      (snapshot) => JSON.parse(snapshot) as AttributionGroupContribution,
-    );
-    return {
-      entries: mergeAttributionDetails(values.flatMap((value) => value.entries)),
-      logos: values.flatMap((value) => value.logos),
-      listNotices: [...new Set(values.flatMap((value) => value.listNotices ?? []))],
-      mapEligible: values.every((value) => value.mapEligible),
-    };
-  }, [members]);
-  const map = useVisibleMapCredits((state) => (listNotices.length ? state.credits : null));
-  const { notices, covered } = useMemo(
-    () => projectPlaceListCredits(listNotices, entries, mapEligible, map),
-    [listNotices, entries, mapEligible, map],
-  );
-  const context = useMemo(() => ({ register, members }), [register, members]);
+  // Keep context identity stable so row updates do not broadcast re-renders to siblings.
+  const context = useMemo(() => ({ register: store.register }), [store]);
   return (
     <Box ref={owner} sx={{ display: "contents" }}>
       <AttributionGroupContext.Provider value={active ? context : null}>
         {children}
       </AttributionGroupContext.Provider>
-      {active && (entries.length > 0 || logos.length > 0) && (
-        <AttributionDetails
-          entries={entries}
-          logos={logos}
-          fallbackFocusTarget={owner}
-          renderTrigger={(trigger, open) => {
-            if (covered && !open) return null;
-            const row = (
-              <AttributionRow
-                inset
-                notices={notices}
-                label={label}
-                action={trigger}
-                sx={[
-                  notices.length > 0 && {
-                    position: "sticky",
-                    bottom: 0,
-                    zIndex: 1,
-                    bgcolor: "background.paper",
-                    borderTop: 1,
-                    borderColor: "divider",
-                  },
-                  ...(Array.isArray(footerSx) ? footerSx : footerSx ? [footerSx] : []),
-                ]}
-              />
-            );
-            // The sheet's own scrollport can extend below the screen until
-            // fully expanded. Only a visible notice needs the pinned slot.
-            return placement === "footer" && notices.length && outlet
-              ? createPortal(row, outlet)
-              : row;
-          }}
+      {active && (
+        <AttributionDetailsFooter
+          store={store}
+          owner={owner}
+          placement={placement}
+          label={label}
+          footerSx={footerSx}
         />
       )}
     </Box>

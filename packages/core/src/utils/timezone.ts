@@ -1,5 +1,13 @@
+import { createBoundedIntlCache } from "./intlCache";
+
 export { timeZoneAt } from "./timeZoneAt";
 export { localDateInZone, zonedWallClockToInstant } from "./wallClock";
+
+const offsetFormatters = createBoundedIntlCache<Intl.DateTimeFormat, typeof Intl.DateTimeFormat>();
+const clockInZoneFormatters = createBoundedIntlCache<
+  Intl.DateTimeFormat,
+  typeof Intl.DateTimeFormat
+>();
 
 /**
  * Minutes east of UTC for `timeZone` at `date`, or `null` when `timeZone`
@@ -10,28 +18,39 @@ export { localDateInZone, zonedWallClockToInstant } from "./wallClock";
  * rather than throwing.
  */
 export function tzOffsetMinutes(date: Date, timeZone: string): number | null {
-  // Validated up front, independent of which `timeZoneName` variant works
-  // below: a RangeError from the formatter can mean either "bad zone id" or
-  // "unrecognized option value", and only the latter should fall through to
-  // the shortOffset retry. Checking the zone id in isolation first means a
-  // genuinely invalid id still returns null even with the retry in place.
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-  } catch {
-    return null;
-  }
-
-  // Safari 16.0-16.3 throws on "longOffset" (added later than "shortOffset").
-  // shortOffset renders the same "GMT+H[:mm]" shape the regex below already
-  // parses, just without longOffset's guaranteed leading zero/":00" minutes,
-  // so no separate parsing path is needed for the fallback.
   let formatted: string | null = null;
-  for (const timeZoneName of ["longOffset", "shortOffset"] as const) {
+  const cached = offsetFormatters.get(Intl.DateTimeFormat, timeZone);
+  if (cached !== undefined) {
     try {
-      formatted = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName }).format(date);
-      break;
+      formatted = cached.format(date);
     } catch {
-      // Try the next variant.
+      return null;
+    }
+  } else {
+    // Validated up front, independent of which `timeZoneName` variant works
+    // below: a RangeError from the formatter can mean either "bad zone id" or
+    // "unrecognized option value", and only the latter should fall through to
+    // the shortOffset retry. Checking the zone id in isolation first means a
+    // genuinely invalid id still returns null even with the retry in place.
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone });
+    } catch {
+      return null;
+    }
+
+    // Safari 16.0-16.3 throws on "longOffset" (added later than "shortOffset").
+    // shortOffset renders the same "GMT+H[:mm]" shape the regex below already
+    // parses, just without longOffset's guaranteed leading zero/":00" minutes,
+    // so no separate parsing path is needed for the fallback.
+    for (const timeZoneName of ["longOffset", "shortOffset"] as const) {
+      try {
+        const candidate = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName });
+        formatted = candidate.format(date);
+        offsetFormatters.set(Intl.DateTimeFormat, timeZone, candidate);
+        break;
+      } catch {
+        // Try the next variant.
+      }
     }
   }
   if (formatted === null) return null;
@@ -101,13 +120,19 @@ export function tzDiffMinutes(date: Date, from: string, to: string): number | nu
  * isn't a zone id the platform recognizes.
  */
 export function formatInTimeZone(date: Date, timeZone: string, locale?: string): string | null {
+  const key = `${locale === undefined ? "\0" : `l:${locale}`}\0${timeZone}`;
   try {
-    return new Intl.DateTimeFormat(locale, {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(date);
+    let formatter = clockInZoneFormatters.get(Intl.DateTimeFormat, key);
+    if (formatter === undefined) {
+      formatter = new Intl.DateTimeFormat(locale, {
+        timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+      clockInZoneFormatters.set(Intl.DateTimeFormat, key, formatter);
+    }
+    return formatter.format(date);
   } catch {
     return null;
   }

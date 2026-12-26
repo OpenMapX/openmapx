@@ -50,6 +50,116 @@ const TRAFFIC_TILE_HEADER_SIZE = 32;
 // whole traffic tile — silently dropping every live speed in it.
 const TRAFFIC_TILE_LAST_UPDATE_OFFSET = 8;
 const TRAFFIC_SPEED_RECORD_SIZE = 8;
+/** Max untouched-edge gap (32 KiB) to coalesce inside one tile read-modify-write batch. */
+const TILE_BATCH_MAX_GAP_RECORDS = 4096;
+/** Max batch buffer size (1 MiB, matching the `clearAll` recovery chunk size). */
+const TILE_BATCH_MAX_RECORDS = 131_072;
+
+const MAX_ENCODED_SPEED_BUCKET = 126;
+const CLEARED_SPEED_RECORD = encodeTrafficSpeed(null);
+const CLOSED_SPEED_RECORD = encodeClosedTrafficSpeed();
+const speedRecordCache: Array<Buffer | undefined> = new Array(MAX_ENCODED_SPEED_BUCKET + 1);
+
+function cachedTrafficSpeedRecord(kph: number | null): Buffer {
+  if (kph === null || !Number.isFinite(kph) || kph < 2) return CLEARED_SPEED_RECORD;
+  const bucket = Math.min(Math.floor(kph / 2), MAX_ENCODED_SPEED_BUCKET);
+  let cached = speedRecordCache[bucket];
+  if (cached === undefined) {
+    cached = encodeTrafficSpeed(bucket * 2);
+    speedRecordCache[bucket] = cached;
+  }
+  return cached;
+}
+
+interface TileRecordUpdate {
+  index: number;
+  record: Buffer;
+}
+
+function readFullSync(fd: number, buf: Buffer, length: number, position: number): void {
+  let offset = 0;
+  while (offset < length) {
+    const n = readSync(fd, buf, offset, length - offset, position + offset);
+    if (n <= 0) throw new Error("Truncated traffic records during batched update");
+    offset += n;
+  }
+}
+
+function writeFullSync(fd: number, buf: Buffer, length: number, position: number): void {
+  let offset = 0;
+  while (offset < length) {
+    const n = writeSync(fd, buf, offset, length - offset, position + offset);
+    if (n <= 0) throw new Error("Short write to traffic tar");
+    offset += n;
+  }
+}
+
+/**
+ * Flushes per-tile record updates into `fd`, coalescing nearby edge writes
+ * within each tile into bounded read-modify-write chunks (up to 1 MiB).
+ * Single-edge updates write 8 bytes directly with zero read overhead, and
+ * fully contiguous spans skip the read entirely. Never touches tile headers.
+ */
+function flushTileRecordUpdates(fd: number, updatesByTile: Map<number, TileRecordUpdate[]>): void {
+  if (updatesByTile.size === 0) return;
+
+  const tileOffsets = [...updatesByTile.keys()].sort((a, b) => a - b);
+  let scratch = Buffer.alloc(0);
+
+  for (const dataOffset of tileOffsets) {
+    const updates = updatesByTile.get(dataOffset);
+    if (!updates || updates.length === 0) continue;
+
+    const recordsBase = dataOffset + TRAFFIC_TILE_HEADER_SIZE;
+    if (updates.length === 1) {
+      const only = updates[0] as TileRecordUpdate;
+      writeFullSync(
+        fd,
+        only.record,
+        TRAFFIC_SPEED_RECORD_SIZE,
+        recordsBase + only.index * TRAFFIC_SPEED_RECORD_SIZE,
+      );
+      continue;
+    }
+
+    updates.sort((a, b) => a.index - b.index);
+
+    let i = 0;
+    while (i < updates.length) {
+      const first = updates[i] as TileRecordUpdate;
+      const startIndex = first.index;
+      let endIndex = startIndex;
+      let j = i + 1;
+      while (j < updates.length) {
+        const nextIndex = (updates[j] as TileRecordUpdate).index;
+        const gap = nextIndex - endIndex - 1;
+        const nextSpan = nextIndex - startIndex + 1;
+        if (gap > TILE_BATCH_MAX_GAP_RECORDS || nextSpan > TILE_BATCH_MAX_RECORDS) break;
+        endIndex = nextIndex;
+        j++;
+      }
+
+      const countInRun = j - i;
+      const fileOffset = recordsBase + startIndex * TRAFFIC_SPEED_RECORD_SIZE;
+      if (countInRun === 1) {
+        writeFullSync(fd, first.record, TRAFFIC_SPEED_RECORD_SIZE, fileOffset);
+      } else {
+        const spanRecords = endIndex - startIndex + 1;
+        const spanBytes = spanRecords * TRAFFIC_SPEED_RECORD_SIZE;
+        if (scratch.length < spanBytes) scratch = Buffer.allocUnsafe(spanBytes);
+        if (countInRun < spanRecords) {
+          readFullSync(fd, scratch, spanBytes, fileOffset);
+        }
+        for (let k = i; k < j; k++) {
+          const update = updates[k] as TileRecordUpdate;
+          update.record.copy(scratch, (update.index - startIndex) * TRAFFIC_SPEED_RECORD_SIZE);
+        }
+        writeFullSync(fd, scratch, spanBytes, fileOffset);
+      }
+      i = j;
+    }
+  }
+}
 
 /**
  * Longest lease one write may grant. Valhalla's watchdog stops the engine when
@@ -513,7 +623,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         clearAll = true;
       }
     }
-    const clearedRecord = encodeTrafficSpeed(null);
+    const clearedRecord = CLEARED_SPEED_RECORD;
 
     let matched = 0;
     let written = 0;
@@ -730,9 +840,19 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       }
     }
     if (validUntil <= Date.now()) planned.clear();
+    const updatesByTile = new Map<number, TileRecordUpdate[]>();
+    const queueTileUpdate = (dataOffset: number, index: number, record: Buffer): void => {
+      let tileUpdates = updatesByTile.get(dataOffset);
+      if (tileUpdates === undefined) {
+        tileUpdates = [];
+        updatesByTile.set(dataOffset, tileUpdates);
+      }
+      tileUpdates.push({ index, record });
+    };
+
     for (const { offset, kph, closed, capped, contributorIds, shortcut } of planned.values()) {
-      const record = closed ? encodeClosedTrafficSpeed() : encodeTrafficSpeed(kph);
-      writeSync(fd, record, 0, TRAFFIC_SPEED_RECORD_SIZE, offset.recordOffset);
+      const record = closed ? CLOSED_SPEED_RECORD : cachedTrafficSpeedRecord(kph);
+      queueTileUpdate(offset.dataOffset, offset.identity.index, record);
       if (shortcut) {
         shortcutEdges++;
         if (closed) closedShortcuts++;
@@ -741,8 +861,9 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         if (closed) closedEdges++;
         if (capped) cappedEdges++;
       }
-      // Recorded only here, after the record is on disk; the unresolved set is
-      // subtracted below so a partly-written observation drops out entirely.
+      // Credited only once the full batched flush and fsync succeed below; an
+      // error aborts the cycle before returning, and the unresolved set is
+      // subtracted so a partly-written observation drops out entirely.
       for (const id of contributorIds) writtenObservationIds.add(id);
       writtenIdentities.set(edgeKey(offset.identity), offset.identity);
       touchedTileDataOffsets.add(offset.dataOffset);
@@ -756,13 +877,18 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     // stayed in the CSV but left `waysToEdges` still clears here, because its
     // identity re-resolves via idxMap directly, bypassing `waysToEdges`.
     if (previousIdentities !== null) {
+      const staleSeen = new Set<string>();
       for (const identity of previousIdentities) {
-        if (writtenIdentities.has(edgeKey(identity))) continue;
+        const key = edgeKey(identity);
+        if (writtenIdentities.has(key) || staleSeen.has(key)) continue;
+        staleSeen.add(key);
         const stale = resolveIdentityOffset(idxMap, identity);
         if (stale === null) continue;
-        writeSync(fd, clearedRecord, 0, TRAFFIC_SPEED_RECORD_SIZE, stale.recordOffset);
+        queueTileUpdate(stale.dataOffset, stale.identity.index, clearedRecord);
       }
     }
+
+    flushTileRecordUpdates(fd, updatesByTile);
 
     // Stamp each touched tile's `last_update` (offset 8) with the current epoch
     // seconds so operators can see tile freshness — and, critically, so the
@@ -771,8 +897,9 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     if (touchedTileDataOffsets.size > 0) {
       const nowBuf = Buffer.alloc(8);
       nowBuf.writeBigUInt64LE(BigInt(Math.floor(Date.now() / 1000)), 0);
-      for (const dataOffset of touchedTileDataOffsets) {
-        writeSync(fd, nowBuf, 0, 8, dataOffset + TRAFFIC_TILE_LAST_UPDATE_OFFSET);
+      const sortedTouched = [...touchedTileDataOffsets].sort((a, b) => a - b);
+      for (const dataOffset of sortedTouched) {
+        writeFullSync(fd, nowBuf, 8, dataOffset + TRAFFIC_TILE_LAST_UPDATE_OFFSET);
       }
     }
 

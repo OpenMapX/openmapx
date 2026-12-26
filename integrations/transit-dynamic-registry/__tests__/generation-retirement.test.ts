@@ -33,6 +33,7 @@ it("retires its adapters with a cancellation that provider health never records"
   ctx.onShutdown = (handler) => handlers.push(handler);
 
   await setup(ctx);
+  await vi.waitFor(() => expect(captured.signal).toBeDefined());
   for (const handler of handlers) await handler();
 
   expect(captured.signal?.aborted).toBe(true);

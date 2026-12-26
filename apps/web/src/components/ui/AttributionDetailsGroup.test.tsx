@@ -5,7 +5,8 @@ import {
 import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { StrictMode } from "react";
+import { memo, StrictMode, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
 import en from "../../../../../packages/i18n/locales/en.json";
@@ -458,4 +459,68 @@ it("borrows a visible map credit only while its wording, links and details cover
   }
   expect(link()).toBeVisible();
   expect(button()).toBeVisible();
+});
+
+it("updates the grouped footer on a single-row change without re-rendering sibling strips and clears cleanly", () => {
+  const siblingRenders = { count: 0 };
+  let updateRow0: ((next: Attribution[]) => void) | null = null;
+  let clearRows: (() => void) | null = null;
+
+  const DynamicRow = memo(function DynamicRow() {
+    const [receipts, setReceipts] = useState<Attribution[]>([source]);
+    updateRow0 = setReceipts;
+    return <AttributionStrip attributions={receipts} />;
+  });
+
+  const SiblingRow = memo(function SiblingRow() {
+    siblingRenders.count += 1;
+    return <AttributionStrip attributions={[source]} />;
+  });
+
+  function Harness() {
+    const [show, setShow] = useState(true);
+    clearRows = () => setShow(false);
+    return (
+      <AttributionDetailsGroup placement="footer">
+        {show && (
+          <>
+            <DynamicRow />
+            <SiblingRow />
+            <SiblingRow />
+          </>
+        )}
+      </AttributionDetailsGroup>
+    );
+  }
+
+  render(intl(<Harness />));
+  // Each sibling renders once on mount; group registration does not trigger a second pass.
+  expect(siblingRenders.count).toBe(2);
+  expect(screen.getAllByRole("button", { name: "Credits" })).toHaveLength(1);
+
+  siblingRenders.count = 0;
+  act(() => {
+    updateRow0?.([secondary]);
+  });
+  expect(siblingRenders.count).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("Required adjacent notice")).toBeTruthy();
+  expect(dialog.getByText("Distinct notice")).toBeTruthy();
+
+  act(() => {
+    clearRows?.();
+  });
+  expect(screen.queryByRole("button", { name: "Credits" })).toBeNull();
+});
+
+it("keeps per-strip disclosure controls during SSR where layout effects do not run", () => {
+  const markup = renderToStaticMarkup(
+    intl(
+      <AttributionDetailsGroup placement="footer">
+        <AttributionStrip attributions={[optional]} />
+      </AttributionDetailsGroup>,
+    ),
+  );
+  expect(markup).toContain("Credits");
 });

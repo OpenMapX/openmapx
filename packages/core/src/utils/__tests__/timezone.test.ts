@@ -251,4 +251,22 @@ describe("isoWithOffsetInZone", () => {
     const at = new Date(Date.UTC(2026, 8, 1, 6, 0, 0));
     expect(isoWithOffsetInZone(at, "Not/AZone")).toBe("2026-09-01T06:00:00+00:00");
   });
+
+  it("stays accurate across repeated DST calls and invalid dates/zones with formatter caching", () => {
+    const preSpring = new Date("2026-03-29T00:30:00Z");
+    const postSpring = new Date("2026-03-29T01:30:00Z");
+    const preFall = new Date("2026-10-25T00:30:00Z");
+    const postFall = new Date("2026-10-25T01:30:00Z");
+
+    for (let i = 0; i < 3; i++) {
+      expect(tzOffsetMinutes(preSpring, "Europe/Berlin")).toBe(60);
+      expect(tzOffsetMinutes(postSpring, "Europe/Berlin")).toBe(120);
+      expect(tzOffsetMinutes(preFall, "Europe/Berlin")).toBe(120);
+      expect(tzOffsetMinutes(postFall, "Europe/Berlin")).toBe(60);
+      expect(tzOffsetMinutes(new Date(Number.NaN), "Europe/Berlin")).toBeNull();
+      expect(tzOffsetMinutes(preSpring, "Mars/Olympus")).toBeNull();
+      expect(formatInTimeZone(preSpring, "Europe/Berlin", "en-GB")).toBe("01:30");
+      expect(formatInTimeZone(preSpring, "Europe/Berlin", "not_a_valid_locale_!!!")).toBeNull();
+    }
+  });
 });

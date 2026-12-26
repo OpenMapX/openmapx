@@ -7,32 +7,46 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
+import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { isInstalledShell } from "../../mobile/mobileShellEnvironment";
-import type { TripSettingsPatch } from "./tripCommands";
+
+type NavigationPreferences = Pick<
+  ReturnType<typeof useNavigationStore.getState>,
+  "voiceEnabled" | "keepScreenOn"
+>;
+type Settings = ReturnType<typeof useSettingsStore.getState>;
+
+const fromNavigation = ({ voiceEnabled, keepScreenOn }: NavigationPreferences) => ({
+  voiceEnabled,
+  keepScreenOn,
+});
+
+const fromSettings = (settings: Settings) => ({
+  voiceTiming: settings.voiceGuidanceTiming,
+  speedCameraAlerts: settings.speedCameraAlerts,
+  incidentAlerts: settings.incidentAlerts,
+  avoidIncidents: settings.avoidIncidents,
+  fasterRoutes: settings.fasterRoutes,
+});
 
 /** What the traveller chose for guidance, as a trip takes it. */
 export function groundNavigationSettings(): GroundNavigationSettings {
-  const { voiceEnabled, keepScreenOn } = useNavigationStore.getState();
-  const settings = useSettingsStore.getState();
   return {
-    voiceEnabled,
-    keepScreenOn,
-    voiceTiming: settings.voiceGuidanceTiming,
-    speedCameraAlerts: settings.speedCameraAlerts,
-    incidentAlerts: settings.incidentAlerts,
-    avoidIncidents: settings.avoidIncidents,
-    fasterRoutes: settings.fasterRoutes,
+    ...fromNavigation(useNavigationStore.getState()),
+    ...fromSettings(useSettingsStore.getState()),
   };
 }
 
-/** All that a trip under way can be told of the traveller's preferences. */
-export function tripSettings(locale: string): TripSettingsPatch {
-  return {
-    ...groundNavigationSettings(),
-    units: useSettingsStore.getState().units,
-    locale: locale === "de" ? "de" : "en",
-  };
+/** The same for a component, which renders again only when one of them changes. */
+export function useGroundNavigationSettings(): GroundNavigationSettings {
+  const navigation = useNavigationStore(useShallow(fromNavigation));
+  const settings = useSettingsStore(useShallow(fromSettings));
+  return useMemo(() => ({ ...navigation, ...settings }), [navigation, settings]);
 }
+
+/** The languages a trip can guide in. */
+export const tripLocale = (locale: string) => (locale === "de" ? "de" : "en");
 
 /** A route to follow, with the trip it belongs to. */
 export interface GroundTripInput

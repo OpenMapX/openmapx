@@ -6,7 +6,7 @@ import {
   fakeHttpClient,
   httpStatus,
 } from "@openmapx/integration-framework/testing";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup } from "./index.js";
 
 const CAPABILITIES_XML = `<?xml version="1.0"?>
@@ -20,9 +20,10 @@ const CAPABILITIES_XML = `<?xml version="1.0"?>
 </Contents></Capabilities>`;
 
 function satellite(responder: (req: FakeHttpRequest) => unknown, denied = false) {
+  let isDenied = denied;
   const http = fakeHttpClient(responder);
   const ctx = createMockIntegrationContext({ http, cache: createFencedMemoryCache() });
-  ctx.getDisallowedSourceIds = async () => new Set(denied ? ["nasa-gibs"] : []);
+  ctx.getDisallowedSourceIds = async () => new Set(isDenied ? ["nasa-gibs"] : []);
   setup(ctx);
   const call = async (path: string, params: Record<string, string>) => {
     const route = ctx.registered.routes.find((r) => r.path === path);
@@ -32,8 +33,13 @@ function satellite(responder: (req: FakeHttpRequest) => unknown, denied = false)
     return { result, route };
   };
   const upstream = () => http.calls.filter((c) => c.method !== "getText");
-  return { http, call, upstream };
+  const setDenied = (next: boolean) => {
+    isDenied = next;
+  };
+  return { http, call, upstream, setDenied };
 }
+
+afterEach(() => vi.useRealTimers());
 
 const image = (contentType: string) => () => ({
   status: 200,
@@ -74,6 +80,88 @@ describe("overlay-satellite capabilities", () => {
   it("answers 502 when GIBS fails", async () => {
     const { call } = satellite(() => httpStatus(503));
     expect((await call("/capabilities", {})).result.status).toBe(502);
+  });
+
+  it("caches parsed capabilities across sequential requests within the fresh TTL", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2026-11-19T12:00:00.000Z");
+    const { http, call } = satellite((req) =>
+      req.method === "getText" ? { status: 200, headers: {}, body: CAPABILITIES_XML } : null,
+    );
+
+    const first = await call("/capabilities", {});
+    const second = await call("/capabilities", {});
+    expect(first.result.status).toBe(200);
+    expect(second.result.status).toBe(200);
+    expect(second.result.body).toEqual(first.result.body);
+    expect(http.calls).toHaveLength(1);
+
+    // After fresh TTL expires (15 min), refreshes from upstream
+    vi.advanceTimersByTime(16 * 60_000);
+    const refreshed = await call("/capabilities", {});
+    expect(refreshed.result.status).toBe(200);
+    expect(http.calls).toHaveLength(2);
+  });
+
+  it("serves stale cached capabilities when upstream drops within the stale-if-error window and fails after expiry", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2026-11-19T12:00:00.000Z");
+    let drop = false;
+    const { http, call } = satellite((req) => {
+      if (req.method !== "getText") return null;
+      if (drop) throw new Error("socket hang up");
+      return { status: 200, headers: {}, body: CAPABILITIES_XML };
+    });
+
+    const warm = await call("/capabilities", {});
+    expect(warm.result.status).toBe(200);
+    expect(http.calls).toHaveLength(1);
+
+    drop = true;
+    vi.advanceTimersByTime(20 * 60_000);
+    const stale = await call("/capabilities", {});
+    expect(stale.result.status).toBe(200);
+    expect(stale.result.body).toEqual(warm.result.body);
+    expect(http.calls).toHaveLength(2);
+
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    const expired = await call("/capabilities", {});
+    expect(expired.result.status).toBe(502);
+  });
+
+  it("does not poison cache when a cold upstream fetch fails", async () => {
+    let fail = true;
+    const { http, call } = satellite((req) => {
+      if (req.method !== "getText") return null;
+      if (fail) return httpStatus(503);
+      return { status: 200, headers: {}, body: CAPABILITIES_XML };
+    });
+
+    expect((await call("/capabilities", {})).result.status).toBe(502);
+    fail = false;
+    const recovered = await call("/capabilities", {});
+    expect(recovered.result.status).toBe(200);
+    expect(http.calls).toHaveLength(2);
+  });
+
+  it("enforces source policy revocation even when capabilities are cached", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2026-11-19T12:00:00.000Z");
+    const { http, call, setDenied } = satellite((req) =>
+      req.method === "getText" ? { status: 200, headers: {}, body: CAPABILITIES_XML } : null,
+    );
+
+    expect((await call("/capabilities", {})).result.status).toBe(200);
+    expect(http.calls).toHaveLength(1);
+
+    setDenied(true);
+    const denied = await call("/capabilities", {});
+    expect(denied.result.status).toBe(503);
+    expect(denied.result.body).toEqual({
+      error: "Satellite data unavailable",
+      code: "SOURCE_UNAVAILABLE",
+    });
+    expect(http.calls).toHaveLength(1);
   });
 });
 

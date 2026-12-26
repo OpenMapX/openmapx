@@ -15,7 +15,7 @@ import {
 import { clientLog } from "../../clientLog";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { speakOnce, stopSpeaking } from "../useNavigationVoice";
-import { tripSettings } from "./groundPackage";
+import { groundNavigationSettings, tripLocale } from "./groundPackage";
 import type { SavedTrip, TripCheckpoint } from "./tripCheckpoint";
 
 /**
@@ -122,7 +122,11 @@ export function createPageTrip(checkpoint: TripCheckpoint, screen: TripScreen): 
       // The traveller may have changed the settings since. This also shows the trip.
       await dispatch({
         type: "settings.update",
-        payload: tripSettings(document.documentElement.lang),
+        payload: {
+          ...groundNavigationSettings(),
+          units: useSettingsStore.getState().units,
+          locale: tripLocale(document.documentElement.lang),
+        },
       });
     },
   };

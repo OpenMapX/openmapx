@@ -1,10 +1,10 @@
 "use client";
 
-import { useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { useSettingsStore } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useEffect, useRef } from "react";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
-import { tripSettings } from "./groundPackage";
+import { tripLocale, useGroundNavigationSettings } from "./groundPackage";
 import type { TripSettingsPatch } from "./tripCommands";
 
 /**
@@ -18,26 +18,21 @@ import type { TripSettingsPatch } from "./tripCommands";
  */
 export function TripSettingsSync() {
   const { commands } = useMobileRuntimeContext();
-  const locale = useLocale();
+  const locale = tripLocale(useLocale());
+  const units = useSettingsStore((s) => s.units);
+  const guidance = useGroundNavigationSettings();
   const told = useRef<TripSettingsPatch | null>(null);
 
   useEffect(() => {
-    const tell = () => {
-      const settings = tripSettings(locale);
-      const before = told.current ?? settings;
-      told.current = settings;
-      const changed = Object.entries(settings).filter(
-        ([key, value]) => before[key as keyof TripSettingsPatch] !== value,
-      );
-      if (changed.length === 0) return;
-      void commands?.updateSettings(Object.fromEntries(changed)).catch(() => undefined);
-    };
-    tell();
-    const stops = [useNavigationStore.subscribe(tell), useSettingsStore.subscribe(tell)];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [commands, locale]);
+    const settings: TripSettingsPatch = { ...guidance, units, locale };
+    const before = told.current ?? settings;
+    told.current = settings;
+    const changed = Object.entries(settings).filter(
+      ([key, value]) => before[key as keyof TripSettingsPatch] !== value,
+    );
+    if (changed.length === 0) return;
+    void commands?.updateSettings(Object.fromEntries(changed)).catch(() => undefined);
+  }, [commands, guidance, units, locale]);
 
   return null;
 }

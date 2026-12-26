@@ -11,13 +11,22 @@ import type {
 } from "../types/roadConditions";
 import type { RouteStep } from "../types/routing";
 import { haversineDistance } from "../utils/coordinates";
+import { indexAt } from "../utils/indexAt";
+import { numberAt } from "../utils/numberAt";
 import type { RoadAlert } from "./alerts";
 import { angularDifference, bearingBetween, routeBearingAt } from "./bearing";
 import {
+  isSphericalCapPrunable,
+  matcherBoundingCap,
   type PreparedRouteMatcher,
   prepareRouteMatcher,
   routeMatcherFor,
+  type SphericalBoundingCap,
   snapPreparedRoute,
+  snapPreparedRouteWithin,
+  sphericalAngleBetween,
+  sphericalCapLowerBoundMeters,
+  sphericalUnitVector,
 } from "./routeMatcher";
 
 /** A road-condition event projected onto the active route as an approach alert. */
@@ -164,60 +173,317 @@ function eventRoadNames(event: RoadConditionEvent): Set<string> {
   );
 }
 
-/**
- * One prepared spherical index per eligible named step (road names present,
- * at least two coordinates), built once per {@link projectEventsToRoute} call
- * and reused by every event and every coordinate that call evaluates — never
- * rebuilt per event, per point, or per line sample. `prepareRouteMatcher`
- * itself caches on the step's coordinate array identity, so a route that is
- * re-evaluated across ticks with the same step objects builds nothing new
- * here either.
- */
-function prepareStepMatchers(steps: RouteStep[] | undefined): Map<RouteStep, PreparedRouteMatcher> {
-  const matchers = new Map<RouteStep, PreparedRouteMatcher>();
-  if (!steps) return matchers;
-  for (const step of steps) {
-    if (!step.roadNames?.length || step.coordinates.length < 2) continue;
-    matchers.set(step, prepareRouteMatcher(step.coordinates));
-  }
-  return matchers;
+const STEP_MATCH_TOLERANCE_M = 5;
+const STEP_LEAF_SIZE = 4;
+const STEP_CAP_FLOOR_RADIANS = 1e-8;
+const STEP_MIN_CENTRE_MAGNITUDE = 1e-9;
+
+interface StepEntry {
+  readonly matcher: PreparedRouteMatcher;
+  readonly roadNames: readonly string[];
+  nameKeys: string[] | undefined;
+  readonly cap: SphericalBoundingCap | null;
 }
 
-/** Road names/refs on the route steps closest to a candidate coordinate. */
-function routeRoadNamesAt(
-  steps: RouteStep[] | undefined,
-  stepMatchers: Map<RouteStep, PreparedRouteMatcher>,
-  coord: LngLat,
-): Set<string> {
-  if (!steps?.length) return new Set();
-  const candidates: Array<{ deviation: number; names: string[] }> = [];
-  for (const step of steps) {
-    const matcher = stepMatchers.get(step);
-    if (!matcher || !step.roadNames?.length) continue;
-    const deviation = snapPreparedRoute(matcher, coord).deviationMeters;
-    candidates.push({ deviation, names: step.roadNames });
+interface StepSpatialIndex {
+  readonly total: number;
+  readonly unbounded: StepEntry[];
+  readonly bounded: StepEntry[];
+  readonly nodeX: Float64Array;
+  readonly nodeY: Float64Array;
+  readonly nodeZ: Float64Array;
+  readonly nodeR: Float64Array;
+  readonly nodeLo: Int32Array;
+  readonly nodeHi: Int32Array;
+  readonly nodeLeft: Int32Array;
+  readonly nodeRight: Int32Array;
+  readonly root: number;
+}
+
+function stepNameKeysOf(roadNames: readonly string[]): string[] {
+  const keys = new Set<string>();
+  for (const name of roadNames) {
+    for (const key of roadNameKeys(name)) keys.add(key);
   }
-  if (candidates.length === 0) return new Set();
-  const closest = Math.min(...candidates.map((candidate) => candidate.deviation));
-  return new Set(
-    candidates
-      .filter((candidate) => candidate.deviation <= closest + 5)
-      .flatMap((candidate) => candidate.names)
-      .flatMap(roadNameKeys),
-  );
+  return [...keys];
+}
+
+/**
+ * One prepared spherical index per eligible named step (road names present,
+ * at least two coordinates), organized in a conservative spherical-cap BVH so
+ * road-name queries prune distant steps in O(log S) while preserving exact
+ * deviation parity with scanning every step. `prepareRouteMatcher` itself
+ * caches on the step's coordinate array identity, so repeated ticks rebuild
+ * no step matchers.
+ */
+function prepareStepIndex(steps: RouteStep[] | undefined): StepSpatialIndex | null {
+  if (!steps?.length) return null;
+  const bounded: StepEntry[] = [];
+  const unbounded: StepEntry[] = [];
+  for (const step of steps) {
+    if (!step.roadNames?.length || step.coordinates.length < 2) continue;
+    const matcher = prepareRouteMatcher(step.coordinates);
+    const cap = matcherBoundingCap(matcher);
+    const entry: StepEntry = {
+      matcher,
+      roadNames: step.roadNames,
+      nameKeys: undefined,
+      cap,
+    };
+    if (cap) bounded.push(entry);
+    else unbounded.push(entry);
+  }
+  const total = bounded.length + unbounded.length;
+  if (total === 0) return null;
+
+  if (bounded.length === 0) {
+    const emptyF = new Float64Array(0);
+    const emptyI = new Int32Array(0);
+    return {
+      total,
+      unbounded,
+      bounded,
+      nodeX: emptyF,
+      nodeY: emptyF,
+      nodeZ: emptyF,
+      nodeR: emptyF,
+      nodeLo: emptyI,
+      nodeHi: emptyI,
+      nodeLeft: emptyI,
+      nodeRight: emptyI,
+      root: -1,
+    };
+  }
+
+  const minLeaf = (STEP_LEAF_SIZE + 1) >> 1;
+  const capacity = 2 * Math.ceil(bounded.length / minLeaf) + 2;
+  const nodeX = new Float64Array(capacity);
+  const nodeY = new Float64Array(capacity);
+  const nodeZ = new Float64Array(capacity);
+  const nodeR = new Float64Array(capacity);
+  const nodeLo = new Int32Array(capacity);
+  const nodeHi = new Int32Array(capacity);
+  const nodeLeft = new Int32Array(capacity).fill(-1);
+  const nodeRight = new Int32Array(capacity).fill(-1);
+  let nodeCount = 0;
+
+  const combine = (node: number, left: number, right: number): void => {
+    const ax = numberAt(nodeX, left);
+    const ay = numberAt(nodeY, left);
+    const az = numberAt(nodeZ, left);
+    const ar = numberAt(nodeR, left);
+    const bx = numberAt(nodeX, right);
+    const by = numberAt(nodeY, right);
+    const bz = numberAt(nodeZ, right);
+    const br = numberAt(nodeR, right);
+    const mx = ax + bx;
+    const my = ay + by;
+    const mz = az + bz;
+    const mag = Math.sqrt(mx * mx + my * my + mz * mz);
+    if (!(mag > STEP_MIN_CENTRE_MAGNITUDE)) {
+      nodeX[node] = ax;
+      nodeY[node] = ay;
+      nodeZ[node] = az;
+      nodeR[node] = Math.PI;
+      return;
+    }
+    const cx = mx / mag;
+    const cy = my / mag;
+    const cz = mz / mag;
+    const ra = sphericalAngleBetween(cx, cy, cz, ax, ay, az) + ar;
+    const rb = sphericalAngleBetween(cx, cy, cz, bx, by, bz) + br;
+    nodeX[node] = cx;
+    nodeY[node] = cy;
+    nodeZ[node] = cz;
+    nodeR[node] = Math.min(Math.PI, Math.max(ra, rb) + STEP_CAP_FLOOR_RADIANS);
+  };
+
+  const build = (lo: number, hi: number): number => {
+    const node = nodeCount++;
+    nodeLo[node] = lo;
+    nodeHi[node] = hi;
+    if (hi - lo <= STEP_LEAF_SIZE) {
+      const firstCap = bounded[lo]?.cap;
+      if (!firstCap) {
+        nodeR[node] = Math.PI;
+        return node;
+      }
+      let cx = firstCap.x;
+      let cy = firstCap.y;
+      let cz = firstCap.z;
+      let r = firstCap.r;
+      for (let i = lo + 1; i < hi; i++) {
+        const cap = bounded[i]?.cap;
+        if (!cap) {
+          r = Math.PI;
+          break;
+        }
+        const mx = cx + cap.x;
+        const my = cy + cap.y;
+        const mz = cz + cap.z;
+        const mag = Math.sqrt(mx * mx + my * my + mz * mz);
+        if (!(mag > STEP_MIN_CENTRE_MAGNITUDE)) {
+          r = Math.PI;
+          break;
+        }
+        const nx = mx / mag;
+        const ny = my / mag;
+        const nz = mz / mag;
+        const ra = sphericalAngleBetween(nx, ny, nz, cx, cy, cz) + r;
+        const rb = sphericalAngleBetween(nx, ny, nz, cap.x, cap.y, cap.z) + cap.r;
+        cx = nx;
+        cy = ny;
+        cz = nz;
+        r = Math.max(ra, rb) + STEP_CAP_FLOOR_RADIANS;
+      }
+      nodeX[node] = cx;
+      nodeY[node] = cy;
+      nodeZ[node] = cz;
+      nodeR[node] = Math.min(Math.PI, r);
+      return node;
+    }
+    const mid = (lo + hi) >> 1;
+    const left = build(lo, mid);
+    const right = build(mid, hi);
+    nodeLeft[node] = left;
+    nodeRight[node] = right;
+    combine(node, left, right);
+    return node;
+  };
+
+  const root = build(0, bounded.length);
+  return {
+    total,
+    unbounded,
+    bounded,
+    nodeX,
+    nodeY,
+    nodeZ,
+    nodeR,
+    nodeLo,
+    nodeHi,
+    nodeLeft,
+    nodeRight,
+    root,
+  };
 }
 
 /** Reject only when both sides identify a road and those identities disagree. */
 function roadMatches(
   eventNames: Set<string>,
-  routeSteps: RouteStep[] | undefined,
-  stepMatchers: Map<RouteStep, PreparedRouteMatcher>,
+  stepIndex: StepSpatialIndex | null,
   coord: LngLat,
 ): boolean {
-  if (eventNames.size === 0) return true;
-  const routeNames = routeRoadNamesAt(routeSteps, stepMatchers, coord);
-  if (routeNames.size === 0) return true;
-  return [...eventNames].some((name) => routeNames.has(name));
+  if (eventNames.size === 0 || !stepIndex) return true;
+
+  let bestDist = Number.POSITIVE_INFINITY;
+  let hasNaN = false;
+  const candidates: Array<{ deviation: number; entry: StepEntry }> = [];
+
+  const evaluate = (entry: StepEntry): void => {
+    const deviation = snapPreparedRouteWithin(
+      entry.matcher,
+      coord,
+      bestDist + STEP_MATCH_TOLERANCE_M,
+    ).deviationMeters;
+    if (Number.isNaN(deviation)) {
+      hasNaN = true;
+      return;
+    }
+    if (deviation < bestDist) bestDist = deviation;
+    if (deviation <= bestDist + STEP_MATCH_TOLERANCE_M) {
+      candidates.push({ deviation, entry });
+    }
+  };
+
+  for (const entry of stepIndex.unbounded) evaluate(entry);
+
+  if (!hasNaN && stepIndex.root >= 0) {
+    if (!Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) {
+      for (const entry of stepIndex.bounded) evaluate(entry);
+    } else {
+      const [qx, qy, qz] = sphericalUnitVector(coord);
+      const visit = (node: number): void => {
+        if (hasNaN) return;
+        const left = indexAt(stepIndex.nodeLeft, node);
+        if (left < 0) {
+          const hi = indexAt(stepIndex.nodeHi, node);
+          for (let i = indexAt(stepIndex.nodeLo, node); i < hi; i++) {
+            const entry = stepIndex.bounded[i];
+            if (!entry?.cap) continue;
+            const bound = sphericalCapLowerBoundMeters(
+              qx,
+              qy,
+              qz,
+              entry.cap.x,
+              entry.cap.y,
+              entry.cap.z,
+              entry.cap.r,
+            );
+            if (isSphericalCapPrunable(bound, bestDist + STEP_MATCH_TOLERANCE_M)) continue;
+            evaluate(entry);
+            if (hasNaN) return;
+          }
+          return;
+        }
+        const right = indexAt(stepIndex.nodeRight, node);
+        const boundL = sphericalCapLowerBoundMeters(
+          qx,
+          qy,
+          qz,
+          numberAt(stepIndex.nodeX, left),
+          numberAt(stepIndex.nodeY, left),
+          numberAt(stepIndex.nodeZ, left),
+          numberAt(stepIndex.nodeR, left),
+        );
+        const boundR = sphericalCapLowerBoundMeters(
+          qx,
+          qy,
+          qz,
+          numberAt(stepIndex.nodeX, right),
+          numberAt(stepIndex.nodeY, right),
+          numberAt(stepIndex.nodeZ, right),
+          numberAt(stepIndex.nodeR, right),
+        );
+        const firstNode = boundL <= boundR ? left : right;
+        const secondNode = boundL <= boundR ? right : left;
+        const firstBound = Math.min(boundL, boundR);
+        const secondBound = Math.max(boundL, boundR);
+        if (!isSphericalCapPrunable(firstBound, bestDist + STEP_MATCH_TOLERANCE_M)) {
+          visit(firstNode);
+        }
+        if (!hasNaN && !isSphericalCapPrunable(secondBound, bestDist + STEP_MATCH_TOLERANCE_M)) {
+          visit(secondNode);
+        }
+      };
+
+      const rootBound = sphericalCapLowerBoundMeters(
+        qx,
+        qy,
+        qz,
+        numberAt(stepIndex.nodeX, stepIndex.root),
+        numberAt(stepIndex.nodeY, stepIndex.root),
+        numberAt(stepIndex.nodeZ, stepIndex.root),
+        numberAt(stepIndex.nodeR, stepIndex.root),
+      );
+      if (!isSphericalCapPrunable(rootBound, bestDist + STEP_MATCH_TOLERANCE_M)) {
+        visit(stepIndex.root);
+      }
+    }
+  }
+
+  if (hasNaN) return true;
+  const cutoff = bestDist + STEP_MATCH_TOLERANCE_M;
+  let hasAnyRouteName = false;
+  for (const candidate of candidates) {
+    if (candidate.deviation > cutoff) continue;
+    candidate.entry.nameKeys ??= stepNameKeysOf(candidate.entry.roadNames);
+    for (const key of candidate.entry.nameKeys) {
+      hasAnyRouteName = true;
+      if (eventNames.has(key)) return true;
+    }
+  }
+  return !hasAnyRouteName;
 }
 
 interface EventDirection {
@@ -293,8 +559,7 @@ function pointCandidate(
   currentAlongMeters: number,
   corridor: number,
   lookahead: number,
-  routeSteps: RouteStep[] | undefined,
-  stepMatchers: Map<RouteStep, PreparedRouteMatcher>,
+  stepIndex: StepSpatialIndex | null,
   tolerance: number,
 ): RouteCandidate | null {
   const names = eventRoadNames(event);
@@ -305,7 +570,7 @@ function pointCandidate(
     if (snap.deviationMeters > corridor) continue;
     const ahead = snap.alongMeters - currentAlongMeters;
     if (ahead <= 0 || ahead > lookahead) continue;
-    if (!roadMatches(names, routeSteps, stepMatchers, snap.snapped)) continue;
+    if (!roadMatches(names, stepIndex, snap.snapped)) continue;
     const routeBearing = routeBearingAt(matcher.geometry, snap.segmentIndex);
     if (!directionMatches(direction, routeBearing, null, tolerance)) continue;
     if (!best || snap.alongMeters < best.alongMeters) {
@@ -322,8 +587,7 @@ function lineCandidate(
   currentAlongMeters: number,
   corridor: number,
   lookahead: number,
-  routeSteps: RouteStep[] | undefined,
-  stepMatchers: Map<RouteStep, PreparedRouteMatcher>,
+  stepIndex: StepSpatialIndex | null,
   minLineOverlap: number,
   tolerance: number,
 ): RouteCandidate | null {
@@ -371,9 +635,7 @@ function lineCandidate(
     minLineOverlap,
     Math.max(MIN_SHORT_LINE_OVERLAP_M, totalLength * LINE_OVERLAP_FRACTION),
   );
-  return best &&
-    matchedLength >= requiredOverlap &&
-    roadMatches(names, routeSteps, stepMatchers, best.coord)
+  return best && matchedLength >= requiredOverlap && roadMatches(names, stepIndex, best.coord)
     ? best
     : null;
 }
@@ -399,12 +661,10 @@ export function projectEventsToRoute(
   const tolerance = opts.directionToleranceDegrees ?? DEFAULT_DIRECTION_TOLERANCE_DEG;
 
   // One index for the route, shared by every event this call evaluates, and
-  // one per eligible named step, shared by every road-identity check any of
-  // those events triggers — both hoisted out of the per-event loop so a
-  // route with many events or a line event with many samples never rebuilds
-  // either.
+  // one spherical BVH over eligible named steps, shared by every road-identity
+  // check any of those events triggers.
   const matcher = routeMatcherFor(routeGeometry, opts.routeMatcher);
-  const stepMatchers = prepareStepMatchers(opts.routeSteps);
+  const stepIndex = prepareStepIndex(opts.routeSteps);
   const now = opts.now ?? new Date();
   const clock = opts.clock ?? new Date();
 
@@ -420,8 +680,7 @@ export function projectEventsToRoute(
             currentAlongMeters,
             corridor,
             lookahead,
-            opts.routeSteps,
-            stepMatchers,
+            stepIndex,
             minLineOverlap,
             tolerance,
           )
@@ -431,8 +690,7 @@ export function projectEventsToRoute(
             currentAlongMeters,
             corridor,
             lookahead,
-            opts.routeSteps,
-            stepMatchers,
+            stepIndex,
             tolerance,
           );
     if (!candidate) continue;

@@ -167,4 +167,42 @@ describe("jurisdiction resolution", () => {
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(metadata.artifactSha256);
     expect(metadata.featureCounts).toEqual({ country: 49, subdivision: 13, ambiguous: 38 });
   });
+
+  it("loads supported.geojson lazily on first valid resolution and rejects out-of-range coordinates before loading", async () => {
+    const { vi } = await import("vitest");
+    let geoJsonReads = 0;
+    vi.resetModules();
+    vi.doMock("node:fs", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:fs")>();
+      return {
+        ...actual,
+        readFileSync: ((...args: Parameters<typeof actual.readFileSync>) => {
+          if (String(args[0]).includes("supported.geojson")) geoJsonReads++;
+          return actual.readFileSync(...args);
+        }) as typeof actual.readFileSync,
+      };
+    });
+    try {
+      const fresh = await import("../jurisdiction/resolve");
+      expect(geoJsonReads).toBe(0);
+
+      expect(() => fresh.resolveJurisdiction({ latitude: 95, longitude: 0, at })).toThrow(
+        RangeError,
+      );
+      expect(geoJsonReads).toBe(0);
+
+      expect(
+        fresh.resolveJurisdiction({ latitude: 52.52, longitude: 13.405, at }).countryCode,
+      ).toBe("DE");
+      expect(geoJsonReads).toBe(1);
+
+      expect(
+        fresh.resolveJurisdiction({ latitude: 48.8566, longitude: 2.3522, at }).countryCode,
+      ).toBe("FR");
+      expect(geoJsonReads).toBe(1);
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
+  });
 });

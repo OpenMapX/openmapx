@@ -46,10 +46,10 @@ describe("browser module import boundary", () => {
     [
       "navigationCuesCompact.ts",
       [
+        "./createTranslatorOver",
         "./generated/navigation-cue-messages.json",
         "./navigationCueFormatter",
         "./navigationReferenceStarters",
-        "./createTranslatorOver",
       ],
     ],
     ["createTranslatorOver.ts", ["./locale", "intl-messageformat"]],
