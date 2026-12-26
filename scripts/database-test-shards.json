@@ -17,21 +17,26 @@
   {
     "group": "crash-points",
     "part": 1,
-    "total": 4
+    "total": 5
   },
   {
     "group": "crash-points",
     "part": 2,
-    "total": 4
+    "total": 5
   },
   {
     "group": "crash-points",
     "part": 3,
-    "total": 4
+    "total": 5
   },
   {
     "group": "crash-points",
     "part": 4,
-    "total": 4
+    "total": 5
+  },
+  {
+    "group": "crash-points",
+    "part": 5,
+    "total": 5
   }
 ]

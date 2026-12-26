@@ -511,8 +511,10 @@ jobs:
           image="$(node -e 'const {container: c} = require("./services/redis/service.json"); console.log(c.image + ":" + c.tag + "@" + c.digest)')"
           OPENMAPX_RUN_SECRET_MOUNT_TESTS=1 OPENMAPX_SECRET_MOUNT_TEST_IMAGE="$image" pnpm exec vitest run --project node packages/cli/__tests__/transitous-api-keys-mount.integration.test.ts
 
+      # Run these independent image checks on the shorter database job.
+      # Ingestion and API/privacy are always selected together.
       - name: Pull the pinned Traefik image
-        if: matrix.group == 'api-privacy' && matrix.part == 1
+        if: matrix.group == 'ingestion' && matrix.part == 1
         timeout-minutes: 10
         run: |
           image="$(node -e 'const {container: c} = require("./services/traefik/service.json"); console.log(c.image + ":" + c.tag + "@" + c.digest)')"
@@ -528,14 +530,14 @@ jobs:
       # Traefik must serve the routes a render replaced there, and never see
       # the file missing or half-written.
       - name: Verify Traefik's dynamic directory
-        if: matrix.group == 'api-privacy' && matrix.part == 1
+        if: matrix.group == 'ingestion' && matrix.part == 1
         timeout-minutes: 5
         run: |
           image="$(node -e 'const {container: c} = require("./services/traefik/service.json"); console.log(c.image + ":" + c.tag + "@" + c.digest)')"
           OPENMAPX_RUN_TRAEFIK_TESTS=1 OPENMAPX_TRAEFIK_TEST_IMAGE="$image" pnpm exec vitest run --project node packages/core/src/services/__tests__/traefik-dynamic.integration.test.ts
 
       - name: Pull the pinned well-known and Valhalla images
-        if: matrix.group == 'api-privacy' && matrix.part == 1
+        if: matrix.group == 'ingestion' && matrix.part == 1
         timeout-minutes: 10
         run: |
           for id in well-known valhalla; do
@@ -556,7 +558,7 @@ jobs:
       # deployment's) read them, and Valhalla rewrites its writable copy.
       # PostGIS's pinned image is this job's own service image.
       - name: Verify service files mounted from the store
-        if: matrix.group == 'api-privacy' && matrix.part == 1
+        if: matrix.group == 'ingestion' && matrix.part == 1
         timeout-minutes: 10
         run: OPENMAPX_RUN_SERVICE_FILE_TESTS=1 pnpm exec vitest run --project node packages/core/src/services/__tests__/service-files.integration.test.ts
 
