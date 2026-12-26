@@ -25,6 +25,7 @@ import type {
   WalkRepairRoute,
 } from "../processor";
 import { transitFullSnapshot } from "../snapshots/transitSnapshot";
+import { itineraryTimeMs } from "./AlightAlertPolicy";
 import {
   isCurrentGeneration,
   onRefreshFailed,
@@ -359,7 +360,7 @@ function adoptRefresh(
       current.legs,
       // Each stop is read defensively: one without a usable id and position is skipped.
       outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
-      nowMs,
+      itineraryTimeMs(refreshed.itinerary),
     ),
   });
   const payload: TransitMobileSession["payload"] = {

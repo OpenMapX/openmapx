@@ -1,8 +1,12 @@
 import { parseMobileSession, type TransitMobileSession } from "@openmapx/core/navigation";
+import { nth } from "../../testing/nth";
 import type { ProcessorMutation, WalkRepairRoute } from "../processor";
+import { ALIGHT_LEAD_MS, computeAlightAlert } from "./AlightAlertPolicy";
+import { alightAlertCopy } from "./alightAlertCopy";
 import { TransitNavigationProcessor } from "./TransitNavigationProcessor";
 import {
   FIXTURE_TOKEN,
+  transitItineraryFixture,
   transitSessionFixture,
   transitStartPackageFixture,
 } from "./testing/transitFixture";
@@ -255,6 +259,99 @@ describe("TransitNavigationProcessor.replace", () => {
       ok: false,
       code: "invalid-package",
     });
+  });
+});
+
+// The page dates the stops it captures by the phone's clock, the server its itineraries by its own.
+describe.each([
+  ["ahead of", 45_000],
+  ["behind", -45_000],
+])("a phone's clock %s the server's", (_label, skewMs) => {
+  const at = (time: string) => `2026-08-09T${time}Z`;
+
+  function itinerary(arrival: string, dated: { plannedAt?: string; refreshedAt?: string }) {
+    const planned = { ...transitItineraryFixture(), ...dated };
+    nth(planned.legs, 1).endTime = at(arrival);
+    return planned;
+  }
+
+  function stops(arrival: string) {
+    return nth(transitStartPackageFixture().captures, 0).stops.map((stop) =>
+      stop.stopId === "stop-d" ? { ...stop, expectedArrival: at(arrival) } : stop,
+    );
+  }
+
+  /** Planned at 08:05:00 with an arrival at 08:40, its stops captured 10 s later with 08:50. */
+  function captured() {
+    const startPackage = transitStartPackageFixture({
+      itinerary: itinerary("08:40:00", { plannedAt: at("08:05:00") }),
+    });
+    Object.assign(nth(startPackage.captures, 0), {
+      capturedAtMs: NOW + 10_000 + skewMs,
+      stops: stops("08:50:00"),
+    });
+    return startPackage;
+  }
+
+  function sessionOf(outcome: object | null): TransitMobileSession {
+    const next = (outcome as { session?: TransitMobileSession } | null)?.session;
+    if (!next) throw new Error("refused");
+    return next;
+  }
+
+  function refreshed(
+    current: TransitMobileSession,
+    answer: { itinerary: unknown; journeys: Record<string, unknown[]>; capturesOnly?: boolean },
+  ) {
+    const { sessionId } = current;
+    const request = { generation: 1, requestId: "r1" };
+    current.payload.refresh = { status: "in-flight", attempts: 0, ...request };
+    return sessionOf(
+      processor().applyRefresh(
+        current,
+        { ok: true, sessionId, ...request, ...answer },
+        NOW + 30_000 + skewMs,
+      ),
+    );
+  }
+
+  /** The arrival the get-off reminder of the ride goes by. */
+  function arrival(current: TransitMobileSession) {
+    const riding = structuredClone(current);
+    Object.assign(riding.payload.tickState, { currentLegIndex: 1, phase: "riding" });
+    const alert = computeAlightAlert(riding, NOW, alightAlertCopy("en"));
+    return new Date((alert?.triggerAtMs ?? 0) + ALIGHT_LEAD_MS).toISOString();
+  }
+
+  it.each([
+    [
+      "the first capture",
+      () =>
+        processor().prepare(captured() as never, {
+          sessionId: "session-t1",
+          nowMs: NOW + skewMs,
+          permissionMode: "background",
+        }),
+    ],
+    ["a replaced journey", () => processor().replace(session(), captured(), NOW + skewMs)],
+  ])("does not decide which arrival is the newest after %s", (_start, start) => {
+    const started = sessionOf(start());
+    expect(arrival(started)).toBe("2026-08-09T08:50:00.000Z");
+
+    // The next itinerary comes without the stops, whose request failed.
+    const renewed = refreshed(started, {
+      itinerary: itinerary("08:41:00", { refreshedAt: at("08:05:30") }),
+      journeys: {},
+    });
+    expect(arrival(renewed)).toBe("2026-08-09T08:41:00.000Z");
+
+    // Then the stops are renewed alone, without a token for the itinerary.
+    const stopsOnly = refreshed(renewed, {
+      itinerary: renewed.payload.startPackage.itinerary,
+      journeys: { "trip-1": stops("08:46:00") },
+      capturesOnly: true,
+    });
+    expect(arrival(stopsOnly)).toBe("2026-08-09T08:46:00.000Z");
   });
 });
 

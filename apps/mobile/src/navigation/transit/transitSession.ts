@@ -7,6 +7,7 @@ import {
   transitStartPackageSchema,
 } from "@openmapx/core/navigation";
 import type { LocationProfileKind } from "../../location/profiles";
+import { itineraryTimeMs } from "./AlightAlertPolicy";
 
 /**
  * Turning a captured itinerary into a session native can own.
@@ -53,7 +54,10 @@ export function validateTransitStartPackage(value: unknown): TransitPackageResul
   for (const capture of startPackage.captures) {
     if (capture.legIndex >= legs.length) return { ok: false, code: "capture-leg-mismatch" };
   }
-  return { ok: true, startPackage };
+  // The page dates the stops it captured by the phone's clock.
+  const capturedAtMs = itineraryTimeMs(startPackage.itinerary);
+  const captures = startPackage.captures.map((capture) => ({ ...capture, capturedAtMs }));
+  return { ok: true, startPackage: { ...startPackage, captures } };
 }
 
 export interface TransitSessionIdentity {
