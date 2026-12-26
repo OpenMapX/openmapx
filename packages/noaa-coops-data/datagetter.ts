@@ -1,4 +1,8 @@
-import type { HttpClient, Logger } from "@openmapx/integration-framework";
+import {
+  type HttpClient,
+  type Logger,
+  tidePredictionWindow,
+} from "@openmapx/integration-framework";
 import type { MetReadings, TideEvent, WaterLevelReading } from "./types.js";
 
 const DATA_API_URL = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter";
@@ -15,15 +19,35 @@ interface DatagetterWaterLevelResponse {
 }
 
 interface DatagetterMetResponse {
-  data?: Array<{ t: string; v: string; s?: string; d?: string; g?: string; f?: string }>;
+  data?: Array<{ t: string; v?: string; s?: string; d?: string; g?: string; f?: string }>;
   error?: { message?: string };
 }
 
-function utcDateMinusOneDay(): string {
-  const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(
-    d.getUTCDate(),
-  ).padStart(2, "0")}`;
+/** The predictions of a station from the start of `window`, in UTC. */
+function predictionParams(
+  stationId: string,
+  interval: "hilo" | "30",
+  { from, to }: { from: Date; to: Date },
+): URLSearchParams {
+  // A date without a time starts at midnight, so a later start adds its hours.
+  const day = from.toISOString().slice(0, 10);
+  return new URLSearchParams({
+    station: stationId,
+    product: "predictions",
+    interval,
+    begin_date: day.replaceAll("-", ""),
+    range: String((to.getTime() - Date.parse(day)) / 3_600_000),
+    datum: "MLLW",
+    units: "english",
+    time_zone: "gmt",
+    format: "json",
+    application: "OpenMapX",
+  });
+}
+
+/** With `time_zone=gmt` NOAA writes UTC without saying so: "2026-12-24 08:19". */
+function utcTime(stamp: string): string {
+  return `${stamp.replace(" ", "T")}Z`;
 }
 
 /** One Data API answer, or null after a transport or HTTP failure, which `onError` hears about. */
@@ -43,33 +67,15 @@ async function getData<T>(
 }
 
 /**
- * Fetch high/low tide events for a station from NOAA CO-OPS Data API.
- *
- * NOAA interprets `begin_date` in the requested `time_zone` (the station's
- * local time when `lst_ldt` is set), but the API server computing the date
- * runs in UTC. For a user in EDT/PDT querying late in their evening, UTC has
- * already rolled to "tomorrow" — querying with `begin_date=todayUTC` then
- * drops their still-future tonight events. To stay correct for any user TZ
- * we step back one UTC day and request a 72-hour window; the client filters
- * past events out.
+ * Fetch the high and low tides of yesterday to tomorrow for a station from the
+ * NOAA CO-OPS Data API. The client filters past events out.
  */
 export async function fetchHighLowPredictions(
   http: HttpClient,
   stationId: string,
   log: Logger,
 ): Promise<TideEvent[] | null> {
-  const params = new URLSearchParams({
-    station: stationId,
-    product: "predictions",
-    interval: "hilo",
-    begin_date: utcDateMinusOneDay(),
-    range: "72",
-    datum: "MLLW",
-    units: "english",
-    time_zone: "lst_ldt",
-    format: "json",
-    application: "OpenMapX",
-  });
+  const params = predictionParams(stationId, "hilo", tidePredictionWindow("events"));
 
   const body = await getData<DatagetterPredictionsResponse>(http, params, (message) =>
     log.warn(`noaa-coops: predictions fetch failed for ${stationId}: ${message}`),
@@ -81,7 +87,7 @@ export async function fetchHighLowPredictions(
   }
   return (body.predictions ?? [])
     .map((p) => ({
-      time: p.t,
+      time: utcTime(p.t),
       type: (p.type === "H" || p.type === "L" ? p.type : "H") as "H" | "L",
       valueFt: Number.parseFloat(p.v),
     }))
@@ -89,28 +95,15 @@ export async function fetchHighLowPredictions(
 }
 
 /**
- * Fetch a continuous tide-prediction curve for charting. 6-min interval over
- * 24 h starting yesterday-UTC (same TZ rationale as the hi/lo fetcher).
+ * Fetch a tide-prediction curve with a point every 30 minutes for charting.
  * Empty when the station has no curve, null when the request failed.
  */
 export async function fetchTideCurve(
   http: HttpClient,
   stationId: string,
   log: Logger,
-  hours = 48,
 ): Promise<TideEvent[] | null> {
-  const params = new URLSearchParams({
-    station: stationId,
-    product: "predictions",
-    interval: "30",
-    begin_date: utcDateMinusOneDay(),
-    range: String(hours),
-    datum: "MLLW",
-    units: "english",
-    time_zone: "lst_ldt",
-    format: "json",
-    application: "OpenMapX",
-  });
+  const params = predictionParams(stationId, "30", tidePredictionWindow("curve"));
 
   const body = await getData<DatagetterPredictionsResponse>(http, params, (message) =>
     log.warn(`noaa-coops: curve fetch failed for ${stationId}: ${message}`),
@@ -120,7 +113,7 @@ export async function fetchTideCurve(
   if (body.error?.message) return /no predictions data/i.test(body.error.message) ? [] : null;
   return (body.predictions ?? [])
     .map((p) => ({
-      time: p.t,
+      time: utcTime(p.t),
       type: "H" as const,
       valueFt: Number.parseFloat(p.v),
     }))
@@ -143,7 +136,7 @@ export async function fetchLatestWaterLevel(
     date: "latest",
     datum: "MLLW",
     units: "english",
-    time_zone: "lst_ldt",
+    time_zone: "gmt",
     format: "json",
     application: "OpenMapX",
   });
@@ -159,7 +152,7 @@ export async function fetchLatestWaterLevel(
   const v = Number.parseFloat(latest.v);
   if (!Number.isFinite(v)) return null;
   return {
-    time: latest.t,
+    time: utcTime(latest.t),
     valueFt: v,
     quality: latest.q,
   };
@@ -175,7 +168,7 @@ export async function fetchLatestWaterLevel(
 export async function fetchLatestMet(
   http: HttpClient,
   stationId: string,
-  log: Logger,
+  _log: Logger,
 ): Promise<MetReadings | null> {
   const products = ["wind", "air_pressure", "water_temperature", "air_temperature"] as const;
 
@@ -186,7 +179,7 @@ export async function fetchLatestMet(
         product,
         date: "latest",
         units: "english",
-        time_zone: "lst_ldt",
+        time_zone: "gmt",
         format: "json",
         application: "OpenMapX",
       });
@@ -202,8 +195,9 @@ export async function fetchLatestMet(
   for (const row of results) {
     if (!row) continue;
     result ??= {};
-    if (row.latest.t) result.time = row.latest.t;
-    const v = Number.parseFloat(row.latest.v);
+    if (row.latest.t) result.time = utcTime(row.latest.t);
+    // Wind comes as a speed (`s`) where the other products have a value.
+    const v = Number.parseFloat((row.product === "wind" ? row.latest.s : row.latest.v) ?? "");
     if (!Number.isFinite(v)) continue;
     switch (row.product) {
       case "wind":
@@ -228,7 +222,5 @@ export async function fetchLatestMet(
         break;
     }
   }
-  // Squelch unused-arg warning for the optional debug logger above.
-  void log;
   return result;
 }

@@ -27,6 +27,8 @@ export interface MapContextValue extends PublicMapContextValue {
 
 const FLY_MS = 1500;
 const FIT_MS = 1000;
+/** Zoom of a flight asked for before the map was there, when the caller names none. */
+const FIRST_ZOOM = 15;
 
 const MapContext = createContext<MapContextValue | null>(null);
 
@@ -34,21 +36,13 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [styleVersion, setStyleVersion] = useState(0);
-  const pendingFlyTo = useRef<{ center: LngLat; zoom?: number } | null>(null);
+  /** The last camera move asked for before there was a map. */
+  const pendingMove = useRef<((map: maplibregl.Map) => void) | null>(null);
 
   const notifyMapReady = useCallback(() => {
-    const pending = pendingFlyTo.current;
-    const map = mapRef.current;
-    if (pending && map) {
-      issueCameraRequest(map, {
-        kind: "flyTo",
-        center: pending.center,
-        zoom: pending.zoom ?? 15,
-        duration: 0,
-        startedAt: performance.now(),
-        padding: getCameraPaddingTarget(map),
-      });
-      pendingFlyTo.current = null;
+    if (mapRef.current) {
+      pendingMove.current?.(mapRef.current);
+      pendingMove.current = null;
     }
     setMapReady(true);
   }, []);
@@ -57,39 +51,46 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     setStyleVersion((v) => v + 1);
   }, []);
 
-  const flyTo = useCallback((center: LngLat, zoom?: number, motion?: { duration?: number }) => {
+  /** Moves the camera now, or as soon as there is a map and then without animation. */
+  const moveCamera = useCallback((move: (map: maplibregl.Map, instant: boolean) => void) => {
     const map = mapRef.current;
-    if (!map) {
-      pendingFlyTo.current = { center, zoom };
-      return;
-    }
-    issueCameraRequest(map, {
-      kind: "flyTo",
-      center,
-      zoom,
-      duration: prefersReducedMotion() ? 0 : (motion?.duration ?? FLY_MS),
-      startedAt: performance.now(),
-      padding: getCameraPaddingTarget(map),
-    });
+    if (map) move(map, prefersReducedMotion());
+    else pendingMove.current = (readyMap) => move(readyMap, true);
   }, []);
 
-  const fitBounds = useCallback(
-    (bounds: MapBounds, padding?: InnerPadding, options?: FitBoundsOptions) => {
-      const map = mapRef.current;
-      if (!map) return;
-      issueCameraRequest(map, {
-        kind: "fitBounds",
-        bounds,
-        inner: toInsets(padding, DEFAULT_INNER_PADDING),
-        maxZoom: options?.maxZoom,
-        bearing: options?.bearing,
-        pitch: options?.pitch,
-        duration: prefersReducedMotion() ? 0 : (options?.duration ?? FIT_MS),
-        startedAt: performance.now(),
-        padding: getCameraPaddingTarget(map),
-      });
+  const flyTo = useCallback(
+    (center: LngLat, zoom?: number, motion?: { duration?: number }) => {
+      const targetZoom = zoom ?? (mapRef.current ? undefined : FIRST_ZOOM);
+      moveCamera((map, instant) =>
+        issueCameraRequest(map, {
+          kind: "flyTo",
+          center,
+          zoom: targetZoom,
+          duration: instant ? 0 : (motion?.duration ?? FLY_MS),
+          startedAt: performance.now(),
+          padding: getCameraPaddingTarget(map),
+        }),
+      );
     },
-    [],
+    [moveCamera],
+  );
+
+  const fitBounds = useCallback(
+    (bounds: MapBounds, padding?: InnerPadding, options?: FitBoundsOptions) =>
+      moveCamera((map, instant) =>
+        issueCameraRequest(map, {
+          kind: "fitBounds",
+          bounds,
+          inner: toInsets(padding, DEFAULT_INNER_PADDING),
+          maxZoom: options?.maxZoom,
+          bearing: options?.bearing,
+          pitch: options?.pitch,
+          duration: instant ? 0 : (options?.duration ?? FIT_MS),
+          startedAt: performance.now(),
+          padding: getCameraPaddingTarget(map),
+        }),
+      ),
+    [moveCamera],
   );
 
   const zoomIn = useCallback(() => {

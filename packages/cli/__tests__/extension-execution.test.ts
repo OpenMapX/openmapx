@@ -2,20 +2,27 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rootLeaseAdmission } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { renderComposeForRepo } from "../src/commands/compose";
 import { CommunityRepositoryStore } from "../src/lib/community-repositories";
-import { executeExtensionChange } from "../src/lib/extension-execution";
+import { SettingsInputError } from "../src/lib/extension-admin";
+import { ExtensionChangeError, executeExtensionChange } from "../src/lib/extension-execution";
 import {
   extensionStores,
+  HostExtensionError,
   planExtensionInstall,
   reconcileStableExtension,
   reviewHostExtension,
   sendHostExtension,
 } from "../src/lib/extension-host";
+import { stageHostValues } from "../src/lib/extension-values";
 import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 vi.mock("@openmapx/core/server", async (original) => {
   const actual = await original<typeof import("@openmapx/core/server")>();
@@ -404,7 +411,7 @@ it("reviews dependencies and required inputs for optional services that will sta
   expect(() => planExtensionInstall(review, [dependent], ["other"], [svc])).toThrow(/required/);
   await expect(
     executeExtensionChange({ ...install, confirmation: enabled.preview.confirmation ?? "" }),
-  ).rejects.toThrow(/required extension setting/);
+  ).rejects.toThrow('Required setting "token" has no value. Pass it with --set-file token=<path>');
 });
 
 it("binds skipped services to confirmation and preserves optional selections across updates", async () => {
@@ -498,6 +505,7 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   await executeExtensionChange(update);
   expect(read()?.next.manifest.version).toBe("2.0.0");
   expect(effects.backup).toHaveBeenCalledTimes(1);
+  expect(effects.backup.mock.calls[0]?.[2]).toMatchObject([{ id: svc, version: "2.0.0" }]);
   await executeExtensionChange({ id, action: "disable" });
   expect(running).toBe(false);
   await executeExtensionChange({ id, action: "disable" });
@@ -955,6 +963,125 @@ it("refuses a mixed enum mismatch and overlong plain settings before publishing"
   expect(read()?.pending).toBeNull();
 }, 60000);
 
+it("names the setting it refuses and never its value", async () => {
+  const file = (content: string) => {
+    writeFileSync(secret, content);
+    return { setFile: [`token=${secret}`] };
+  };
+  const settings = { id, action: "settings" } as const;
+  const refused = async (
+    input: Parameters<typeof executeExtensionChange>[0],
+    message: string | RegExp,
+  ) => {
+    const before = read();
+    const error = await executeExtensionChange(input).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SettingsInputError);
+    expect((error as Error).message).toMatch(message);
+    expect((error as Error).message).not.toContain("hidden");
+    expect(read()).toEqual(before);
+  };
+  await refused({ ...install, set: ["regoin=hidden"] }, 'no setting "regoin"');
+  await refused({ ...install, ...file("") }, 'Setting "token" must not be empty');
+  await refused({ ...install, ...file("hidden\0") }, '"token" must not contain a null character');
+  await refused(
+    { ...install, ...file("hidden".repeat(3000)) },
+    '"token" is longer than 16384 characters',
+  );
+  await refused(
+    { ...install, set: [`zone=${"hidden".repeat(1500)}`] },
+    '"zone" is longer than 8192 characters',
+  );
+  const variable = services.serviceConfigEnvName(svc, "TOKEN");
+  vi.stubEnv(variable, "hidden");
+  await refused({ ...install, ...file("hidden") }, `"token" is already set by ${variable}`);
+  vi.stubEnv(variable, undefined);
+  await executeExtensionChange(install);
+  await refused(settings, /at least one setting/);
+  await refused({ ...settings, set: ["regoin=hidden"] }, 'no setting "regoin"');
+  await refused(
+    { ...settings, set: ["zone=hidden"] },
+    `setting "zone" is not valid for integration "${client}"`,
+  );
+}, 60000);
+
+it("gives only advice about settings that the command can follow", async () => {
+  type Config = NonNullable<services.ExtensionDecision["manifest"]["config"]>;
+  const key: Config[number] = {
+    key: "key",
+    secret: true,
+    generated: true,
+    targets: [{ component: `service:${svc}`, key: "KEY" }],
+  };
+  const layer: Config[number] = {
+    key: "layer",
+    secret: true,
+    targets: [{ component: `integration:${client}`, key: "layer" }],
+  };
+  const token: Config[number] = { ...key, key: "token", generated: undefined };
+  const refusal = async (config: Config, set: string[] = []) => {
+    const record = {
+      id,
+      previous: null,
+      next: { manifest: { id, config } },
+      pending: { action: "settings" },
+    } as unknown as services.ExtensionRecord;
+    const error = await stageHostValues(infra, record, { set }, new Map()).catch(
+      (failure: unknown) => failure,
+    );
+    expect(error).toBeInstanceOf(SettingsInputError);
+    return (error as Error).message;
+  };
+  const all = [key, layer, token];
+  expect(await refusal(all, ["key=hidden"])).toBe(
+    'Setting "key" is a generated secret and cannot be set',
+  );
+  expect(await refusal(all, ["layer=hidden"])).toBe(
+    'Only integrations use setting "layer". Change it under Admin → Extensions → Installed',
+  );
+  expect(await refusal(all, ["token=hidden"])).toContain("pass it with --set-file token=<path>");
+  expect(await refusal(all)).toContain("Pass at least one setting");
+  expect(await refusal([key, layer])).toBe(
+    "Only integrations use the settings of this extension. Change them under Admin → Extensions → Installed",
+  );
+  for (const config of [[key], []])
+    expect(await refusal(config)).toBe("This extension has no setting that can be changed");
+});
+
+it("points to recovery when only the host still has the extension's record", async () => {
+  await executeExtensionChange(install);
+  const old = read();
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(
+    new HostExtensionError("This extension is not installed.", "not-installed"),
+  );
+  const error = await executeExtensionChange({ id, action: "disable" }).catch(
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(ExtensionChangeError);
+  expect((error as ExtensionChangeError).operatorMessage).toContain(`openmapx ext recover ${id}`);
+  expect(read()).toEqual(old);
+}, 60000);
+
+it("asks the API why an extension without a host record cannot be changed", async () => {
+  for (const action of ["enable", "disable", "remove", "settings"] as const) {
+    vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("not installed"));
+    await expect(executeExtensionChange({ id, action })).rejects.toThrow("not installed");
+    expect(sendHostExtension).toHaveBeenLastCalledWith({
+      action: "preflight",
+      target: { id, operation: action },
+    });
+  }
+  vi.mocked(sendHostExtension).mockClear();
+  const error = await executeExtensionChange({ id, action: "disable", offline: true }).catch(
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(ExtensionChangeError);
+  expect((error as ExtensionChangeError).operatorMessage).toMatch(
+    /no record of this extension.*Nothing was changed/,
+  );
+  expect(sendHostExtension).not.toHaveBeenCalled();
+  expect(read()).toBeNull();
+});
+
 it.each([true, false])(
   "preserves a generated key after a service wrote retained data before the writer died (declared before %s)",
   async (declared) => {
@@ -1258,7 +1385,9 @@ it("rechecks the integration constraints of a stored mixed setting", async () =>
     ...(await review(...args)),
     schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["us"] } } } }]]),
   }));
-  await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
+  await expect(executeExtensionChange(update)).rejects.toThrow(
+    `setting "zone" is not valid for integration "${client}"`,
+  );
   expect(read()).toEqual(old);
   expect(effects.backup).not.toHaveBeenCalled();
 }, 60000);

@@ -79,10 +79,8 @@ it("takes a running container's health from the service inspection, and unknown 
 });
 it("reports configured deployment intent independently of live agent acquisition or host paths", () => {
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   expect(isSelfHostedDeployment()).toBe(false);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
-  expect(isSelfHostedDeployment()).toBe(true);
   expect(isSelfHostedDeployment()).toBe(true);
 });
 

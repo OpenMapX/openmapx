@@ -55,19 +55,14 @@ function Task({
   return (
     <Stack spacing={1} sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
       <Typography>
-        {task.source === "extension" ? (
-          <>
-            {task.integrationName ?? task.registrationId}
-            {task.publicCode ? ` · ${extensionTaskReason(w, task.publicCode)}` : ""} ·{" "}
-            {w(`taskStates.${task.status}`)}
-          </>
-        ) : (
-          <>
-            {task.registrationId} · {w(`taskStates.${task.status}`)}
-          </>
-        )}
-        {task.resolutionCode ? ` · ${task.resolutionCode}` : ""}
+        {(task.source === "extension" && task.integrationName) || task.registrationId}:{" "}
+        {[w(`taskStates.${task.status}`), task.resolutionCode].filter(Boolean).join(", ")}
       </Typography>
+      {task.source === "extension" && task.publicCode && (
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {extensionTaskReason(w, task.publicCode)}
+        </Typography>
+      )}
       {open && (
         <>
           <TextField

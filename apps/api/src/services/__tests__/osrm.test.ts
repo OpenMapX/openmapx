@@ -139,6 +139,10 @@ describe("osrmService", () => {
       const result = await osrmService.getRoute(waypoints, "driving");
 
       expect(result.routes[0]?.summary).toBe("via Friedrichstraße");
+
+      mockFetch.mockResolvedValueOnce(mockOk(makeOsrmResponse()));
+      const german = await osrmService.getRoute(waypoints, "driving", { lang: "de" });
+      expect(german.routes[0]?.summary).toBe("über Friedrichstraße");
     });
 
     it("returns undefined summary when leg summary is empty", async () => {
@@ -325,10 +329,13 @@ describe("osrmService", () => {
       });
     }
 
-    async function getInstruction(step: Record<string, unknown>): Promise<string | undefined> {
+    async function getInstruction(
+      step: Record<string, unknown>,
+      lang?: string,
+    ): Promise<string | undefined> {
       mockFetch.mockResolvedValueOnce(mockOk(buildResponseWithStep(step)));
       const { osrmService } = await loadModule();
-      const result = await osrmService.getRoute(waypoints, "driving");
+      const result = await osrmService.getRoute(waypoints, "driving", lang ? { lang } : {});
       return result.routes[0]?.steps[0]?.instruction;
     }
 
@@ -356,12 +363,12 @@ describe("osrmService", () => {
       expect(instruction).toBe("Turn left onto Schönhauser Allee");
     });
 
-    it("turn without modifier → 'Turn straight onto [road]'", async () => {
+    it("turn without modifier → 'Continue onto [road]'", async () => {
       const instruction = await getInstruction({
         name: "Kastanienallee",
         maneuver: { type: "turn", location: [0, 0] },
       });
-      expect(instruction).toBe("Turn straight onto Kastanienallee");
+      expect(instruction).toBe("Continue onto Kastanienallee");
     });
 
     it("merge → 'Merge onto [road]'", async () => {
@@ -396,12 +403,12 @@ describe("osrmService", () => {
       expect(instruction).toBe("Take the ramp onto A115");
     });
 
-    it("off ramp → 'Take exit onto [road]'", async () => {
+    it("off ramp → 'Take the exit onto [road]'", async () => {
       const instruction = await getInstruction({
         name: "Ausfahrt Steglitz",
         maneuver: { type: "off ramp", location: [0, 0] },
       });
-      expect(instruction).toBe("Take exit onto Ausfahrt Steglitz");
+      expect(instruction).toBe("Take the exit onto Ausfahrt Steglitz");
     });
 
     it("fork → 'Keep [modifier] at the fork onto [road]'", async () => {
@@ -461,13 +468,13 @@ describe("osrmService", () => {
       expect(instruction).toBe("Head onto Main St (A1)");
     });
 
-    it("road with ref but no name → '(A1)'", async () => {
+    it("road with ref but no name → 'A1'", async () => {
       const instruction = await getInstruction({
         name: "",
         ref: "A1",
         maneuver: { type: "depart", location: [0, 0] },
       });
-      expect(instruction).toBe("Head onto (A1)");
+      expect(instruction).toBe("Head onto A1");
     });
 
     it("rotary is treated like roundabout", async () => {
@@ -477,6 +484,41 @@ describe("osrmService", () => {
       });
       expect(instruction).toBe("At the roundabout, take exit 2 onto Platz der Einheit");
     });
+
+    it.each([
+      [{ type: "depart" }, "Auf Hauptstraße losfahren", "Losfahren"],
+      [{ type: "turn", modifier: "left" }, "Links auf Hauptstraße abbiegen", "Links abbiegen"],
+      [
+        { type: "turn", modifier: "slight right" },
+        "Leicht rechts auf Hauptstraße abbiegen",
+        "Leicht rechts abbiegen",
+      ],
+      [
+        { type: "end of road", modifier: "right" },
+        "Am Ende der Straße rechts auf Hauptstraße abbiegen",
+        "Am Ende der Straße rechts abbiegen",
+      ],
+      [
+        { type: "roundabout", exit: 2 },
+        "Im Kreisverkehr die 2. Ausfahrt auf Hauptstraße nehmen",
+        "Im Kreisverkehr die 2. Ausfahrt nehmen",
+      ],
+      [{ type: "continue", modifier: "left" }, "Links auf Hauptstraße abbiegen", "Links abbiegen"],
+      [
+        { type: "continue", modifier: "straight" },
+        "Weiter auf Hauptstraße",
+        "Geradeaus weiterfahren",
+      ],
+      [{ type: "new name" }, "Weiter auf Hauptstraße", "Geradeaus weiterfahren"],
+      [{ type: "arrive" }, "Ziel erreicht", "Ziel erreicht"],
+    ])(
+      "writes %j in the language of the request, with and without a road",
+      async (maneuver, named, unnamed) => {
+        const step = { maneuver: { ...maneuver, location: [0, 0] } };
+        expect(await getInstruction({ ...step, name: "Hauptstraße" }, "de")).toBe(named);
+        expect(await getInstruction({ ...step, name: "" }, "de")).toBe(unnamed);
+      },
+    );
   });
 
   describe("optimizeRoute()", () => {

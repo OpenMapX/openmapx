@@ -271,7 +271,7 @@ function SettingField({
                   variant="body2"
                   sx={{ overflowWrap: "anywhere" }}
                 >
-                  {row.name} · <code>{row.code}</code>
+                  {row.name}: <code>{row.code}</code>
                 </Typography>
               ))}
           </details>
@@ -970,7 +970,7 @@ function SettingsGroupPanel({
               sx={{ overflowWrap: "anywhere", borderTop: 1, borderColor: "divider", py: 1 }}
             >
               <Typography variant="subtitle2">
-                {row.name} · {row.id}
+                {row.name} ({row.id})
               </Typography>
               <Typography variant="body2" color="textSecondary">
                 {t(
@@ -1119,7 +1119,11 @@ function MapProviderStatus() {
   return (
     <Typography variant="body2">
       {t("mapProvider", { provider })}
-      {basemapFallback && ` · ${t("mapFallback", { provider: basemapFallback.provider })}`}
+      {basemapFallback && (
+        <Box component="span" sx={{ display: "block" }}>
+          {t("mapFallback", { provider: basemapFallback.provider })}
+        </Box>
+      )}
     </Typography>
   );
 }

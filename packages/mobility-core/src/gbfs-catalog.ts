@@ -17,8 +17,7 @@ import type { MobilityHttpTransport } from "./json-transport.js";
 import type { BoundingBox } from "./types/geometry.js";
 import type { GbfsCatalogEntry, VehicleFormFactor } from "./types/shared-mobility.js";
 
-// Runtime fallback stays enabled until the MOTIS-first rollout (Plan 006), but
-// it consumes the same immutable registry revision as the import compiler.
+// Use the same immutable registry revision as the import compiler.
 // Bumped with its lock by maintainers (`pnpm pin:gbfs-catalog`); never point this at master.
 const CATALOG_URL = MOBILITYDATA_GBFS_CATALOG_URL;
 const CATALOG_CACHE_KEY = "shared-mobility:gbfs-catalog";
@@ -172,9 +171,7 @@ function parseEnturManifest(manifest: GbfsV30Manifest): GbfsCatalogEntry[] {
   for (const dataset of listGbfsManifestDatasetVersions(manifest)) {
     const existing = bySystem.get(dataset.systemId);
     const preferred =
-      !existing ||
-      (dataset.version === "3.0" && !existing.autoDiscoveryUrl.includes("/v3/")) ||
-      (dataset.version !== "3.0" && !existing);
+      !existing || (dataset.version === "3.0" && !existing.autoDiscoveryUrl.includes("/v3/"));
     if (!preferred) continue;
 
     bySystem.set(dataset.systemId, {

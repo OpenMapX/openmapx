@@ -9,6 +9,7 @@
  *  4. Duplicate values — same English text mapped to multiple keys (info only)
  *  5. Empty values     — keys whose value is an empty string
  *  6. Placeholder consistency — ICU variable names that differ between locales
+ *  7. Dots between facts — "a · b", in every catalog above
  *
  * Usage:
  *   pnpm check-translations
@@ -28,15 +29,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, "..");
 const REPO_ROOT = join(PKG_ROOT, "..", "..");
 const MESSAGES_DIR = join(PKG_ROOT, "locales");
+const INTEGRATIONS_DIR = join(REPO_ROOT, "integrations");
 /**
- * Catalogues keyed by server codes and read with a computed key. Their keys
- * are checked against the code that writes the codes, in both directions, by
- * `scripts/admin-code-catalogue.test.ts`, so they are not reported as unused.
+ * Catalogues read with a computed key, so not reported as unused. The admin ones
+ * are keyed by server codes and checked against the code that writes them, in both
+ * directions, by `scripts/admin-code-catalogue.test.ts`; `osmValues` is keyed by
+ * OpenStreetMap tag values.
  */
 const CODE_KEYED_NAMESPACES = [
   "adminShared.jobTypes.",
   "adminShared.jobStages.",
   "adminShared.auditActions.",
+  "osmValues.",
 ];
 const SRC_DIRS = [
   join(REPO_ROOT, "apps", "web", "src"),
@@ -46,7 +50,7 @@ const SRC_DIRS = [
   // scanned for key usage too, as must this package's own ICU cue formatter.
   join(REPO_ROOT, "apps", "mobile", "src"),
   join(REPO_ROOT, "packages", "core", "src", "navigation"),
-  join(REPO_ROOT, "integrations"),
+  INTEGRATIONS_DIR,
 ];
 
 /**
@@ -176,8 +180,6 @@ export function extractICUVariables(value: string): string[] {
 }
 
 function main() {
-  // Load locale files
-
   const localeFiles = readdirSync(MESSAGES_DIR)
     .filter((f) => f.endsWith(".json"))
     .sort();
@@ -266,7 +268,6 @@ function main() {
     "strings",
     "locales",
   );
-  const INTEGRATIONS_DIR = join(REPO_ROOT, "integrations");
 
   const parityTargets: CatalogParityTarget[] = [{ label: "framework", dir: FRAMEWORK_STRINGS_DIR }];
   try {
@@ -284,6 +285,7 @@ function main() {
   }
 
   let extraParityOk = true;
+  const allCatalogs = new Map([...allLocales].map(([locale, keys]) => [`${locale}.json`, keys]));
   for (const target of parityTargets) {
     let localeJsonFiles: string[];
     try {
@@ -303,7 +305,9 @@ function main() {
           string,
           unknown
         >;
-        catalogs.set(locale, flattenKeys(raw));
+        const keys = flattenKeys(raw);
+        catalogs.set(locale, keys);
+        allCatalogs.set(`[${target.label}] ${file}`, keys);
       } catch (err) {
         error("PARSE", `[${target.label}] ${file}: ${(err as Error).message}`);
         extraParityOk = false;
@@ -533,6 +537,21 @@ function main() {
     }
   }
   if (placeholderIssues === 0) console.log("  All ICU variables are consistent.");
+
+  // 7. Dots between facts (`noMiddleDot.grit` covers the source)
+
+  console.log("\n\x1b[1m7. Dots between facts\x1b[0m\n");
+
+  let dotCount = 0;
+  for (const [file, keys] of allCatalogs) {
+    for (const [key, value] of keys) {
+      if (/[·•]/.test(value)) {
+        error("DOT", `${file} "${key}": use a comma, brackets or a colon between facts`);
+        dotCount++;
+      }
+    }
+  }
+  if (dotCount === 0) console.log("  No dots between facts.");
 
   // Fix mode
 

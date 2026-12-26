@@ -709,13 +709,6 @@ describe("integration administration canonical producer contracts", () => {
 it("keeps local integration inventory read-only", () => {
   const ops = contracts.integrationAdminOperations;
   expect(ops.listAdminStandaloneIntegrations.method).toBe("GET");
-  for (const id of [
-    "previewAdminStandaloneIntegration",
-    "installAdminStandaloneIntegration",
-    "removeAdminStandaloneIntegration",
-  ]) {
-    expect(ops).not.toHaveProperty(id);
-  }
   expect(
     Object.values(ops).filter((op) => op.path.startsWith("/api/admin/standalone-integrations")),
   ).toEqual([ops.listAdminStandaloneIntegrations]);

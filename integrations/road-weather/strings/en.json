@@ -4,15 +4,15 @@
   "searchCategory": "Road weather",
   "fallbackName": "Road weather station",
   "summary": {
-    "two": "{first} · {second}",
-    "three": "{first} · {second} · {third}",
-    "road": "Road {value, number, ::.0} °C",
-    "air": "Air {value, number, ::.0} °C",
+    "two": "{first}, {second}",
+    "three": "{first}, {second}, {third}",
+    "road": "{value, number, ::.0} °C on the road",
+    "air": "{value, number, ::.0} °C in the air",
     "grip": "Grip {value, number, ::.00}",
     "closed": "Out of service",
     "stale": "No current readings",
     "noValues": "No values",
-    "withFault": "{summary} · {fault}"
+    "withFault": "{summary}. {fault}"
   },
   "fault": {
     "suspected": "Fault suspected",

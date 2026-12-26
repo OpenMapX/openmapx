@@ -347,18 +347,18 @@ describe("RidePanel trip summary", () => {
   it("writes an imperial distance in whole miles", () => {
     useSettingsStore.setState({ units: "imperial" });
     renderPanel({ route });
-    expect(screen.getByText("249 mi · about 45 sec by car")).toBeInTheDocument();
+    expect(screen.getByText("249 mi, about 45 sec by car")).toBeInTheDocument();
   });
 
   it("writes a metric distance in whole kilometres", () => {
     useSettingsStore.setState({ units: "metric" });
     renderPanel({ route });
-    expect(screen.getByText("400 km · about 45 sec by car")).toBeInTheDocument();
+    expect(screen.getByText("400 km, about 45 sec by car")).toBeInTheDocument();
   });
 
   it("words a duration under a minute in German", () => {
     renderPanel({ route, locale: "de" });
-    expect(screen.getByText("400 km · etwa 45 Sek. mit dem Auto")).toBeInTheDocument();
+    expect(screen.getByText("400 km, etwa 45 Sek. mit dem Auto")).toBeInTheDocument();
     expect(screen.queryByText(/45 sec/)).toBeNull();
   });
 });

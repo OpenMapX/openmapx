@@ -8,6 +8,7 @@ import { getGeocoderJson } from "@openmapx/integration-framework";
 
 import type { AutocompleteResult, ReverseGeocodingResult, SearchResult } from "@openmapx/core";
 import {
+  boundingBoxOf,
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
   lngLatOrNull,
@@ -31,6 +32,8 @@ interface PeliasProperties {
 
 interface PeliasFeature {
   geometry: PeliasGeometry;
+  /** Only for areas. */
+  bbox?: number[];
   properties: PeliasProperties;
 }
 
@@ -111,6 +114,7 @@ export function createPeliasService(http: HttpClient, PELIAS_URL?: string) {
         id: makeIdFromGid(f.properties.gid),
         label: f.properties.label,
         coordinates,
+        boundingBox: boundingBoxOf(f.bbox),
         type: mapLayer(f.properties.layer),
         confidence: f.properties.confidence,
       }));
@@ -166,6 +170,7 @@ export function createPeliasService(http: HttpClient, PELIAS_URL?: string) {
           label: p.name,
           sublabel,
           coordinates,
+          boundingBox: boundingBoxOf(f.bbox),
           type: mapLayer(p.layer),
         };
       });

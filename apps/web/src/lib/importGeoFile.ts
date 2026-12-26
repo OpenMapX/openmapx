@@ -1,12 +1,12 @@
 "use client";
 
-import { useImportedGeometryStore } from "@openmapx/core";
 import {
   parseSavedPlaceContributors,
   savedPlaceContributors,
 } from "@openmapx/core/saved-place-contributors";
 import { withFeatureContributors } from "@openmapx/mobility-core/contributors";
 import { gpx, kml } from "@tmcw/togeojson";
+import { showImportedGeometry } from "./importedTracks";
 import {
   boundedImportText,
   MAX_IMPORT_BYTES,
@@ -131,8 +131,7 @@ export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCol
 }
 
 /**
- * Read + parse a File and, on success, push it onto the imported-geometry store
- * so the map draws it. Returns false when the file couldn't be parsed.
+ * Read + parse a File and, on success, show it on the map. Returns false when the file couldn't be parsed.
  */
 export async function importGeoFromFile(file: File): Promise<boolean> {
   try {
@@ -140,7 +139,7 @@ export async function importGeoFromFile(file: File): Promise<boolean> {
     const text = await file.text();
     const geojson = parseGeoFile(file.name, text);
     if (!geojson) return false;
-    useImportedGeometryStore.getState().setImported({ name: file.name, geojson });
+    showImportedGeometry({ name: file.name, geojson });
     return true;
   } catch {
     return false;

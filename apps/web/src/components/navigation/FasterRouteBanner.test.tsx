@@ -1,6 +1,6 @@
 import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FasterRouteBanner } from "./FasterRouteBanner";
@@ -122,7 +122,7 @@ describe("FasterRouteBanner", () => {
     renderBanner();
     const banner = screen.getByTestId("faster-route-banner");
     expect(banner.textContent).toContain("12 min");
-    expect(banner.textContent).toMatch(/min[^·]*via A61 ·/);
+    expect(within(banner).getByText("via A61")).toBeInTheDocument();
     act(() => {
       screen.getByTestId("faster-route-accept").click();
     });

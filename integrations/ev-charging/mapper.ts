@@ -546,7 +546,7 @@ function bounds(
   return undefined;
 }
 
-/** When and for what a tariff element's prices apply, e.g. "Mon–Fri · 18:00–08:00 · ≥50 kW". */
+/** When and for what a tariff element's prices apply, e.g. "Mon–Fri, 18:00–08:00, ≥50 kW". */
 function qualifierOf(
   r: EnergyTariffRestrictions | undefined,
   exclVat: boolean,
@@ -609,7 +609,7 @@ function applicabilityOf(site: ChargingSite, tariff: EnergyTariff): ConnectorGro
 }
 
 /**
- * Names the connector groups a tariff applies to, e.g. "CCS (Type 2) · DC ·
+ * Names the connector groups a tariff applies to, e.g. "CCS (Type 2), DC,
  * 150 kW": the parts the Connectors table shows, so the label reads as a
  * pointer into it. Power and current are stated only when every group agrees.
  * A tariff no connector names applies to the whole site.

@@ -1,6 +1,6 @@
 "use client";
 
-import { authClient, SHARES_QUERY_KEY } from "@openmapx/core";
+import { ACCOUNT_SESSIONS_QUERY_KEY, authClient, SHARES_QUERY_KEY } from "@openmapx/core";
 import {
   MANGROVE_KEYPAIR_QUERY_KEY,
   useKeypairStore,
@@ -23,8 +23,10 @@ export function useSignOut(): () => Promise<void> {
     // live.
     useKeypairStore.getState().clear();
     queryClient.removeQueries({ queryKey: MANGROVE_KEYPAIR_QUERY_KEY });
-    // The share-link list names the owner's lists and routes; none of it stays behind.
+    // The share-link list names the owner's lists and routes, the session list
+    // their devices; none of it stays behind.
     queryClient.removeQueries({ queryKey: [SHARES_QUERY_KEY] });
+    queryClient.removeQueries({ queryKey: [ACCOUNT_SESSIONS_QUERY_KEY] });
     const revocation = signer.controller?.disconnect();
     clearSignOutWebStorage();
     if (revocation) {

@@ -15,6 +15,7 @@ import {
 } from "../navigation/processTransitFix";
 import type { LandmarkReference } from "../navigation/references";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
+import { type RouteTiming, withRouteTiming } from "../navigation/routeTiming";
 import { transitItineraryFingerprint } from "../navigation/transitPackage";
 import type { TransitProgress } from "../navigation/transitProgress";
 import { prepareTransitProgress } from "../navigation/transitProgress";
@@ -179,6 +180,8 @@ export interface FasterRouteProposal {
   alternatives: Route[];
   /** Exact requested itinerary for this replacement, including its captured origin. */
   destinationWaypoints?: LngLat[];
+  /** The routing source that planned it. */
+  provider?: string;
   savedSeconds: number;
   proposedAtMs: number;
 }
@@ -273,10 +276,17 @@ interface NavigationState {
   signalSpans: { from: number; to: number }[];
   /**
    * The countries the route passes through, as spans along it, from the same
-   * windowed map-match; the sign palette follows them across borders. Null
-   * until the first window lands, and reset with the route.
+   * windowed map-match; the sign palette follows them across borders. The spans
+   * reach as far as the windows that have been answered. Null until the first
+   * window lands, and reset with the route.
    */
   routeCountries: RouteCountrySpan[] | null;
+  /**
+   * The latest answer for the roads being followed, which the remaining time and
+   * the arrival come from while driving. Null until one arrives, and reset with
+   * the route.
+   */
+  routeTiming: RouteTiming | null;
   voiceEnabled: boolean;
   keepScreenOn: boolean;
   // Transit follow-along state (only populated when kind === "transit").
@@ -334,18 +344,15 @@ interface NavigationState {
   /** Switch the followed route to one of `routes` (an alternative shown on the map). */
   selectRoute: (index: number) => void;
   /**
-   * Swap in a freshly-planned route that now routes through a newly-added stop,
-   * persisting the new waypoint list so later reroutes keep the stop. Clears
-   * stale progress like a reroute.
+   * Swap in a freshly-planned route after a stop was added or left out,
+   * persisting the new waypoint list and journey so later reroutes keep the
+   * change. Clears stale progress like a reroute.
    */
-  addStop: (
+  changeStops: (
     route: Route,
     waypoints: LngLat[],
     provider?: string,
-    insertion?: {
-      index: number;
-      waypoint: JourneyIntent["waypoints"][number];
-    },
+    journey?: JourneyIntent | null,
   ) => void;
   startTransitNavigation: (
     itinerary: TripItinerary,
@@ -383,6 +390,7 @@ interface NavigationState {
     v: { route: Route; byStep: Record<number, LandmarkReference> } | null,
   ) => void;
   setRouteCountries: (v: RouteCountrySpan[] | null) => void;
+  setRouteTiming: (v: RouteTiming) => void;
   setOffRoute: (v: boolean) => void;
   setWeakGps: (v: boolean) => void;
   setCoasting: (v: boolean) => void;
@@ -518,6 +526,7 @@ const ROUTE_IDENTITY_RESET = {
   signalsAlong: null as number[] | null,
   signalSpans: [] as { from: number; to: number }[],
   routeCountries: null as RouteCountrySpan[] | null,
+  routeTiming: null as RouteTiming | null,
   currentSpeedLimit: null as number | null,
   /**
    * A pending offer was priced against the old route and itinerary. Accepting it
@@ -562,6 +571,7 @@ const INITIAL = {
   signalsAlong: null as number[] | null,
   signalSpans: [] as { from: number; to: number }[],
   routeCountries: null as RouteCountrySpan[] | null,
+  routeTiming: null as RouteTiming | null,
   itinerary: null as TripItinerary | null,
   transitRequestId: null as string | null,
   transitProgress: null as TransitProgress | null,
@@ -714,31 +724,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         ...(s.status === "rerouting" ? { status: "navigating" as const } : {}),
       };
     }),
-  addStop: (route, waypoints, provider, insertion) =>
-    transitionRoute(set, (s) => {
-      let journey = s.journey;
-      if (journey && insertion) {
-        // The active route starts at the current fix. Count back from the final
-        // stop so the frozen plan keeps every stop already passed.
-        const index = journey.waypoints.length + 1 - waypoints.length + insertion.index;
-        const stops = [...journey.waypoints];
-        const schedules = journey.schedules?.slice();
-        stops.splice(index, 0, insertion.waypoint);
-        schedules?.splice(index, 0, null);
-        journey = { ...journey, waypoints: stops, schedules };
-      }
-      return {
-        journey,
-        status: "navigating",
-        route,
-        routes: [route],
-        activeRouteIndex: 0,
-        destinationWaypoints: waypoints,
-        routeProvider: provider ?? s.routeProvider,
-        routeSelectionIntent: "userSelected",
-        roadConditionImpact: null,
-      };
-    }),
+  changeStops: (route, waypoints, provider, journey) =>
+    transitionRoute(set, (s) => ({
+      journey: journey ?? s.journey,
+      status: "navigating",
+      route,
+      routes: [route],
+      activeRouteIndex: 0,
+      destinationWaypoints: waypoints,
+      routeProvider: provider ?? s.routeProvider,
+      routeSelectionIntent: "userSelected",
+      roadConditionImpact: null,
+    })),
   startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({
@@ -874,6 +871,12 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   setLandmarkReferences: (landmarkReferences) => set({ landmarkReferences }),
   setSignalEvidence: ({ signalsAlong, signalSpans }) => set({ signalsAlong, signalSpans }),
   setRouteCountries: (routeCountries) => set({ routeCountries }),
+  // With the progress, so that no arrival is shown by two different times.
+  setRouteTiming: (routeTiming) =>
+    set(({ progress, route }) => ({
+      routeTiming,
+      progress: progress && route ? withRouteTiming(progress, route, routeTiming) : progress,
+    })),
   setOffRoute: (offRoute) => set({ offRoute }),
   setWeakGps: (weakGps) => set({ weakGps }),
   setCoasting: (coasting) => set({ coasting }),
@@ -988,6 +991,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         route: proposal.route,
         destinationWaypoints: proposal.destinationWaypoints ?? s.destinationWaypoints,
         routes: [proposal.route, ...proposal.alternatives],
+        routeProvider: proposal.provider ?? s.routeProvider,
         activeRouteIndex: 0,
         routeSelectionIntent: routeIntent ?? s.routeSelectionIntent,
         roadConditionImpact: null,
@@ -1045,9 +1049,14 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       return "duplicate";
     }
     // A full snapshot replaces whatever browser read model a stale session
-    // left behind.
+    // left behind. What the driver did on the page during this trip stays:
+    // native does not know of it.
     const patch = nativeStatePatch(projection);
-    resetSession(set, () => patch);
+    const kept = sameSession && {
+      cameraMode: current.cameraMode,
+      fasterRouteSuppressed: current.fasterRouteSuppressed,
+    };
+    resetSession(set, () => ({ ...kept, ...patch }));
     return "applied";
   },
 

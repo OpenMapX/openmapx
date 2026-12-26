@@ -6,7 +6,7 @@ import { isOpenAtBitmap } from "./openingHoursClient";
 // The simple getters each create an iterator. Count both ways to sample
 // a date, leaving all calendar and rule evaluation to the real parser.
 let samples = 0;
-let failNextSample = false;
+let failingHour: number | undefined;
 vi.mock("opening_hours", async (importOriginal) => {
   const { default: Parser } = await importOriginal<typeof import("opening_hours")>();
   return {
@@ -20,8 +20,7 @@ vi.mock("opening_hours", async (importOriginal) => {
         };
         this.getStatePair = (date) => {
           samples++;
-          if (failNextSample) {
-            failNextSample = false;
+          if (date?.getTime() === failingHour) {
             throw new Error("Cannot resolve this hour");
           }
           return getStatePair.call(this, date);
@@ -34,7 +33,7 @@ vi.mock("opening_hours", async (importOriginal) => {
 describe("forward opening-hours bitmap", () => {
   afterEach(() => {
     vi.useRealTimers();
-    failNextSample = false;
+    failingHour = undefined;
   });
 
   it.each(["24/7", "Mo-Fr 09:00-17:00"])("skips unchanged hours for %s", (raw) => {
@@ -49,7 +48,7 @@ describe("forward opening-hours bitmap", () => {
   it("tries the following hour again when one sample fails", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-05-01T10:15"));
-    failNextSample = true;
+    failingHour = new Date("2026-05-01T11:00").getTime();
     const info = buildOpeningHoursInfo("24/7");
     expect(info?.status?.isOpen).toBe(true);
     expect(isOpenAtBitmap(info?.weekBitmap, 5, 11)).toBe(false);
@@ -71,7 +70,7 @@ describe("forward opening-hours bitmap", () => {
   });
 
   it.each([
-    ["2026-03-26T14:15", "07:00+,12:00-16:00 || 24/7"],
+    ["2026-03-26T14:15", "07:00+,12:00-16:00 || 24/7", "07:00-16:00 || 24/7"],
     ["2026-03-26T14:15", "20261224 off; 2026-2030 09:00-17:00"],
     ["2026-03-26T14:15", "Mar 01-31/2 00:00-20:00"],
     ["2026-10-24T11:28", "Oct 01-31/2 00:00-24:00"],
@@ -80,13 +79,17 @@ describe("forward opening-hours bitmap", () => {
     ["2026-10-24T11:28", "Sa 18:00-04:00, Su 20:00-03:00"],
     ["2026-05-01T10:00", "24/7; 2026 May 08 09:00-11:00 off"],
     ["2026-12-31T23:59", 'Mo-Fr 07:45-11:15,12:10-16:30 || "on request"'],
-    ["2026-04-04T22:32", "Mo-Su 08:00-18:00+; Su 11:00-14:00 unknown"],
-  ])("matches independent hourly samples from %s for %s", (at, raw) => {
+    [
+      "2026-04-04T22:32",
+      "Mo-Su 08:00-18:00+; Su 11:00-14:00 unknown",
+      "Mo-Su 08:00-27:00; Su 11:00-14:00 unknown",
+    ],
+  ])("matches independent hourly samples from %s for %s", (at, raw, withClosing = raw) => {
     const now = new Date(at);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     const bitmap = buildOpeningHoursInfo(raw)?.weekBitmap;
-    const parser = new OpeningHours(raw);
+    const parser = new OpeningHours(withClosing);
     const expected = [];
     const actual = [];
     for (let day = 0; day < 7; day++) {

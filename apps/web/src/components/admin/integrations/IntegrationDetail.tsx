@@ -499,7 +499,7 @@ function ConfigTab({
                         <Typography
                           variant="body2"
                           sx={{
-                            color: value === "***" ? "text.disabled" : "text.primary",
+                            color: value === "***" ? "text.secondary" : "text.primary",
                             fontFamily: "monospace",
                           }}
                         >

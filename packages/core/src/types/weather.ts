@@ -25,6 +25,7 @@ export interface CurrentWeather {
 }
 
 export interface HourlyForecastPoint extends ContributingRecord {
+  /** The instant, with `Z` or an offset. The first point is the current or the next step. */
   time: string;
   temperature: number;
   weatherCode: number;
@@ -55,6 +56,12 @@ export interface WeatherForecastResponse<T extends ContributingRecord> extends C
   points: T[];
   /** Exact serving source, or null when no provider returned a forecast. */
   source: string | null;
+}
+
+/** What the weather forecast route answers. */
+export interface WeatherForecast {
+  hourly: WeatherForecastResponse<HourlyForecastPoint>;
+  daily: WeatherForecastResponse<DailyForecastPoint>;
 }
 
 export interface WeatherResponse extends ContributingRecord {

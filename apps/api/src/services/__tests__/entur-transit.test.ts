@@ -1327,7 +1327,11 @@ function contractCall() {
     forBoarding: true,
     forAlighting: true,
     destinationDisplay: { frontText: "Kongsvinger" },
-    serviceJourney: { id: "VYG:ServiceJourney:night", line: contractLine },
+    serviceJourney: {
+      id: "VYG:ServiceJourney:night",
+      line: contractLine,
+      quays: [{ name: "Asker stasjon" }],
+    },
     situations: [],
   };
 }
@@ -1380,6 +1384,7 @@ describe("Entur generated-operation behavior", () => {
         delaySeconds: 120,
         canceled: true,
         platform: "11",
+        headsign: kind === "arrivals" ? "Asker stasjon" : "Kongsvinger",
       });
       expect(sentVariables()).toMatchObject({
         id: "NSR:Quay:571",

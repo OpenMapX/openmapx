@@ -21,6 +21,7 @@ export interface OverpassWay {
 export interface OverpassRelation {
   type: "relation";
   id: number;
+  center?: { lat: number; lon: number };
   tags?: Record<string, string>;
   members?: OverpassMember[];
 }

@@ -25,6 +25,7 @@ import { launchTextSearch } from "@/lib/launchExplore";
 import { SEARCH_BAR_HEIGHT } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { openTripFrom } from "@/stores/sharedTripStore";
 import { suggestionListboxId, suggestionOptionId } from "./AutocompleteDropdown";
 import { exploreFromNearbyRow, applySearchAction as runSearchAction } from "./applySearchAction";
 import { SearchBarLeading, SearchBarTrailing } from "./SearchBarControls";
@@ -46,10 +47,12 @@ import {
   finishSubmit,
   type SearchEnterContext,
   submitSearch,
+  submitStop,
 } from "./searchEnter";
 import type { NlpSubmissionContext, SearchBarSurface } from "./searchSubmission";
 import { useSearchSubmission } from "./useSearchSubmission";
 import { useSuggestionRows } from "./useSuggestionRows";
+import { searchTextOf } from "./useTypedPoint";
 import { VoiceSearchButton } from "./VoiceSearchButton";
 
 export type { SearchBarSurface } from "./searchSubmission";
@@ -77,7 +80,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   const { setQuery, setIsFocused } = useSearchStore.getState();
   const { selectWithEnrichment, cancelEnrichment } = usePlaceEnrichment();
   const directionsOpen = useDirectionsStore((s) => s.isOpen);
-  const { flyTo, mapRef } = useMap();
+  const { flyTo, fitBounds, mapRef } = useMap();
   const userLocation = useMapStore((s) => s.userLocation);
   const inputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
@@ -130,6 +133,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query: q,
     rows,
     fetching: suggestions.fetching,
+    offline: suggestions.offline !== undefined,
     syntheticResult: suggestions.syntheticResult,
     nlpShowCard: nlp.showCard,
     nlpPending: nlp.pending,
@@ -180,9 +184,18 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    updateQuery(e.target.value);
+    updateQuery(searchTextOf(e.target.value));
     // Typing again after Escape reopens the list.
     setIsFocused(true);
+  };
+
+  // A copied train connection is opened, not searched for; the field would join its lines.
+  const handlePaste = (e: React.ClipboardEvent) => {
+    if (stopSearch || !openTripFrom(e.clipboardData.getData("text"))) return;
+    e.preventDefault();
+    cancelSubmission();
+    setIsFocused(false);
+    inputRef.current?.blur();
   };
 
   const handleVoiceResult = (transcript: string, isFinal: boolean) => {
@@ -213,6 +226,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
       input: inputRef.current,
       mapRef,
       flyTo,
+      fitBounds,
       selectWithEnrichment,
       stopSearch,
       finishStopSearch,
@@ -238,7 +252,9 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     anchor,
     rankedSuggestions: suggestions.rankedSuggestions,
     syntheticResult: suggestions.syntheticResult,
+    namesPoint: suggestions.namesPoint,
     settled: submitReady,
+    offline: suggestions.offline,
     mapCenter,
     mapZoom,
     geocodeQuery: suggestions.geocodeQuery,
@@ -263,10 +279,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query,
     isFocused,
     settled,
-    onPickFirstStop: () => {
-      const first = rows[0];
-      if (first) handleSelect(first);
-    },
+    onPickFirstStop: () => submitStop(rows, enter),
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -281,7 +294,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
       pendingStop.current = { request: stopSearch, query };
       return;
     }
-    if (rows[0]) handleSelect(rows[0]);
+    submitStop(rows, enter);
   };
 
   function executeResolvedSubmit(nlpContext: NlpSubmissionContext) {
@@ -336,6 +349,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     },
     list: {
       showCoverage: !nearbyMode && !stopSearch && !suggestions.syntheticResult && q.length >= 3,
+      offline: nearbyMode || suggestions.syntheticResult ? undefined : suggestions.offline,
       rows,
       highlightedIndex,
       onHighlight: keyboard.highlightAt,
@@ -352,7 +366,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
         visible.showNlpCard && nlpData
           ? {
               intent: nlpData.intent,
-              providerLabel: nlpData.providerLabel,
+              aiLabel: nlpData.ai ? nlpData.providerLabel : undefined,
               onActivate: nlp.activate,
             }
           : null,
@@ -417,6 +431,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
             inputRef={inputRef}
             value={query}
             onChange={handleChange}
+            onPaste={handlePaste}
             onKeyDown={keyboard.handleKeyDown}
             onCompositionStart={() => {
               isComposingRef.current = true;
@@ -443,7 +458,6 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
               "& input": {
                 padding: 0,
                 paddingLeft: "8px",
-                "&::placeholder": { color: "text.secondary", opacity: 1 },
               },
             }}
           />

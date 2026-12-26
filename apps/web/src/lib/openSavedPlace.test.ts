@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
-import { savedPlaceToPlace } from "./openSavedPlace";
+import { afterEach, expect, it, vi } from "vitest";
+import { restoreSavedPlace, savedPlaceToPlace } from "./openSavedPlace";
+
+afterEach(() => vi.unstubAllGlobals());
 
 it("reopens a saved restaurant or label with its original identities and credits", () => {
   const ids = { osm: "node/1", overture: "00000000-0000-4000-8000-000000000001" };
@@ -29,4 +31,28 @@ it("reopens a saved restaurant or label with its original identities and credits
       fieldContributors: { name: [credit] },
     });
   }
+});
+
+it("reopens a place of a list another account shares after a reload", async () => {
+  const place = {
+    id: "0193e4a0-0000-7000-8000-000000000101",
+    listId: "0193e4a0-0000-7000-8000-000000000001",
+    name: "Lake",
+    address: null,
+    lat: 52,
+    lng: 13,
+    placeId: "osm:node/1",
+  };
+  const headers = { "cache-control": "private, no-store", pragma: "no-cache", vary: "Cookie" };
+  const fetcher = vi.fn(async (url: string) =>
+    url.includes("/api/shares/received/")
+      ? Response.json({ places: [place] }, { headers })
+      : Response.json({ error: "List not found" }, { status: 404, headers }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const { savedRow } = savedPlaceToPlace(place);
+  await expect(restoreSavedPlace("osm:node/1", `#savedRow=${savedRow}`)).resolves.toMatchObject({
+    name: "Lake",
+    savedRow,
+  });
 });

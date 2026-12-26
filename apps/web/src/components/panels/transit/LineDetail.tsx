@@ -267,7 +267,7 @@ export function LineDetail({
                     <Typography
                       variant="caption"
                       sx={{
-                        color: "text.disabled",
+                        color: "text.secondary",
                       }}
                     >
                       {t("platform")} {s.platformCode}

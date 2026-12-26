@@ -9,6 +9,7 @@ vi.mock("../../src/db/index.js", () => ({
 
 import {
   getOvertureConflationState,
+  overtureLinksOutstanding,
   rebuildOvertureLinksUnlocked,
 } from "../../src/jobs/overture/rebuild-links.js";
 
@@ -57,7 +58,7 @@ let state: Record<string, unknown> = makeState();
 
 function dependencies() {
   return {
-    fileExists: vi.fn(() => true),
+    extractAvailable: vi.fn(() => true),
     fingerprint: vi.fn(() => "1234:5678"),
     extract: vi.fn(async () => ({ emitted: 12, extracted: 10 })),
     score: vi.fn(async () => ({
@@ -295,6 +296,32 @@ describe("rebuildOvertureLinks", () => {
     expect(deps.preflight).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["unfinished links", { status: "failed" }, {}, true],
+    ["unfinished links without an extract", { status: "waiting_for_osm" }, { file: false }, false],
+    ["complete links", {}, {}, false],
+    ["complete links whose extract is gone", {}, { file: false }, false],
+    ["a workspace to clean up", { workspace_cleaned_at: null }, { file: false }, true],
+    ["old release files to remove", { release_files_pruned_at: null }, { file: false }, true],
+    ["a newer extract", {}, { fingerprint: "newer-pbf" }, true],
+  ])("knows whether a rebuild has anything to do: %s", async (_, over, disk, expected) => {
+    state = makeState({
+      status: "completed",
+      phase: "complete",
+      source_fingerprint: "1234:5678",
+      workspace_cleaned_at: new Date("2026-07-28T01:00:00Z"),
+      release_files_pruned_at: new Date("2026-07-28T01:01:00Z"),
+      ...over,
+    });
+    const { file, fingerprint } = { file: true, fingerprint: "1234:5678", ...disk };
+    await expect(
+      overtureLinksOutstanding(OPTIONS, {
+        extractAvailable: () => file,
+        fingerprint: () => fingerprint,
+      }),
+    ).resolves.toBe(expected);
+  });
+
   it("automatically rebuilds a completed release when the OSM fingerprint changes", async () => {
     state = makeState({
       status: "completed",
@@ -312,9 +339,25 @@ describe("rebuildOvertureLinks", () => {
     expect(mocks.unsafe).toHaveBeenCalledWith(expect.stringContaining("TRUNCATE TABLE"));
   });
 
+  it("cleans up after finished links although the extract is no longer usable", async () => {
+    state = makeState({
+      status: "completed",
+      phase: "complete",
+      linked_count: "7",
+      source_fingerprint: "1234:5678",
+    });
+    const deps = dependencies();
+    deps.extractAvailable.mockReturnValue(false);
+    deps.fingerprint.mockReturnValue("empty-pbf");
+    const result = await rebuildOvertureLinksUnlocked(OPTIONS, deps as never);
+    expect(result).toEqual({ status: "already_completed", linked: 7 });
+    expect(deps.cleanup).toHaveBeenCalledTimes(1);
+    expect(deps.extract).not.toHaveBeenCalled();
+  });
+
   it("moves a claimed attempt to waiting_for_osm when the PBF is absent", async () => {
     const deps = dependencies();
-    deps.fileExists.mockReturnValueOnce(false);
+    deps.extractAvailable.mockReturnValueOnce(false);
     const result = await rebuildOvertureLinksUnlocked(OPTIONS, deps as never);
     expect(result).toEqual(expect.objectContaining({ status: "waiting_for_osm", linked: 0 }));
     expect(deps.extract).not.toHaveBeenCalled();

@@ -192,6 +192,7 @@ describe("GET /api/saved/lists", () => {
 
   it("seeds default lists for a first-time user when none exist", async () => {
     dbMock.db.select.mockImplementationOnce(() => makeQueryChain([]));
+    dbMock.db.select.mockImplementationOnce(() => makeQueryChain([{ id: USER_ID }])); // The account lock.
     dbMock.db.select.mockImplementationOnce(() => {
       const inserted = callArg(
         (
@@ -208,6 +209,7 @@ describe("GET /api/saved/lists", () => {
           id: `0193e4a0-0000-7000-8000-00000000040${index}`,
           ...row,
           isPrivate: true,
+          sortOrder: index,
           placeCount: 0,
         })),
       );
@@ -223,6 +225,7 @@ describe("GET /api/saved/lists", () => {
 
   it("returns persisted list IDs and counts when another request wins default seeding", async () => {
     dbMock.queueSelect([]);
+    dbMock.queueSelect([{ id: USER_ID }]); // The account lock.
     dbMock.queueInsert([]); // The competing request inserted the default names first.
     dbMock.queueSelect([
       {
@@ -268,8 +271,8 @@ describe("GET /api/saved/lists", () => {
     expect(res.json().lists.map((list: { placeCount: number }) => list.placeCount)).toEqual([
       2, 0, 1,
     ]);
-    expect(whereArgs(dbMock, "select", 1)).toContain(USER_ID);
-    expect(whereArgs(dbMock, "select", 1)).toContain("saved_list.user_id");
+    expect(whereArgs(dbMock, "select", 2)).toContain(USER_ID);
+    expect(whereArgs(dbMock, "select", 2)).toContain("saved_list.user_id");
   });
 });
 

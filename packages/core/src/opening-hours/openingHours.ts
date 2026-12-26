@@ -26,16 +26,29 @@ export type {
 } from "../types/openingHoursInfo";
 
 /**
- * Leaves out the coordinates on purpose. The library would compute sunrise and
- * sunset from them in the server's timezone, while every other time here is the
- * place's wall clock (see `placeNow`). Without them it uses 06:00 and 18:00.
+ * The library lists these states under their names in two languages, and by
+ * their code it finds the one without the public holidays.
  */
-function buildNominatim(loc?: LocationContext): nominatim_object | undefined {
-  if (!loc?.countryCode) return undefined;
+const STATE_NAMES: Record<string, string> = {
+  "CH-FR": "Freiburg",
+  "CH-TI": "Tessin",
+  "ES-CT": "Cataluña",
+  "ES-NC": "Comunidad Foral de Navarra",
+};
+
+/** The place as the library reads it, with `sun` where the hours follow the sun. */
+function buildNominatim(
+  loc: LocationContext | undefined,
+  sun: SunPosition | undefined,
+): nominatim_object | undefined {
+  if (!loc?.countryCode) return sun;
+  const state = loc.state && (STATE_NAMES[loc.state] ?? loc.state);
   return {
+    ...sun,
     address: {
       country_code: loc.countryCode,
-      state: loc.state ?? "",
+      "ISO3166-2-lvl4": state,
+      state: state ?? "",
     },
   };
 }
@@ -100,6 +113,86 @@ function placeNow(timeZone: string | undefined): Date {
 }
 
 const MINUTE_MS = 60_000;
+const DAY_MINUTES = 24 * 60;
+
+const SUN_TIME = /\b(?:dawn|sunrise|sunset|dusk)\b/i;
+
+interface SunPosition {
+  lat: string;
+  lon: string;
+}
+
+/**
+ * Where the library should compute the sun's times for hours that name them.
+ * It reads them off the server's clock, while every other time here is the
+ * place's wall clock (see `placeNow`). The sun moves 15° an hour, so a
+ * longitude shifted by the difference between the two clocks puts the times on
+ * the place's clock. That difference is today's: in the week of a clock change
+ * the days after it are an hour off.
+ *
+ * A tenth of a degree is less than a minute of sunlight, and lets neighbouring
+ * places share a schedule.
+ */
+function sunPosition(
+  raw: string,
+  location: LocationContext | undefined,
+  timeZone: string | undefined,
+): SunPosition | undefined {
+  if (!location || !timeZone || !SUN_TIME.test(raw)) return undefined;
+  const aheadMinutes = Math.round((placeNow(timeZone).getTime() - Date.now()) / MINUTE_MS);
+  return {
+    lat: location.lat.toFixed(1),
+    lon: (location.lon - aheadMinutes / 4).toFixed(1),
+  };
+}
+
+/** "17:00+" and "12:00-18:00+", with a start that follows in the same list; else a quoted note. */
+const OPEN_ENDS =
+  /["“„][^"“„”]*["“”]|(?<![\d:])(?<![\p{Pd}−]\s*)(?:(\d{1,2}:\d{2})\s*[\p{Pd}−]\s*)?(\d{1,2}:\d{2})\s*\+(?=(?:\s*,\s*(\d{1,2}:\d{2}))?)/gu;
+
+const minutesOf = (time: string) => Number(time.split(":")[0]) * 60 + Number(time.split(":")[1]);
+
+const clockTime = (minutes: number) =>
+  [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, "0")).join(":");
+
+/**
+ * Hours with an open end, once until a likely closing time (`assumed`) and once
+ * only as far as they are stated. A time that is open in the first and not in
+ * the second is past the last closing time anyone knows.
+ *
+ * The library guesses closing times too. It reports those hours as unknown or,
+ * next to other hours, as closed, and drops them for a rule with a fallback.
+ */
+function splitOpenEnds(raw: string): { assumed: string; stated: string } {
+  const read = (span: (from: number, last: number, until: number) => string) =>
+    raw.replace(OPEN_ENDS, (match, start?: string, end?: string, next?: string) => {
+      if (!end) return match;
+      let last = minutesOf(end);
+      const from = start ? minutesOf(start) : last;
+      if (start && last <= from) last += DAY_MINUTES;
+      // Until midnight; in the evening until 03:00, at least four more hours.
+      let until = last < 17 * 60 ? DAY_MINUTES : Math.max(27 * 60, last + 4 * 60);
+      // The next hours start on their own, so a minute stays between them.
+      if (next && minutesOf(next) >= (start ? last : last + 1)) {
+        until = Math.min(until, minutesOf(next) - 1);
+      }
+      return span(from, last, Math.max(last, Math.min(until, from + DAY_MINUTES)));
+    });
+  const range = (from: number, to: number) => `${clockTime(from)}-${clockTime(to)}`;
+  return {
+    assumed: read((from, _, until) => range(from, until)),
+    stated: read((from, last, until) => {
+      if (last > from) return range(from, last);
+      // Without a closing time, a minute that ends at the opening keeps the
+      // rule valid. A place open from midnight is open all day.
+      return from === 0 ? range(from, until) : range(from - 1, from);
+    }),
+  };
+}
+
+/** The mapper's note. The library also puts the holiday's name or its own remarks there. */
+const noteIn = (raw: string, comment: string | undefined) =>
+  comment && raw.includes(comment) ? comment : undefined;
 
 /**
  * A parsed schedule with its latest verdicts. Parsing and evaluating a week
@@ -113,26 +206,42 @@ interface Schedule {
   timeZone: string | undefined;
   /** Absent for malformed hours and for rules this place's jurisdiction cannot settle. */
   hours: opening_hours | undefined;
+  /** For open ends, the hours only as far as they are stated (see `splitOpenEnds`). */
+  stated?: opening_hours;
   status?: { minute: number; value: OpeningHoursStatus };
   week?: { hour: number; bitmap: string };
 }
+
+type EvaluableSchedule = Schedule & { hours: opening_hours };
 
 // A parsed schedule holds about 30 KB.
 const schedules = new LRUCache<string, Schedule>({ max: 500 });
 
 function scheduleFor(raw: string, location: LocationContext | undefined): Schedule {
   const timeZone = timeZoneOf(location);
-  const key = JSON.stringify([raw, timeZone, location?.countryCode, location?.state]);
+  const sun = sunPosition(raw, location, timeZone);
+  const key = JSON.stringify([
+    raw,
+    timeZone,
+    location?.countryCode,
+    location?.state,
+    sun?.lat,
+    sun?.lon,
+  ]);
   let schedule = schedules.get(key);
   if (!schedule) {
     let hours: opening_hours | undefined;
+    let stated: opening_hours | undefined;
     try {
-      hours = new opening_hours(raw, buildNominatim(location));
+      const place = buildNominatim(location, sun);
+      const split = splitOpenEnds(raw);
+      hours = new opening_hours(split.assumed, place);
+      if (split.stated !== split.assumed) stated = new opening_hours(split.stated, place);
     } catch {
       // Malformed syntax, or a selector we can't resolve here (a `PH` rule
       // needs a country code we may not have).
     }
-    schedule = { raw, timeZone, hours };
+    schedule = { raw, timeZone, hours, stated };
     schedules.set(key, schedule);
   }
   return schedule;
@@ -164,47 +273,89 @@ function nextChangeWithin(oh: opening_hours, now: Date): Date | undefined {
   return oh.getNextChange(now, changeHorizon(now));
 }
 
+const DAY_MS = 86_400_000;
+
+interface Span extends Pick<OpeningInterval, "openEnd" | "unknown"> {
+  start: Date;
+  end: Date;
+}
+
+/** The spans between two instants in which the place is or may be open. */
+function spansBetween({ hours, stated, raw }: EvaluableSchedule, from: Date, to: Date): Span[] {
+  return hours.getOpenIntervals(from, to).flatMap(([start, end, isUnknown, comment]): Span[] => {
+    const unknown = isUnknown ? { comment: noteIn(raw, comment) } : undefined;
+    if (!stated) return [{ start, end, unknown }];
+    const spans: Span[] = [];
+    for (let at = start; at < end; ) {
+      const [statedOpen, , statedUnknown] = stated.getStatePair(at);
+      const change = stated.getNextChange(at, end) ?? end;
+      if (isUnknown ? statedUnknown : statedOpen) {
+        spans.push({ start: at, end: change, openEnd: change < end || undefined, unknown });
+      } else if (at === start) {
+        spans.push({ start, end: start, openEnd: true, unknown });
+      }
+      at = change;
+    }
+    return spans;
+  });
+}
+
+const isWholeDay = ({ from, to }: OpeningInterval) => from === "00:00" && to === "24:00";
+
 /**
  * Builds a 7-day schedule starting from today using the library's interval API.
  * Spans stay as wall-clock strings — the client turns them into text.
  */
-function buildWeekSchedule(oh: opening_hours, now: Date): DaySchedule[] {
-  const schedule: DaySchedule[] = [];
+function buildWeekSchedule(schedule: EvaluableSchedule, now: Date): DaySchedule[] {
+  const midnight = (offset: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  const spans = spansBetween(schedule, midnight(-1), midnight(8));
 
-  for (let i = 0; i < 7; i++) {
-    const dayStart = new Date(now);
-    dayStart.setDate(now.getDate() + i);
-    dayStart.setHours(0, 0, 0, 0);
-
-    const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayStart.getDate() + 1);
-
-    const intervals = oh.getOpenIntervals(dayStart, dayEnd);
-
-    // Drop intervals in "unknown" state (ambiguous hours like "by appointment"
-    // or cinema showtimes) so they don't display as definite
-    const definite = intervals.filter(([start]) => {
-      const t = new Date(Math.max(start.getTime(), dayStart.getTime()));
-      return !oh.getUnknown(t);
+  return Array.from({ length: 7 }, (_, i) => {
+    const dayStart = midnight(i);
+    const dayEnd = midnight(i + 1);
+    const intervals = spans.flatMap(({ start, end, openEnd, unknown }): OpeningInterval[] => {
+      if (end.getTime() - start.getTime() >= DAY_MS) {
+        if (start >= dayEnd || end <= dayStart) return [];
+        // Days "by appointment" have no hours of their own.
+        if (unknown) return [{ from: "00:00", to: "24:00", unknown }];
+        // Open through whole days: each day lists its own part.
+        return [
+          {
+            from: start < dayStart ? "00:00" : fmt(start),
+            to: end >= dayEnd ? "24:00" : fmt(end),
+          },
+        ];
+      }
+      // A night that ends after midnight belongs to the day it starts on.
+      if (start < dayStart || start >= dayEnd) return [];
+      return [
+        {
+          from: fmt(start),
+          to: end.getTime() === dayEnd.getTime() ? "24:00" : fmt(end),
+          ...(openEnd && { openEnd }),
+          ...(unknown && { unknown }),
+        },
+      ];
     });
-
-    // Clamp spans that run past midnight to the day they're listed under.
-    const spans: OpeningInterval[] = definite.map(([start, end]) => ({
-      from: start < dayStart ? "00:00" : fmt(start),
-      to: end >= dayEnd ? "24:00" : fmt(end),
-    }));
-
-    schedule.push({
+    const definite = intervals.filter((interval) => !interval.unknown);
+    return {
       weekday: dayStart.getDay(),
-      intervals: spans,
+      // Beside definite hours, leave out the rest of the day of a rule like
+      // `|| "by appointment"`.
+      intervals: intervals.filter(
+        (interval) =>
+          !interval.unknown ||
+          definite.length === 0 ||
+          !(
+            isWholeDay(interval) ||
+            definite.some(({ from, to }) => from === interval.to || to === interval.from)
+          ),
+      ),
       isToday: i === 0,
-    });
-  }
-
-  return schedule;
+    };
+  });
 }
-
-const DAY_MS = 86_400_000;
 
 /**
  * Whole calendar days from `from` to `to`, read from their local fields: the
@@ -264,7 +415,7 @@ function statusAt(schedule: Schedule, now: Date): OpeningHoursStatus {
   const { hours, raw } = schedule;
   let value: OpeningHoursStatus = { isOpen: false, isUnknown: true, text: raw };
   try {
-    if (hours) value = evaluateStatus(hours, now, raw);
+    if (hours) value = evaluateStatus({ ...schedule, hours }, now);
   } catch {
     // A failed interval or next-change calculation need not invalidate
     // every independently evaluated hour in the forward week.
@@ -273,31 +424,61 @@ function statusAt(schedule: Schedule, now: Date): OpeningHoursStatus {
   return value;
 }
 
-function evaluateStatus(oh: opening_hours, now: Date, raw: string): OpeningHoursStatus {
-  const isOpen = oh.getState(now);
-  const isUnknown = oh.getUnknown(now);
-  const comment = oh.getComment(now);
-  const nextChange = nextChangeWithin(oh, now);
+function evaluateStatus(schedule: EvaluableSchedule, now: Date): OpeningHoursStatus {
+  const { hours, stated, raw } = schedule;
+  const [isOpen, , isUnknown, remark] = hours.getStatePair(now);
+  const weekSchedule = buildWeekSchedule(schedule, now);
+  const isWeekStable = hours.isWeekStable();
 
   // When the current state is unknown (ambiguous hours like "by appointment",
   // cinema showtimes, etc.), don't state a definitive "Open" or "Closed"
   if (isUnknown) {
+    const comment = noteIn(raw, remark);
     return {
       isOpen: false,
       isUnknown: true,
-      text: comment || raw,
-      comment: comment ?? undefined,
-      isWeekStable: oh.isWeekStable(),
+      text: comment ?? raw,
+      // The rest of the week can still have hours.
+      weekSchedule: weekSchedule.some(({ intervals }) =>
+        intervals.some((interval) => !interval.unknown || !isWholeDay(interval)),
+      )
+        ? weekSchedule
+        : undefined,
+      comment,
+      isWeekStable,
     };
   }
 
+  let comment = remark;
+  // Absent when nothing changes within a year: always open, or always closed.
+  let nextChange: Date | undefined;
+  let openEnd = false;
+  if (isOpen && stated && !stated.getState(now)) {
+    openEnd = true;
+  } else {
+    nextChange = nextChangeWithin(hours, now);
+    if (isOpen && stated) {
+      const closing = nextChangeWithin(stated, now);
+      openEnd = closing !== undefined && (!nextChange || closing < nextChange);
+      if (openEnd) nextChange = closing;
+    } else if (!isOpen && nextChange) {
+      const [, , opensUnknown, nextRemark] = hours.getStatePair(nextChange);
+      if (opensUnknown) {
+        const note = noteIn(raw, nextRemark);
+        // "Opens Tuesday at 14:00 (by appointment)", but no promise without the
+        // note or for a whole day.
+        if (note && fmt(nextChange) !== "00:00") comment = note;
+        else nextChange = undefined;
+      }
+    }
+  }
   return {
     isOpen,
-    // Absent when nothing changes within a year: always open, or always closed.
-    nextChange: nextChange ? describeChange(nextChange, now, isOpen) : undefined,
-    weekSchedule: buildWeekSchedule(oh, now),
-    comment: comment ?? undefined,
-    isWeekStable: oh.isWeekStable(),
+    nextChange: nextChange && describeChange(nextChange, now, isOpen),
+    ...(openEnd && { openEnd }),
+    weekSchedule,
+    comment,
+    isWeekStable,
   };
 }
 
@@ -444,7 +625,7 @@ export function buildOpeningHoursInfo(
   return {
     status,
     // The status already checked for a change over the same one-year horizon.
-    isAlwaysOpen: status.isOpen && !status.nextChange,
+    isAlwaysOpen: status.isOpen && !status.nextChange && !status.openEnd,
     weekBitmap: weekBitmapAt(schedule, now),
   };
 }

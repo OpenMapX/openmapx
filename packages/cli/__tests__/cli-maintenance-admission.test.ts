@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { rootLeaseAdmission } from "@openmapx/core/build-artifacts";
 import { Command } from "commander";
 import { expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
@@ -10,6 +11,9 @@ import { withHostTargets } from "../src/lib/host-effect";
 import * as world from "../src/lib/openfreemap";
 import * as builds from "../src/lib/service-builds";
 import * as tachyon from "../src/lib/tachyon";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 it.each([
   ["data tachyon refresh", "tachyon"],

@@ -7,16 +7,17 @@ import { describe, expect, it } from "vitest";
 function run(flags: Record<string, string> = {}, preloads = "", lookupFails = false) {
   const root = mkdtempSync(join(tmpdir(), "postgis-diagnostics-"));
   try {
-    const stub = `#!${process.execPath}
-const fs = require('node:fs');
-const name = require('node:path').basename(process.argv[1]);
-if (name === 'docker-entrypoint.sh') {
-  fs.writeFileSync(process.env.ARGS, JSON.stringify(process.argv.slice(2)));
-} else if (name === 'postgres' || name === 'gosu') {
-  if (process.env.LOOKUP_FAIL === '1') process.exit(1);
-  console.log(process.env.PRELOADS);
-} else if (name === 'cat') console.log(process.env.FIXTURE_LIMIT || 'max');
-else if (name === 'awk') console.log('1024000');
+    // The entrypoint calls these tools repeatedly. Preserve argv verbatim
+    // without starting a Node process for each probe and SQL command.
+    const stub = String.raw`#!/bin/sh
+case "$0" in
+  */docker-entrypoint.sh) printf '%s\0' "$@" > "$ARGS" ;;
+  */postgres|*/gosu)
+    if [ "$LOOKUP_FAIL" = 1 ]; then exit 1; fi
+    printf '%s\n' "$PRELOADS" ;;
+  */cat) printf '%s\n' "$FIXTURE_LIMIT" ;;
+  */awk) echo 1024000 ;;
+esac
 `;
     for (const name of [
       "docker-entrypoint.sh",
@@ -41,6 +42,7 @@ else if (name === 'awk') console.log('1024000');
         env: {
           ARGS: join(root, "args"),
           PRELOADS: preloads,
+          FIXTURE_LIMIT: "max",
           LOOKUP_FAIL: lookupFails ? "1" : "0",
           OPENMAPX_API_DB_PASSWORD_FILE: join(root, "api-password"),
           OPENMAPX_DATA_MANAGER_DB_PASSWORD_FILE: join(root, "data-manager-password"),
@@ -52,7 +54,10 @@ else if (name === 'awk') console.log('1024000');
     return {
       status: result.status,
       stderr: result.stderr,
-      args: result.status === 0 ? JSON.parse(readFileSync(join(root, "args"), "utf8")) : [],
+      args:
+        result.status === 0
+          ? readFileSync(join(root, "args"), "utf8").split("\0").slice(0, -1)
+          : [],
     };
   } finally {
     rmSync(root, { recursive: true, force: true });

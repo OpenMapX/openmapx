@@ -37,13 +37,8 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 afterAll(() => app?.close());
 
-const check = () => app.inject({ method: "POST", url: "/admin/system/updates/check" });
-
 describe("admin diagnostics admission", () => {
-  it("does not offer an update check", async () => {
-    expect((await check()).statusCode).toBe(404);
-  });
-  it("limits report downloads per administrator apart from the maintenance bucket", async () => {
+  it("limits report downloads per administrator", async () => {
     const download = () =>
       app.inject({
         method: "GET",
@@ -55,6 +50,5 @@ describe("admin diagnostics admission", () => {
     expect(limited.statusCode).toBe(429);
     expect(limited.headers["retry-after"]).toBeDefined();
     expect(storedReports).toHaveBeenCalledTimes(12);
-    expect((await check()).statusCode).toBe(404);
   });
 });

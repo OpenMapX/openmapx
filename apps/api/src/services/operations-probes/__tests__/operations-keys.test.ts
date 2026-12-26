@@ -163,7 +163,6 @@ describe("operations attention keys", () => {
   });
 
   it("forms keys, sources and actions the attention contract accepts", () => {
-    expect("operations").toMatch(/^[a-z][a-z0-9.-]{0,63}$/);
     for (const { key, text } of SAMPLES) {
       expect(key).toMatch(ATTENTION_KEY_PATTERN);
       expect(attentionActionSchema.safeParse(text.action).success, text.action.href).toBe(true);

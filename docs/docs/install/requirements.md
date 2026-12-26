@@ -33,7 +33,7 @@ Allow outbound access to container registries and to the [data providers you cho
 
 The default stack serves the application without a local routing engine, geocoder, tile server or transit planner. Data Manager has an 8 GiB limit. With the optional 4 GiB Transitous runner, the limits for the default services plus the runner total about 18 GiB, before counting MOTIS itself. Those limits are ceilings. Idle usage can be lower, and the repository provides no measured minimum RAM for a given workload.
 
-Use local SSD or NVMe storage with Unix permissions. Allow space for the database, attachments, logs and backups. For local processing, budget for raw downloads, converted formats, the active index, a complete replacement, temporary build files and retained rollback copies. Keep `infra/docker/data/` on one filesystem so producers and consumers can share files through hardlinks.
+Use local SSD or NVMe storage with Unix permissions. The filesystems holding instance state and backups must support hard links so that only one writer can acquire a lock. Allow space for the database, attachments, logs and backups. For local processing, budget for raw downloads, converted formats, the active index, a complete replacement, temporary build files and retained rollback copies. Keep `infra/docker/data/` on one filesystem so producers and consumers can share files through hardlinks.
 
 ### Engine sizing
 

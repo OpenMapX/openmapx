@@ -299,6 +299,22 @@ describe("rankAutocompleteRows", () => {
     expect(rows.map((row) => row.id)).toContain("category-preset:tourism/gallery");
   });
 
+  it("drops the preset of the religion a category lists places of worship for", () => {
+    const rows = rankAutocompleteRows(
+      {
+        categories: [{ id: "category-mosques", label: "Moscheen", type: "category" }],
+        places: [
+          preset("amenity/place_of_worship/muslim", "Muslimische Moschee"),
+          preset("amenity/place_of_worship", "Andachtsstätte"),
+        ],
+      },
+      { query: "" },
+    );
+    const ids = rows.map((row) => row.id);
+    expect(ids).not.toContain("category-preset:amenity/place_of_worship/muslim");
+    expect(ids).toContain("category-preset:amenity/place_of_worship");
+  });
+
   it("drops the preset a translated category mainly lists, and keeps narrower ones", () => {
     const rows = rankAutocompleteRows(
       {

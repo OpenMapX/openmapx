@@ -525,9 +525,9 @@ export function registerServicesCommands(program: Command): void {
 
   services
     .command("status [id]")
-    .description("Show container status (one or all services)")
+    .description("Show container status, stopped ones included (one or all services)")
     .action(async (id?: string) => {
-      const args = id ? ["ps", id] : ["ps"];
+      const args = ["ps", "--all", ...(id ? [id] : [])];
       const code = await dockerComposeStream(args);
       completeCliCommand(code);
     });

@@ -248,7 +248,11 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
     column: "powertrain",
     values: ["electric", "plugin_hybrid", "hybrid", "petrol", "diesel", "other"],
   },
-  share_link_mode_check: { table: "share_link", column: "mode", values: ["live", "snapshot"] },
+  share_link_mode_check: {
+    table: "share_link",
+    column: "mode",
+    values: ["live", "snapshot", "invite"],
+  },
   share_link_target_type_check: {
     table: "share_link",
     column: "target_type",

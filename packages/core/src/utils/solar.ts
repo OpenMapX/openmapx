@@ -89,6 +89,43 @@ export function solarAzimuthDeg(date: Date, lat: number, lng: number): number {
   return norm360(azimuth);
 }
 
+/** When the sun is highest over `lng`, for the noon closest to `at`. */
+export function solarNoon(at: Date, lng: number): Date {
+  return turnLater(at, normalizeLongitude(-solarPosition(at).greenwichHourAngleDeg - lng));
+}
+
+function turnLater(at: Date, turnDeg: number): Date {
+  return new Date(at.getTime() + (turnDeg / 360) * 86_400_000);
+}
+
+/**
+ * When the sun climbs above `altitudeDeg` before `noon` and sinks below it
+ * afterwards. Either is null when it does not happen: both while the sun stays on
+ * one side, and one on the days near the poles when such a time begins or ends.
+ */
+export function sunAbove(
+  noon: Date,
+  altitudeDeg: number,
+  lat: number,
+): { from: Date | null; to: Date | null } {
+  const phi = lat * DEG;
+  const crossing = (side: -1 | 1): Date | null => {
+    let at = noon;
+    let cosHourAngle = 0;
+    // The declination changes on the way there, so ask again with the one found there.
+    for (let round = 0; round < 4; round++) {
+      const dec = solarPosition(at).declinationDeg * DEG;
+      cosHourAngle =
+        (Math.sin(altitudeDeg * DEG) - Math.sin(phi) * Math.sin(dec)) /
+        (Math.cos(phi) * Math.cos(dec));
+      const hourAngleDeg = Math.acos(Math.max(-1, Math.min(1, cosHourAngle))) * RAD;
+      at = turnLater(noon, side * hourAngleDeg);
+    }
+    return Math.abs(cosHourAngle) > 1 ? null : at;
+  };
+  return { from: crossing(-1), to: crossing(1) };
+}
+
 export type ContourBranch = "pole" | "cap";
 
 export interface DarkRegionProperties {

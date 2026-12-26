@@ -4,6 +4,7 @@ import {
   type DataSourceMapContext,
   type DataSourcePartialReason,
   type DataSourceResult,
+  type I18nToken,
   useDataSourceStore,
 } from "@openmapx/core";
 import en from "@openmapx/i18n/locales/en.json";
@@ -53,7 +54,7 @@ vi.mock("@openmapx/core", async (original) => ({
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ zoomIn: fixture.zoomIn }) }));
 vi.mock("@/components/panels/place/useDataSourceI18nResolver", () => ({
-  useDataSourceI18nResolver: () => () => "",
+  useDataSourceI18nResolver: () => (token?: I18nToken) => token?.$t ?? "",
 }));
 
 import { DataSourceFilterContent } from "./DataSourceFilterContent";
@@ -137,6 +138,31 @@ describe("data-source answers that lack results", () => {
     expect(screen.getByText("0 in view")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
+});
+
+it("names the sorting and the operator filter and the lists they open", () => {
+  fixture.results = ["Aral", "Shell"].map((operator) => ({
+    ...station(operator, `${operator} Mitte`),
+    operator,
+  }));
+  render(view());
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Operator" }));
+  expect(screen.getByRole("listbox", { name: "Operator" })).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort shown results" }));
+  expect(screen.getByRole("listbox", { name: "Sort shown results" })).toBeInTheDocument();
+});
+
+it("names the operator below a title that does not", () => {
+  fixture.results = [
+    { ...station("car", "VW up!"), operator: "Getaround" },
+    { ...station("scooter", ""), fallbackName: { $t: "E-Scooter von Lime" }, operator: "Lime" },
+  ];
+  render(view());
+
+  expect(screen.getByText("VW up!")).toBeTruthy();
+  expect(screen.getByText("Getaround")).toBeTruthy();
+  expect(screen.getByText("E-Scooter von Lime")).toBeTruthy();
+  expect(screen.queryByText("Lime")).toBeNull();
 });
 
 it("explains broad parking rules beside the results and never assumes a missing permission", () => {

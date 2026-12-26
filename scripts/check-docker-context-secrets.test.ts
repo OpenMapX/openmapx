@@ -55,6 +55,7 @@ function actionWorkflow(dockerfile: string): string {
   ].join("\n");
 }
 
+/** By default the repository has a complete root policy and no workflow or Dockerfile. */
 function configureSyntheticRepository(options: { rootRules?: readonly string[] } = {}): void {
   execFileSync("git", ["init", "-q"], { cwd: root });
   const rules = options.rootRules ?? [
@@ -193,15 +194,12 @@ describe("Docker ignore policies, whatever builds them", () => {
 
   const withoutKeyRule = complete.filter((rule) => rule !== "**/*.key");
 
-  /** A repository with a complete root policy and no workflow or Dockerfile. */
-  const repository = () => configureSyntheticRepository();
-
   it.each([
     "Dockerfile.dockerignore",
     "docker/api.Dockerfile.dockerignore",
     "deploy/nested/Containerfile.prod.dockerignore",
   ])("requires every rule in %s although no workflow builds its Dockerfile", (override) => {
-    repository();
+    configureSyntheticRepository();
     write(override.slice(0, -".dockerignore".length), "FROM scratch\nCOPY . /app\n");
     write(override, withoutKeyRule.join("\n"));
 
@@ -222,7 +220,7 @@ describe("Docker ignore policies, whatever builds them", () => {
       ].join("\n"),
     ],
   ])("requires every rule in an override built by %s", (_name, workflow) => {
-    repository();
+    configureSyntheticRepository();
     if (workflow) write(".github/workflows/docker.yml", workflow);
     write("docker/Hidden.Dockerfile", "FROM scratch\nCOPY . .\n");
     write("docker/Hidden.Dockerfile.dockerignore", "node_modules/\n");
@@ -233,7 +231,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   });
 
   it("requires every rule in an override whose Dockerfile is not in the repository", () => {
-    repository();
+    configureSyntheticRepository();
     write("generated/Dockerfile.dockerignore", withoutKeyRule.join("\n"));
 
     expect(violations()).toContain(
@@ -242,7 +240,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   });
 
   it("requires every rule in an untracked or Git-ignored override", () => {
-    repository();
+    configureSyntheticRepository();
     write("untracked/Dockerfile.dockerignore", withoutKeyRule.join("\n"));
     write("scratch/Dockerfile.dockerignore", withoutKeyRule.join("\n"));
 
@@ -254,7 +252,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   });
 
   it("rejects an override that re-includes a sensitive ignored path", () => {
-    repository();
+    configureSyntheticRepository();
     write(
       "docker/api.Dockerfile.dockerignore",
       [...complete, "!scratch/production-signing.[k]ey"].join("\n"),
@@ -267,7 +265,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   });
 
   it("requires every rule in the root file a build from standard input uses", () => {
-    repository();
+    configureSyntheticRepository();
     write(".dockerignore", withoutKeyRule.join("\n"));
 
     expect(violations()).toEqual([".dockerignore is missing required rule: **/*.key"]);
@@ -279,7 +277,7 @@ describe("Docker ignore policies, whatever builds them", () => {
     ["a missing file", "missing-ignore"],
     ["a complete policy", "complete.dockerignore-source"],
   ])("fails closed when an override is a symlink to %s", (_name, target) => {
-    repository();
+    configureSyntheticRepository();
     write("docker/complete.dockerignore-source", complete.join("\n"));
     symlinkSync(target, join(root, "docker/api.Dockerfile.dockerignore"));
 
@@ -291,7 +289,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   it.each(["docker/api.Dockerfile", "scratch/Dockerfile", "deploy/Containerfile.prod"])(
     "fails closed when the override next to %s is a directory",
     (dockerfile) => {
-      repository();
+      configureSyntheticRepository();
       write(dockerfile, "FROM scratch\nCOPY . /app\n");
       mkdirSync(join(root, `${dockerfile}.dockerignore`, "nested"), { recursive: true });
 
@@ -304,7 +302,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   it.each(["docker/api.Dockerfile", "scratch/Dockerfile"])(
     "fails closed when %s is a symlink, since its ignore file is then ambiguous",
     (dockerfile) => {
-      repository();
+      configureSyntheticRepository();
       write(join(dirname(dockerfile), "real.Dockerfile"), "FROM scratch\nCOPY . /app\n");
       symlinkSync("real.Dockerfile", join(root, dockerfile));
 
@@ -313,7 +311,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   );
 
   it("accepts complete overrides and leaves other contexts and dependencies alone", () => {
-    repository();
+    configureSyntheticRepository();
     write("docker/api.Dockerfile", "FROM scratch\nCOPY . /app\n");
     write("docker/api.Dockerfile.dockerignore", complete.join("\n"));
     write("scratch/production-signing.key");

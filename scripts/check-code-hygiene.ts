@@ -27,6 +27,8 @@ const SCANNED_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts"
 
 const DIVIDER_COMMENT_PATTERN = /^\/\/\s*[-=─═]{4,}/;
 const ESLINT_DISABLE_PATTERN = /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?\b/;
+/** Text either rule could match. Few files hold any, and only those need reading token by token. */
+const CANDIDATE_PATTERN = /eslint-disable|^[ \t]*\/\/\s*[-=─═]{4,}/m;
 
 function buildLineStarts(source: string): number[] {
   const starts = [0];
@@ -82,7 +84,7 @@ function isInScope(file: string): boolean {
 }
 
 export function findCodeHygieneFindings(file: string, source: string): CodeHygieneFinding[] {
-  if (!isInScope(file)) return [];
+  if (!isInScope(file) || !CANDIDATE_PATTERN.test(source)) return [];
   const findings: CodeHygieneFinding[] = [];
   const variant =
     file.endsWith(".tsx") || file.endsWith(".jsx")

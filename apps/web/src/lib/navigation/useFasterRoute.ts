@@ -1,24 +1,43 @@
 "use client";
 
 import {
-  evaluateFasterRoute,
   FASTER_ROUTE_DEFAULTS,
   fetchDirections,
+  insertRouteStop,
+  type LngLat,
+  MAX_DIRECTIONS_WAYPOINTS,
   prepareRouteMatcher,
+  type Route,
   remainingWaypoints,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
 } from "@openmapx/core";
+import {
+  compareWithRouteAhead,
+  pointAheadAwayFrom,
+  selectFasterRoute,
+} from "@openmapx/core/navigation";
 import { useLocale } from "next-intl";
 import { useEffect } from "react";
+import { groundTripPlan } from "./groundTripPlan";
 import { useNavRecordingStore } from "./navRecordingStore";
 
 /** How often to ask whether a better route exists. */
 const CHECK_INTERVAL_MS = 300_000;
 
+/** Only a router that knows current speeds adds the duration without them. */
+const hasTraffic = (route: Route) => route.baselineDuration !== undefined;
+
+/** The installed app guides on behind a hidden page, where nobody sees an offer. */
+function offerUnseen(): boolean {
+  return useNavigationStore.getState().navigationAuthority === "native" && document.hidden;
+}
+
 /**
- * Periodically re-plans from the driver's current position and offers a
- * materially faster route when traffic has made one available.
+ * Periodically re-plans from the driver's current position, keeps the arrival
+ * time current where the router knows the traffic, and offers a materially
+ * faster route.
  */
 export function useFasterRoute(): void {
   const locale = useLocale();
@@ -43,8 +62,17 @@ export function useFasterRoute(): void {
     }
   }, [offRoute, connectivity]);
 
+  // Otherwise an offer could be taken automatically without having been seen.
   useEffect(() => {
-    if (!enabled || !route || route.geometry.length < 2) return;
+    const withdraw = () => {
+      if (offerUnseen()) useNavigationStore.getState().clearFasterRoute();
+    };
+    document.addEventListener("visibilitychange", withdraw);
+    return () => document.removeEventListener("visibilitychange", withdraw);
+  }, []);
+
+  useEffect(() => {
+    if (!route || route.geometry.length < 2) return;
 
     // One index for the route this polling cycle belongs to. The effect is keyed
     // on the route, so a reroute tears the cycle down and the next one indexes
@@ -52,101 +80,141 @@ export function useFasterRoute(): void {
     const matcher = prepareRouteMatcher(route.geometry);
 
     let cancelled = false;
-    // A slow response must not overlap the next tick's own request — without
-    // this, two in-flight `fetchDirections` calls could both resolve and race
-    // to be the one whose `.then` observes `fasterRoute` still unset. Scoped to
-    // this effect run, so a route or setting change (which tears the effect
-    // down) implicitly clears it — the next run starts with a fresh `false`.
+    // A slow response must not overlap the next tick's own request. Scoped to
+    // this effect run, so a route change (which tears the effect down)
+    // implicitly clears it — the next run starts with a fresh `false`.
     let inFlight = false;
 
-    const check = () => {
+    // A plan for chosen times has no duration without traffic, even from a router
+    // that knows it. Then the router's first answer for now tells.
+    const { journey } = useNavigationStore.getState();
+    const forChosenTime = !!(journey?.timeMode || journey?.schedules);
+    let mayKnowTraffic = hasTraffic(route) || forChosenTime;
+
+    const mayOffer = () =>
+      useSettingsStore.getState().fasterRoutes &&
+      !useNavigationStore.getState().fasterRouteSuppressed;
+
+    // The installed app works out the arrival itself, from the route it was given.
+    const keepsArrival = () =>
+      mayKnowTraffic && useNavigationStore.getState().navigationAuthority === "browser";
+
+    // The answers belong to the route used to request them.
+    const isCurrent = () => {
       const s = useNavigationStore.getState();
-      if (s.status !== "navigating" || s.kind !== "ground" || s.mode !== "driving") return;
-      if (
-        s.offRoute ||
-        s.coasting ||
-        s.weakGps ||
-        s.fasterRoute ||
-        s.connectivity === "offline" ||
-        s.rerouteUnavailable
-      )
-        return;
-      if (s.fasterRouteSuppressed) return;
-      if (!s.route || !s.progress) return;
+      return (
+        !cancelled &&
+        s.route === route &&
+        s.status === "navigating" &&
+        s.mode === "driving" &&
+        !s.offRoute &&
+        !s.coasting &&
+        !s.weakGps &&
+        s.connectivity !== "offline" &&
+        !offerUnseen() &&
+        (keepsArrival() || mayOffer())
+      );
+    };
+
+    const check = async () => {
+      const s = useNavigationStore.getState();
+      const { progress } = s;
+      if (inFlight || !isCurrent() || s.kind !== "ground" || !progress) return;
       if (useNavRecordingStore.getState().replaying) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-      if (inFlight) return;
+      const trip = groundTripPlan(s, useSettingsStore.getState().avoidIncidents);
+      if (!trip) return;
 
-      const active = s.route;
-      const { progress } = s;
+      const { alongMeters } = progress;
       const remainingSeconds = (progress.etaEpochMs - Date.now()) / 1000;
-      // No non-negative candidate can save enough of a trip this short to
-      // clear the acceptance floor, so asking is guaranteed waste.
-      if (remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) return;
+      // No non-negative candidate can save enough of a trip this short to clear
+      // the acceptance floor, so only a newer time for the trip is worth asking.
+      if (!keepsArrival() && remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) {
+        s.clearFasterRoute();
+        return;
+      }
 
-      try {
-        const waypoints = remainingWaypoints(
-          // A route swap that has not yet retriggered the effect falls back to
-          // its own geometry rather than reusing an index built for the old one.
-          active === route ? matcher : active.geometry,
-          s.destinationWaypoints,
-          progress.snapped,
-          progress.alongMeters,
-        );
-
-        inFlight = true;
-        void fetchDirections({
+      const request = async (waypoints: LngLat[]) => {
+        const { routes, provider } = await fetchDirections({
           waypoints,
           mode: "driving",
+          heading: progress.bearing,
+          // Another router's times are no measure for this route.
+          provider: s.routeProvider ?? undefined,
+          units: useSettingsStore.getState().units,
           lang: locale,
-          ...s.routeOptions,
-        })
-          .then((res) => {
-            if (cancelled) return;
-            const now = useNavigationStore.getState();
-            // The answer belongs to the route and setting state used to request it.
-            if (
-              now.route !== active ||
-              now.status !== "navigating" ||
-              now.mode !== "driving" ||
-              !useSettingsStore.getState().fasterRoutes
-            ) {
-              return;
-            }
-            if (now.offRoute || now.coasting || now.weakGps || now.fasterRoute) return;
-            const candidates = res.routes ?? [];
-            const { faster } = evaluateFasterRoute(
-              active,
-              progress.alongMeters,
-              remainingSeconds,
-              candidates,
-              { ...FASTER_ROUTE_DEFAULTS, speedMps: progress.speedMps },
-            );
-            if (!faster) return;
-            useNavigationStore.getState().proposeFasterRoute({
-              route: faster.route,
-              destinationWaypoints: waypoints,
-              alternatives: candidates.filter((r) => r !== faster.route),
-              savedSeconds: faster.savedSeconds,
-              proposedAtMs: Date.now(),
-            });
-          })
-          .catch(() => {
-            // Offline, timeout, HTTP error, or malformed data: skip this cycle.
-          })
-          .finally(() => {
-            inFlight = false;
-          });
+          ...trip.options,
+        });
+        return { routes: routes ?? [], provider };
+      };
+
+      inFlight = true;
+      try {
+        const waypoints = remainingWaypoints(
+          matcher,
+          trip.waypoints,
+          progress.snapped,
+          visitedRouteMeters(progress),
+        );
+        const { routes: candidates, provider } = await request(waypoints);
+        const [preferred] = candidates;
+        if (!isCurrent() || !preferred) return;
+        mayKnowTraffic = hasTraffic(route) || hasTraffic(preferred);
+        const { divergent, ...ahead } = compareWithRouteAhead(route, alongMeters, candidates);
+        let { refreshed } = ahead;
+
+        // Where the router prefers other roads, ask it for these ones.
+        const via =
+          !refreshed && hasTraffic(preferred) && waypoints.length < MAX_DIRECTIONS_WAYPOINTS
+            ? pointAheadAwayFrom(route, alongMeters, preferred)
+            : null;
+        if (via) {
+          const held = await request(insertRouteStop(matcher, waypoints, via, alongMeters)).catch(
+            () => null,
+          );
+          if (!isCurrent()) return;
+          ({ refreshed } = compareWithRouteAhead(route, alongMeters, held?.routes ?? []));
+        }
+        const timed = refreshed && hasTraffic(refreshed) ? refreshed : null;
+        const now = useNavigationStore.getState();
+        if (timed && keepsArrival()) now.setRouteTiming({ route: timed, fromMeters: alongMeters });
+        if (!mayOffer()) return;
+
+        const latest = now.progress ?? progress;
+        const faster = selectFasterRoute(divergent, timed?.duration ?? remainingSeconds, {
+          ...FASTER_ROUTE_DEFAULTS,
+          speedMps: latest.speedMps,
+          travelledMeters: latest.alongMeters - alongMeters,
+        });
+        if (!faster) {
+          // An earlier offer nobody answered no longer holds.
+          now.clearFasterRoute();
+          return;
+        }
+        now.proposeFasterRoute({
+          route: faster.route,
+          destinationWaypoints: waypoints,
+          alternatives: candidates.filter((r) => r !== faster.route),
+          provider,
+          savedSeconds: faster.savedSeconds,
+          // Keeps an updated offer from being announced again.
+          proposedAtMs: now.fasterRoute?.proposedAtMs ?? Date.now(),
+        });
       } catch {
+        // Offline, timeout, HTTP error, or malformed data: skip this cycle.
         // Building the request must not be able to break navigation either.
+      } finally {
         inFlight = false;
       }
     };
 
-    const timer = setInterval(check, CHECK_INTERVAL_MS);
+    // Only a trip resumed after a reload has its place on the route by now. The
+    // newer time is not kept with it.
+    if (keepsArrival() && useNavigationStore.getState().progress) void check();
+    const timer = setInterval(() => void check(), CHECK_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [route, enabled, locale]);
+  }, [route, locale]);
 }

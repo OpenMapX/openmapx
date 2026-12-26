@@ -99,6 +99,11 @@ describe("formatCueDistance", () => {
     [420, "en", "metric", "400 metres"],
     [1_500, "en", "metric", "1.5 kilometres"],
     [12_000, "en", "metric", "12 kilometres"],
+    [980, "en", "metric", "1 kilometre"],
+    [1_610, "en", "imperial", "1 mile"],
+    [980, "de", "metric", "einem Kilometer"],
+    [1_500, "de", "metric", "1,5 Kilometern"],
+    [1_610, "de", "imperial", "einer Meile"],
   ] as const)("speaks %i m as %s", (meters, locale, units, expected) => {
     expect(formatCueDistance(meters, locale, units)).toBe(expected);
   });
@@ -113,8 +118,8 @@ describe("formatCueDistance", () => {
     expect(formatCueDistance(5_000, "en", "imperial")).toBe("3.1 miles");
   });
 
-  it("localises the unit word", () => {
-    expect(formatCueDistance(400, "de", "metric")).toBe("400 Meter");
+  it('puts the German unit in the case that follows "in"', () => {
+    expect(formatCueDistance(400, "de", "metric")).toBe("400 Metern");
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])("rejects the distance %p", (meters) => {
@@ -326,7 +331,7 @@ describe("reference phrasing", () => {
       "In 100 metres, Your destination is on the right.",
     );
     expect(formatNavigationCue(near("An der Ausfahrt 20 abfahren.", reference), "de")).toBe(
-      "In 100 Meter, An der Ausfahrt 20 abfahren.",
+      "In 100 Metern, An der Ausfahrt 20 abfahren.",
     );
   });
 
