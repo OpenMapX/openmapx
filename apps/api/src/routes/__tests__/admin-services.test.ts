@@ -46,11 +46,6 @@ vi.mock("../../services/job-runner.js", () => ({
   },
 }));
 
-const closedRelease = { update: null, progress: null, open: false };
-const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
-vi.mock("../../services/release-status.js", () => ({
-  readReleaseStatus: (...args: unknown[]) => mockReadReleaseStatus(...args),
-}));
 const interruption = vi.hoisted(() => ({ now: null as "update" | "handoff" | null }));
 vi.mock("../../services/backup-interruption.js", () => ({
   activeBackupInterruption: async () => interruption.now,
@@ -158,25 +153,6 @@ vi.mock("../../services/backup-targets/target-view.js", async (importActual) => 
   };
 });
 
-// DB (needed for service config routes)
-const mockDbSelect = vi.fn();
-const mockDbInsert = vi.fn();
-const dbChain = {
-  from: vi.fn().mockReturnThis(),
-  where: vi.fn().mockReturnThis(),
-  limit: vi.fn().mockResolvedValue([]),
-  values: vi.fn().mockReturnThis(),
-  onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-};
-mockDbSelect.mockReturnValue(dbChain);
-mockDbInsert.mockReturnValue(dbChain);
-vi.mock("../../db/index.js", () => ({
-  db: {
-    select: (...args: unknown[]) => mockDbSelect(...args),
-    insert: (...args: unknown[]) => mockDbInsert(...args),
-  },
-}));
-
 // admin-cli helpers
 const mockGetServiceSelectionSummary = vi.fn().mockReturnValue({
   ...serviceSelectionFixture,
@@ -187,24 +163,9 @@ vi.mock("../../services/admin-cli.js", () => ({
   assertValidBackupName: (...args: unknown[]) => mockAssertValidBackupName(...args),
 }));
 
-// Rate limiter — no-op the preHandler
-vi.mock("../../utils/rate-limit.js", () => ({
-  serviceActionLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  emailTestLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  publicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  authLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  expensivePublicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  tilePublicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-}));
-
 // Route-only fixture: the installed coherent ownership reader owns acquisition.
 // Its source/DB invariants are tested in prospective-configuration tests.
 const mockResolveServiceConfigWithSources = vi.fn().mockResolvedValue({});
-vi.mock("../../services/service-config-resolver.js", () => ({
-  resolveServiceConfigWithSources: (...args: unknown[]) =>
-    mockResolveServiceConfigWithSources(...args),
-}));
-
 vi.mock("../../services/configuration-ownership-view.js", async (importActual) => ({
   ...(await importActual<typeof import("../../services/configuration-ownership-view.js")>()),
   inspectServiceConfiguration: async (...args: unknown[]) => ({
@@ -223,25 +184,9 @@ vi.mock("@openmapx/core/server", async (original) => ({
   },
 }));
 
-// validate-config-body — keep the real `getSecretFields` (pure), mock only the
-// config validator.
-const mockValidateConfigBody = vi.fn().mockReturnValue({ updates: {}, errors: [] });
-vi.mock("../../utils/validate-config-body.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../utils/validate-config-body.js")>()),
-  validateConfigBody: (...args: unknown[]) => mockValidateConfigBody(...args),
-}));
-
-// Service secret vault + apply plumbing
-const mockIsSecretsConfigured = vi.fn().mockReturnValue(true);
-vi.mock("../../services/secrets.js", () => ({
-  isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
-  secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),
-}));
-
-const mockIsDockerAvailable = vi.fn().mockResolvedValue(true);
 vi.mock("../../services/admin-ops.js", () => ({
   hostStatus: () => null,
-  isDockerAvailable: (...args: unknown[]) => mockIsDockerAvailable(...args),
+  isDockerAvailable: async () => true,
 }));
 
 // Fixtures
@@ -1233,11 +1178,7 @@ describe("service credentials", () => {
 
   beforeEach(() => {
     mockRegistryGet.mockReset().mockReturnValue(SECRET_SERVICE);
-    mockIsSecretsConfigured.mockReset().mockReturnValue(true);
-    mockIsDockerAvailable.mockReset().mockResolvedValue(true);
-    mockJobRunnerEnqueue.mockReset().mockResolvedValue("job-123");
     mockResolveServiceConfigWithSources.mockReset().mockResolvedValue({});
-    mockValidateConfigBody.mockReset().mockReturnValue({ updates: {}, errors: [] });
   });
 
   describe("GET /admin/services/:id/config", () => {

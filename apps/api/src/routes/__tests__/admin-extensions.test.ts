@@ -140,8 +140,6 @@ const MANIFEST = {
 };
 
 const mockGetCatalog = vi.fn().mockResolvedValue([ENTRY]);
-const mockGetEntry = vi.fn().mockResolvedValue(ENTRY);
-const mockResolveManifest = vi.fn().mockResolvedValue(MANIFEST);
 const emptyKill = { removed: new Map(), critical: new Map(), stale: false };
 const mockKillSwitch = vi.fn().mockResolvedValue(emptyKill);
 const mockListInstalled = vi.fn().mockResolvedValue([]);
@@ -149,7 +147,7 @@ const mockCatalogStatus = vi.fn().mockResolvedValue({ mode: "latest", read: "lat
 
 vi.mock("../../services/extension-store.js", () => ({
   getExtensionCatalog: (...a: unknown[]) => mockGetCatalog(...a),
-  getExtensionCatalogEntry: (...a: unknown[]) => mockGetEntry(...a),
+  getExtensionCatalogEntry: async () => ENTRY,
   getKillSwitch: (...a: unknown[]) => mockKillSwitch(...a),
   getCatalogStatus: (...a: unknown[]) => mockCatalogStatus(...a),
   getCatalogListing: async () => ({
@@ -157,7 +155,7 @@ vi.mock("../../services/extension-store.js", () => ({
     kill: await mockKillSwitch(),
     catalogSource: await mockCatalogStatus(),
   }),
-  resolveExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
+  resolveExtensionManifest: async () => MANIFEST,
   isExtensionCompatible: vi.fn().mockReturnValue(true),
   listExtensionSources: vi.fn().mockResolvedValue([]),
   listInstalledExtensions: (...a: unknown[]) => mockListInstalled(...a),
