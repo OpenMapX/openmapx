@@ -237,13 +237,11 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
 it("account cleanup deletes the names another tab stored meanwhile", async () => {
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   await createOfflinePackageStorage().put(record());
-  const names = `openmapx:offline:search-index:${packageId}/14/0/0`;
+  await idbSet(`openmapx:offline:search-index:${packageId}/14/0/0`, {});
   const failures = await clearPrivateDeviceData({
     queryClient: { clear: vi.fn() },
-    clearIdb: async () => {
-      await idbSet(names, {});
-      expect(await idbKeys("openmapx:")).toEqual([names]);
-    },
+    // Finished before the other tab stored them.
+    clearIdb: async () => {},
     clearExtensionDatabases: async () => {},
   });
   expect(failures).toEqual({ failures: 0 });

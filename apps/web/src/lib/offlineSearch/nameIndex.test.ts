@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { type LngLat, prefixedStorageKey } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { idbClear, idbGet, idbKeys, idbSet } from "../idbStore";
+import { withOfflinePackageLock } from "../offlineAreas/packageLock";
 import { type DownloadedArea, downloadedAreas } from "./mapTile.fixtures";
 import { deleteOrphanedNames, deleteStoredNames, OfflineNameIndex } from "./nameIndex";
 
@@ -139,7 +140,7 @@ describe("OfflineNameIndex", () => {
     expect(await index.prepare(null)).toBe(true);
   });
 
-  it("leaves no names behind when another tab removes the area while it is read", async () => {
+  it("stores no names of an area that another tab removes while it is read", async () => {
     const areas = [BERLIN];
     const { resolver, isStored } = downloadedAreas(areas);
     const reader = await resolver.openReader("berlin");
@@ -150,12 +151,29 @@ describe("OfflineNameIndex", () => {
       return tile(...address);
     };
     resolver.openReader = async () => reader;
-    const index = new OfflineNameIndex(resolver, isStored);
+    const storedAtCheck: string[] = [];
+    const index = new OfflineNameIndex(resolver, async (id) => {
+      storedAtCheck.push(...(await idbKeys(PREFIX)));
+      return isStored(id);
+    });
 
     expect(await index.prepare(null)).toBe(true);
 
+    // Not even for the moment until the check: this tab can be closed during it.
+    expect(storedAtCheck).toEqual([]);
     expect(await idbKeys(PREFIX)).toEqual([]);
     expect(await placeNames(index)).toEqual([]);
+  });
+
+  it("stores no names while the area is downloaded or removed", async () => {
+    const { resolver, isStored } = downloadedAreas([BERLIN]);
+    const index = new OfflineNameIndex(resolver, isStored);
+    await withOfflinePackageLock("berlin", "remove", () => index.prepare(null));
+    expect(await idbKeys(PREFIX)).toEqual([]);
+    expect(await placeNames(index)).toEqual(["Berlin"]);
+
+    await new OfflineNameIndex(resolver, isStored).prepare(null);
+    expect(await idbKeys(PREFIX)).toHaveLength(2);
   });
 
   it("stops when the search is left", async () => {

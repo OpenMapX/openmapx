@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import {
   configureStorage,
   PANEL,
+  useDirectionsStore,
   usePlaceStore,
   useSearchStore,
   useSettingsStore,
@@ -9,14 +10,16 @@ import {
 } from "@openmapx/core";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
-import { focusManager, onlineManager, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppQueryClient } from "@/lib/appQueryClient";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
+import { OFFLINE_PACKAGE_CHANGED_EVENT } from "@/lib/offlineAreas/packageDownload";
 import type { OfflinePackageResolver } from "@/lib/offlineAreas/packageResolver";
 import { type DownloadedArea, downloadedAreas } from "@/lib/offlineSearch/mapTile.fixtures";
 import { localStorageAdapter } from "@/lib/storage";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { useStopSearchStore } from "@/stores/stopSearchStore";
 import {
   act,
   cleanup,
@@ -81,6 +84,16 @@ const BERLIN: DownloadedArea = {
       { id: 21, tags: { name: "Museum Mitte", class: "museum" }, at: [13.396, 52.518] },
       { id: 31, tags: { name: "Museumsshop", class: "shop" }, at: [13.409, 52.528] },
     ],
+    transportation_name: [
+      {
+        tags: { name: "Torstraße", class: "minor" },
+        at: [
+          [13.39, 52.52],
+          [13.396, 52.52],
+        ],
+      },
+    ],
+    housenumber: [{ id: 992, tags: { housenumber: "125" }, at: [13.393, 52.5201] }],
   },
 };
 
@@ -117,6 +130,8 @@ beforeEach(() => {
   useSidebarStore.setState({ activeSidebarId: null });
   useSettingsStore.setState({ aiSearchEnabled: true });
   useRecentSearchStore.getState().clear();
+  useStopSearchStore.getState().close();
+  useDirectionsStore.getState().close();
 });
 afterEach(() => {
   // Requests that wait for the connection must not start again without the stubs.
@@ -143,6 +158,14 @@ function search(text: string, client?: QueryClient) {
 const options = () => screen.findAllByRole("option");
 const pressEnter = (input: HTMLElement) =>
   fireEvent.submit(input.closest("form") as HTMLFormElement);
+/** Enter must only highlight the row, and later than any opening. */
+async function expectChoice(label: string) {
+  await waitFor(
+    () => expect(screen.getByRole("option", { selected: true })).toHaveTextContent(label),
+    { timeout: 5_000 },
+  );
+  expect(usePlaceStore.getState().selectedPlace).toBeNull();
+}
 const suggestions = (url: RequestInfo | URL) =>
   String(url instanceof Request ? url.url : url).includes("/search-suggestions/search");
 
@@ -322,30 +345,131 @@ describe("search without a connection", () => {
     read();
   });
 
-  it("forgets the places of an area that another tab removes", async () => {
+  it("asks for a choice when the text is more than the address", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("Torstraße 125/");
+    pressEnter(input);
+    await expectChoice("Torstraße 125");
+
+    fireEvent.change(input, { target: { value: "Torstraße 125 Berlin" } });
+    pressEnter(input);
+    await waitFor(() =>
+      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ id: "osm:way/99" }),
+    );
+  });
+
+  it("opens no row of an earlier search while the server answers a new one", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("museum");
+    await screen.findByText("search.offlineAreasSearched");
+    fireEvent.change(input, { target: { value: "" } });
+    act(() => useSearchStore.getState().setIsFocused(false));
+
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    connection(true);
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "museumsshop" } });
+    pressEnter(input);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(usePlaceStore.getState().selectedPlace).toBeNull();
+    expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument();
+  });
+
+  it("keeps its rows when the server reached too few sources to find anything", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("museumsshop");
+    await screen.findByText("search.offlineAreasSearched");
+
+    let partial = true;
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) => {
+      if (!suggestions(url)) throw new TypeError("Failed to fetch");
+      asked();
+      return Response.json({ suggestions: [], partial });
+    });
+    connection(true);
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
+    expect(screen.getByText("search.offlineAreasSearched")).toBeInTheDocument();
+
+    // Only a complete answer says that there is nothing.
+    partial = false;
+    fireEvent.change(input, { target: { value: "museumssho" } });
+    await waitFor(() =>
+      expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument(),
+    );
+  });
+
+  it.each([
+    ["the window gets the focus back", () => new Event("focus")],
+    ["this window hears of it", () => new Event(OFFLINE_PACKAGE_CHANGED_EVENT)],
+    ["the tab is shown again", () => new Event("visibilitychange")],
+  ])("forgets the places of a removed area once %s", async (_, event) => {
     const areas = [BERLIN, { ...BERLIN, id: "kept", layers: { place: BERLIN.layers.place ?? [] } }];
     download(areas);
     connection(false);
     // With the app's own client, which otherwise takes an answer for fresh for a while.
-    search("museum", createAppQueryClient());
-    expect(await options()).toHaveLength(2);
+    const input = search("museumsshop", createAppQueryClient());
+    await screen.findByText("search.offlineAreasSearched");
+    expect(await options()).toHaveLength(1);
 
     areas.shift();
     act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
+      window.dispatchEvent(event());
     });
+    pressEnter(input);
     await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
     expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();
-    focusManager.setFocused(undefined);
+    expect(usePlaceStore.getState().selectedPlace).toBeNull();
   });
 
-  it("reports an area it cannot read", async () => {
-    download([{ ...BERLIN, id: "damaged" }]).openReader = async () => {
-      throw new Error("archive is damaged");
+  it("reports an area it cannot read, and opens nothing by itself then", async () => {
+    const resolver = download([BERLIN, { ...BERLIN, id: "damaged" }]);
+    const { openReader } = resolver;
+    resolver.openReader = async (id) => {
+      if (id === "damaged") throw new Error("archive is damaged");
+      return openReader(id);
     };
     connection(false);
-    search("museum");
+    const input = search("museumsshop");
     expect(await screen.findByText("search.offlineAreasIncomplete")).toBeInTheDocument();
+    pressEnter(input);
+    await expectChoice("Museumsshop");
   });
+
+  it.each(["at once", "after the rows are there"])(
+    "fills a trip stop only with an address that was typed in full (Enter %s)",
+    async (when) => {
+      download([BERLIN]);
+      connection(false);
+      const onPick = vi.fn();
+      act(() => {
+        useDirectionsStore.getState().open();
+        useStopSearchStore.getState().open({ initialQuery: "", placeholder: "", onPick });
+      });
+      const type = async (text: string) => {
+        fireEvent.change(input, { target: { value: text } });
+        if (when !== "at once") {
+          await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+          await screen.findByText("search.offlineAreasSearched");
+        }
+        pressEnter(input);
+      };
+      const input = search("");
+      await type("tors 125");
+      await expectChoice("Torstraße 125");
+      expect(onPick).not.toHaveBeenCalled();
+
+      await type("Torstraße 125");
+      await waitFor(() =>
+        expect(onPick).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ label: "Torstraße 125" }),
+        ),
+      );
+    },
+  );
 });

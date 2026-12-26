@@ -5,7 +5,11 @@ import type { RefObject } from "react";
 import { launchExploreTextSearch, launchTextSearch } from "@/lib/launchExplore";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { resolveGeocodeAction, type SearchAction } from "./searchAction";
-import { decideSearchSubmission, type NlpSubmissionContext } from "./searchSubmission";
+import {
+  decideOfflineEnter,
+  decideSearchSubmission,
+  type NlpSubmissionContext,
+} from "./searchSubmission";
 
 /** What Enter in the search box acts on, captured at the render it happened in. */
 export interface SearchEnterContext {
@@ -22,8 +26,11 @@ export interface SearchEnterContext {
   namesPoint: boolean;
   /** Whether the rows answer exactly the typed text. */
   settled: boolean;
-  /** Whether the server cannot be asked; Enter then never starts a search of the area. */
-  offline: boolean;
+  /**
+   * Set while the server cannot be asked; Enter then never starts a search of the area.
+   * `complete` tells whether every downloaded area was searched for exactly the typed text.
+   */
+  offline: { complete: boolean } | undefined;
   mapCenter: LngLat | null;
   mapZoom: number | undefined;
   geocodeQuery: string;
@@ -86,7 +93,6 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
     geocodeQuery: ctx.geocodeQuery,
     geocodeResults: ctx.geocodeResults,
     offline: ctx.offline,
-    settled: ctx.settled,
   });
   switch (action.kind) {
     case "open-row":
@@ -111,6 +117,22 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
   useSearchStore.getState().setIsFocused(false);
   ctx.inputRef.current?.blur();
   launchTextSearch(ctx.mapRef.current, q);
+}
+
+/** Enter while directions choose a stop, once `rows` answer the typed text. */
+export function submitStop(rows: readonly AutocompleteResult[], ctx: SearchEnterContext): void {
+  const context = {
+    query: ctx.query.trim(),
+    proximity: ctx.mapCenter ?? undefined,
+    zoom: ctx.mapZoom,
+  };
+  const { kind, row } =
+    ctx.offline && !ctx.syntheticResult
+      ? decideOfflineEnter(rows, context, ctx.offline.complete)
+      : { kind: "open-row", row: rows[0] };
+  if (!row) return;
+  if (kind === "open-row") ctx.select(row);
+  else ctx.chooseRow(row);
 }
 
 /** The viewport an explicit submission is anchored to, read from the map at that moment. */

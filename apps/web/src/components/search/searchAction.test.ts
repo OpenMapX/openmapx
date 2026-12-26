@@ -221,6 +221,30 @@ describe("resolveSearchAction", () => {
     );
   });
 
+  it("credits a place without an address only to those who supplied the place", () => {
+    const shops = [{ sourceId: "shops", name: "Shops" }];
+    const towns = [{ sourceId: "towns", name: "Towns" }];
+    const row: AutocompleteResult = {
+      id: "osm:node/1",
+      label: "Markt",
+      sublabel: "Hamburg",
+      address: "",
+      type: "poi",
+      coordinates: HAMBURG,
+      contributors: [...shops, ...towns],
+      fieldContributors: {
+        id: shops,
+        label: shops,
+        address: shops,
+        coordinates: shops,
+        sublabel: towns,
+      },
+    };
+    const action = resolveSearchAction(row, context);
+    if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+    expect(action.target.place.contributors).toEqual(shops);
+  });
+
   it("records the row and its destination in the history when asked", () => {
     const row: AutocompleteResult = {
       id: "osm:node/1",

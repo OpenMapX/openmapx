@@ -4,7 +4,7 @@ import { EXTENSION_STORAGE_PREFIX, integrationDatabaseName } from "@openmapx/cor
 import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
 import { readIntegrationStorageOwners } from "./integrationStorageOwners";
-import { createOfflinePackageStorage } from "./offlineAreas";
+import { createOfflinePackageStorage, notifyOfflinePackageChanged } from "./offlineAreas";
 import { withOfflinePackageLock } from "./offlineAreas/packageLock";
 import { deleteStoredNames } from "./offlineSearch";
 import { disableRecentMapDataAfterDeletion } from "./recentMapDataCache";
@@ -104,9 +104,12 @@ async function removeOfflinePackages(): Promise<void> {
   const packages = await storage.list();
   const results = await Promise.allSettled(
     packages.map(async ({ id }) => {
-      await withOfflinePackageLock(id, "remove", () => storage.delete(id));
-      // Another tab may have stored more names since the key-value store was cleared.
-      await deleteStoredNames(id);
+      await withOfflinePackageLock(id, "remove", async () => {
+        // Another tab may have stored more names since the key-value store was cleared.
+        await deleteStoredNames(id);
+        await storage.delete(id);
+      });
+      notifyOfflinePackageChanged(id);
     }),
   );
   const failed = results.find((result) => result.status === "rejected");

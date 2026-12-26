@@ -42,10 +42,12 @@ interface Word {
   full: string;
   /** The word as a house number: "12a" for "12 A", and "12/3" in one piece. */
   number?: string;
+  /** Whether only spaces and commas part the number from other words: not in "3/", "3," and "/ 3". */
+  isComplete?: boolean;
 }
 
-/** A settlement or district, with the area it was read from. */
-interface Settlement {
+/** A name, with the area it was read from. */
+interface Reading {
   name: IndexedName;
   block: IndexBlock;
 }
@@ -55,15 +57,13 @@ interface NameMatch {
   /** Positions of the typed words that belong to the name itself. */
   own: ReadonlySet<number>;
   /** Settlements typed beside it: Berlin in "torstraße berlin". */
-  named: Settlement[];
+  named: Reading[];
   score: number;
 }
 
-interface Match extends NameMatch {
-  name: IndexedName;
-  block: IndexBlock;
-  /** Blocks of overlapping areas that have the same name. */
-  alternatives: IndexBlock[];
+interface Match extends NameMatch, Reading {
+  /** The same name in overlapping areas. */
+  alternatives: Reading[];
 }
 
 const MAX_ROWS = 20;
@@ -107,7 +107,7 @@ const NUMBER_FIRST =
 
 const placeKind = ({ rawCategory }: TileName) => rawCategory.slice("place/".length);
 const reachOf = (place: TileName) => REACH_M[placeKind(place)] ?? 0;
-const isAround = ({ name }: Settlement, point: LngLat) =>
+const isAround = ({ name }: Reading, point: LngLat) =>
   haversineDistance(name.coordinates, point) <= reachOf(name) * 2;
 /** Whether a word of the name starts with `start`. */
 const startsWord = (key: string, start: string) => key.includes(` ${start}`);
@@ -115,11 +115,14 @@ const hasWord = (key: string, word: string) =>
   key.includes(` ${word} `) || key.includes(` ${word}|`);
 
 function wordsOf(query: string): Word[] {
-  return query.split(HOUSE_NUMBER).flatMap((part, at): Word[] => {
+  return query.split(HOUSE_NUMBER).flatMap((part, at, parts): Word[] => {
     if (at % 2) {
       const number = houseKey(part);
       const key = matchKey(number);
-      return [{ start: key, full: key, number }];
+      const isComplete =
+        /(?:^\s*|[\p{L}\p{M}\p{N}.][\s,]+)$/u.test(parts[at - 1] ?? "") &&
+        /^(?:\s*$|[\s,]+[\p{L}\p{N}])/u.test(parts[at + 1] ?? "");
+      return [{ start: key, full: key, number, isComplete }];
     }
     return (part.match(/[\p{L}\p{M}\p{N}'’ʼ`]+/gu) ?? []).flatMap((typed) => {
       const full = matchKey(typed);
@@ -137,7 +140,7 @@ function wordsOf(query: string): Word[] {
 function matchName(
   key: string,
   words: readonly Word[],
-  settlements: ReadonlyMap<Word, readonly Settlement[]>,
+  settlements: ReadonlyMap<Word, readonly Reading[]>,
   coordinates: () => LngLat,
 ): NameMatch | undefined {
   const numbersOnly = words.every(({ number }) => number);
@@ -152,7 +155,7 @@ function matchName(
   }
   if (own.size === 0) return undefined;
 
-  const named: Settlement[] = [];
+  const named: Reading[] = [];
   for (const [at, word] of words.entries()) {
     if (own.has(at) || (word.number && !numbersOnly)) continue;
     const point = coordinates();
@@ -171,7 +174,7 @@ function matchName(
  * stands beside it that is no postcode: the 3 of "12, 3" may be a part of it,
  * and a wrong address is worse than none.
  */
-function houseNumberOf(words: readonly Word[], own: ReadonlySet<number>): string | undefined {
+function houseNumberOf(words: readonly Word[], own: ReadonlySet<number>): Word | undefined {
   const numberAt = (at: number) => (own.has(at) ? undefined : words[at]?.number);
   const [house, other] = words
     .flatMap((_, at) => {
@@ -181,7 +184,7 @@ function houseNumberOf(words: readonly Word[], own: ReadonlySet<number>): string
     .sort((a, b) => a.number.length - b.number.length);
   if (!house) return undefined;
   const beside = [other?.number, numberAt(house.at - 1), numberAt(house.at + 1)];
-  return beside.every((number) => !number || POSTCODE.test(number)) ? house.number : undefined;
+  return beside.every((number) => !number || POSTCODE.test(number)) ? words[house.at] : undefined;
 }
 
 /** The lines of a block that contain one of `seeds` as the start of a word. */
@@ -208,11 +211,11 @@ function* linesWith(
 /** The district and settlement around a point, preferring those the query named. */
 function surroundings(
   point: LngLat,
-  places: readonly Settlement[],
-  named: readonly Settlement[],
-): Settlement[] {
+  places: readonly Reading[],
+  named: readonly Reading[],
+): Reading[] {
   const closest = (district: boolean) => {
-    const wanted = ({ name }: Settlement) => DISTRICTS.has(placeKind(name)) === district;
+    const wanted = ({ name }: Reading) => DISTRICTS.has(placeKind(name)) === district;
     let best = named.find(wanted);
     let share = best ? 0 : 1;
     for (const place of places) {
@@ -234,20 +237,29 @@ function sameThing(a: AutocompleteResult, b: AutocompleteResult): boolean {
 }
 
 /** The best matches for the typed text among the names of the downloaded areas. */
-export async function searchNames(
+export async function searchNames(index: OfflineNameIndex, query: NameQuery): Promise<FoundNames> {
+  const blocks = await index.readyBlocks();
+  const found = await searchBlocks(index, blocks, query);
+  const stored = await index.packageIds();
+  // An area that was removed while it was read, also in another tab, must not answer any more.
+  if (blocks.some(({ packageId }) => !stored.includes(packageId))) return searchNames(index, query);
+  return found;
+}
+
+async function searchBlocks(
   index: OfflineNameIndex,
+  blocks: readonly IndexBlock[],
   { query, locale, proximity, zoom, signal }: NameQuery,
 ): Promise<FoundNames> {
   const words = wordsOf(query);
   if (words.map(({ start }) => start).join("").length < 2) return { rows: [], complete: true };
   let complete = true;
-  const blocks = await index.readyBlocks();
   const places = blocks.flatMap((block) => block.places.map((name) => ({ name, block })));
 
   const from = (point: LngLat) => (proximity ? haversineDistance(point, proximity) : 0);
   // A settlement is named by its first word at least: "Frankfurt am Main" by "frankfurt main",
   // while "berliner" does not mean the "Siedlung der Berliner Baugesellschaft".
-  const settlements = new Map<Word, Settlement[]>();
+  const settlements = new Map<Word, Reading[]>();
   if (words.length > 1) {
     const textual = words.filter(({ number }) => !number);
     const nameable = places
@@ -281,9 +293,9 @@ export async function searchNames(
     const { x, y } = tileAt(name.coordinates, block.nameZoom);
     const id = name.type === "street" ? `${name.key}${x}/${y}` : name.id;
     const known = matches.get(id);
-    if (known && known.score >= score) known.alternatives.push(block);
+    if (known && known.score >= score) known.alternatives.push({ name, block });
     else {
-      const alternatives = known ? [known.block, ...known.alternatives] : [];
+      const alternatives = known ? [known, ...known.alternatives] : [];
       matches.set(id, { ...match, name, block, alternatives, score });
     }
   };
@@ -335,14 +347,21 @@ export async function searchNames(
     Object.values(names)[0] ??
     "";
   /** "Mitte, Berlin", with the credits of the row and of the areas that supplied these names. */
-  const describe = ({ named }: Match, coordinates: LngLat, contributors: Attribution[]) => {
+  const describe = ({ named }: Match, coordinates: LngLat, own: Attribution[]) => {
     const around = surroundings(coordinates, places, named);
+    const sublabel = snapshotContributors(...around.map(({ block }) => block.contributors));
     return {
       sublabel: [...new Set(around.map(({ name }) => label(name)))].join(", ") || undefined,
-      contributors: snapshotContributors(
-        contributors,
-        ...around.map(({ block }) => block.contributors),
-      ),
+      contributors: snapshotContributors(own, sublabel),
+      fieldContributors: {
+        id: own,
+        type: own,
+        rawCategory: own,
+        coordinates: own,
+        label: own,
+        address: own,
+        sublabel,
+      },
     };
   };
 
@@ -374,59 +393,71 @@ export async function searchNames(
     return { row, score: suggestionScore(row, context) };
   });
 
-  /** The map tile a name was read from, out of the first area that can be read. */
-  const tileOf = async ({ name, block, alternatives }: Match) => {
-    for (const each of [block, ...alternatives]) {
+  /** The house on a street, out of the first overlapping area that has it. */
+  const houseOn = async (match: Match, number: string) => {
+    let readable = true;
+    const readings = index.byPreference([match, ...match.alternatives], match.name.coordinates);
+    for (const { name, block } of readings) {
       signal?.throwIfAborted();
       try {
-        return { ...(await index.tile(each, name.coordinates)), contributors: each.contributors };
+        const { address, bytes } = await index.tile(block, name.coordinates);
+        const house = bytes && findTileHouse(bytes, address, name.names.name ?? "", number);
+        if (house) return { house, street: name, contributors: block.contributors };
       } catch {
-        // The next area may have the tile too.
+        // The next area may have it too.
+        readable = false;
       }
     }
-    complete = false;
+    if (!readable) complete = false;
     return undefined;
   };
-  /** Whether the text has the whole name of a street and nothing beside it but numbers and towns. */
-  const isInFull = ({ name }: Match) => {
-    const typed = ` ${words.map(({ full }) => full).join(" ")} `;
-    return (
-      name.key.split("|").some((form) => form && typed.includes(`${form} `)) &&
-      words.every(
-        (word) =>
-          word.number ||
-          hasWord(name.key, word.full) ||
-          settlements
-            .get(word)
-            ?.some(
-              (place) => hasWord(place.name.key, word.full) && isAround(place, name.coordinates),
-            ),
-      )
-    );
+  /**
+   * Whether the text is this address and nothing else: the whole name of the street beside the
+   * number, and whole names of the district and town the maps have there. Anything more, such as
+   * a postcode, which they do not have, or a comma at the end, can mean another house.
+   */
+  const isAllTyped = (street: IndexedName, { full, isComplete }: Word, position: LngLat) => {
+    if (!isComplete || !/[\p{L}\p{M}\p{N}]\s*$/u.test(query)) return false;
+    const formsOf = ({ key }: IndexedName) => key.split(/ ?\| ?/u).filter(Boolean);
+    const around = surroundings(position, places, [])
+      .flatMap(({ name }) => formsOf(name))
+      .sort((a, b) => b.length - a.length);
+    const typed = ` ${words.map((word) => word.full).join(" ")} `;
+    return formsOf(street)
+      .flatMap((name) => [` ${name} ${full} `, ` ${full} ${name} `])
+      .some((address) => {
+        const others = typed.replace(address, " ");
+        const unknown = around.reduce((left, name) => left.replace(` ${name} `, " "), others);
+        return others !== typed && !unknown.trim();
+      });
   };
   const addresses = found.flatMap((match) => {
     const number = match.name.type === "street" ? houseNumberOf(words, match.own) : undefined;
-    return number ? [{ match, number }] : [];
+    return number?.number ? [{ match, number, typed: number.number }] : [];
   });
-  for (const { match, number } of addresses.slice(0, MAX_HOUSE_TILES)) {
-    const tile = await tileOf(match);
-    const local = match.name.names.name ?? "";
-    const house = tile?.bytes && findTileHouse(tile.bytes, tile.address, local, number);
-    if (!house) continue;
-    const street = label(match.name);
-    const text = NUMBER_FIRST.test(local) ? `${number} ${street}` : `${street} ${number}`;
+  for (const { match, number, typed } of addresses.slice(0, MAX_HOUSE_TILES)) {
+    const reading = await houseOn(match, typed);
+    if (!reading) continue;
+    const { house, street, contributors } = reading;
+    const numberFirst = NUMBER_FIRST.test(street.names.name ?? "");
+    const inOrder = (name: string, at: string) => (numberFirst ? `${at} ${name}` : `${name} ${at}`);
+    const text = inOrder(label(street), typed);
+    const isExact = isAllTyped(street, number, house.coordinates);
     const row: AutocompleteResult = {
       ...house,
       type: "address",
       label: text,
       address: text,
-      ...describe(match, house.coordinates, tile.contributors),
-      // The address is typed in full, in either order and also beside a postcode, which tiles do not have.
-      ...(isInFull(match) && {
+      ...describe(match, house.coordinates, contributors),
+      // Enter opens an address only with this evidence.
+      ...(isExact && {
         searchMatch: { kind: "name", value: text, normalized: normalizeSearchTerm(query) },
       }),
     };
-    rows.push({ row, score: suggestionScore(row, context) });
+    // What else was typed, such as a postcode, does not make it a worse answer than the street.
+    const named = words.flatMap(({ full }, at) => (match.own.has(at) ? [full] : [])).join(" ");
+    const asked = isExact ? query : inOrder(named, number.full);
+    rows.push({ row, score: suggestionScore(row, { ...context, query: asked }) });
   }
 
   rows.sort((a, b) => b.score - a.score);

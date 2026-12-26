@@ -10,6 +10,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { idbDelete, idbGet, idbKeys, idbSet } from "../idbStore";
 import { offlineMapCredits } from "../map";
+import { withOfflinePackageLock } from "../offlineAreas/packageLock";
 import type { OfflinePackageResolver } from "../offlineAreas/packageResolver";
 import { readTileNames, type TileAddress, type TileName } from "./tileNames";
 
@@ -63,7 +64,10 @@ export interface PrepareOptions {
   signal?: AbortSignal;
 }
 
-type Resolver = Pick<OfflinePackageResolver, "compatiblePackageIds" | "get" | "openReader">;
+type Resolver = Pick<
+  OfflinePackageResolver,
+  "compatiblePackageIds" | "get" | "openReader" | "packageForCoordinate"
+>;
 
 function encodeName({ id, type, rawCategory, coordinates, names, fame }: TileName): string {
   const keys = new Set(Object.values(names).map(matchKey));
@@ -137,12 +141,12 @@ function remember<T>(recent: Map<string, T>, key: string, value: T, limit: numbe
   return value;
 }
 
-/** Frees the storage of a removed area's names. */
+/** Deletes an area's names. Call it under the lock of the removal, before the area itself goes. */
 export async function deleteStoredNames(packageId: string): Promise<void> {
   for (const key of await idbKeys(packagePrefix(packageId))) await idbDelete(key);
 }
 
-/** Frees what a removed area left behind, for example because another tab was still reading its names. */
+/** Deletes the names of areas that went without a removal, for example because the browser evicted them. */
 export async function deleteOrphanedNames(packageIds: readonly string[]): Promise<void> {
   const kept = packageIds.map(packagePrefix);
   for (const key of await idbKeys(prefixedStorageKey("offlineSearchIndex", "")))
@@ -244,6 +248,18 @@ export class OfflineNameIndex {
     return remember(this.recentNames, key, names, RECENT_BLOCKS);
   }
 
+  /** Orders names that overlapping areas have at one position, the area that the map shows there first. */
+  byPreference<T extends { block: IndexBlock }>(names: readonly T[], position: LngLat): T[] {
+    const left = [...names];
+    const ordered: T[] = [];
+    while (left.length) {
+      const ids = left.map(({ block }) => block.packageId);
+      const shown = this.resolver.packageForCoordinate(position, ids)?.id;
+      ordered.push(...left.splice(Math.max(0, ids.indexOf(shown ?? "")), 1));
+    }
+    return ordered;
+  }
+
   /** The map tile that holds a name of the block. */
   async tile(block: IndexBlock, coordinates: LngLat) {
     const address = tileAt(coordinates, block.nameZoom);
@@ -310,12 +326,13 @@ export class OfflineNameIndex {
         for (const name of readTileNames(bytes, { z: nameZoom, x, y }))
           built[name.type === "region" ? "places" : "names"] += encodeName(name);
       }
-    await storeLines(blockKey(block), built.names);
-    await storeLines(placesKey(block), built.places);
-    // An area removed meanwhile, also in another tab, must not leave its names behind. A removal
-    // deletes the area before its names, so one that this check still misses deletes these too.
-    if (await this.isStored(packageId).catch(() => false)) return built;
-    await deleteStoredNames(packageId);
-    throw new Error("offline package is gone");
+    // Under the lock of downloads and removals, in every tab, so names never outlive their area.
+    // While it is busy they are not stored, only used, and read again at the next visit.
+    await withOfflinePackageLock(packageId, "store-names", async () => {
+      if (!(await this.isStored(packageId))) return;
+      await storeLines(blockKey(block), built.names);
+      await storeLines(placesKey(block), built.places);
+    }).catch(() => {});
+    return built;
   }
 }

@@ -49,11 +49,18 @@ export interface DownloadedArea {
   maxZoom?: number;
 }
 
-/** A resolver over downloaded areas, with the tiles that were read from them. */
+/** A resolver over downloaded areas, of which the map prefers the first, with the tiles that were read. */
 export function downloadedAreas(areas: DownloadedArea[]) {
   const read: string[] = [];
-  const resolver: Pick<OfflinePackageResolver, "compatiblePackageIds" | "get" | "openReader"> = {
+  const resolver: Pick<
+    OfflinePackageResolver,
+    "compatiblePackageIds" | "get" | "openReader" | "packageForCoordinate"
+  > = {
     compatiblePackageIds: () => areas.map(({ id }) => id),
+    packageForCoordinate(_, allowed) {
+      const preferred = areas.find(({ id }) => !allowed || allowed.includes(id));
+      return preferred && this.get(preferred.id);
+    },
     get(packageId) {
       const area = areas.find(({ id }) => id === packageId);
       const { bbox, minZoom = 0, maxZoom = 14 } = area ?? {};

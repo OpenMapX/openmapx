@@ -195,6 +195,7 @@ export function OfflineSettingsClient() {
   const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = getStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
+      await deleteStoredNames(record.id);
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
       else await storage.delete(record.id);
@@ -204,7 +205,6 @@ export function OfflineSettingsClient() {
           await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
       }
     });
-    await deleteStoredNames(record.id);
     notifyOfflinePackageChanged(record.id);
     await getDefaultResolverRefresh();
     refresh();

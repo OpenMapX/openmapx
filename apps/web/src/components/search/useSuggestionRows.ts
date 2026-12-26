@@ -187,17 +187,21 @@ export function useSuggestionRows({
     mapZoom,
     viewportCountry ?? undefined,
   );
-  // The server stays out of reach until it answers again: the next letter does
-  // not wait for another failed request, and the rows of this device stay when
-  // the connection returns.
+  // Within one search the server stays out of reach until it answers again: the
+  // next letter does not wait for another failed request, and the rows of this
+  // device stay when the connection returns. It has not answered when it reached
+  // too few of its sources to find anything.
   const [unanswered, setUnanswered] = useState(false);
-  const failed =
-    isUnanswered(aggregateSearchError) || (!online && suggesting && remoteQuery !== "");
-  const answered = aggregateSearchData !== undefined && !aggregateSearchPlaceholder;
-  if (failed !== unanswered && (failed || answered)) setUnanswered(failed);
+  const searching = suggesting && remoteQuery !== "";
+  const failed = searching && (!online || isUnanswered(aggregateSearchError));
+  const answered =
+    aggregateSearchData !== undefined &&
+    !aggregateSearchPlaceholder &&
+    !(aggregateSearchData.partial && aggregateSearchData.suggestions.length === 0);
+  if (failed !== unanswered && (failed || answered || !searching)) setUnanswered(failed);
   const serverReachable = online && !unanswered;
   const deviceSearch = useOfflineSuggestions({
-    query: suggesting && remoteQuery && !serverReachable ? debouncedQuery : "",
+    query: searching && !serverReachable ? debouncedQuery : "",
     locale,
     proximity: mapCenter,
     zoom: mapZoom,
@@ -393,6 +397,8 @@ export function useSuggestionRows({
           status: deviceSearch.status,
           // Whether nothing matches is known once the rows answer the text.
           hasResults: !settled || Boolean(devicePlaces?.length),
+          // An area that cannot be read ends the search as well, but can have what is missing.
+          complete: settled && deviceSearch.status.kind !== "incomplete",
         }
       : undefined,
     /** Whether any place-row request is in flight whose answer the rows wait for. */

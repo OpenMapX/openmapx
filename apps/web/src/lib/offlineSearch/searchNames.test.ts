@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
-import { enterAction, type LngLat, textMatchScore } from "@openmapx/core";
+import type { LngLat } from "@openmapx/core";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { decideOfflineEnter } from "@/components/search/searchSubmission";
 import { idbClear } from "../idbStore";
 import { type DownloadedArea, downloadedAreas, type MapLayers } from "./mapTile.fixtures";
 import { OfflineNameIndex } from "./nameIndex";
@@ -102,6 +103,12 @@ const search = async (query: string, options: Partial<NameQuery> = {}) =>
 const labels = async (query: string, options?: Partial<NameQuery>) =>
   (await search(query, options)).map(({ label }) => label);
 
+/** What Enter does with the rows for a text once every area was searched. */
+async function enter(query: string) {
+  const rows = await search(query);
+  return decideOfflineEnter(rows, { query, proximity: MITTE, zoom: 13 }, true);
+}
+
 /** An index whose map files can no longer be read, with only the names of `stored` left. */
 async function damagedIndex(...stored: string[]): Promise<OfflineNameIndex> {
   const bbox = { west: 13.39, south: 52.51, east: 13.41, north: 52.53 };
@@ -190,18 +197,45 @@ describe("searchNames", () => {
   });
 
   it.each([
+    ["Torstraße 125", "Torstraße 125"],
+    ["125 Torstraße", "Torstraße 125"],
+    ["torstr. 12 A", "Torstraße 12a"],
     ["Torstraße 7/2", "Torstraße 7/2"],
     ["Torstraße 7 / 2", "Torstraße 7/2"],
     ["Straße des 17. Juni 1", "Straße des 17. Juni 1"],
     ["Straße des 17. Juni 17", "Straße des 17. Juni 17"],
-    ["10119 Berlin, Torstraße 3", "Torstraße 3"],
-    ["3 Torstraße 10119 Berlin", "Torstraße 3"],
-    ["Torstraße 3, 110 00 Berlin", "Torstraße 3"],
-  ])("reads the house number in %s and lets Enter open it", async (query, label) => {
-    const rows = await search(query);
-    expect(enterAction(rows, { query, proximity: MITTE, zoom: 13 })).toMatchObject({
-      kind: "open",
-      row: { type: "address", label },
+    ["Torstraße 3 Berlin", "Torstraße 3"],
+    ["Torstraße 3, Berlin-Mitte", "Torstraße 3"],
+    ["Mitte, Berlin, 3 Torstraße", "Torstraße 3"],
+  ])("lets Enter open the address %s", async (query, label) => {
+    expect(await enter(query)).toMatchObject({ kind: "open-row", row: { type: "address", label } });
+  });
+
+  it.each([
+    // Unfinished, or with another number that can belong to the house.
+    "Torstraße 3/",
+    "Torstraße 3-",
+    "Torstraße 3,",
+    "Torstraße 3.",
+    "Torstraße 3/ Berlin",
+    "Torstraße / 3",
+    "Torstraße 3 Berlin,",
+    "125 Torstraße 3",
+    "Torstraße 3, 125",
+    "Torstraße 3 125",
+    // The map has no postcodes.
+    "Torstraße 3, 10119 Berlin",
+    "10119 Berlin, Torstraße 3",
+    "3 Torstraße 10119 Berlin",
+    "Torstraße 3, 110 00 Berlin",
+    // Typed in part, or a district that does not reach there.
+    "tors 3",
+    "Torstraße 3 Berl",
+    "Torstraße 3 Siedlung am Hauptbahnhof",
+  ])("lists the address for %s, but leaves the choice to the person", async (query) => {
+    expect(await enter(query)).toMatchObject({
+      kind: "choose-row",
+      row: { type: "address", label: "Torstraße 3" },
     });
   });
 
@@ -214,15 +248,8 @@ describe("searchNames", () => {
     "Torstraße Berlin 3",
     "Torstraße 7",
   ])("offers the street when the map does not have the number of %s", async (query) => {
-    const rows = await search(query);
-    expect(rows.map(({ label }) => label)).toEqual(["Torstraße"]);
-    expect(enterAction(rows, { query, proximity: MITTE, zoom: 13 }).kind).not.toBe("open");
-  });
-
-  it("does not take a street typed in part for the full address", async () => {
-    const [house] = await search("tors 125");
-    expect(house?.label).toBe("Torstraße 125");
-    expect(house && textMatchScore(house, "tors 125")).toBeLessThan(1);
+    expect(await labels(query)).toEqual(["Torstraße"]);
+    expect((await enter(query)).kind).toBe("choose-row");
   });
 
   it("knows that a place has no address on the map", async () => {
@@ -299,6 +326,60 @@ describe("searchNames", () => {
     }
   });
 
+  it("finds a house that only one of two overlapping areas has", async () => {
+    const bbox = { west: 13.39, south: 52.51, east: 13.41, north: 52.53 };
+    const area = (id: string, numbers: Record<string, number>) => ({
+      id,
+      bbox,
+      layers: {
+        transportation_name: [street("Torstraße", at(-200, 700), at(200, 700))],
+        housenumber: Object.entries(numbers).map(([housenumber, osmId]) => ({
+          id: osmId * 10 + 2,
+          tags: { housenumber },
+          at: at(50, 690),
+        })),
+      },
+    });
+    const query = { query: "Torstraße 3", locale: "de", proximity: MITTE, zoom: 13 };
+    for (const areas of [
+      [area("old", { 5: 1 }), area("new", { 3: 2 })],
+      [area("new", { 3: 2 }), area("old", { 5: 1 })],
+      // Where both have it, the area the map shows there decides.
+      [area("shown", { 3: 2 }), area("other", { 3: 1 })],
+    ]) {
+      const { resolver, isStored } = downloadedAreas(areas);
+      resolver.compatiblePackageIds = () => areas.map(({ id }) => id).sort();
+      const both = new OfflineNameIndex(resolver, isStored);
+      await both.prepare(null);
+      const { rows, complete } = await searchNames(both, query);
+      expect(rows[0]).toMatchObject({ type: "address", id: "osm:way/2" });
+      expect(complete).toBe(true);
+    }
+  });
+
+  it("does not answer from an area that is removed while it is read", async () => {
+    const bbox = { west: 13.39, south: 52.51, east: 13.41, north: 52.53 };
+    const town = { place: [place(1, "Berlin", "city", at(0, 0))] };
+    const areas = [
+      { id: "removed", bbox, layers },
+      { id: "kept", bbox, layers: town },
+    ];
+    const { resolver, isStored } = downloadedAreas(areas);
+    const known = resolver.compatiblePackageIds();
+    resolver.compatiblePackageIds = () => known;
+    const both = new OfflineNameIndex(resolver, isStored);
+    await both.prepare(null);
+    const { tile } = both;
+    // The file that is open here stays readable.
+    both.tile = (...args) => {
+      if (areas.length > 1) areas.shift();
+      return tile.apply(both, args);
+    };
+    const query = { locale: "de", proximity: MITTE, zoom: 13 };
+    expect((await searchNames(both, { ...query, query: "Torstraße 125" })).rows).toEqual([]);
+    expect((await searchNames(both, { ...query, query: "Berlin" })).rows).toHaveLength(1);
+  });
+
   it("credits the area that supplied the town of a result", async () => {
     const bbox = { west: 13.39, south: 52.51, east: 13.41, north: 52.53 };
     const { resolver, isStored } = downloadedAreas([
@@ -318,6 +399,13 @@ describe("searchNames", () => {
     expect(row?.contributors?.map(({ name }) => name)).toEqual(
       expect.arrayContaining(["shops", "towns"]),
     );
+    const credits = (field: string) => row?.fieldContributors?.[field]?.map(({ name }) => name);
+    for (const field of ["id", "label", "coordinates"]) {
+      expect(credits(field)).toContain("shops");
+      expect(credits(field)).not.toContain("towns");
+    }
+    expect(credits("sublabel")).toContain("towns");
+    expect(credits("sublabel")).not.toContain("shops");
   });
 
   it("keeps what it found when a map file cannot be read", async () => {

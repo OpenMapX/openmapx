@@ -262,7 +262,7 @@ export function resolveSearchAction(
       ...searchSelectionContributors(
         row,
         "label",
-        row.address ? "address" : row.sublabel ? "sublabel" : "label",
+        row.address !== undefined ? "address" : row.sublabel ? "sublabel" : "label",
       ),
       name: row.label,
       address: row.address ?? row.sublabel ?? row.label,
