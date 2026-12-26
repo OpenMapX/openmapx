@@ -9,6 +9,7 @@ vi.mock("../../src/jobs/transitous/slot-state.js", async () =>
 );
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", () => ({
   recordPromotedSource: vi.fn(async () => {}),
+  recordPromotedSources: vi.fn(async () => {}),
   removeUnpromotedFeeds: vi.fn(async () => {}),
 }));
 
@@ -24,6 +25,7 @@ import {
 } from "../../src/jobs/transitous/candidate.js";
 import {
   recordPromotedSource,
+  recordPromotedSources,
   removeUnpromotedFeeds,
 } from "../../src/jobs/transitous/feed-state-writer.js";
 import { IMPORT_MARKER_FILE } from "../../src/jobs/transitous/internal.js";
@@ -48,6 +50,7 @@ beforeEach(() => {
   originalFetch = globalThis.fetch;
   probeHttp.get = (url) => fetch(url);
   vi.mocked(recordPromotedSource).mockReset();
+  vi.mocked(recordPromotedSources).mockReset();
   vi.mocked(removeUnpromotedFeeds).mockReset();
   wrapper.reset();
 });
@@ -197,9 +200,9 @@ describe("promote stage", () => {
       previousHealthySlot: "A",
       datasetEpoch: "test-epoch",
     });
-    expect(recordPromotedSource).toHaveBeenCalledWith(
+    expect(recordPromotedSources).toHaveBeenCalledWith([
       expect.objectContaining({ sourceId: "catalog:de:demo" }),
-    );
+    ]);
     expect(removeUnpromotedFeeds).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ sourceId: "catalog:de:demo" }),
     ]);
@@ -207,7 +210,7 @@ describe("promote stage", () => {
 
   it("keeps a served promotion when the freshness records cannot be written", async () => {
     const ctx = readyContext();
-    vi.mocked(recordPromotedSource).mockRejectedValue(new Error("connection refused"));
+    vi.mocked(recordPromotedSources).mockRejectedValue(new Error("connection refused"));
     vi.mocked(removeUnpromotedFeeds).mockRejectedValue(new Error("connection refused"));
     const publications: unknown[] = [];
     const execution = {
@@ -263,7 +266,7 @@ describe("promote stage", () => {
     expect(aliasSlot(ctx.slotLayout, "live")).toBe("A");
     expect(readMotisSlotState(ctx.dataDir)).toMatchObject({ activeSlot: "A" });
     expect(readMotisSlotState(ctx.dataDir)?.datasetEpoch).toBeUndefined();
-    expect(recordPromotedSource).not.toHaveBeenCalled();
+    expect(recordPromotedSources).not.toHaveBeenCalled();
     expect(removeUnpromotedFeeds).not.toHaveBeenCalled();
   });
 

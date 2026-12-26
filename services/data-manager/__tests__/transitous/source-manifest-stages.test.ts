@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { recordFetchOutcome } from "../../src/jobs/transitous/feed-state-writer.js";
+import { recordFetchOutcomes } from "../../src/jobs/transitous/feed-state-writer.js";
 import * as fetchStage from "../../src/jobs/transitous/fetch.js";
 import * as fetchOperatorStage from "../../src/jobs/transitous/fetch-operator.js";
 import { runFetchPipeline } from "../../src/jobs/transitous/internal.js";
@@ -28,7 +28,11 @@ vi.mock("../../src/jobs/transitous/internal.js", async (importOriginal) => {
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/jobs/transitous/feed-state-writer.js")>();
-  return { ...actual, recordFetchOutcome: vi.fn(async () => undefined) };
+  return {
+    ...actual,
+    recordFetchOutcome: vi.fn(async () => undefined),
+    recordFetchOutcomes: vi.fn(async () => undefined),
+  };
 });
 
 interface Deferred {
@@ -267,13 +271,17 @@ describe("recorded fetch outcomes", () => {
     vi.mocked(runFetchPipeline).mockResolvedValue([
       { id: "us_bus", region: "us-ca", country: "us", url: "https://a.example", message: "boom" },
     ]);
-    vi.mocked(recordFetchOutcome).mockClear();
+    vi.mocked(recordFetchOutcomes).mockClear();
 
     await stage.run(makeCtx([regional("us-ca", origin), regional("us-ny", origin)]));
 
-    expect(vi.mocked(recordFetchOutcome).mock.calls).toEqual([
-      [{ region: "us-ca", name: "bus", ok: false }],
-      [{ region: "us-ny", name: "bus", ok: true }],
+    expect(vi.mocked(recordFetchOutcomes).mock.calls).toEqual([
+      [
+        [
+          { region: "us-ca", name: "bus", ok: false },
+          { region: "us-ny", name: "bus", ok: true },
+        ],
+      ],
     ]);
   });
 });
