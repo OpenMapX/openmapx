@@ -79,6 +79,7 @@ export {
   coastState,
   compassPoint,
   computeProgress,
+  countriesBetweenMeters,
   countryAtMeters,
   createNavigationSessionSnapshot,
   cumulativeDistances,

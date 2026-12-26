@@ -276,8 +276,9 @@ interface NavigationState {
   signalSpans: { from: number; to: number }[];
   /**
    * The countries the route passes through, as spans along it, from the same
-   * windowed map-match; the sign palette follows them across borders. Null
-   * until the first window lands, and reset with the route.
+   * windowed map-match; the sign palette follows them across borders. The spans
+   * reach as far as the windows that have been answered. Null until the first
+   * window lands, and reset with the route.
    */
   routeCountries: RouteCountrySpan[] | null;
   /**
