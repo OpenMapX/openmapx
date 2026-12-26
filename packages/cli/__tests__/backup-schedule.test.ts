@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deleteBackup, pruneExpiredBackups } from "../src/commands/backup";
 import { dockerCompose, listRunningServices } from "../src/lib/backup-common";
@@ -105,22 +106,46 @@ it("keeps to the age limit it read at the start while .env is being rewritten", 
   expect(kept("expired")).toBe(true);
 });
 
-it("does not count a backup that a full restore refuses", async () => {
-  configure("BACKUPS_SCHEDULE_TIME=04:23\nBACKUPS_KEEP_LOCAL=1");
+it("deletes nothing while .env is empty", async () => {
+  writeFileSync(join(infraDir, ".env"), "", { mode: 0o600 });
+  await expect(run()).rejects.toThrow("infra/docker/.env");
+  expect(create).not.toHaveBeenCalled();
+  expect(kept("expired")).toBe(true);
+});
+
+it.each([
+  ["without migration metadata", null],
+  ["of a newer release", { tag: null, when: Number.MAX_SAFE_INTEGER }],
+])("does not count a backup %s, which this release does not restore", async (_case, migration) => {
+  configure("BACKUPS_SCHEDULE_ENABLED=false\nBACKUPS_KEEP_LOCAL=1");
   writeScheduledBackup(infraDir, "older", { createdAt: "2026-03-13T04:23:00.000Z" });
   writeScheduledBackup(infraDir, "good", { createdAt: "2026-03-14T04:23:00.000Z" });
   writeScheduledBackup(infraDir, "refused", {
     createdAt: "2026-03-15T04:23:00.000Z",
-    databaseMigration: null,
+    databaseMigration: migration,
   });
-  create.mockRejectedValue(Error("disk full"));
-  await expect(run()).rejects.toThrow("disk full");
+  await expect(run()).resolves.toBe("idle");
   expect(remove.mock.calls).toEqual([["older"]]);
   expect([kept("good"), kept("refused")]).toEqual([true, true]);
 });
 
-it("deletes expired backups after a failed daily backup and reports its failure", async () => {
-  configure("BACKUPS_SCHEDULE_TIME=04:23");
+it("deletes nothing beyond the count while the running release cannot be read", async () => {
+  configure("BACKUPS_SCHEDULE_ENABLED=false\nBACKUPS_KEEP_LOCAL=1");
+  for (const day of [13, 14])
+    writeScheduledBackup(infraDir, `d${day}`, { createdAt: `2026-03-${day}T04:23:00.000Z` });
+  const applied = join(infraDir, services.CURRENT_CONFIGURATION);
+  mkdirSync(applied, { recursive: true });
+  await expect(run()).resolves.toBe("idle");
+  expect(remove).not.toHaveBeenCalled();
+  rmSync(applied, { recursive: true });
+  await run();
+  expect(remove.mock.calls).toEqual([["d13"]]);
+});
+
+it("deletes only expired backups after a failed daily backup and reports its failure", async () => {
+  configure("BACKUPS_SCHEDULE_TIME=04:23\nBACKUPS_KEEP_LOCAL=1");
+  for (const day of [13, 14])
+    writeScheduledBackup(infraDir, `d${day}`, { createdAt: `2026-03-${day}T04:23:00.000Z` });
   const failure = Error("disk full");
   create.mockImplementation(async () => {
     expect(kept("expired")).toBe(true);
@@ -128,6 +153,7 @@ it("deletes expired backups after a failed daily backup and reports its failure"
   });
   await expect(run()).rejects.toBe(failure);
   expect([kept("expired"), kept("recent")]).toEqual([false, true]);
+  expect(remove).not.toHaveBeenCalled();
 });
 
 it("reports the failed daily backup when old backups cannot be deleted either", async () => {

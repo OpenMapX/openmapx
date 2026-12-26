@@ -20,7 +20,7 @@ export function copyFormatOneFixture(backupsRoot: string, name: string): string 
 
 type Fields = Record<string, unknown>;
 
-/** Writes a complete scheduled backup of the instance, which a full restore takes. */
+/** Writes a complete scheduled backup of the instance, which this release restores in full. */
 export function writeScheduledBackup(
   infraDir: string,
   name: string,
@@ -40,6 +40,7 @@ export function writeScheduledBackup(
       instanceId: coreServices.readInstanceId(infraDir),
       keys: coreServices.readBackupKeyFingerprints(infraDir),
       labels: { "openmapx.purpose": "scheduled" },
+      databaseMigration: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
     },
     changes,
   );

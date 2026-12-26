@@ -10,6 +10,7 @@ import {
   dockerCompose,
   listRunningServices,
 } from "./backup-common";
+import { preflightRestore } from "./backup-restore";
 import { RestoreTestBusyError, withRestoreTestLock } from "./backup-restore-test";
 import { forgetBackupService, readBackupService, recoverBackupServices } from "./backup-service";
 import { databaseClientExec } from "./database-session";
@@ -43,7 +44,8 @@ type Attempt = z.infer<typeof attempt>;
 /** One snapshot of the deployment file. A timer must never inherit policy from the login shell. */
 function schedule(infraDir: string) {
   const file = services.readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
-  if (!file) throw Error("Scheduled backups require infra/docker/.env");
+  // An editor that rewrites the file empties it first. The defaults must not stand in for it.
+  if (!file?.length) throw Error("Scheduled backups require settings in infra/docker/.env");
   const env = parseEnv(file.toString("utf8"));
   const on = (name: string) => {
     const value = env[name]?.trim() || "true";
@@ -278,7 +280,10 @@ async function adminWork(ctx: ComposeContext) {
   );
 }
 
-/** Every readable backup in the store. An entry without a readable manifest is never counted or deleted. */
+/**
+ * Every backup in the store that a full restore reads. Any other entry is never counted or
+ * deleted, nor is one whose check fails for a moment: leaving a backup out only keeps more.
+ */
 function localBackups(infraDir: string, instanceId: string) {
   const root = join(infraDir, "backups");
   const keys = services.readBackupKeyFingerprints(infraDir);
@@ -287,6 +292,7 @@ function localBackups(infraDir: string, instanceId: string) {
     try {
       const { manifest, members } = services.openPortableSource(join(root, name));
       if (manifest.name !== name) return [];
+      const { versionError } = preflightRestore(infraDir, { backupId: name });
       const owner = services.backupOwnership(manifest, instanceId, keys);
       const complete = members.every(({ file, sizeBytes }) => {
         const stat = lstatSync(join(root, name, file), { throwIfNoEntry: false });
@@ -301,10 +307,10 @@ function localBackups(infraDir: string, instanceId: string) {
             ? (manifest.labels[labels.extension] ?? null)
             : null,
           foreign: owner.foreign || owner.incompatibleKeys,
-          // A backup that a full restore refuses must not displace one that it takes.
+          // A backup that the running release refuses must not displace one that it restores.
           corrupt:
             !complete ||
-            services.fullRestoreRefusal(manifest) !== null ||
+            versionError !== undefined ||
             services.checksFor(checks, manifest)?.integrity?.ok === false,
           scope: manifest.scope,
         },
@@ -422,29 +428,15 @@ async function dailyBackup(
   return existing ? "existing" : "created";
 }
 
-/** Deletes expired local backups, then those beyond the local count, except the ones an off-host copy reads. */
-async function applyRetention(
-  infraDir: string,
+/** Deletes expired local backups except the ones an off-host copy reads, whose names it returns. */
+async function pruneExpired(
   ctx: ComposeContext,
-  instanceId: string,
-  { retentionDays, keepLocal }: ReturnType<typeof schedule>,
-  host: DueBackupEffects,
+  { retentionDays }: ReturnType<typeof schedule>,
+  prune: DueBackupEffects["prune"],
 ) {
   const { reading } = await adminWork(ctx);
-  await host.prune({ retentionDays, reading });
-  const backups = localBackups(infraDir, instanceId);
-  // An open update defers the whole check, so none names a backup to keep here.
-  for (const name of services.planLocalCountRetention({ backups, keepLocal })) {
-    if (reading.includes(name)) continue;
-    try {
-      host.remove(name);
-    } catch {
-      log.warn(
-        `Could not delete backup ${name} beyond the local count. The next check tries again.`,
-      );
-    }
-  }
-  return { reading, backups };
+  await prune({ retentionDays, reading });
+  return reading;
 }
 
 /**
@@ -472,19 +464,35 @@ export async function runDueBackup(
         if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const retain = () => applyRetention(infraDir, ctx, instanceId, policy, host);
+        const prune = () => pruneExpired(ctx, policy, host.prune);
         let daily: Status;
         try {
           daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
         } catch (error) {
           // Expired backups can be what fills the disk, so a failure must not keep them.
-          await retain().catch((problem: unknown) =>
-            log.warn(`Could not delete old backups: ${(problem as Error).message}`),
+          // The local count waits for a check that works.
+          await prune().catch((problem: unknown) =>
+            log.warn(`Could not delete expired backups: ${(problem as Error).message}`),
           );
           throw error;
         }
         if (daily === "busy") return busy;
-        const { reading, backups } = await retain();
+        const reading = await prune();
+        const backups = localBackups(infraDir, instanceId);
+        // An open update defers the whole check, so none names a backup to keep here.
+        for (const name of services.planLocalCountRetention({
+          backups,
+          keepLocal: policy.keepLocal,
+        })) {
+          if (reading.includes(name)) continue;
+          try {
+            host.remove(name);
+          } catch {
+            log.warn(
+              `Could not delete backup ${name} beyond the local count. The next check tries again.`,
+            );
+          }
+        }
         if (!policy.verifyWeekly || reading.length > 0) return { status: daily };
         const newest = backups
           .filter(
