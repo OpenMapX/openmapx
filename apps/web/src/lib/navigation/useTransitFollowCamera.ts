@@ -29,6 +29,8 @@ export function useTransitFollowCamera() {
   const framing = useRef<"walking" | "ride" | null>(null);
   const following = useRef(false);
   const userZoomed = useRef(false);
+  // Where the zoom is heading. The map's own zoom is only on its way there while a move eases.
+  const followZoom = useRef<number | null>(null);
   const bearing = useRef(0);
   const touching = useRef(false);
   const suspendedUntil = useRef(0);
@@ -57,8 +59,13 @@ export function useTransitFollowCamera() {
     const changed = framing.current !== null && framing.current !== nextFraming;
     if (changed) userZoomed.current = false;
     let zoom = map.getZoom();
-    if (!userZoomed.current && (changed || !following.current))
-      zoom = changed ? (walking ? 17 : 15) : Math.max(zoom, walking ? 17 : 15);
+    if (!userZoomed.current) {
+      const framingZoom = walking ? 17 : 15;
+      if (changed) followZoom.current = framingZoom;
+      else if (!following.current || followZoom.current === null)
+        followZoom.current = Math.max(zoom, framingZoom);
+      zoom = followZoom.current;
+    }
     if (!walking || northUp) bearing.current = 0;
     else if (line && p.confidence === "gps" && p.deviationMeters <= 30) {
       bearing.current = positionAt(

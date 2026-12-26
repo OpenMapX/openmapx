@@ -105,6 +105,16 @@ it("uses a close course-up walking view while keeping raw GPS as the center", ()
     { programmatic: true },
   );
 });
+it("still reaches its zoom when the next position arrives while the map eases there", () => {
+  startWalking();
+  renderHook(() => useTransitFollowCamera());
+  map.getZoom.mockReturnValue(14.3);
+  act(() => moveTrip({ transitProgress: { ...walkingProgress(), position: [0.0011, 0] } }));
+  expect(map.easeTo).toHaveBeenLastCalledWith(
+    expect.objectContaining({ center: [0.0011, 0], zoom: 17 }),
+    { programmatic: true },
+  );
+});
 it("honors north-up and does not rotate toward a distant walking line", () => {
   startWalking();
   useSettingsStore.setState({ mapNorthUp: true });
