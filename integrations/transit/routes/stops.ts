@@ -53,6 +53,7 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
       const result = await orchestrator.getStopsInBbox(
         bbox,
         parseModes(scalarQueries(req.query).modes),
+        req.signal,
       );
       reply.send(toEnvelope(result));
     },
@@ -77,6 +78,7 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
       const result = await orchestrator.getStopsInBbox(
         bbox,
         parseModes(scalarQueries(req.query).modes),
+        req.signal,
       );
       reply.send(toEnvelope(result));
     },
@@ -88,7 +90,11 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
         return;
       }
       const limit = Math.min(Math.max(Number(scalarQueries(req.query).limit) || 5, 1), 20);
-      const stops = await orchestrator.searchByName(query, limit);
+      const stops = await orchestrator.searchByName(
+        query,
+        limit,
+        req.signal ? { signal: req.signal, deadlineAt: Date.now() + 10_000 } : undefined,
+      );
       reply.header(
         "Cache-Control",
         cacheControl(stops.freshness, "public, max-age=300, s-maxage=300"),
@@ -221,7 +227,9 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
       const cacheKey = `transit:departures:${stopId}:${minutes}${time ? `:${time}` : ""}`;
       try {
         const result = await ctx.cache.withCache(cacheKey, 30, async () => {
-          const res = await orchestrator.getDepartures(stopId, minutes, time);
+          const res = await orchestrator.getDepartures(stopId, minutes, time, {
+            signal: req.signal,
+          });
           return toEnvelope(res);
         });
         reply.send(result);

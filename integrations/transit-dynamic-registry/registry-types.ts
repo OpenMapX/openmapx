@@ -1,5 +1,7 @@
 import type { BBox } from "@openmapx/core";
 
+export const REGISTRY_CACHE_KEY = "transit:registry";
+
 export type ProtocolType =
   "hafasMgate" | "hafasQuery" | "otpGraphQl" | "otpRest" | "efa" | "trias" | "motis";
 

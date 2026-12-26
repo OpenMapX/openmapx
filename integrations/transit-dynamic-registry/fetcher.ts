@@ -13,12 +13,38 @@ import {
   TRANSPORT_APIS_JSDELIVR_PKG_URL,
   TRANSPORT_APIS_RAW_BASE,
 } from "./pin";
-import type { CoverageTier, ProtocolType, RegistryEntry } from "./registry-types";
+import {
+  type CoverageTier,
+  type ProtocolType,
+  REGISTRY_CACHE_KEY,
+  type RegistryEntry,
+} from "./registry-types";
 import { registryEndpointRejection } from "./validate-endpoint";
 
-const REGISTRY_CACHE_KEY = "transit:registry";
 const REGISTRY_CACHE_TTL = 172800; // 48 hours
 const MAX_CONCURRENT = 10;
+
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(signal.reason ?? new Error("Aborted"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 const SUPPORTED_PROTOCOLS: Record<string, ProtocolType> = {
   hafasMgate: "hafasMgate",
@@ -250,23 +276,51 @@ function collectDataPaths(
  * GET one registry document. The GitHub token header goes only to the GitHub
  * API host, and with it the host client refuses redirects.
  */
-function getJson<T>(http: HttpClient, url: string, timeoutMs: number, token?: string): Promise<T> {
-  return http.get<T>(url, { timeoutMs, headers: githubAuthHeaders(url, token) });
+function getJson<T>(
+  http: HttpClient,
+  url: string,
+  timeoutMs: number,
+  token?: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  return raceWithSignal(
+    http.get<T>(url, {
+      timeoutMs,
+      headers: githubAuthHeaders(url, token),
+      ...(signal ? { signal } : {}),
+    }),
+    signal,
+  );
 }
 
 /** Fetch file listing via jsDelivr (no auth, no rate limits). */
-async function fetchPathsFromJsdelivr(http: HttpClient, token?: string): Promise<string[]> {
-  const json = await getJson<JsDelivrFile>(http, TRANSPORT_APIS_JSDELIVR_PKG_URL, 15_000, token);
+async function fetchPathsFromJsdelivr(
+  http: HttpClient,
+  token?: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const json = await getJson<JsDelivrFile>(
+    http,
+    TRANSPORT_APIS_JSDELIVR_PKG_URL,
+    15_000,
+    token,
+    signal,
+  );
   return collectDataPaths(json);
 }
 
 /** Fetch file listing via GitHub Tree API (requires GITHUB_TOKEN for reliable access). */
-async function fetchPathsFromGithub(http: HttpClient, token?: string): Promise<string[]> {
+async function fetchPathsFromGithub(
+  http: HttpClient,
+  token?: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
   const tree = await getJson<{ tree: GitTreeEntry[] }>(
     http,
     TRANSPORT_APIS_GITHUB_TREE_URL,
     15_000,
     token,
+    signal,
   );
   return tree.tree
     .filter((e) => e.type === "blob" && e.path.startsWith("data/") && e.path.endsWith(".json"))
@@ -278,15 +332,18 @@ async function fetchInBatchesFrom(
   paths: string[],
   baseUrl: string,
   token?: string,
+  signal?: AbortSignal,
 ): Promise<RegistryEntry[]> {
   const entries: RegistryEntry[] = [];
   for (let i = 0; i < paths.length; i += MAX_CONCURRENT) {
+    if (signal?.aborted) return [];
     const batch = paths.slice(i, i + MAX_CONCURRENT);
     const results = await Promise.allSettled(
       batch.map(async (path) =>
-        parseEntry(path, await getJson(http, `${baseUrl}/${path}`, 10_000, token)),
+        parseEntry(path, await getJson(http, `${baseUrl}/${path}`, 10_000, token, signal)),
       ),
     );
+    if (signal?.aborted) return [];
     for (const result of results) {
       if (result.status === "fulfilled" && result.value) {
         entries.push(result.value);
@@ -301,8 +358,10 @@ export async function fetchRegistryEntries(options: {
   cache?: CacheClient | null;
   githubToken?: string;
   preferCache?: boolean;
+  signal?: AbortSignal;
 }): Promise<RegistryEntry[]> {
-  const { http } = options;
+  const { http, signal } = options;
+  if (signal?.aborted) return [];
   const cache = options.cache ?? null;
   const token = options.githubToken || undefined;
   let entries: RegistryEntry[] | null = null;
@@ -312,34 +371,47 @@ export async function fetchRegistryEntries(options: {
   // files; the periodic refresh timer always goes to the network.
   if (options.preferCache && cache) {
     const cached = await loadFromCache(cache).catch(() => []);
+    if (signal?.aborted) return [];
     if (cached.length > 0) return cached;
   }
 
   const writer = cache ? await captureCacheWriter(cache) : null;
+  if (signal?.aborted) return [];
   // 1. Primary: jsDelivr CDN (no auth, no rate limits, no GitHub API calls)
   try {
-    const paths = await fetchPathsFromJsdelivr(http, token);
-    entries = await fetchInBatchesFrom(http, paths, TRANSPORT_APIS_JSDELIVR_CDN_BASE, token);
+    const paths = await fetchPathsFromJsdelivr(http, token, signal);
+    entries = await fetchInBatchesFrom(
+      http,
+      paths,
+      TRANSPORT_APIS_JSDELIVR_CDN_BASE,
+      token,
+      signal,
+    );
+    if (signal?.aborted) return [];
     coreLog.info(
       `[transit-registry] ${entries.length} entries loaded (JSDelivr @ ${TRANSPORT_APIS_COMMIT.slice(0, 12)})`,
     );
   } catch (err) {
+    if (signal?.aborted) return [];
     coreLog.warn("[transit-registry] JSDelivr unavailable, trying GitHub API:", err);
   }
 
   // 2. Fallback: GitHub Tree API + raw.githubusercontent.com
-  if (!entries) {
+  if (!entries && !signal?.aborted) {
     try {
-      const paths = await fetchPathsFromGithub(http, token);
-      entries = await fetchInBatchesFrom(http, paths, TRANSPORT_APIS_RAW_BASE, token);
+      const paths = await fetchPathsFromGithub(http, token, signal);
+      entries = await fetchInBatchesFrom(http, paths, TRANSPORT_APIS_RAW_BASE, token, signal);
+      if (signal?.aborted) return [];
       coreLog.info(
         `[transit-registry] ${entries.length} entries loaded (GitHub API @ ${TRANSPORT_APIS_COMMIT.slice(0, 12)})`,
       );
     } catch (err) {
+      if (signal?.aborted) return [];
       coreLog.warn("[transit-registry] GitHub API unavailable, trying cache:", err);
     }
   }
 
+  if (signal?.aborted) return [];
   if (entries && entries.length > 0) {
     if (writer) {
       await writer.set(REGISTRY_CACHE_KEY, entries, REGISTRY_CACHE_TTL).catch(() => {});

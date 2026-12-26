@@ -10,7 +10,13 @@ import {
   snapshotContributors,
   withContributors,
 } from "@openmapx/mobility-core/contributors";
+import { hasPendingGofsHydration, waitForGofsHydration } from "../ride-gofs/readiness.js";
 import type { ResolvedRideProvider, RideProviderListing, RideQuoteResult } from "./types.js";
+
+export interface RideOrchestratorCallOptions {
+  signal?: AbortSignal;
+  hydrationWaitMs?: number;
+}
 
 const DEFAULT_QUOTE_TTL_SECONDS = 60;
 
@@ -129,13 +135,26 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
     }
   }
 
-  async function candidates(request: RideQuoteRequest): Promise<ResolvedRideProvider[]> {
+  async function ensureProvidersReady(options?: RideOrchestratorCallOptions): Promise<void> {
+    if (!hasPendingGofsHydration()) return;
+    if (!ctx.getIntegrationsByDomain("ride-hailing").some((i) => i.id === "ride-gofs")) return;
+    await waitForGofsHydration({ signal: options?.signal, timeoutMs: options?.hydrationWaitMs });
+  }
+
+  async function candidates(
+    request: RideQuoteRequest,
+    options?: RideOrchestratorCallOptions,
+  ): Promise<ResolvedRideProvider[]> {
+    await ensureProvidersReady(options);
     const byCoverage = collectProviders().filter((e) => coversPickup(e.provider, request.pickup));
     return healthy(await policyAllowed(byCoverage));
   }
 
-  async function listProviders(request: RideQuoteRequest): Promise<RideProviderListing> {
-    const entries = await candidates(request);
+  async function listProviders(
+    request: RideQuoteRequest,
+    options?: RideOrchestratorCallOptions,
+  ): Promise<RideProviderListing> {
+    const entries = await candidates(request, options);
     const configuredDefault =
       typeof ctx.config.defaultProvider === "string" ? ctx.config.defaultProvider : null;
 
@@ -197,9 +216,20 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
     return collectProviders().find((e) => e.provider.id === id)?.provider ?? null;
   }
 
+  async function resolveProvider(
+    id: string,
+    options?: RideOrchestratorCallOptions,
+  ): Promise<RideProvider | null> {
+    const existing = getProvider(id);
+    if (existing) return existing;
+    await ensureProvidersReady(options);
+    return getProvider(id);
+  }
+
   async function getQuotes(
     request: RideQuoteRequest,
     providerIds: string[],
+    options?: RideOrchestratorCallOptions,
   ): Promise<RideQuoteResult[]> {
     if (providerIds.length === 0) {
       throw new RideComparisonError("at least one providerId is required");
@@ -210,7 +240,9 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
       );
     }
 
-    const entries = (await candidates(request)).filter((e) => providerIds.includes(e.provider.id));
+    const entries = (await candidates(request, options)).filter((e) =>
+      providerIds.includes(e.provider.id),
+    );
     const eligible =
       providerIds.length > 1 ? entries.filter((e) => e.provider.permitsComparison) : entries;
 
@@ -243,5 +275,5 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
     );
   }
 
-  return { listProviders, getQuotes, getProvider };
+  return { listProviders, getQuotes, getProvider, resolveProvider };
 }

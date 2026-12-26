@@ -18,6 +18,69 @@ const UPSTREAM_URL = "https://raw.githubusercontent.com/MobilityData/GOFS/main/s
 const CATALOG_CACHE_KEY = "gofs:catalog:upstream";
 const CATALOG_TTL_SECONDS = 6 * 3600;
 const PROBE_TTL_SECONDS = 3600;
+const UPSTREAM_FETCH_TIMEOUT_MS = 10_000;
+export const FEED_PROBE_TIMEOUT_MS = 3_000;
+/** Ceiling on a warm-cache lookup during boot so a slow Redis never stalls startup. */
+export const CACHE_BOOT_READ_TIMEOUT_MS = 50;
+
+export interface ResolveFeedsOptions {
+  signal?: AbortSignal;
+  probeTimeoutMs?: number;
+  upstreamTimeoutMs?: number;
+  /** Invoked as soon as each usable feed resolves so healthy feeds do not wait behind slow siblings. */
+  onFeedResolved?: (entry: CatalogEntry) => void;
+}
+
+export interface CachedFeedsResult {
+  feeds: CatalogEntry[];
+  /** True when the upstream catalog (if enabled) and every candidate's probe verdict came from cache. */
+  complete: boolean;
+}
+
+function createTimedSignal(
+  timeoutMs: number,
+  parent?: AbortSignal,
+): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose: () => {} };
+  }
+  const onParentAbort = () => controller.abort(parent?.reason);
+  parent?.addEventListener("abort", onParentAbort, { once: true });
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`GOFS request timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+  timer.unref?.();
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(signal.reason ?? new Error("Aborted"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 /** The registry's own column names, which are human-readable and space-separated. */
 interface UpstreamSystem {
@@ -178,11 +241,13 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
   // credential header: `safeFetchJson` forwards headers across hops, so a 302
   // from an otherwise-trusted feed would hand its API key to whatever host the
   // `Location` names. Same guard as the feed client's fetcher.
-  const doFetch: GofsFetchJson = (url, headers) =>
+  const doFetch: GofsFetchJson = (url, headers, options) =>
     fetchJson
-      ? fetchJson(url, headers)
+      ? fetchJson(url, headers, options)
       : safeFetchJson(url, {
           headers,
+          signal: options?.signal,
+          timeoutMs: options?.timeoutMs,
           // The catalog and its system feeds are feed downloads.
           allowPrivateHosts: privateFeedHostAllowlist(),
           allowedRedirectHosts:
@@ -214,23 +279,38 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
     }
   }
 
-  async function loadUpstream(): Promise<CatalogEntry[]> {
-    if (ctx.config.useUpstreamCatalog === false) return [];
+  async function loadUpstream(
+    signal?: AbortSignal,
+    timeoutMs = UPSTREAM_FETCH_TIMEOUT_MS,
+  ): Promise<CatalogEntry[]> {
+    if (ctx.config.useUpstreamCatalog === false || signal?.aborted) return [];
     const cached = await cacheGet<UpstreamSystem[]>(CATALOG_CACHE_KEY);
+    if (signal?.aborted) return [];
     if (cached) return cached.flatMap((s) => toEntry(s, "upstream") ?? []);
     const writer = await captureCacheWriter(ctx.cache);
+    if (signal?.aborted) return [];
+    const timed = createTimedSignal(timeoutMs, signal);
     try {
       const systems =
-        ((await doFetch(UPSTREAM_URL)) as { systems?: UpstreamSystem[] })?.systems ?? [];
+        (
+          (await raceWithSignal(
+            doFetch(UPSTREAM_URL, undefined, { signal: timed.signal, timeoutMs }),
+            timed.signal,
+          )) as { systems?: UpstreamSystem[] }
+        )?.systems ?? [];
+      if (signal?.aborted) return [];
       await cacheSet(writer, CATALOG_CACHE_KEY, systems, CATALOG_TTL_SECONDS);
       return systems.flatMap((s) => toEntry(s, "upstream") ?? []);
     } catch (err) {
+      if (signal?.aborted) return [];
       // A registry outage must not take out the operator's own feeds.
       ctx.log.warn(
         "GOFS upstream catalog unavailable",
         err instanceof Error ? err.message : String(err),
       );
       return [];
+    } finally {
+      timed.dispose();
     }
   }
 
@@ -247,41 +327,151 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
    * for a feed that previously answered 401 re-probes immediately instead of
    * being shadowed by the cached rejection for the rest of the TTL.
    */
-  async function probe(entry: CatalogEntry): Promise<CatalogEntry> {
+  async function probe(
+    entry: CatalogEntry,
+    signal?: AbortSignal,
+    timeoutMs = FEED_PROBE_TIMEOUT_MS,
+    onFeedResolved?: (entry: CatalogEntry) => void,
+  ): Promise<CatalogEntry> {
+    if (signal?.aborted) return { ...entry, status: "unavailable" };
     const key = `gofs:probe:${entry.id}:${entry.auth ? "keyed" : "anon"}`;
     const cached = await cacheGet<CatalogStatus>(key);
-    if (cached) return { ...entry, status: cached };
+    if (signal?.aborted) return { ...entry, status: "unavailable" };
+    if (cached) {
+      const resolved = { ...entry, status: cached };
+      if (cached !== "unavailable") onFeedResolved?.(resolved);
+      return resolved;
+    }
 
     const writer = await captureCacheWriter(ctx.cache);
+    if (signal?.aborted) return { ...entry, status: "unavailable" };
+    const timed = createTimedSignal(timeoutMs, signal);
     let status: CatalogStatus;
     try {
       const { url, headers } = applyGofsAuth(entry.url, entry.auth);
-      const doc = await doFetch(url, headers);
+      const doc = await raceWithSignal(
+        doFetch(url, headers, { signal: timed.signal, timeoutMs }),
+        timed.signal,
+      );
       status = parseGofsDiscovery(doc).length > 0 ? "live" : "unavailable";
     } catch (err) {
+      if (signal?.aborted) return { ...entry, status: "unavailable" };
       status = statusFromError(err);
+    } finally {
+      timed.dispose();
     }
+    if (signal?.aborted) return { ...entry, status: "unavailable" };
     await cacheSet(writer, key, status, PROBE_TTL_SECONDS);
-    return { ...entry, status };
+    const resolved = { ...entry, status };
+    if (status !== "unavailable") onFeedResolved?.(resolved);
+    return resolved;
   }
 
-  /**
-   * Merge the three sources, later origins winning on id collision, then probe
-   * everything concurrently. Operator entries win because they are the only
-   * way to point at a private or keyed deployment.
-   */
-  async function resolveFeeds(): Promise<CatalogEntry[]> {
+  function mergeEntries(upstream: CatalogEntry[]): Map<string, CatalogEntry> {
     const byId = new Map<string, CatalogEntry>();
-    for (const entry of [...(await loadUpstream()), ...loadSupplement()]) {
+    for (const entry of [...upstream, ...loadSupplement()]) {
       // Registry and supplement entries pick up a credential when we ship
       // named support for that feed and the operator has stored a key.
       byId.set(entry.id, { ...entry, auth: namedAuth(ctx, entry.id) });
     }
     for (const entry of readOperatorFeeds(ctx)) byId.set(entry.id, entry);
-
-    const probed = await Promise.all([...byId.values()].map(probe));
-    return probed.filter((e) => e.status !== "unavailable");
+    return byId;
   }
 
-  return { resolveFeeds };
+  /**
+   * Read already-cached catalog and probe verdicts within a tight time budget,
+   * touching no external network. Allows warm-cache restarts to register every
+   * feed synchronously inside `setup()` with zero cold-start window.
+   */
+  async function resolveCachedFeeds(options?: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<CachedFeedsResult> {
+    const signal = options?.signal;
+    if (signal?.aborted) return { feeds: [], complete: false };
+    const timeoutMs = options?.timeoutMs ?? CACHE_BOOT_READ_TIMEOUT_MS;
+    const deadlineAt = Date.now() + timeoutMs;
+
+    const boundedCacheGet = async <T>(
+      key: string,
+    ): Promise<{ ok: true; value: T | null } | { ok: false }> => {
+      if (signal?.aborted) return { ok: false };
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) return { ok: false };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          cacheGet<T>(key).then((value) => ({ ok: true as const, value })),
+          new Promise<{ ok: false }>((resolve) => {
+            timer = setTimeout(() => resolve({ ok: false }), remaining);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let upstream: CatalogEntry[] = [];
+    if (ctx.config.useUpstreamCatalog !== false) {
+      const upstreamRes = await boundedCacheGet<UpstreamSystem[]>(CATALOG_CACHE_KEY);
+      if (!upstreamRes.ok || !upstreamRes.value) return { feeds: [], complete: false };
+      upstream = upstreamRes.value.flatMap((s) => toEntry(s, "upstream") ?? []);
+    }
+
+    const byId = mergeEntries(upstream);
+    if (byId.size === 0) return { feeds: [], complete: true };
+
+    const candidates = [...byId.values()];
+    const verdicts = await Promise.all(
+      candidates.map((entry) =>
+        boundedCacheGet<CatalogStatus>(`gofs:probe:${entry.id}:${entry.auth ? "keyed" : "anon"}`),
+      ),
+    );
+    if (signal?.aborted) return { feeds: [], complete: false };
+
+    let complete = true;
+    const feeds: CatalogEntry[] = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const entry = candidates[i];
+      const verdict = verdicts[i];
+      if (!entry || !verdict?.ok || !verdict.value) {
+        complete = false;
+        continue;
+      }
+      if (verdict.value !== "unavailable") {
+        feeds.push({ ...entry, status: verdict.value });
+      }
+    }
+    return { feeds, complete };
+  }
+
+  /**
+   * Merge the three sources, later origins winning on id collision, then probe
+   * everything concurrently with a bounded per-feed timeout so one hung host
+   * never discards healthy feeds. Operator entries win because they are the
+   * only way to point at a private or keyed deployment.
+   */
+  async function resolveFeeds(options?: ResolveFeedsOptions): Promise<CatalogEntry[]> {
+    const signal = options?.signal;
+    if (signal?.aborted) return [];
+    const byId = mergeEntries(await loadUpstream(signal, options?.upstreamTimeoutMs));
+    if (signal?.aborted) return [];
+
+    const results = await Promise.allSettled(
+      [...byId.values()].map((entry) =>
+        probe(entry, signal, options?.probeTimeoutMs, options?.onFeedResolved),
+      ),
+    );
+    if (signal?.aborted) return [];
+    const resolved: CatalogEntry[] = [];
+    for (const result of results) {
+      if (result.status === "fulfilled" && result.value.status !== "unavailable") {
+        resolved.push(result.value);
+      }
+    }
+    return resolved;
+  }
+
+  return { resolveFeeds, resolveCachedFeeds };
 }

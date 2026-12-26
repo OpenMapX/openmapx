@@ -42,7 +42,7 @@ export function setup(ctx: HostIntegrationContext): void {
     }
     // Availability depends on the caller's coordinates and, for some providers,
     // the current time, so this response is per-request and never shared.
-    reply.send(await orchestrator.listProviders(parsed.request));
+    reply.send(await orchestrator.listProviders(parsed.request, { signal: req.signal }));
   });
 
   ctx.registerRoute("POST", "/quotes", async (req, reply) => {
@@ -55,7 +55,9 @@ export function setup(ctx: HostIntegrationContext): void {
       return;
     }
     try {
-      const results = await orchestrator.getQuotes(parsed.request, readProviderIds(req.body));
+      const results = await orchestrator.getQuotes(parsed.request, readProviderIds(req.body), {
+        signal: req.signal,
+      });
       reply.send({ results });
     } catch (err) {
       if (err instanceof RideComparisonError) {
@@ -68,7 +70,9 @@ export function setup(ctx: HostIntegrationContext): void {
 
   ctx.registerRoute("GET", "/:provider/open", async (req, reply) => {
     reply.header("Cache-Control", "no-store");
-    const provider = orchestrator.getProvider(req.params.provider ?? "");
+    const provider = await orchestrator.resolveProvider(req.params.provider ?? "", {
+      signal: req.signal,
+    });
     if (!provider) {
       reply.status(404).send({ error: "Unknown ride provider" });
       return;
@@ -85,7 +89,9 @@ export function setup(ctx: HostIntegrationContext): void {
 
   ctx.registerRoute("GET", "/:provider/handoff", async (req, reply) => {
     reply.header("Cache-Control", "no-store");
-    const provider = orchestrator.getProvider(req.params.provider ?? "");
+    const provider = await orchestrator.resolveProvider(req.params.provider ?? "", {
+      signal: req.signal,
+    });
     if (!provider) {
       reply.status(404).send({ error: "Unknown ride provider" });
       return;
