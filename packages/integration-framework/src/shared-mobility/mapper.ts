@@ -328,7 +328,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     sectionIcon: "info",
   });
 
-  // Transit info
   if (station.transitInfo?.lines || station.transitInfo?.stops) {
     const transitRows: [I18nToken, Translatable][] = [];
     if (station.transitInfo.lines) {
@@ -364,7 +363,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     });
   }
 
-  // Pricing
   if (station.pricingDetails && station.pricingDetails.length > 0) {
     const pricingPlans: PricingPlanEntry[] = station.pricingDetails.map((p) => ({
       name: cleanPlanName(p.name, p.description),
@@ -384,7 +382,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     });
   }
 
-  // Rental links
   if (station.rentalUris) {
     const linkRows: [I18nToken, Translatable][] = [];
     if (station.rentalUris.web) linkRows.push([T.row.web, station.rentalUris.web]);
@@ -437,7 +434,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     }
   }
 
-  // Location hint
   if (station.locationHint) {
     sections.push({
       title: T.section.directions,
@@ -447,7 +443,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     });
   }
 
-  // Operator notes
   if (station.operatorNotes) {
     sections.push({
       title: T.section.notes,
@@ -457,7 +452,6 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     });
   }
 
-  // Address
   const address = station.address
     ? {
         line1: station.address.street,

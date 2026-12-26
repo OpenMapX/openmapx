@@ -1,6 +1,7 @@
 "use client";
 
-import { apiUrl, authClient } from "@openmapx/core";
+import { apiUrl, authClient, refreshSession } from "@openmapx/core";
+import type { AuthPurpose } from "@openmapx/core/navigation";
 import { useCallback } from "react";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { readAuthResult, redeemSystemAuth } from "./systemAuth";
@@ -22,7 +23,15 @@ import { readAuthResult, redeemSystemAuth } from "./systemAuth";
  * broken one. RFC 8252 says the same thing about native apps generally.
  */
 
-export type AuthOperation = "email-password" | "email-otp" | "two-factor" | "oauth" | "passkey";
+export type AuthOperation =
+  | "email-password"
+  | "email-otp"
+  | "two-factor"
+  /** Signing in with a provider. */
+  | "oauth"
+  /** Connecting a provider to, or widening its access for, an account the person already has. */
+  | "link-provider"
+  | "passkey";
 
 export type AuthRoute =
   /** Runs here, in the page, as it always has. */
@@ -59,16 +68,21 @@ export interface SystemAuthRuntime {
    */
   thirdPartyPrimarySignIn: boolean;
   /** Runs one system-browser attempt end to end. */
-  runSystemAuth: (
-    purpose: "sign-in" | "link-provider" | "add-passkey",
-  ) => Promise<SystemAuthOutcome>;
+  runSystemAuth: (purpose: AuthPurpose) => Promise<SystemAuthOutcome>;
 }
 
 /** Operations that need a real browser when this page is inside the shell. */
 const NEEDS_SYSTEM_BROWSER: ReadonlySet<AuthOperation> = new Set<AuthOperation>([
   "oauth",
+  "link-provider",
   "passkey",
 ]);
+
+/**
+ * How long a provider round trip stays valid. On the other side of this a person
+ * signs in, here and perhaps at the provider too.
+ */
+const SYSTEM_AUTH_TIMEOUT_MS = 10 * 60_000;
 
 export function useSystemAuth(): SystemAuthRuntime {
   const runtime = useMobileRuntimeContext();
@@ -91,7 +105,7 @@ export function useSystemAuth(): SystemAuthRuntime {
   );
 
   const runSystemAuth = useCallback(
-    async (purpose: "sign-in" | "link-provider" | "add-passkey"): Promise<SystemAuthOutcome> => {
+    async (purpose: AuthPurpose): Promise<SystemAuthOutcome> => {
       const client = runtime.client;
       if (!client || runtime.state !== "native-compatible") return "failed";
 
@@ -100,9 +114,7 @@ export function useSystemAuth(): SystemAuthRuntime {
         opened = await client.request(
           "auth.open",
           { requestId: `auth-${purpose}`, purpose },
-          // A person is signing in on the other side of this, which takes as
-          // long as it takes.
-          { timeoutMs: 120_000 },
+          { timeoutMs: SYSTEM_AUTH_TIMEOUT_MS },
         );
       } catch {
         // Timeout, channel reset, missing transport or too many pending requests.
@@ -113,6 +125,9 @@ export function useSystemAuth(): SystemAuthRuntime {
       const result = readAuthResult(opened.payload);
       if (!result) return "failed";
       if (result.status !== "ok") return result.status;
+      // The app is signed in already and stays so. The browser may be signed in to
+      // another account and sends no code for it.
+      if (purpose !== "sign-in") return "ok";
 
       const redeemed = await redeemSystemAuth(
         {
@@ -129,9 +144,7 @@ export function useSystemAuth(): SystemAuthRuntime {
             const { error } = await authClient.oneTimeToken.verify({ token });
             return !error;
           },
-          refreshSession: async () => {
-            await authClient.getSession();
-          },
+          refreshSession,
         },
       );
       return redeemed === "ok" ? "ok" : "failed";

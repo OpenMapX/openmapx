@@ -8,6 +8,7 @@ import {
   CATEGORY_FILTERS,
   captureOvertureFieldContributors,
   cleanOvertureString,
+  matchesCategoryFilter,
   nameSimilarity,
   normalizeOvertureProvenance,
   openMapXCategoryToOvertureConcepts,
@@ -140,7 +141,7 @@ export async function resolveGers(
       : Object.entries(CATEGORY_FILTERS)
           .reverse()
           .find(([, filters]) =>
-            filters.some((filter) => osmTags[filter.key] === filter.value),
+            filters.some((filter) => matchesCategoryFilter(filter, osmTags)),
           )?.[0];
 
   let sql: string;

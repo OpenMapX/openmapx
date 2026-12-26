@@ -11,6 +11,7 @@ import {
   routeMatcherFor,
   setRouteMatcherCounting,
   snapPreparedRoute,
+  snapWithinStretch,
 } from "../routeMatcher";
 import { snapToRoute } from "./support/turfSnapOracle";
 
@@ -737,6 +738,62 @@ describe("route matcher degenerate input", () => {
     expect(snapPreparedRoute(prepareRouteMatcher(geometry), raw)).toEqual(
       snapToRoute(geometry, raw),
     );
+  });
+});
+
+describe("snapWithinStretch", () => {
+  // North, east, south and back over the first road, crossing it at 100 m.
+  const crossing: LngLat[] = [
+    [0, 0],
+    [0, 0.002],
+    [0.001, 0.002],
+    [0.001, 0.001],
+    [-0.001, 0.001],
+  ];
+  const prepared = prepareRouteMatcher(crossing);
+  const junction: LngLat = [0, 0.001];
+
+  it("finds the pass of a repeated place that lies in the stretch", () => {
+    const first = snapWithinStretch(prepared, junction, 60, 160);
+    const second = snapWithinStretch(prepared, junction, 500, 600);
+    expect(first).toMatchObject({ segmentIndex: 0, alongMeters: expect.closeTo(111.2, 1) });
+    expect(second).toMatchObject({ segmentIndex: 3, alongMeters: expect.closeTo(556, 1) });
+  });
+
+  it("covers the whole route like an ordinary snap", () => {
+    const raw: LngLat = [0.0007, 0.0014];
+    expect(snapWithinStretch(prepared, raw, 0, Number.POSITIVE_INFINITY)).toEqual(
+      snapPreparedRoute(prepared, raw),
+    );
+  });
+
+  it("includes a corner that lies exactly on the border of the stretch", () => {
+    const corner = snapPreparedRoute(prepared, [0, 0.002]).alongMeters;
+    const outside: LngLat = [-0.0001, 0.0021];
+    for (const [from, to] of [
+      [corner, corner + 5],
+      [corner - 5, corner],
+    ] as const) {
+      expect(snapWithinStretch(prepared, outside, from, to)?.alongMeters).toBe(corner);
+    }
+  });
+
+  it("returns null when nothing in the stretch faces the point", () => {
+    expect(snapWithinStretch(prepared, junction, 120, 160)).toBeNull();
+    expect(snapWithinStretch(prepared, junction, 5000, 6000)).toBeNull();
+    expect(snapWithinStretch(prepareRouteMatcher([[0, 0]]), junction, 0, 100)).toBeNull();
+  });
+
+  it("evaluates only the edges of the stretch", () => {
+    const long = prepareRouteMatcher(curvedRoute([7, 50], 5000));
+    setRouteMatcherCounting(true);
+    resetRouteMatcherCounters();
+    try {
+      snapWithinStretch(long, [7, 50], 100_000, 100_500);
+      expect(readRouteMatcherCounters().evaluatedEdges).toBeLessThan(20);
+    } finally {
+      setRouteMatcherCounting(false);
+    }
   });
 });
 

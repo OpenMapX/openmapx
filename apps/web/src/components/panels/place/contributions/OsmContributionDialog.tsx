@@ -293,7 +293,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
             isLoading={capabilities.isPending || context.isPending}
             isError={capabilities.isError}
             hasUnsentInput={false}
-            onRetry={() => void capabilities.refetch()}
+            onRetry={() => capabilities.refetch()}
           />
         )}
 

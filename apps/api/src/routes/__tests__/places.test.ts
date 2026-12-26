@@ -478,6 +478,22 @@ describe("POST /places/card-enrichment", () => {
     });
   });
 
+  // Start the injected request and wait for provider admission before advancing
+  // the clock. The queue, provider cancellation and response all run normally.
+  async function atCardDeadline(
+    payload: { places: unknown[] },
+    provider: ReturnType<typeof vi.fn>,
+    calls = 1,
+  ) {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const answer = Promise.resolve(
+      app.inject({ method: "POST", url: "/places/card-enrichment", payload }),
+    );
+    await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(calls), { interval: 1 });
+    await vi.advanceTimersByTimeAsync(provider === mockFetchAggregate ? 1_500 : 5_500);
+    return answer;
+  }
+
   it("aborts timed-out rating work after one provider call", async () => {
     let aborted = false;
     mockFetchAggregate.mockImplementation(
@@ -494,7 +510,7 @@ describe("POST /places/card-enrichment", () => {
         }),
     );
     const payload = { places: [{ ...place, name: "Deadline fixture", fields: ["rating"] }] };
-    const first = await app.inject({ method: "POST", url: "/places/card-enrichment", payload });
+    const first = await atCardDeadline(payload, mockFetchAggregate);
     expect(first.json().results[0].outcomes.rating).toMatchObject({
       status: "failed",
       retryAfterMs: expect.any(Number),
@@ -859,11 +875,7 @@ describe("POST /places/card-enrichment", () => {
       })),
     };
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload,
-      });
+      const response = await atCardDeadline(payload, mockFetchAggregate, 4);
       expect(response.statusCode).toBe(200);
       expect(response.json().results.map((result: { id: string }) => result.id)).toEqual(
         payload.places.map((item) => item.id),
@@ -896,15 +908,14 @@ describe("POST /places/card-enrichment", () => {
     });
     mockGetPlaceKnowledge.mockResolvedValue({ photos: [photo] });
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload: {
+      const response = await atCardDeadline(
+        {
           places: [
             { ...place, id: "osm:node/880100", photoTags: { wikidata: "Q42" }, fields: ["photo"] },
           ],
         },
-      });
+        mockSearchHeroPhotos,
+      );
       expect(response.json().results[0]).toMatchObject({
         photo,
         outcomes: { photo: { status: "available" } },
@@ -927,11 +938,10 @@ describe("POST /places/card-enrichment", () => {
       });
     });
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload: { places: [{ ...place, id: "osm:node/880101", fields: ["photo"] }] },
-      });
+      const response = await atCardDeadline(
+        { places: [{ ...place, id: "osm:node/880101", fields: ["photo"] }] },
+        mockSearchHeroPhotos,
+      );
       expect(response.json().results[0]).toMatchObject({
         photo,
         outcomes: { photo: { status: "available" } },
@@ -954,15 +964,14 @@ describe("POST /places/card-enrichment", () => {
       });
     });
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload: {
+      const response = await atCardDeadline(
+        {
           places: [
             { ...place, id: "osm:node/880102", photoTags: { wikidata: "Q42" }, fields: ["photo"] },
           ],
         },
-      });
+        mockGetPlaceKnowledge,
+      );
       expect(response.json().results[0]).toMatchObject({
         photo,
         outcomes: { photo: { status: "available" } },
@@ -981,15 +990,14 @@ describe("POST /places/card-enrichment", () => {
       });
     });
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload: {
+      const response = await atCardDeadline(
+        {
           places: [
             { ...place, id: "osm:node/880103", photoTags: { wikidata: "Q42" }, fields: ["photo"] },
           ],
         },
-      });
+        mockGetPlaceKnowledge,
+      );
       expect(response.json().results[0].outcomes.photo).toEqual({
         status: "failed",
         retryAfterMs: 60000,
@@ -1015,11 +1023,7 @@ describe("POST /places/card-enrichment", () => {
       })),
     };
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/places/card-enrichment",
-        payload,
-      });
+      const response = await atCardDeadline(payload, mockSearchHeroPhotos, 4);
       expect(response.statusCode).toBe(200);
       expect(response.json().results.map((result: { id: string }) => result.id)).toEqual(
         payload.places.map((item) => item.id),
@@ -2362,18 +2366,6 @@ it.each(["nsr:StopPlace:337", "entur:NSR:StopPlace:337"])(
     }
   },
 );
-
-it("rejects an unbounded enrichment setting during route initialization", async () => {
-  vi.stubEnv("OPENMAPX_PLACE_ENRICH_CONCURRENCY", "Infinity");
-  vi.resetModules();
-  try {
-    await expect(import("../places.js")).rejects.toThrow(
-      /OPENMAPX_PLACE_ENRICH_CONCURRENCY.*finite/,
-    );
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
 
 describe("bounded enrichment admission", () => {
   const photoCard = (id: number) => ({

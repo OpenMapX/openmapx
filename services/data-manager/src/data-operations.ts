@@ -83,6 +83,10 @@ export function readUpdateFacts(infraDir = CONFIGURATION_ROOT) {
   if (!projection?.facts) return null;
   return { revisionId: projection.revisionId, facts: projection.facts };
 }
+/** The region of the applied configuration, null without one; undefined where none is published. */
+export function appliedRegion(infraDir = CONFIGURATION_ROOT) {
+  return readPlan(infraDir)?.region;
+}
 export function dataOperationDefaults(countries: string[], infraDir = CONFIGURATION_ROOT) {
   const current = readPlan(infraDir);
   const revisionId = current?.revisionId ?? null;

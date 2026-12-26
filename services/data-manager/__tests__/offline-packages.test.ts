@@ -38,7 +38,10 @@ import {
   OfflinePackageStorage,
   packageDirectory,
 } from "../src/offline-packages/storage.js";
-import type { OfflinePackageExtractorOptions } from "../src/offline-packages/types.js";
+import type {
+  OfflinePackageExtractorOptions,
+  OfflinePackageGeneratorOptions,
+} from "../src/offline-packages/types.js";
 
 const roots: string[] = [];
 const principal = "a".repeat(64);
@@ -596,7 +599,11 @@ describe("offline package generation", () => {
   });
 
   it("keeps invalid-request metadata cardinality bounded under sustained unique input", async () => {
-    const dataDir = createDataDir();
+    // Invalid requests must never start extraction or need an on-disk source.
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-offline-packages-"));
+    roots.push(dataDir);
+    let now = 0;
+    const limit = 25;
     const generator = new OfflinePackageGenerator({
       source: () => ({
         descriptor: sourceDescriptor,
@@ -605,25 +612,22 @@ describe("offline package generation", () => {
         packageRoot: join(dataDir, "offline-packages"),
       }),
       storage: new OfflinePackageStorage(join(dataDir, "offline-packages")),
-      maxTrackedJobs: 25,
+      maxTrackedJobs: limit,
+      clock: () => new Date(now++),
     });
     const ids: string[] = [];
 
-    for (let index = 0; index < 500; index++) {
+    for (let index = 0; index < 2 * limit + 1; index++) {
       const result = await generator.prepare(principal, {
         ...request,
         bbox: { west: -10 - index, south: 1, east: 2, north: 2 },
       });
+      expect(result).toMatchObject({ status: "failed", errorCode: "INVALID_REQUEST" });
       ids.push(result.jobId);
     }
 
     const retained = await Promise.all(ids.map((id) => generator.getJob(principal, id)));
-    expect(retained.filter((job) => job !== undefined)).toHaveLength(25);
-    expect(await generator.getJob(principal, ids[0] ?? "")).toBeUndefined();
-    expect(await generator.getJob(principal, ids.at(-1) ?? "")).toMatchObject({
-      status: "failed",
-      errorCode: "INVALID_REQUEST",
-    });
+    expect(retained.flatMap((job) => (job ? [job.jobId] : []))).toEqual(ids.slice(-limit));
   });
 
   it("rejects excess queued work without allocating another tracked job", async () => {
@@ -783,7 +787,11 @@ function deferredVoid() {
 }
 
 /** Real storage/accounting; only extraction's external tool is replaced. */
-function artifactFixture(maxQueuedJobs = 64, maxTrackedJobs = 1_024) {
+function artifactFixture(
+  maxQueuedJobs = 64,
+  maxTrackedJobs = 1_024,
+  limits: Partial<OfflinePackageGeneratorOptions> = {},
+) {
   const dataDir = createDataDir();
   const storage = new OfflinePackageStorage(join(dataDir, "offline-packages"));
   let now = Date.parse("2026-09-01T10:00:00Z");
@@ -820,7 +828,7 @@ function artifactFixture(maxQueuedJobs = 64, maxTrackedJobs = 1_024) {
     maxTrackedJobs,
     clock: () => new Date(now++),
   };
-  const generator = new OfflinePackageGenerator(generatorOptions);
+  const generator = new OfflinePackageGenerator({ ...generatorOptions, ...limits });
   const area = (index: number): OfflinePackageRequest => ({
     ...request,
     bbox: { west: index + 1, south: 1, east: index + 2, north: 2 },
@@ -835,7 +843,10 @@ function artifactFixture(maxQueuedJobs = 64, maxTrackedJobs = 1_024) {
     if (!completed?.packageId) throw new Error("Ready fixture has no package ID");
     return { ...completed, packageId: completed.packageId };
   };
-  return { generator, generatorOptions, storage, accounting, extract, area, ready };
+  const wait = (ms: number) => {
+    now += ms;
+  };
+  return { generator, generatorOptions, storage, accounting, extract, area, ready, wait };
 }
 
 describe("offline worker tracking", () => {
@@ -1193,6 +1204,40 @@ describe("offline artifact eviction and recovery", () => {
       }
     },
   );
+
+  it("makes room in a full package budget by dropping what nobody asked for in a day", async () => {
+    const day = 24 * 60 * 60 * 1_000;
+    const { generator, storage, area, ready, wait } = artifactFixture(64, 1_024, {
+      maxPackageCount: 3,
+    });
+    const other = "b".repeat(64);
+    const first = await ready(0);
+    const second = await ready(1, other);
+    const third = await ready(2);
+    const full = await generator.prepare(other, area(3));
+    await vi.waitFor(async () =>
+      expect(await generator.getJob(other, full.jobId)).toMatchObject({
+        status: "failed",
+        errorCode: "CAPACITY",
+      }),
+    );
+
+    wait(day);
+    await ready(0);
+    await ready(3, other);
+    expect(await storage.readPublishedManifest(first.packageId)).toBeDefined();
+    expect(await storage.readPublishedManifest(second.packageId)).toBeUndefined();
+    expect(await storage.readPublishedManifest(third.packageId)).toBeDefined();
+  });
+
+  it("replaces the only package an instance has room for", async () => {
+    const { ready, storage, wait } = artifactFixture(64, 1_024, { maxPackageCount: 1 });
+    const first = await ready(0);
+    wait(24 * 60 * 60 * 1_000);
+    const second = await ready(1, "b".repeat(64));
+    expect(await storage.readPublishedManifest(first.packageId)).toBeUndefined();
+    expect(await storage.readPublishedManifest(second.packageId)).toBeDefined();
+  });
 
   it("admits ready cache hits while the local preparation queue is full", async () => {
     const { generator, extract, area, ready } = artifactFixture(1);

@@ -126,10 +126,6 @@ export async function buildProvenance(
   return { ...(revision ? { revision } : {}), ...(release ? { release } : {}) };
 }
 
-export async function currentRevision(rootDir?: string): Promise<string | undefined> {
-  return (await buildProvenance(rootDir)).revision;
-}
-
 export interface ExportBuildBundleOptions {
   runningServices?: (ids: string[]) => Promise<string[]>;
   serviceId: string;

@@ -49,6 +49,8 @@ const NOT_ENV_LITERALS = new Set([
   "COEFFICIENT_COUNT",
   "ERR_ASSERTION",
   "UNKNOWN_TRAFFIC_SPEED_RAW",
+  // MOTIS says so of a stop where a trip lets nobody off.
+  "NOT_ALLOWED",
   // Error codes the daemon replies with or stores, which are UPPER_SNAKE too.
   "CAPACITY",
   "CATALOG_NOT_CLONED",

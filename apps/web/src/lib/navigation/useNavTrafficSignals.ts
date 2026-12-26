@@ -7,7 +7,6 @@ import {
   maneuverStartMeters,
   positionAt,
   type Route,
-  type RouteCountrySpan,
   type RouteMatchWindow,
   signalAlongDistances,
   signalCoordKey,
@@ -86,8 +85,6 @@ export function useNavTrafficSignals(): LngLat[] {
   const requestControllerRef = useRef<AbortController | null>(null);
   // Speed limits accumulated across windows, indexed by route.geometry point.
   const limitsRef = useRef<(number | null)[]>([]);
-  // Countries along the route, extended window by window.
-  const countriesRef = useRef<RouteCountrySpan[]>([]);
   // Bumped on every route change so a fetch still in flight from the previous
   // route can't apply its (now stale) attributes to the new one.
   const genRef = useRef(0);
@@ -95,6 +92,17 @@ export function useNavTrafficSignals(): LngLat[] {
   // Cumulative distances along the route, computed once per route and reused by
   // every window advance so we never re-walk the full geometry per fix.
   const cum = useMemo(() => (route ? cumulativeDistances(route.geometry) : []), [route]);
+
+  // Record one window's countries, also where it has none: whoever waits for the
+  // countries of a stretch can then tell that no further answer will come.
+  const publishCountries = useCallback(
+    (answer: RouteMatchWindow, startIndex: number, points: number) => {
+      const known = useNavigationStore.getState().routeCountries ?? [];
+      const byPoint = Array.from({ length: points }, (_, j) => answer.countriesByPoint[j] ?? null);
+      setRouteCountries(appendCountrySpans(known, cum, startIndex, byPoint));
+    },
+    [cum, setRouteCountries],
+  );
 
   // Merge one window's approach ways into the route's. A failed window adds
   // nothing, so its maneuvers get no lane highlight.
@@ -168,9 +176,6 @@ export function useNavTrafficSignals(): LngLat[] {
     const controller = new AbortController();
     requestControllerRef.current = controller;
     limitsRef.current = new Array(route.geometry.length).fill(null);
-    // The first window is fetched again after a reconnect; its answer replaces
-    // the spans rather than appending out of route order.
-    countriesRef.current = [];
     setLiveSpeedLimits(null);
     setApproachWayIds(null);
     const w = windowGeometry(route.geometry, 0, MAX_TRACE_POINTS, cum, MAX_TRACE_METERS);
@@ -179,14 +184,11 @@ export function useNavTrafficSignals(): LngLat[] {
     fetchRouteMatchWindow(w.trace, mode, { signal: controller.signal })
       .then((answer) => {
         if (genRef.current !== gen) return;
-        const { signals: found, speedLimitsByPoint, countriesByPoint } = answer;
+        const { signals: found, speedLimitsByPoint } = answer;
         setSignals(found);
         writeLimits(limitsRef.current, 0, speedLimitsByPoint);
         setLiveSpeedLimits([...limitsRef.current]);
-        if (countriesByPoint.length > 0) {
-          countriesRef.current = appendCountrySpans(countriesRef.current, cum, 0, countriesByPoint);
-          setRouteCountries(countriesRef.current);
-        }
+        publishCountries(answer, 0, w.trace.length);
         // The lookup reports a failure in its answer rather than by throwing.
         reportLiveDataSource("routeAttributes", !answer.failed);
         publishApproachWays(answer, route, 0, w.endMeters);
@@ -216,6 +218,7 @@ export function useNavTrafficSignals(): LngLat[] {
     setRouteCountries,
     setApproachWayIds,
     setSignalEvidence,
+    publishCountries,
     publishApproachWays,
     publishSignalEvidence,
   ]);
@@ -239,16 +242,8 @@ export function useNavTrafficSignals(): LngLat[] {
     fetchRouteMatchWindow(w.trace, mode, { signal: controller.signal })
       .then((answer) => {
         if (genRef.current !== gen) return;
-        const { signals: found, speedLimitsByPoint, countriesByPoint } = answer;
-        if (countriesByPoint.length > 0) {
-          countriesRef.current = appendCountrySpans(
-            countriesRef.current,
-            cum,
-            startIndex,
-            countriesByPoint,
-          );
-          setRouteCountries(countriesRef.current);
-        }
+        const { signals: found, speedLimitsByPoint } = answer;
+        publishCountries(answer, startIndex, w.trace.length);
         if (speedLimitsByPoint.length > 0) {
           writeLimits(limitsRef.current, startIndex, speedLimitsByPoint);
           setLiveSpeedLimits([...limitsRef.current]);
@@ -284,7 +279,7 @@ export function useNavTrafficSignals(): LngLat[] {
     connectivity,
     reportLiveDataSource,
     setLiveSpeedLimits,
-    setRouteCountries,
+    publishCountries,
     publishApproachWays,
     publishSignalEvidence,
   ]);

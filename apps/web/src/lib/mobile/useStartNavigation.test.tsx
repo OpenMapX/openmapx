@@ -187,6 +187,7 @@ describe("useStartNavigation.startGround under native authority", () => {
           route,
           byStep: { 2: { stepIndex: 2, category: "fuel", brand: "Aral" } },
         },
+        liveSpeedLimits: route.geometry.map(() => 50),
       });
       const startPackage = await start(route);
       expect(startPackage.signalsAlong).toEqual([120]);
@@ -194,6 +195,7 @@ describe("useStartNavigation.startGround under native authority", () => {
       expect(startPackage.landmarkReferences).toEqual([
         { stepIndex: 2, category: "fuel", brand: "Aral" },
       ]);
+      expect(startPackage.capturedLiveSpeedLimits).toEqual(route.geometry.slice(1).map(() => 50));
     });
 
     it("hands nothing over for another route", async () => {

@@ -32,14 +32,15 @@ import {
   useFilterSearch,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
   waypointPlace,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUTE_FUEL_CATEGORY } from "@/lib/fuel/fuelGrades";
-import { useGroundRouteChange } from "@/lib/mobile/useGroundRouteChange";
 import { groundTripPlan } from "./groundTripPlan";
 import { type RouteFuelPrices, useRouteFuelPrices } from "./useRouteFuelPrices";
+import { useTripStopsChange } from "./useTripStopsChange";
 
 /** How far ahead along the route to search for POIs. */
 const LOOKAHEAD_M = 25_000;
@@ -103,6 +104,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const locale = useLocale();
   const route = useNavigationStore((s) => s.route);
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
+  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(s.progress));
   const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
@@ -116,7 +118,6 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const navigationAuthority = useNavigationStore((s) => s.navigationAuthority);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const units = useSettingsStore((s) => s.units);
-  const { replaceNativeRoute } = useGroundRouteChange();
   const status = useNavigationStore((s) => s.status);
   const live = status === "navigating";
   const plan = useMemo(
@@ -159,7 +160,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   );
   // Crossing a user stop changes the remaining itinerary even within a bucket.
   const remainingKey = intermediate
-    .map((wp) => (wp.final || wp.alongMeters > alongMeters ? "1" : "0"))
+    .map((wp) => (wp.final || wp.alongMeters > visitedMeters ? "1" : "0"))
     .join("");
 
   // Quantize so the query box (and its cache key) only changes every few km,
@@ -236,9 +237,9 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const evaluation = useMemo(() => {
     if (!matcher || !route || !enabled || !options || !live) return null;
     const reference = bucket * ROUTE_STOP_PROGRESS_METERS;
-    const from = positionAt(route.geometry, cumulative, reference).point;
+    const from = positionAt(route.geometry, cumulative, reference);
     const tail = [
-      from,
+      from.point,
       ...intermediate.filter((_, i) => remainingKey[i] === "1").map((wp) => wp.coordinates),
     ];
     const candidates = filterRoutePois(projections, reference, {
@@ -255,7 +256,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       tail,
       candidates.map((p) => [p.id, p.coordinates, p.routingEntrance]),
     ]);
-    return { key, candidates, tail, owner };
+    return { key, candidates, tail, heading: from.bearing, owner };
   }, [
     matcher,
     route,
@@ -319,7 +320,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         signal: controller.signal,
         requestRoute: ({ waypoints, provider, signal }) =>
           fetchDirections(
-            { waypoints, provider, mode, ...options, units, lang: locale },
+            {
+              waypoints,
+              provider,
+              mode,
+              heading: evaluation.heading,
+              ...options,
+              units,
+              lang: locale,
+            },
             undefined,
             { signal, timeoutMs: 15_000 },
           ),
@@ -366,47 +375,26 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       };
     });
   }, [geometric, verified, evaluation, checking]);
-  const adding = useRef<{
-    controller: AbortController;
-    release: () => void;
-    selectionCurrent: () => boolean;
-  } | null>(null);
-  const cancelAddStop = useCallback(() => {
-    const pending = adding.current;
-    if (!pending) return;
-    pending.controller.abort();
-    adding.current = null;
-    pending.release();
-  }, []);
+  const { changeStops, cancel: cancelAddStop, cancelUnwanted } = useTripStopsChange();
   useEffect(() => {
     void scope;
     void enabled;
     void locale;
     void targets;
-    if (adding.current && !adding.current.selectionCurrent()) cancelAddStop();
-  }, [scope, enabled, locale, targets, cancelAddStop]);
-  useEffect(
-    () => () => {
-      cancelAddStop();
-      cache.current.clear();
-    },
-    [cancelAddStop],
-  );
+    cancelUnwanted();
+  }, [scope, enabled, locale, targets, cancelUnwanted]);
+  useEffect(() => () => cache.current.clear(), []);
 
   const addStop = async (selection: RouteStopCandidate): Promise<boolean> => {
     cancelAddStop();
     const store = useNavigationStore.getState();
-    const { route: r, mode, progress } = store;
+    const { route: r, progress } = store;
     const trip = groundTripPlan(store, avoidClosures);
-    if (!r || !trip || store.status !== "navigating") return false;
-    const controller = new AbortController();
+    if (!r || !trip) return false;
     const matches = results.filter((poi) => poi.place.id === selection.id);
     const candidate = matches[0];
     if (!candidate || matches.length !== 1) return false;
     if (candidate.detour?.kind === "unreachable") return false;
-    const requestedProvider =
-      store.routeProvider ??
-      (candidate.detour?.kind === "network" ? candidate.detour.provider : undefined);
     const captured = selectionScope.current;
     const selectedTarget = JSON.stringify([
       candidate.place.coordinates,
@@ -430,7 +418,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       r === route && trip.waypoints === waypoints
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
-    const tail = remainingRouteStopWaypoints(positions, from, progress?.alongMeters ?? 0);
+    const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));
     if (store.journey && store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
     const index = routeStopInsertIndex(
       matcher?.geometry === r.geometry ? matcher : r.geometry,
@@ -441,92 +429,21 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     if (index < 1) return false;
     const nextWaypoints = [...tail.slice(0, index), target, ...tail.slice(index)];
 
-    // The installed app keeps guiding, and says itself when the trip changes.
-    const native = store.navigationAuthority === "native";
-    if (!native) store.beginReroute();
-    const ownsRoute = () => {
-      const current = useNavigationStore.getState();
-      if (native)
-        return (
-          current.nativeSessionId === store.nativeSessionId &&
-          current.nativeRouteFingerprint === store.nativeRouteFingerprint
-        );
-      return (
-        current.route === r &&
-        current.routeOptions === store.routeOptions &&
-        current.routeProvider === store.routeProvider &&
-        current.destinationWaypoints === store.destinationWaypoints &&
-        current.navigationStartedAtMs === store.navigationStartedAtMs &&
-        current.navigationAuthority === "browser" &&
-        current.status === "rerouting"
-      );
+    const insertion = {
+      index,
+      waypoint: {
+        lng: candidate.place.coordinates[0],
+        lat: candidate.place.coordinates[1],
+        label: candidate.place.name.slice(0, 200),
+        place: waypointPlace(categoryPlaceToPlace(candidate.place)),
+      },
     };
-    const release = () => {
-      if (!native && ownsRoute()) useNavigationStore.setState({ status: "navigating" });
-    };
-    const fail = () => {
-      if (native) return;
-      release();
-      useNavigationStore.getState().signalRerouteFailed();
-    };
-    const pending = { controller, release, selectionCurrent };
-    adding.current = pending;
-    const stillNavigating = () =>
-      !controller.signal.aborted && adding.current === pending && ownsRoute() && selectionCurrent();
-    const unsubscribe = useNavigationStore.subscribe(() => {
-      if (!stillNavigating()) controller.abort();
+    return changeStops({
+      waypoints: nextWaypoints,
+      journey: store.journey && journeyWithStop(store.journey, nextWaypoints, insertion),
+      provider: candidate.detour?.kind === "network" ? candidate.detour.provider : undefined,
+      wanted: selectionCurrent,
     });
-    try {
-      const res = await fetchDirections(
-        {
-          waypoints: nextWaypoints,
-          mode,
-          provider: requestedProvider,
-          ...trip.options,
-          units,
-          lang: locale,
-        },
-        undefined,
-        { signal: controller.signal, timeoutMs: 15_000 },
-      );
-      if (!stillNavigating()) return false;
-      const next = res.routes?.[res.activeRouteIndex ?? 0];
-      if (!next || (requestedProvider && res.provider !== requestedProvider)) {
-        fail();
-        return false;
-      }
-      const insertion = {
-        index,
-        waypoint: {
-          lng: candidate.place.coordinates[0],
-          lat: candidate.place.coordinates[1],
-          label: candidate.place.name.slice(0, 200),
-          place: waypointPlace(categoryPlaceToPlace(candidate.place)),
-        },
-      };
-      if (native)
-        return await replaceNativeRoute({
-          route: next,
-          alternatives: [],
-          waypoints: nextWaypoints,
-          options: trip.options,
-          provider: res.provider ?? store.routeProvider,
-          journey: store.journey && journeyWithStop(store.journey, nextWaypoints, insertion),
-          intent: "userSelected",
-          wanted: stillNavigating,
-        });
-      useNavigationStore.getState().addStop(next, nextWaypoints, res.provider, insertion);
-      return true;
-    } catch {
-      if (stillNavigating()) fail();
-      return false;
-    } finally {
-      unsubscribe();
-      if (adding.current === pending) {
-        release();
-        adding.current = null;
-      }
-    }
   };
 
   return {

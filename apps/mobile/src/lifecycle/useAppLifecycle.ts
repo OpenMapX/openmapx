@@ -30,5 +30,3 @@ export function useAppVisibility(): AppVisibility {
 
   return visibility;
 }
-
-export const appStateToVisibility = toVisibility;

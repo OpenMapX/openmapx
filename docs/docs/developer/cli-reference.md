@@ -40,6 +40,9 @@ Put deployment settings in `infra/docker/.env`. Compose interpolates that file. 
 | `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                     |
 | `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                       |
 | `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout           |
+| `OPENMAPX_DEBUG`            | (unset)                 | `1` adds a stack trace to errors, as described below                                                            |
+
+A failed command prints why and exits with a nonzero status. For a [bug report](https://github.com/OpenMapX/openmapx/issues/new/choose), repeat it with `OPENMAPX_DEBUG=1`. Errors then include a stack trace, unless the command reports them in its own words, such as `Pull failed`. With the launcher, set the variable in `infra/docker/.env` and remove it afterwards.
 
 The `data` commands authenticate to Data Manager with the token in `infra/docker/secrets/data-manager-host-cli-token`.
 
@@ -67,7 +70,7 @@ See [Manage services](../install/managing-services.md) for selection, dependenci
 | `services restart [ids...]` | In-place reboot (`docker compose restart`); does **not** re-render. Refused while another operation holds one of the services. Flag: `--preset <names>`.                                                                                                                                                                                                                                                                                               |
 | `services recover-due`      | Publish host status, check the release channel when due and restart services that stay unhealthy within the [watchdog's limits](../administration/monitoring.md#watchdog). Run every minute on the host as the deployment account.                                                                                                                                                                                                                     |
 | `services update [ids...]`  | Pull the images, render, apply links, start dependencies without replacing them, then replace the named services (`up -d --force-recreate --no-deps`). Before replacing `api`, it stops `api` and migrates in a one-off container, which may start or replace its dependencies. Use `--preset <names>` to select a group or `--no-deps` to skip starting dependencies. For Data Manager and app releases, follow [Upgrading](../install/upgrading.md). |
-| `services status [id]`      | Container status table for one or all services (`docker compose ps`).                                                                                                                                                                                                                                                                                                                                                                                  |
+| `services status [id]`      | Container status table for one or all services, including stopped containers (`docker compose ps --all`).                                                                                                                                                                                                                                                                                                                                              |
 | `services logs <id>`        | Stream service logs. Flags: `--tail <n>` (default `100`), `--follow`.                                                                                                                                                                                                                                                                                                                                                                                  |
 | `services capabilities`     | Inventory the capability and data-type vocabulary across the registry. Flag: `--unrecognised`.                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -156,13 +159,13 @@ Download source data, build prepared artifacts, and keep consumer directories li
 | `data notable-places build`           | Fetch the places many Wikipedias cover from Wikidata and publish them atomically for search ranking.                                                                                                                                                                             |
 | `data notable-places status`          | Show the published notable-places snapshot: counts, sitelink threshold, source endpoint, epoch, and last error.                                                                                                                                                                  |
 
-`data link`, `services build`, `services start` and `services update` use the same `/link` route as `compose up`; a build's artifacts are complete by then. They fail instead of warning while data-manager is busy. A command that holds a lease on its services sends the plan under that lease, so data-manager does not need one of its own.
+`data link`, `services build`, `services start` and `services update` use the same `/link` route as `compose up`; a build's artifacts are complete by then. They fail instead of warning while data-manager is busy. On a new instance with nothing to link yet, `compose up`, `data link`, `services start` and `services update` skip the request and do not need data-manager to run. A command that holds a lease on its services sends the plan under that lease, so data-manager does not need one of its own.
 
 For the [local worldwide basemap](../guides/map-tiles.md#host-a-worldwide-basemap), use `data openfreemap download [--dry-run]`, then `data openfreemap activate`. Check `status`, trigger a verified replacement with `refresh`, revert with `rollback` or repair an interrupted switch with `recover`. Use `prune --previous --yes` or `prune --staged --yes` to free the second slot. These commands run on the host.
 
 For [Tachyon indexes](../guides/geocoders.md#refreshing-and-sizing), use `data tachyon download [indexes...] [--dry-run]`, `data tachyon status` and `data tachyon rollback <indexes...>`. The [daily host timer](../guides/geocoders.md#refreshing-and-sizing) runs `data tachyon refresh` to update managed files and add new countries for worldwide installations. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause it.
 
-`data download osm` and `data convert` fall back to `$OPENMAPX_REGION`. The selected refresh uses the applied region when it needs street data. Use Geofabrik paths such as `europe/germany`, `north-america/us/california` or `planet`.
+`data download osm`, `data convert` and the `data overture-*` commands that take a region fall back to `$OPENMAPX_REGION`. The download and those Overture commands stop if you set neither. The selected refresh uses the applied region when it needs street data. Use Geofabrik paths such as `europe/germany`, `north-america/us/california` or `planet`.
 
 The search-index build requires the region's PBF to be registered with the data-manager first. It supports one active region (or `planet`) and never runs implicitly during API startup. Downloading a newer PBF marks the published index stale; run the build command again when you are ready to pay the CPU, database, and temporary-disk cost.
 
@@ -214,12 +217,13 @@ The separate `openmapx-ext` CLI scaffolds and validates projects outside this ch
 
 Manage user accounts directly against the PostGIS database (the commands run `psql` inside the `postgis` container, so the stack must be up). Use them to bootstrap the first administrator before email delivery is configured.
 
-| Command                 | Description                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `users list`            | List registered users (id, email, name, role).                                 |
-| `users promote <email>` | Promote a user to admin by email.                                              |
-| `users demote <email>`  | Remove the admin role from a user and sign them out everywhere.                |
-| `users verify <email>`  | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet. |
+| Command                          | Description                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `users list`                     | List registered users (id, email, name, role).                                                                               |
+| `users promote <email>`          | Promote a user to admin by email.                                                                                            |
+| `users demote <email>`           | Remove the admin role from a user and sign them out everywhere.                                                              |
+| `users verify <email>`           | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet.                                               |
+| `users reset-two-factor <email>` | Turn two-factor authentication off for a user who lost the authenticator and the backup codes, and sign them out everywhere. |
 
 The user must have signed up through the web UI first; these commands update an existing row rather than creating one.
 
@@ -230,7 +234,7 @@ Create, list, verify, restore, prune, and delete on-disk backups of service volu
 | Command                       | Description                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `backup create`               | Create an instance backup with the recovery kit and extension state. Specifying `--services <ids...>` creates only a partial backup. The store holds at most 512 backups.                                                                                                                                                                                                             |
-| `backup run-due`              | Take the due [daily backup](../administration/backup-and-restore.md#scheduled-backups), delete local backups beyond the count to keep and run the weekly restore test. Run every five minutes on the host as the deployment account.                                                                                                                                                  |
+| `backup run-due`              | Take the due [daily backup](../administration/backup-and-restore.md#scheduled-backups), delete local backups that have expired or exceed the count to keep, and run the weekly restore test. Run every five minutes on the host as the deployment account.                                                                                                                            |
 | `backup list`                 | Show backups, their scope and recorded checks. Use `--json` for corruption and import leftovers.                                                                                                                                                                                                                                                                                      |
 | `backup verify <name>`        | Check files and the recovery kit against the manifest. Use `--restore-test` separately to test the database dump in a temporary container.                                                                                                                                                                                                                                            |
 | `backup restore <name> --yes` | Replace live data from a backup. Flags: `--services <ids...>` restricts to a subset; `--stop-running` stops target services and isolates `api` during an OpenMapX database restore; `--leave-stopped` leaves the database's client services stopped afterwards. Database restores keep object owners and grants and the live database's owner; the database roles must already exist. |
@@ -247,9 +251,9 @@ For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exi
 
 ## `cache`
 
-Use [System → Cache](../administration/admin-panel.md#clear-stale-cached-results) on a managed deployment. The CLI's `cache list` and `cache clear [target]` invoke `redis-cli` without the managed Valkey password and can fail with `NOAUTH`. Keep authentication enabled.
+`cache list` counts the keys of each namespace. `cache clear <target>` deletes the keys of a namespace or key pattern, and `--dry-run` only counts them. **`cache clear --all` flushes the entire database**, including keys outside OpenMapX cache prefixes. To clear only cached results, use [System → Cache](../administration/admin-panel.md#clear-stale-cached-results).
 
-Where the CLI has access, `--dry-run` counts matching keys. A target is a namespace or key pattern. **`cache clear --all` flushes the entire database**, including keys outside OpenMapX cache prefixes.
+The commands run in the `redis` container and sign in with the password file mounted there.
 
 ## `check`
 
@@ -257,7 +261,9 @@ Where the CLI has access, `--dry-run` counts matching keys. A target is a namesp
 openmapx check
 ```
 
-Inspect service status, run HTTP probes on the Compose network and check storage space, inodes and log rotation. Use `--no-probe` to skip HTTP checks. Storage and logging warnings alone do not fail the command. An unhealthy or restarting service, a failed probe or invalid Compose output returns a nonzero exit code.
+Inspect service status, run HTTP probes on the Compose network and check storage space, inodes and log rotation. Use `--no-probe` to skip HTTP checks. Storage and logging warnings alone do not fail the command. A stopped, unhealthy or restarting service, a failed probe or invalid Compose output returns a nonzero exit code.
+
+The command lists every service of the applied selection and names those that are not running, including services that were never started. A stopped service does not count as a problem while another operation such as a backup holds it, if it runs only when needed (`motis-staging`) or if it finished successfully and has no restart policy that starts it again. To retire a service for good, [remove it from the selection](../install/managing-services.md#service-selection).
 
 **For automation**, `openmapx check --json` exits 0 even if a check fails. Inspect the `checks` array for `status` values of `pass`, `warn` or `fail`. Each item has an `id`, a message of up to 500 characters and an optional `service`. Warnings and errors go to stderr. Exit code 2 means the CLI could not list containers. **System → Health → Run checks** shows the redacted results.
 

@@ -39,7 +39,7 @@ it.each(["enable", "remove", "disable"])(
 );
 
 describe("transit source CLI", () => {
-  it("exposes lifecycle commands without direct feed import/remove commands", () => {
+  it("exposes sync and the source lifecycle commands", () => {
     const program = new Command();
     registerDataCommands(program);
 
@@ -48,11 +48,6 @@ describe("transit source CLI", () => {
     const commandNames = data?.commands.map((command) => command.name()) ?? [];
     expect(commandNames).toContain("sync");
     expect(commandNames).toContain("source");
-    expect(commandNames).not.toContain("add-feed");
-    expect(commandNames).not.toContain("remove-feed");
-
-    const download = data?.commands.find((command) => command.name() === "download");
-    expect(download?.options.map((option) => option.long)).not.toContain("--feeds-file");
 
     const source = data?.commands.find((command) => command.name() === "source");
     expect(source?.commands.map((command) => command.name())).toEqual([

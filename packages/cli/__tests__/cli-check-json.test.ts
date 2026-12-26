@@ -85,7 +85,7 @@ it("writes exactly one stdout line that parses, whatever else the command logs",
   expect(stderr).toContain("readable beyond its owner");
   expect(stderr).not.toContain("Service file overrides in use");
   expect(stderr).toContain("✗ service.health:valhalla: unhealthy");
-  expect(stderr).toContain("⚠ service.state:web: exited");
+  expect(stderr).toContain("✗ service.state:web: exited");
   expect(stderr).not.toContain("service.state:api");
   expect(stderr).not.toContain("service.health:api");
 });

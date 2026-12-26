@@ -15,10 +15,6 @@ node_modules
 # Local env files
 .env
 .env.*
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 !.env.example
 
 # Testing
@@ -72,7 +68,6 @@ pnpm-debug.log*
 *.pem
 node_modules/
 .next/
-dist/
 .turbo/
 *.env.local
 .env
@@ -131,12 +126,8 @@ apps/mobile/qa/results/raw/
 # Local Expo module build output (SwiftPM, Gradle, Xcode).
 apps/mobile/modules/*/.build/
 apps/mobile/modules/*/.swiftpm/
-apps/mobile/modules/*/android/build/
 apps/mobile/modules/*/android/.gradle/
 apps/mobile/modules/*/Package.resolved
-
-# Locally built release artifacts, symbols and provenance output.
-dist/mobile/
 
 # Role-private control signing and recovery material
 infra/docker/control-private/

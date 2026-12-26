@@ -1,7 +1,9 @@
 import {
   EMPTY_REROUTE_CHURN,
+  onBackOnRoute,
   onRerouteFailed,
   onRerouteSucceeded,
+  onStillOffRoute,
   recordRerouteSuccess,
 } from "@openmapx/core/navigation";
 import type { ReferenceOutcome } from "./ground/GroundReferenceService";
@@ -67,11 +69,41 @@ export async function commitRerouteOutcome(
           reroute: onRerouteFailed(reroute, code, now, Math.random()),
         },
       },
-      effects: [{ kind: "publish-snapshot", immediate: false }],
+      effects: [{ kind: "publish-snapshot", immediate: true }],
     };
   }
 
   const committed = await ops.commit(session, mutation, now);
+  if (committed.ok) await deps.effects.run(committed.effects);
+}
+
+/** Settles a reroute request whose answer is overdue, as the next fix would. */
+export async function commitOverdueReroute(
+  deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
+): Promise<void> {
+  const now = deps.clock();
+  const session = await deps.repository.loadActive(now);
+  if (session?.kind !== "ground" || session.status !== "active") return;
+  const { offRoute, reroute: current } = session.payload;
+  const reroute = offRoute
+    ? onStillOffRoute(current, now, Math.random())
+    : onBackOnRoute(current, now);
+  if (reroute === current) return;
+  const committed = await ops.commit(
+    session,
+    {
+      session: {
+        ...session,
+        revision: session.revision + 1,
+        // A clock set back can put this before the start, which no session allows.
+        updatedAtMs: Math.max(session.updatedAtMs, now),
+        payload: { ...session.payload, reroute },
+      },
+      effects: [{ kind: "publish-snapshot", immediate: true }],
+    },
+    now,
+  );
   if (committed.ok) await deps.effects.run(committed.effects);
 }
 

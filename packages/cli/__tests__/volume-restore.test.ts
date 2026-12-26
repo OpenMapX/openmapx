@@ -57,10 +57,20 @@ async function archive(name: string, files: Record<string, string>, mode = 0o755
 
 /** The helper's script, on directories that stand in for the container's mounts. */
 function restoreScript(): string {
-  return RESTORE_VOLUMES_SCRIPT.replaceAll("/target", join(root, "target")).replaceAll(
-    "/backup",
-    join(root, "backup"),
-  );
+  // The Linux helper uses GNU/BusyBox flags. On macOS stat uses -f and
+  // bsdtar needs -p to restore the mode of an existing root directory.
+  const script =
+    process.platform === "darwin"
+      ? RESTORE_VOLUMES_SCRIPT.replace(
+          "tar --numeric-owner -xzf",
+          "/usr/bin/tar --numeric-owner -xpzf",
+        )
+          .replaceAll("stat -c %u:%g", "/usr/bin/stat -f %u:%g")
+          .replaceAll("stat -c %a", "/usr/bin/stat -f %Lp")
+      : RESTORE_VOLUMES_SCRIPT;
+  return script
+    .replaceAll("/target", join(root, "target"))
+    .replaceAll("/backup", join(root, "backup"));
 }
 
 function runScript(...archives: string[]) {
@@ -172,9 +182,17 @@ describe("the volume archive script", () => {
     const source = join(root, "source");
     writeFiles(source, files);
     const output = join(root, "volume.tar.gz");
+    // bsdtar needs an explicit anchor to exclude only the root staging directory.
+    const script =
+      process.platform === "darwin"
+        ? ARCHIVE_VOLUME_SCRIPT.replace("exec tar ", "exec /usr/bin/tar ").replace(
+            "--exclude=./",
+            "--exclude=^./",
+          )
+        : ARCHIVE_VOLUME_SCRIPT;
     const result = await execa(
       "sh",
-      ["-c", `(${ARCHIVE_VOLUME_SCRIPT.replaceAll("/source", source)}) > "$1"`, "sh", output],
+      ["-c", `(${script.replaceAll("/source", source)}) > "$1"`, "sh", output],
       { reject: false },
     );
     return { result, output };

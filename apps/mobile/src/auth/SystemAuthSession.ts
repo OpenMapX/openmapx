@@ -1,3 +1,5 @@
+import type { AuthPurpose } from "@openmapx/core/navigation";
+
 /**
  * Signing in through the system browser.
  *
@@ -21,8 +23,6 @@
  * credential-shaped thing sitting in storage, and the honest answer to an
  * interrupted sign-in is to sign in again.
  */
-
-export type AuthPurpose = "sign-in" | "link-provider" | "add-passkey";
 
 /**
  * `unsupported` means the selected server or device cannot use a verified callback, so

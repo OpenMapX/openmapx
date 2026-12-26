@@ -5,7 +5,7 @@ import {
 } from "./configuration-schema";
 import { serviceNetworkAlias } from "./core-service-ids";
 import { EXTENSION_REACHABLE_SERVICE_IDS } from "./extension-networks";
-import { validateServiceManifest } from "./manifest-schema";
+import { serviceImagePinProblem, validateServiceManifest } from "./manifest-schema";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
 import type { ServiceManifest } from "./types";
 
@@ -105,9 +105,8 @@ export function communityServiceManifestProblems(raw: unknown): string[] {
       );
     }
   }
-  if (!/^sha256:[a-f0-9]{64}$/.test(manifest.container.digest ?? "")) {
-    problems.push(`Service "${manifest.id}" must pin its container image by sha256 digest`);
-  }
+  const unpinned = serviceImagePinProblem(manifest);
+  if (unpinned) problems.push(unpinned);
   // Checked before installation, so the operator reads it in the review rather
   // than as a failed apply.
   const tooManyFields = configurationFieldLimitProblem(manifest);

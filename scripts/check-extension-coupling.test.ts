@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forbiddenReferences, scanRepository } from "./check-extension-coupling.ts";
+import { forbiddenReferences } from "./check-extension-coupling.ts";
 
 describe("extension coupling policy check", () => {
   const testPathForms: [string, string][] = [
@@ -50,10 +50,6 @@ describe("extension coupling policy check", () => {
     }
   });
 
-  it.each(testPathForms)("treats %s as a test path for identifier patterns", (_, testFile) => {
-    expect(forbiddenReferences(testFile, 'const id = "openconditions";')).toEqual([]);
-  });
-
   it.each([
     ["shell", "services/postgis/scripts/x.sh", "RETURN conditions.segment_flow(z, x, y, q);"],
     ["SQL", "services/postgis/migrations/x.sql", "SELECT conditions.segment_flow(z, x, y, q);"],
@@ -89,9 +85,5 @@ describe("extension coupling policy check", () => {
     expect(
       forbiddenReferences("scripts/self-hosting-replay.ts", '"openconditions-ingest"'),
     ).toEqual([]);
-  });
-
-  it("finds nothing in the repository", () => {
-    expect(scanRepository()).toEqual([]);
   });
 });

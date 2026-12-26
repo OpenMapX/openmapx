@@ -1617,7 +1617,7 @@ describe("category result details", () => {
     renderPanel(vi.fn());
     const row = screen.getByRole("button", { name: /Café/ });
     expect(row).toHaveTextContent("1.1 km");
-    expect(row).toHaveTextContent("Italian");
+    expect(row).toHaveTextContent("osmValues.cuisine.italian");
     expect(row).toHaveTextContent("place.outdoorSeating");
     expect(row).not.toHaveTextContent("place.wheelchairLimited");
     expect(screen.getByText("search.distanceFromOrigin")).toBeInTheDocument();

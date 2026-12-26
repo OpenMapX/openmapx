@@ -30,6 +30,8 @@ const mocks = (
     api,
     storage,
     downloadOfflinePackage: vi.fn(),
+    prepareOfflineNames: vi.fn(),
+    deleteStoredNames: vi.fn(),
     requestPersistentStorage: vi.fn(),
     setRecentMapDataCacheEnabled: vi.fn(),
     session: { data: { user: { id: "user-a" } } as unknown, isPending: false },
@@ -65,7 +67,8 @@ vi.mock("@/lib/recentMapDataCache", () => ({
 vi.mock("@/lib/useNetworkStatus", () => ({
   useNetworkStatus: () => ({ online: true, metered: false }),
 }));
-vi.mock("@/lib/offlineAreas", () => ({
+vi.mock("@/lib/offlineAreas", async () => ({
+  OfflinePackageApiError: (await import("@/lib/offlineAreas/packageApi")).OfflinePackageApiError,
   configureDefaultOfflinePackageResolver: vi.fn(),
   createOfflinePackageApi: () => mocks.api,
   createOfflinePackageStorage: () => mocks.storage,
@@ -75,6 +78,11 @@ vi.mock("@/lib/offlineAreas", () => ({
   notifyOfflinePackageChanged: vi.fn(),
   OFFLINE_PACKAGE_CHANGED_EVENT: "openmapx:offline-package-changed",
   validateOfflineStyleAssets: vi.fn(),
+}));
+
+vi.mock("@/lib/offlineSearch", () => ({
+  prepareOfflineNames: mocks.prepareOfflineNames,
+  deleteStoredNames: mocks.deleteStoredNames,
 }));
 
 vi.mock("./AreaPickerMap", () => ({
@@ -90,6 +98,7 @@ vi.mock("./AreaPickerMap", () => ({
 }));
 vi.mock("./OfflineMapView", () => ({ OfflineMapView: () => null }));
 
+import { OfflinePackageApiError } from "@/lib/offlineAreas/packageApi";
 import { OfflineSettingsClient } from "./OfflineSettingsClient";
 
 function renderSettings() {
@@ -194,6 +203,7 @@ describe("OfflineSettingsClient download dialog", () => {
     await user.click(screen.getByRole("button", { name: en.settings.remove }));
     expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
     expect(mocks.storage.delete).toHaveBeenCalledWith(id);
+    expect(mocks.deleteStoredNames).toHaveBeenCalledExactlyOnceWith(id);
   });
 
   it("keeps local areas available but never opens remote preparation while signed out", async () => {
@@ -356,6 +366,23 @@ describe("OfflineSettingsClient download dialog", () => {
     await waitFor(() => expect(mocks.storage.list).toHaveBeenCalledTimes(2));
   });
 
+  it("gets a finished download ready for search without a connection", async () => {
+    const user = userEvent.setup();
+    const manifest = { packageId: "fixture" };
+    mocks.api.prepare.mockResolvedValue({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage.mockResolvedValue({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    const open = await screen.findByRole("button", { name: "Download a new area" });
+    await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
+    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
+    expect(mocks.prepareOfflineNames).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Start download" }));
+
+    await waitFor(() => expect(mocks.prepareOfflineNames).toHaveBeenCalledOnce());
+  });
+
   it("keeps the immutable transfer view and reports a failed preparation", async () => {
     const user = userEvent.setup();
     mocks.api.prepare.mockRejectedValue(new Error("Preparation exploded"));
@@ -423,5 +450,49 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(await screen.findByText("50%")).not.toBeNull();
     expect(screen.getByText("512 B / 1.0 KB")).not.toBeNull();
     expect(screen.getByText("256 B/s")).not.toBeNull();
+  });
+
+  it("prepares the area again when the server no longer has the paused download", async () => {
+    const user = userEvent.setup();
+    const bbox = { west: 13, south: 52, east: 14, north: 53 };
+    const manifest = {
+      packageId: "fixture",
+      archive: { byteLength: 1024 },
+      coverage: { bbox, minZoom: 10, maxZoom: 14 },
+    };
+    const paused = { id: "fixture", name: "Fixture", manifest, status: "paused" };
+    mocks.storage.list.mockResolvedValue([
+      { ...paused, bytesReceived: 256, bytesTotal: 1024, verifiedPrefixBytes: 256 },
+    ]);
+    const prepared = { ...manifest, packageId: "again" };
+    // The device can already hold the new package from an earlier download.
+    mocks.storage.get.mockImplementation(async (id) =>
+      id === "again"
+        ? { id, name: "Fixture", manifest: prepared, status: "ready" }
+        : { ...paused, bytesReceived: 256 },
+    );
+    mocks.api.prepare
+      .mockResolvedValueOnce({ status: "preparing", jobId: "job" })
+      .mockResolvedValue({ status: "ready-to-download", manifest: prepared });
+    mocks.api.getJob.mockResolvedValue({ status: "preparing", jobId: "job", packageId: "again" });
+    mocks.downloadOfflinePackage
+      .mockRejectedValueOnce(new OfflinePackageApiError("HTTP_404", 404, "gone"))
+      .mockResolvedValueOnce({ id: "again", status: "ready" });
+    renderSettings();
+
+    await user.click(await screen.findByText("Fixture"));
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    // A pause while the server prepares the new package must not forget the old one.
+    await screen.findByText("Preparing the offline package…");
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));
+    expect(mocks.api.prepare.mock.calls[0]?.[0]).toMatchObject({ bbox, minZoom: 10, maxZoom: 14 });
+    expect(mocks.downloadOfflinePackage.mock.calls[1]?.[2]).toBe(prepared);
+    expect(mocks.storage.delete.mock.calls).toEqual([["fixture"]]);
+    expect(mocks.storage.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.downloadOfflinePackage.mock.invocationCallOrder[1] ?? 0,
+    );
   });
 });

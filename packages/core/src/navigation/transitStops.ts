@@ -312,7 +312,7 @@ export function refreshTransitCaptures(
 
 /** Scheduled timestamps identify a particular visit on loop services; predictions never choose it. */
 function matchingOccurrence(
-  stops: JourneyStopLike[],
+  stops: readonly JourneyStopLike[],
   id: string | undefined,
   start: number,
   time: string | undefined,
@@ -325,6 +325,24 @@ function matchingOccurrence(
   const exact = candidates.find((i) => Date.parse(stops[i]?.[field] ?? "") === timestamp);
   // Ambiguous occurrence identity is unavailable, rather than a different lap.
   return exact ?? -1;
+}
+
+/** The stop where a leg leaves its vehicle, among all stops of the vehicle's journey. */
+export function alightingStop<T extends JourneyStopLike>(
+  stops: readonly T[],
+  leg: CapturableLeg,
+): T | undefined {
+  const { from, to, scheduledStartTime, scheduledEndTime } = leg;
+  const board = matchingOccurrence(
+    stops,
+    from?.stopId,
+    0,
+    scheduledStartTime,
+    "scheduledDeparture",
+  );
+  return stops[
+    matchingOccurrence(stops, to?.stopId, board + 1, scheduledEndTime, "scheduledArrival")
+  ];
 }
 
 /** Capture endpoints already identify the ridden occurrence, including loops. */

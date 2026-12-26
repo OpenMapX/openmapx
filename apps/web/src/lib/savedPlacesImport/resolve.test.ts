@@ -2,6 +2,7 @@ import type { SearchResult } from "@openmapx/core";
 import { API_ENDPOINTS, ApiClientError, apiClient } from "@openmapx/core";
 import { waitFor } from "@testing-library/react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { parseGeojson } from "./geojson";
 import { resolveImportPlaces } from "./resolve";
 import type { ImportList } from "./types";
 
@@ -108,6 +109,57 @@ describe("import coordinate resolution", () => {
     });
     expect(firstPlace(input).fieldContributors?.lat).toEqual([old]);
   });
+  it.each([
+    ["credited", [{ sourceId: "geo", name: "Coordinate publisher" }]],
+    ["uncredited", undefined],
+  ])(
+    "marks a file's own name and address as needing no credit beside a %s match",
+    async (_, geo) => {
+      vi.spyOn(apiClient, "get").mockResolvedValue([result({ contributors: geo })]);
+      const input = lists();
+      Object.assign(firstPlace(input), { address: "Main Street 1", note: "Try the cake" });
+      expect(firstPlace(await resolveImportPlaces(input))).toMatchObject({
+        name: "Cafe West",
+        address: "Main Street 1",
+        note: "Try the cake",
+        placeId: "osm:node:1",
+        fieldContributors: { name: [], address: [], ...(geo && { lat: geo, lng: geo }) },
+      });
+    },
+  );
+  it.each([
+    ["no credits", undefined, { name: [], address: [] }],
+    [
+      "credits that cannot be read",
+      { name: [{ sourceId: "publisher", name: "Publisher" }], openingHours: [] },
+      {},
+    ],
+  ])(
+    "tells a file with %s apart when it needs a lookup",
+    async (_, fieldContributors, expected) => {
+      vi.spyOn(apiClient, "get").mockResolvedValue([result({ address: "Main Street 1" })]);
+      const input = parseGeojson(
+        {
+          features: [
+            {
+              geometry: { type: "Point", coordinates: [0, 0] },
+              properties: {
+                google_maps_url: "https://www.google.com/maps/search/Cafe+West",
+                Title: "Cafe West",
+                address: "Main Street 1",
+                fieldContributors,
+              },
+            },
+          ],
+        },
+        "Saved Places.json",
+      );
+      expect(firstPlace(input).status).toBe("needsLookup");
+      const place = firstPlace(await resolveImportPlaces(input));
+      expect(place).toMatchObject({ name: "Cafe West", status: "located" });
+      expect(place.fieldContributors).toEqual(expected);
+    },
+  );
   it("clears old coordinate receipts when a new match has unknown ownership", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue([result()]);
     const input = lists();

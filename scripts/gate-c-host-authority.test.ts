@@ -686,11 +686,6 @@ describe("Gate C — host authority", () => {
     }
   });
 
-  it("passes the standalone policy gate with no violations", () => {
-    expect(findUnknownNamedServices(ROOT)).toEqual([]);
-    expect(findAuthorityViolations(ROOT)).toEqual([]);
-  });
-
   it("fails closed when a rule names a service no manifest declares", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {

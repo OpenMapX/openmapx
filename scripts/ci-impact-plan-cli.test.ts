@@ -44,11 +44,30 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
   git("init", "--quiet");
   write("README.md", "fixture");
   write("scripts/ci-impact-rollout.json", JSON.stringify({ version: 2, approvedScopes }));
-  write(".gitignore", "event.json\noutput.txt\nbin/\nprovider.json\n");
+  write(".gitignore", "event.json\noutput.txt\nbin/\n");
+  // Each response is one line of JSON. Keep the executable boundary without
+  // starting a separate Node process for every GitHub API read.
+  const respond = (data: Record<string, unknown>) => {
+    const rows = Object.entries(data).map(([path, body]) => `${path} ${JSON.stringify(body)}\n`);
+    write("bin/responses", rows.join(""));
+  };
   write(
     "bin/gh",
-    `#!${process.execPath}\nconst fs=require('node:fs');try{const data=JSON.parse(fs.readFileSync(${JSON.stringify(join(root, "provider.json"))},'utf8'));const path=process.argv.at(-1).split('?')[0];if(!data[path])process.exit(1);process.stdout.write(JSON.stringify(process.argv.includes('--slurp')?[data[path]]:data[path]));}catch{process.exit(1)}`,
+    `#!/bin/sh
+for arg do path=$arg; done
+path=\${path%%[?]*}
+while read -r endpoint body; do
+  [ "$endpoint" = "$path" ] || continue
+  case " $* " in
+    *" --slurp "*) printf '[%s]' "$body" ;;
+    *) printf '%s' "$body" ;;
+  esac
+  exit 0
+done < bin/responses
+exit 1
+`,
   );
+  respond({});
   chmodSync(join(root, "bin/gh"), 0o755);
   const base = commit();
   git("update-ref", "refs/remotes/origin/main", base);
@@ -113,56 +132,58 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
       conclusion: "success",
       ...extra,
     };
-    write(
-      "provider.json",
-      JSON.stringify({
-        "repos/fixture/repo/pulls/12": {
-          number: 12,
-          state: "open",
-          head: { sha: head },
-          base: { sha: base, ref: "main", repo: { id: 66 } },
-        },
-        "repos/fixture/repo/actions/runs/500": { ...run, id: 500 },
-        "repos/fixture/repo/actions/runs/100": run,
-        "repos/fixture/repo/actions/workflows/55/runs": { total_count: 1, workflow_runs: [run] },
-        "repos/fixture/repo/actions/runs/100/jobs": {
-          total_count: 3,
-          jobs: [
-            {
-              name: "select required validation",
-              run_id: 100,
-              run_attempt: 1,
-              head_sha: head,
-              status: "completed",
-              conclusion: "success",
-              steps: [
-                {
-                  name: `CI source v1 ${JSON.stringify({ ...JSON.parse(select(head).entries.source ?? "null"), run: 100 })}`,
-                  status: "completed",
-                  conclusion: "success",
-                },
-              ],
-            },
-            {
-              name: "lint",
-              run_id: 100,
-              run_attempt: 1,
-              head_sha: head,
-              status: "completed",
-              conclusion: "success",
-            },
-            {
-              name: "lint / types / test",
-              run_id: 100,
-              run_attempt: 1,
-              head_sha: head,
-              status: "completed",
-              conclusion: "success",
-            },
-          ],
-        },
-      }),
-    );
+    const data = {
+      "repos/fixture/repo/pulls/12": {
+        number: 12,
+        state: "open",
+        head: { sha: head },
+        base: { sha: base, ref: "main", repo: { id: 66 } },
+      },
+      "repos/fixture/repo/actions/runs/500": { ...run, id: 500 },
+      "repos/fixture/repo/actions/runs/100": run,
+      "repos/fixture/repo/actions/workflows/55/runs": {
+        total_count: 1,
+        workflow_runs: [{ ...run }],
+      },
+      "repos/fixture/repo/actions/runs/100/jobs": {
+        total_count: 3,
+        jobs: [
+          {
+            name: "select required validation",
+            run_id: 100,
+            run_attempt: 1,
+            head_sha: head,
+            status: "completed",
+            conclusion: "success",
+            steps: [
+              {
+                name: `CI source v1 ${JSON.stringify({ ...JSON.parse(select(head).entries.source ?? "null"), run: 100 })}`,
+                status: "completed",
+                conclusion: "success",
+              },
+            ],
+          },
+          {
+            name: "lint",
+            run_id: 100,
+            run_attempt: 1,
+            head_sha: head,
+            status: "completed",
+            conclusion: "success",
+          },
+          {
+            name: "lint / types / test",
+            run_id: 100,
+            run_attempt: 1,
+            head_sha: head,
+            status: "completed",
+            conclusion: "success",
+          },
+        ],
+      },
+    };
+    respond(data);
+    return data;
   };
   const verify = (plan: { head: string; base: string }) =>
     spawnSync(process.execPath, [launcher, "verify-reuse"], {
@@ -190,7 +211,6 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
               "mobile",
               "database",
               "build",
-              "docker-changes",
               "docker-build",
             ].map((id) => [id, { result: id === "select" ? "success" : "skipped" }]),
           ),
@@ -205,6 +225,7 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
     base,
     select,
     provider,
+    respond,
     verify,
     close: () => rmSync(root, { recursive: true, force: true }),
   };
@@ -314,17 +335,15 @@ describe("complete immutable Git diff selection", () => {
       // A source can be rerun after the run inventory was read. Its fresh
       // endpoint must override a stale successful list entry and job receipt.
       for (const changed of [{ status: "in_progress", conclusion: null }, { run_attempt: 2 }]) {
-        f.provider(head);
-        const stale = JSON.parse(readFileSync(join(f.root, "provider.json"), "utf8"));
+        const stale = f.provider(head);
         Object.assign(stale["repos/fixture/repo/actions/runs/100"], changed);
-        f.write("provider.json", JSON.stringify(stale));
+        f.respond(stale);
         expect(f.verify(reused.plan).status).toBe(1);
         expect(f.select(head, "edited", { body: { from: "old" } }).plan.code).toBe(true);
       }
-      f.provider(head);
-      const inventory = JSON.parse(readFileSync(join(f.root, "provider.json"), "utf8"));
+      const inventory = f.provider(head);
       inventory["repos/fixture/repo/actions/workflows/55/runs"].total_count = 2;
-      f.write("provider.json", JSON.stringify(inventory));
+      f.respond(inventory);
       expect(f.select(head, "edited", { body: { from: "old" } }).plan.code).toBe(true);
       expect(f.verify(reused.plan).status).toBe(1);
       f.write("docs/docs/new.md", "prose");
@@ -369,7 +388,6 @@ describe("main push reusing a merge-queue run", () => {
     "mobile",
     "database",
     "build",
-    "docker-changes",
     "docker-build",
   ];
   function scenario(queueExtra = {}, pushExtra = {}) {
@@ -422,7 +440,7 @@ describe("main push reusing a merge-queue run", () => {
         ],
       },
     };
-    f.write("provider.json", JSON.stringify(providerData));
+    f.respond(providerData);
     const env = {
       ...process.env,
       GITHUB_ACTIONS: "false",
@@ -473,7 +491,7 @@ describe("main push reusing a merge-queue run", () => {
         },
       });
     const replaceProvider = (patch: Record<string, unknown>) =>
-      f.write("provider.json", JSON.stringify({ ...providerData, ...patch }));
+      f.respond({ ...providerData, ...patch });
     return { f, head, queue, select, verify, replaceProvider };
   }
 

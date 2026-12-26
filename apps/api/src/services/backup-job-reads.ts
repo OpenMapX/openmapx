@@ -27,7 +27,7 @@ import {
 } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { readScheduleObservation } from "./backup-schedule-observation";
+import { readBackupScheduleOrigin, readScheduleObservation } from "./backup-schedule-observation";
 import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
@@ -199,19 +199,22 @@ export async function readOldestJobCreatedAt(): Promise<string | null> {
 
 /**
  * Where the stale reading starts for an instance with neither a restorable
- * instance backup nor a scheduled run: the later of the oldest recorded job
- * and when the daily backup resumed, so switching the schedule on
- * over old job history gives the first slot its time. Null when no job is
- * recorded or the last observation still says the schedule is off.
+ * instance backup nor a scheduled run: the later of the database setup, or the
+ * oldest recorded job when the setup is not recorded, and when the daily backup
+ * resumed, so switching the schedule on over old history gives the first slot
+ * its time. Null when neither start is known or the last observation still
+ * says the schedule is off.
  */
 export async function readStaleFallbackSince(): Promise<string | null> {
-  const [oldestJob, schedule] = await Promise.all([
+  const [oldestJob, schedule, setup] = await Promise.all([
     readOldestJobCreatedAt(),
     readScheduleObservation(),
+    readBackupScheduleOrigin(),
   ]);
-  if (oldestJob === null || schedule?.enabled === false) return null;
-  if (schedule === null) return oldestJob;
-  return Date.parse(schedule.since) > Date.parse(oldestJob) ? schedule.since : oldestJob;
+  const start = setup?.toISOString() ?? oldestJob;
+  if (start === null || schedule?.enabled === false) return null;
+  if (schedule === null) return start;
+  return Date.parse(schedule.since) > Date.parse(start) ? schedule.since : start;
 }
 
 /** When the newest failed scheduled run finished, or null. */

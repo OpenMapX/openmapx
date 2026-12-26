@@ -68,6 +68,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await state.fixture?.stop();
     });
 
+    const setConnection = (values: Partial<typeof personalTimelineConnection.$inferInsert>) =>
+      state.fixture.db.update(personalTimelineConnection).set(values);
+
     it("marks auth failures invalid, degrades only after three transient failures, then recovers", async () => {
       let failure: DawarichClientError | null = new DawarichClientError("unauthorized", 401);
       const service = new ConnectionService({
@@ -87,7 +90,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         status: "invalid",
         consecutiveFailures: 1,
       });
-      await store.updateForUser(USER_ID, { status: "connected", consecutiveFailures: 0 });
+      await setConnection({ status: "connected", consecutiveFailures: 0 });
       failure = new DawarichClientError("unavailable", 503);
       for (const expectedFailures of [1, 2, 3]) {
         await expect(service.testConnection(USER_ID)).rejects.toMatchObject({
@@ -150,7 +153,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         let switched: Awaited<ReturnType<typeof store.findByUserId>> = null;
         const client = validClient();
         client.getTimeline.mockImplementationOnce(async () => {
-          await store.updateForUser(USER_ID, {
+          await setConnection({
             publicOrigin: "https://new.example",
             displayName: "New timeline",
             upstreamEmail: "new@example.invalid",
@@ -188,7 +191,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         const credential = await service.decryptConnectionCredential(USER_ID);
         if (change === "credential") {
           const encrypted = encrypt("new-read-key", secretAad.personalTimelineConnection(USER_ID));
-          await store.updateForUser(USER_ID, {
+          await setConnection({
             apiKeyCiphertext: encrypted.ciphertext,
             apiKeyIv: encrypted.iv,
             apiKeyTag: encrypted.tag,
@@ -200,7 +203,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await store.deleteForUser(USER_ID);
           await store.replaceForUser({ ...previous, id: "0193e4a0-0000-7000-8006-000000000005" });
         }
-        await store.updateForUser(USER_ID, {
+        await setConnection({
           publicOrigin: "https://new.example",
           displayName: "New timeline",
           status: "degraded",
@@ -247,7 +250,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           timeZone: "Europe/Berlin",
           distanceUnit: "mi",
         }),
-      ).toEqual(credential.connectionSnapshot);
+      ).toEqual({ ...credential.connectionSnapshot, timeZone: "Europe/Berlin" });
       expect(await service.recordReadSuccess(USER_ID, credential.connectionSnapshot)).toBe(true);
       expect(await store.findByUserId(USER_ID)).toMatchObject({
         upstreamTimeZone: "Europe/Berlin",
@@ -256,6 +259,49 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         consecutiveFailures: 0,
         lastReadAt: now,
       });
+    });
+
+    it("leaves a time zone that another read saved meanwhile", async () => {
+      const service = new ConnectionService({ store, audit: async () => {} });
+      const older = await service.decryptConnectionCredential(USER_ID);
+      const newer = await service.decryptConnectionCredential(USER_ID);
+      const saved = { ...older.connectionSnapshot, timeZone: "Asia/Tokyo" };
+      expect(
+        await service.updateReadMetadata(USER_ID, newer.connectionSnapshot, {
+          timeZone: "Asia/Tokyo",
+          distanceUnit: "km",
+        }),
+      ).toEqual(saved);
+      expect(
+        await service.updateReadMetadata(USER_ID, older.connectionSnapshot, {
+          timeZone: "Europe/Berlin",
+          distanceUnit: "mi",
+        }),
+      ).toEqual(saved);
+      expect(await store.findByUserId(USER_ID)).toMatchObject({
+        upstreamTimeZone: "Asia/Tokyo",
+        distanceUnit: "km",
+      });
+      expect(await service.recordReadSuccess(USER_ID, older.connectionSnapshot)).toBe(true);
+    });
+
+    it("leaves a time zone that a day read saved during a manual test", async () => {
+      const client = validClient();
+      const service = new ConnectionService({
+        store,
+        clientFactory: () => client,
+        audit: async () => {},
+        recordMetric: () => {},
+      });
+      const { connectionSnapshot } = await service.decryptConnectionCredential(USER_ID);
+      client.getTimeline.mockImplementationOnce(async () => {
+        await service.updateReadMetadata(USER_ID, connectionSnapshot, {
+          timeZone: "Asia/Tokyo",
+          distanceUnit: "km",
+        });
+        return { days: [] };
+      });
+      expect((await service.testConnection(USER_ID)).connection?.timeZone).toBe("Asia/Tokyo");
     });
 
     it("scopes view, read-success and idempotent deletion to the supplied user", async () => {

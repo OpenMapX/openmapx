@@ -19,17 +19,16 @@ const vehicle: ParsedVehicle = {
   displayLabel: "S11",
   lat: 50.95,
   lng: 6.96,
-  updatedAt: "2026-12-25T13:51:20Z",
+  updatedAt: new Date(2026, 11, 25, 13, 51, 20).toISOString(),
   positionKind: "interpolated",
   speedKmh: null,
   color: "#123456",
   alerts: [],
 };
 
-/** Stops ten minutes apart, each `late` minutes behind the timetable. */
+/** The popup shows local times, so build the timetable in the same zone. */
 function stop(name: string, minute: number, late = 0): VehicleJourneyStop {
-  const at = (offset: number) =>
-    new Date(Date.UTC(2026, 11, 25, 13, minute + offset)).toISOString();
+  const at = (offset: number) => new Date(2026, 11, 25, 13, minute + offset).toISOString();
   return { stopId: name, name, scheduledArrival: at(0), expectedArrival: at(late) };
 }
 

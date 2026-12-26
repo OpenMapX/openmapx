@@ -22,6 +22,23 @@ export interface ProgressResult {
 export interface NavProgress extends ProgressResult {
   snapped: LngLat;
   alongMeters: number;
+  /**
+   * The last `alongMeters` measured on the route, neither estimated nor off it. A
+   * trip restored after a reload goes on from here. Null before the first one,
+   * missing in progress stored by an earlier version.
+   */
+  onRouteMeters?: number | null;
+  /**
+   * Distance along the route up to which its stops count as visited. It does not
+   * follow estimated positions or ones off the route, as `alongMeters` does.
+   * Missing in progress stored by an earlier version.
+   */
+  visitedMeters?: number;
+  /**
+   * The changes to a later pass of the route that the trip has not returned from:
+   * where each began, m along the route, and the `visitedMeters` before it.
+   */
+  laterPasses?: { alongMeters: number; visitedMeters: number }[];
   deviationMeters: number;
   /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
@@ -137,6 +154,13 @@ export interface NavigationSpeedState {
   speedMps: number;
 }
 
+/** A position on the route, m along it, with the time it was measured at. */
+export interface RoutePosition {
+  alongMeters: number;
+  /** Unknown for a position restored after a reload. */
+  timestampMs?: number;
+}
+
 export interface NavTickState {
   /**
    * Accrued off-route evidence: +2 per off-route fix while moving, +1 while
@@ -148,8 +172,21 @@ export interface NavTickState {
   /** Current reroute debounce (ms); grows on repeat reroutes, resets on route. 0 = use base. */
   rerouteBackoffMs: number;
   spokenCues: string[];
+  /** How often the trip went back to an earlier pass of the route, where its cues are due again. */
+  restarts?: number;
   /** Snapped arc-length of the previous fix, m. */
   lastAlongMeters?: number;
+  /** The last position measured on the route, which the next measured one is matched against. */
+  onRoute?: RoutePosition;
+  /** See {@link NavProgress.visitedMeters}. */
+  visitedMeters?: number;
+  /** See {@link NavProgress.laterPasses}. */
+  laterPasses?: NavProgress["laterPasses"];
+  /**
+   * Set while another pass of the route is nearer than the one the trip follows:
+   * where the traveller was on both, m along the route, when that began.
+   */
+  otherPass?: { nearestMeters: number; currentMeters: number };
   /** Best recent approach, retained only across a short retreat on the route. */
   approachMeters?: number;
   /** Timestamp of the previous fix, ms. */
@@ -187,5 +224,7 @@ export interface NavTickResult {
   needsReroute: boolean;
   arrived: boolean;
   voiceCue: VoiceCue | null;
+  /** True when the position went back to an earlier pass of the route. */
+  restarted: boolean;
   nextState: NavTickState;
 }

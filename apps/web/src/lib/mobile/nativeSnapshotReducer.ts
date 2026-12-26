@@ -32,8 +32,6 @@ import {
   type TransitSnapshotWire,
 } from "@openmapx/core/navigation";
 
-export type NativeAuthority = "browser" | "native";
-
 interface SnapshotIdentity {
   type: "full" | "progress";
   sessionId: string;
@@ -210,7 +208,21 @@ export function projectionOf(
     assign("offRoute", ground.offRoute);
     assign("weakGps", ground.weakGps);
     assign("coasting", ground.coasting);
-    assign("currentSpeedLimit", ground.currentSpeedLimit);
+    // An older app, or a trip it stored, still names the limit of the road left behind.
+    assign("currentSpeedLimit", ground.offRoute ? null : ground.currentSpeedLimit);
+    const { reroute } = ground;
+    if (reroute) {
+      if (reroute.status === "in-flight" && projection.status === "navigating") {
+        projection.status = "rerouting";
+      }
+      // Online again, the shell retries by itself.
+      assign(
+        "rerouteUnavailable",
+        reroute.status === "unavailable" && projection.connectivity === "offline",
+      );
+      // Each failure sets a new time for the next attempt.
+      if (reroute.lastFailureCode) assign("rerouteFailedNonce", reroute.nextAttemptAtMs);
+    }
     // A coasting ground session makes the same claim as transit's dead reckoning.
     if (ground.coasting !== undefined) assign("confidence", ground.coasting ? "coasting" : "live");
 
@@ -285,18 +297,4 @@ function transitConfidenceOf(value: string | undefined): NativeNavigationProject
   if (value === "schedule") return "coasting";
   if (value === "stale") return "stale";
   return undefined;
-}
-
-/**
- * Whether the page may run its own navigation engine.
- *
- * The only affirmative answer is `browser`. Every native state — negotiating,
- * compatible, incompatible, errored — is a refusal, because an installed app
- * running its own engine alongside a native session would produce two answers to
- * "where am I", spoken over each other.
- */
-export function browserEngineAllowed(
-  authority: NativeAuthority | "negotiating" | "error",
-): boolean {
-  return authority === "browser";
 }

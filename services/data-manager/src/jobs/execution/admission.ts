@@ -4,11 +4,16 @@ import type { DataConfigurationMaintenance } from "./configuration-maintenance.j
 
 /** A scheduled tick can be skipped before there is a job to observe or settle. */
 export class ScheduledJobDeferred extends Error {
-  constructor(kind: string) {
-    super(
-      `${kind} deferred until the next scheduled run because a host change holds a required target`,
-    );
+  constructor(kind: string, reason = "a host change holds a required target") {
+    super(`${kind} deferred until the next scheduled run because ${reason}`);
   }
+}
+
+/** Whether new data work was refused because another data job or a host update
+ * has the data plane. The job store and the configuration fence each throw an
+ * error class of their own with this message. */
+export function isDataAdmissionBusy(error: unknown): boolean {
+  return error instanceof Error && error.message === "configuration_maintenance_busy";
 }
 
 let maintenance: DataConfigurationMaintenance | undefined;

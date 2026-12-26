@@ -36,7 +36,7 @@ const MAX_BODY_BYTES = 4 * 1024;
 const BASE64URL_PATTERN = "^[A-Za-z0-9_-]+$";
 
 interface IssueBody {
-  purpose: "sign-in" | "link-provider" | "add-passkey";
+  purpose: "sign-in";
   codeChallenge: string;
   state: string;
 }
@@ -53,7 +53,8 @@ const issueBodySchema = {
   propertyNames: { enum: ["purpose", "codeChallenge", "state"] },
   required: ["purpose", "codeChallenge", "state"],
   properties: {
-    purpose: { type: "string", enum: ["sign-in", "link-provider", "add-passkey"] },
+    // Only a sign-in brings a session back. A change to an account needs no code.
+    purpose: { type: "string", enum: ["sign-in"] },
     codeChallenge: {
       type: "string",
       minLength: 43,
@@ -98,28 +99,11 @@ function noStore(reply: FastifyReply): void {
   reply.header("Referrer-Policy", "no-referrer");
 }
 
-/**
- * The origins allowed to call these endpoints: the deployment's trusted web
- * origins (`CORS_ORIGIN`), parsed by the same code as the CSRF guard.
- *
- * Both endpoints live on the deployed web app; nothing else has any business
- * calling them. Read from configuration rather than reflected from the request,
- * because reflecting an Origin is the same as having no check.
- */
-function allowedOrigins(): string[] {
-  return configuredTrustedWebOrigins();
-}
-
-/**
- * Same-origin enforcement.
- *
- * A missing Origin is refused rather than allowed: every browser sends one on a
- * cross-origin POST, and the callers here are both browsers.
- */
+/** Both browser endpoints require a configured trusted origin. Never reflect the request origin. */
 function originAllowed(request: FastifyRequest): boolean {
   const origin = request.headers.origin;
   if (typeof origin !== "string" || origin === "") return false;
-  return allowedOrigins().includes(origin);
+  return configuredTrustedWebOrigins().includes(origin);
 }
 
 export const mobileAuthRoute: FastifyPluginAsync = async (fastify) => {

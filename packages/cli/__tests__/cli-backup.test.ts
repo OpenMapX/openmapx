@@ -30,7 +30,6 @@ import {
   deleteBackup,
   discoverBackupableServices,
   extensionBackupOptions,
-  extensionBackupServiceIds,
   formatBackupsTable,
   listBackupInventory,
   listBackups,
@@ -44,6 +43,7 @@ import {
   type BackupManifest,
   filterManifestServices,
   isValidBackupName,
+  listReadyServices,
   listRunningServices,
   readBackupManifest,
   readKeyFingerprints,
@@ -1139,7 +1139,12 @@ describe("backup volume modes", () => {
         });
       }
       if (command === "docker" && args.includes("ps")) {
-        return Promise.resolve({ exitCode: 0, stdout: '{"Service":"timeline"}\n', stderr: "" });
+        return Promise.resolve({
+          exitCode: 0,
+          stdout:
+            '{"Service":"timeline","State":"running","Name":"openmapx-timeline"}\n{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n',
+          stderr: "",
+        });
       }
       if (command === "docker" && args.includes("config")) {
         return Promise.resolve({
@@ -1999,19 +2004,31 @@ describe("listRunningServices", () => {
       new URL(`../../core/src/services/__tests__/__fixtures__/compose-ps/${name}`, import.meta.url),
       "utf8",
     );
-  const running = (stdout: string) => {
+  const running = (stdout: string, list = listRunningServices) => {
     vi.mocked(execa).mockResolvedValueOnce({ exitCode: 0, stdout, stderr: "" } as never);
-    return listRunningServices({ composeArgs: ["compose"], cwd: tmp });
+    return list({ composeArgs: ["compose"], cwd: tmp });
   };
 
-  it.each([["compose-5.6.1.stdout"], ["compose-2.20.3.stdout"]])(
+  it.each([["compose-5.6.1.stdout"], ["compose-2.21.0.stdout"], ["compose-2.20.3.stdout"]])(
     "reads the services Compose printed in %s",
     async (name) => {
       await expect(running(captured(name))).resolves.toEqual(
         new Set(["crashloop", "web", "worker"]),
       );
+      // `worker` is paused and `crashloop` restarts. The stack gives its containers fixed names.
+      const named = captured(name).replaceAll(/"omx-ps-probe-(\w+)-1"/g, '"openmapx-$1"');
+      await expect(running(named, listReadyServices)).resolves.toEqual(new Set(["web"]));
     },
   );
+
+  it("does not take a one-off container for the service it was run from", async () => {
+    const oneOff = JSON.stringify({
+      Name: "openmapx-postgis-run-3f2a9c1d7e60",
+      Service: "postgis",
+      State: "running",
+    });
+    await expect(running(oneOff, listReadyServices)).resolves.toEqual(new Set());
+  });
 
   it.each([["compose-5.6.1-empty.stdout"], ["compose-2.20.3-empty.stdout"]])(
     "reads the empty stack in %s as nothing running",
@@ -2474,7 +2491,13 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
+            stderr: "",
+          })) as never);
     try {
       const result = await runCli([
         "backup",
@@ -2523,7 +2546,13 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
+            stderr: "",
+          })) as never);
     try {
       const created = await createBackup(extensionBackupOptions("maps", [], tmp));
       expect(created.name).toMatch(/^pre-extension-update-maps-\d{4}-\d{2}-\d{2}T/);
@@ -2540,25 +2569,6 @@ describe("backup create command", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it("adds the extension's enabled services that flag a volume for backup", () => {
-    const service = (id: string, extensionId: string | null, backup: boolean) => ({
-      manifest: { id, volumes: [{ backup }] },
-      ...(extensionId === null ? {} : { extension: { id: extensionId } }),
-    });
-    expect(
-      extensionBackupServiceIds(
-        [
-          service("maps-db", "maps", true),
-          service("maps-cache", "maps", false),
-          service("wx-db", "wx", true),
-          service("redis", null, true),
-          service("maps-tiles", "maps", true),
-        ],
-        "maps",
-      ),
-    ).toEqual(["maps-db", "maps-tiles"]);
   });
 
   it("the host backup restore command holds the store lock across restoreBackup", async () => {
@@ -2628,7 +2638,13 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
+            stderr: "",
+          })) as never);
   }
 
   /** A backup of the platform database whose file matches its manifest. */

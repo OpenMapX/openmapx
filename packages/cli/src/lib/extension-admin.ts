@@ -88,15 +88,17 @@ class ReviewRequired extends Error {
   }
 }
 
-class SettingsInputError extends Error {}
+/** A setting refused before anything was changed. It names the setting, never its value. */
+export class SettingsInputError extends Error {}
 
 /** The words for a refusal this CLI made itself, before anything was changed; else null. */
 function localRefusal(error: unknown): string | null {
   if (error instanceof ReviewRequired)
     return error.problems.length > 0
       ? `This extension cannot be installed here: ${error.problems.map(terminalText).join("; ")}`
-      : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.";
-  if (error instanceof SettingsInputError) return error.message;
+      : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same extension ID. Review again if the snapshot changed.";
+  if (error instanceof SettingsInputError)
+    return `${terminalText(error.message)}. Nothing was changed.`;
   return null;
 }
 

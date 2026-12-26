@@ -33,17 +33,9 @@ import { decryptHandoffToken, encryptHandoffToken } from "./mobileAuthHandoffCry
  * verifier is never stored at all. A database dump yields no redeemable value.
  */
 
-export type HandoffPurpose = "sign-in" | "link-provider" | "add-passkey";
-
 export const HANDOFF_TTL_MS = 2 * 60_000;
 /** How many unconsumed, unexpired attempts one account may have outstanding. */
 export const MAX_OUTSTANDING_PER_USER = 5;
-
-const PURPOSES: ReadonlySet<string> = new Set<HandoffPurpose>([
-  "sign-in",
-  "link-provider",
-  "add-passkey",
-]);
 
 /** Base64url with no padding, which is the only encoding this accepts. */
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
@@ -128,7 +120,7 @@ export class MobileAuthHandoffService {
   }
 
   async issue(input: IssueHandoffInput): Promise<IssueResult> {
-    if (!PURPOSES.has(input.purpose)) return { ok: false, reason: "invalid-request" };
+    if (input.purpose !== "sign-in") return { ok: false, reason: "invalid-request" };
     // 43 characters is the shortest a base64url SHA-256 digest can be; anything
     // shorter is not an S256 challenge whatever else it might be.
     if (!bounded(input.codeChallenge, 43, 128)) return { ok: false, reason: "invalid-request" };

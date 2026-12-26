@@ -1,5 +1,5 @@
-import type { WebToNativeMessage } from "@openmapx/core/navigation";
-import type { AuthPurpose, SystemAuthResult } from "../auth/SystemAuthSession";
+import type { AuthPurpose, WebToNativeMessage } from "@openmapx/core/navigation";
+import type { SystemAuthResult } from "../auth/SystemAuthSession";
 import type { AuxiliaryCommandHandler } from "../bridge/answerCommand";
 import type { ForegroundFixResult } from "../location/ForegroundLocationService";
 import type { CurrentFixOptions, LocationFix } from "../location/LocationDriver";
