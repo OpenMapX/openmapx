@@ -27,9 +27,11 @@ const ORDER: Record<SessionEffect["kind"], number> = {
   speak: 6,
   "request-reroute": 7,
   "request-references": 8,
-  "request-transit-refresh": 9,
-  "reconcile-surface": 10,
-  "publish-snapshot": 11,
+  "request-hazards": 9,
+  "request-route-check": 10,
+  "request-transit-refresh": 11,
+  "reconcile-surface": 12,
+  "publish-snapshot": 13,
 };
 
 export function isEffectKind(value: unknown): value is SessionEffect["kind"] {
@@ -44,7 +46,8 @@ export interface LocationDriverPort {
 }
 
 export interface AudioPort {
-  speak(cueId: string, text: string, locale: "en" | "de"): Promise<void>;
+  /** `wait` lets a prompt still being spoken finish. A speaker that always queues may ignore it. */
+  speak(cueId: string, text: string, locale: "en" | "de", wait: boolean): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -60,8 +63,9 @@ export interface PublishPort {
 export interface RemoteWorkPort {
   reroute(requestId: string): Promise<void>;
   transitRefresh(requestId: string): Promise<void>;
-  /** Optional: compositions without native voice references leave it out. */
-  references?(requestId: string): Promise<void>;
+  references(requestId: string): Promise<void>;
+  hazards(requestId: string): Promise<void>;
+  routeCheck(requestId: string): Promise<void>;
 }
 
 /** What the session reports about itself. Never a position, a place or a spoken text. */
@@ -114,7 +118,7 @@ export class EffectRunner {
       case "update-location-profile":
         return driver.updateProfile(effect.profile);
       case "speak":
-        return audio.speak(effect.cueId, effect.text, effect.locale);
+        return audio.speak(effect.cueId, effect.text, effect.locale, effect.wait === true);
       case "stop-audio":
         return audio.stop();
       case "reconcile-alerts":
@@ -128,7 +132,11 @@ export class EffectRunner {
       case "request-transit-refresh":
         return remote.transitRefresh(effect.requestId);
       case "request-references":
-        return remote.references?.(effect.requestId);
+        return remote.references(effect.requestId);
+      case "request-hazards":
+        return remote.hazards(effect.requestId);
+      case "request-route-check":
+        return remote.routeCheck(effect.requestId);
     }
   }
 }

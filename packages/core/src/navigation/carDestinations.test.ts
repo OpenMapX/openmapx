@@ -16,10 +16,16 @@ const payload = {
   avoidHighways: true,
   avoidTolls: false,
   avoidFerries: false,
-  avoidClosures: false,
-  voiceEnabled: true,
-  keepScreenOn: true,
-  voiceTiming: "normal",
+  settings: {
+    voiceEnabled: true,
+    keepScreenOn: true,
+    voiceTiming: "normal",
+    speedCameraAlerts: true,
+    incidentAlerts: true,
+    avoidIncidents: true,
+    fasterRoutes: true,
+    autoSwitchFasterRoutes: false,
+  },
 };
 describe("car destinations boundary", () => {
   it("accepts bounded lists and explicit clearing", () => {
@@ -33,9 +39,11 @@ describe("car destinations boundary", () => {
     { ...place, coordinates: [0, NaN] },
     { ...place, id: "x".repeat(129) },
     { ...place, label: "x".repeat(161) },
-    { ...place, cookie: "secret" },
   ])("rejects invalid destination %j", (value) => {
     expect(carDestinationSchema.safeParse(value).success).toBe(false);
+  });
+  it("keeps nothing of a destination but its id, name and place", () => {
+    expect(carDestinationSchema.parse({ ...place, cookie: "secret" })).toEqual(place);
   });
   it("rejects oversized lists", () => {
     expect(

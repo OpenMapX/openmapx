@@ -275,7 +275,16 @@ describe("maximum realistic payloads", () => {
           routeOptions: {},
           locale: "en",
           units: "metric",
-          settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+          settings: {
+            voiceEnabled: true,
+            keepScreenOn: true,
+            voiceTiming: "normal",
+            speedCameraAlerts: true,
+            incidentAlerts: true,
+            avoidIncidents: true,
+            fasterRoutes: true,
+            autoSwitchFasterRoutes: false,
+          },
         },
       },
     };

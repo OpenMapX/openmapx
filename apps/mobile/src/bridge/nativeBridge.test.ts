@@ -380,7 +380,7 @@ describe("NativeBridge.receive", () => {
       },
     );
 
-    it("keeps compatible hello fields strict", async () => {
+    it("shakes hands with a page that says more than this app knows", async () => {
       const { bridge, registry } = harness();
       const { nonce } = registry.beginDocumentLoad(NOW);
       const result = await bridge.receive({
@@ -395,8 +395,8 @@ describe("NativeBridge.receive", () => {
           },
         }),
       });
-      expect(rejection(result)).toBe("invalid-message");
-      expect(registry.handshake()).toBeNull();
+      expect(rejection(result)).toBe("handled:web.hello");
+      expect(registry.handshake()).not.toBeNull();
     });
 
     it("answers an incompatible range without selecting a version", async () => {
@@ -466,7 +466,6 @@ describe("NativeBridge.receive", () => {
     it.each([
       ["an unknown type", { type: "session.selfDestruct" }],
       ["a native-to-web type", { type: "snapshot.update", payload: { snapshot: {} } }],
-      ["an unexpected extra field", { payload: { extra: true } }],
       ["a missing message id", { messageId: undefined }],
     ])("rejects %s", async (_label, overrides) => {
       const { bridge, dispatched, nonce } = await handshaken();
@@ -478,6 +477,15 @@ describe("NativeBridge.receive", () => {
 
       expect(outcome.status).toBe("rejected");
       expect(dispatched).toEqual([]);
+    });
+
+    it("passes on no field it does not know", async () => {
+      const { bridge, dispatched, nonce } = await handshaken();
+
+      const data = command(nonce, { payload: { extra: true } } as CommandOverrides);
+      expect((await bridge.receive({ url: `${WEB_ORIGIN}/`, data })).status).toBe("handled");
+
+      expect(dispatched).toEqual([expect.objectContaining({ payload: {} })]);
     });
 
     it("rejects malformed JSON", async () => {

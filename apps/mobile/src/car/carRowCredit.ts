@@ -10,18 +10,10 @@ export function distinctReceipts(receipts: readonly Attribution[]) {
 
 type GroundRoute = GroundNavigationStartPackage["route"];
 
-// Missing entries in a partial map cannot authorize a badge. A live limit
-// belongs to a separately captured layer, never to the generic route receipt.
-function indexedLimit(
-  route: GroundRoute,
-  field: "segmentSpeedLimits" | "capturedLiveSpeedLimits",
-  i: number,
-) {
-  return (
-    route.fieldContributors?.[`${field}.${i}`] ??
-    route.fieldContributors?.[field] ??
-    (field === "segmentSpeedLimits" && !route.fieldContributors ? route.contributors : undefined)
-  );
+// Missing entries in a partial map cannot authorize a badge.
+function segmentLimit({ contributors, fieldContributors }: GroundRoute, i: number) {
+  if (!fieldContributors) return contributors;
+  return fieldContributors[`segmentSpeedLimits.${i}`] ?? fieldContributors.segmentSpeedLimits;
 }
 
 function stepLimit(route: GroundRoute, i: number) {
@@ -35,7 +27,10 @@ function stepLimit(route: GroundRoute, i: number) {
     : route.contributors;
 }
 
-/** Mirror groundSpeedLimit's precedence, including ties. */
+/**
+ * Mirror groundSpeedLimit's precedence, including ties. A limit from the matched
+ * road names no supplier, but the step may state the same one with its own.
+ */
 export function activeLimitCredit(
   pkg: GroundNavigationStartPackage,
   progress: Record<string, unknown> | null,
@@ -44,12 +39,7 @@ export function activeLimitCredit(
   if (!limit || typeof progress?.segmentIndex !== "number") return;
   const { route } = pkg;
   const i = progress.segmentIndex;
-  if (route.segmentSpeedLimits?.[i] === limit) return indexedLimit(route, "segmentSpeedLimits", i);
-  if (pkg.capturedLiveSpeedLimits?.[i] === limit) {
-    // A matched limit names no supplier; the step's own may state the same one.
-    const live = indexedLimit(route, "capturedLiveSpeedLimits", i);
-    if (live) return live;
-  }
+  if (route.segmentSpeedLimits?.[i] === limit) return segmentLimit(route, i);
   const step = progress.currentStepIndex;
   if (typeof step === "number" && route.steps[step]?.speedLimit === limit)
     return stepLimit(route, step);
@@ -60,15 +50,11 @@ export function activeLimitCredit(
  * normally share the very same receipt list. */
 export function plannedLimitCredits(pkg: GroundNavigationStartPackage) {
   const lists = new Set<readonly Attribution[]>();
-  for (const key of ["segmentSpeedLimits", "capturedLiveSpeedLimits"] as const) {
-    const values =
-      key === "segmentSpeedLimits" ? pkg.route.segmentSpeedLimits : pkg.capturedLiveSpeedLimits;
-    values?.forEach((value, i) => {
-      if (!value || value <= 0) return;
-      const list = indexedLimit(pkg.route, key, i);
-      if (list) lists.add(list);
-    });
-  }
+  pkg.route.segmentSpeedLimits?.forEach((value, i) => {
+    if (!value || value <= 0) return;
+    const list = segmentLimit(pkg.route, i);
+    if (list) lists.add(list);
+  });
   pkg.route.steps.forEach((step, i) => {
     if (typeof step.speedLimit !== "number" || step.speedLimit <= 0) return;
     const list = stepLimit(pkg.route, i);

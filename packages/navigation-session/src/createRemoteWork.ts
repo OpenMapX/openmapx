@@ -1,7 +1,10 @@
-import { routeFingerprint } from "@openmapx/core/navigation";
+import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
 import type { DiagnosticSink, RemoteWorkPort } from "./effects";
-import type { ReferenceOutcome } from "./ground/GroundReferenceService";
-import type { RerouteOutcome } from "./ground/GroundRerouteService";
+import type { HazardOutcome, HazardRequest } from "./ground/GroundHazardService";
+import type { ReferenceOutcome, ReferenceRequest } from "./ground/GroundReferenceService";
+import type { RerouteOutcome, RerouteRequest } from "./ground/GroundRerouteService";
+import type { RouteCheckOutcome, RouteCheckRequest } from "./ground/GroundRouteCheckService";
+import { wantsOffers } from "./ground/groundRouteCheck";
 import type { NavigationSessionStore } from "./sessionStore";
 import type { RefreshOutcome, TransitRefreshService } from "./transit/TransitRefreshService";
 
@@ -13,35 +16,29 @@ import type { RefreshOutcome, TransitRefreshService } from "./transit/TransitRef
  * response never holds up location fixes and a stale one is discarded there.
  */
 
-export interface RerouteClient {
-  request(request: {
-    requestId: string;
-    session: Extract<
-      NonNullable<Awaited<ReturnType<NavigationSessionStore["loadActive"]>>>,
-      { kind: "ground" }
-    >;
-    origin: [number, number];
-  }): Promise<RerouteOutcome>;
-  abortAll(): void;
-}
-
-export interface ReferenceClient {
-  request(request: {
-    requestId: string;
-    session: Parameters<RerouteClient["request"]>[0]["session"];
-  }): Promise<ReferenceOutcome>;
+/** Runs one kind of request; only the latest matters, so the earlier ones can be given up. */
+export interface RemoteClient<Request, Outcome> {
+  request(request: Request): Promise<Outcome>;
   abortAll(): void;
 }
 
 export interface RemoteWorkDeps {
   repository: Pick<NavigationSessionStore, "loadActive">;
-  reroute: RerouteClient;
+  reroute: RemoteClient<RerouteRequest, RerouteOutcome>;
   applyReroute(outcome: RerouteOutcome): Promise<void>;
-  transitRefresh?: Pick<TransitRefreshService, "request">;
-  applyTransitRefresh?(outcome: RefreshOutcome): Promise<void>;
-  /** Voice references (traffic lights, landmarks) for the followed route. */
-  references?: ReferenceClient;
-  applyReferences?(outcome: ReferenceOutcome): Promise<void>;
+  transitRefresh: Pick<TransitRefreshService, "request">;
+  applyTransitRefresh(outcome: RefreshOutcome): Promise<void>;
+  /** What the map knows about the roads of the followed route. */
+  references: RemoteClient<ReferenceRequest, ReferenceOutcome>;
+  applyReferences(outcome: ReferenceOutcome): Promise<void>;
+  /** What lies on the road ahead. */
+  hazards: RemoteClient<HazardRequest, HazardOutcome>;
+  applyHazards(outcome: HazardOutcome): Promise<void>;
+  /** What the router would plan now. */
+  routeCheck: RemoteClient<RouteCheckRequest, RouteCheckOutcome>;
+  applyRouteCheck(outcome: RouteCheckOutcome): Promise<void>;
+  /** Whether a faster route could be shown now. */
+  visible(): boolean;
   now(): number;
   diagnostics: DiagnosticSink;
   /**
@@ -56,13 +53,13 @@ export interface RemoteWork {
   /** Settles once every request started so far has been answered. Test seam. */
   idle(): Promise<void>;
   /**
-   * Abandons reroutes in flight, e.g. when the composition is torn down; an
+   * Abandons the requests about a route in flight, e.g. when the composition is torn down; an
    * abandoned answer is dropped. A transit refresh is left to finish: the
    * server may already have spent the one-time token, and only the answer
    * carries its replacement, so abandoning it would cost one of the token's
    * replay attempts. The answer re-enters through the shared queue.
    */
-  abortReroutes(): void;
+  abortRouteWork(): void;
 }
 
 export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
@@ -76,31 +73,69 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
     deps.track?.(work);
   };
 
+  /**
+   * The trip, if it still follows the route with this fingerprint, which is the
+   * request id of everything asked about a route: an effect left over from a
+   * replaced one asks for nothing.
+   */
+  const followedRoute = async (requestId: string): Promise<GroundMobileSession | null> => {
+    const session = await deps.repository.loadActive(deps.now());
+    if (session?.kind !== "ground" || session.status !== "active") return null;
+    const { geometry } = session.payload.startPackage.route;
+    return routeFingerprint(geometry) === requestId ? session : null;
+  };
+
+  /** Gives up the last request of its kind and starts this one. */
+  const latest = <Request, Outcome>(
+    client: RemoteClient<Request, Outcome>,
+    request: Request,
+    apply: (outcome: Outcome) => Promise<void>,
+    scope: string,
+  ) => {
+    client.abortAll();
+    track(
+      client
+        .request(request)
+        .then(apply)
+        .catch(() => {
+          deps.diagnostics.record("typed.error", { scope });
+        }),
+    );
+  };
+
   const port: RemoteWorkPort = {
-    // The request id is the fingerprint of the route the references are for, so
-    // an effect left over from a replaced route asks for nothing.
+    hazards: async (requestId) => {
+      const session = await followedRoute(requestId);
+      if (!session) return;
+      const apply = (outcome: HazardOutcome) => deps.applyHazards(outcome);
+      latest(deps.hazards, { requestId, session }, apply, "hazard-request");
+    },
+    routeCheck: async (requestId) => {
+      const session = await followedRoute(requestId);
+      if (!session) return;
+      const offers = wantsOffers(session.payload) && deps.visible();
+      const apply = (outcome: RouteCheckOutcome) => deps.applyRouteCheck(outcome);
+      latest(deps.routeCheck, { requestId, session, offers }, apply, "route-check-request");
+    },
     references: async (requestId) => {
-      const { references, applyReferences } = deps;
-      if (!references || !applyReferences) return;
-      const session = await deps.repository.loadActive(deps.now());
-      if (session?.kind !== "ground" || session.status !== "active") return;
-      if (routeFingerprint(session.payload.startPackage.route.geometry) !== requestId) return;
+      const session = await followedRoute(requestId);
+      if (!session) return;
       const key = `${session.sessionId}:${requestId}`;
       if (pendingReferences?.key === key) {
         pendingReferences.askedAgain = true;
         return;
       }
       // Only the latest route's references matter.
-      references.abortAll();
+      deps.references.abortAll();
       const pending = { key, askedAgain: false };
       pendingReferences = pending;
       let missing = false;
       track(
-        references
+        deps.references
           .request({ requestId, session })
           .then((outcome) => {
             missing = outcome.ok ? !outcome.signalSpans : outcome.code !== "aborted";
-            return applyReferences(outcome);
+            return deps.applyReferences(outcome);
           })
           .catch(() => {
             deps.diagnostics.record("typed.error", { scope: "reference-request" });
@@ -109,7 +144,7 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
             if (pendingReferences !== pending) return;
             pendingReferences = null;
             // Typically the connection came back while this request was failing.
-            if (missing && pending.askedAgain) await port.references?.(requestId);
+            if (missing && pending.askedAgain) await port.references(requestId);
           }),
       );
     },
@@ -123,14 +158,11 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
 
       // One reroute at a time: a newer request supersedes the one in flight,
       // whose answer would be dropped anyway.
-      deps.reroute.abortAll();
-      track(
-        deps.reroute
-          .request({ requestId, session, origin: [origin[0], origin[1]] })
-          .then((outcome) => deps.applyReroute(outcome))
-          .catch(() => {
-            deps.diagnostics.record("typed.error", { scope: "reroute-request" });
-          }),
+      latest(
+        deps.reroute,
+        { requestId, session, origin: [origin[0], origin[1]] },
+        (outcome) => deps.applyReroute(outcome),
+        "reroute-request",
       );
     },
     // Live updates preserve the captured journey until their guarded result commits.
@@ -139,14 +171,13 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       if (
         session?.kind !== "transit" ||
         session.status !== "active" ||
-        session.payload.refresh.requestId !== requestId ||
-        !deps.transitRefresh
+        session.payload.refresh.requestId !== requestId
       )
         return;
       track(
         deps.transitRefresh
           .request({ session, requestId, generation: session.payload.refresh.generation })
-          .then((outcome) => deps.applyTransitRefresh?.(outcome))
+          .then((outcome) => deps.applyTransitRefresh(outcome))
           .catch(() => {
             deps.diagnostics.record("typed.error", { scope: "transit-refresh" });
           }),
@@ -159,9 +190,11 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
     idle: async () => {
       while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
     },
-    abortReroutes: () => {
+    abortRouteWork: () => {
       deps.reroute.abortAll();
-      deps.references?.abortAll();
+      deps.references.abortAll();
+      deps.hazards.abortAll();
+      deps.routeCheck.abortAll();
     },
   };
 }

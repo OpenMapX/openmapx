@@ -10,9 +10,12 @@ import {
   onStillOffRoute,
 } from "@openmapx/core/navigation";
 import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
+import type { SessionEffect } from "../sessionStore";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
+import { askForHazards, closureAhead, followHazards } from "./groundHazards";
 import { askForNextReferences } from "./groundReferences";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
+import { askForRouteCheck, withoutOffer, withTraffic } from "./groundRouteCheck";
 import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
 
 /**
@@ -80,14 +83,15 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     });
     const { arrived, needsReroute, ...batch } = outcome;
     if (arrived) return batch;
-    const references = askForNextReferences(batch.session as GroundMobileSession);
-    const advanced = references.session;
-    const mutation = {
-      ...batch,
-      session: advanced,
-      effects: [...(batch.effects ?? []), ...references.effects],
-    };
-    if (!needsReroute) {
+    const { session: advanced, effects } = lookAhead(
+      batch.session as GroundMobileSession,
+      batch.effects ?? [],
+      fixes.at(-1)?.timestampMs ?? nowMs,
+      nowMs,
+    );
+    const mutation = { session: advanced, effects };
+    const closed = !needsReroute && decision.allow && closureAhead(advanced, nowMs);
+    if (!needsReroute && !closed) {
       const settled = advanced.payload.offRoute
         ? onStillOffRoute(current, nowMs, Math.random())
         : onBackOnRoute(current, nowMs);
@@ -107,7 +111,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     const requestId = `${session.sessionId}:reroute:${advanced.revision}`;
     const requested = changeReroute(
       mutation,
-      advanced,
+      closed ? rerouted(advanced, nowMs) : advanced,
       onRerouteRequested(current, requestId, nowMs),
     );
     return {
@@ -135,30 +139,68 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     session: GroundMobileSession,
     nowMs: number,
   ): Promise<ProcessorMutation | null> {
-    const { reroute } = session.payload;
+    // What the outage may have cost an answer about the road ahead is asked for
+    // again with the next fix.
+    const { hazardsAsked: _unanswered, ...payload } = session.payload;
+    const restored: GroundMobileSession = {
+      ...session,
+      revision: session.revision + 1,
+      updatedAtMs: nowMs,
+      connectivity: "online",
+      payload,
+    };
+    const { reroute, rerouteChurn = EMPTY_REROUTE_CHURN } = payload;
     // Only a reroute the network prevented is worth retrying. An idle or
     // in-flight one needs nothing, and a failed one waits for a later fix.
-    if (reroute.status !== "unavailable") return null;
-    const decision = canRequestReroute(
-      reroute,
-      session.payload.rerouteChurn ?? EMPTY_REROUTE_CHURN,
-      "online",
-      nowMs,
-    );
-    if (!decision.allow) return null;
+    if (
+      reroute.status !== "unavailable" ||
+      !canRequestReroute(reroute, rerouteChurn, "online", nowMs).allow
+    )
+      return { session: restored };
 
-    const revision = session.revision + 1;
-    const requestId = `${session.sessionId}:reroute:${revision}`;
+    const requestId = `${session.sessionId}:reroute:${restored.revision}`;
     return {
-      session: {
-        ...withReroute(session, onRerouteRequested(reroute, requestId, nowMs)),
-        revision,
-        updatedAtMs: nowMs,
-        connectivity: "online",
-      },
+      session: withReroute(restored, onRerouteRequested(reroute, requestId, nowMs)),
       effects: [{ kind: "request-reroute", requestId }],
     };
   }
+}
+
+/** What follows from the new position for the road ahead: what to ask for, warn of or withdraw. */
+function lookAhead(
+  session: GroundMobileSession,
+  batchEffects: readonly SessionEffect[],
+  fixAtMs: number,
+  nowMs: number,
+): { session: GroundMobileSession; effects: SessionEffect[] } {
+  let next: GroundMobileSession = { ...session, payload: withTraffic(session.payload) };
+  let effects = [...batchEffects];
+  // An offer starts from the route and needs a connection to be worth taking.
+  if (next.payload.offRoute || next.connectivity === "offline") {
+    const withdrawn = withoutOffer(next);
+    if (withdrawn !== next) effects = atOnce(effects);
+    next = withdrawn;
+  }
+  for (const step of [
+    askForNextReferences,
+    (current: GroundMobileSession) => askForHazards(current, nowMs),
+    (current: GroundMobileSession) => followHazards(current, fixAtMs, nowMs),
+    (current: GroundMobileSession) => askForRouteCheck(current, nowMs),
+  ]) {
+    const taken = step(next);
+    next = taken.session;
+    effects.push(...taken.effects);
+  }
+  return { session: next, effects };
+}
+
+/** The engine did not ask for this reroute, so its wait for the next one is started here. */
+function rerouted(session: GroundMobileSession, nowMs: number): GroundMobileSession {
+  const { payload } = session;
+  return {
+    ...session,
+    payload: { ...payload, tickState: { ...payload.tickState, lastRerouteAtMs: nowMs } },
+  };
 }
 
 function withReroute(
@@ -179,8 +221,12 @@ function changeReroute(
 ): ProcessorMutation {
   return {
     session: withReroute(advanced, reroute),
-    effects: mutation.effects?.map((effect) =>
-      effect.kind === "publish-snapshot" ? { ...effect, immediate: true } : effect,
-    ),
+    effects: atOnce(mutation.effects ?? []),
   };
+}
+
+function atOnce(effects: readonly SessionEffect[]): SessionEffect[] {
+  return effects.map((effect) =>
+    effect.kind === "publish-snapshot" ? { ...effect, immediate: true } : effect,
+  );
 }

@@ -145,7 +145,7 @@ describe("GroundRerouteService", () => {
       signalsAlong: [120, 480],
       signalSpans: [{ from: 0, to: 3_000 }],
       landmarkReferences: [{ stepIndex: 1, category: "fuel", brand: "Aral" }],
-      capturedLiveSpeedLimits: [50],
+      speedLimits: [50],
     };
 
     const outcome = await service(client).request({
@@ -159,7 +159,7 @@ describe("GroundRerouteService", () => {
     expect(outcome.route).not.toHaveProperty("signalsAlong");
     expect(outcome.route).not.toHaveProperty("signalSpans");
     expect(outcome.route).not.toHaveProperty("landmarkReferences");
-    expect(outcome.route).not.toHaveProperty("capturedLiveSpeedLimits");
+    expect(outcome.route).not.toHaveProperty("speedLimits");
   });
 
   it("follows the route the server marked active, as the browser does", async () => {

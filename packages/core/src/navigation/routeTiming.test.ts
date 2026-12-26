@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../types/geometry";
 import type { Route } from "../types/routing";
 import { cumulativeDistances, distanceAtVertex } from "./deadReckon";
-import { withPlannedTiming, withRouteTiming } from "./routeTiming";
+import { routeTimingFrom, withRouteTiming } from "./routeTiming";
 import type { NavProgress } from "./types";
 
 const A: LngLat = [7, 50];
@@ -42,7 +42,7 @@ const progressAt = (alongMeters: number, durationRemaining: number) =>
 
 describe("withRouteTiming", () => {
   // Asked for at B: the first stretch from there now takes 400 seconds.
-  const timing = { route: routeOf([B, C, D], [400, 100]), fromMeters: atB };
+  const timing = routeTimingFrom(routeOf([B, C, D], [400, 100]), atB);
 
   it("takes the remaining time and the arrival from the newer answer", () => {
     expect(withRouteTiming(progressAt(atB, 200), followed, timing)).toMatchObject({
@@ -60,13 +60,8 @@ describe("withRouteTiming", () => {
     expect(after.durationRemaining).toBeCloseTo(100, 0);
   });
 
-  it("can be taken back", () => {
-    const planned = withPlannedTiming(
-      withRouteTiming(progressAt(atB, 200), followed, timing),
-      followed,
-    );
-    expect(planned.durationRemaining).toBeCloseTo(200, 5);
-    expect(planned.etaEpochMs).toBeCloseTo(1_200_000, 0);
+  it("keeps only the times of the answer", () => {
+    expect(timing.remaining.map(([, seconds]) => Math.round(seconds))).toEqual([500, 100, 0]);
   });
 
   it("ends at the destination", () => {

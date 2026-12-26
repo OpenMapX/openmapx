@@ -44,6 +44,9 @@ function overrides(sent: Array<{ type: NativeToWebMessage["type"]; forMessageId?
     remote: {
       reroute: async () => undefined,
       transitRefresh: async () => undefined,
+      references: async () => undefined,
+      hazards: async () => undefined,
+      routeCheck: async () => undefined,
     },
     diagnostics: { record: () => undefined },
   };

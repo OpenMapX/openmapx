@@ -6,7 +6,7 @@ import {
   nativeSnapshotWireSchema,
 } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
-import { groundSessionFixture } from "../testing/groundFixture";
+import { groundSessionFixture, groundSettingsFixture } from "../testing/groundFixture";
 import { groundFullSnapshot, groundProgressSnapshot } from "./groundSnapshot";
 
 function session(overrides: Partial<GroundMobileSession> = {}): GroundMobileSession {
@@ -23,7 +23,7 @@ function session(overrides: Partial<GroundMobileSession> = {}): GroundMobileSess
 }
 
 describe("groundFullSnapshot", () => {
-  it("returns an independent copy of the planned destination on full snapshots only", () => {
+  it("returns the planned destination on full snapshots only", () => {
     const s = session();
     const journey = {
       version: 2 as const,
@@ -37,7 +37,6 @@ describe("groundFullSnapshot", () => {
     s.payload.startPackage.parkingLeg = true;
     const snapshot = groundFullSnapshot(s);
     expect(groundFullSnapshotSchema.parse(snapshot).journey).toEqual(journey);
-    expect(snapshot.journey?.waypoints).not.toBe(journey.waypoints);
     expect(snapshot.parkingLeg).toBe(true);
     expect(groundProgressSnapshot(s)).not.toHaveProperty("journey");
   });
@@ -100,13 +99,73 @@ describe("groundFullSnapshot", () => {
     }
   });
 
-  it("does not share mutable arrays with the session it projected", () => {
+  it("keeps the route the same object while the trip follows it", () => {
     const current = session();
-    const snapshot = groundFullSnapshot(current);
+    const moved = { ...current, revision: 5, payload: { ...current.payload, weakGps: true } };
 
-    (snapshot.route as { geometry: number[][] }).geometry.push([9.99, 49.99]);
+    expect(groundFullSnapshot(moved).route).toBe(groundFullSnapshot(current).route);
+  });
 
-    expect(current.payload.startPackage.route.geometry).toHaveLength(2);
+  it("tells the page what lies ahead, but no camera it must not warn of", () => {
+    const s = session();
+    s.payload.startPackage = {
+      ...s.payload.startPackage,
+      settings: groundSettingsFixture({ incidentAlerts: true }),
+      signalsAlong: [120],
+      signalSpans: [{ from: 0, to: 1_200 }],
+      routeCountries: [{ fromMeters: 0, toMeters: 1_200, countryCode: "DE" }],
+      approachWayIds: { 1: 42 },
+      landmarkReferences: [{ stepIndex: 1, category: "fuel" }],
+      timing: { fromMeters: 0, remaining: [[0, 400]] },
+      hazards: {
+        incidents: [
+          { id: "i1", type: "traffic_incident", coord: [8.685, 50.115], alongMeters: 600 },
+        ],
+        incidentStatus: "fresh",
+        incidentRevision: 2,
+        incidentsMissing: false,
+        alerts: [{ id: "c1", type: "speed_camera", coord: [8.685, 50.115], alongMeters: 700 }],
+      },
+    };
+    const snapshot = groundFullSnapshot(s);
+
+    expect(groundFullSnapshotSchema.parse(snapshot)).toMatchObject({
+      signalsAlong: [120],
+      routeCountries: [{ countryCode: "DE" }],
+      approachWayIds: { 1: 42 },
+      namesLandmarks: true,
+      timing: { remaining: [[0, 400]] },
+      hazards: { incidents: [{ id: "i1" }], incidentStatus: "fresh", incidentRevision: 2 },
+    });
+    expect(JSON.stringify(snapshot)).not.toContain("c1");
+  });
+
+  it("offers a faster route without the trip behind it, and says when it is taken", () => {
+    const s = session();
+    const { startPackage } = s.payload;
+    const settings = groundSettingsFixture({ fasterRoutes: true, autoSwitchFasterRoutes: true });
+    const offer = { offerId: "o1", startPackage, savedSeconds: 420, offeredAtMs: 1_000 };
+    s.payload.startPackage = { ...startPackage, settings, offer };
+
+    expect(groundFullSnapshotSchema.parse(groundFullSnapshot(s)).offer).toEqual({
+      offerId: "o1",
+      route: startPackage.route,
+      savedSeconds: 420,
+      acceptAtMs: 11_000,
+    });
+    s.payload.startPackage.routeSelectionIntent = "userSelected";
+    expect(groundFullSnapshot(s).offer).not.toHaveProperty("acceptAtMs");
+  });
+
+  it.each([
+    [{ connectivity: "offline" as const }, {}],
+    [{}, { referencesFailed: true }],
+  ])("says when live data is missing", (overrides, payload) => {
+    const s = session(overrides);
+    expect(groundProgressSnapshot(s).liveDataUnavailable).toBe(s.connectivity === "offline");
+    expect(
+      groundProgressSnapshot({ ...s, payload: { ...s.payload, ...payload } }).liveDataUnavailable,
+    ).toBe(true);
   });
 });
 
@@ -124,9 +183,11 @@ describe("groundProgressSnapshot", () => {
     const snapshot = groundProgressSnapshot(session()) as unknown as Record<string, unknown>;
 
     expect(Object.keys(snapshot).sort()).toEqual([
+      "activeAlert",
       "coasting",
       "connectivity",
       "currentSpeedLimit",
+      "liveDataUnavailable",
       "offRoute",
       "progress",
       "reroute",

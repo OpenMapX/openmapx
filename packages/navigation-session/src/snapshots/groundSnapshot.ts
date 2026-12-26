@@ -5,6 +5,8 @@ import {
   NATIVE_SNAPSHOT_VERSION,
   routeFingerprint,
 } from "@openmapx/core/navigation";
+import { wantsIncidents } from "../ground/groundHazards";
+import { offerAcceptAtMs } from "../ground/groundRouteCheck";
 
 /**
  * What the page is told about a ground session.
@@ -20,59 +22,91 @@ import {
  * draw a puck on a route, and it is already inside `progress`; the raw
  * coordinate adds nothing it can use and is the most sensitive value the session
  * holds. The original journey returns to the page for the arrival handoff.
- * Live reroute points, engine options and refresh material stay native-side.
+ * Live reroute points and engine options stay with the session.
+ *
+ * Values are shared with the session rather than copied: a committed session
+ * never changes, and a route that is the same object is the same route. The
+ * bridge to the installed app's page serialises them anyway.
  *
  * Both shapes are the shared snapshot contract (`nativeSnapshot` in core), which
  * the page parses with its own, more tolerant schema.
  */
 
-export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnapshot {
-  const { startPackage } = session.payload;
+/** What moves with every fix, in both shapes. */
+function groundProgressFields({
+  connectivity,
+  revision,
+  sessionId,
+  status,
+  payload,
+}: GroundMobileSession) {
+  const { startPackage } = payload;
+  const unknownAhead = payload.referencesFailed || startPackage.hazards?.incidentsMissing;
   return {
     version: NATIVE_SNAPSHOT_VERSION,
+    sessionId,
+    revision,
+    routeFingerprint: routeFingerprint(startPackage.route.geometry),
+    status,
+    progress: payload.progress,
+    weakGps: payload.weakGps,
+    offRoute: payload.offRoute,
+    coasting: payload.coasting,
+    currentSpeedLimit: payload.currentSpeedLimit,
+    activeAlert: payload.activeAlert ?? null,
+    connectivity,
+    liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
+    reroute: payload.reroute,
+  };
+}
+
+export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnapshot {
+  const { payload } = session;
+  const { startPackage } = payload;
+  const { hazards, offer } = startPackage;
+  const acceptAtMs = offerAcceptAtMs(payload);
+  return {
+    ...groundProgressFields(session),
     type: "full",
-    sessionId: session.sessionId,
-    revision: session.revision,
-    status: session.status,
     kind: "ground",
     mode: startPackage.mode,
-    ...(startPackage.journey && { journey: structuredClone(startPackage.journey) }),
+    ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
-    routeFingerprint: routeFingerprint(startPackage.route.geometry),
-    // Deep-copied, so a consumer mutating what it received cannot reach into
-    // persisted state through a shared array.
-    route: structuredClone(startPackage.route),
-    alternatives: structuredClone(startPackage.alternatives),
-    ...(startPackage.routeProvider ? { routeProvider: startPackage.routeProvider } : {}),
+    route: startPackage.route,
+    alternatives: startPackage.alternatives,
+    ...(startPackage.routeProvider && { routeProvider: startPackage.routeProvider }),
     routeSelectionIntent: startPackage.routeSelectionIntent,
-    progress: structuredClone(session.payload.progress),
-    weakGps: session.payload.weakGps,
-    offRoute: session.payload.offRoute,
-    coasting: session.payload.coasting,
-    currentSpeedLimit: session.payload.currentSpeedLimit,
-    settings: structuredClone(startPackage.settings),
+    ...(startPackage.roadConditionImpact && {
+      roadConditionImpact: startPackage.roadConditionImpact,
+    }),
+    ...(startPackage.signalsAlong && { signalsAlong: startPackage.signalsAlong }),
+    ...(startPackage.routeCountries && { routeCountries: startPackage.routeCountries }),
+    ...(startPackage.approachWayIds && { approachWayIds: startPackage.approachWayIds }),
+    namesLandmarks: !!startPackage.landmarkReferences,
+    ...(startPackage.timing && { timing: startPackage.timing }),
+    ...(hazards &&
+      wantsIncidents(payload) && {
+        hazards: {
+          incidents: hazards.incidents,
+          incidentStatus: hazards.incidentStatus,
+          incidentRevision: hazards.incidentRevision,
+        },
+      }),
+    ...(offer && {
+      offer: {
+        offerId: offer.offerId,
+        route: offer.startPackage.route,
+        savedSeconds: offer.savedSeconds,
+        ...(acceptAtMs !== null && { acceptAtMs }),
+      },
+    }),
+    settings: startPackage.settings,
     locale: session.locale,
     units: session.units,
-    connectivity: session.connectivity,
     permissionMode: session.permissionMode,
-    reroute: structuredClone(session.payload.reroute),
   };
 }
 
 export function groundProgressSnapshot(session: GroundMobileSession): GroundProgressSnapshot {
-  return {
-    version: NATIVE_SNAPSHOT_VERSION,
-    type: "progress",
-    sessionId: session.sessionId,
-    revision: session.revision,
-    routeFingerprint: routeFingerprint(session.payload.startPackage.route.geometry),
-    status: session.status,
-    progress: structuredClone(session.payload.progress),
-    weakGps: session.payload.weakGps,
-    offRoute: session.payload.offRoute,
-    coasting: session.payload.coasting,
-    currentSpeedLimit: session.payload.currentSpeedLimit,
-    connectivity: session.connectivity,
-    reroute: structuredClone(session.payload.reroute),
-  };
+  return { ...groundProgressFields(session), type: "progress" };
 }

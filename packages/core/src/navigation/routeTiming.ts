@@ -4,10 +4,30 @@ import { prepareManeuverPositions } from "./maneuverPosition";
 import { computeProgress } from "./progress";
 import type { NavProgress } from "./types";
 
-/** A newer answer for the roads being followed, which begins `fromMeters` along the route. */
+/**
+ * How long the roads being followed take by a newer answer, which begins
+ * `fromMeters` along the route. Only the times are kept, not the answer itself.
+ */
 export interface RouteTiming {
-  route: Route;
   fromMeters: number;
+  /**
+   * The seconds left at shares of the answer's length, from its start to its
+   * end. Between two of them the time passes evenly.
+   */
+  remaining: [share: number, seconds: number][];
+}
+
+/** The times of `answer`, a route from `fromMeters` of the followed one to its destination. */
+export function routeTimingFrom(answer: Route, fromMeters: number): RouteTiming {
+  const { ends, total } = prepareManeuverPositions(answer);
+  const shares = total > 0 ? [0, ...ends.map((end) => end / total)] : [0];
+  return {
+    fromMeters,
+    remaining: shares.map((share) => [
+      share,
+      computeProgress(answer, share * total).durationRemaining,
+    ]),
+  };
 }
 
 /**
@@ -17,14 +37,19 @@ export interface RouteTiming {
  */
 export function timedDurationRemaining(
   followed: Route,
-  timing: RouteTiming,
+  { fromMeters, remaining }: RouteTiming,
   alongMeters: number,
 ): number | null {
-  const span = prepareManeuverPositions(followed).total - timing.fromMeters;
+  const span = prepareManeuverPositions(followed).total - fromMeters;
   if (span <= 0) return null;
-  const share = Math.min(1, Math.max(0, (alongMeters - timing.fromMeters) / span));
-  return computeProgress(timing.route, share * prepareManeuverPositions(timing.route).total)
-    .durationRemaining;
+  const share = Math.min(1, Math.max(0, (alongMeters - fromMeters) / span));
+  const next = remaining.findIndex(([at]) => at >= share);
+  const after = remaining[next];
+  if (!after) return remaining.at(-1)?.[1] ?? null;
+  const before = remaining[next - 1] ?? after;
+  const length = after[0] - before[0];
+  const part = length > 0 ? (share - before[0]) / length : 0;
+  return before[1] + part * (after[1] - before[1]);
 }
 
 /** The progress with another remaining time, and the arrival moved with it. */
@@ -47,10 +72,4 @@ export function withRouteTiming(
 ): NavProgress {
   const durationRemaining = timedDurationRemaining(followed, timing, progress.alongMeters);
   return durationRemaining === null ? progress : withDurationRemaining(progress, durationRemaining);
-}
-
-/** The progress as the route being followed was planned, without a newer answer. */
-export function withPlannedTiming(progress: NavProgress, followed: Route): NavProgress {
-  const { durationRemaining } = computeProgress(followed, progress.alongMeters);
-  return withDurationRemaining(progress, durationRemaining);
 }

@@ -72,7 +72,13 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
       audio: { speak: noop, stop: noop },
       alerts: { reconcile: noop, cancelSession: noop },
       publish: port,
-      remote: { reroute: noop, transitRefresh: noop },
+      remote: {
+        reroute: noop,
+        transitRefresh: noop,
+        references: noop,
+        hazards: noop,
+        routeCheck: noop,
+      },
       diagnostics: { record: () => {} },
     }).run(result.effects);
     expect(clear).toHaveBeenCalledWith(s.sessionId);

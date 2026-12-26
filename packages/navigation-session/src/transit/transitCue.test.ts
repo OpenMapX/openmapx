@@ -1,5 +1,5 @@
-import type { TransitNavigationEvent } from "@openmapx/core/navigation";
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { TransitMobileSession, TransitNavigationEvent } from "@openmapx/core/navigation";
+import type { ServiceAlert, TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import { MAX_CUE_ID_LENGTH } from "../speech";
 import { nth } from "../testing/nth";
@@ -8,6 +8,7 @@ import {
   boundedName,
   MAX_ALERT_TEXT_LENGTH,
   speakableAlertText,
+  transitAlertCueEffect,
   transitBoardCueEffect,
   transitCueEffect,
   transitCueId,
@@ -230,55 +231,77 @@ describe("transitWalkCueEffect", () => {
 });
 
 describe("speakableAlertText", () => {
-  it("speaks a critical alert's short text", () => {
-    expect(speakableAlertText({ id: "a1", severity: "critical", header: "Line suspended" })).toBe(
-      "Line suspended",
-    );
+  it.each(["critical", "severe"] as const)("speaks a %s alert's short text", (severity) => {
+    expect(speakableAlertText({ severity, title: "Line suspended" })).toBe("Line suspended");
   });
 
-  it("speaks a severe alert", () => {
-    expect(speakableAlertText({ id: "a1", severity: "severe", header: "Major delays" })).toBe(
-      "Major delays",
-    );
+  it("prefers the text a feed wrote for speech", () => {
+    const alert = { severity: "severe", title: "U5: Bf. Süd ⛔", ttsTitle: "U 5 stops early" };
+    expect(speakableAlertText(alert as ServiceAlert)).toBe("U 5 stops early");
   });
 
-  it.each(["warning", "info", undefined, "unknown"])("stays silent for %s severity", (severity) => {
-    expect(speakableAlertText({ id: "a1", severity, header: "Something" })).toBeNull();
-  });
-
-  it("refuses an alert with no identity", () => {
-    // The identifier is what ties an alert to the active itinerary; without one
-    // there is nothing to tie it to.
-    expect(speakableAlertText({ severity: "critical", header: "Line suspended" })).toBeNull();
-    expect(speakableAlertText({ id: "", severity: "critical", header: "x" })).toBeNull();
+  it.each(["warning", "info", "unknown"])("stays silent for %s severity", (severity) => {
+    expect(speakableAlertText({ severity, title: "Something" } as ServiceAlert)).toBeNull();
   });
 
   it("refuses text beyond its bound", () => {
-    expect(
-      speakableAlertText({
-        id: "a1",
-        severity: "critical",
-        header: "x".repeat(MAX_ALERT_TEXT_LENGTH + 1),
-      }),
-    ).toBeNull();
+    const title = "x".repeat(MAX_ALERT_TEXT_LENGTH + 1);
+    expect(speakableAlertText({ severity: "critical", title })).toBeNull();
   });
 
   it("strips control characters a feed embedded", () => {
-    expect(speakableAlertText({ id: "a1", severity: "critical", header: "Line\u2028down" })).toBe(
-      "Line down",
-    );
+    expect(speakableAlertText({ severity: "critical", title: "Line\u2028down" })).toBe("Line down");
   });
 
   it("never reads a description or a URL", () => {
     // Those are arbitrary length, arbitrary content and often HTML.
     const alert = {
-      id: "a1",
       severity: "critical",
-      header: "Short",
+      title: "Short",
       description: "<p>A very long description</p>",
       url: "https://example.org/alert",
     };
 
-    expect(speakableAlertText(alert)).toBe("Short");
+    expect(speakableAlertText(alert as ServiceAlert)).toBe("Short");
+  });
+});
+
+describe("transitAlertCueEffect", () => {
+  const RIDE = 1;
+  const alert = { id: "a1", severity: "severe", title: "No service after 22:00" } as ServiceAlert;
+
+  function withRide(overrides: Record<string, unknown>): TransitMobileSession {
+    const current = session();
+    const { startPackage } = current.payload;
+    const legs = legsOf(current).map((leg, i) => (i === RIDE ? { ...leg, ...overrides } : leg));
+    return {
+      ...current,
+      payload: {
+        ...current.payload,
+        startPackage: { ...startPackage, itinerary: { ...startPackage.itinerary, legs } },
+      },
+    };
+  }
+
+  it("says nothing about a trip that runs", () => {
+    expect(transitAlertCueEffect(withRide({}), 0)).toBeNull();
+    expect(
+      transitAlertCueEffect(withRide({ alerts: [{ ...alert, severity: "warning" }] }), 0),
+    ).toBeNull();
+  });
+
+  it("speaks a severe alert about a ride still ahead, after what is being spoken", () => {
+    const current = withRide({ alerts: [alert] });
+    expect(transitAlertCueEffect(current, 0)).toMatchObject({
+      cueId: "session-t1:transit:alert:a1",
+      effect: { kind: "speak", text: "No service after 22:00", wait: true },
+    });
+    expect(transitAlertCueEffect(current, RIDE + 1)).toBeNull();
+  });
+
+  it("speaks of a cancelled ride rather than of an alert", () => {
+    const cue = transitAlertCueEffect(withRide({ cancelled: true, alerts: [alert] }), 0);
+    expect(cue?.cueId).toContain(":transit:alert:cancel:");
+    expect(cue?.effect.text).not.toBe(alert.title);
   });
 });

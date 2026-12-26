@@ -63,7 +63,6 @@ describe("validateTransitStartPackage", () => {
     ["nothing", undefined],
     ["a string", "itinerary"],
     ["an empty object", {}],
-    ["an unknown field", { ...transitStartPackageFixture(), sneaky: true }],
     ["an unsupported locale", { ...transitStartPackageFixture(), locale: "fr" }],
   ])("refuses %s", (_label, value) => {
     expect(validateTransitStartPackage(value)).toEqual({ ok: false, code: "invalid-package" });

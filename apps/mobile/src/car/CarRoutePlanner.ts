@@ -84,7 +84,7 @@ export class CarRoutePlanner {
         avoidHighways: preferences.avoidHighways,
         avoidTolls: preferences.avoidTolls,
         avoidFerries: preferences.avoidFerries,
-        avoidClosures: preferences.avoidClosures,
+        avoidClosures: preferences.settings.avoidIncidents,
       },
       client,
       { signal: controller.signal, timeoutMs: 15000 },
@@ -116,15 +116,10 @@ export class CarRoutePlanner {
           avoidHighways: preferences.avoidHighways,
           avoidTolls: preferences.avoidTolls,
           avoidFerries: preferences.avoidFerries,
-          avoidClosures: preferences.avoidClosures,
         },
         locale: preferences.locale,
         units: preferences.units,
-        settings: {
-          voiceEnabled: preferences.voiceEnabled,
-          keepScreenOn: preferences.keepScreenOn,
-          voiceTiming: preferences.voiceTiming,
-        },
+        settings: preferences.settings,
       });
       return built.ok ? built.startPackage : null;
     });

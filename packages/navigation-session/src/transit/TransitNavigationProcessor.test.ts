@@ -96,7 +96,9 @@ it.each([true, false])(
     waiting.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
     const speech = (mutation: ProcessorMutation | null) =>
       (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
-    expect(speech(processor().processFixes(waiting, [], NOW))).toEqual([]);
+    expect(speech(processor().processFixes(waiting, [], NOW))).toEqual(
+      voiceEnabled ? ["S1 is canceled"] : [],
+    );
 
     const refreshed = processor().applyRefresh(
       waiting,

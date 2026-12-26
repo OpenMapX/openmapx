@@ -68,7 +68,7 @@ export function applyGroundReplacement(
     lastAcceptedFix: undefined,
     payload: {
       startPackage: {
-        ...structuredClone(startPackage),
+        ...startPackage,
         settings: { ...session.payload.startPackage.settings },
       },
       tickState: {
@@ -86,6 +86,9 @@ export function applyGroundReplacement(
       // Reroutes in the last minutes still count against the churn guard,
       // whichever route they produced.
       ...(session.payload.rerouteChurn ? { rerouteChurn: session.payload.rerouteChurn } : {}),
+      // The new route is as good as any the router would plan now.
+      routeCheckedAtMs: nowMs,
+      ...(session.payload.offersDeclined ? { offersDeclined: true } : {}),
     },
   };
   // `lastAcceptedFix` is optional in the schema, and an explicit `undefined`

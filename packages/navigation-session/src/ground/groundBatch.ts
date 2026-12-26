@@ -1,6 +1,7 @@
 import {
   type FixInput,
   type GroundMobileSession,
+  type GuidedRoute,
   groundSpeedLimit,
   type NavTickResult,
   navOptionsForMode,
@@ -47,47 +48,71 @@ function sameCoordinates(owned: RouteGeometry, candidate: RouteGeometry): boolea
   return true;
 }
 
+/** The route as the engine follows it, bound to the index built from its geometry. */
+export interface PreparedGroundRoute {
+  route: Parameters<typeof processFix>[0];
+  matcher: PreparedRouteMatcher;
+  fingerprint: string;
+}
+
 /**
- * The prepared route index for the session being guided, kept in memory.
+ * What is derived from the followed route, kept in memory.
  *
  * The engine binds a prepared matcher to the exact array it was built from, and
  * a load from storage can hand back a new array with identical values, so
- * identity cannot be the key and a rounded fingerprint cannot be the proof — two
- * roads a few metres apart share one. The cache instead owns a private copy of
- * the geometry it indexed, remembers which session it belongs to, and reuses the
- * index only when the incoming coordinates equal that copy exactly. The linear
- * comparison replaces rebuilding the spatial index on every callback.
+ * identity alone cannot be the key and a rounded fingerprint cannot be the
+ * proof — two roads a few metres apart share one. The cache instead owns a
+ * private copy of the geometry it indexed, remembers which session it belongs
+ * to, and reuses the index only when the incoming coordinates equal that copy
+ * exactly. The linear comparison replaces rebuilding the spatial index.
  *
  * One entry is held. Anything else — a different session, any changed or
  * resized coordinate, an explicit `invalidate`, or a new process — prepares
- * afresh. Only geometry is retained; route metadata (steps, durations, limits)
- * is always read from the newest session.
+ * afresh. Route metadata (steps, durations, limits) is always the newest
+ * session's.
  */
 export class GroundRouteCache {
   private sessionId: string | null = null;
-  private matcher: PreparedRouteMatcher | null = null;
+  private source: GuidedRoute["route"] | null = null;
+  private prepared: PreparedGroundRoute | null = null;
 
-  /** The index for this session's geometry, whose `geometry` is the canonical array. */
-  matcherFor(session: GroundMobileSession): PreparedRouteMatcher {
-    const geometry = session.payload.startPackage.route.geometry as RouteGeometry;
-    if (
-      this.matcher &&
-      this.sessionId === session.sessionId &&
-      sameCoordinates(this.matcher.geometry, geometry)
-    ) {
-      return this.matcher;
+  /** The followed route, whose `geometry` is the index's canonical array. */
+  routeFor(session: GroundMobileSession): PreparedGroundRoute {
+    const source = session.payload.startPackage.route;
+    // A committed session never changes, so the same object is the same route.
+    if (this.prepared && this.sessionId === session.sessionId && this.source === source) {
+      return this.prepared;
     }
+    const matcher = this.matcherFor(session);
+    this.source = source;
+    this.prepared = {
+      route: { ...source, geometry: matcher.geometry } as unknown as PreparedGroundRoute["route"],
+      matcher,
+      fingerprint: routeFingerprint(matcher.geometry),
+    };
+    return this.prepared;
+  }
+
+  private matcherFor(session: GroundMobileSession): PreparedRouteMatcher {
+    const geometry = session.payload.startPackage.route.geometry as RouteGeometry;
+    const known = this.prepared?.matcher;
+    if (
+      known &&
+      this.sessionId === session.sessionId &&
+      sameCoordinates(known.geometry, geometry)
+    ) {
+      return known;
+    }
+    this.sessionId = session.sessionId;
     // A copy, so later edits to the caller's array can neither change the index
     // nor be mistaken for the geometry it was built from.
-    const owned = geometry.map((point) => [...point]) as RouteGeometry;
-    this.matcher = prepareRouteMatcher(owned);
-    this.sessionId = session.sessionId;
-    return this.matcher;
+    return prepareRouteMatcher(geometry.map((point) => [...point]) as RouteGeometry);
   }
 
   invalidate(): void {
     this.sessionId = null;
-    this.matcher = null;
+    this.source = null;
+    this.prepared = null;
   }
 }
 
@@ -129,20 +154,12 @@ export interface ProcessGroundBatchInput {
 export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchOutcome {
   const { session, fixes, nowMs, cache, rerouteAllowed = true } = input;
   const { startPackage } = session.payload;
-  const fingerprint = routeFingerprint(startPackage.route.geometry);
-  const matcher = cache.matcherFor(session);
+  const { route, matcher, fingerprint } = cache.routeFor(session);
 
   const options = {
     ...navOptionsForMode(startPackage.mode),
     announceMultiplier: VOICE_TIMING_MULTIPLIER[startPackage.settings.voiceTiming],
   };
-
-  // The current session's own route, bound to the cache's canonical geometry so
-  // the engine and the matcher share the one array the matcher was built from.
-  const engineRoute = {
-    ...startPackage.route,
-    geometry: matcher.geometry,
-  } as unknown as Parameters<typeof processFix>[0];
 
   let tickState = session.payload.tickState;
   let progress = session.payload.progress;
@@ -162,16 +179,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   const eventIds: string[] = [];
 
   for (const fix of fixes) {
-    // The wire schema is deliberately looser than the engine's `Route` — it
-    // passes engine-specific extras through — so the shape is asserted once
-    // here rather than at every field.
-    const result: NavTickResult = processFix(
-      engineRoute,
-      fix,
-      tickState as never,
-      options,
-      matcher,
-    );
+    const result: NavTickResult = processFix(route, fix, tickState as never, options, matcher);
     tickState =
       result.needsReroute && !rerouteAllowed
         ? (withheldReroute(
@@ -194,7 +202,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
         mode: startPackage.mode,
         offRoute: result.offRoute,
         route: startPackage.route as SpeedLimitRoute,
-        liveSpeedLimits: startPackage.capturedLiveSpeedLimits,
+        liveSpeedLimits: startPackage.speedLimits,
         segmentIndex: result.progress.segmentIndex,
         stepIndex: result.progress.currentStepIndex,
       });

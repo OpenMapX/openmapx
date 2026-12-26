@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
+import { groundNavigationSettingsSchema } from "./groundSettings";
 
 /**
  * What the native session tells the page about itself: a full snapshot that a
@@ -45,6 +46,38 @@ const permissionModeSchema = z.enum(["background", "foreground-only"]);
 const localeSchema = z.enum(["en", "de"]);
 const unitsSchema = z.enum(["metric", "imperial"]);
 
+/** The one approach alert to show now, with the distance left to it. */
+export const activeAlertSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum([
+    "traffic_incident",
+    "speed_camera",
+    "railway_crossing",
+    "stop",
+    "give_way",
+    "pedestrian_crossing",
+    "traffic_calming",
+    "tunnel",
+  ]),
+  distanceMeters: z.number().finite().nonnegative(),
+  /** Whether it calls for action now, such as braking for a camera. */
+  warn: z.boolean(),
+  /** The kind of incident and the delay it causes, when the alert is one. */
+  eventType: shortText.optional(),
+  delaySeconds: z.number().finite().nonnegative().optional(),
+});
+
+const countrySpanSchema = z.object({
+  fromMeters: z.number().finite(),
+  toMeters: z.number().finite(),
+  countryCode: z.string().max(8).nullable(),
+});
+
+const routeTimingSchema = z.object({
+  fromMeters: z.number().finite().nonnegative(),
+  remaining: z.array(z.tuple([z.number().finite(), z.number().finite()])),
+});
+
 const groundRerouteSchema = z
   .object({
     status: z.enum(["idle", "pending", "in-flight", "unavailable", "failed"]),
@@ -67,7 +100,10 @@ const groundProgressFields = {
   offRoute: z.boolean(),
   coasting: z.boolean(),
   currentSpeedLimit: z.number().finite().positive().nullable(),
+  activeAlert: activeAlertSchema.strict().nullable(),
   connectivity: connectivitySchema,
+  /** Incidents, traffic signals or speed limits are missing or not current. */
+  liveDataUnavailable: z.boolean(),
   reroute: groundRerouteSchema,
 };
 
@@ -87,13 +123,38 @@ export const groundFullSnapshotSchema = z
     parkingLeg: z.boolean().optional(),
     journey: journeyIntentSchema.optional(),
     routeSelectionIntent: z.enum(["automatic", "userSelected"]),
-    settings: z
+    roadConditionImpact: recordSchema.optional(),
+    /** Traffic signals along the route, as far as they are known. */
+    signalsAlong: z.array(z.number()).optional(),
+    /** The countries the route passes through, as far as they are known. */
+    routeCountries: z.array(countrySpanSchema).optional(),
+    /** The way each manoeuvre is approached on, by step index. */
+    approachWayIds: z.record(z.string(), z.number()).optional(),
+    /** Whether prompts name landmarks, whose source is then credited. */
+    namesLandmarks: z.boolean(),
+    /** How long the route takes in the current traffic. */
+    timing: routeTimingSchema.optional(),
+    /** Situations on the route ahead, as the server's road-condition sources report them. */
+    hazards: z
       .object({
-        voiceEnabled: z.boolean(),
-        keepScreenOn: z.boolean(),
-        voiceTiming: z.enum(["early", "normal", "late"]),
+        incidents: z.array(recordSchema),
+        incidentStatus: z.enum(["loading", "fresh", "stale"]),
+        incidentRevision: revisionSchema,
       })
-      .strict(),
+      .strict()
+      .optional(),
+    /** A faster route the driver may take. */
+    offer: z
+      .object({
+        offerId: boundedId,
+        route: recordSchema,
+        savedSeconds: z.number().finite().nonnegative(),
+        /** When it is taken without an answer; absent when it waits for one. */
+        acceptAtMs: revisionSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    settings: groundNavigationSettingsSchema,
     locale: localeSchema,
     units: unitsSchema,
     permissionMode: permissionModeSchema,
@@ -149,6 +210,7 @@ export const transitFullSnapshotSchema = z
   })
   .strict();
 
+export type ActiveRouteAlert = z.infer<typeof activeAlertSchema>;
 export type GroundFullSnapshot = z.infer<typeof groundFullSnapshotSchema>;
 export type GroundProgressSnapshot = z.infer<typeof groundProgressSnapshotSchema>;
 export type TransitFullSnapshot = z.infer<typeof transitFullSnapshotSchema>;
@@ -205,7 +267,30 @@ export const groundSnapshotWireSchema = z
     parkingLeg: z.boolean().optional(),
     journey: journeyIntentSchema.optional(),
     routeSelectionIntent: openText.optional(),
+    roadConditionImpact: recordSchema.optional(),
+    signalsAlong: z.array(z.number()).optional(),
+    routeCountries: z.array(countrySpanSchema).optional(),
+    approachWayIds: z.record(z.string(), z.number()).optional(),
+    namesLandmarks: z.boolean().optional(),
+    timing: routeTimingSchema.optional(),
+    hazards: z
+      .object({
+        incidents: z.array(recordSchema),
+        incidentStatus: openText,
+        incidentRevision: revisionSchema,
+      })
+      .optional(),
+    offer: z
+      .object({
+        offerId: boundedId,
+        route: recordSchema,
+        savedSeconds: z.number().finite().nonnegative(),
+        acceptAtMs: revisionSchema.optional(),
+      })
+      .optional(),
     progress: recordSchema.nullable().optional(),
+    activeAlert: activeAlertSchema.extend({ type: openText }).nullable().optional(),
+    liveDataUnavailable: z.boolean().optional(),
     weakGps: z.boolean().optional(),
     offRoute: z.boolean().optional(),
     coasting: z.boolean().optional(),

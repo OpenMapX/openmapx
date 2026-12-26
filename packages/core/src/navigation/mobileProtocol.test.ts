@@ -49,7 +49,16 @@ function groundPackage() {
     routeOptions: {},
     locale: "en",
     units: "metric",
-    settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+    settings: {
+      voiceEnabled: true,
+      keepScreenOn: true,
+      voiceTiming: "normal",
+      speedCameraAlerts: true,
+      incidentAlerts: true,
+      avoidIncidents: true,
+      fasterRoutes: true,
+      autoSwitchFasterRoutes: false,
+    },
   };
 }
 
@@ -105,7 +114,11 @@ describe("voice contract", () => {
   ])("round trips %s", (type, payload) => {
     const input = message({ type, payload });
     expect(parse(input)).toEqual({ ok: true, message: input });
-    expect(parse(message({ type, payload: { ...payload, extra: true } })).ok).toBe(false);
+    // What a newer sender adds never gets further than this.
+    expect(parse(message({ type, payload: { ...payload, extra: true } }))).toEqual({
+      ok: true,
+      message: input,
+    });
   });
 
   it("declares probe directions and requires a bounded correlation id and boolean answer", () => {
@@ -267,13 +280,12 @@ describe("rejection", () => {
     expect(parse(message({ type: "session.destroyEverything" })).ok).toBe(false);
   });
 
-  it("rejects unknown keys in the envelope", () => {
-    expect(parse(message({ escalate: true })).ok).toBe(false);
-  });
-
-  it("rejects unknown keys in a start package", () => {
-    const bad = { ...groundPackage(), evalScript: "alert(1)" };
-    expect(parse(message({ payload: { startPackage: bad } })).ok).toBe(false);
+  it("hands over no key it does not know, in the envelope or in a start package", () => {
+    const startPackage = { ...groundPackage(), evalScript: "alert(1)" };
+    expect(parse(message({ escalate: true, payload: { startPackage } }))).toEqual({
+      ok: true,
+      message: message(),
+    });
   });
 
   it("rejects malformed JSON", () => {
@@ -367,7 +379,7 @@ describe("rejection", () => {
 describe("error hygiene", () => {
   it("never returns the offending input", () => {
     const secret = "super-secret-refresh-token";
-    const bad = { ...groundPackage(), refreshToken: secret };
+    const bad = { ...groundPackage(), mode: secret };
     const result = parse(message({ payload: { startPackage: bad } }));
     expect(result.ok).toBe(false);
     const serialized = JSON.stringify(result);
@@ -437,8 +449,8 @@ describe("current protocol vocabulary", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("refuses a continuous-watch location request", () => {
-    const parsed = webToNativeSchema.safeParse(
+  it("knows no location request that keeps watching", () => {
+    const parsed = webToNativeSchema.parse(
       envelope("location.request", {
         requestId: "r1",
         accuracy: "precise",
@@ -450,7 +462,7 @@ describe("current protocol vocabulary", () => {
 
     // There is exactly one location producer, and a page that could ask for a
     // second stream could be talked into asking for one.
-    expect(parsed.success).toBe(false);
+    expect(parsed.payload).not.toHaveProperty("watch");
   });
 
   it.each([500, 45_000])("refuses an out-of-range location timeout of %i ms", (timeoutMs) => {
@@ -480,10 +492,10 @@ describe("current protocol vocabulary", () => {
         .success,
     ).toBe(false);
     expect(
-      webToNativeSchema.safeParse(
+      webToNativeSchema.parse(
         envelope("settings.open", { target: "location", uri: "app-settings://root" }),
-      ).success,
-    ).toBe(false);
+      ).payload,
+    ).toEqual({ target: "location" });
   });
 
   it("accepts a bounded deep link and refuses an oversize one", () => {
@@ -800,22 +812,21 @@ describe("archive contract", () => {
     ];
     for (const [type, payload] of pairs) {
       expect(parse(message({ type, payload })).ok, type).toBe(true);
-      expect(parse(message({ type, payload: { ...payload, extra: true } })).ok, type).toBe(false);
+      const extended = parse(message({ type, payload: { ...payload, extra: true } }));
+      // Refused where the schema is strict, and dropped anywhere else.
+      if (!extended.ok) expect(extended.error.code, type).toBe("invalid-message");
+      else expect(extended, type).toEqual(parse(message({ type, payload })));
     }
   });
 
-  it("refuses path traversal, instance overrides, oversized chunks and mismatched base64 lengths", () => {
+  it("refuses path traversal, oversized chunks and mismatched base64 lengths", () => {
     for (const badId of ["../etc/passwd", "omp2-abc", `omp2-${"A".repeat(64)}`, "omp2-../foo"]) {
       expect(parse(message({ type: "archive.get", payload: { packageId: badId } })).ok).toBe(false);
     }
+    // An archive belongs to the server the app shows. No page names another.
     expect(
-      parse(
-        message({
-          type: "archive.list",
-          payload: { instanceKey: "a".repeat(64) },
-        }),
-      ).ok,
-    ).toBe(false);
+      parse(message({ type: "archive.list", payload: { instanceKey: "a".repeat(64) } })),
+    ).toMatchObject({ ok: true, message: { payload: {} } });
     expect(
       parse(
         message({

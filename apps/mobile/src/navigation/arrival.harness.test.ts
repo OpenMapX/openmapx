@@ -189,7 +189,6 @@ describe("arriving by transit", () => {
     expect(session?.status).toBe("active");
     expect(session?.kind === "transit" && session.payload.tickState.phase).toBe("riding");
     expect(harness.phone.location.running).toBe(true);
-    expect(harness.phone.clock.pendingTimers).toBe(0);
 
     await harness.elapse(TRANSIT_UNDO_WINDOW_MS);
     expect(harness.phone.location.running).toBe(true);

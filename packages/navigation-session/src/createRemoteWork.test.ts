@@ -8,6 +8,28 @@ import { transitSessionFixture } from "./testing/transitFixture";
 
 const NOW = 1_700_000_100_000;
 
+/** Remote work whose requests are never answered, except where a test says how. */
+function remoteWork(deps: Partial<RemoteWorkDeps>) {
+  const unasked = () => ({ request: vi.fn(), abortAll: vi.fn() });
+  return createRemoteWork({
+    repository: { loadActive: async () => null },
+    reroute: unasked(),
+    applyReroute: vi.fn(),
+    references: unasked(),
+    applyReferences: vi.fn(),
+    hazards: unasked(),
+    applyHazards: vi.fn(),
+    routeCheck: unasked(),
+    applyRouteCheck: vi.fn(),
+    visible: () => true,
+    transitRefresh: { request: vi.fn() },
+    applyTransitRefresh: vi.fn(),
+    now: () => NOW,
+    diagnostics: { record: vi.fn() },
+    ...deps,
+  });
+}
+
 function activeGround(requestId: string | undefined, withFix = true): MobileNavigationSession {
   const base = groundSessionFixture({ status: "active" });
   return {
@@ -26,7 +48,7 @@ function harness(session: MobileNavigationSession | null) {
   const requests: Array<{ requestId: string; origin: [number, number] }> = [];
   const applied: RerouteOutcome[] = [];
   let aborts = 0;
-  const deps: RemoteWorkDeps = {
+  const work = remoteWork({
     repository: { loadActive: async () => session },
     reroute: {
       request: async (request) => {
@@ -46,10 +68,8 @@ function harness(session: MobileNavigationSession | null) {
     applyReroute: async (outcome) => {
       applied.push(outcome);
     },
-    now: () => NOW,
-    diagnostics: { record: () => undefined },
-  };
-  return { work: createRemoteWork(deps), requests, applied, aborts: () => aborts };
+  });
+  return { work, requests, applied, aborts: () => aborts };
 }
 
 describe("createRemoteWork reroute", () => {
@@ -101,12 +121,8 @@ it("runs native transit refresh through the remote-work production port", async 
     failure: "ambiguous" as const,
   }));
   const apply = vi.fn();
-  const work = createRemoteWork({
+  const work = remoteWork({
     repository: { loadActive: async () => session },
-    reroute: { request: vi.fn(), abortAll: vi.fn() },
-    applyReroute: vi.fn(),
-    now: () => NOW,
-    diagnostics: { record: vi.fn() },
     transitRefresh: { request },
     applyTransitRefresh: apply,
   });
@@ -116,12 +132,12 @@ it("runs native transit refresh through the remote-work production port", async 
   expect(apply).toHaveBeenCalledTimes(1);
 });
 
-describe("createRemoteWork voice references", () => {
+describe("createRemoteWork references", () => {
   const answered = (requestId: string): ReferenceOutcome => ({
     ok: true,
     requestId,
     sessionId: "session-1",
-    routeFingerprint: requestId,
+    countries: { startIndex: 0, byPoint: [] },
     signalsAlong: [],
     signalSpans: [{ from: 0, to: 1_000 }],
   });
@@ -138,12 +154,8 @@ describe("createRemoteWork voice references", () => {
   ) {
     const request = vi.fn(async ({ requestId }: { requestId: string }) => answer(requestId));
     const apply = vi.fn(async () => undefined);
-    const work = createRemoteWork({
+    const work = remoteWork({
       repository: { loadActive: async () => session },
-      reroute: { request: vi.fn(), abortAll: vi.fn() },
-      applyReroute: vi.fn(),
-      now: () => NOW,
-      diagnostics: { record: vi.fn() },
       references: { request, abortAll: vi.fn() },
       applyReferences: apply,
     });
@@ -156,7 +168,7 @@ describe("createRemoteWork voice references", () => {
     const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
     const { work, request, apply } = referenceHarness(session);
 
-    await work.port.references?.(fingerprint);
+    await work.port.references(fingerprint);
     await work.idle();
 
     expect(request).toHaveBeenCalledTimes(1);
@@ -166,7 +178,7 @@ describe("createRemoteWork voice references", () => {
   it("does not ask for a route the session no longer follows", async () => {
     const { work, request } = referenceHarness(activeGround(undefined));
 
-    await work.port.references?.("another-route");
+    await work.port.references("another-route");
     await work.idle();
 
     expect(request).not.toHaveBeenCalled();
@@ -178,11 +190,11 @@ describe("createRemoteWork voice references", () => {
     const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
     const { work, request } = referenceHarness(session);
 
-    await Promise.all([work.port.references?.(fingerprint), work.port.references?.(fingerprint)]);
+    await Promise.all([work.port.references(fingerprint), work.port.references(fingerprint)]);
     await work.idle();
     expect(request).toHaveBeenCalledTimes(1);
 
-    await work.port.references?.(fingerprint);
+    await work.port.references(fingerprint);
     await work.idle();
     expect(request).toHaveBeenCalledTimes(2);
   });
@@ -198,7 +210,7 @@ describe("createRemoteWork voice references", () => {
       const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
       const { work, request } = referenceHarness(session, answer);
 
-      await Promise.all([work.port.references?.(fingerprint), work.port.references?.(fingerprint)]);
+      await Promise.all([work.port.references(fingerprint), work.port.references(fingerprint)]);
       await work.idle();
 
       expect(request).toHaveBeenCalledTimes(requests);

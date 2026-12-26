@@ -26,14 +26,19 @@ export type SessionEffect =
   | { kind: "start-location"; permissionMode: "background" | "foreground-only" }
   | { kind: "stop-location" }
   | { kind: "update-location-profile"; profile: LocationProfileKind }
-  | { kind: "speak"; cueId: string; text: string; locale: "en" | "de" }
+  /** With `wait`, after a prompt still being spoken instead of cutting it off. */
+  | { kind: "speak"; cueId: string; text: string; locale: "en" | "de"; wait?: true }
   | { kind: "stop-audio" }
   | { kind: "reconcile-alerts"; sessionId: string }
   | { kind: "cancel-session-alerts"; sessionId: string }
   | { kind: "publish-snapshot"; immediate: boolean }
   | { kind: "request-reroute"; requestId: string }
-  /** Fetch voice references for the route with this fingerprint. */
+  /** What the map knows about the roads of the route with this fingerprint. */
   | { kind: "request-references"; requestId: string }
+  /** What lies on the road ahead on the route with this fingerprint. */
+  | { kind: "request-hazards"; requestId: string }
+  /** What the router would plan now instead of the route with this fingerprint. */
+  | { kind: "request-route-check"; requestId: string }
   | { kind: "request-transit-refresh"; requestId: string };
 
 export interface SessionMutation {

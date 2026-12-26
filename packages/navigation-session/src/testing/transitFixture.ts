@@ -87,7 +87,7 @@ export function transitSessionFixture(
   overrides: Partial<TransitMobileSession> = {},
 ): TransitMobileSession {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     sessionId: "session-t1",
     revision: 1,
     status: "active",

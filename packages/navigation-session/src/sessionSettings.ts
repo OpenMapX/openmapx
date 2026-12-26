@@ -1,4 +1,11 @@
-import type { MobileNavigationSession, WebToNativeMessage } from "@openmapx/core/navigation";
+import {
+  type GroundMobileSession,
+  type GroundNavigationSettings,
+  groundNavigationSettingsSchema,
+  type MobileNavigationSession,
+  type WebToNativeMessage,
+} from "@openmapx/core/navigation";
+import { withoutOffer } from "./ground/groundRouteCheck";
 import type { SessionEffect } from "./sessionStore";
 
 export type SettingsPatch = Extract<WebToNativeMessage, { type: "settings.update" }>["payload"];
@@ -31,22 +38,7 @@ export function applySettingsPatch(
 
   let next: MobileNavigationSession;
   if (session.kind === "ground") {
-    const settings = session.payload.startPackage.settings;
-    next = {
-      ...session,
-      ...base,
-      payload: {
-        ...session.payload,
-        startPackage: {
-          ...session.payload.startPackage,
-          settings: {
-            voiceEnabled,
-            keepScreenOn: patch.keepScreenOn ?? settings.keepScreenOn,
-            voiceTiming: patch.voiceTiming ?? settings.voiceTiming,
-          },
-        },
-      },
-    };
+    next = withGroundSettings({ ...session, ...base }, patch);
   } else {
     const settings = session.payload.startPackage.settings;
     const alightAlertsEnabled = patch.alightAlertsEnabled ?? settings.alightAlertsEnabled;
@@ -72,4 +64,34 @@ export function applySettingsPatch(
 
   effects.push({ kind: "publish-snapshot", immediate: true });
   return { session: next, effects };
+}
+
+/** The settings that decide what is asked for about the road ahead. */
+const HAZARD_SETTINGS = ["incidentAlerts", "avoidIncidents", "speedCameraAlerts"] as const;
+
+function withGroundSettings(
+  session: GroundMobileSession,
+  patch: SettingsPatch,
+): GroundMobileSession {
+  const { startPackage, hazardsAsked, ...payload } = session.payload;
+  const settings: GroundNavigationSettings = {
+    ...startPackage.settings,
+    ...Object.fromEntries(
+      Object.keys(groundNavigationSettingsSchema.shape).flatMap((key) => {
+        const value = patch[key as keyof GroundNavigationSettings];
+        return value === undefined ? [] : [[key, value]];
+      }),
+    ),
+  };
+  // What was not wanted until now has not been asked for either.
+  const askAgain = HAZARD_SETTINGS.some((key) => settings[key] !== startPackage.settings[key]);
+  const next: GroundMobileSession = {
+    ...session,
+    payload: {
+      ...payload,
+      ...(hazardsAsked && !askAgain && { hazardsAsked }),
+      startPackage: { ...startPackage, settings },
+    },
+  };
+  return settings.fasterRoutes ? next : withoutOffer(next);
 }

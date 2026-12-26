@@ -57,6 +57,11 @@ export const nativeDirectionsQuerySchema = z.strictObject({
   avoidTolls: booleanQuery,
   avoidFerries: booleanQuery,
   avoidClosures: z.literal("1").optional(),
+  /** The direction of travel in whole degrees, for a new route while driving. */
+  heading: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .optional(),
   units: z.enum(["metric", "imperial"]),
   lang: localeQuery.optional(),
 });
@@ -113,6 +118,46 @@ export const nativeNavigationLandmarksResponseSchema = z.looseObject({
     }),
   ),
 });
+
+/** `west,south,east,north`, each number as JavaScript prints it. */
+export const nativeRoadConditionsQuerySchema = z.strictObject({ bbox: z.string().min(7) });
+
+export const nativeRoadConditionsResponseSchema = z.looseObject({
+  features: z.array(
+    z.looseObject({
+      geometry: z.looseObject({ type: z.string() }).nullable(),
+      properties: z.record(z.string(), z.unknown()).nullable(),
+    }),
+  ),
+  partial: z.boolean().optional(),
+  truncated: z.boolean().optional(),
+});
+
+/** `south,west,north,east`, each number as JavaScript prints it. */
+export const nativeNavigationAlertsQuerySchema = z.strictObject({ bbox: z.string().min(7) });
+
+export const nativeNavigationAlertsResponseSchema = z.looseObject({
+  contributors: contributorSchema.optional(),
+  alerts: z.array(
+    z.looseObject({
+      id: z.string(),
+      type: z.string(),
+      speedLimitKmh: z.number().optional(),
+      roads: z.array(
+        z.looseObject({
+          line: z.array(z.tuple([z.number(), z.number()])),
+          anchorIndex: z.number().int().nonnegative(),
+          forward: z.boolean(),
+          backward: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+
+export const nativeCountryQuerySchema = z.strictObject({ lat: decimalQuery, lng: decimalQuery });
+
+export const nativeCountryResponseSchema = z.looseObject({ countryCode: z.string().nullable() });
 
 export const nativeTransitPlanRefreshBodySchema = z.strictObject({
   token: z.string().min(1).max(4_096),

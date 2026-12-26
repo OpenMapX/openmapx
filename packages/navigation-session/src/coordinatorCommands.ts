@@ -6,7 +6,9 @@ import {
   type NativeSnapshot,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { takeOffer } from "./coordinatorRemoteResults";
 import { referenceRequestEffects } from "./ground/groundReferences";
+import { endOffer } from "./ground/groundRouteCheck";
 import {
   type CommandResponse,
   type CoordinatorDeps,
@@ -246,6 +248,8 @@ async function routeCommand(
       return repairTransitWalk(deps, ops, command, now);
     case "transit.action":
       return handleTransitAction(deps, ops, command, now);
+    case "route.offer":
+      return answerRouteOffer(deps, ops, command, now);
     case "settings.update":
       return updateSessionSettings(deps, command, now);
     case "snapshot.request":
@@ -439,6 +443,35 @@ async function replaceSession(
     sessionId: committed.session.sessionId,
     revision: committed.session.revision,
   };
+}
+
+/** An answer to an offer that no longer stands changes nothing; the page sees that in the snapshot. */
+async function answerRouteOffer(
+  deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
+  command: Extract<WebToNativeMessage, { type: "route.offer" }>,
+  now: number,
+): Promise<CommandResponse> {
+  const current = await deps.repository.loadActive(now);
+  if (!current) return errorResponse("no-session");
+  if (command.sessionId !== undefined && command.sessionId !== current.sessionId)
+    return errorResponse("revision-conflict");
+  const { offerId, answer } = command.payload;
+  if (
+    current.kind === "ground" &&
+    current.status === "active" &&
+    current.payload.startPackage.offer?.offerId === offerId
+  ) {
+    if (answer === "accept") {
+      const refused = await takeOffer(deps, ops, current, "userSelected", now);
+      if (refused) return errorResponse(refused);
+    } else {
+      const committed = await ops.commit(current, endOffer(current, now, true), now);
+      if (!committed.ok) return errorResponse(committed.code);
+      await deps.effects.run(committed.effects);
+    }
+  }
+  return requestSnapshot(deps, now);
 }
 
 async function repairTransitWalk(

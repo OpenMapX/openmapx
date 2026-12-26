@@ -1,4 +1,5 @@
 import {
+  type GroundNavigationSettings,
   MOBILE_PROTOCOL_MAX,
   type MobileNavigationSession,
   type WebToNativeMessage,
@@ -14,7 +15,7 @@ import type {
   ScheduledNotification,
   SessionEnded,
 } from "@openmapx/navigation-session";
-import { FakeClock } from "@openmapx/navigation-session/testing";
+import { FakeClock, groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import {
   createNavigationAudio,
   type NativeNavigationAudio,
@@ -741,13 +742,7 @@ export function straightRoutePoint(index: number): readonly [number, number] {
   return nth(STRAIGHT_ROUTE, index);
 }
 
-export function groundStartPackage(
-  settings: Partial<{
-    voiceEnabled: boolean;
-    keepScreenOn: boolean;
-    voiceTiming: "early" | "normal" | "late";
-  }> = {},
-) {
+export function groundStartPackage(settings: Partial<GroundNavigationSettings> = {}) {
   const destination = straightRoutePoint(-1);
   return {
     kind: "ground" as const,
@@ -782,12 +777,7 @@ export function groundStartPackage(
     routeOptions: {},
     locale: "en" as const,
     units: "metric" as const,
-    settings: {
-      voiceEnabled: true,
-      keepScreenOn: true,
-      voiceTiming: "normal" as const,
-      ...settings,
-    },
+    settings: groundSettingsFixture(settings),
   };
 }
 

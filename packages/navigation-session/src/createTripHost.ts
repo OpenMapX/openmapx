@@ -14,9 +14,12 @@ import {
   type LocationDriverPort,
 } from "./effects";
 import { GroundCoastingScheduler } from "./ground/GroundCoastingScheduler";
+import { GroundHazardService } from "./ground/GroundHazardService";
 import { GroundNavigationProcessor } from "./ground/GroundNavigationProcessor";
 import { GroundReferenceService } from "./ground/GroundReferenceService";
 import { GroundRerouteService } from "./ground/GroundRerouteService";
+import { GroundRouteCheckService } from "./ground/GroundRouteCheckService";
+import { offerAcceptAtMs } from "./ground/groundRouteCheck";
 import { NavigationCoordinator } from "./NavigationCoordinator";
 import type { BridgePort, PermissionPort, SessionEnded } from "./navigationCoordinatorTypes";
 import { ProcessorRegistry } from "./processor";
@@ -36,6 +39,9 @@ import { type RefreshOutcome, TransitRefreshService } from "./transit/TransitRef
  * does differently: where the trip is stored, where positions come from, what
  * speaks, what alerts and what keeps the screen on.
  */
+
+/** How long a visible public transport trip goes without a position before it is looked at anyway. */
+const TRANSIT_TICK_MS = 5_000;
 
 /** What every composition over the same stored trip shares. */
 export interface TripCore {
@@ -114,6 +120,8 @@ export function createTripHost(options: TripHostOptions): TripHost {
   let screenHeld = false;
   let reviews = 0;
   let cancelRerouteExpiry = () => {};
+  let cancelOfferDue = () => {};
+  let cancelTransitTick = () => {};
 
   const holdScreen = (wanted: boolean) => {
     if (wanted === screenHeld) return;
@@ -149,6 +157,31 @@ export function createTripHost(options: TripHostOptions): TripHost {
   };
 
   /**
+   * A faster route is offered only while the user can see it, and a trip that
+   * switches by itself takes it once it has stood for a while.
+   */
+  const reviewOffer = (session: MobileNavigationSession | null, visible: boolean) => {
+    cancelOfferDue();
+    cancelOfferDue = () => {};
+    if (session?.kind !== "ground" || !session.payload.startPackage.offer) return;
+    const dueAtMs = visible ? offerAcceptAtMs(session.payload) : now();
+    if (dueAtMs === null) return;
+    const leftMs = dueAtMs - now();
+    if (leftMs <= 0) void coordinator.settleOffer();
+    else cancelOfferDue = schedule(() => reviewOffer(session, visible), leftMs);
+  };
+
+  /** A rider underground gets no position, but what is shown still ages. */
+  const reviewTransitTick = (session: MobileNavigationSession | null) => {
+    cancelTransitTick();
+    cancelTransitTick = () => {};
+    if (session?.kind !== "transit" || session.status !== "active") return;
+    cancelTransitTick = schedule(() => {
+      void coordinator.handleLocationBatch({ locations: [] });
+    }, TRANSIT_TICK_MS);
+  };
+
+  /**
    * Keep-awake and coasting follow the stored trip, not what a page last heard.
    * The screen is held only while the user can see the trip, it is active and
    * tracked, and its keep-screen-on setting is on. The puck coasts only while
@@ -166,10 +199,11 @@ export function createTripHost(options: TripHostOptions): TripHost {
     let wanted = false;
     let session: MobileNavigationSession | null = null;
     const visible = !disposed && options.permissions.isAppActive();
-    if (visible) {
+    if (!disposed) {
       try {
         session = loaded === undefined ? await repository.loadActive(now()) : loaded;
         wanted =
+          visible &&
           session?.status === "active" &&
           session.payload.startPackage.settings.keepScreenOn &&
           (screenHeld || (await driver.isRunning()));
@@ -181,7 +215,9 @@ export function createTripHost(options: TripHostOptions): TripHost {
     if (review !== reviews || disposed) return;
     holdScreen(wanted);
     coaster.sync(session?.kind === "ground" ? session : null, visible ? "active" : "background");
-    reviewRerouteExpiry(session);
+    reviewRerouteExpiry(visible ? session : null);
+    reviewOffer(session, visible);
+    reviewTransitTick(visible ? session : null);
   };
 
   const connectivity = new ConfirmedConnectivity({ driver: options.connectivity, now, schedule });
@@ -204,6 +240,11 @@ export function createTripHost(options: TripHostOptions): TripHost {
     applyReroute: (outcome) => coordinator.applyReroute(outcome),
     references: new GroundReferenceService({ client }),
     applyReferences: (outcome) => coordinator.applyReferences(outcome),
+    hazards: new GroundHazardService({ client }),
+    applyHazards: (outcome) => coordinator.applyHazards(outcome),
+    routeCheck: new GroundRouteCheckService({ client }),
+    applyRouteCheck: (outcome) => coordinator.applyRouteCheck(outcome),
+    visible: () => !disposed && options.permissions.isAppActive(),
     transitRefresh: new TransitRefreshService({ client, now }),
     applyTransitRefresh:
       options.applyTransitRefresh ?? ((outcome) => coordinator.applyTransitRefresh(outcome)),
@@ -268,12 +309,14 @@ export function createTripHost(options: TripHostOptions): TripHost {
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      remote.abortReroutes();
+      remote.abortRouteWork();
       stopApplyingConnectivity();
       stopWatchingConnectivity();
       holdScreen(false);
       coaster.stop();
       cancelRerouteExpiry();
+      cancelOfferDue();
+      cancelTransitTick();
     },
   };
 }

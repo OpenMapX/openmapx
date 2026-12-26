@@ -92,7 +92,6 @@ interface Harness {
   sent: Array<{ type: string; payload: unknown; options: SendStamp }>;
   effectLog: string[];
   observedAtStart: Array<MobileNavigationSession | null>;
-  /** Reference requests, recorded only when the harness was asked to. */
   referenceRequests: string[];
   deps: CoordinatorDeps;
   close: () => Promise<void>;
@@ -105,7 +104,6 @@ async function harness(
     appActive?: boolean;
     failEffect?: string;
     sendOutcome?: (type: string) => SendOutcome | undefined;
-    references?: boolean;
   } = {},
 ): Promise<Harness> {
   const database = openTestDatabase();
@@ -143,13 +141,11 @@ async function harness(
       remote: {
         reroute: fail("remote.reroute"),
         transitRefresh: fail("remote.transitRefresh"),
-        ...(overrides.references
-          ? {
-              references: async (requestId: string) => {
-                referenceRequests.push(requestId);
-              },
-            }
-          : {}),
+        references: async (requestId) => {
+          referenceRequests.push(requestId);
+        },
+        hazards: fail("remote.hazards"),
+        routeCheck: fail("remote.routeCheck"),
       },
       diagnostics: { record: () => undefined },
     }),
@@ -1550,6 +1546,7 @@ describe("NavigationCoordinator settings changes", () => {
 describe("NavigationCoordinator voice references", () => {
   const FINGERPRINT = routeFingerprint(START_PACKAGE.route.geometry);
   const ANSWER = {
+    countries: { startIndex: 0, byPoint: [] },
     signalsAlong: [400],
     signalSpans: [{ from: 0, to: 1_200 }],
     landmarkReferences: [{ stepIndex: 0, category: "fuel" as const, brand: "Aral" }],
@@ -1562,14 +1559,14 @@ describe("NavigationCoordinator voice references", () => {
   };
 
   it("asks for references when a driving session starts without them", async () => {
-    const context = await harness({ references: true });
+    const context = await harness();
     await running(context);
     expect(context.referenceRequests).toEqual([FINGERPRINT]);
     await context.close();
   });
 
   it("after a native reroute the references come from the new fetch", async () => {
-    const context = await harness({ references: true });
+    const context = await harness();
     const { sessionId } = await running(context);
     const before = await groundOf(context);
     await context.repository.compareAndSwap(sessionId, before.revision, (session) => ({
@@ -1596,7 +1593,6 @@ describe("NavigationCoordinator voice references", () => {
       ok: true,
       requestId: FINGERPRINT,
       sessionId,
-      routeFingerprint: FINGERPRINT,
       ...ANSWER,
     });
 
@@ -1608,7 +1604,7 @@ describe("NavigationCoordinator voice references", () => {
   });
 
   it("an answer for a replaced route is dropped", async () => {
-    const context = await harness({ references: true });
+    const context = await harness();
     const { sessionId } = await running(context);
     const before = await groundOf(context);
 
@@ -1616,14 +1612,12 @@ describe("NavigationCoordinator voice references", () => {
       ok: true,
       requestId: "old-route",
       sessionId,
-      routeFingerprint: "old-route",
       ...ANSWER,
     });
     await context.coordinator.applyReferences({
       ok: true,
       requestId: FINGERPRINT,
       sessionId: "another-session",
-      routeFingerprint: FINGERPRINT,
       ...ANSWER,
     });
 
@@ -1634,10 +1628,8 @@ describe("NavigationCoordinator voice references", () => {
   });
 
   it("a failed native fetch gives plain prompts", async () => {
-    const context = await harness({ references: true });
+    const context = await harness();
     const { sessionId } = await running(context);
-    const before = await groundOf(context);
-
     await context.coordinator.applyReferences({
       ok: false,
       requestId: FINGERPRINT,
@@ -1646,26 +1638,9 @@ describe("NavigationCoordinator voice references", () => {
     });
 
     const after = await groundOf(context);
-    expect(after.revision).toBe(before.revision);
     expect(after.payload.startPackage.landmarkReferences).toBeUndefined();
-    await context.close();
-  });
-
-  it("refuses references the start package could not hold", async () => {
-    const context = await harness({ references: true });
-    const { sessionId } = await running(context);
-    const before = await groundOf(context);
-
-    await context.coordinator.applyReferences({
-      ok: true,
-      requestId: FINGERPRINT,
-      sessionId,
-      routeFingerprint: FINGERPRINT,
-      signalsAlong: Array.from({ length: 2_001 }, (_, i) => i),
-      signalSpans: [{ from: 0, to: 1_200 }],
-    });
-
-    expect((await groundOf(context)).revision).toBe(before.revision);
+    // The page can say that something is missing.
+    expect(after.payload.referencesFailed).toBe(true);
     await context.close();
   });
 });

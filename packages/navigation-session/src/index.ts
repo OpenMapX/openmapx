@@ -16,6 +16,7 @@ export { GroundRerouteService } from "./ground/GroundRerouteService";
 export * from "./location/profileKinds";
 export * from "./location/rawLocation";
 export { sanitiseFixes } from "./location/sanitiseFixes";
+export { MemorySessionStore } from "./MemorySessionStore";
 export { NavigationCoordinator } from "./NavigationCoordinator";
 export * from "./navigationCoordinatorTypes";
 export * from "./processor";

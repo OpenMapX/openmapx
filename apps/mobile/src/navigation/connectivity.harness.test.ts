@@ -99,16 +99,16 @@ describe("losing the network on a transit ride", () => {
     await harness.start(transitStartPackageFixture());
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS);
     expect((await transitSession()).connectivity).toBe("online");
-    const revision = (await transitSession()).revision;
+    const sentBefore = harness.sent.length;
 
     harness.phone.connectivity.set("offline");
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS - 1_000);
     harness.phone.connectivity.set("online");
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS * 2);
 
-    const session = await transitSession();
-    expect(session.connectivity).toBe("online");
-    expect(session.revision).toBe(revision);
+    const told = harness.sent.slice(sentBefore).map(({ payload }) => JSON.stringify(payload));
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.filter((payload) => !payload.includes('"connectivity":"online"'))).toEqual([]);
   });
 
   it("applies an outage on the next batch when the app's timers are paused", async () => {
@@ -160,6 +160,6 @@ describe("losing the network on a drive", () => {
     expect(matchRequests()).toBe(requestsWhileOffline + 1);
     const session = await harness.session();
     if (session?.kind !== "ground") throw new Error("no ground session");
-    expect(session.payload.startPackage.capturedLiveSpeedLimits).toEqual([50]);
+    expect(session.payload.startPackage.speedLimits).toEqual([50]);
   });
 });

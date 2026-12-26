@@ -64,7 +64,7 @@ describe("fetchRoadAlerts", () => {
         roads: [{ wayId: 1, line, anchorIndex, forward: true, backward: false }],
       }));
       respond({ alerts, contributors });
-      const raw = await fetchRoadAlerts(BBOX);
+      const raw = (await fetchRoadAlerts(BBOX)) ?? [];
       expect(raw.map((alert) => alert.contributors)).toEqual([contributors, contributors]);
       const projected = projectRoadAlertsOntoRoute(raw, line, cumulativeDistances(line), {
         fromMeters: 0,
@@ -82,11 +82,11 @@ describe("fetchRoadAlerts", () => {
     ]);
   });
 
-  it("answers [] when the request fails", async () => {
+  it("answers null when the request fails, which is not the same as no alert", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("", { status: 502 })),
     );
-    await expect(fetchRoadAlerts(BBOX)).resolves.toEqual([]);
+    await expect(fetchRoadAlerts(BBOX)).resolves.toBeNull();
   });
 });

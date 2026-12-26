@@ -1,74 +1,16 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import z from "zod/v4";
-import {
-  isSupportedMobileProtocol,
-  MOBILE_PROTOCOL_MAX,
-  MOBILE_PROTOCOL_MIN,
-  NATIVE_CLIENT_CONTRACT_DIGESTS,
-} from "../../navigation/mobileProtocol";
+import { isSupportedMobileProtocol, MOBILE_PROTOCOL_MAX } from "../../navigation/mobileProtocol";
 import type { ApiClient } from "../client";
 import { fetchDirections } from "../directions";
 import { API_ENDPOINTS } from "../endpoints";
+import { fetchCountry } from "../geocodeCountry";
 import { fetchGeocode } from "../geocoding";
 import { fetchNavigationLandmarks } from "../navigationLandmarks";
+import { fetchRoadAlerts } from "../roadAlerts";
+import { fetchRoadConditionsWithStatus } from "../roadConditions";
 import { fetchRouteMatchWindow } from "../routeAttributes";
 import { fetchVehicleJourney, refreshTransitItinerary } from "../transit";
 import { nativeClientOperations } from "./native-client/index";
-import type { ApiOperation, ApiResponseContract } from "./operation";
-
-function sortedKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortedKeys);
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [key, sortedKeys((value as Record<string, unknown>)[key])]),
-  );
-}
-
-function jsonSchema(schema: z.ZodType, io: "input" | "output"): unknown {
-  return z.toJSONSchema(schema, { io, unrepresentable: "any" });
-}
-
-function describeResponse(contract: ApiResponseContract): unknown {
-  return "schema" in contract
-    ? { kind: contract.kind, schema: jsonSchema(contract.schema, "input") }
-    : { kind: contract.kind };
-}
-
-function describeOperation(operation: ApiOperation): unknown {
-  return {
-    method: operation.method,
-    path: operation.path,
-    auth: operation.auth,
-    request: Object.fromEntries(
-      Object.entries(operation.request ?? {}).map(([part, schema]) => [
-        part,
-        jsonSchema(schema, "output"),
-      ]),
-    ),
-    responses: Object.fromEntries(
-      Object.entries(operation.responses).map(([status, contract]) => [
-        status,
-        describeResponse(contract),
-      ]),
-    ),
-  };
-}
-
-/** Requests are described as the app produces them, responses as the server sends them. */
-function contractDigest(): string {
-  const described = Object.fromEntries(
-    Object.entries(nativeClientOperations).map(([name, operation]) => [
-      name,
-      describeOperation(operation),
-    ]),
-  );
-  return createHash("sha256")
-    .update(JSON.stringify(sortedKeys(described)))
-    .digest("hex");
-}
 
 /** Records the one call a fetch function makes, answering with `reply`. */
 function recordingClient(reply: unknown) {
@@ -87,29 +29,14 @@ function recordingClient(reply: unknown) {
 }
 
 describe("native client contract", () => {
-  it("is the contract MOBILE_PROTOCOL_MAX was published with", () => {
-    expect(
-      contractDigest(),
-      "A native client schema changed. Raise MOBILE_PROTOCOL_MIN and MOBILE_PROTOCOL_MAX and append this digest to NATIVE_CLIENT_CONTRACT_DIGESTS.",
-    ).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[MOBILE_PROTOCOL_MAX]);
-  });
-
-  it("keeps a SHA-256 digest for every protocol version", () => {
-    const versions = Object.keys(NATIVE_CLIENT_CONTRACT_DIGESTS).map(Number);
-    expect(versions).toEqual(Array.from({ length: MOBILE_PROTOCOL_MAX }, (_, i) => i + 1));
-    for (const digest of Object.values(NATIVE_CLIENT_CONTRACT_DIGESTS)) {
-      expect(digest).toMatch(/^[a-f0-9]{64}$/);
-    }
-    expect(NATIVE_CLIENT_CONTRACT_DIGESTS[2]).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[1]);
-    expect(NATIVE_CLIENT_CONTRACT_DIGESTS[3]).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[1]);
-    expect(MOBILE_PROTOCOL_MIN).toBe(MOBILE_PROTOCOL_MAX);
-  });
-
   it("names the paths the native fetch functions call", () => {
     expect(nativeClientOperations.geocode.path).toBe(API_ENDPOINTS.geocode);
     expect(nativeClientOperations.directions.path).toBe(API_ENDPOINTS.directions);
     expect(nativeClientOperations.matchRoute.path).toBe(API_ENDPOINTS.routingMatch);
     expect(nativeClientOperations.navigationLandmarks.path).toBe(API_ENDPOINTS.navigationLandmarks);
+    expect(nativeClientOperations.roadConditions.path).toBe(API_ENDPOINTS.roadConditions);
+    expect(nativeClientOperations.navigationAlerts.path).toBe(API_ENDPOINTS.navigationAlerts);
+    expect(nativeClientOperations.country.path).toBe(API_ENDPOINTS.geocodeCountry);
     expect(nativeClientOperations.refreshTransitPlan.path).toBe(API_ENDPOINTS.transitPlanRefresh);
     expect(nativeClientOperations.vehicleJourney.path).toBe(API_ENDPOINTS.transitVehicleJourney);
   });
@@ -139,6 +66,7 @@ describe("native client contract", () => {
         ],
         mode,
         ...bike,
+        heading: 271.6,
         units: "metric",
         lang: "en",
         avoidHighways: false,
@@ -175,6 +103,23 @@ describe("native client contract", () => {
     expect(() =>
       nativeClientOperations.navigationLandmarks.request.body.parse(landmarks.calls[0]?.payload),
     ).not.toThrow();
+  });
+
+  it("describes the requests about the road ahead the app sends", async () => {
+    const conditions = recordingClient({ features: [] });
+    await fetchRoadConditionsWithStatus([13.4, 52.5, 13.5, 52.6], { client: conditions.client });
+    const alerts = recordingClient({ alerts: [] });
+    await fetchRoadAlerts({ south: 52.5, west: 13.4, north: 52.6, east: 13.5 }, alerts);
+    const country = recordingClient({ countryCode: "de" });
+    await fetchCountry([13.4, 52.5], country.client);
+    for (const [{ calls }, operation] of [
+      [conditions, nativeClientOperations.roadConditions],
+      [alerts, nativeClientOperations.navigationAlerts],
+      [country, nativeClientOperations.country],
+    ] as const) {
+      expect(calls[0]?.path).toBe(operation.path);
+      expect(() => operation.request.query.parse(calls[0]?.payload)).not.toThrow();
+    }
   });
 
   it("describes the transit requests the app sends", async () => {

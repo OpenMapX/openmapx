@@ -1,4 +1,5 @@
 import {
+  collectActiveAlerts,
   continuingRideFor,
   nextTransferFor,
   type TransitMobileSession,
@@ -8,8 +9,8 @@ import {
   transitBoardPrompt,
   type VoiceCue,
 } from "@openmapx/core/navigation";
-import { formatNavigationCue, type NavigationCueIntent } from "@openmapx/i18n";
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import { createTranslator, formatNavigationCue, type NavigationCueIntent } from "@openmapx/i18n";
+import type { ServiceAlert, TripLeg } from "@openmapx/mobility-core/transit";
 import type { SessionEffect } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
 
@@ -252,18 +253,44 @@ export function transitWalkCueEffect(
 }
 
 /**
- * Whether a feed alert may be spoken at all.
- *
- * Only an alert attached to the active itinerary, only at the top severities,
- * and only its short text. A description or a URL is never read aloud: it is
- * arbitrary length, arbitrary content, and often HTML.
+ * The news about the rest of the trip, once: a ride that is cancelled, else the
+ * most severe alert. Whatever is being spoken finishes first, because the news
+ * matters longer than the prompt to get off does.
  */
-export function speakableAlertText(alert: {
-  id?: unknown;
-  severity?: unknown;
-  header?: unknown;
-}): string | null {
-  if (typeof alert.id !== "string" || alert.id.length === 0) return null;
-  if (alert.severity !== "critical" && alert.severity !== "severe") return null;
-  return boundedName(alert.header, MAX_ALERT_TEXT_LENGTH);
+export function transitAlertCueEffect(
+  session: TransitMobileSession,
+  currentLegIndex: number,
+): TransitCueEffect | null {
+  const { sessionId, locale } = session;
+  const legs = legsOf(session);
+  const cancelled = legs.find((leg, i) => i >= currentLegIndex && leg.cancelled && leg.route);
+  const line = boundedName(cancelled?.route?.shortName || cancelled?.route?.longName);
+  const alert = cancelled ? null : collectActiveAlerts(legs, currentLegIndex)[0];
+  const text = line
+    ? createTranslator(locale, "navigation")("legCancelled", { line })
+    : alert && speakableAlertText(alert);
+  if (!text) return null;
+  const subject = cancelled ? `cancel:${cancelled.tripId ?? line}` : alert?.id;
+  // The same news about a replaced itinerary is no news.
+  const cueId = `${sessionId}:transit:alert:${subject}`.slice(0, MAX_CUE_ID_LENGTH);
+  return {
+    cueId,
+    critical: false,
+    effect: { kind: "speak", cueId, text, locale, wait: true },
+  };
+}
+
+/**
+ * The text a feed's alert may be spoken with, or null.
+ *
+ * Only at the top severities, and only its short text. A description or a URL
+ * is never read aloud: it is arbitrary length, arbitrary content, and often HTML.
+ */
+export function speakableAlertText({
+  severity,
+  title,
+  ttsTitle,
+}: Pick<ServiceAlert, "severity" | "title" | "ttsTitle">): string | null {
+  if (severity !== "critical" && severity !== "severe") return null;
+  return boundedName(ttsTitle ?? title, MAX_ALERT_TEXT_LENGTH);
 }

@@ -16,13 +16,19 @@ import {
 } from "./coordinatorLocation";
 import {
   commitOverdueReroute,
-  commitReferencesOutcome,
   commitRerouteOutcome,
+  commitRouteAnswer,
   commitTransitRefreshOutcome,
+  settleDueOffer,
 } from "./coordinatorRemoteResults";
 import type { CoastOrigin } from "./ground/GroundCoastingScheduler";
+import type { HazardOutcome } from "./ground/GroundHazardService";
 import type { ReferenceOutcome } from "./ground/GroundReferenceService";
 import type { RerouteOutcome } from "./ground/GroundRerouteService";
+import type { RouteCheckOutcome } from "./ground/GroundRouteCheckService";
+import { applyGroundHazards } from "./ground/groundHazards";
+import { applyGroundReferences } from "./ground/groundReferences";
+import { applyRouteCheck } from "./ground/groundRouteCheck";
 import type { RawLocation } from "./location/sanitiseFixes";
 import type {
   CommandResponse,
@@ -271,16 +277,51 @@ export class NavigationCoordinator {
     });
   }
 
+  /** Applies what the map knows about the roads of the followed route. */
+  applyReferences(outcome: ReferenceOutcome): Promise<void> {
+    return this.applyRouteAnswer("references", (session, nowMs) =>
+      applyGroundReferences(session, outcome, nowMs),
+    );
+  }
+
+  /** Applies what lies on the road ahead. */
+  applyHazards(outcome: HazardOutcome): Promise<void> {
+    return this.applyRouteAnswer("hazards", (session, nowMs) =>
+      applyGroundHazards(session, outcome, nowMs),
+    );
+  }
+
+  /** Applies what the router would plan now. */
+  applyRouteCheck(outcome: RouteCheckOutcome): Promise<void> {
+    return this.applyRouteAnswer("route-check", (session, nowMs) =>
+      applyRouteCheck(session, outcome, nowMs, this.deps.permissions.isAppActive()),
+    );
+  }
+
   /**
-   * Applies a voice-reference answer. Like a reroute it ran outside the queue;
-   * it is committed only for the session and route it was fetched for.
+   * An answer about the followed route. Like a reroute it ran outside the
+   * queue; it is committed only for the session and route it was asked for.
    */
-  async applyReferences(outcome: ReferenceOutcome): Promise<void> {
-    await this.queue.run(async () => {
+  private applyRouteAnswer(
+    scope: string,
+    apply: (session: MobileNavigationSession, nowMs: number) => ProcessorMutation | null,
+  ): Promise<void> {
+    return this.queue.run(async () => {
       try {
-        await commitReferencesOutcome(this.deps, this.sessionOps, outcome);
+        await commitRouteAnswer(this.deps, this.sessionOps, apply);
       } catch {
-        this.deps.diagnostics.record("typed.error", { scope: "references" });
+        this.deps.diagnostics.record("typed.error", { scope });
+      }
+    });
+  }
+
+  /** Takes an offered route whose time is up, and withdraws an offer nobody can see. */
+  settleOffer(): Promise<void> {
+    return this.queue.run(async () => {
+      try {
+        await settleDueOffer(this.deps, this.sessionOps);
+      } catch {
+        this.deps.diagnostics.record("typed.error", { scope: "route-offer" });
       }
     });
   }

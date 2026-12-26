@@ -68,12 +68,10 @@ describe("validateGroundStartPackage", () => {
     expect(result).toEqual({ ok: false, code: "invalid-package" });
   });
 
-  it("rejects a route with no steps to announce", () => {
-    const result = validateGroundStartPackage(
-      startPackage({ route: routeWith({ steps: [] }) as never }),
-    );
-
-    expect(result).toEqual({ ok: false, code: "missing-steps" });
+  it("accepts a route without steps, which is guided along without prompts", () => {
+    expect(
+      validateGroundStartPackage(startPackage({ route: routeWith({ steps: [] }) as never })).ok,
+    ).toBe(true);
   });
 
   it("rejects an alternative for a different mode", () => {
@@ -102,26 +100,16 @@ describe("validateGroundStartPackage", () => {
     expect(validateGroundStartPackage(startPackage({ destinationWaypoints: many })).ok).toBe(false);
   });
 
-  it("rejects captured speed limits that do not line up with the segments", () => {
-    // Two geometry points is one segment; three limits describe a different road.
-    const result = validateGroundStartPackage(
-      startPackage({ capturedLiveSpeedLimits: [50, 50, 50] }),
-    );
+  it("leaves out what it does not know, such as what was learned about another route", () => {
+    const result = validateGroundStartPackage({ ...startPackage(), signalsAlong: [400] });
 
-    expect(result).toEqual({ ok: false, code: "speed-limit-length-mismatch" });
-  });
-
-  it("accepts captured speed limits of exactly the segment count", () => {
-    expect(validateGroundStartPackage(startPackage({ capturedLiveSpeedLimits: [50] })).ok).toBe(
-      true,
-    );
+    expect(result.ok && result.startPackage).not.toHaveProperty("signalsAlong");
   });
 
   it.each([
     ["a missing package", undefined],
     ["a non-object", "route"],
     ["an empty object", {}],
-    ["an unknown extra field", { ...startPackage(), sneaky: true }],
   ])("rejects %s", (_label, value) => {
     expect(validateGroundStartPackage(value)).toEqual({ ok: false, code: "invalid-package" });
   });

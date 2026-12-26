@@ -3,6 +3,7 @@ import {
   carDestinationsSchema,
   MOBILE_PROTOCOL_MAX,
 } from "@openmapx/core/navigation";
+import { groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import { getDatabase } from "../storage/database";
 import { migrateSessionSchema } from "../storage/migrations";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
@@ -24,10 +25,7 @@ const payload = carDestinationsSchema.parse({
   avoidHighways: false,
   avoidTolls: false,
   avoidFerries: false,
-  avoidClosures: false,
-  voiceEnabled: true,
-  keepScreenOn: true,
-  voiceTiming: "normal",
+  settings: groundSettingsFixture(),
 });
 
 it("persists minimal scoped places, replaces accounts, clears on logout and instance changes", async () => {

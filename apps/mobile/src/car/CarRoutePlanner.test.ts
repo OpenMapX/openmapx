@@ -1,6 +1,6 @@
 import { carDestinationsSchema, MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { ApiClientError, createApiClient, fetchDirections } from "@openmapx/core/navigation/api";
-import { groundSessionFixture } from "@openmapx/navigation-session/testing";
+import { groundSessionFixture, groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import { createLocationDriver } from "../location/createLocationDriver";
 import { CarRoutePlanner } from "./CarRoutePlanner";
 
@@ -19,10 +19,7 @@ const preferences = carDestinationsSchema.parse({
   avoidHighways: true,
   avoidTolls: true,
   avoidFerries: false,
-  avoidClosures: true,
-  voiceEnabled: true,
-  keepScreenOn: true,
-  voiceTiming: "normal",
+  settings: groundSettingsFixture({ avoidIncidents: true }),
 });
 const destination = { id: "d", label: "Place", coordinates: [13, 52] };
 beforeEach(() => jest.clearAllMocks());

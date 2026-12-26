@@ -5,10 +5,12 @@
 // `headlessBoundary.test.ts` bundles this barrel and fails on any of those, and
 // `pnpm mobile:bundle:check` repeats the check against the real Metro graph.
 
-export { encodeJourneyIntent } from "../routing/journeyIntent";
+export { encodeJourneyIntent, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyIntent";
+export type { LngLat } from "../types/geometry";
 export type { Route } from "../types/routing";
 // Guidance distance rounding, here so the mobile shell needn't load the core root.
 export {
+  formatDuration,
   formatMeasurementDistance,
   type MeasurementDistanceParts,
   measurementDistanceParts,
@@ -76,10 +78,9 @@ export {
 export type {
   BuildGroundPackageInput,
   BuildGroundPackageResult,
-  GroundNavigationSettings,
   GroundPackageError,
 } from "./groundPackage";
-export { buildGroundNavigationPackage } from "./groundPackage";
+export { buildGroundNavigationPackage, fittingAlternatives } from "./groundPackage";
 export {
   COAST_START_DELAY_MS,
   COAST_TICK_MS,
@@ -120,6 +121,7 @@ export {
   type VoiceTiming,
   withheldReroute,
 } from "./groundSessionPolicy";
+export { type GroundNavigationSettings, groundNavigationSettingsSchema } from "./groundSettings";
 export {
   type GuidanceIconName,
   type GuidanceLaneArrow,
@@ -210,7 +212,6 @@ export {
   type MobileBridgeEnvelope,
   type MobileBridgeMessage,
   mobileBridgeMessageSchema,
-  NATIVE_CLIENT_CONTRACT_DIGESTS,
   NATIVE_TO_WEB_TYPES,
   type NativeCapabilities,
   type NativeToWebMessage,
@@ -240,6 +241,7 @@ export {
 export {
   appendToLedger,
   type GroundMobileSession,
+  type GuidedRoute,
   isMobileSessionExpired,
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,
@@ -251,6 +253,8 @@ export {
   parseMobileSession,
   parseMobileSessionState,
   type RedactedSession,
+  type RoadHazards,
+  type RouteOffer,
   redactSessionForDiagnostics,
   type SessionParseResult,
   type TransitMobileSession,
@@ -258,6 +262,7 @@ export {
 export * from "./nativeArchive";
 export * from "./nativeIntake";
 export {
+  type ActiveRouteAlert,
   type GroundFullSnapshot,
   type GroundProgressSnapshot,
   type GroundSnapshotWire,
@@ -390,8 +395,8 @@ export {
 } from "./routeStopDetours";
 export {
   type RouteTiming,
+  routeTimingFrom,
   timedDurationRemaining,
-  withPlannedTiming,
   withRouteTiming,
 } from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";

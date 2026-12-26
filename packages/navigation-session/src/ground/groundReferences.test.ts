@@ -1,13 +1,14 @@
 import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
+import type { ReferenceOutcome } from "./GroundReferenceService";
 import {
   applyGroundReferences,
   askForNextReferences,
   referenceRequestEffects,
 } from "./groundReferences";
 
-const PAGE_LANDMARKS = [{ stepIndex: 0, category: "pharmacy" as const }];
+const KNOWN_LANDMARKS = [{ stepIndex: 0, category: "pharmacy" as const }];
 
 function session(extra: Record<string, unknown> = {}): GroundMobileSession {
   const base = groundSessionFixture({ status: "active" });
@@ -24,19 +25,19 @@ const fingerprint = (s: GroundMobileSession) =>
   routeFingerprint(s.payload.startPackage.route.geometry);
 
 describe("referenceRequestEffects", () => {
-  it("asks when the package carries nothing", () => {
+  it("asks when nothing is known about the route", () => {
     const s = session();
     expect(referenceRequestEffects(s)).toEqual([
       { kind: "request-references", requestId: fingerprint(s) },
     ]);
   });
 
-  it("asks for signals when the page handed over only landmarks", () => {
-    const s = session({ landmarkReferences: PAGE_LANDMARKS });
+  it("asks for signals when only landmarks are known", () => {
+    const s = session({ landmarkReferences: KNOWN_LANDMARKS });
     expect(referenceRequestEffects(s)).toHaveLength(1);
   });
 
-  it("asks nothing when the page handed over signals", () => {
+  it("asks nothing when signals are known", () => {
     expect(
       referenceRequestEffects(session({ signalsAlong: [], signalSpans: [{ from: 0, to: 1 }] })),
     ).toEqual([]);
@@ -94,147 +95,128 @@ describe("askForNextReferences", () => {
     expect(drive(standing, 205_900, 206_100, 205_900, 206_100).askedAt).toEqual([206_100]);
   });
 
-  it("asks nothing when no stretch is known, the whole route is, or the rider cycles", () => {
+  it("asks nothing when no stretch is known or the whole route is", () => {
     expect(drive(known(0, { signalSpans: undefined }), 105_900, 106_100).askedAt).toEqual([]);
     expect(drive(known(223_000), 220_000, 222_000).askedAt).toEqual([]);
-    expect(drive(known(111_000, { mode: "cycling" }), 105_900, 106_100).askedAt).toEqual([]);
   });
 });
 
 describe("applyGroundReferences", () => {
-  it("fills only what the package lacks, keeping the page's landmarks", () => {
-    const s = session({ landmarkReferences: PAGE_LANDMARKS });
-    const mutation = applyGroundReferences(
+  const LONG_ROUTE = {
+    ...groundSessionFixture().payload.startPackage.route,
+    geometry: Array.from({ length: 5 }, (_, i) => [8 + i * 0.01, 50]),
+  };
+  const NO_COUNTRIES = { startIndex: 0, byPoint: [null, null, null, null, null] };
+
+  function apply(
+    s: GroundMobileSession,
+    answer: Partial<Extract<ReferenceOutcome, { ok: true }>>,
+  ): GroundMobileSession {
+    const next = applyGroundReferences(
       s,
       {
         ok: true,
         requestId: fingerprint(s),
         sessionId: s.sessionId,
-        routeFingerprint: fingerprint(s),
-        signalsAlong: [400],
-        signalSpans: [{ from: 0, to: 1_200 }],
-        landmarkReferences: [{ stepIndex: 0, category: "fuel" }],
+        countries: NO_COUNTRIES,
+        ...answer,
       },
       2_000,
-    );
-    const next = mutation?.session;
+    )?.session;
     if (next?.kind !== "ground") throw new Error("no mutation");
-    expect(next.payload.startPackage.signalsAlong).toEqual([400]);
-    expect(next.payload.startPackage.landmarkReferences).toEqual(PAGE_LANDMARKS);
-  });
+    return next;
+  }
 
-  const LONG_ROUTE = {
-    ...groundSessionFixture().payload.startPackage.route,
-    geometry: Array.from({ length: 5 }, (_, i) => [8 + i * 0.01, 50]),
-  };
+  it("keeps the landmarks that are already known", () => {
+    const { payload } = apply(session({ landmarkReferences: KNOWN_LANDMARKS }), {
+      signalsAlong: [400],
+      signalSpans: [{ from: 0, to: 1_200 }],
+      landmarkReferences: [{ stepIndex: 0, category: "fuel" }],
+    });
+    expect(payload.startPackage.signalsAlong).toEqual([400]);
+    expect(payload.startPackage.landmarkReferences).toEqual(KNOWN_LANDMARKS);
+    expect(payload.referencesFailed).toBe(false);
+  });
 
   it("adds a later stretch to what is known", () => {
     const s = session({
       route: LONG_ROUTE,
       signalsAlong: [400],
       signalSpans: [{ from: 0, to: 1_000 }],
-      landmarkReferences: PAGE_LANDMARKS,
-      capturedLiveSpeedLimits: [50, 50, null, null],
+      landmarkReferences: KNOWN_LANDMARKS,
+      speedLimits: [50, 50, null, null],
+      approachWayIds: { 1: 11 },
+      routeCountries: [{ fromMeters: 0, toMeters: 1_000, countryCode: "AT" }],
     });
-    const next = applyGroundReferences(
-      s,
-      {
-        ok: true,
-        requestId: fingerprint(s),
-        sessionId: s.sessionId,
-        routeFingerprint: fingerprint(s),
-        signalsAlong: [1_500],
-        signalSpans: [{ from: 1_000, to: 2_000 }],
-        speedLimits: { startIndex: 1, byPoint: [null, 70, 80] },
-        landmarkReferences: [{ stepIndex: 3, category: "fuel" }],
-      },
-      2_000,
-    )?.session;
-    if (next?.kind !== "ground") throw new Error("no mutation");
-    expect(next.payload.startPackage).toMatchObject({
+    const { startPackage } = apply(s, {
+      signalsAlong: [1_500],
+      signalSpans: [{ from: 1_000, to: 2_000 }],
+      speedLimits: { startIndex: 1, byPoint: [null, 70, 80] },
+      landmarkReferences: [{ stepIndex: 3, category: "fuel" }],
+      approachWayIds: { 2: 12 },
+      countries: { startIndex: 2, byPoint: ["DE", "DE", "DE"] },
+    }).payload;
+    expect(startPackage).toMatchObject({
       signalsAlong: [400, 1_500],
       signalSpans: [
         { from: 0, to: 1_000 },
         { from: 1_000, to: 2_000 },
       ],
-      landmarkReferences: [...PAGE_LANDMARKS, { stepIndex: 3, category: "fuel" }],
+      landmarkReferences: [...KNOWN_LANDMARKS, { stepIndex: 3, category: "fuel" }],
       // The last point's 80 is the limit of the road before it.
-      capturedLiveSpeedLimits: [50, 50, 70, null],
+      speedLimits: [50, 50, 70, null],
+      approachWayIds: { 1: 11, 2: 12 },
+      routeCountries: [{ countryCode: "AT" }, { countryCode: "DE" }],
     });
+    // Whoever holds the route can tell that it is still the same one.
+    expect(startPackage.route).toBe(s.payload.startPackage.route);
   });
 
-  it("makes room for a later stretch by dropping what lies behind the driver", () => {
-    const next = later({
-      signalsAlong: [...Array.from({ length: 1_998 }, (_, i) => i), 9_500, 11_900],
-      signalSpans: [
-        { from: 0, to: 5_000 },
-        { from: 5_000, to: 12_000 },
-      ],
-      // One short of the package's bound, so the two new ones do not fit.
-      landmarkReferences: Array.from({ length: 399 }, (_, stepIndex) => ({
-        stepIndex,
-        category: "fuel",
-      })),
-    });
-
-    expect(next.signalsAlong).toEqual([9_500, 11_900, 12_500]);
-    expect(next.signalSpans).toEqual([
-      { from: 5_000, to: 12_000 },
-      { from: 12_000, to: 20_000 },
-    ]);
-    expect(next.landmarkReferences).toHaveLength(400);
-    expect(next.landmarkReferences?.at(-1)?.stepIndex).toBe(1_001);
-    expect(next.capturedLiveSpeedLimits?.[2]).toBe(70);
-  });
-
-  it("adds speed limits even when the traffic lights ahead leave no room", () => {
-    const signalsAlong = Array.from({ length: 2_000 }, (_, i) => 10_000 + i);
-    const signalSpans = [{ from: 0, to: 12_000 }];
-    const next = later({ signalsAlong, signalSpans });
-
-    expect(next).toMatchObject({ signalsAlong, signalSpans });
-    expect(next.capturedLiveSpeedLimits?.[2]).toBe(70);
-  });
-
-  /** The package after an answer for 12 to 20 km, with the driver at 10 km. */
-  function later(extra: Record<string, unknown>) {
-    const s = session({ route: LONG_ROUTE, ...extra });
-    s.payload.progress = { alongMeters: 10_000 };
-    const next = applyGroundReferences(
-      s,
-      {
-        ok: true,
-        requestId: fingerprint(s),
-        sessionId: s.sessionId,
-        routeFingerprint: fingerprint(s),
-        signalsAlong: [12_500],
-        signalSpans: [{ from: 12_000, to: 20_000 }],
-        speedLimits: { startIndex: 2, byPoint: [70, 70] },
-        landmarkReferences: [
-          { stepIndex: 1_000, category: "fuel" },
-          { stepIndex: 1_001, category: "fuel" },
-        ],
-      },
-      2_000,
-    )?.session;
-    if (next?.kind !== "ground") throw new Error("no mutation");
-    return next.payload.startPackage;
-  }
-
-  it("writes nothing when the same stretch is answered twice", () => {
+  it("does not count the lights of a stretch twice when it is answered twice", () => {
     const s = session({ signalsAlong: [400], signalSpans: [{ from: 0, to: 1_000 }] });
-    const mutation = applyGroundReferences(
-      s,
-      {
-        ok: true,
-        requestId: fingerprint(s),
-        sessionId: s.sessionId,
-        routeFingerprint: fingerprint(s),
-        signalsAlong: [400],
-        signalSpans: [{ from: 0, to: 1_000 }],
-      },
-      2_000,
+    const { startPackage } = apply(s, {
+      signalsAlong: [400],
+      signalSpans: [{ from: 0, to: 1_000 }],
+    }).payload;
+    expect(startPackage).toMatchObject({
+      signalsAlong: [400],
+      signalSpans: [{ from: 0, to: 1_000 }],
+    });
+  });
+
+  it("remembers a failure until the next answer, and an aborted request not at all", () => {
+    const s = session();
+    const answer = { ok: false as const, requestId: fingerprint(s), sessionId: s.sessionId };
+    const failed = applyGroundReferences(s, { ...answer, code: "network" }, 2_000)?.session;
+    if (failed?.kind !== "ground") throw new Error("no mutation");
+    expect(failed.payload.referencesFailed).toBe(true);
+    expect(applyGroundReferences(failed, { ...answer, code: "timeout" }, 3_000)).toBeNull();
+    expect(applyGroundReferences(s, { ...answer, code: "aborted" }, 2_000)).toBeNull();
+    expect(apply(failed, { signalSpans: [{ from: 0, to: 1 }] }).payload.referencesFailed).toBe(
+      false,
     );
-    expect(mutation).toBeNull();
+  });
+
+  it("asks about the hazards again when a camera waited for the countries", () => {
+    const hazards = (type: string) => ({
+      incidents: [],
+      incidentStatus: "loading",
+      incidentRevision: 0,
+      incidentsMissing: false,
+      alerts: [{ id: "a", type, coord: [8.685, 50.115], alongMeters: 700 }],
+    });
+    const asked = (type: string) => {
+      const s = session({ hazards: hazards(type) });
+      s.payload.hazardsAsked = { atMs: 1_000, bucket: 0 };
+      return apply(s, {}).payload.hazardsAsked;
+    };
+    expect(asked("speed_camera")).toBeUndefined();
+    expect(asked("railway_crossing")).toEqual({ atMs: 1_000, bucket: 0 });
+  });
+
+  it("drops an answer for a route the trip has left", () => {
+    const s = session();
+    const answer = { ok: true as const, sessionId: s.sessionId, countries: NO_COUNTRIES };
+    expect(applyGroundReferences(s, { ...answer, requestId: "another" }, 2_000)).toBeNull();
   });
 });

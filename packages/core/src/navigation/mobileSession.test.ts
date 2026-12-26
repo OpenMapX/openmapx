@@ -21,7 +21,7 @@ function line(index: number): [number, number] {
 
 function groundSession(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "ground",
     sessionId: "s-1",
     revision: 1,
@@ -51,7 +51,16 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
         routeOptions: {},
         locale: "en",
         units: "metric",
-        settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+        settings: {
+          voiceEnabled: true,
+          keepScreenOn: true,
+          voiceTiming: "normal",
+          speedCameraAlerts: true,
+          incidentAlerts: true,
+          avoidIncidents: true,
+          fasterRoutes: true,
+          autoSwitchFasterRoutes: false,
+        },
       },
       tickState: { offRouteScore: 0, lastRerouteAtMs: null, rerouteBackoffMs: 0, spokenCues: [] },
       progress: null,
@@ -67,7 +76,7 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
 
 function transitSession(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "transit",
     sessionId: "s-2",
     revision: 3,
@@ -218,7 +227,7 @@ describe("a session stored apart from its start package", () => {
       return result.ok ? null : result.code;
     };
 
-    expect(code({ ...state, schemaVersion: 3 })).toBe("unsupported-schema");
+    expect(code({ ...state, schemaVersion: 4 })).toBe("unsupported-schema");
     expect(code({ ...state, revision: -1 })).toBe("invalid-session");
     expect(code({ ...state, updatedAtMs: NOW - 1 })).toBe("invalid-session");
     expect(code({ ...state, payload: { ...state.payload, track: [] } })).toBe("invalid-session");
@@ -256,7 +265,7 @@ describe("expiry", () => {
 
 describe("corrupt and inconsistent records", () => {
   it("reports an unsupported schema version distinctly, so it can be quarantined", () => {
-    const result = parseMobileSession(groundSession({ schemaVersion: 3 }));
+    const result = parseMobileSession(groundSession({ schemaVersion: 2 }));
     expect(result).toEqual({ ok: false, code: "unsupported-schema" });
   });
 

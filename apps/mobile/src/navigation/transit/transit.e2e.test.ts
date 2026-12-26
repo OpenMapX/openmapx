@@ -101,6 +101,9 @@ function build(
       remote: {
         reroute: async () => undefined,
         transitRefresh: async () => undefined,
+        references: async () => undefined,
+        hazards: async () => undefined,
+        routeCheck: async () => undefined,
       },
       diagnostics: { record: () => undefined },
     }),

@@ -2,8 +2,7 @@ import type { GroundMobileSession } from "@openmapx/core/navigation";
 import { parseMobileSession } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { applySettingsPatch } from "../sessionSettings";
-import { groundSessionFixture } from "../testing/groundFixture";
-import { nth } from "../testing/nth";
+import { groundSessionFixture, groundSettingsFixture } from "../testing/groundFixture";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
 
 const NOW = 1_700_000_100_000;
@@ -90,7 +89,6 @@ describe("validateGroundReplacement", () => {
   });
 
   it.each([
-    ["a route with no steps", { route: { ...replacement().route, steps: [] } }, "missing-steps"],
     [
       "a route whose mode disagrees",
       { route: { ...replacement().route, mode: "cycling" } },
@@ -107,7 +105,6 @@ describe("validateGroundReplacement", () => {
     ["nothing", undefined],
     ["a string", "route"],
     ["an empty object", {}],
-    ["an unknown field", { ...replacement(), sneaky: true }],
   ])("refuses %s", (_label, value) => {
     expect(validateGroundReplacement(advancedSession(), value)).toEqual({
       ok: false,
@@ -117,7 +114,7 @@ describe("validateGroundReplacement", () => {
 });
 
 describe("applyGroundReplacement", () => {
-  it("commits the copied itinerary, resets geometry state and preserves journey history", () => {
+  it("commits the itinerary, resets geometry state and preserves journey history", () => {
     const waypoints: Array<[number, number]> = [
       [8.7, 50.15],
       [8.71, 50.11],
@@ -149,10 +146,6 @@ describe("applyGroundReplacement", () => {
     expect(next.cueLedger).toEqual({ spoken: ["old-cue"], events: ["old-event"] });
     expect(mutation.effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
     expect(parseMobileSession(JSON.stringify(next)).ok).toBe(true);
-    nth(waypoints, 1)[0] = 9;
-    source.route.geometry.push([9.99, 49.99]);
-    expect(next.payload.startPackage.destinationWaypoints[1]).toEqual([8.71, 50.11]);
-    expect(next.payload.startPackage.route.geometry).toEqual(GEOMETRY.slice(0, 20));
   });
 
   it("keeps the settings the session has now, not the ones the route was asked for with", () => {
@@ -169,6 +162,7 @@ describe("applyGroundReplacement", () => {
       .session as GroundMobileSession;
 
     expect(next.payload.startPackage.settings).toEqual({
+      ...groundSettingsFixture(),
       voiceEnabled: false,
       keepScreenOn: false,
       voiceTiming: "early",

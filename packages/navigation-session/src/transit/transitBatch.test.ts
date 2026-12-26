@@ -410,7 +410,7 @@ describe("processTransitBatch speech", () => {
     rider.tap("board");
     expect(rider.at(8.641)).toEqual(["Stay on board at Messe, this service continues as the U4"]);
     rider.refresh({ cancelled: true });
-    expect(rider.at(8.6405)).toEqual(["Get off at the next stop, Messe"]);
+    expect(rider.at(8.6405)).toEqual(["Get off at the next stop, Messe", "U4 is canceled"]);
     expect(rider.at(8.64)).toEqual([]);
   });
 

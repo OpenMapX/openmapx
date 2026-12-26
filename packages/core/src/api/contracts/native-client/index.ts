@@ -21,12 +21,12 @@ const errors = {
 };
 
 /**
- * The API operations an installed app calls without a WebView: from CarPlay
- * and Android Auto, and from the headless navigation task. A store binary keeps
- * calling them for as long as it stays installed, so they are versioned by
- * `MOBILE_PROTOCOL_MAX` and every request names that version in
- * `MOBILE_PROTOCOL_HEADER`. A schema change here raises the protocol: the
- * digest committed beside the protocol constants must match this family.
+ * The API operations a trip calls. The installed app makes these calls without
+ * a WebView: from CarPlay and Android Auto, and from the headless navigation
+ * task. A store binary keeps calling them for as long as it stays installed, so
+ * they are versioned by `MOBILE_PROTOCOL_MAX` and every request of the app names
+ * that version in `MOBILE_PROTOCOL_HEADER`. What may change without raising the
+ * protocol is said beside its constants.
  */
 export const nativeClientOperations = {
   geocode: {
@@ -60,6 +60,31 @@ export const nativeClientOperations = {
     auth: "public",
     request: { body: s.nativeNavigationLandmarksBodySchema },
     responses: { ...errors, 200: json(s.nativeNavigationLandmarksResponseSchema) },
+  },
+  roadConditions: {
+    method: "GET",
+    path: "/api/integrations/road-conditions/events",
+    auth: "public",
+    request: { query: s.nativeRoadConditionsQuerySchema },
+    responses: {
+      ...errors,
+      404: json(s.nativeErrorSchema),
+      200: json(s.nativeRoadConditionsResponseSchema),
+    },
+  },
+  navigationAlerts: {
+    method: "GET",
+    path: "/api/integrations/routing/navigation/alerts",
+    auth: "public",
+    request: { query: s.nativeNavigationAlertsQuerySchema },
+    responses: { ...errors, 200: json(s.nativeNavigationAlertsResponseSchema) },
+  },
+  country: {
+    method: "GET",
+    path: "/api/integrations/geocoding/geocode/country",
+    auth: "public",
+    request: { query: s.nativeCountryQuerySchema },
+    responses: { ...errors, 200: json(s.nativeCountryResponseSchema) },
   },
   refreshTransitPlan: {
     method: "POST",

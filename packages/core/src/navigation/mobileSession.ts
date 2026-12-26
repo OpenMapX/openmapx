@@ -7,6 +7,7 @@ import {
   transitStartPackageSchema,
   unitsSchema,
 } from "./mobileProtocol";
+import { activeAlertSchema } from "./nativeSnapshot";
 
 /**
  * The persisted active navigation session — native's source of truth.
@@ -26,7 +27,7 @@ import {
  *    tracking indefinitely.
  */
 
-export const MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION = 2 as const;
+export const MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION = 3 as const;
 export const MOBILE_NAVIGATION_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Cap on each cue/event ledger, trimmed oldest-first. */
 export const MOBILE_SESSION_LEDGER_LIMIT = 512;
@@ -92,9 +93,109 @@ const groundRerouteStateSchema = z
   })
   .strict();
 
+const landmarkReferenceSchema = z
+  .object({
+    stepIndex: z.number().int().nonnegative(),
+    category: z.enum([
+      "fuel",
+      "church",
+      "mosque",
+      "synagogue",
+      "pharmacy",
+      "supermarket",
+      "fast_food",
+    ]),
+    brand: z.string().min(1).max(40).optional(),
+  })
+  .strict();
+
+const countrySpanSchema = z
+  .object({
+    fromMeters: z.number().finite(),
+    toMeters: z.number().finite(),
+    countryCode: z.string().max(8).nullable(),
+  })
+  .strict();
+
+/** An alert on the route. Its other fields are the source's own and stay as they came. */
+const routeAlertSchema = z
+  .object({
+    id: z.string().min(1),
+    type: z.string().max(64),
+    coord: lngLatSchema,
+    alongMeters: z.number().finite().nonnegative(),
+  })
+  .passthrough();
+
+const roadHazardsSchema = z
+  .object({
+    /** Situations on the route ahead, and how far to trust that nothing is missing. */
+    incidents: z.array(routeAlertSchema),
+    incidentStatus: z.enum(["loading", "fresh", "stale"]),
+    /** Counts the complete answers about incidents. */
+    incidentRevision: safeInteger,
+    /** Whether a source of incidents could not be asked the last time. */
+    incidentsMissing: z.boolean(),
+    /** The situations of the first complete answer: what the route was planned with. */
+    knownIncidentIds: z.array(z.string()).optional(),
+    /** Cameras, crossings and the like from the map. */
+    alerts: z.array(
+      routeAlertSchema.extend({
+        /**
+         * The countries at both ends of the approach to a camera, looked up where
+         * the route's own have a gap. Null where the lookup found none.
+         */
+        countries: z.array(z.string().nullable()).max(2).optional(),
+      }),
+    ),
+  })
+  .strict();
+
+const routeTimingSchema = z
+  .object({
+    fromMeters: z.number().finite().nonnegative(),
+    remaining: z.array(z.tuple([z.number().finite(), z.number().finite()])),
+  })
+  .strict();
+
+const routeOfferSchema = z
+  .object({
+    offerId: boundedId,
+    /** Everything the trip needs to follow the offered route. */
+    startPackage: groundStartPackageSchema,
+    savedSeconds: z.number().finite().nonnegative(),
+    offeredAtMs: safeInteger,
+  })
+  .strict();
+
+/**
+ * The route being followed: what the trip was started or replaced with, and
+ * what the session has learned about that route since. All of it is stored
+ * apart from the rest of the session and written only when it changes, not with
+ * every fix, so whatever is large and belongs to the route is kept here.
+ */
+const guidedRouteSchema = groundStartPackageSchema.extend({
+  /** Posted limits, one per segment, where the route itself carries none. */
+  speedLimits: z.array(z.number().finite().nullable()).optional(),
+  /** Traffic-signal along-distances, for traffic-light prompts. */
+  signalsAlong: z.array(z.number().finite()).optional(),
+  /** Along-distance spans whose signals were matched. */
+  signalSpans: z
+    .array(z.object({ from: z.number().finite(), to: z.number().finite() }).strict())
+    .optional(),
+  /** Landmarks voice prompts may name, per manoeuvre step. */
+  landmarkReferences: z.array(landmarkReferenceSchema).optional(),
+  routeCountries: z.array(countrySpanSchema).optional(),
+  /** The OSM way each manoeuvre is approached on, by step index. */
+  approachWayIds: z.record(z.string(), z.number().int()).optional(),
+  hazards: roadHazardsSchema.optional(),
+  timing: routeTimingSchema.optional(),
+  offer: routeOfferSchema.optional(),
+});
+
 const groundPayloadSchema = z
   .object({
-    startPackage: groundStartPackageSchema,
+    startPackage: guidedRouteSchema,
     tickState: navTickStateSchema,
     progress: z.record(z.string(), z.unknown()).nullable(),
     weakGps: z.boolean(),
@@ -111,6 +212,20 @@ const groundPayloadSchema = z
       .optional(),
     /** How far along the route signals and speed limits for its next stretch were last requested. */
     referencesAskedAtMeters: z.number().finite().nonnegative().optional(),
+    /** Whether the last request for them failed. */
+    referencesFailed: z.boolean().optional(),
+    /** When, and for which stretch, the hazards ahead were last requested. */
+    hazardsAsked: z
+      .object({ atMs: safeInteger, bucket: z.number().int().nonnegative() })
+      .strict()
+      .optional(),
+    activeAlert: activeAlertSchema.strict().optional(),
+    /** When the route was last compared with what the router would plan now. */
+    routeCheckedAtMs: safeInteger.optional(),
+    /** Whether the router knew the traffic the last time it was asked. */
+    trafficKnown: z.boolean().optional(),
+    /** The driver declined a faster route; none is offered on this route again. */
+    offersDeclined: z.boolean().optional(),
     reroute: groundRerouteStateSchema,
     /** Recent successful reroutes and the pause they imposed, for the churn guard. */
     rerouteChurn: z
@@ -260,6 +375,9 @@ const transitSessionStateSchema = transitSessionSchema
   .refine(hasCoherentLifetime, LIFETIME_MESSAGE);
 
 export type GroundMobileSession = z.infer<typeof groundSessionSchema>;
+export type GuidedRoute = GroundMobileSession["payload"]["startPackage"];
+export type RoadHazards = NonNullable<GuidedRoute["hazards"]>;
+export type RouteOffer = NonNullable<GuidedRoute["offer"]>;
 export type TransitMobileSession = z.infer<typeof transitSessionSchema>;
 export type MobileNavigationSession = GroundMobileSession | TransitMobileSession;
 

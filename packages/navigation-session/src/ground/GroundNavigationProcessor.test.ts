@@ -514,7 +514,7 @@ describe("GroundRouteCache retention across reloaded sessions", () => {
     });
 
     expect(preparations()).toBe(2);
-    expect(cache.matcherFor(edited).geometry[30]).toEqual(
+    expect(cache.routeFor(edited).route.geometry[30]).toEqual(
       edited.payload.startPackage.route.geometry[30],
     );
     expect(reused.session).toEqual(cold(edited, fix).session);
@@ -534,7 +534,7 @@ describe("GroundRouteCache retention across reloaded sessions", () => {
       cache,
     });
     expect(preparations()).toBe(2);
-    expect(cache.matcherFor(shorter).geometry).toHaveLength(geometry.length - 1);
+    expect(cache.routeFor(shorter).route.geometry).toHaveLength(geometry.length - 1);
 
     const longer = withGeometry(first, [...geometry, [8.68 + 60 * 0.001, 50.11]]);
     processGroundBatch({
@@ -544,7 +544,7 @@ describe("GroundRouteCache retention across reloaded sessions", () => {
       cache,
     });
     expect(preparations()).toBe(3);
-    expect(cache.matcherFor(longer).geometry).toHaveLength(geometry.length + 1);
+    expect(cache.routeFor(longer).route.geometry).toHaveLength(geometry.length + 1);
   });
 
   it("prepares again after invalidate and on a cold cache", () => {
@@ -581,25 +581,25 @@ describe("GroundRouteCache retention across reloaded sessions", () => {
     const cache = new GroundRouteCache();
     const first = session();
     processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-    const owned = cache.matcherFor(first).geometry;
+    const owned = cache.routeFor(first).route.geometry;
     const snapshot = structuredClone(owned);
     expect(owned).not.toBe(first.payload.startPackage.route.geometry);
 
     // The caller edits the array it handed in; the retained copy is unaffected.
     nth(first.payload.startPackage.route.geometry as Array<[number, number]>, 10)[1] += 0.5;
-    expect(cache.matcherFor(reloaded(session())).geometry).toEqual(snapshot);
+    expect(cache.routeFor(reloaded(session())).route.geometry).toEqual(snapshot);
     expect(preparations()).toBe(1);
 
-    // And the edited geometry is recognised as a different road, not waved
-    // through because the same array object came back.
+    // And the edited geometry is recognised as a different road.
+    const edited = reloaded(first);
     processGroundBatch({
-      session: first,
+      session: edited,
       fixes: [fixAt(2, NOW + 1_000)],
       nowMs: NOW + 1_000,
       cache,
     });
     expect(preparations()).toBe(2);
-    expect(cache.matcherFor(first).geometry[10]?.[1]).toBeCloseTo(50.61);
+    expect(cache.routeFor(edited).route.geometry[10]?.[1]).toBeCloseTo(50.61);
   });
 
   it("does not mutate the session or route it was given", () => {
@@ -678,11 +678,11 @@ describe("GroundNavigationProcessor", () => {
   it("refuses a package the engine could not guide", () => {
     const startPackage = session().payload.startPackage;
     const result = processor().prepare(
-      { ...startPackage, route: { ...startPackage.route, steps: [] } } as never,
+      { ...startPackage, route: { ...startPackage.route, mode: "walking" } } as never,
       { sessionId: "session-1", nowMs: NOW, permissionMode: "background" },
     );
 
-    expect(result).toEqual({ ok: false, code: "missing-steps" });
+    expect(result).toEqual({ ok: false, code: "mode-mismatch" });
   });
 
   it("records a reroute intent rather than performing one", () => {
@@ -708,7 +708,7 @@ describe("GroundNavigationProcessor", () => {
   it("shows the matched limit and asks for the next stretch as the known one ends", () => {
     const current = session();
     const { route } = current.payload.startPackage;
-    current.payload.startPackage.capturedLiveSpeedLimits = route.geometry
+    current.payload.startPackage.speedLimits = route.geometry
       .slice(1)
       .map((_, index) => (index < 10 ? 50 : 30));
     current.payload.startPackage.signalsAlong = [];
@@ -830,12 +830,17 @@ describe("GroundNavigationProcessor", () => {
   });
 
   it.each(["idle", "in-flight", "failed"] as const)(
-    "does nothing on reconnect when the reroute state is %s",
+    "asks for no reroute on reconnect when its state is %s",
     async (status) => {
       const current = session();
       current.payload.reroute = { status, attempts: 0 };
+      current.payload.hazardsAsked = { atMs: NOW - 1_000, bucket: 0 };
 
-      expect(await processor().onConnectivityRestored(current, NOW)).toBeNull();
+      const restored = await processor().onConnectivityRestored(current, NOW);
+
+      expect(restored?.effects).toBeUndefined();
+      // What the outage may have cost an answer is asked for again.
+      expect(restored?.session.payload).not.toHaveProperty("hazardsAsked");
     },
   );
 });

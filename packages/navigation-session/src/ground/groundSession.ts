@@ -33,10 +33,8 @@ export type GroundPackageError =
   | "invalid-package"
   | "unsupported-mode"
   | "mode-mismatch"
-  | "missing-steps"
   | "invalid-alternative"
-  | "missing-destination"
-  | "speed-limit-length-mismatch";
+  | "missing-destination";
 
 export type GroundPackageResult =
   | { ok: true; startPackage: GroundNavigationStartPackage }
@@ -50,10 +48,8 @@ function isGroundMode(mode: string): mode is GroundMode {
  * Validates a captured package beyond what the wire schema can express.
  *
  * The schema checks shape; this checks coherence — that the route's own mode
- * agrees with the requested one, that alternatives are alternatives *for this
- * journey*, and that a captured speed-limit array actually lines up with the
- * segments it claims to describe. A mismatch there would silently attribute the
- * wrong limit to the wrong road.
+ * agrees with the requested one and that alternatives are alternatives *for
+ * this journey*.
  */
 export function validateGroundStartPackage(value: unknown): GroundPackageResult {
   const parsed = groundStartPackageSchema.safeParse(value);
@@ -66,9 +62,6 @@ export function validateGroundStartPackage(value: unknown): GroundPackageResult 
   // by the shared schema and the bridge's byte and coordinate ceilings, so this
   // function checks only what those cannot: coherence between the parts.
   const { route } = startPackage;
-  // A route with no steps has no maneuvers to announce and no step gate to
-  // advance; the engine would report progress along a line and never speak.
-  if (route.steps.length === 0) return { ok: false, code: "missing-steps" };
   if (route.mode !== startPackage.mode) return { ok: false, code: "mode-mismatch" };
 
   if (startPackage.destinationWaypoints.length === 0) {
@@ -85,11 +78,6 @@ export function validateGroundStartPackage(value: unknown): GroundPackageResult 
     // An alternative for a different mode is not an alternative for this
     // journey; following it would silently change how the user is guided.
     if (alternative.mode !== startPackage.mode) return { ok: false, code: "invalid-alternative" };
-  }
-
-  const limits = startPackage.capturedLiveSpeedLimits;
-  if (limits && limits.length !== route.geometry.length - 1) {
-    return { ok: false, code: "speed-limit-length-mismatch" };
   }
 
   return { ok: true, startPackage };

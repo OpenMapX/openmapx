@@ -1,4 +1,25 @@
-import type { GroundMobileSession, MobileNavigationSession } from "@openmapx/core/navigation";
+import type {
+  GroundMobileSession,
+  GroundNavigationSettings,
+  MobileNavigationSession,
+} from "@openmapx/core/navigation";
+
+/** Every setting of a road trip, with the extras that ask the server for more switched off. */
+export function groundSettingsFixture(
+  overrides: Partial<GroundNavigationSettings> = {},
+): GroundNavigationSettings {
+  return {
+    voiceEnabled: true,
+    keepScreenOn: true,
+    voiceTiming: "normal",
+    speedCameraAlerts: false,
+    incidentAlerts: false,
+    avoidIncidents: false,
+    fasterRoutes: false,
+    autoSwitchFasterRoutes: false,
+    ...overrides,
+  };
+}
 
 /**
  * A minimal but genuinely schema-valid session.
@@ -12,7 +33,7 @@ export function groundSessionFixture(
 ): GroundMobileSession {
   const startedAtMs = 1_700_000_000_000;
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     sessionId: "session-1",
     revision: 1,
     status: "preparing",
@@ -59,7 +80,7 @@ export function groundSessionFixture(
         routeOptions: {},
         locale: "en",
         units: "metric",
-        settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+        settings: groundSettingsFixture(),
       },
       tickState: {
         offRouteScore: 0,

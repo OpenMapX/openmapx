@@ -18,11 +18,14 @@ export {
 } from "../api/client";
 export { nativeGeocodeResponseSchema } from "../api/contracts/native-client/schemas";
 export { type FetchDirectionsParams, fetchDirections } from "../api/directions";
+export { fetchCountry } from "../api/geocodeCountry";
 export { fetchGeocode, type GeocodeParams } from "../api/geocoding";
 export {
   fetchNavigationLandmarks,
   type NavigationLandmarkResult,
 } from "../api/navigationLandmarks";
+export { fetchRoadAlerts, type RawRoadAlert } from "../api/roadAlerts";
+export { fetchRoadConditionsWithStatus } from "../api/roadConditions";
 export { fetchRouteMatchWindow, type RouteMatchWindow } from "../api/routeAttributes";
 export {
   fetchReferencedTransitPlan,

@@ -15,7 +15,7 @@ import {
   type RouteFlowResponse,
   type RouteFlowSpan,
 } from "../types/roadConditions";
-import { type ApiRequestOptions, apiClient, isApiClientError } from "./client";
+import { type ApiClient, type ApiRequestOptions, apiClient, isApiClientError } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
 
 export interface FetchRoadConditionsOptions {
@@ -32,6 +32,8 @@ export interface FetchRoadConditionsOptions {
   horizonDays?: number;
   /** Abort an obsolete viewport/route request without publishing stale data. */
   signal?: AbortSignal;
+  /** Reaches a trip's own server; the page's by default. */
+  client?: ApiClient;
 }
 
 export interface FetchRoadConditionsResult {
@@ -225,7 +227,8 @@ export async function fetchRoadConditionsWithStatus(
     if (opts?.minSeverity) params.minSeverity = opts.minSeverity;
     // `0` is a meaningful horizon ("active now"), so test for presence.
     if (opts?.horizonDays != null) params.horizonDays = String(opts.horizonDays);
-    const raw = await apiClient.get<unknown>(API_ENDPOINTS.roadConditions, params, {
+    const client = opts?.client ?? apiClient;
+    const raw = await client.get<unknown>(API_ENDPOINTS.roadConditions, params, {
       maxBytes: MAX_ROAD_CONDITIONS_REPLY_BYTES,
       ...(opts?.signal ? { signal: opts.signal } : {}),
     });

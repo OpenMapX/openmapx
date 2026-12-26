@@ -19,6 +19,7 @@ import type { ProcessorMutation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
 import {
   type TransitCueEffect,
+  transitAlertCueEffect,
   transitBoardCueEffect,
   transitCueEffect,
   transitWalkCueEffect,
@@ -146,6 +147,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   }
 
   speakOnce(transitBoardCueEffect(session, tickState));
+  if (!arrived) speakOnce(transitAlertCueEffect(session, tickState.currentLegIndex));
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {
     const leg = (startPackage.itinerary as unknown as TripItinerary).legs[
