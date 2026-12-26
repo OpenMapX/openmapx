@@ -6,7 +6,10 @@ import {
   persistablePlaceId,
   type SearchResult,
 } from "@openmapx/core";
-import { captureSavedPlaceContributors } from "@openmapx/core/saved-place-contributors";
+import {
+  captureSavedPlaceContributors,
+  type SavedPlaceFieldContributors,
+} from "@openmapx/core/saved-place-contributors";
 import type { ImportList, ImportPlace } from "./types";
 import { validCoordinates } from "./types";
 import { waitForRetry } from "./waitForRetry";
@@ -133,7 +136,13 @@ export async function resolveImportPlaces(
           const durable = persistablePlaceId(match.id);
           if (durable) place.placeId = durable;
           else delete place.placeId;
-          const { lat: _lat, lng: _lng, ...retained } = place.fieldContributors ?? {};
+          // Beside a place ID, a name or address without known owners is dropped. A file without
+          // credits holds the user's own texts, and an empty list says that they need none.
+          const known: SavedPlaceFieldContributors = place.fieldContributors ?? {
+            name: [],
+            address: [],
+          };
+          const { lat: _lat, lng: _lng, ...retained } = known;
           const captured = captureSavedPlaceContributors(match, ["lat", "lng"]);
           place.fieldContributors = { ...retained, ...captured };
         } else if (place.status === "needsLookup") place.status = "unresolved";
