@@ -4,6 +4,7 @@ import { coreLog } from "../diagnostics/coreLog";
 import type { LngLat } from "../types/geometry";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
+import { positionAt } from "./deadReckon";
 import type { SnapResult } from "./types";
 
 /**
@@ -719,6 +720,12 @@ export function snapWithProgress(
 /** Length of the route in the metric of every `alongMeters` measured on it. */
 export function routeLengthMeters(prepared: PreparedRouteMatcher): number {
   return (prepared as IndexedMatcher)[INTERNALS].prefix.at(-1) ?? 0;
+}
+
+/** The place on the route at a distance along it. */
+export function routePointAt(prepared: PreparedRouteMatcher, alongMeters: number): LngLat {
+  const { prefix } = (prepared as IndexedMatcher)[INTERNALS];
+  return positionAt(prepared.geometry, prefix, alongMeters).point;
 }
 
 /**

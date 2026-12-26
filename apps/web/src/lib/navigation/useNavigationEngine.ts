@@ -66,9 +66,7 @@ const freshTick = (restored: NavProgress | null = null): NavTickState => ({
   lastRerouteAtMs: null,
   rerouteBackoffMs: 0,
   spokenCues: [],
-  ...(restored && {
-    onRoute: { alongMeters: restored.alongMeters, coords: restored.snapped },
-  }),
+  ...(restored && { onRoute: { alongMeters: restored.alongMeters } }),
 });
 
 const REFERENCE_MODES: ReadonlySet<TravelMode> = new Set(["driving", "motorcycle"]);

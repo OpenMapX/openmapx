@@ -137,10 +137,9 @@ export interface NavigationSpeedState {
   speedMps: number;
 }
 
-/** A position on the route, m along it, with the place and time it was measured at. */
+/** A position on the route, m along it, with the time it was measured at. */
 export interface RoutePosition {
   alongMeters: number;
-  coords: LngLat;
   /** Unknown for a position restored after a reload. */
   timestampMs?: number;
 }
