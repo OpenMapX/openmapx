@@ -51,6 +51,7 @@ describe("transit-dynamic-registry provider contract", () => {
     vi.mocked(fetchRegistryEntries).mockResolvedValue([HAFAS_ENTRY, OTP_ENTRY]);
     ctx = createMockIntegrationContext({ id: "transit-dynamic-registry" });
     await setup(ctx);
+    await vi.waitFor(() => expect(ctx.registered.transit.length).toBe(2));
   });
 
   afterAll(() => {
