@@ -187,4 +187,36 @@ describe("registry request credentials", () => {
     expect(headers[1]).toEqual({ Authorization: "token ghp_secret" });
     expect(headers[2]).toEqual({});
   });
+
+  it("aborts in-flight fetches without falling back to GitHub or writing to cache", async () => {
+    const cache = {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => {}),
+      del: vi.fn(async () => {}),
+      withCache: vi.fn(),
+    };
+    const controller = new AbortController();
+    let resolveListing!: (response: Response) => void;
+    mockFetch.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveListing = resolve;
+        }),
+    );
+
+    const pending = fetchRegistryEntries({
+      cache: cache as never,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+
+    controller.abort();
+    await expect(pending).resolves.toEqual([]);
+
+    resolveListing(makeJsonResponse(listing("data/at/oebb-hafas-mgate.json")));
+    await new Promise((r) => setImmediate(r));
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(cache.set).not.toHaveBeenCalled();
+  });
 });

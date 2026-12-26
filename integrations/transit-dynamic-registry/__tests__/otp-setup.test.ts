@@ -70,6 +70,9 @@ function stopSearch(ctx: ReturnType<typeof createMockIntegrationContext>) {
   assert.isDefined(search, "the registered transit provider has no stop search");
   return search.bind(provider);
 }
+async function waitForTransitProvider(ctx: ReturnType<typeof createMockIntegrationContext>) {
+  await vi.waitFor(() => expect(ctx.registered.transit.length).toBeGreaterThan(0));
+}
 function shared() {
   return {
     admitSharedRequest: vi.fn(async () => ({ allowed: true, remaining: null })),
@@ -83,6 +86,7 @@ describe("real dynamic OTP setup acquisition", () => {
     const ctx = createMockIntegrationContext({ id: "transit-dynamic-registry", http });
     installHostCapabilities(ctx, { upstreamRuntime: shared() });
     await setup(ctx);
+    await waitForTransitProvider(ctx);
     try {
       const result = await stopSearch(ctx)("Public", 10);
       expect(http.calls).toHaveLength(1);
@@ -129,6 +133,7 @@ describe("final setup publication fence", () => {
     let checks = 0;
     ctx.getDisallowedSourceIds = async () => new Set(++checks >= 5 ? ["peatus"] : []);
     await setup(ctx);
+    await waitForTransitProvider(ctx);
     try {
       await expect(stopSearch(ctx)("Public", 1)).rejects.toThrow("OTP source denied");
     } finally {
@@ -149,6 +154,7 @@ describe("captured registry generation", () => {
     const search = hafasSpy.searchByName.mockResolvedValue([]);
     const ctx = createMockIntegrationContext({ id: "transit-dynamic-registry" });
     await setup(ctx);
+    await waitForTransitProvider(ctx);
     original.options.endpoint = "https://changed.test";
     try {
       await nth(ctx.registered.transit, 0).searchStopsByName?.("X", 1);
@@ -169,6 +175,7 @@ describe("captured registry generation", () => {
     const ctx = createMockIntegrationContext({ id: "transit-dynamic-registry", http });
     installHostCapabilities(ctx, { upstreamRuntime: shared() });
     await setup(ctx);
+    await waitForTransitProvider(ctx);
     original.options.endpoint = "https://changed.test";
     original.attribution = { name: "Changed" };
     const replacement = new RegistryManager(async () => [original]);
@@ -201,6 +208,7 @@ describe("captured registry generation", () => {
       return new Set();
     };
     await setup(ctx);
+    await waitForTransitProvider(ctx);
     const pending = stopSearch(ctx)("Public", 1);
     await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     await nth(shutdown, 0)();
@@ -252,6 +260,7 @@ describe("retirement in the publishing continuation", () => {
             return new Set();
           };
           await setup(ctx);
+          await waitForTransitProvider(ctx);
           const provider = nth(ctx.registered.transit, 0);
           try {
             if (surface === "nearby") await provider.getStopsNearby?.(58, 25, 500);
