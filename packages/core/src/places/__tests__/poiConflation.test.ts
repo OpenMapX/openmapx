@@ -427,6 +427,161 @@ describe("conflate — scored global assignment", () => {
     expect(forward[0]?.a.id).toBe("a1");
   });
 
+  it("unmatches an earlier lower-confidence match when a later node improves total weight at equal cardinality", () => {
+    // a0-b0 (0.75), a1-b1 (0.75), a0-b1 (0.76), a2-b0 (0.95):
+    // Max cardinality is 2; optimal matching is {a2-b0 (0.95), a0-b1 (0.76)} = 1.71,
+    // which requires unmatching a1 on a 2-hop alternating chain.
+    const a0 = pt("a0", "A0", 0, 0);
+    const a1 = pt("a1", "A1", 0, 0);
+    const a2 = pt("a2", "A2", 0, 0);
+    const b0 = pt("b0", "B0", 0, 0);
+    const b1 = pt("b1", "B1", 0, 0);
+    const selected = assignConflationPairs([
+      { a: a0, b: b0, score: score(0.75) },
+      { a: a1, b: b1, score: score(0.75) },
+      { a: a0, b: b1, score: score(0.76) },
+      { a: a2, b: b0, score: score(0.95) },
+    ]);
+    expect(selected.map((edge) => `${edge.a.id}:${edge.b.id}`)).toEqual(["a0:b1", "a2:b0"]);
+  });
+
+  it("matches exact brute-force / dense-Hungarian oracle across randomized graphs, ties, and asymmetric sides", () => {
+    // Reference dense Hungarian oracle (cardinality-first, confidence-second)
+    const denseOracle = (
+      candidateEdges: ReadonlyArray<{
+        a: ConflationPoint;
+        b: ConflationPoint;
+        score: ConflationPairScore;
+      }>,
+    ) => {
+      const aIds = [...new Set(candidateEdges.map((e) => e.a.id))].sort();
+      const bIds = [...new Set(candidateEdges.map((e) => e.b.id))].sort();
+      const size = Math.max(aIds.length, bIds.length);
+      const byPair = new Map<string, number>();
+      for (const e of candidateEdges) {
+        const key = `${e.a.id}\u0000${e.b.id}`;
+        const prev = byPair.get(key);
+        if (prev === undefined || e.score.matchConfidence > prev) {
+          byPair.set(key, e.score.matchConfidence);
+        }
+      }
+      const bonus = size + 1;
+      const maxWeight = bonus + 1;
+      const w = Array.from({ length: size }, (_, i) =>
+        Array.from({ length: size }, (_, j) => {
+          const conf = byPair.get(`${aIds[i]}\u0000${bIds[j]}`);
+          return conf === undefined ? 0 : bonus + conf;
+        }),
+      );
+      const u = new Array<number>(size + 1).fill(0);
+      const v = new Array<number>(size + 1).fill(0);
+      const p = new Array<number>(size + 1).fill(0);
+      const way = new Array<number>(size + 1).fill(0);
+      for (let i = 1; i <= size; i++) {
+        p[0] = i;
+        let j0 = 0;
+        const minv = new Array<number>(size + 1).fill(Number.POSITIVE_INFINITY);
+        const used = new Array<boolean>(size + 1).fill(false);
+        do {
+          used[j0] = true;
+          const i0 = p[j0] ?? 0;
+          const row = w[i0 - 1] ?? [];
+          let delta = Number.POSITIVE_INFINITY;
+          let j1 = 0;
+          for (let j = 1; j <= size; j++) {
+            if (used[j]) continue;
+            const cur = maxWeight - (row[j - 1] ?? 0) - (u[i0] ?? 0) - (v[j] ?? 0);
+            if (cur < (minv[j] ?? Number.POSITIVE_INFINITY)) {
+              minv[j] = cur;
+              way[j] = j0;
+            }
+            if ((minv[j] ?? Number.POSITIVE_INFINITY) < delta) {
+              delta = minv[j] ?? Number.POSITIVE_INFINITY;
+              j1 = j;
+            }
+          }
+          for (let j = 0; j <= size; j++) {
+            if (used[j]) {
+              const assigned = p[j] ?? 0;
+              u[assigned] = (u[assigned] ?? 0) + delta;
+              v[j] = (v[j] ?? 0) - delta;
+            } else {
+              minv[j] = (minv[j] ?? 0) - delta;
+            }
+          }
+          j0 = j1;
+        } while ((p[j0] ?? 0) !== 0);
+        do {
+          const j1 = way[j0] ?? 0;
+          p[j0] = p[j1] ?? 0;
+          j0 = j1;
+        } while (j0 !== 0);
+      }
+      let cardinality = 0;
+      let totalConfidence = 0;
+      for (let j = 1; j <= size; j++) {
+        const i = (p[j] ?? 0) - 1;
+        if (i < 0 || i >= aIds.length || j - 1 >= bIds.length) continue;
+        const conf = byPair.get(`${aIds[i]}\u0000${bIds[j - 1]}`);
+        if (conf !== undefined) {
+          cardinality++;
+          totalConfidence += conf;
+        }
+      }
+      return { cardinality, totalConfidence };
+    };
+
+    let seed = 42_001;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    for (let trial = 0; trial < 150; trial++) {
+      const nA = 1 + Math.floor(rand() * 14);
+      const nB = 1 + Math.floor(rand() * 14);
+      const aNodes = Array.from({ length: nA }, (_, i) => pt(`a${i}`, `A${i}`, 0, 0));
+      const bNodes = Array.from({ length: nB }, (_, j) => pt(`b${j}`, `B${j}`, 0, 0));
+      const edges: Array<{ a: ConflationPoint; b: ConflationPoint; score: ConflationPairScore }> =
+        [];
+      const edgeProb = trial % 4 === 0 ? 0.65 : 0.25;
+      const quantizedTies = trial % 3 === 0;
+      for (let i = 0; i < nA; i++) {
+        for (let j = 0; j < nB; j++) {
+          if (rand() < edgeProb) {
+            const conf = quantizedTies
+              ? 0.75 + Math.floor(rand() * 4) * 0.05
+              : 0.72 + rand() * 0.27;
+            edges.push({ a: itemAt(aNodes, i), b: itemAt(bNodes, j), score: score(conf) });
+            // Occasionally inject a parallel duplicate edge with higher/lower confidence.
+            if (trial % 7 === 0 && rand() < 0.2) {
+              edges.push({
+                a: itemAt(aNodes, i),
+                b: itemAt(bNodes, j),
+                score: score(0.72 + rand() * 0.27),
+              });
+            }
+          }
+        }
+      }
+      if (edges.length === 0) continue;
+
+      const got = assignConflationPairs(edges);
+      const rev = assignConflationPairs([...edges].reverse());
+      const ref = denseOracle(edges);
+
+      // Valid one-to-one matching
+      expect(new Set(got.map((e) => e.a.id)).size).toBe(got.length);
+      expect(new Set(got.map((e) => e.b.id)).size).toBe(got.length);
+      // Exact cardinality and total confidence parity with dense reference oracle
+      expect(got.length).toBe(ref.cardinality);
+      const gotSum = got.reduce((sum, e) => sum + e.score.matchConfidence, 0);
+      expect(Math.abs(gotSum - ref.totalConfidence)).toBeLessThan(1e-9);
+      // Strict determinism under reversed edge order
+      expect(rev.map((e) => `${e.a.id}:${e.b.id}`)).toEqual(got.map((e) => `${e.a.id}:${e.b.id}`));
+    }
+  });
+
   it("returns auditable identity evidence independently of source confidence", () => {
     const result = scoreConflationPair(
       { ...pt("osm", "Old Name", 52.52, 13.4, "cafes"), phones: ["3012345"] },

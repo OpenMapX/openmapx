@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type MotisCandidateManifest, verifyCandidateManifestAsync } from "./candidate.js";
-import { recordPromotedSource, removeUnpromotedFeeds } from "./feed-state-writer.js";
+import { recordPromotedSources, removeUnpromotedFeeds } from "./feed-state-writer.js";
 import { runFunctionalProbes, verifyCapabilitySnapshot } from "./functional-probes.js";
 import { IMPORT_MARKER_FILE } from "./internal.js";
 import { healthUrl } from "./motis-endpoints.js";
@@ -258,12 +258,12 @@ export const run: StageFn = async (ctx) => {
     if (result.status === "succeeded") {
       // Freshness records are not published data: a failed write leaves the
       // promotion as it is instead of making its outcome unknown.
-      for (const source of sourceManifest.sources) {
+      if (sourceManifest.sources.length > 0) {
         try {
-          await recordPromotedSource(source);
+          await recordPromotedSources(sourceManifest.sources);
         } catch (error) {
           ctx.logger.warn(
-            `transitous-promote: feed_state import timestamp failed for ${source.sourceId}: ${(error as Error).message}`,
+            `transitous-promote: feed_state import timestamp failed for ${sourceManifest.sources.length} source(s): ${(error as Error).message}`,
           );
         }
       }

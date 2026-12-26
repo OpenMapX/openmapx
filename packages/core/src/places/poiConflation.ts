@@ -1,6 +1,4 @@
 import { haversineMeters, nameSimilarity } from "../utils/geo-server";
-import { indexAt } from "../utils/indexAt";
-import { numberAt } from "../utils/numberAt";
 
 export interface ConflationPoint {
   id: string;
@@ -274,87 +272,301 @@ export function scoreConflationPair(
   ]);
 }
 
-function solveComponent(edges: ScoredConflationPair[]): ScoredConflationPair[] {
-  const aIds = [...new Set(edges.map((edge) => edge.a.id))].sort();
-  const bIds = [...new Set(edges.map((edge) => edge.b.id))].sort();
-  const size = Math.max(aIds.length, bIds.length);
-  const edgeByPair = new Map<string, ScoredConflationPair>();
+interface SparseAdjEdge {
+  to: number;
+  cost: number;
+  edge: ScoredConflationPair;
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflationPair[] {
+  if (edges.length === 0) return [];
+  if (edges.length === 1) {
+    const only = edges[0];
+    return only ? [only] : [];
+  }
+
+  const aIdSet = new Set<string>();
+  const bIdSet = new Set<string>();
   for (const edge of edges) {
-    const key = `${edge.a.id}\u0000${edge.b.id}`;
-    const existing = edgeByPair.get(key);
+    aIdSet.add(edge.a.id);
+    bIdSet.add(edge.b.id);
+  }
+  const aIds = [...aIdSet].sort();
+  const bIds = [...bIdSet].sort();
+  const nA = aIds.length;
+  const nB = bIds.length;
+
+  // Fast path for star components (1-to-N or N-to-1): pick the single highest-
+  // confidence edge, breaking ties deterministically by (a.id, b.id).
+  if (nA === 1 || nB === 1) {
+    let best = edges[0];
+    for (let index = 1; index < edges.length; index++) {
+      const candidate = edges[index];
+      if (!candidate || !best) continue;
+      if (
+        candidate.score.matchConfidence > best.score.matchConfidence ||
+        (candidate.score.matchConfidence === best.score.matchConfidence &&
+          (compareCodeUnits(candidate.a.id, best.a.id) ||
+            compareCodeUnits(candidate.b.id, best.b.id)) < 0)
+      ) {
+        best = candidate;
+      }
+    }
+    return best ? [best] : [];
+  }
+
+  const aIndex = new Map<string, number>();
+  for (let i = 0; i < nA; i++) {
+    const id = aIds[i];
+    if (id !== undefined) aIndex.set(id, i);
+  }
+  const bIndex = new Map<string, number>();
+  for (let j = 0; j < nB; j++) {
+    const id = bIds[j];
+    if (id !== undefined) bIndex.set(id, j);
+  }
+
+  // Always iterate over the smaller bipartition side so work scales with
+  // min(nA, nB) even on heavily asymmetric components.
+  const swapped = nA > nB;
+  const leftCount = swapped ? nB : nA;
+  const rightCount = swapped ? nA : nB;
+
+  const deduped = new Map<number, ScoredConflationPair>();
+  let maxConfidence = 1;
+  for (const edge of edges) {
+    const ai = aIndex.get(edge.a.id);
+    const bi = bIndex.get(edge.b.id);
+    if (ai === undefined || bi === undefined) continue;
+    const left = swapped ? bi : ai;
+    const right = swapped ? ai : bi;
+    const key = left * rightCount + right;
+    const existing = deduped.get(key);
     if (!existing || edge.score.matchConfidence > existing.score.matchConfidence) {
-      edgeByPair.set(key, edge);
+      deduped.set(key, edge);
+      if (edge.score.matchConfidence > maxConfidence) {
+        maxConfidence = edge.score.matchConfidence;
+      }
     }
   }
 
-  // Hungarian assignment over this connected candidate component. Every real
-  // edge gets a bonus greater than the largest possible total confidence delta
-  // across the component. One additional link therefore always outweighs every
-  // confidence trade-off; confidence breaks ties only at equal cardinality.
-  const cardinalityBonus = size + 1;
-  const weights = Array.from({ length: size }, () => new Array<number>(size).fill(0));
-  for (const [i, aId] of aIds.entries()) {
-    const row = weights[i];
-    if (!row) continue;
-    for (const [j, bId] of bIds.entries()) {
-      const edge = edgeByPair.get(`${aId}\u0000${bId}`);
-      if (edge) row[j] = cardinalityBonus + edge.score.matchConfidence;
-    }
+  const adj: SparseAdjEdge[][] = Array.from({ length: leftCount }, () => []);
+  for (const [key, edge] of deduped) {
+    const left = Math.floor(key / rightCount);
+    const right = key - left * rightCount;
+    adj[left]?.push({
+      to: right,
+      cost: maxConfidence - edge.score.matchConfidence,
+      edge,
+    });
+  }
+  for (const neighbors of adj) {
+    neighbors.sort((x, y) => x.to - y.to);
   }
 
-  const maxWeight = cardinalityBonus + 1;
-  const u = new Array<number>(size + 1).fill(0);
-  const v = new Array<number>(size + 1).fill(0);
-  const p = new Array<number>(size + 1).fill(0);
-  const way = new Array<number>(size + 1).fill(0);
-  for (let i = 1; i <= size; i++) {
-    p[0] = i;
-    let j0 = 0;
-    const minv = new Array<number>(size + 1).fill(Number.POSITIVE_INFINITY);
-    const used = new Array<boolean>(size + 1).fill(false);
-    do {
-      used[j0] = true;
-      const i0 = indexAt(p, j0);
-      const row = weights[i0 - 1];
-      if (!row) throw new RangeError(`No weight row for assignment ${i0}`);
-      let delta = Number.POSITIVE_INFINITY;
-      let j1 = 0;
-      for (let j = 1; j <= size; j++) {
-        if (used[j]) continue;
-        const cost = maxWeight - numberAt(row, j - 1);
-        const current = cost - numberAt(u, i0) - numberAt(v, j);
-        if (current < numberAt(minv, j)) {
-          minv[j] = current;
-          way[j] = j0;
-        }
-        if (numberAt(minv, j) < delta) {
-          delta = numberAt(minv, j);
-          j1 = j;
+  // Exact sparse Successive Shortest Path (Dijkstra with Johnson potentials):
+  // - Case 1: an unmatched right vertex is reachable -> augment along the
+  //   shortest reduced-cost path, strictly increasing cardinality by +1 with
+  //   minimum cost increase.
+  // - Case 2: no unmatched right vertex is reachable -> cardinality cannot grow
+  //   from this vertex; compare swapping in startL and unmatching any reached
+  //   matched left vertex l via exact telescoped cost delta distL[l] + piL[l].
+  // Because no cardinality-bonus constant enters the potentials, all arithmetic
+  // stays at O(1) scale with full Float64 precision.
+  const piL = new Float64Array(leftCount);
+  const piR = new Float64Array(rightCount);
+  const matchL = new Int32Array(leftCount).fill(-1);
+  const matchR = new Int32Array(rightCount).fill(-1);
+  const distL = new Float64Array(leftCount);
+  const distR = new Float64Array(rightCount);
+  const prevL = new Int32Array(rightCount);
+  const prevR = new Int32Array(rightCount);
+  const distStamp = new Int32Array(rightCount);
+  const seenStamp = new Int32Array(rightCount);
+
+  const heapD: number[] = [];
+  const heapR: number[] = [];
+  let heapLen = 0;
+
+  const heapPush = (d: number, r: number): void => {
+    let idx = heapLen++;
+    heapD[idx] = d;
+    heapR[idx] = r;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      const pd = heapD[parent] ?? 0;
+      const pr = heapR[parent] ?? 0;
+      if (pd < d || (pd === d && pr <= r)) break;
+      heapD[idx] = pd;
+      heapR[idx] = pr;
+      idx = parent;
+    }
+    heapD[idx] = d;
+    heapR[idx] = r;
+  };
+
+  const heapPop = (): void => {
+    const lastIdx = --heapLen;
+    if (lastIdx <= 0) return;
+    const ld = heapD[lastIdx] ?? 0;
+    const lr = heapR[lastIdx] ?? 0;
+    let idx = 0;
+    while (true) {
+      let smallest = idx;
+      let sd = ld;
+      let sr = lr;
+      const leftChild = (idx << 1) + 1;
+      if (leftChild < heapLen) {
+        const lcd = heapD[leftChild] ?? 0;
+        const lcr = heapR[leftChild] ?? 0;
+        if (lcd < sd || (lcd === sd && lcr < sr)) {
+          smallest = leftChild;
+          sd = lcd;
+          sr = lcr;
         }
       }
-      for (let j = 0; j <= size; j++) {
-        if (used[j]) {
-          const assigned = indexAt(p, j);
-          u[assigned] = numberAt(u, assigned) + delta;
-          v[j] = numberAt(v, j) - delta;
-        } else {
-          minv[j] = numberAt(minv, j) - delta;
+      const rightChild = leftChild + 1;
+      if (rightChild < heapLen) {
+        const rcd = heapD[rightChild] ?? 0;
+        const rcr = heapR[rightChild] ?? 0;
+        if (rcd < sd || (rcd === sd && rcr < sr)) {
+          smallest = rightChild;
+          sd = rcd;
+          sr = rcr;
         }
       }
-      j0 = j1;
-    } while (indexAt(p, j0) !== 0);
-    do {
-      const j1 = indexAt(way, j0);
-      p[j0] = indexAt(p, j1);
-      j0 = j1;
-    } while (j0 !== 0);
+      if (smallest === idx) break;
+      heapD[idx] = sd;
+      heapR[idx] = sr;
+      idx = smallest;
+    }
+    heapD[idx] = ld;
+    heapR[idx] = lr;
+  };
+
+  const visitedL: number[] = [];
+  const visitedR: number[] = [];
+
+  for (let startL = 0; startL < leftCount; startL++) {
+    const iter = startL + 1;
+    heapLen = 0;
+    visitedL.length = 0;
+    visitedR.length = 0;
+    visitedL.push(startL);
+    distL[startL] = 0;
+
+    const startPi = piL[startL] ?? 0;
+    for (const edge of adj[startL] ?? []) {
+      const r = edge.to;
+      const rc = Math.max(0, edge.cost + startPi - (piR[r] ?? 0));
+      if (distStamp[r] !== iter || rc < (distR[r] ?? 0)) {
+        distStamp[r] = iter;
+        distR[r] = rc;
+        prevL[r] = startL;
+        prevR[r] = -1;
+        heapPush(rc, r);
+      }
+    }
+
+    let foundR = -1;
+    let foundDist = 0;
+    let maxSettledDist = 0;
+
+    while (heapLen > 0) {
+      const d = heapD[0] ?? 0;
+      const r = heapR[0] ?? 0;
+      heapPop();
+      if (seenStamp[r] === iter) continue;
+      seenStamp[r] = iter;
+      if (d > maxSettledDist) maxSettledDist = d;
+
+      const matchedLeft = matchR[r] ?? -1;
+      if (matchedLeft === -1) {
+        foundR = r;
+        foundDist = d;
+        break;
+      }
+
+      visitedR.push(r);
+      distL[matchedLeft] = d;
+      visitedL.push(matchedLeft);
+
+      const nextPi = piL[matchedLeft] ?? 0;
+      for (const edge of adj[matchedLeft] ?? []) {
+        const nr = edge.to;
+        if (seenStamp[nr] === iter) continue;
+        const nd = d + Math.max(0, edge.cost + nextPi - (piR[nr] ?? 0));
+        const prevDist = distR[nr] ?? 0;
+        if (
+          distStamp[nr] !== iter ||
+          nd < prevDist ||
+          (nd === prevDist && matchedLeft < (prevL[nr] ?? 0))
+        ) {
+          distStamp[nr] = iter;
+          distR[nr] = nd;
+          prevL[nr] = matchedLeft;
+          prevR[nr] = r;
+          heapPush(nd, nr);
+        }
+      }
+    }
+
+    if (foundR !== -1) {
+      for (const l of visitedL) {
+        piL[l] = (piL[l] ?? 0) + ((distL[l] ?? 0) - foundDist);
+      }
+      for (const r of visitedR) {
+        piR[r] = (piR[r] ?? 0) + ((distR[r] ?? 0) - foundDist);
+      }
+      let curR = foundR;
+      while (curR !== -1) {
+        const lIdx = prevL[curR] ?? -1;
+        const nextR = prevR[curR] ?? -1;
+        matchR[curR] = lIdx;
+        matchL[lIdx] = curR;
+        curR = nextR;
+      }
+    } else {
+      // Cardinality cannot increase from startL. Choose the left vertex in the
+      // reachable alternating tree whose unmatching minimizes total cost.
+      let bestUnmatchL = startL;
+      let bestVal = piL[startL] ?? 0;
+      for (const l of visitedL) {
+        const val = (distL[l] ?? 0) + (piL[l] ?? 0);
+        if (val < bestVal || (val === bestVal && l > bestUnmatchL)) {
+          bestVal = val;
+          bestUnmatchL = l;
+        }
+      }
+      for (const l of visitedL) {
+        piL[l] = (piL[l] ?? 0) + ((distL[l] ?? 0) - maxSettledDist);
+      }
+      for (const r of visitedR) {
+        piR[r] = (piR[r] ?? 0) + ((distR[r] ?? 0) - maxSettledDist);
+      }
+      if (bestUnmatchL !== startL) {
+        let curR = matchL[bestUnmatchL] ?? -1;
+        matchL[bestUnmatchL] = -1;
+        while (curR !== -1) {
+          const lIdx = prevL[curR] ?? -1;
+          const nextR = prevR[curR] ?? -1;
+          matchR[curR] = lIdx;
+          matchL[lIdx] = curR;
+          curR = nextR;
+        }
+      }
+    }
   }
 
   const selected: ScoredConflationPair[] = [];
-  for (let j = 1; j <= size; j++) {
-    const i = indexAt(p, j) - 1;
-    if (i < 0 || i >= aIds.length || j - 1 >= bIds.length) continue;
-    const edge = edgeByPair.get(`${aIds[i]}\u0000${bIds[j - 1]}`);
+  for (let l = 0; l < leftCount; l++) {
+    const r = matchL[l] ?? -1;
+    if (r === -1) continue;
+    const edge = deduped.get(l * rightCount + r);
     if (edge) selected.push(edge);
   }
   return selected;
@@ -365,40 +577,75 @@ export function assignConflationPairs(
   candidateEdges: readonly ScoredConflationPair[],
 ): ScoredConflationPair[] {
   if (candidateEdges.length === 0) return [];
-  const edges = [...candidateEdges].sort(
-    (left, right) =>
-      left.a.id.localeCompare(right.a.id) ||
-      left.b.id.localeCompare(right.b.id) ||
-      right.score.matchConfidence - left.score.matchConfidence,
-  );
-  const edgesByNode = new Map<string, ScoredConflationPair[]>();
-  for (const edge of edges) {
-    for (const key of [`a:${edge.a.id}`, `b:${edge.b.id}`]) {
-      const bucket = edgesByNode.get(key);
-      if (bucket) bucket.push(edge);
-      else edgesByNode.set(key, [edge]);
-    }
+  if (candidateEdges.length === 1) {
+    const only = candidateEdges[0];
+    return only ? [only] : [];
   }
 
-  const visited = new Set<string>();
-  const selected: ScoredConflationPair[] = [];
-  for (const start of [...edgesByNode.keys()].sort()) {
-    if (visited.has(start)) continue;
-    const stack = [start];
-    const componentEdges = new Set<ScoredConflationPair>();
-    while (stack.length > 0) {
-      const node = stack.pop();
-      if (!node || visited.has(node)) continue;
-      visited.add(node);
-      for (const edge of edgesByNode.get(node) ?? []) {
-        componentEdges.add(edge);
-        const aKey = `a:${edge.a.id}`;
-        const bKey = `b:${edge.b.id}`;
-        if (!visited.has(aKey)) stack.push(aKey);
-        if (!visited.has(bKey)) stack.push(bKey);
-      }
+  // Partition candidate edges into connected bipartite components with
+  // union-find over integer node indices (avoids string keys and O(E log E)
+  // localeCompare sorting of all candidate edges).
+  const aMap = new Map<string, number>();
+  const bMap = new Map<string, number>();
+  const edgeA = new Int32Array(candidateEdges.length);
+  const edgeB = new Int32Array(candidateEdges.length);
+  for (let i = 0; i < candidateEdges.length; i++) {
+    const edge = candidateEdges[i];
+    if (!edge) continue;
+    let ai = aMap.get(edge.a.id);
+    if (ai === undefined) {
+      ai = aMap.size;
+      aMap.set(edge.a.id, ai);
     }
-    selected.push(...solveComponent([...componentEdges]));
+    let bi = bMap.get(edge.b.id);
+    if (bi === undefined) {
+      bi = bMap.size;
+      bMap.set(edge.b.id, bi);
+    }
+    edgeA[i] = ai;
+    edgeB[i] = bi;
+  }
+
+  const totalA = aMap.size;
+  const totalNodes = totalA + bMap.size;
+  const parent = new Int32Array(totalNodes);
+  for (let i = 0; i < totalNodes; i++) parent[i] = i;
+
+  const find = (node: number): number => {
+    let root = node;
+    while ((parent[root] ?? root) !== root) {
+      root = parent[root] ?? root;
+    }
+    let cur = node;
+    while (cur !== root) {
+      const next = parent[cur] ?? root;
+      parent[cur] = root;
+      cur = next;
+    }
+    return root;
+  };
+
+  for (let i = 0; i < candidateEdges.length; i++) {
+    const ra = find(edgeA[i] ?? 0);
+    const rb = find(totalA + (edgeB[i] ?? 0));
+    if (ra !== rb) parent[rb] = ra;
+  }
+
+  const components = new Map<number, ScoredConflationPair[]>();
+  for (let i = 0; i < candidateEdges.length; i++) {
+    const edge = candidateEdges[i];
+    if (!edge) continue;
+    const root = find(edgeA[i] ?? 0);
+    const bucket = components.get(root);
+    if (bucket) bucket.push(edge);
+    else components.set(root, [edge]);
+  }
+
+  const selected: ScoredConflationPair[] = [];
+  for (const compEdges of components.values()) {
+    for (const pair of solveComponent(compEdges)) {
+      selected.push(pair);
+    }
   }
   return selected.sort(
     (left, right) => left.a.id.localeCompare(right.a.id) || left.b.id.localeCompare(right.b.id),

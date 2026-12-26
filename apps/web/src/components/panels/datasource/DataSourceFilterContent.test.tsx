@@ -19,7 +19,19 @@ const fixture = vi.hoisted(() => ({
   isFetching: false,
   refetch: vi.fn(),
   zoomIn: vi.fn(),
+  rowRenders: 0,
 }));
+
+vi.mock("@/components/ui/ResultListItem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/ResultListItem")>();
+  return {
+    ...actual,
+    ResultListItem: (props: Parameters<typeof actual.ResultListItem>[0]) => {
+      fixture.rowRenders++;
+      return actual.ResultListItem(props);
+    },
+  };
+});
 
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
@@ -75,12 +87,14 @@ beforeEach(() => {
   fixture.results = [];
   fixture.partial = null;
   fixture.isFetching = false;
+  fixture.rowRenders = 0;
   fixture.refetch.mockReset();
   fixture.zoomIn.mockReset();
   const store = useDataSourceStore.getState();
   store.setActiveSource("fuel");
   store.setSearchBbox({ south: 52.4, west: 13.3, north: 52.6, east: 13.5 });
   store.setViewport({ south: 52.4, west: 13.3, north: 52.6, east: 13.5 }, 14);
+  store.setHoveredItemId(null);
 });
 
 describe("data-source answers that lack results", () => {
@@ -272,4 +286,22 @@ it("limits station areas to results that can open and keeps the selected restric
   fireEvent.click(screen.getByRole("button", { name: /Station area.*Central/ }));
   expect(useDataSourceStore.getState().selectedItem?.itemId).toBe("s:one");
   fixture.context = null;
+});
+
+it("re-renders only the previously and newly hovered rows when hovering across results", () => {
+  fixture.results = Array.from({ length: 12 }, (_, i) => station(`ds-${i}`, `Station ${i}`));
+  render(view());
+  expect(fixture.rowRenders).toBe(12);
+
+  fixture.rowRenders = 0;
+  act(() => useDataSourceStore.getState().setHoveredItemId("ds-0"));
+  expect(fixture.rowRenders).toBe(1);
+
+  fixture.rowRenders = 0;
+  act(() => useDataSourceStore.getState().setHoveredItemId("ds-1"));
+  expect(fixture.rowRenders).toBe(2);
+
+  fixture.rowRenders = 0;
+  act(() => useDataSourceStore.getState().setHoveredItemId(null));
+  expect(fixture.rowRenders).toBe(1);
 });
