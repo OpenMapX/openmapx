@@ -355,6 +355,22 @@ describe("searchNames", () => {
       expect(rows[0]).toMatchObject({ type: "address", id: "osm:way/2" });
       expect(complete).toBe(true);
     }
+
+    // The area the map shows there may have the house at another place.
+    const { resolver, isStored } = downloadedAreas([
+      area("damaged", { 3: 1 }),
+      area("other", { 3: 2 }),
+    ]);
+    const both = new OfflineNameIndex(resolver, isStored);
+    await both.prepare(null);
+    const { openReader } = resolver;
+    resolver.openReader = async (id) => {
+      if (id === "damaged") throw new Error("archive is damaged");
+      return openReader(id);
+    };
+    const { rows, complete } = await searchNames(both, query);
+    expect(rows[0]).toMatchObject({ type: "address", id: "osm:way/2" });
+    expect(complete).toBe(false);
   });
 
   it("does not answer from an area that is removed while it is read", async () => {

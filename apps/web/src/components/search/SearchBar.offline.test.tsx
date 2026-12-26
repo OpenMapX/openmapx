@@ -415,12 +415,16 @@ describe("search without a connection", () => {
     // With the app's own client, which otherwise takes an answer for fresh for a while.
     const input = search("museumsshop", createAppQueryClient());
     await screen.findByText("search.offlineAreasSearched");
-    expect(await options()).toHaveLength(1);
+    const [row, ...others] = await options();
+    expect(others).toEqual([]);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
 
     areas.shift();
     act(() => {
       window.dispatchEvent(event());
     });
+    fireEvent.click(row as HTMLElement);
+    fireEvent.keyDown(input, { key: "Enter" });
     pressEnter(input);
     await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
     expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();

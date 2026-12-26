@@ -395,7 +395,6 @@ async function searchBlocks(
 
   /** The house on a street, out of the first overlapping area that has it. */
   const houseOn = async (match: Match, number: string) => {
-    let readable = true;
     const readings = index.byPreference([match, ...match.alternatives], match.name.coordinates);
     for (const { name, block } of readings) {
       signal?.throwIfAborted();
@@ -404,11 +403,10 @@ async function searchBlocks(
         const house = bytes && findTileHouse(bytes, address, name.names.name ?? "", number);
         if (house) return { house, street: name, contributors: block.contributors };
       } catch {
-        // The next area may have it too.
-        readable = false;
+        // The next area may have it too, though not as the map shows it here.
+        complete = false;
       }
     }
-    if (!readable) complete = false;
     return undefined;
   };
   /**

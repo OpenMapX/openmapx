@@ -399,7 +399,6 @@ async function measure(evalCase: EvalCase, transport: Transport, aiSearchEnabled
       finishSubmit(submission.beginSubmission(), {
         ...result.current,
         ...submission,
-        offline: result.current.offline !== undefined,
         query: evalCase.query,
         mapCenter: evalCase.center,
         mapZoom: evalCase.zoom,

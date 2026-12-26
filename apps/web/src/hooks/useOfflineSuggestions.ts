@@ -56,7 +56,7 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     update({ kind: complete ? "ready" : "incomplete" });
   });
   // Areas can come and go in this window, and in another one until the person returns from it.
-  // Every visit asks anew what is stored and searches again; rows found earlier wait for that.
+  // Every visit asks anew what is stored and searches again, without the rows found earlier.
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -90,7 +90,9 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     networkMode: "always",
     refetchOnWindowFocus: false,
     placeholderData: (previous, previousQuery) =>
-      sharesPrefix(`${previousQuery?.queryKey[1]}`, query) ? previous : undefined,
+      previousQuery?.queryKey[6] === visit && sharesPrefix(`${previousQuery.queryKey[1]}`, query)
+        ? previous
+        : undefined,
     gcTime: 0,
   });
 
