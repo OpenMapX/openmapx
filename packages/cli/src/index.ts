@@ -77,7 +77,7 @@ try {
 } catch (error) {
   if (!process.env.OPENMAPX_CONTROL_CHILD) {
     log.err(failureMessage(error));
-    if (process.env.OPENMAPX_DEBUG) console.error(error);
+    if (process.env.OPENMAPX_DEBUG === "1") console.error(error);
     // Exits at once: a failed command can leave a timer or connection open.
     process.exit(1);
   } else {

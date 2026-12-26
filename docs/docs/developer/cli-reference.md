@@ -40,9 +40,9 @@ Put deployment settings in `infra/docker/.env`. Compose interpolates that file. 
 | `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                     |
 | `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                       |
 | `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout           |
-| `OPENMAPX_DEBUG`            | (unset)                 | `1` adds a stack trace to the message of a failed command                                                       |
+| `OPENMAPX_DEBUG`            | (unset)                 | `1` adds a stack trace to errors, as described below                                                            |
 
-A failed command prints why and exits with a nonzero status. For a [bug report](https://github.com/OpenMapX/openmapx/issues/new/choose), repeat it with `OPENMAPX_DEBUG=1` to include the stack trace. With the launcher, set the variable in `infra/docker/.env` and remove it afterwards.
+A failed command prints why and exits with a nonzero status. For a [bug report](https://github.com/OpenMapX/openmapx/issues/new/choose), repeat it with `OPENMAPX_DEBUG=1`. Errors then include a stack trace, unless the command reports them in its own words, such as `Pull failed`. With the launcher, set the variable in `infra/docker/.env` and remove it afterwards.
 
 The `data` commands authenticate to Data Manager with the token in `infra/docker/secrets/data-manager-host-cli-token`.
 

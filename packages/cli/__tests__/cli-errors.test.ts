@@ -29,7 +29,7 @@ function openmapx(args: string[], env: Record<string, string> = {}) {
 }
 
 it("prints the message of a failed command without source lines or a stack trace", async () => {
-  const result = await openmapx(["control", "clear", "--lock", "nope"]);
+  const result = await openmapx(["control", "clear", "--lock", "nope"], { OPENMAPX_DEBUG: "0" });
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toBe("✗ Unknown lock nope");
 });
