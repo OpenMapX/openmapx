@@ -1,10 +1,16 @@
+import { type StatsFs, statfsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { curlAtomicWithResult } from "../src/jobs/atomic-download.js";
 import { serve, withLoopbackServer } from "./helpers/loopback-server.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+});
 
 let dir: string;
 let target: string;
@@ -15,6 +21,7 @@ beforeEach(async () => {
   await writeFile(target, "previous");
 });
 afterEach(async () => {
+  vi.mocked(statfsSync).mockReset();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -64,34 +71,65 @@ it("keeps the existing target when the server answers 304 Not Modified", async (
   await onlyTarget();
 });
 
-it("starts no download that would use up the reserve, unless nothing is newer", async () => {
+/** The free space at each look, the last of them from then on. */
+function freeSpace(...bytes: number[]) {
+  const space = vi.mocked(statfsSync);
+  const stats = (bavail: number) => ({ bavail, bsize: 1 }) as StatsFs;
+  for (const amount of bytes.slice(0, -1)) space.mockReturnValueOnce(stats(amount));
+  space.mockReturnValue(stats(bytes.at(-1) ?? 0));
+}
+
+it.each([
+  ["of a known size", 108, { "content-length": "9" }],
+  ["of an unknown size", 100, {}],
+])("starts no download %s that would use up the reserve", async (_, free, headers) => {
+  freeSpace(free);
   const methods: Array<string | undefined> = [];
-  const download = (notModified: boolean) =>
+  await expect(
     withLoopbackServer(
       (request, response) => {
         methods.push(request.method);
-        if (notModified) response.writeHead(304, { "content-length": "9" }).end();
-        else response.writeHead(200, { "content-length": "9" }).end("new bytes");
+        response.writeHead(200, headers).end("new bytes");
       },
-      (url) => curlAtomicWithResult(url, target, { reserveBytes: Number.MAX_SAFE_INTEGER / 2 }),
-    );
-  await expect(download(false)).rejects.toThrow("Insufficient disk for snapshot");
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
+    ),
+  ).rejects.toThrow("Insufficient disk for snapshot");
   expect(methods).toEqual(["HEAD"]);
   await onlyTarget();
-  expect(await download(true)).toEqual({ published: false });
 });
 
+it("needs no space for a file that has not changed, not even behind a redirect", async () => {
+  freeSpace(0);
+  await expect(
+    withLoopbackServer(
+      (request, response) => {
+        if (request.url === "/file") response.writeHead(304, { "content-length": "9" }).end();
+        else response.writeHead(302, { location: "/file", "content-length": "4" }).end("gone");
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
+    ),
+  ).resolves.toEqual({ published: false });
+});
+
+const endless = (response: ServerResponse) => response.write("endless ".repeat(5000));
+
 it.each([
-  ["while it runs", (response: ServerResponse) => response.write("endless ".repeat(5000))],
-  ["when it is already complete", (response: ServerResponse) => response.end("new bytes")],
-])("drops a download of unknown size that uses up the reserve %s", async (_, answer) => {
+  ["larger than the space", [150], endless],
+  ["while others use up the space", [1e9, 50], endless],
+  [
+    "that is complete when the space is used up",
+    [1e9, 50],
+    (response: ServerResponse) => response.end("new bytes"),
+  ],
+])("drops a download of unknown size %s", async (_, free, answer) => {
+  freeSpace(...free);
   await expect(
     withLoopbackServer(
       (request, response) => {
         if (request.method === "HEAD") response.writeHead(405).end();
         else answer(response.writeHead(200));
       },
-      (url) => curlAtomicWithResult(url, target, { reserveBytes: Number.MAX_SAFE_INTEGER / 2 }),
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: 100 }),
     ),
   ).rejects.toThrow("Discarded the download of snapshot");
   expect(await readFile(target, "utf8")).toBe("previous");

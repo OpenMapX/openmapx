@@ -200,11 +200,11 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
   mkdirSync(targetDir, { recursive: true, mode: 0o700 });
   const targetPath = join(targetDir, fileName);
 
-  // A killed download leaves its partial file behind, with at most eight
-  // characters at the end. Data jobs run one at a time, so none of them can
-  // still be written.
+  // A killed download leaves its partial file behind, named after a region with
+  // eight characters at the end. Data jobs run one at a time, so none of them
+  // can still be written.
   for (const entry of readdirSync(targetDir, { withFileTypes: true })) {
-    if (entry.isFile() && /\.osm\.pbf\.tmp\.[a-z0-9]{1,8}$/.test(entry.name))
+    if (entry.isFile() && /^[a-z][a-z0-9_-]*\.osm\.pbf\.tmp\.[a-z0-9]{8}$/.test(entry.name))
       rmSync(join(targetDir, entry.name), { force: true });
   }
 

@@ -48,7 +48,7 @@ export const CURL_STALL_ARGS = [
 const CURL_FILE_TOO_LARGE = 63;
 
 /** Room for the page of a redirect, or curl would not get to a file that has not changed. */
-const MIN_DOWNLOAD_LIMIT_BYTES = 1024 ** 2;
+const REDIRECT_PAGE_BYTES = 1024 ** 2;
 
 const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
@@ -90,6 +90,7 @@ export async function curlAtomicWithResult(
   // percentage and a file that does not fit is not started. Best-effort;
   // failures are fine — the CLI will just show bytes-downloaded without a total.
   let totalBytes: number | undefined;
+  let unchanged = false;
   if (opts.onProgress || opts.reserveBytes !== undefined) {
     try {
       const head = await execa("curl", ["-sIL", ...condition, url], {
@@ -102,6 +103,7 @@ export async function curlAtomicWithResult(
         .trim()
         .split(/\r?\n\r?\n/)
         .at(-1);
+      unchanged = /^HTTP\/\S+ 304\b/.test(answer ?? "");
       const length =
         answer?.match(/^HTTP\/\S+ 200\b/) && answer.match(/^content-length:\s*(\d+)/im)?.[1];
       if (length) totalBytes = Number(length);
@@ -114,14 +116,12 @@ export async function curlAtomicWithResult(
   const limit: string[] = [];
   if (reserveBytes !== undefined) {
     const free = freeBytes(dirname(targetPath));
-    if (totalBytes !== undefined && free < totalBytes + reserveBytes)
+    const room = Math.floor(free - reserveBytes);
+    if (!unchanged && room < (totalBytes || 1))
       throw new Error(
-        `Insufficient disk for ${basename(targetPath)}: ${gib(free)} free, ${gib(totalBytes)} to download plus a reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
+        `Insufficient disk for ${basename(targetPath)}: ${gib(free)} free, ${totalBytes === undefined ? "an unknown amount" : gib(totalBytes)} to download plus a reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
       );
-    limit.push(
-      "--max-filesize",
-      String(Math.max(MIN_DOWNLOAD_LIMIT_BYTES, Math.floor(free - reserveBytes))),
-    );
+    limit.push("--max-filesize", String(unchanged ? Math.max(REDIRECT_PAGE_BYTES, room) : room));
   }
 
   const args = ["-fSLR", ...CURL_STALL_ARGS, ...limit, "-o", tmpPath, ...condition, url];
