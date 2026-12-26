@@ -234,26 +234,34 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await placeNames(listId)).toEqual(["Last", "Saved", "First", "Second", "Third"]);
     });
 
-    it("puts the built-in lists after a list created while they are being added", async () => {
-      await fixture.db.delete(savedList);
-      let lists: ReturnType<typeof listNames> | undefined;
-      await fixture.db.transaction(async (tx) => {
-        await tx.select().from(user).for("no key update");
-        await tx.insert(savedList).values({ userId: "order-user", name: "Created" });
-        let settled = false;
-        lists = listNames().finally(() => {
-          settled = true;
+    it.each([
+      ["the first position", 0, [0, 1, 2, 3]],
+      ["the highest position", MAX_SORT_ORDER, Array(4).fill(MAX_SORT_ORDER)],
+    ])(
+      "puts the built-in lists after a list created at %s while they are being added",
+      async (_name, sortOrder, positions) => {
+        await fixture.db.delete(savedList);
+        let lists: ReturnType<typeof listNames> | undefined;
+        await fixture.db.transaction(async (tx) => {
+          await tx.select().from(user).for("no key update");
+          let settled = false;
+          lists = listNames().finally(() => {
+            settled = true;
+          });
+          await vi.waitFor(async () => {
+            const [waiting] = await fixture.sql`
+              SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+            expect(settled || waiting?.n === 1).toBe(true);
+          }, 10_000);
+          await tx
+            .insert(savedList)
+            .values({ userId: "order-user", name: "Created", sortOrder, createdAt: new Date() });
         });
-        await vi.waitFor(async () => {
-          const [waiting] = await fixture.sql`
-            SELECT count(*)::int AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-          expect(settled || waiting?.n === 1).toBe(true);
-        }, 10_000);
-      });
-      expect(await lists).toEqual(["Created", "$favorites", "$wantToGo", "$starredPlaces"]);
-      const rows = await fixture.db.select({ position: savedList.sortOrder }).from(savedList);
-      expect(rows.map((row) => row.position).sort()).toEqual([0, 1, 2, 3]);
-    });
+        expect(await lists).toEqual(["Created", "$favorites", "$wantToGo", "$starredPlaces"]);
+        const rows = await fixture.db.select({ position: savedList.sortOrder }).from(savedList);
+        expect(rows.map((row) => row.position).sort()).toEqual(positions);
+      },
+    );
   },
 );

@@ -95,10 +95,10 @@ export const PLACE_ORDER = [savedPlace.sortOrder, savedPlace.createdAt, savedPla
 /** How many places a selected list holds. */
 export const PLACE_COUNT = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
 
-const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
-  { name: "$favorites", icon: "heart", sortOrder: 0 },
-  { name: "$wantToGo", icon: "flag", sortOrder: 1 },
-  { name: "$starredPlaces", icon: "star", sortOrder: 2 },
+const DEFAULT_LISTS: { name: string; icon: string }[] = [
+  { name: "$favorites", icon: "heart" },
+  { name: "$wantToGo", icon: "flag" },
+  { name: "$starredPlaces", icon: "star" },
 ];
 
 type SavedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -207,15 +207,17 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
 // The position after an account's last list or a list's last place. Hold
 // lockSavedQuota, or two inserts can get the same one. A client may set any
 // position, so after the highest one the column holds, rows share it and
-// follow each other by creation time.
-const nextPosition = sql`LEAST(COALESCE(MAX(sort_order), -1), ${MAX_SORT_ORDER - 1}) + 1`;
+// follow each other by creation time. `index` counts the rows of one insert.
+function nextPosition(index = 0) {
+  return sql`LEAST(COALESCE(MAX(sort_order), -1), ${MAX_SORT_ORDER - 1 - index}) + ${1 + index}`;
+}
 
-function nextListPosition(userId: string) {
-  return sql`(SELECT ${nextPosition} FROM saved_list WHERE user_id = ${userId})`;
+function nextListPosition(userId: string, index?: number) {
+  return sql`(SELECT ${nextPosition(index)} FROM saved_list WHERE user_id = ${userId})`;
 }
 
 function nextPlacePosition(listId: string) {
-  return sql`(SELECT ${nextPosition} FROM saved_place WHERE list_id = ${listId})`;
+  return sql`(SELECT ${nextPosition()} FROM saved_place WHERE list_id = ${listId})`;
 }
 
 type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
@@ -365,19 +367,23 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     let lists = await readLists();
 
     if (lists.length === 0) {
-      const now = new Date();
-      const rows = DEFAULT_LISTS.map((d) => ({
-        userId,
-        name: d.name,
-        icon: d.icon,
-        // Another request may have added a list since the read above.
-        sortOrder: sql`${nextListPosition(userId)} + ${d.sortOrder}`,
-        createdAt: now,
-        updatedAt: now,
-      }));
       await db.transaction(async (tx) => {
         await lockSavedQuota(tx, userId);
-        await tx.insert(savedList).values(rows).onConflictDoNothing();
+        // Another request may have added a list since the read above. Position
+        // and time are taken under the lock, so the built-in lists follow it.
+        const now = new Date();
+        await tx
+          .insert(savedList)
+          .values(
+            DEFAULT_LISTS.map((list, index) => ({
+              ...list,
+              userId,
+              sortOrder: nextListPosition(userId, index),
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoNothing();
       });
       // A concurrent request may have inserted these names with different IDs.
       // Return the persisted rows, including any places already saved to them.
