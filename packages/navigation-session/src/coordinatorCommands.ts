@@ -379,13 +379,15 @@ async function finishStart(
   effects: SessionEffect[],
   now: number,
 ): Promise<CommandResponse> {
-  const { failed } = await deps.effects.run(effects);
+  const startsLocation = ({ kind }: SessionEffect) => kind === "start-location";
+  const { failed } = await deps.effects.run(effects.filter(startsLocation));
   if (failed > 0) {
-    // The driver could not be started, so the session must not claim it is
-    // tracking. Terminalise atomically rather than leaving a phantom.
+    // Without positions there is no trip, and nobody has heard of this one yet.
     await ops.endSession(session, "error", now, "command");
     return errorResponse("driver-start-failed");
   }
+  // From here the trip is under way, and whatever else fails does not end it.
+  await deps.effects.run(effects.filter((effect) => !startsLocation(effect)));
   return {
     type: "session.started",
     payload: { sessionId: session.sessionId, revision: session.revision },

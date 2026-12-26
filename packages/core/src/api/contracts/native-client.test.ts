@@ -55,8 +55,9 @@ describe("native client contract", () => {
 
   it.each([
     ["driving", {}],
+    ["driving", { provider: "valhalla" }],
     ["cycling", { bikeProfile: "road", bikeSpeedKmh: 22.5 }],
-  ] as const)("describes the %s directions request the app sends", async (mode, bike) => {
+  ] as const)("describes the %s directions request the app sends", async (mode, extra) => {
     const { client, calls } = recordingClient({ routes: [] });
     await fetchDirections(
       {
@@ -65,7 +66,7 @@ describe("native client contract", () => {
           [13.38, 52.51],
         ],
         mode,
-        ...bike,
+        ...extra,
         heading: 271.6,
         units: "metric",
         lang: "en",

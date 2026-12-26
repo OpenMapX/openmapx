@@ -47,6 +47,20 @@ function project(alerts: RawRoadAlert[], geometry: LngLat[]) {
   });
 }
 
+it("leaves out an alert of a type it does not know", () => {
+  const route = line([0, -200], [0, 0], [0, 200]);
+  const onRoute = road(
+    [
+      [0, -100],
+      [0, 0],
+      [0, 100],
+    ],
+    1,
+  );
+  expect(project([alert([onRoute])], route)).toHaveLength(1);
+  expect(project([alert([onRoute], { type: "falling_rocks" as never })], route)).toEqual([]);
+});
+
 // A north–south priority road through a junction at (0, 0), as at
 // Maubisstraße × Grünstraße: the route drives it northbound.
 const PRIORITY_ROUTE = line([0, -200], [0, -50], [0, 0], [0, 50], [0, 200]);

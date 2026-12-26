@@ -502,23 +502,6 @@ describe("processTransitBatch speech", () => {
   });
 });
 
-describe("processTransitBatch location profile", () => {
-  it("asks for a profile change only when the phase actually moved", () => {
-    const outcome = run({ fixes: [fixAt(NOW)] });
-
-    // At the boarding stop the cadence changes once to watch the departure.
-    expect((outcome.effects ?? []).filter((e) => e.kind === "update-location-profile")).toEqual([
-      { kind: "update-location-profile", profile: "transit-near-event" },
-    ]);
-  });
-
-  it("never asks to start a second stream", () => {
-    const outcome = run({ fixes: [fixAt(NOW)] });
-
-    expect((outcome.effects ?? []).some((e) => e.kind === "start-location")).toBe(false);
-  });
-});
-
 describe("TransitItineraryCache", () => {
   it("reuses geometry and stops after storage reload, invalidating only for changed navigation data", () => {
     const cache = new TransitItineraryCache();

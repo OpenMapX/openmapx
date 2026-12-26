@@ -25,7 +25,7 @@ import type {
   RoutePosition,
   SnapResult,
 } from "./types";
-import { nextVoiceCue } from "./voiceCue";
+import { MAX_SPOKEN_CUES, nextVoiceCue } from "./voiceCue";
 
 /** Heading-vs-route angle past which the traveller is going the wrong way. */
 const WRONG_DIRECTION_DEG = 90;
@@ -426,7 +426,9 @@ export function processFix(
           guided.spokenCues,
         );
 
-  const spokenCues = cue ? [...guided.spokenCues, cue.key] : guided.spokenCues;
+  const spokenCues = cue
+    ? [...guided.spokenCues, cue.key].slice(-MAX_SPOKEN_CUES)
+    : guided.spokenCues;
 
   // A stop counts as visited within the radius that also counts for the destination.
   // Going back or leaving the route does not undo a visit. Only a trip that comes

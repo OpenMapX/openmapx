@@ -8,6 +8,7 @@ import {
   unitsSchema,
 } from "./mobileProtocol";
 import { activeAlertSchema } from "./nativeSnapshot";
+import { MAX_SPOKEN_CUES } from "./voiceCue";
 
 /**
  * The persisted active navigation session: the source of truth of a trip.
@@ -59,7 +60,7 @@ const navTickStateSchema = z
     offRouteScore: z.number().finite(),
     lastRerouteAtMs: safeInteger.nullable(),
     rerouteBackoffMs: z.number().finite().nonnegative(),
-    spokenCues: z.array(z.string().max(128)).max(2_000),
+    spokenCues: z.array(z.string().max(128)).max(MAX_SPOKEN_CUES),
     speedEstimate: z
       .object({
         timestampMs: safeInteger,
@@ -304,6 +305,7 @@ const transitPayloadSchema = z
         ambiguousAttempts: z.number().int().nonnegative().max(3).optional(),
         attempts: z.number().int().nonnegative().max(64).default(0),
         updateRequired: z.literal(true).optional(),
+        outdated: z.literal(true).optional(),
       })
       .strict(),
   })

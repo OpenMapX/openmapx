@@ -64,6 +64,14 @@ describe("withRouteTiming", () => {
     expect(timing.remaining.map(([, seconds]) => Math.round(seconds))).toEqual([500, 100, 0]);
   });
 
+  it("counts down evenly by an answer that names no steps", () => {
+    const plain = routeTimingFrom({ ...routeOf([B, C, D], [400, 100]), steps: [] }, atB);
+    const remaining = [1, 2, 3].map(
+      (share) => withRouteTiming(progressAt(atB * share, 200), followed, plain).durationRemaining,
+    );
+    expect(remaining.map(Math.round)).toEqual([500, 250, 0]);
+  });
+
   it("ends at the destination", () => {
     const end = withRouteTiming(progressAt(atB * 3, 0), followed, timing);
     expect(end.durationRemaining).toBeCloseTo(0, 5);

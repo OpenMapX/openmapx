@@ -1,4 +1,5 @@
 import {
+  fittingAlternatives,
   type GroundFullSnapshot,
   type GroundMobileSession,
   type GroundProgressSnapshot,
@@ -73,7 +74,13 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
     route: startPackage.route,
-    alternatives: startPackage.alternatives,
+    // The offered route goes first where one message cannot carry them all.
+    alternatives: offer
+      ? fittingAlternatives(startPackage.route, [
+          offer.startPackage.route,
+          ...startPackage.alternatives,
+        ]).slice(1)
+      : startPackage.alternatives,
     ...(startPackage.routeProvider && { routeProvider: startPackage.routeProvider }),
     routeSelectionIntent: startPackage.routeSelectionIntent,
     ...(startPackage.roadConditionImpact && {

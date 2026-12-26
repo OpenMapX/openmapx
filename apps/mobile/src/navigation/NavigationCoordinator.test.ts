@@ -66,7 +66,8 @@ function fakeGroundProcessor(): NavigationProcessor<"ground"> {
       session: { ...session, revision: session.revision + 1, updatedAtMs: nowMs },
       effects: [{ kind: "publish-snapshot", immediate: true }],
     }),
-    onConnectivityRestored: async () => null,
+    onConnectivityLost: (session) => ({ session }),
+    onConnectivityRestored: (session) => ({ session }),
   };
 }
 

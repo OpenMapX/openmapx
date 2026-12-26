@@ -1,4 +1,4 @@
-import type { GroundMobileSession, RouteOffer } from "@openmapx/core/navigation";
+import type { GroundMobileSession, LngLat, RouteOffer } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import type { RouteCheckOutcome } from "./GroundRouteCheckService";
 import {
@@ -153,6 +153,21 @@ describe("applyRouteCheck", () => {
     expect(offered(apply(wanted, {}, false))).toBeUndefined();
     expect(offered(apply(drivingAt(0)))).toBeUndefined();
     expect(offered(apply(drivingAt(9_900, { settings: OFFERS })))).toBeUndefined();
+  });
+
+  it("offers no route that is too large to be shown beside the one being followed", () => {
+    const session = drivingAt(0, { settings: OFFERS });
+    const long = (geometry: LngLat[]) => ({
+      ...BYPASS,
+      geometry: geometry.flatMap((point) => new Array<LngLat>(200).fill(point)),
+    });
+    session.payload.startPackage.route = long(roadGeometry(0, 100_000)) as never;
+    const route = long(roadGeometry(0, 100_000));
+    const applied = apply(session, {
+      divergent: [{ route: route as never, divergenceMeters: 10_000 }],
+      answer: { routes: [route] } as never,
+    });
+    expect(applied?.payload.startPackage.offer).toBeUndefined();
   });
 
   it("drops an answer for another route, another trip, or a driver who left the route", () => {

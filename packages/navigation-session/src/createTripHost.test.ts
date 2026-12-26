@@ -2,11 +2,15 @@ import {
   type GroundNavigationSettings,
   MOBILE_PROTOCOL_MAX,
   type NativeSnapshot,
+  type TransitFullSnapshot,
   webToNativeSchema,
 } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConnectivityState } from "./connectivity/ConnectivityDriver";
+import {
+  CONNECTIVITY_DEBOUNCE_MS,
+  type ConnectivityState,
+} from "./connectivity/ConnectivityDriver";
 import { createProcessorRegistry, createTripHost } from "./createTripHost";
 import { drivingAt, pointAt, roadGeometry, routeAlong } from "./ground/testing/straightRoad";
 import { MemorySessionStore } from "./MemorySessionStore";
@@ -32,8 +36,11 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     visible: true,
     connection: "online" as ConnectivityState,
     running: false,
+    startFails: false,
     spoken: [] as string[],
+    profiles: [] as string[],
   };
+  let reportConnection = (_state: ConnectivityState) => {};
   const asked: string[] = [];
   const snapshots: NativeSnapshot[] = [];
   const store = new MemorySessionStore("https://openmapx.example");
@@ -69,12 +76,15 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     },
     driver: {
       start: async () => {
+        if (device.startFails) throw new Error("no location service");
         device.running = true;
       },
       stop: async () => {
         device.running = false;
       },
-      updateProfile: async () => {},
+      updateProfile: async (profile) => {
+        device.profiles.push(profile);
+      },
       isRunning: async () => device.running,
     },
     audio: {
@@ -84,7 +94,13 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       stop: async () => {},
     },
     alerts: { reconcile: async () => {}, cancelSession: async () => {} },
-    connectivity: { current: () => device.connection, subscribe: () => () => {} },
+    connectivity: {
+      current: () => device.connection,
+      subscribe: (listener) => {
+        reportConnection = listener;
+        return () => {};
+      },
+    },
     keepAwake: { activate: async () => {}, deactivate: async () => {} },
     diagnostics: { record: () => {} },
     clock: clock.now,
@@ -137,6 +153,11 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
         ],
       });
       await trip.settle();
+    },
+    async connection(state: ConnectivityState) {
+      device.connection = state;
+      reportConnection(state);
+      await trip.elapse(CONNECTIVITY_DEBOUNCE_MS);
     },
     async elapse(ms: number) {
       clock.advance(ms);
@@ -229,7 +250,88 @@ describe("a road trip", () => {
   });
 });
 
+describe("a trip without a connection", () => {
+  it("withdraws an offer at once, so that nothing switches to it", async () => {
+    trip = memoryTrip({ [DIRECTIONS]: { routes: [BYPASS] } });
+    const settings = { fasterRoutes: true, autoSwitchFasterRoutes: true };
+    await trip.begin(drivingAt(0, { lengthMeters: LENGTH, settings }).payload.startPackage);
+    await trip.drive(10);
+    await trip.drive(60, 300_000);
+    expect(trip.guided()?.offer).toBeDefined();
+
+    await trip.connection("offline");
+    expect(trip.snapshots.at(-1)).toMatchObject({ connectivity: "offline" });
+    expect(trip.snapshots.at(-1)).not.toHaveProperty("offer");
+    await trip.elapse(20_000);
+    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+  });
+});
+
+describe("a trip whose positions cannot be started", () => {
+  it("is refused without having been shown", async () => {
+    trip = memoryTrip();
+    trip.device.startFails = true;
+    await trip.command("session.prepare", {
+      startPackage: drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage,
+    });
+    const reply = await trip.command("session.start");
+    expect(reply).toMatchObject({
+      type: "native.error",
+      payload: { code: "driver-start-failed" },
+    });
+    expect(trip.snapshots).toEqual([]);
+    expect(trip.asked).toEqual([]);
+    expect(trip.guided()).toBeNull();
+  });
+});
+
 describe("a public transport trip", () => {
+  it("stands still while it waits to be resumed", async () => {
+    trip = memoryTrip();
+    await trip.begin(transitStartPackageFixture());
+    trip.device.running = false;
+    await trip.elapse(CONNECTIVITY_DEBOUNCE_MS);
+    const before = trip.snapshots.length;
+    await trip.elapse(20_000);
+    expect(trip.snapshots.length).toBe(before);
+
+    trip.device.running = true;
+    await trip.host.reviewForegroundWork();
+    await trip.elapse(5_000);
+    expect(trip.snapshots.length).toBeGreaterThan(before);
+  });
+
+  it("asks for closer positions when the time to get off comes, whatever arrives meanwhile", async () => {
+    trip = memoryTrip();
+    const { itinerary, ...rest } = transitStartPackageFixture({ captures: [] });
+    const [, ride, walk] = itinerary.legs;
+    const at = (minutes: number) => new Date(trip.clock.now() + minutes * 60_000).toISOString();
+    await trip.begin({
+      ...rest,
+      itinerary: {
+        ...itinerary,
+        legs: [
+          { ...ride, startTime: at(0), endTime: at(20) },
+          { ...walk, startTime: at(20), endTime: at(25) },
+        ],
+      },
+    });
+    const shown = trip.snapshots.at(-1) as TransitFullSnapshot;
+    await trip.command("transit.action", {
+      itineraryFingerprint: shown.itineraryFingerprint,
+      expectedPhase: shown.phase,
+      actionId: "a1",
+      type: "board",
+      legIndex: 0,
+    });
+    expect(trip.device.profiles).toEqual(["transit-cruise"]);
+    // The commit of the lost connection falls between two looks at the trip.
+    await trip.elapse(14 * 60_000);
+    await trip.connection("offline");
+    await trip.elapse(2 * 60_000);
+    expect(trip.device.profiles).toEqual(["transit-cruise", "transit-near-event"]);
+  });
+
   it("is brought up to date without a position, while it can be seen", async () => {
     trip = memoryTrip();
     await trip.begin(transitStartPackageFixture());

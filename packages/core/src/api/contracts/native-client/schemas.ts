@@ -62,6 +62,8 @@ export const nativeDirectionsQuerySchema = z.strictObject({
     .string()
     .regex(/^\d{1,3}$/)
     .optional(),
+  /** The router of the followed route, when a newer plan is compared with it. */
+  provider: z.string().min(1).optional(),
   units: z.enum(["metric", "imperial"]),
   lang: localeQuery.optional(),
 });

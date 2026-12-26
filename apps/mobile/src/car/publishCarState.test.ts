@@ -109,7 +109,11 @@ it("updates the car limit receipt when equal limits switch from a segment to liv
   session.payload.progress = { currentStepIndex: 0, segmentIndex: 0 };
   session.payload.currentSpeedLimit = 50;
   for (const [i, name] of ["segment", "step"].entries()) {
-    if (i === 1) pkg.route.segmentSpeedLimits = [null];
+    // The stored trip hands out its route frozen.
+    pkg.route = Object.freeze({
+      ...pkg.route,
+      ...(i === 1 && { segmentSpeedLimits: [null] }),
+    });
     session.revision++;
     await publishCarState(repository, (i + 1) * 2000);
     expect(JSON.parse(publish.mock.calls[i]?.[0] ?? "{}").message.payload.snapshot).toMatchObject({

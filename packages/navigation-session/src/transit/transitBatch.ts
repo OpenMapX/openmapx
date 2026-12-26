@@ -24,7 +24,6 @@ import {
   transitCueEffect,
   transitWalkCueEffect,
 } from "./transitCue";
-import { transitProfileForTime } from "./transitSession";
 
 /**
  * One batch of fixes — or one wake-up with no fix at all — becomes one committed
@@ -198,17 +197,6 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
       progress: (progress as unknown as Record<string, unknown> | null) ?? session.payload.progress,
     },
   };
-
-  // The cadence follows the phase, and a change is a profile update on the one
-  // existing stream — never a second one. On Android a running stream is not
-  // restarted while the app is in the background; the coordinator applies the
-  // session's cadence when the app is next opened. An arrival keeps the stream
-  // as it is until it is released.
-  const profile = transitProfileForTime(next, nowMs);
-  const previousProfile = transitProfileForTime(session, nowMs);
-  if (next.status !== "arrived" && profile !== previousProfile) {
-    effects.push({ kind: "update-location-profile", profile });
-  }
 
   effects.push({ kind: "reconcile-alerts", sessionId: session.sessionId });
   // A new trip event (boarding, a transfer, a platform change) is shown at once.

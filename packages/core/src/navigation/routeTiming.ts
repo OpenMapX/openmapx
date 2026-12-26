@@ -20,7 +20,9 @@ export interface RouteTiming {
 /** The times of `answer`, a route from `fromMeters` of the followed one to its destination. */
 export function routeTimingFrom(answer: Route, fromMeters: number): RouteTiming {
   const { ends, total } = prepareManeuverPositions(answer);
-  const shares = total > 0 ? [0, ...ends.map((end) => end / total)] : [0];
+  // Without steps the time passes evenly all the way.
+  const parts = ends.length > 0 ? ends : [total];
+  const shares = total > 0 ? [0, ...parts.map((end) => end / total)] : [0];
   return {
     fromMeters,
     remaining: shares.map((share) => [

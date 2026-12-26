@@ -19,6 +19,7 @@ export {
   type ActiveAlert,
   brakingDistanceMeters,
   CAMERA_RESTRICTED_COUNTRIES,
+  isRoadAlertType,
   type RoadAlert,
   type RoadAlertType,
   SILENT_ALERT_TYPES,

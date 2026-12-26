@@ -19,6 +19,8 @@ export interface RefreshRuntime {
   ambiguousAttempts?: number;
   /** The server refused this build's protocol; refreshing stopped until an update. */
   updateRequired?: true;
+  /** What the trip shows is from before an outage. Only the next answer changes that. */
+  outdated?: true;
 }
 
 export type RefreshDecision =
@@ -74,7 +76,13 @@ export function onRefreshRequested(
     firstAttemptAtMs: (runtime.ambiguousAttempts ?? 0) > 0 ? runtime.firstAttemptAtMs : nowMs,
     ambiguousAttempts: runtime.ambiguousAttempts,
     nextAttemptAtMs: nowMs + REQUEST_TIMEOUT_MS + 5_000,
+    ...(runtime.outdated && { outdated: true }),
   };
+}
+
+/** What the page hears of live data: a request under way does not make old times live again. */
+export function shownRefreshStatus({ status, outdated }: RefreshRuntime): RefreshStatus {
+  return outdated && status !== "broken" ? "stale" : status;
 }
 
 export function onRefreshSucceeded(runtime: RefreshRuntime, nowMs: number): RefreshRuntime {
@@ -117,7 +125,7 @@ export function onRefreshFailed(
       { ...runtime, ambiguousAttempts: undefined, firstAttemptAtMs: undefined },
       nowMs,
     );
-  if (failure === "offline") return { ...runtime, status: "stale" };
+  if (failure === "offline") return { ...runtime, status: "stale", outdated: true };
   if (failure === "retryable") return onRefreshUnreachable(runtime, nowMs);
   const attempts = Math.min(64, runtime.attempts + 1);
   const firstAttemptAtMs = runtime.firstAttemptAtMs ?? nowMs;
@@ -132,6 +140,7 @@ export function onRefreshFailed(
     firstAttemptAtMs,
     ambiguousAttempts,
     nextAttemptAtMs: nowMs + 30_000,
+    ...(runtime.outdated && { outdated: true }),
   };
 }
 
@@ -147,10 +156,12 @@ export function onRefreshUnreachable(runtime: RefreshRuntime, nowMs: number): Re
   // A count outside the table waits the longest delay.
   const retryDelayMs =
     RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? Math.max(...RETRY_DELAYS_MS);
+  const stale = attempts >= MAX_CONSECUTIVE_FAILURES;
   return {
-    status: attempts >= MAX_CONSECUTIVE_FAILURES ? "stale" : "ready",
+    status: stale ? "stale" : "ready",
     generation: runtime.generation,
     attempts,
+    ...((stale || runtime.outdated) && { outdated: true }),
     ...((runtime.ambiguousAttempts ?? 0) > 0
       ? { firstAttemptAtMs: runtime.firstAttemptAtMs, ambiguousAttempts: runtime.ambiguousAttempts }
       : {}),

@@ -64,8 +64,14 @@ const MAX_ALTERNATIVES = 8;
 const MAX_ROUTE_POINTS = 60_000;
 const MAX_ROUTE_STEPS = 4_000;
 
-function fitsMessage(routes: readonly Route[]): boolean {
-  const total = (count: (route: Route) => number) => routes.reduce((sum, r) => sum + count(r), 0);
+interface RouteExtent {
+  geometry: readonly unknown[];
+  steps?: readonly unknown[];
+}
+
+function fitsMessage(routes: readonly RouteExtent[]): boolean {
+  const total = (count: (route: RouteExtent) => number) =>
+    routes.reduce((sum, r) => sum + count(r), 0);
   return (
     total(({ geometry }) => geometry.length) <= MAX_ROUTE_POINTS &&
     total(({ steps }) => steps?.length ?? 0) <= MAX_ROUTE_STEPS
@@ -73,8 +79,11 @@ function fitsMessage(routes: readonly Route[]): boolean {
 }
 
 /** The first alternatives that one message can carry beside the route. */
-export function fittingAlternatives(route: Route, alternatives: readonly Route[]): Route[] {
-  const fitting: Route[] = [];
+export function fittingAlternatives<R extends RouteExtent>(
+  route: R,
+  alternatives: readonly R[],
+): R[] {
+  const fitting: R[] = [];
   for (const alternative of alternatives) {
     if (!fitsMessage([route, ...fitting, alternative])) break;
     fitting.push(alternative);

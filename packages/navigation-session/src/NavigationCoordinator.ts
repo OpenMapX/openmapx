@@ -38,6 +38,7 @@ import type {
 } from "./navigationCoordinatorTypes";
 import type { ProcessorMutation } from "./processor";
 import { SerialExecutor } from "./serialExecutor";
+import { profileForSession } from "./sessionProfile";
 import type { CommitResult, SessionEffect } from "./sessionStore";
 import type { NavigationStartContext } from "./startContext";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
@@ -473,17 +474,29 @@ export class NavigationCoordinator {
     });
   }
 
+  /**
+   * Commits a mutation of a trip that is under way. The cadence of positions
+   * follows what the trip has become, and time alone can change it, so it is
+   * compared with what the last commit wanted. A change is a profile update on
+   * the one existing stream, never a second one. On Android a running stream is
+   * not restarted while the app is in the background; the session's cadence is
+   * applied when the app is next opened. An arrival keeps the stream as it is
+   * until it is released.
+   */
   private async commit(
     current: MobileNavigationSession,
-    mutation: ProcessorMutation,
+    { session, effects = [] }: ProcessorMutation,
     now: number,
   ): Promise<CommitResult> {
+    const profile = profileForSession(session, now);
+    const changed =
+      session.status === "active" && profile !== profileForSession(current, current.updatedAtMs);
     const committed = await this.deps.repository.compareAndSwap(
       current.sessionId,
       current.revision,
       () => ({
-        session: mutation.session,
-        effects: mutation.effects ?? [],
+        session,
+        effects: changed ? [...effects, { kind: "update-location-profile", profile }] : effects,
       }),
     );
     if (committed.ok) this.scheduleLocationRelease(committed.session, now);

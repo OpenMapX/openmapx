@@ -608,6 +608,8 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     settle,
     async elapse(ms) {
       phone.clock.advance(ms);
+      // Nor is what a timer starts.
+      await new Promise((resolve) => setImmediate(resolve));
       await settle();
     },
     async standStill(lngLat, ms) {

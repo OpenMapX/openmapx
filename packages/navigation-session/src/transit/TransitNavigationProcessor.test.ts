@@ -1,8 +1,13 @@
-import { parseMobileSession, type TransitMobileSession } from "@openmapx/core/navigation";
+import {
+  type MobileNavigationSession,
+  parseMobileSession,
+  type TransitMobileSession,
+} from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { ALIGHT_LEAD_MS, computeAlightAlert } from "../alerts/AlightAlertPolicy";
 import { alightAlertCopy } from "../alerts/alightAlertCopy";
 import type { ProcessorMutation, WalkRepairRoute } from "../processor";
+import { transitFullSnapshot } from "../snapshots/transitSnapshot";
 import { nth } from "../testing/nth";
 import {
   FIXTURE_TOKEN,
@@ -224,25 +229,6 @@ describe("TransitNavigationProcessor.replace", () => {
     expect(kinds).toContain("publish-snapshot");
   });
 
-  it("asks for the location updates the new trip needs", () => {
-    // Leaves a walk between two rides for a trip that begins at a stop.
-    const [, ...fromTheStop] = transitStartPackageFixture().itinerary.legs;
-    const outcome = processor().replace(
-      session(),
-      transitStartPackageFixture({
-        itineraryFingerprint: "it-replacement-3",
-        itinerary: { ...transitStartPackageFixture().itinerary, legs: fromTheStop },
-        captures: [],
-      }),
-      NOW,
-    );
-
-    expect((outcome as { effects: unknown[] }).effects).toContainEqual({
-      kind: "update-location-profile",
-      profile: "transit-near-event",
-    });
-  });
-
   it.each(["arrived", "stopped", "expired", "error"] as const)(
     "refuses a replacement after a %s session",
     (status) => {
@@ -359,29 +345,29 @@ describe.each([
 });
 
 describe("TransitNavigationProcessor.onConnectivityRestored", () => {
-  it("refreshes when only the live data went stale", async () => {
+  it("refreshes when only the live data went stale", () => {
     const stale = session();
     stale.payload.refresh = { status: "stale", generation: 3, attempts: 1 };
 
-    const mutation = await processor().onConnectivityRestored(stale, NOW);
+    const mutation = processor().onConnectivityRestored(stale, NOW);
 
-    expect(mutation?.effects).toEqual([
+    expect(mutation.effects).toEqual([
       { kind: "request-transit-refresh", requestId: expect.any(String) },
     ]);
-    expect((mutation?.session as TransitMobileSession).payload.refresh.generation).toBe(4);
+    expect((mutation.session as TransitMobileSession).payload.refresh.generation).toBe(4);
   });
 
-  it("refreshes captured journeys after reconnecting without an itinerary token", async () => {
+  it("refreshes captured journeys after reconnecting without an itinerary token", () => {
     const tokenless = session();
     tokenless.payload.refreshToken = null;
     tokenless.payload.refresh = { status: "stale", generation: 1, attempts: 0 };
 
-    expect((await processor().onConnectivityRestored(tokenless, NOW))?.effects).toEqual([
+    expect(processor().onConnectivityRestored(tokenless, NOW).effects).toEqual([
       { kind: "request-transit-refresh", requestId: expect.any(String) },
     ]);
   });
 
-  it("asks for a refresh that fell due during the outage", async () => {
+  it("asks for a refresh that fell due during the outage", () => {
     const current = session();
     current.payload.refresh = {
       status: "ready",
@@ -390,12 +376,12 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
       nextAttemptAtMs: NOW - 1,
     };
 
-    expect((await processor().onConnectivityRestored(current, NOW))?.effects).toEqual([
+    expect(processor().onConnectivityRestored(current, NOW).effects).toEqual([
       { kind: "request-transit-refresh", requestId: expect.any(String) },
     ]);
   });
 
-  it("leaves a refresh that is not yet due to its time", async () => {
+  it("leaves a refresh that is not yet due to its time", () => {
     const current = session();
     current.payload.refresh = {
       status: "ready",
@@ -404,27 +390,65 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
       nextAttemptAtMs: NOW + 10_000,
     };
 
-    expect(await processor().onConnectivityRestored(current, NOW)).toBeNull();
+    expect(processor().onConnectivityRestored(current, NOW).effects).toBeUndefined();
   });
 
   it.each(["in-flight", "broken"] as const)(
     "does nothing on reconnect when refresh is %s",
-    async (status) => {
+    (status) => {
       const current = session();
       current.payload.refresh = { status, generation: 1, attempts: 0 };
 
-      expect(await processor().onConnectivityRestored(current, NOW)).toBeNull();
+      expect(processor().onConnectivityRestored(current, NOW).effects).toBeUndefined();
     },
   );
 
-  it("records connectivity as online on the committed revision", async () => {
+  it("shows old times as such from the outage until the next answer", () => {
+    const shown = (current: MobileNavigationSession) =>
+      transitFullSnapshot(current as TransitMobileSession, "unavailable").liveStatus.refresh;
+    const p = processor();
+    const live = session();
+    live.payload.refresh = { status: "ready", generation: 1, attempts: 0 };
+    expect(shown(live)).toBe("ready");
+
+    const lost = p.onConnectivityLost(live, NOW).session as TransitMobileSession;
+    expect(lost).toMatchObject({ connectivity: "offline", revision: live.revision + 1 });
+    expect(shown(lost)).toBe("stale");
+    expect(parseMobileSession(JSON.stringify(lost)).ok).toBe(true);
+
+    const asking = p.onConnectivityRestored(lost, NOW).session as TransitMobileSession;
+    expect(asking.payload.refresh.status).toBe("in-flight");
+    expect(shown(asking)).toBe("stale");
+    const unanswered = p.applyRefresh(
+      asking,
+      {
+        ok: false,
+        failure: "unreachable",
+        sessionId: asking.sessionId,
+        requestId: asking.payload.refresh.requestId ?? "",
+        generation: asking.payload.refresh.generation,
+      },
+      NOW,
+    );
+    expect(unanswered && shown(unanswered.session)).toBe("stale");
+  });
+
+  it("calls nothing old on a trip that has no live data", () => {
+    const planned = session();
+    planned.payload.refreshToken = null;
+    planned.payload.startPackage.captures = [];
+    const { session: lost } = processor().onConnectivityLost(planned, NOW);
+    expect((lost as TransitMobileSession).payload.refresh).toEqual(planned.payload.refresh);
+  });
+
+  it("records connectivity as online on the committed revision", () => {
     const stale = session({ connectivity: "offline" });
     stale.payload.refresh = { status: "stale", generation: 1, attempts: 0 };
 
-    const mutation = await processor().onConnectivityRestored(stale, NOW);
+    const mutation = processor().onConnectivityRestored(stale, NOW);
 
-    expect(mutation?.session.connectivity).toBe("online");
-    expect(mutation?.session.revision).toBe(stale.revision + 1);
+    expect(mutation.session.connectivity).toBe("online");
+    expect(mutation.session.revision).toBe(stale.revision + 1);
   });
 });
 
@@ -551,7 +575,33 @@ it("tries live times again once after a restart, since only a restarted app can 
   expect(mutation.effects?.some((e) => e.kind === "request-transit-refresh")).toBe(true);
   expect(current.payload.refresh.updateRequired).toBe(true);
 });
-it("does not poll completed captures on the final walking leg", async () => {
+it("keeps the token that a refused protocol did not spend for the try after an update", () => {
+  const current = session();
+  current.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 0 };
+  const p = processor();
+  const refused = p.applyRefresh(
+    current,
+    {
+      ok: false,
+      failure: "update-required",
+      sessionId: current.sessionId,
+      requestId: "r1",
+      generation: 4,
+    },
+    NOW,
+  )?.session as TransitMobileSession;
+  expect(refused.payload.refreshToken).toBe(FIXTURE_TOKEN);
+
+  // Nothing is asked for until then, however long the ride goes on.
+  p.processFixes(refused, [], NOW + 1_000);
+  const later = p.processFixes(refused, [], NOW + 600_000);
+  expect(later.effects?.some((e) => e.kind === "request-transit-refresh")).toBe(false);
+  expect((later.session as TransitMobileSession).payload.refreshToken).toBe(FIXTURE_TOKEN);
+
+  const updated = processor().processFixes(refused, [], NOW + 700_000);
+  expect(updated.effects?.some((e) => e.kind === "request-transit-refresh")).toBe(true);
+});
+it("does not poll completed captures on the final walking leg", () => {
   const current = session();
   current.payload.refreshToken = null;
   current.payload.tickState.currentLegIndex = 2;
@@ -561,5 +611,5 @@ it("does not poll completed captures on the final walking leg", async () => {
       .processFixes(current, [], NOW)
       .effects?.some((e) => e.kind === "request-transit-refresh"),
   ).toBe(false);
-  expect(await processor().onConnectivityRestored(current, NOW)).toBeNull();
+  expect(processor().onConnectivityRestored(current, NOW).effects).toBeUndefined();
 });

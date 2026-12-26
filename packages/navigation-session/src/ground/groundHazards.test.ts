@@ -1,7 +1,13 @@
 import type { GroundMobileSession, RoadHazards } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import type { HazardOutcome } from "./GroundHazardService";
-import { applyGroundHazards, askForHazards, closureAhead, followHazards } from "./groundHazards";
+import {
+  applyGroundHazards,
+  askForHazards,
+  closureAhead,
+  followHazards,
+  withOldIncidents,
+} from "./groundHazards";
 import { type DriveOptions, drivingAt, pointAt, routeIdOf } from "./testing/straightRoad";
 
 const NOW = 1_800_000_500_000;
@@ -312,6 +318,19 @@ describe("followHazards", () => {
     });
   });
 
+  it("warns of a camera near a destination that the router says is further than it is", () => {
+    const known = near(
+      800,
+      { alerts: [camera(900)] },
+      {
+        lengthMeters: 1_000,
+        guided: { routeCountries: [{ fromMeters: 0, toMeters: 1_000, countryCode: "AT" }] },
+      },
+    );
+    (known.payload.progress as { distanceRemaining: number }).distanceRemaining = 300;
+    expect(shown(known)?.id).toBe("camera-900");
+  });
+
   it("warns pedestrians of level crossings only", () => {
     const hazards = {
       alerts: [camera(1_790), { ...camera(1_800), id: "rail", type: "railway_crossing" as const }],
@@ -319,6 +338,24 @@ describe("followHazards", () => {
     const walking = { guided: { mode: "walking" as const }, speedMps: 1.4 };
     expect(shown(near(1_760, hazards, walking))?.id).toBe("rail");
     expect(shown(near(1_760, { alerts: [camera(1_790)] }, walking))).toBeUndefined();
+  });
+});
+
+describe("withOldIncidents", () => {
+  it("neither warns of an incident nor leaves the route for one until the next answer", () => {
+    const closure = incident(1_900, { closesRoad: true });
+    const { session } = followHazards(near(1_800, { incidents: [closure] as never }), NOW, NOW);
+    expect(session.payload.activeAlert?.type).toBe("traffic_incident");
+    expect(closureAhead(session, NOW)).toBe(true);
+
+    const reconnected = { ...session, payload: withOldIncidents(session.payload) };
+    expect(reconnected.payload.activeAlert).toBeUndefined();
+    expect(closureAhead(reconnected, NOW)).toBe(false);
+  });
+
+  it("keeps an alert from the map", () => {
+    const { session } = followHazards(near(1_800, { alerts: [camera(2_000)] }), NOW, NOW);
+    expect(withOldIncidents(session.payload).activeAlert?.id).toBe("camera-2000");
   });
 });
 

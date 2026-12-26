@@ -36,11 +36,7 @@ import {
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { appendBounded, processTransitBatch, TransitItineraryCache } from "./transitBatch";
 import { transitBoardCueEffect } from "./transitCue";
-import {
-  createTransitPreparingSession,
-  transitProfileForTime,
-  validateTransitStartPackage,
-} from "./transitSession";
+import { createTransitPreparingSession, validateTransitStartPackage } from "./transitSession";
 
 /**
  * Transit navigation, as the coordinator sees it.
@@ -77,7 +73,12 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
       ...session,
       payload: {
         ...session.payload,
-        refresh: { status: "ready", generation: refresh.generation, attempts: 0 },
+        refresh: {
+          status: "ready",
+          generation: refresh.generation,
+          attempts: 0,
+          outdated: true,
+        },
       },
     };
   }
@@ -115,16 +116,14 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
 
     const next = mutation.session as TransitMobileSession;
     let refresh = next.payload.refresh;
-    const hasJourneys = next.payload.startPackage.captures.some(
-      (c) => c.legIndex >= next.payload.tickState.currentLegIndex,
-    );
+    const refreshable = canRefresh(next);
     if (!next.payload.refreshToken) {
       refresh = {
         ...refresh,
         ambiguousAttempts: undefined,
         firstAttemptAtMs: undefined,
         // A refused protocol refuses capture polling too; only an update helps.
-        ...(refresh.status === "broken" && hasJourneys && !refresh.updateRequired
+        ...(refresh.status === "broken" && refreshable && !refresh.updateRequired
           ? { status: "ready" as const, attempts: 0 }
           : {}),
       };
@@ -136,16 +135,24 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
     }
     const context = {
       runtime: refresh,
-      hasToken: !!next.payload.refreshToken || hasJourneys,
+      hasToken: refreshable,
       connectivity: next.connectivity,
       status: next.status,
       nowMs,
     };
     const decision = shouldRefresh(context);
-    if (!decision.refresh && decision.reason === "broken" && next.payload.refreshToken) {
+    if (
+      !decision.refresh &&
+      decision.reason === "broken" &&
+      next.payload.refreshToken &&
+      !refresh.updateRequired
+    ) {
       next.payload.refreshToken = null;
       // Retire the exhausted handle, retaining the selected journey and its capture polling.
-      next.payload.refresh = onRefreshSucceeded(refresh, nowMs);
+      next.payload.refresh = {
+        ...onRefreshSucceeded(refresh, nowMs),
+        ...(refresh.outdated && { outdated: true }),
+      };
     } else if (!arrived && decision.refresh) {
       const requestId = `${next.sessionId}:refresh:${refresh.generation + 1}`;
       next.payload.refresh = onRefreshRequested(refresh, requestId, nowMs);
@@ -263,7 +270,9 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
       ),
     };
     // A terminal itinerary chain must not prevent the same owner polling journey evidence.
-    if (payload.refresh.status === "broken") payload.refreshToken = null;
+    // A refused protocol did not spend the token: it is good for the try after an update.
+    if (payload.refresh.status === "broken" && !payload.refresh.updateRequired)
+      payload.refreshToken = null;
     const next = { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload };
     // A cancelled ride may run after all, and someone who stands still at its stop may get no fix.
     const cue = transitBoardCueEffect(next, payload.tickState);
@@ -283,44 +292,62 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
     };
   }
 
-  async onConnectivityRestored(
-    session: TransitMobileSession,
-    nowMs: number,
-  ): Promise<ProcessorMutation | null> {
-    const { refresh } = session.payload;
-
-    const hasJourneys = session.payload.startPackage.captures.some(
-      (c) => c.legIndex >= session.payload.tickState.currentLegIndex,
-    );
-    // Whatever the outage held back is asked for at once, rather than on the
-    // next location batch; one not yet due waits for its time as usual.
-    if (
-      !shouldRefresh({
-        runtime: refresh,
-        hasToken: !!session.payload.refreshToken || hasJourneys,
-        connectivity: "online",
-        status: session.status,
-        nowMs,
-      }).refresh
-    )
-      return null;
-
-    const generation = refresh.generation + 1;
-    const requestId = `${session.sessionId}:refresh:${generation}`;
+  onConnectivityLost(session: TransitMobileSession, nowMs: number): ProcessorMutation {
+    const { payload } = session;
     return {
       session: {
         ...session,
         revision: session.revision + 1,
         updatedAtMs: nowMs,
+        connectivity: "offline",
+        // A trip without live data has none that could get old.
+        payload: canRefresh(session)
+          ? { ...payload, refresh: { ...payload.refresh, outdated: true } }
+          : payload,
+      },
+    };
+  }
+
+  onConnectivityRestored(session: TransitMobileSession, nowMs: number): ProcessorMutation {
+    const { refresh } = session.payload;
+    const restored: TransitMobileSession = {
+      ...session,
+      revision: session.revision + 1,
+      updatedAtMs: nowMs,
+      connectivity: "online",
+    };
+    // Whatever the outage held back is asked for at once, rather than on the
+    // next location batch; one not yet due waits for its time as usual.
+    if (
+      !shouldRefresh({
+        runtime: refresh,
+        hasToken: canRefresh(session),
         connectivity: "online",
-        payload: {
-          ...session.payload,
-          refresh: onRefreshRequested(refresh, requestId, nowMs),
-        },
+        status: session.status,
+        nowMs,
+      }).refresh
+    )
+      return { session: restored };
+
+    const requestId = `${session.sessionId}:refresh:${refresh.generation + 1}`;
+    return {
+      session: {
+        ...restored,
+        payload: { ...session.payload, refresh: onRefreshRequested(refresh, requestId, nowMs) },
       },
       effects: [{ kind: "request-transit-refresh", requestId }],
     };
   }
+}
+
+/** Whether live data can still come: by the itinerary's token, or for a ride with known stops. */
+function canRefresh({ payload }: TransitMobileSession): boolean {
+  return (
+    !!payload.refreshToken ||
+    payload.startPackage.captures.some(
+      ({ legIndex }) => legIndex >= payload.tickState.currentLegIndex,
+    )
+  );
 }
 
 /**
@@ -488,8 +515,6 @@ export function applyTransitReplacement(
   return {
     session: next,
     effects: [
-      // Later fixes ask for a profile only when it changes from the new trip's own.
-      { kind: "update-location-profile", profile: transitProfileForTime(next, nowMs) },
       // Superseded alerts are cancelled before anything new is scheduled: an
       // alighting alert for a train the rider is no longer on is worse than none.
       { kind: "cancel-session-alerts", sessionId: session.sessionId },

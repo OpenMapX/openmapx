@@ -10,8 +10,6 @@ import {
   TERMINAL_SESSION_STATUSES,
 } from "./sessionStore";
 
-const MAX_COMMANDS = 256;
-
 /**
  * A trip that lives in the memory of the page that guides it. What of it
  * survives a reload is up to the host, which reads `current` after a commit.
@@ -19,7 +17,6 @@ const MAX_COMMANDS = 256;
 export class MemorySessionStore implements NavigationSessionStore {
   private ack: MobileTerminalAck | null = null;
   private alerts: ScheduledAlert[] = [];
-  private readonly commands = new Map<string, unknown>();
 
   constructor(
     readonly instance: string,
@@ -102,18 +99,11 @@ export class MemorySessionStore implements NavigationSessionStore {
     return { ack: this.ack, effects: sessionEndEffects(sessionId) };
   }
 
-  async rememberCommand(
-    messageId: string,
-    _sessionId: string | null,
-    response: unknown,
-  ): Promise<void> {
-    this.commands.set(messageId, response);
-    const [oldest] = this.commands.keys();
-    if (this.commands.size > MAX_COMMANDS && oldest !== undefined) this.commands.delete(oldest);
-  }
+  // The page that sends the commands holds the store, so none is lost on the way and sent again.
+  async rememberCommand(): Promise<void> {}
 
-  async lookupCommand(messageId: string): Promise<unknown | null> {
-    return this.commands.get(messageId) ?? null;
+  async lookupCommand(): Promise<unknown | null> {
+    return null;
   }
 
   async listScheduledAlerts(sessionId: string): Promise<ScheduledAlert[]> {

@@ -1,5 +1,6 @@
 import {
   FASTER_ROUTE_DEFAULTS,
+  fittingAlternatives,
   formatDuration,
   type GroundMobileSession,
   type GuidedRoute,
@@ -139,7 +140,9 @@ export function applyRouteCheck(
         })
       : null;
   const offered = faster && tripOnRoute(session, outcome.answer, faster.route, outcome.waypoints);
-  if (!faster || !offered) return { session: checked, effects: [publish] };
+  // An offer that no snapshot can carry beside the route could be taken without having been seen.
+  if (!faster || !offered || !fittingAlternatives(startPackage.route, [offered.route]).length)
+    return { session: checked, effects: [publish] };
 
   const offer = {
     // An offer that still stands is updated, not announced a second time.

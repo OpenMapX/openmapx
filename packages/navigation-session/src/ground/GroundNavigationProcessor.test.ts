@@ -742,6 +742,34 @@ describe("GroundNavigationProcessor", () => {
     });
   });
 
+  it("lets it be when the batch ends back on the route", () => {
+    const away = Array.from({ length: 20 }, (_, index) =>
+      fixAt(5, NOW + index * 1_000, { coords: [8.75, 50.2] }),
+    );
+    const { session: next, effects } = processor().processFixes(
+      session(),
+      [...away, fixAt(6, NOW + 20_000)],
+      NOW + 20_000,
+    );
+
+    expect((next as GroundMobileSession).payload).toMatchObject({
+      offRoute: false,
+      reroute: { status: "idle" },
+    });
+    expect(effects?.map(({ kind }) => kind)).not.toContain("request-reroute");
+    expect(next.cueLedger.events).toEqual([]);
+  });
+
+  it("asks for a new route when the driver has turned back on the same road", () => {
+    const back = Array.from({ length: 20 }, (_, index) =>
+      fixAt(30 - index * 0.2, NOW + index * 1_000, { heading: 270 }),
+    );
+    const { session: next, effects } = processor().processFixes(session(), back, NOW + 20_000);
+
+    expect((next as GroundMobileSession).payload.offRoute).toBe(false);
+    expect(effects?.map(({ kind }) => kind)).toContain("request-reroute");
+  });
+
   it("shows the matched limit and asks for the next stretch as the known one ends", () => {
     const current = session();
     const { route } = current.payload.startPackage;
@@ -857,27 +885,27 @@ describe("GroundNavigationProcessor", () => {
     expect(outcome).toEqual({ ok: false, code: "not-active" });
   });
 
-  it("retries a reroute only when the network was what stopped it", async () => {
+  it("retries a reroute only when the network was what stopped it", () => {
     const current = session();
     current.payload.reroute = { status: "unavailable", attempts: 1 };
 
-    const retry = await processor().onConnectivityRestored(current, NOW);
+    const retry = processor().onConnectivityRestored(current, NOW);
 
-    expect(retry?.effects).toEqual([{ kind: "request-reroute", requestId: expect.any(String) }]);
+    expect(retry.effects).toEqual([{ kind: "request-reroute", requestId: expect.any(String) }]);
   });
 
   it.each(["idle", "in-flight", "failed"] as const)(
     "asks for no reroute on reconnect when its state is %s",
-    async (status) => {
+    (status) => {
       const current = session();
       current.payload.reroute = { status, attempts: 0 };
       current.payload.hazardsAsked = { atMs: NOW - 1_000, bucket: 0 };
 
-      const restored = await processor().onConnectivityRestored(current, NOW);
+      const restored = processor().onConnectivityRestored(current, NOW);
 
-      expect(restored?.effects).toBeUndefined();
+      expect(restored.effects).toBeUndefined();
       // What the outage may have cost an answer is asked for again.
-      expect(restored?.session.payload).not.toHaveProperty("hazardsAsked");
+      expect(restored.session.payload).not.toHaveProperty("hazardsAsked");
     },
   );
 });

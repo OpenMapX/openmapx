@@ -1480,6 +1480,7 @@ api:directions/query/avoidTolls {"enum":["true","false"],"type":"string"}
 api:directions/query/avoidFerries {"enum":["true","false"],"type":"string"}
 api:directions/query/avoidClosures? {"const":"1","type":"string"}
 api:directions/query/heading? {"pattern":"^\\d{1,3}$","type":"string"}
+api:directions/query/provider? {"minLength":1,"type":"string"}
 api:directions/query/units {"enum":["metric","imperial"],"type":"string"}
 api:directions/query/lang? {"maxLength":16,"minLength":2,"type":"string"}
 api:directions/200 {"type":"object"}

@@ -7,7 +7,6 @@ import { type CoastOrigin, canCoast } from "./ground/GroundCoastingScheduler";
 import { referenceRequestEffects } from "./ground/groundReferences";
 import { type RawLocation, sanitiseFixes } from "./location/sanitiseFixes";
 import type { CoordinatorDeps, CoordinatorSessionOps } from "./navigationCoordinatorTypes";
-import type { ProcessorMutation } from "./processor";
 import { profileForSession } from "./sessionProfile";
 
 export async function processLocationBatch(
@@ -129,23 +128,17 @@ async function applyConfirmedConnectivity(
     session.status !== "active"
   )
     return session;
-  const { processors } = deps;
-  if (!processors.supports(session.kind)) return session;
+  const mutation = deps.processors.withProcessor(session, (processor, current) =>
+    confirmed === "online"
+      ? processor.onConnectivityRestored(current, now)
+      : processor.onConnectivityLost(current, now),
+  );
+  if (!mutation) return session;
   deps.diagnostics.record("network.transition", {
     from: session.connectivity,
     to: confirmed,
     confirmed: true,
   });
-  const marked: MobileNavigationSession = { ...session, connectivity: confirmed };
-  const restored =
-    confirmed === "online"
-      ? await processors.withProcessor(marked, (processor, restoring) =>
-          processor.onConnectivityRestored(restoring, now),
-        )
-      : null;
-  const mutation: ProcessorMutation = restored ?? {
-    session: { ...marked, revision: session.revision + 1, updatedAtMs: now },
-  };
   const committed = await ops.commit(
     session,
     {

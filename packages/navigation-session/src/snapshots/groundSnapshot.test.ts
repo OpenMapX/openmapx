@@ -157,6 +157,20 @@ describe("groundFullSnapshot", () => {
     expect(groundFullSnapshot(s).offer).not.toHaveProperty("acceptAtMs");
   });
 
+  it("leaves out alternatives that one message cannot carry beside the offered route", () => {
+    const s = session();
+    const { startPackage } = s.payload;
+    const { route } = startPackage;
+    const long = { ...route, geometry: new Array(25_000).fill([8, 50]) as typeof route.geometry };
+    const trip = { ...startPackage, route: long, alternatives: [long] };
+    s.payload.startPackage = trip;
+    expect(groundFullSnapshot(s).alternatives).toHaveLength(1);
+
+    const offer = { offerId: "o1", startPackage: trip, savedSeconds: 420, offeredAtMs: 1_000 };
+    s.payload.startPackage = { ...trip, offer };
+    expect(groundFullSnapshot(s)).toMatchObject({ alternatives: [], offer: { offerId: "o1" } });
+  });
+
   it.each([
     [{ connectivity: "offline" as const }, {}],
     [{}, { referencesFailed: true }],

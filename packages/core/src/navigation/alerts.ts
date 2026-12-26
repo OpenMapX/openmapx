@@ -57,6 +57,11 @@ const PRIORITY: Record<RoadAlertType, number> = {
   tunnel: 6,
 };
 
+/** Whether this build knows an alert's type. A newer server or session may name others. */
+export function isRoadAlertType(type: string): type is RoadAlertType {
+  return Object.hasOwn(APPROACH, type);
+}
+
 /** Frequent in town: shown, but never spoken or buzzed over the turn prompts. */
 export const SILENT_ALERT_TYPES: ReadonlySet<RoadAlertType> = new Set([
   "pedestrian_crossing",

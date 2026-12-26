@@ -10,6 +10,7 @@ import {
 import { alertHasChanged, computeAlightAlert } from "../alerts/AlightAlertPolicy";
 import { alightAlertCopy } from "../alerts/alightAlertCopy";
 import type { NavigationSessionStore } from "../sessionStore";
+import { shownRefreshStatus } from "../transit/refreshState";
 
 /**
  * What the page is told about a transit session.
@@ -23,7 +24,7 @@ import type { NavigationSessionStore } from "../sessionStore";
 
 function liveStatus(session: TransitMobileSession) {
   return {
-    refresh: session.payload.refresh.status,
+    refresh: shownRefreshStatus(session.payload.refresh),
     // Whether a token exists, never what it is. The page needs to know live data
     // is possible; it has no use for the value and no business holding it.
     hasLiveToken: session.payload.refreshToken !== null,

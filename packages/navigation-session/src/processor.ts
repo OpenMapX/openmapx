@@ -94,11 +94,16 @@ export interface NavigationProcessor<K extends "ground" | "transit"> {
     outcome: RefreshOutcome,
     nowMs: number,
   ): ProcessorMutation | null;
+  /** What a confirmed loss of the connection means for what is known, as the next revision. */
+  onConnectivityLost(
+    session: Extract<MobileNavigationSession, { kind: K }>,
+    nowMs: number,
+  ): ProcessorMutation;
   /** A confirmed offline-to-online transition; may refresh or replan. */
   onConnectivityRestored(
     session: Extract<MobileNavigationSession, { kind: K }>,
     nowMs: number,
-  ): Promise<ProcessorMutation | null>;
+  ): ProcessorMutation;
 }
 
 export type ProcessorKind = "ground" | "transit";

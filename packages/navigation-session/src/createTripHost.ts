@@ -60,7 +60,7 @@ export function createProcessorRegistry(): ProcessorRegistry {
 
 export interface TripHostOptions {
   core: TripCore;
-  /** Reaches the trip's server without credentials: no request of a trip needs an identity. */
+  /** Reaches the trip's server. No request of a trip needs an identity. */
   client: ApiClient;
   bridge: BridgePort;
   /** `isAppActive` also decides whether the screen is held and the puck coasts. */
@@ -175,14 +175,18 @@ export function createTripHost(options: TripHostOptions): TripHost {
     else cancelOfferDue = schedule(() => reviewOffer(session, visible), leftMs);
   };
 
-  /** A rider underground gets no position, but what is shown still ages. */
+  /**
+   * A rider underground gets no position, but what is shown still ages. A trip
+   * that is not tracked, because it waits to be resumed, stands still.
+   */
   const reviewTransitTick = (session: MobileNavigationSession | null) => {
     cancelTransitTick();
     cancelTransitTick = () => {};
     if (session?.kind !== "transit" || session.status !== "active") return;
-    cancelTransitTick = schedule(() => {
-      void coordinator.handleLocationBatch({ locations: [] });
-    }, TRANSIT_TICK_MS);
+    const tick = async () => {
+      if (await driver.isRunning()) await coordinator.handleLocationBatch({ locations: [] });
+    };
+    cancelTransitTick = schedule(() => void tick().catch(() => undefined), TRANSIT_TICK_MS);
   };
 
   /**

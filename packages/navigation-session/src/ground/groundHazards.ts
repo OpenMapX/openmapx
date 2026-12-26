@@ -114,9 +114,8 @@ export function applyGroundHazards(
   const { hazardsAsked, ...payload } = session.payload;
   // The route's countries can become known while the request is under way. Where
   // they turn out to have a gap, the next one looks them up.
-  const routeMeters = cumulativeDistances(startPackage.route.geometry).at(-1) ?? 0;
   const unanswered = outcome.alerts.items.some(
-    (alert) => !alert.countries && needsCountries(alert, session.payload, routeMeters),
+    (alert) => !alert.countries && needsCountries(alert, session.payload),
   );
   return {
     session: {
@@ -176,13 +175,25 @@ function merged<T extends { id: string; alongMeters: number }>(
   return [...byId.values()].sort((a, b) => a.alongMeters - b.alongMeters);
 }
 
+const lengths = new WeakMap<object, number>();
+
+/** The length of the route's line, by which alerts and countries are placed. */
+function lengthOf({ startPackage }: Along): number {
+  const { geometry } = startPackage.route;
+  const known = lengths.get(geometry);
+  if (known !== undefined) return known;
+  const length = cumulativeDistances(geometry).at(-1) ?? 0;
+  lengths.set(geometry, length);
+  return length;
+}
+
 /** The part of the route whose countries decide whether a camera may be warned of. */
-export function cameraStretch(camera: { alongMeters: number }, routeMeters: number) {
+export function cameraStretch(camera: { alongMeters: number }, along: Along) {
   const approachMeters = Math.max(0, camera.alongMeters - MAX_ALERT_APPROACH_METERS);
   return {
     approachMeters,
     fromMeters: approachMeters - BORDER_MARGIN_METERS,
-    toMeters: Math.min(camera.alongMeters + BORDER_MARGIN_METERS, routeMeters),
+    toMeters: Math.min(camera.alongMeters + BORDER_MARGIN_METERS, lengthOf(along)),
   };
 }
 
@@ -190,13 +201,9 @@ export function cameraStretch(camera: { alongMeters: number }, routeMeters: numb
 export function needsCountries(
   alert: Pick<RoadAlert, "type" | "alongMeters">,
   along: Along,
-  routeMeters: number,
 ): boolean {
   if (alert.type !== "speed_camera" || !wantsCameras(along)) return false;
-  const known = knownCountries(
-    along.startPackage.routeCountries,
-    cameraStretch(alert, routeMeters),
-  );
+  const known = knownCountries(along.startPackage.routeCountries, cameraStretch(alert, along));
   return known?.includes(null) ?? false;
 }
 
@@ -214,12 +221,8 @@ function knownCountries(
  * The route's own countries decide. Where they have a gap, both ends of the
  * approach were looked up. A country nobody knows does not permit it.
  */
-function cameraPermitted(
-  camera: RoadHazards["alerts"][number],
-  { startPackage }: Along,
-  routeMeters: number,
-): boolean {
-  const known = knownCountries(startPackage.routeCountries, cameraStretch(camera, routeMeters));
+function cameraPermitted(camera: RoadHazards["alerts"][number], along: Along): boolean {
+  const known = knownCountries(along.startPackage.routeCountries, cameraStretch(camera, along));
   if (!known) return false;
   const countries = known.includes(null)
     ? [...known.filter((code) => code !== null), ...(camera.countries ?? [null])]
@@ -234,16 +237,12 @@ function cameraPermitted(
 function approachingAlert({ connectivity, payload }: GroundMobileSession) {
   const { hazards, mode, settings } = payload.startPackage;
   if (!hazards || !payload.progress || payload.offRoute) return null;
-  const {
-    alongMeters: along,
-    distanceRemaining,
-    speedMps,
-  } = payload.progress as unknown as NavProgress;
+  const { alongMeters: along, speedMps } = payload.progress as unknown as NavProgress;
   const incidents = settings.incidentAlerts && connectivity === "online" ? hazards.incidents : [];
   const alerts = hazards.alerts.filter((alert) => {
     if (mode === "walking") return alert.type === "railway_crossing";
     if (alert.type !== "speed_camera") return true;
-    return wantsCameras(payload) && cameraPermitted(alert, payload, along + distanceRemaining);
+    return wantsCameras(payload) && cameraPermitted(alert, payload);
   });
   return selectActiveAlert(
     [...incidents, ...alerts] as unknown as RoadAlert[],
@@ -317,6 +316,24 @@ function announcementOf(
     formatMeasurementDistance(distanceMeters, units, locale),
     t,
   );
+}
+
+/**
+ * The payload once the connection was lost or is back. What was known about
+ * incidents is from before, so it is neither warned of nor acted on until the
+ * next complete answer. Alerts from the map stay.
+ */
+export function withOldIncidents(payload: Along): Along {
+  const { activeAlert, startPackage, ...rest } = payload;
+  const { hazards } = startPackage;
+  return {
+    ...rest,
+    ...(activeAlert && activeAlert.type !== "traffic_incident" && { activeAlert }),
+    startPackage:
+      hazards?.incidentStatus === "fresh"
+        ? { ...startPackage, hazards: { ...hazards, incidentStatus: "stale" } }
+        : startPackage,
+  };
 }
 
 /**

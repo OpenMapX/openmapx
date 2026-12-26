@@ -172,7 +172,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   let coastingAnchor = session.payload.coastingAnchor;
   let coasting = session.payload.coasting;
   let arrived = false;
-  let needsReroute = false;
+  let rerouteFor: "leaving" | "turning-back" | null = null;
   let offRouteEpisodeStart: number | null = null;
 
   const ledger = session.cueLedger.spoken;
@@ -230,7 +230,10 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     // A new off-route episode starts when the flag flips, not on every fix.
     if (result.offRoute && !offRoute) offRouteEpisodeStart = fix.timestampMs;
     offRoute = result.offRoute;
-    if (result.needsReroute) needsReroute = true;
+    if (result.needsReroute) rerouteFor = offRoute ? "leaving" : "turning-back";
+    // Whoever is back by the end of the batch needs neither the warning nor a new route.
+    else if (!offRoute && rerouteFor === "leaving") rerouteFor = null;
+    if (!offRoute) offRouteEpisodeStart = null;
 
     // Back on an earlier pass of the route, a cue for the pass just left would be wrong.
     if (result.restarted) cueCandidates = [];
@@ -320,7 +323,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     },
     effects,
     arrived,
-    needsReroute,
+    needsReroute: rerouteFor !== null,
   };
 }
 

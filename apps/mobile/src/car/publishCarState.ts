@@ -114,7 +114,9 @@ async function publish(
     last.fingerprint !== fingerprint ||
     last.ownership !== ownership;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
-  if (snapshot.type === "full") snapshot.route.carSpeedLimitContributors = badge;
+  // The route is the stored trip's own, which every reader shares, so the credit goes on a copy.
+  if (snapshot.type === "full")
+    snapshot.route = { ...snapshot.route, carSpeedLimitContributors: badge };
   const next = {
     instance: repository.instance,
     id: session.sessionId,

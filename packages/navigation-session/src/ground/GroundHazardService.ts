@@ -162,15 +162,14 @@ export class GroundHazardService {
     const { route, hazards } = session.payload.startPackage;
     const geometry = route.geometry as LngLat[];
     const cum = cumulativeDistances(geometry);
-    const routeMeters = cum.at(-1) ?? 0;
     const countryAt = (point: LngLat) =>
       fetchCountry(point, this.client, { signal }).catch(() => null);
     return Promise.all(
       alerts.map(async (alert) => {
-        if (!needsCountries(alert, session.payload, routeMeters)) return alert;
+        if (!needsCountries(alert, session.payload)) return alert;
         const before = hazards?.alerts.find(({ id }) => id === alert.id)?.countries;
         if (before && !before.includes(null)) return { ...alert, countries: before };
-        const { approachMeters } = cameraStretch(alert, routeMeters);
+        const { approachMeters } = cameraStretch(alert, session.payload);
         const approach = positionAt(geometry, cum, approachMeters).point;
         return {
           ...alert,
