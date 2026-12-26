@@ -120,6 +120,25 @@ describe("TransitNavigationProcessor.replace", () => {
     expect(kinds).toContain("publish-snapshot");
   });
 
+  it("asks for the location updates the new trip needs", () => {
+    // Leaves a walk between two rides for a trip that begins at a stop.
+    const [, ...fromTheStop] = transitStartPackageFixture().itinerary.legs;
+    const outcome = processor().replace(
+      session(),
+      transitStartPackageFixture({
+        itineraryFingerprint: "it-replacement-3",
+        itinerary: { ...transitStartPackageFixture().itinerary, legs: fromTheStop },
+        captures: [],
+      }),
+      NOW,
+    );
+
+    expect((outcome as { effects: unknown[] }).effects).toContainEqual({
+      kind: "update-location-profile",
+      profile: "transit-near-event",
+    });
+  });
+
   it.each(["arrived", "stopped", "expired", "error"] as const)(
     "refuses a replacement after a %s session",
     (status) => {
