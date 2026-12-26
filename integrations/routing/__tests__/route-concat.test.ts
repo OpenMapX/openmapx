@@ -43,7 +43,6 @@ function storedRoute(followed: Route) {
       incidentAlerts: true,
       avoidIncidents: false,
       fasterRoutes: true,
-      autoSwitchFasterRoutes: false,
     },
   });
   if (!built.ok) throw new Error(built.code);
