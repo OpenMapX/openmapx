@@ -129,7 +129,7 @@ a clean failure; the session helper itself returns `failed` for a mismatched URL
 
 ### Incompatible shells
 
-- [ ] Use a protocol fixture whose advertised range does not include protocol 5. Confirm
+- [ ] Use a protocol fixture whose advertised range does not include protocol 6. Confirm
       an update is required and no `auth.open` transfer is attempted.
 - [ ] Confirm no embedded OAuth attempt is made as a fallback. Earlier versions cannot negotiate with this build.
 
