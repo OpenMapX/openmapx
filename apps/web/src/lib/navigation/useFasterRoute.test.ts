@@ -61,6 +61,7 @@ const start = (mode: "driving" | "walking" = "driving") => {
     deviationMeters: 0,
     segmentIndex: 0,
     etaEpochMs: Date.now() + 4_500_000,
+    durationRemaining: 4_500,
     bearing: 90,
     speedMps: 30,
   } as never);
@@ -310,7 +311,11 @@ describe("useFasterRoute", () => {
     const otherRoad = (duration: number) => aheadOf(duration, [0.11, 0.02]);
     const answer = (...routes: unknown[]) => ({ routes, waypoints: [], activeRouteIndex: 0 });
     const check = async () => {
+      // The first position arrives after the start.
+      const { progress } = useNavigationStore.getState();
+      useNavigationStore.setState({ progress: null });
       renderHook(() => useFasterRoute());
+      act(() => useNavigationStore.setState({ progress }));
       await act(async () => vi.advanceTimersByTimeAsync(301_000));
     };
 
@@ -326,6 +331,7 @@ describe("useFasterRoute", () => {
         useNavigationStore.getState().applyProgress({
           ...progress,
           etaEpochMs: Date.now() + 300_000 + 3_000_000,
+          durationRemaining: 3_300,
         });
       }
     });
@@ -340,6 +346,35 @@ describe("useFasterRoute", () => {
         fromMeters: 5_000,
       });
       expect(useNavigationStore.getState().fasterRoute).toBeNull();
+    });
+
+    it("asks at once after a reload, which keeps the place but not the newer time", async () => {
+      fetchDirections.mockResolvedValue(answer(thisRoad(4000)));
+      await act(async () => renderHook(() => useFasterRoute()));
+      expect(fetchDirections).toHaveBeenCalledTimes(1);
+      const { progress } = useNavigationStore.getState();
+      expect(((progress?.etaEpochMs ?? 0) - Date.now()) / 1000).toBeCloseTo(4000, 0);
+    });
+
+    it("keeps the arrival current on a trip planned for a chosen time", async () => {
+      const { route } = useNavigationStore.getState();
+      if (!route) throw new Error("no route");
+      useNavigationStore.setState({ route: { ...route, baselineDuration: undefined } });
+      fetchDirections.mockResolvedValue(answer(thisRoad(4000)));
+      await check();
+      expect(useNavigationStore.getState().routeTiming?.route.duration).toBe(4000);
+    });
+
+    it("asks only the router the route came from", async () => {
+      useNavigationStore.setState({ routeProvider: "routing-valhalla" });
+      fetchDirections
+        .mockResolvedValueOnce(answer(otherRoad(3300)))
+        .mockResolvedValueOnce(answer(thisRoad(4800)));
+      await check();
+      expect(fetchDirections.mock.calls.map(([query]) => query.provider)).toEqual([
+        "routing-valhalla",
+        "routing-valhalla",
+      ]);
     });
 
     it("offers the way round a jam that appeared on the road ahead", async () => {
@@ -381,6 +416,15 @@ describe("useFasterRoute", () => {
         await check();
         expect(useNavigationStore.getState().fasterRoute?.savedSeconds).toBe(1500);
         expect(useNavigationStore.getState().routeTiming).toBeNull();
+      });
+
+      it("asks no second time once offers are turned off", async () => {
+        fetchDirections.mockImplementationOnce(async () => {
+          useSettingsStore.setState({ fasterRoutes: false });
+          return answer(otherRoad(3300));
+        });
+        await check();
+        expect(fetchDirections).toHaveBeenCalledTimes(1);
       });
 
       it("asks nothing with offers turned off", async () => {

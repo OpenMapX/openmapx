@@ -15,7 +15,7 @@ import {
 } from "../navigation/processTransitFix";
 import type { LandmarkReference } from "../navigation/references";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
-import type { RouteTiming } from "../navigation/routeTiming";
+import { type RouteTiming, withRouteTiming } from "../navigation/routeTiming";
 import { transitItineraryFingerprint } from "../navigation/transitPackage";
 import type { TransitProgress } from "../navigation/transitProgress";
 import { prepareTransitProgress } from "../navigation/transitProgress";
@@ -389,7 +389,7 @@ interface NavigationState {
     v: { route: Route; byStep: Record<number, LandmarkReference> } | null,
   ) => void;
   setRouteCountries: (v: RouteCountrySpan[] | null) => void;
-  setRouteTiming: (v: RouteTiming | null) => void;
+  setRouteTiming: (v: RouteTiming) => void;
   setOffRoute: (v: boolean) => void;
   setWeakGps: (v: boolean) => void;
   setCoasting: (v: boolean) => void;
@@ -870,7 +870,12 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   setLandmarkReferences: (landmarkReferences) => set({ landmarkReferences }),
   setSignalEvidence: ({ signalsAlong, signalSpans }) => set({ signalsAlong, signalSpans }),
   setRouteCountries: (routeCountries) => set({ routeCountries }),
-  setRouteTiming: (routeTiming) => set({ routeTiming }),
+  // With the progress, so that no arrival is shown by two different times.
+  setRouteTiming: (routeTiming) =>
+    set(({ progress, route }) => ({
+      routeTiming,
+      progress: progress && route ? withRouteTiming(progress, route, routeTiming) : progress,
+    })),
   setOffRoute: (offRoute) => set({ offRoute }),
   setWeakGps: (weakGps) => set({ weakGps }),
   setCoasting: (coasting) => set({ coasting }),

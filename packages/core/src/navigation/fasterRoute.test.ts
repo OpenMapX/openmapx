@@ -79,6 +79,28 @@ describe("a faster route check", () => {
     expect(r.faster).toBeNull();
   });
 
+  it("takes the time of the road driven, not that of a road beside it", () => {
+    const beside = (duration: number, metres: number) =>
+      routeOf(
+        [
+          [lon(5_000), 0],
+          [lon(5_100), lon(metres)],
+          [lon(19_900), lon(metres)],
+          [lon(20_000), 0],
+        ],
+        duration,
+      );
+    const service = beside(1200, 40);
+    expect(compareWithRouteAhead(current, 5_000, [service])).toEqual({
+      refreshed: null,
+      divergent: [],
+    });
+    expect(
+      compareWithRouteAhead(current, 5_000, [service, beside(1300, 10), sameCorridor(1400)])
+        .refreshed?.duration,
+    ).toBe(1400);
+  });
+
   it("proposes a divergent candidate that saves enough time", () => {
     // Baseline 4500 s, candidate 3600 s -> saves 900 s (20%). Diverges 2 km
     // ahead; at 30 m/s the lead requirement is 1800 m.

@@ -28,7 +28,7 @@ export interface FasterRouteCandidate extends DivergentRoute {
 }
 
 export interface RouteAheadComparison {
-  /** The fastest candidate that follows the road ahead to the destination, or null. */
+  /** The candidate on the road ahead to the destination, or null. */
   refreshed: Route | null;
   divergent: DivergentRoute[];
 }
@@ -41,6 +41,12 @@ export const FASTER_ROUTE_DEFAULTS: Omit<FasterRouteOptions, "speedMps" | "trave
 
 /** Lateral metres a candidate may stray before it counts as leaving the corridor. */
 const CORRIDOR_TOLERANCE_METERS = 60;
+
+/**
+ * Lateral metres within which a candidate runs on the same road. A service road
+ * beside it stays in the corridor, but its time is not that of the road driven.
+ */
+const SAME_ROAD_TOLERANCE_METERS = 20;
 
 /** A stopped driver still needs enough room to reach a possible divergence. */
 const MIN_LEAD_METERS = 200;
@@ -67,9 +73,10 @@ function remainingGeometry(geometry: LngLat[], alongMeters: number): LngLat[] {
 const SKIP_TOLERANCE_METERS = 250;
 
 /**
- * Find where a candidate leaves the current corridor: its last vertex on it,
- * because the branch lies between that one and the next. The distance is
- * measured along the candidate, which starts at the driver's position.
+ * How far a candidate strays from the current corridor, and where it leaves it:
+ * at its last vertex on it, because the branch lies between that one and the
+ * next. The distance is measured along the candidate, which starts at the
+ * driver's position.
  *
  * Two ways to leave it. The obvious one is lateral: the vertex is simply
  * somewhere else. The subtle one is a shortcut that stays close — where the
@@ -80,8 +87,13 @@ const SKIP_TOLERANCE_METERS = 250;
  * its duration is silently adopted as the baseline every other candidate is
  * judged against — suppressing the very offer it should have been.
  */
-function divergenceAlong(candidate: LngLat[], corridor: PreparedRouteMatcher): number | null {
-  if (candidate.length < 2 || corridor.geometry.length < 2) return null;
+function followCorridor(
+  candidate: LngLat[],
+  corridor: PreparedRouteMatcher,
+): { leavesAtMeters: number | null; strayMeters: number } {
+  let strayMeters = 0;
+  if (candidate.length < 2 || corridor.geometry.length < 2)
+    return { leavesAtMeters: null, strayMeters };
   const cum = cumulativeDistances(candidate);
   // Consecutive candidate vertices land on neighbouring corridor edges, so the
   // previous projection is a good place to start the next one.
@@ -90,14 +102,15 @@ function divergenceAlong(candidate: LngLat[], corridor: PreparedRouteMatcher): n
     const snap = snapPreparedRoute(corridor, vertex, previousSegment);
     previousSegment = snap.segmentIndex;
     const { deviationMeters, alongMeters } = snap;
+    strayMeters = Math.max(strayMeters, deviationMeters);
     const candidateAlong = distanceAtVertex(cum, i);
     if (
       deviationMeters > CORRIDOR_TOLERANCE_METERS ||
       alongMeters - candidateAlong > SKIP_TOLERANCE_METERS
     )
-      return i > 0 ? distanceAtVertex(cum, i - 1) : 0;
+      return { leavesAtMeters: i > 0 ? distanceAtVertex(cum, i - 1) : 0, strayMeters };
   }
-  return null;
+  return { leavesAtMeters: null, strayMeters };
 }
 
 function lengthMeters(geometry: LngLat[]): number {
@@ -106,8 +119,8 @@ function lengthMeters(geometry: LngLat[]): number {
 
 /**
  * Sort freshly planned candidates into those that follow the road ahead of the
- * driver and those that leave it. One that stays on the road but is shorter or
- * longer, because it ends early or repeats a stretch, is neither.
+ * driver and those that leave it. One that is shorter or longer, because it ends
+ * early or repeats a stretch, or that runs beside the road is neither.
  */
 export function compareWithRouteAhead(
   current: Route,
@@ -121,17 +134,19 @@ export function compareWithRouteAhead(
   const aheadMeters = lengthMeters(ahead);
 
   let refreshed: Route | null = null;
+  let nearest = SAME_ROAD_TOLERANCE_METERS;
   const divergent: DivergentRoute[] = [];
   for (const route of candidates) {
-    const divergenceMeters = divergenceAlong(route.geometry, corridor);
-    if (divergenceMeters !== null) {
-      divergent.push({ route, divergenceMeters });
+    const { leavesAtMeters, strayMeters } = followCorridor(route.geometry, corridor);
+    if (leavesAtMeters !== null) {
+      divergent.push({ route, divergenceMeters: leavesAtMeters });
       continue;
     }
     const sameLength =
       Math.abs(lengthMeters(route.geometry) - aheadMeters) <= SKIP_TOLERANCE_METERS;
-    if (sameLength && (refreshed === null || route.duration < refreshed.duration)) {
+    if (sameLength && (refreshed ? strayMeters < nearest : strayMeters <= nearest)) {
       refreshed = route;
+      nearest = strayMeters;
     }
   }
   return { refreshed, divergent };

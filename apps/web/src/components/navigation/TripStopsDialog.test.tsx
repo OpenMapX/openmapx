@@ -69,6 +69,7 @@ const driveTo = (lng: number) =>
       bearing: 90,
       segmentIndex: 0,
       distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
+      durationRemaining: ((hotel[0] - lng) * METERS_PER_DEGREE) / 10,
       etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
     } as never),
   );
@@ -139,13 +140,8 @@ describe("TripStopsDialog in the browser", () => {
         return { ...leg, coordinates: leg.geometry, duration: leg.duration + (i === 2 ? 1800 : 0) };
       }),
     } as unknown as Route;
-    useNavigationStore.getState().setRouteTiming({ route: jammed, fromMeters: 0 });
-    useNavigationStore.getState().applyProgress({
-      snapped: start,
-      alongMeters: 0,
-      distanceRemaining: whole.distance,
-      etaEpochMs: Date.now() + (whole.duration + 1800) * 1000,
-    } as never);
+    driveTo(0);
+    act(() => useNavigationStore.getState().setRouteTiming({ route: jammed, fromMeters: 0 }));
     const { result } = renderHook(() => useTripStops());
     expect(
       result.current.map((stop) => Math.round((stop.arrivalMs - Date.now()) / 60_000)),

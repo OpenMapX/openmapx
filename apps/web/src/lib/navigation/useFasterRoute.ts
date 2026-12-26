@@ -84,13 +84,17 @@ export function useFasterRoute(): void {
     // implicitly clears it — the next run starts with a fresh `false`.
     let inFlight = false;
 
+    // A plan for a chosen time has no duration without traffic, even from a router
+    // that knows it. The router's first answer for now tells.
+    let knowsTraffic = hasTraffic(route);
+
     const mayOffer = () =>
       useSettingsStore.getState().fasterRoutes &&
       !useNavigationStore.getState().fasterRouteSuppressed;
 
     // The installed app works out the arrival itself, from the route it was given.
     const keepsArrival = () =>
-      hasTraffic(route) && useNavigationStore.getState().navigationAuthority === "browser";
+      knowsTraffic && useNavigationStore.getState().navigationAuthority === "browser";
 
     // The answers belong to the route used to request them.
     const isCurrent = () => {
@@ -105,7 +109,8 @@ export function useFasterRoute(): void {
         !s.weakGps &&
         s.connectivity !== "offline" &&
         !s.rerouteUnavailable &&
-        !offerUnseen()
+        !offerUnseen() &&
+        (keepsArrival() || mayOffer())
       );
     };
 
@@ -113,7 +118,6 @@ export function useFasterRoute(): void {
       const s = useNavigationStore.getState();
       const { progress } = s;
       if (inFlight || !isCurrent() || s.kind !== "ground" || !progress) return;
-      if (!keepsArrival() && !mayOffer()) return;
       if (useNavRecordingStore.getState().replaying) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const trip = groundTripPlan(s, useSettingsStore.getState().avoidIncidents);
@@ -123,7 +127,7 @@ export function useFasterRoute(): void {
       const remainingSeconds = (progress.etaEpochMs - Date.now()) / 1000;
       // No non-negative candidate can save enough of a trip this short to clear
       // the acceptance floor, so only a newer time for the trip is worth asking.
-      if (!hasTraffic(route) && remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) {
+      if (!knowsTraffic && remainingSeconds <= FASTER_ROUTE_DEFAULTS.minSavedSeconds) {
         s.clearFasterRoute();
         return;
       }
@@ -133,6 +137,8 @@ export function useFasterRoute(): void {
           waypoints,
           mode: "driving",
           heading: progress.bearing,
+          // Another router's times are no measure for this route.
+          provider: s.routeProvider ?? undefined,
           units: useSettingsStore.getState().units,
           lang: locale,
           ...trip.options,
@@ -151,6 +157,7 @@ export function useFasterRoute(): void {
         const { routes: candidates, provider } = await request(waypoints);
         const [preferred] = candidates;
         if (!isCurrent() || !preferred) return;
+        knowsTraffic ||= hasTraffic(preferred);
         const { divergent, ...ahead } = compareWithRouteAhead(route, alongMeters, candidates);
         let { refreshed } = ahead;
 
@@ -199,6 +206,9 @@ export function useFasterRoute(): void {
       }
     };
 
+    // Only a trip resumed after a reload has its place on the route by now. The
+    // newer time is not kept with it.
+    if (keepsArrival() && useNavigationStore.getState().progress) void check();
     const timer = setInterval(() => void check(), CHECK_INTERVAL_MS);
     return () => {
       cancelled = true;
