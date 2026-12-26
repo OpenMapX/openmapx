@@ -320,7 +320,7 @@ export async function assertBackupPreflight(input: {
   });
   if (level === "critical")
     throw new BackupPreflightError(
-      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed`,
+      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed. Run openmapx backup prune to delete expired backups, or free space elsewhere`,
     );
 }
 
@@ -329,6 +329,10 @@ export interface CreateBackupOptions {
   name?: string;
   serviceIds?: string[];
   labels?: Record<string, string>;
+  /** The age limit in days, when the caller has read it already. */
+  retentionDays?: number;
+  /** False when the caller deletes expired backups itself right after. */
+  prune?: boolean;
   /** Tests only: how long to wait for a busy service, and how often to look. */
   leaseWaitMs?: number;
   leasePollMs?: number;
@@ -463,9 +467,9 @@ function plannedComponents(
 }
 
 /**
- * Writes a new backup and prunes expired ones. The caller holds the store
- * lock, which makes the room check and the closing prune safe against every
- * other backup operation.
+ * Writes a new backup and, unless told not to, prunes expired ones. The caller
+ * holds the store lock, which makes the room check and the closing prune safe
+ * against every other backup operation.
  */
 export async function createBackup(opts: CreateBackupOptions = {}): Promise<CreateBackupResult> {
   const name = opts.name ?? defaultBackupName();
@@ -483,7 +487,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     throw new BackupPreflightError("Cannot recover the interrupted backup during maintenance");
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
-  const retentionDays = backupRetentionDays(infraDir);
+  const retentionDays = opts.retentionDays ?? backupRetentionDays(infraDir);
 
   const backupDir = resolveBackupDir(opts.rootDir, name);
 
@@ -890,17 +894,19 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
     );
 
-    try {
-      const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
-      if (pruned.deleted.length > 0) {
-        log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
+    if (opts.prune !== false) {
+      try {
+        const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
+        if (pruned.deleted.length > 0) {
+          log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
+        }
+        for (const problem of pruned.problems)
+          log.warn(`Backup created but the retention prune left ${problem}`);
+      } catch (error) {
+        // The completed backup remains valid. The next backup, the host timer or
+        // `openmapx backup prune` tries again.
+        log.warn(`Backup created but retention prune failed: ${(error as Error).message}`);
       }
-      for (const problem of pruned.problems)
-        log.warn(`Backup created but the retention prune left ${problem}`);
-    } catch (error) {
-      // The completed backup remains valid; the scheduled operations-agent
-      // prune will retry instead of rolling back the new backup.
-      log.warn(`Backup created but retention prune failed: ${(error as Error).message}`);
     }
 
     return { name, directory: backupDir, manifest };
@@ -1214,6 +1220,8 @@ export function formatBackupsTable(listing: BackupInventoryListing): string {
 export interface PruneExpiredBackupsOptions {
   rootDir?: string;
   retentionDays: number;
+  /** Backups an off-host copy reads, left as they are until a later prune. */
+  reading?: readonly (string | null)[];
   now?: Date;
   onWarning?: (message: string) => void;
 }
@@ -1277,7 +1285,10 @@ export async function pruneExpiredBackups(
   const backupsRoot = join(infraDir, "backups");
   if (existsSync(backupsRoot)) {
     failures.push(...removeImportLeftovers(backupsRoot));
-    failures.push(...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays).skipped);
+    failures.push(
+      ...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays, opts.reading)
+        .skipped,
+    );
     const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
     for (const name of plan.corruptBackups)
       opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
@@ -1287,7 +1298,7 @@ export async function pruneExpiredBackups(
     for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
       if (!isValidBackupName(entry.name) || !entry.isDirectory() || skipped.has(entry.name))
         continue;
-      if (!candidates.has(entry.name)) {
+      if (!candidates.has(entry.name) || opts.reading?.includes(entry.name)) {
         retained.push(entry.name);
         continue;
       }
@@ -1500,15 +1511,20 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("run-due")
     .description(
-      "Take the due daily instance backup, delete local backups beyond the count and run the weekly restore test",
+      "Take the due daily instance backup, delete expired local backups and those beyond the count, and run the weekly restore test",
     )
     .action(async () => {
       try {
         const { root, infraDir } = repoPaths();
         const result = await runDueBackup(root, {
-          create: createBackup,
+          create: (options) => createBackup({ ...options, prune: false }),
           discover: discoverBackupableServices,
           remove: (name) => deleteBackup({ name }),
+          prune: async (options) => {
+            const { deleted, problems } = await pruneExpiredBackups(options);
+            if (deleted.length > 0) log.info(`Pruned ${deleted.length} expired backup(s)`);
+            for (const problem of problems) log.warn(`Could not prune ${problem}`);
+          },
           restoreTest: async (name) => {
             // A stopped timer removes the throwaway container and records nothing.
             const controller = new AbortController();

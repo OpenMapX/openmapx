@@ -18,6 +18,7 @@ import * as control from "@openmapx/core/build-artifacts";
 import { appendErasureRequest } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import type { measureStorage } from "@openmapx/core/storage";
+import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
@@ -29,6 +30,7 @@ import {
   prepareExtensionBackup,
   pruneExpiredBackups,
   recoverExtensionBackup,
+  registerBackupCommands,
   verifyBackup,
 } from "../src/commands/backup";
 import {
@@ -444,6 +446,7 @@ it.each([true, false])(
           create: createBackup,
           discover: discoverBackupableServices,
           remove: vi.fn(),
+          prune: vi.fn(),
           restoreTest: async () => null,
         });
       }
@@ -1566,6 +1569,46 @@ it("records a failed deletion and still deletes the rest", async () => {
 it("records a create's closing prune as a prune", async () => {
   await createBackup({ rootDir: root, name: "b1", serviceIds: ["postgis"] });
   expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
+});
+
+it("prunes after a timer run's backup, by the age limit read at its start and around a running copy", async () => {
+  dumpAndTwoTarServices();
+  const env = join(infraDir(), ".env");
+  const settings = readFileSync(env, "utf8");
+  writeFileSync(env, `${settings}RETENTION_BACKUP_DAYS=90\nBACKUPS_VERIFY_WEEKLY=false\n`);
+  coreServices.ensureInstanceId(infraDir());
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  for (const [name, days] of [
+    ["expired", 100],
+    ["copied", 100],
+    ["valid", 40],
+  ] as const)
+    writeManifestFixture(name, formatOneManifest({ name, createdAt: daysAgo(days), services: [] }));
+  vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+    writeFileSync(output, "synthetic SQL");
+    writeFileSync(env, settings);
+  });
+  const docker = vi.mocked(execa).getMockImplementation();
+  if (!docker) throw Error("Missing Docker fixture");
+  vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+    const answer = (stdout: string) => Promise.resolve({ exitCode: 0, stdout, stderr: "" });
+    const sql = args.at(-1) ?? "";
+    if (sql.includes("backup.copy.run")) return answer('{"reading":["copied"]}');
+    if (sql.includes("WITH due AS") || sql.includes("UPDATE public.admin_job"))
+      return answer("6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b");
+    if (sql.includes("backup.schedule.run")) return answer("null");
+    if (args.includes("ps")) return answer('{"Service":"postgis","State":"running"}');
+    return Reflect.apply(docker, undefined, [command, args, options]);
+  }) as never);
+
+  const program = new Command();
+  registerBackupCommands(program);
+  await program.parseAsync(["backup", "run-due"], { from: "user" });
+
+  expect(pgDumpToFile).toHaveBeenCalledTimes(1);
+  expect(
+    ["expired", "copied", "valid"].filter((name) => existsSync(join(backupsRoot(), name))),
+  ).toEqual(["copied", "valid"]);
 });
 
 it("records the integrity of a new backup, which it computed by reading each finished file", async () => {
