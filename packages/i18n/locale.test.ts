@@ -49,8 +49,10 @@ describe("browser module import boundary", () => {
         "./generated/navigation-cue-messages.json",
         "./navigationCueFormatter",
         "./navigationReferenceStarters",
+        "./createTranslatorOver",
       ],
     ],
+    ["createTranslatorOver.ts", ["./locale", "intl-messageformat"]],
   ])("%s imports only catalogue-free modules", (file, expected) => {
     expect(importSpecifiers(file), `${file} ${boundaryMessage}`).toEqual(expected);
   });

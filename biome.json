@@ -212,6 +212,23 @@
       }
     },
     {
+      "includes": ["packages/navigation-session/src/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@openmapx/i18n": "This barrel bundles every message catalogue, and the session also runs in the browser. Import @openmapx/i18n/navigationCuesCompact."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["integrations/**", "!**/*.test.ts", "!**/*.test.tsx", "!**/__tests__/**"],
       "linter": {
         "rules": {

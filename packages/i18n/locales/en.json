@@ -68,6 +68,7 @@
     "departuresAt": "Departures: {stop}",
     "boardAt": "Board at {place}",
     "legCancelled": "{line} is canceled",
+    "lineDisrupted": "There is a disruption on {line}. The details are on the screen.",
     "platformChanged": "{line}: platform {platform} (was {scheduled})",
     "voiceBoard": "Board the {line} towards {destination}",
     "voiceBoardPlatform": "Board the {line} towards {destination} on platform {platform}",

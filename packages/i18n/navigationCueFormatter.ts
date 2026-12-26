@@ -77,8 +77,8 @@ const MAX_INSTRUCTION = 240;
 const MAX_BRAND = 40;
 
 /**
- * Every `navigation.*` message a cue can format. The browser's compact cue
- * catalogue (generated/navigation-cue-messages.json) holds exactly these keys.
+ * Every `navigation.*` message a cue can format. The browser's compact catalogue
+ * (generated/navigation-cue-messages.json) holds these and `TRIP_MESSAGE_KEYS`.
  */
 export const NAVIGATION_CUE_KEYS = [
   "voiceDistanceFeet",
@@ -101,6 +101,26 @@ export const NAVIGATION_CUE_KEYS = [
   "voiceScheduleFallback",
   "voicePermissionLost",
   "arrived",
+] as const;
+/**
+ * What a trip says besides its cues: walking directions, alerts and news about
+ * the trip. The compact catalogue holds these messages too.
+ */
+export const TRIP_MESSAGE_KEYS = [
+  "walkDir",
+  "legCancelled",
+  "lineDisrupted",
+  "fasterRouteAnnounce",
+  "alertSpeedCamera",
+  "alertRailwayCrossing",
+  "alertStop",
+  "alertGiveWay",
+  "alertPedestrianCrossing",
+  "alertTrafficCalming",
+  "alertTunnel",
+  "incidentAhead",
+  "incidentRoadClosed",
+  "incidentType",
 ] as const;
 type NavigationCueKey = (typeof NAVIGATION_CUE_KEYS)[number];
 
