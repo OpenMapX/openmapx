@@ -461,6 +461,7 @@ export {
   convexHull,
   DESTINATION_RADIUS_METERS,
   defaultStopAreaShape,
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   spanMeters,
@@ -474,6 +475,7 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
+  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,
