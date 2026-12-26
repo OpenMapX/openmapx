@@ -127,7 +127,8 @@ it("needs no space for a file that has not changed, not even behind a redirect",
 const endless = (response: ServerResponse) => response.write("endless ".repeat(5000));
 
 it.each([
-  ["larger than the space", [150], endless],
+  // Before version 8.4, curl does not stop at its limit here; the check of the space does.
+  ["larger than the space", [150, 50], endless],
   ["while others use up the space", [1e9, 50], endless],
   [
     "that is complete when the space is used up",
