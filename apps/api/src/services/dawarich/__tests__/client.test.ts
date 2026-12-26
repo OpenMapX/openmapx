@@ -120,12 +120,13 @@ describe("DawarichClient", () => {
     expect(tracks.data.features).toEqual([crossing]);
   });
 
-  it("refuses the answer to a redirect that no longer leaves out privacy zones", async () => {
-    let keepsQuery = true;
+  it("refuses the answer to a redirect that does not clearly leave out privacy zones", async () => {
+    const parameter = "&mask_privacy_zones=true";
+    let redirected = parameter;
     const server = createServer((request, reply) => {
       const { pathname, search } = new URL(request.url ?? "", "http://127.0.0.1");
       if (!pathname.startsWith("/moved")) {
-        const query = keepsQuery ? search : search.replace("&mask_privacy_zones=true", "");
+        const query = search.replace(parameter, redirected);
         reply.writeHead(307, { location: `/moved${pathname}${query}` }).end();
         return;
       }
@@ -152,10 +153,13 @@ describe("DawarichClient", () => {
       const range = { startAt: "2026-01-02T00:00:00Z", endAt: "2026-01-03T00:00:00Z" };
       await expect(client.getTimeline(range, "km")).resolves.toHaveProperty("days");
       await expect(client.getTracksPage(range, 1)).resolves.toHaveProperty("data");
-      keepsQuery = false;
       const refused = { kind: "invalid_response" };
-      await expect(client.getTimeline(range, "km")).rejects.toMatchObject(refused);
-      await expect(client.getTracksPage(range, 1)).rejects.toMatchObject(refused);
+      const added = `${parameter}&mask_privacy_zones=false`;
+      for (const changed of ["", added, `${parameter}${parameter}`]) {
+        redirected = changed;
+        await expect(client.getTimeline(range, "km")).rejects.toMatchObject(refused);
+        await expect(client.getTracksPage(range, 1)).rejects.toMatchObject(refused);
+      }
     } finally {
       server.close();
     }

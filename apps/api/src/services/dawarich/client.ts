@@ -248,10 +248,11 @@ export class DawarichClient {
     };
     try {
       const response = await this.fetchJsonResponse<unknown>(url.toString(), options);
-      // After a redirect that dropped the parameter, the answer holds what it should leave out.
+      // After a redirect that dropped the parameter or added another value, the answer can hold
+      // what it should leave out.
       if (
         url.searchParams.has("mask_privacy_zones") &&
-        new URL(response.finalUrl).searchParams.get("mask_privacy_zones") !== "true"
+        new URL(response.finalUrl).searchParams.getAll("mask_privacy_zones").join() !== "true"
       )
         throw new DawarichClientError("invalid_response");
       return { ...response, data: schema.parse(response.data) };

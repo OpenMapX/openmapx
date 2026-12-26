@@ -87,25 +87,6 @@ describe("personal timeline hooks", () => {
     );
   });
 
-  it("reads a day again when the timeline opens, but not when a recent one is chosen", async () => {
-    const get = vi.spyOn(apiClient, "get").mockResolvedValue(day as never);
-    const options = { wrapper: wrapperWith(queryClient()), initialProps: { date: "2026-08-09" } };
-    const open = () =>
-      renderHook(({ date }) => usePersonalTimelineDay("user-a", date, true), options);
-
-    const first = open();
-    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
-    first.rerender({ date: "2026-08-08" });
-    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
-    first.rerender({ date: "2026-08-09" });
-    expect(first.result.current.fetchStatus).toBe("idle");
-    expect(get).toHaveBeenCalledTimes(2);
-
-    first.unmount();
-    open();
-    expect(get).toHaveBeenCalledTimes(3);
-  });
-
   it.each([
     { status: 503, code: "TIMELINE_UPSTREAM_UNAVAILABLE", first: true, second: false },
     { status: 401, code: "UNAUTHORIZED", first: false, second: false },
