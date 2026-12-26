@@ -99,6 +99,7 @@ async function runCarRuntime(current: number): Promise<void> {
       (await ensureOwner()).startCarTrip({
         ...start,
         commit: (...change) => repository.commitCarStart(...change),
+        canStartLocation: () => native.startEligible().catch(() => false),
       }),
     async (geometry) => prepareAutoDrive(geometry, await ensureOwner(), repository),
     () => stopTestDrive(repository),

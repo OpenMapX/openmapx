@@ -72,7 +72,7 @@ export async function handleCoordinatorCommand(
 export async function executeCarTripStart(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
-  { startPackage, allowed, valid, replaceSessionId, commit }: CarTripStart,
+  { startPackage, allowed, valid, replaceSessionId, canStartLocation, commit }: CarTripStart,
 ): Promise<TripReply> {
   const mayStart = async () => (await deps.permissions?.state()) === "background" && allowed();
   if (!valid()) return refusal("invalid-state");
@@ -103,7 +103,8 @@ export async function executeCarTripStart(
     revision: prepared.session.revision + 1,
   };
   if (!(await commit(current, active, valid, now))) return refusal("invalid-state");
-  if (replacing) await ops.finishCarReplacement(current, now);
+  // Asked only now, because the phone can be locked while the start waits its turn.
+  if (replacing) await ops.finishCarReplacement(current, !(await canStartLocation()), now);
   return finishStart(
     deps,
     ops,
