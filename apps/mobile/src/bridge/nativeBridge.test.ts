@@ -18,7 +18,13 @@ import {
 const WEB_ORIGIN = "https://openmapx.com";
 /** The least a progress snapshot must carry for the page to place it. */
 function progressSnapshot(revision: number) {
-  return { type: "progress", sessionId: "s1", revision, routeFingerprint: "2:abc" } as const;
+  return {
+    type: "progress",
+    kind: "ground",
+    sessionId: "s1",
+    revision,
+    routeId: "s1:route:1",
+  } as const;
 }
 
 const NOW = 1_700_000_000_000;
@@ -567,14 +573,14 @@ describe("NativeBridge.send", () => {
   it("drops output when no document exists", async () => {
     const { bridge, injected } = harness();
 
-    expect(bridge.send("permission.state", { permission: "denied" })).toBe("dropped");
+    expect(bridge.send("intake.changed", { pendingCount: 1 })).toBe("dropped");
     expect(injected).toEqual([]);
   });
 
   it("flushes queued output after the handshake", async () => {
     const { bridge, registry, injected } = harness();
     const channel = registry.beginDocumentLoad(NOW);
-    expect(bridge.send("permission.state", { permission: "denied" })).toBe("queued");
+    expect(bridge.send("intake.changed", { pendingCount: 1 })).toBe("queued");
     expect(injected).toEqual([]);
 
     await bridge.receive({ url: `${WEB_ORIGIN}/`, data: hello(channel.nonce) });
@@ -584,18 +590,18 @@ describe("NativeBridge.send", () => {
       type: "native.hello",
       payload: { forMessageId: "hello-1" },
     });
-    expect(decodePayload(injected[1]).type).toBe("permission.state");
+    expect(decodePayload(injected[1]).type).toBe("intake.changed");
     expect(bridge.queuedCount).toBe(0);
   });
 
   it("sends immediately once handshaken", async () => {
     const { bridge, injected, nonce } = await handshaken();
 
-    expect(bridge.send("permission.state", { permission: "background" })).toBe("sent");
+    expect(bridge.send("intake.changed", { pendingCount: 2 })).toBe("sent");
     expect(decodePayload(injected[1])).toMatchObject({
-      type: "permission.state",
+      type: "intake.changed",
       channelNonce: nonce,
-      payload: { permission: "background" },
+      payload: { pendingCount: 2 },
     });
   });
 
@@ -682,7 +688,7 @@ describe("NativeBridge.send", () => {
     const { bridge, injected } = await handshaken();
 
     // @ts-expect-error A payload outside its message's schema does not compile.
-    expect(bridge.send("permission.state", { permission: "omniscient" })).toBe("invalid");
+    expect(bridge.send("intake.changed", { pendingCount: "many" })).toBe("invalid");
     expect(injected).toHaveLength(1);
   });
 
@@ -692,7 +698,7 @@ describe("NativeBridge.send", () => {
 
     expect(bridge.send("session.stopped", stopped)).toBe("sent");
     // @ts-expect-error One message's payload is not another's.
-    expect(bridge.send("permission.state", stopped)).toBe("invalid");
+    expect(bridge.send("intake.changed", stopped)).toBe("invalid");
     // @ts-expect-error A snapshot without its identity does not compile.
     expect(bridge.send("snapshot.update", { snapshot: { revision: 3 } })).toBe("invalid");
   });
@@ -703,8 +709,8 @@ describe("NativeBridge.send", () => {
     registry.beginDocumentLoad(NOW);
 
     // @ts-expect-error A payload outside its message's schema does not compile.
-    expect(bridge.send("permission.state", { permission: "omniscient" })).toBe("invalid");
-    expect(reported).toEqual(["permission.state"]);
+    expect(bridge.send("intake.changed", { pendingCount: "many" })).toBe("invalid");
+    expect(reported).toEqual(["intake.changed"]);
   });
 
   it("keeps only the freshest queued snapshot", async () => {
@@ -780,7 +786,7 @@ describe("NativeBridge.send", () => {
   it("discards queued output for a document that is gone", async () => {
     const { bridge, registry } = harness();
     registry.beginDocumentLoad(NOW);
-    bridge.send("permission.state", { permission: "denied" });
+    bridge.send("intake.changed", { pendingCount: 1 });
 
     bridge.discardQueue();
 

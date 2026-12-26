@@ -23,7 +23,7 @@ describe("TripSettingsSync", () => {
   const navigation = useNavigationStore.getState();
   beforeEach(() => {
     intl.locale = "en";
-    request.mockReset().mockResolvedValue({ type: "snapshot.update", payload: {} });
+    request.mockReset().mockResolvedValue({ type: "session.updated", payload: {} });
   });
   afterEach(() => {
     useSettingsStore.setState(settings);
@@ -46,10 +46,6 @@ describe("TripSettingsSync", () => {
       ["settings.update", { voiceEnabled: !navigation.voiceEnabled }],
       ["settings.update", { locale: "de" }],
     ]);
-    expect(request).toHaveBeenLastCalledWith("settings.update", expect.anything(), {
-      sessionId: "trip-1",
-      revision: 4,
-    });
   });
 
   it("goes on after a change that no trip was there to take", async () => {

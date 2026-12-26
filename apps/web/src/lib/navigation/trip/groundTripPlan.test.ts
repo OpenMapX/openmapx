@@ -15,18 +15,18 @@ const journey: JourneyIntent = {
   avoidTolls: true,
   avoidFerries: true,
 };
-const routeWithLegs = (legs: number) =>
-  ({
-    geometry: [
-      [8.05, 50],
-      [8.31, 50],
-    ],
-    legs: Array.from({ length: legs }, () => ({})),
-  }) as unknown as Route;
+// A route without legs, which a routing service may leave out.
+const route = {
+  geometry: [
+    [8.05, 50],
+    [8.31, 50],
+  ],
+} as unknown as Route;
 const trip = {
   journey,
   parkingLeg: false,
-  route: routeWithLegs(3),
+  route,
+  stopCount: 3,
   mode: "driving" as const,
 };
 
@@ -49,21 +49,14 @@ describe("groundTripPlan", () => {
   });
 
   it("leaves out the stops a rerouted trip has passed", () => {
-    expect(groundTripPlan({ ...trip, route: routeWithLegs(1) }, false)?.waypoints).toEqual([
+    expect(groundTripPlan({ ...trip, stopCount: 1 }, false)?.waypoints).toEqual([
       [8.05, 50],
       [8.3, 50],
     ]);
   });
 
-  it("keeps every stop when the legs do not say how many are ahead", () => {
-    const { legs: _, ...route } = routeWithLegs(1);
-    expect(groundTripPlan({ ...trip, route: route as Route }, false)?.waypoints).toHaveLength(4);
-  });
-
   it("ends a trip led to a car park there", () => {
-    expect(
-      groundTripPlan({ ...trip, parkingLeg: true, route: routeWithLegs(2) }, false)?.waypoints,
-    ).toEqual([
+    expect(groundTripPlan({ ...trip, parkingLeg: true, stopCount: 2 }, false)?.waypoints).toEqual([
       [8.05, 50],
       [8.21, 50],
       [8.31, 50],

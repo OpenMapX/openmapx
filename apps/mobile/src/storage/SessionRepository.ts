@@ -3,6 +3,7 @@ import {
   type CommitResult,
   type NavigationSessionStore,
   type ScheduledAlertInput,
+  type ScheduledAlertStore,
   type SessionEffect,
   type SessionMutation,
   sessionEndEffects,
@@ -86,7 +87,7 @@ interface ActiveRow extends StoredSession {
   session_id: string;
 }
 
-export class SessionRepository implements NavigationSessionStore {
+export class SessionRepository implements NavigationSessionStore, ScheduledAlertStore {
   /** Skips re-reading and re-validating what is unchanged since the last read. */
   private readonly parseMemo = new SessionParseMemo();
 

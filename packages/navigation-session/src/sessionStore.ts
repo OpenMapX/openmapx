@@ -33,12 +33,12 @@ export type SessionEffect =
   | { kind: "cancel-session-alerts"; sessionId: string }
   | { kind: "publish-snapshot"; immediate: boolean }
   | { kind: "request-reroute"; requestId: string }
-  /** What the map knows about the roads of the route with this fingerprint. */
-  | { kind: "request-references"; requestId: string }
-  /** What lies on the road ahead on the route with this fingerprint. */
-  | { kind: "request-hazards"; requestId: string }
-  /** What the router would plan now instead of the route with this fingerprint. */
-  | { kind: "request-route-check"; requestId: string }
+  /** What the map knows about the roads of the route. */
+  | { kind: "request-references"; routeId: string }
+  /** What lies on the road ahead. */
+  | { kind: "request-hazards"; routeId: string }
+  /** What the router would plan now instead of the route. */
+  | { kind: "request-route-check"; routeId: string }
   | { kind: "request-transit-refresh"; requestId: string };
 
 export interface SessionMutation {
@@ -78,16 +78,6 @@ export interface NavigationSessionStore {
    */
   createPreparing(session: MobileNavigationSession): Promise<CommitResult>;
   /**
-   * Replaces `previous` with an already active trip in one step, unless `valid`
-   * says that the start is no longer wanted.
-   */
-  commitCarStart(
-    previous: MobileNavigationSession | null,
-    active: MobileNavigationSession,
-    valid: () => boolean,
-    nowMs: number,
-  ): Promise<boolean>;
-  /**
    * Applies a mutation only if the expected revision is still current. The
    * mutation must advance the revision by exactly one.
    */
@@ -105,16 +95,10 @@ export interface NavigationSessionStore {
     finalStatus: MobileTerminalAck["finalStatus"],
     nowMs: number,
   ): Promise<{ ack: MobileTerminalAck | null; effects: SessionEffect[] }>;
+}
 
-  /** Remembers a command's reply so a repeated message is answered, not run again. */
-  rememberCommand(
-    messageId: string,
-    sessionId: string | null,
-    response: unknown,
-    nowMs: number,
-  ): Promise<void>;
-  lookupCommand(messageId: string, nowMs: number): Promise<unknown | null>;
-
+/** The reminders the platform holds for a trip. */
+export interface ScheduledAlertStore {
   listScheduledAlerts(sessionId: string): Promise<ScheduledAlert[]>;
   /** Records what the platform accepted, only for the revision that asked for it. */
   replaceScheduledAlerts(

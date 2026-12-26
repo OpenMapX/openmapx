@@ -34,13 +34,12 @@ export interface GroundTripPlan {
 
 type Trip = Pick<
   ReturnType<typeof useNavigationStore.getState>,
-  "journey" | "parkingLeg" | "route" | "mode"
+  "journey" | "parkingLeg" | "route" | "stopCount" | "mode"
 >;
 
 /**
  * What a new route for the trip under way has to keep. The options are read
- * from its journey, and the stops still ahead are the journey's last ones, one
- * for each leg of the route.
+ * from its journey, and the stops still ahead are the journey's last ones.
  */
 export function groundTripPlan(trip: Trip, avoidClosures: boolean): GroundTripPlan | null {
   const { journey, route, mode } = trip;
@@ -51,7 +50,7 @@ export function groundTripPlan(trip: Trip, avoidClosures: boolean): GroundTripPl
     .waypoints.slice(1)
     .map(routeTarget)
     .filter((stop) => stop !== null)
-    .slice(-(route.legs?.length ?? 0));
+    .slice(-trip.stopCount);
   // A trip led to a car park ends there, not at the journey's destination.
   if (trip.parkingLeg) stops.splice(-1, 1, end);
   return {

@@ -1,16 +1,35 @@
-import { STORAGE_KEYS } from "@openmapx/core";
+import { type NavProgress, type Route, STORAGE_KEYS } from "@openmapx/core";
 import {
   isMobileSessionExpired,
   type MobileNavigationSession,
   parseMobileSession,
 } from "@openmapx/core/navigation";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { idbDelete, idbGet, idbSet } from "../../idbStore";
+import type { RoutePosition } from "../useOfflineRouteCoverage";
 
 /** A trip as this browser keeps it, so that it can go on after a reload. */
 export interface SavedTrip {
   /** The account that started it, or null for a visitor without one. */
   ownerId: string | null;
   session: MobileNavigationSession;
+}
+
+/** One state of a kept trip; another tab may have gone on with it since. */
+export interface SavedTripState {
+  sessionId: string;
+  revision: number;
+}
+
+/** What the page needs to offer a kept trip. The trip itself stays where it is kept. */
+export interface TripOffer extends SavedTripState {
+  ownerId: string | null;
+  /** The drive is done, and the walk from the car park is still to come. */
+  arrivedAtParking: boolean;
+  /** Where the trip leads, or by which road. */
+  title?: string;
+  /** The route of a road trip. */
+  route: (RoutePosition & { distance: number }) | null;
 }
 
 const KEY = STORAGE_KEYS.navigationSession.key;
@@ -68,6 +87,24 @@ export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | nul
   return { ownerId, session: parsed.session };
 }
 
+export function offerOf({ ownerId, session }: SavedTrip): TripOffer {
+  const { sessionId, revision, status, kind, payload } = session;
+  const arrivedAtParking = status === "arrived";
+  const offer = { ownerId, sessionId, revision, arrivedAtParking };
+  if (kind === "transit") {
+    const { legs } = payload.startPackage.itinerary as unknown as TripItinerary;
+    return { ...offer, title: legs.at(-1)?.to.name, route: null };
+  }
+  const { journey } = payload.startPackage;
+  const { distance, geometry, summary } = payload.startPackage.route as unknown as Route;
+  const position = (payload.progress as unknown as NavProgress | null)?.snapped;
+  return {
+    ...offer,
+    title: arrivedAtParking ? journey?.waypoints.at(-1)?.label : summary,
+    route: { distance, geometry, position },
+  };
+}
+
 /**
  * The trip to offer to `ownerId`, as soon as no other tab guides along it. The
  * trip of another account is removed.
@@ -75,21 +112,25 @@ export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | nul
 export function savedTripOf(
   ownerId: string | null,
   signal: AbortSignal,
-): Promise<SavedTrip | null> {
+): Promise<TripOffer | null> {
   return onceUnclaimed(signal, async () => {
     const saved = await readSavedTrip();
-    if (!saved || saved.ownerId === ownerId) return saved;
+    if (!saved) return null;
+    if (saved.ownerId === ownerId) return offerOf(saved);
     await clearSavedTrip();
     return null;
   });
 }
 
+function isAt({ session }: SavedTrip, { sessionId, revision }: SavedTripState): boolean {
+  return session.sessionId === sessionId && session.revision === revision;
+}
+
 /** Removes the saved trip that was `offered`, unless another tab went on with it. */
-export async function forgetSavedTrip({ session: offered }: SavedTrip): Promise<void> {
+export async function forgetSavedTrip(offered: SavedTripState): Promise<void> {
   await onceUnclaimed(AbortSignal.timeout(5_000), async () => {
     const saved = await readSavedTrip();
-    const { sessionId, revision } = saved?.session ?? {};
-    if (sessionId === offered.sessionId && revision === offered.revision) await clearSavedTrip();
+    if (saved && isAt(saved, offered)) await clearSavedTrip();
   }).catch(() => undefined);
 }
 
@@ -162,14 +203,14 @@ export class TripCheckpoint {
   }
 
   /**
-   * The kept trip `sessionId` for this page to go on with. Null when another
-   * tab has done so, when it is not there any more, or when `wanted` does not
-   * say so now that it has been read.
+   * The kept trip that was `offered`, for this page to go on with. Null when
+   * another tab has done so, when it is not there any more, or when `wanted`
+   * does not say so now that it has been read.
    */
-  async take(sessionId: string, wanted: () => boolean): Promise<SavedTrip | null> {
+  async take(offered: SavedTripState, wanted: () => boolean): Promise<SavedTrip | null> {
     if (!(await this.claim())) return null;
     const saved = await readSavedTrip();
-    if (saved?.session.sessionId === sessionId && wanted()) return saved;
+    if (saved && isAt(saved, offered) && wanted()) return saved;
     if (!this.saved) this.release();
     return null;
   }

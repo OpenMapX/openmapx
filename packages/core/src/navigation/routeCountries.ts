@@ -16,16 +16,22 @@ export interface RouteCountrySpan {
   countryCode: string | null;
 }
 
+/** What a service gave as an ISO 3166-1 alpha-2 code, or null when it is none. */
+export function countryCodeOf(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z]{2}$/i.test(value) ? value : null;
+}
+
 /**
  * The country of each matched trace point of a map-match window, aligned 1:1
  * to `match.points` like `matchSpeedLimitsByPoint`. `null` where the point
  * matched no edge or the engine exposes no country.
  */
 export function matchCountriesByPoint(match: MatchResult): (string | null)[] {
-  return (match.points ?? []).map((point) => {
-    if (point.edgeIndex === undefined) return null;
-    return match.edges?.[point.edgeIndex]?.endNodeCountryCode ?? null;
-  });
+  return (match.points ?? []).map((point) =>
+    point.edgeIndex === undefined
+      ? null
+      : countryCodeOf(match.edges?.[point.edgeIndex]?.endNodeCountryCode),
+  );
 }
 
 /**

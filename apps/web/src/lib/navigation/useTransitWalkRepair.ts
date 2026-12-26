@@ -12,7 +12,7 @@ import { useMobileRuntimeContext } from "../mobile/MobileRuntimeProvider";
 
 /** Tells the walk under way apart from any other of this or another trip. */
 const legIdentity = (s: ReturnType<typeof useNavigationStore.getState>) =>
-  `${s.tripSessionId}:${s.tripFingerprint}:${s.transitProgress?.currentLegIndex ?? 0}`;
+  `${s.tripSessionId}:${s.tripPlanId}:${s.transitProgress?.currentLegIndex ?? 0}`;
 
 /** Recompute only a deviated walking leg; the selected services are immutable here. */
 export function useTransitWalkRepair() {
@@ -107,7 +107,7 @@ export function useTransitWalkRepair() {
           throw Error("position-changed");
         const route = response.routes?.[response.activeRouteIndex ?? 0];
         if (!route) throw Error("no-walking-route");
-        await commands.repairTransitWalk(s.tripFingerprint ?? "", legIndex, route);
+        await commands.repairTransitWalk(s.tripPlanId ?? "", legIndex, route);
         setState("idle");
         firstDeviation.current = null;
       })

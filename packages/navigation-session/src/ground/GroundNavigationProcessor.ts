@@ -15,8 +15,10 @@ import { GroundRouteCache, processGroundBatch } from "./groundBatch";
 import { askForHazards, closureAhead, followHazards, withoutIncidents } from "./groundHazards";
 import { askForNextReferences } from "./groundReferences";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
-import { askForRouteCheck, withoutOffer, withTraffic } from "./groundRouteCheck";
+import { askForRouteCheck, offerPassed, withoutOffer, withTraffic } from "./groundRouteCheck";
 import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
+
+type GroundMutation = ProcessorMutation<GroundMobileSession>;
 
 /**
  * Ground navigation, as the coordinator sees it.
@@ -63,7 +65,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     session: GroundMobileSession,
     fixes: readonly FixInput[],
     nowMs: number,
-  ): ProcessorMutation {
+  ): GroundMutation {
     // The guards decide once for the batch. A refusal withholds the engine's
     // reroute rather than spending it, so it is asked for again on the next
     // off-route fix and sent as soon as the guard allows.
@@ -83,12 +85,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     });
     const { arrived, needsReroute, ...batch } = outcome;
     if (arrived) return batch;
-    const { session: advanced, effects } = lookAhead(
-      batch.session as GroundMobileSession,
-      batch.effects ?? [],
-      fixes.at(-1)?.timestampMs ?? nowMs,
-      nowMs,
-    );
+    const { session: advanced, effects } = lookAhead(batch.session, batch.effects ?? [], nowMs);
     const mutation = { session: advanced, effects };
     const closed = !needsReroute && decision.allow && closureAhead(advanced, nowMs);
     if (!needsReroute && !closed) {
@@ -124,7 +121,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     session: GroundMobileSession,
     replacement: unknown,
     nowMs: number,
-  ): ProcessorMutation | { ok: false; code: string } {
+  ): GroundMutation | { ok: false; code: string } {
     const validated = validateGroundReplacement(session, replacement);
     if (!validated.ok) return { ok: false, code: validated.code };
 
@@ -136,7 +133,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
   }
 
   /** Nobody can tell offline whether the offered route is still faster, or the incident still there. */
-  onConnectivityLost(session: GroundMobileSession, nowMs: number): ProcessorMutation {
+  onConnectivityLost(session: GroundMobileSession, nowMs: number): GroundMutation {
     return {
       session: {
         ...session,
@@ -148,7 +145,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     };
   }
 
-  onConnectivityRestored(session: GroundMobileSession, nowMs: number): ProcessorMutation {
+  onConnectivityRestored(session: GroundMobileSession, nowMs: number): GroundMutation {
     // What the outage may have cost an answer about the road ahead is asked for
     // again with the next fix.
     const { hazardsAsked: _unanswered, ...payload } = withoutIncidents(session.payload);
@@ -180,13 +177,13 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
 function lookAhead(
   session: GroundMobileSession,
   batchEffects: readonly SessionEffect[],
-  fixAtMs: number,
   nowMs: number,
 ): { session: GroundMobileSession; effects: SessionEffect[] } {
   let next: GroundMobileSession = { ...session, payload: withTraffic(session.payload) };
   let effects = [...batchEffects];
-  // An offer starts from the route and needs a connection to be worth taking.
-  if (next.payload.offRoute || next.connectivity === "offline") {
+  // An offer starts from the route ahead and needs a connection to be worth taking.
+  const { offRoute } = next.payload;
+  if (offRoute || next.connectivity === "offline" || offerPassed(next.payload)) {
     const withdrawn = withoutOffer(next);
     if (withdrawn !== next) effects = atOnce(effects);
     next = withdrawn;
@@ -194,7 +191,7 @@ function lookAhead(
   for (const step of [
     askForNextReferences,
     (current: GroundMobileSession) => askForHazards(current, nowMs),
-    (current: GroundMobileSession) => followHazards(current, fixAtMs, nowMs),
+    (current: GroundMobileSession) => followHazards(current, nowMs),
     (current: GroundMobileSession) => askForRouteCheck(current, nowMs),
   ]) {
     const taken = step(next);
@@ -225,10 +222,10 @@ function withReroute(
  * and the fix that changed it may be the last.
  */
 function changeReroute(
-  mutation: ProcessorMutation,
+  mutation: GroundMutation,
   advanced: GroundMobileSession,
   reroute: GroundMobileSession["payload"]["reroute"],
-): ProcessorMutation {
+): GroundMutation {
   return {
     session: withReroute(advanced, reroute),
     effects: atOnce(mutation.effects ?? []),

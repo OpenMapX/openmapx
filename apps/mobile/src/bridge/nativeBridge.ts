@@ -12,8 +12,8 @@ import {
   WEB_TO_NATIVE_TYPES,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import { replyTo, type SendOutcome } from "@openmapx/navigation-session";
 import { classifyNavigation } from "../shell/originPolicy";
+import { replyTo, type SendOutcome, type SendStamp } from "./bridgePort";
 import type { ChannelRegistry } from "./channel";
 import { buildOutboundScript } from "./outboundScript";
 
@@ -64,25 +64,11 @@ export type ReceiveOutcome =
 /** Outbound messages held while the page is loading or not yet handshaken. */
 export const MAX_QUEUED_OUTBOUND = 256;
 
-export interface ShellDescription {
-  shellVersion: string;
-  shellBuild: string;
-  platform: "ios" | "android";
-  capabilities: {
-    groundNavigation: boolean;
-    transitNavigation: boolean;
-    transitActions?: boolean;
-    backgroundLocation: boolean;
-    localNotifications: boolean;
-    speech: boolean;
-    nativeIntake?: boolean;
-    nativeArchiveStore?: boolean;
-    carDestinations?: boolean;
-  };
-  permission: "not-determined" | "foreground" | "background" | "denied" | "limited";
-  locationDriver: "expo" | "native";
-  activeSession: { sessionId: string; revision: number; kind: "ground" | "transit" } | null;
-}
+/** What the handshake reports about the shell, apart from the protocol it selects. */
+export type ShellDescription = Omit<
+  NativeToWebPayload<"native.hello">,
+  "selectedProtocolVersion" | "minProtocolVersion" | "maxProtocolVersion"
+>;
 
 export interface NativeBridgeDeps {
   /** The selected origin for hosted documents. */
@@ -101,25 +87,9 @@ export interface NativeBridgeDeps {
   reportInvalid?: (type: NativeToWebMessage["type"]) => void;
 }
 
-interface OutboundDraft {
+interface OutboundDraft extends Omit<SendStamp, "forMessageId"> {
   type: NativeToWebMessage["type"];
   payload: unknown;
-  sessionId?: string;
-  revision?: number;
-  channelNonce?: string;
-  channelGeneration?: number;
-}
-
-interface SendOptions {
-  sessionId?: string;
-  revision?: number;
-  forMessageId?: string;
-  /**
-   * Use replyTo(command) for the nonce and native generation of the document
-   * that asked. Only events initiated by native may target the current page.
-   */
-  channelNonce?: string;
-  channelGeneration?: number;
 }
 
 export class NativeBridge {
@@ -282,11 +252,16 @@ export class NativeBridge {
 
   /* ------------------------------------------------------------ outbound --- */
 
-  /** Sends a native-to-web message, queueing it until the page can receive it. */
+  /**
+   * Sends a native-to-web message, queueing it until the page can receive it.
+   *
+   * A reply is stamped with `replyTo(command)`, which addresses the document
+   * that asked. Only events initiated by native may target the current page.
+   */
   send<T extends NativeToWebType>(
     type: T,
     payload: NativeToWebPayload<T>,
-    options: SendOptions = {},
+    options: SendStamp = {},
   ): SendOutcome {
     const { forMessageId, ...stamp } = options;
     return this.emit({ type, payload, ...stamp }, {}, forMessageId);
@@ -332,8 +307,6 @@ export class NativeBridge {
       type: draft.type,
       messageId: this.deps.nextMessageId(),
       channelNonce: channel.nonce,
-      ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
-      ...(draft.revision === undefined ? {} : { revision: draft.revision }),
       sentAtMs: this.deps.now(),
       payload: correlatedPayload,
     };
@@ -351,8 +324,6 @@ export class NativeBridge {
       return this.enqueue({
         type: validated.data.type,
         payload: validated.data.payload,
-        ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
-        ...(draft.revision === undefined ? {} : { revision: draft.revision }),
         ...(draft.channelNonce === undefined ? {} : { channelNonce: draft.channelNonce }),
         ...(draft.channelGeneration === undefined
           ? {}

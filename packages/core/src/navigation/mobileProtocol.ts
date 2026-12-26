@@ -39,9 +39,11 @@ import { nativeSnapshotWireSchema } from "./nativeSnapshot";
  *
  *  - **There is no escape hatch.** No `invokeNative(method, args)`, no URL to
  *    fetch, no JavaScript to evaluate, no SQL, no file path, and no command to
- *    speak or notify a text: prompts and reminders are built from the trip. A
- *    same-origin XSS in the page can reach whatever this protocol exposes, so it
- *    exposes only bounded navigation and shell commands.
+ *    speak or notify a text. Prompts and reminders are sentences the session
+ *    builds; the names and turn instructions in them come with the trip the page
+ *    starts and are bounded. A same-origin XSS in the page can reach whatever
+ *    this protocol exposes, so it exposes only bounded navigation and shell
+ *    commands.
  *  - **Bounds are checked before side effects.** Byte size first, then JSON,
  *    then a closed schema, then aggregate route limits. A message that fails any
  *    stage produces a typed error and changes nothing. Fields the schema does not
@@ -185,10 +187,10 @@ export const NATIVE_TO_WEB_TYPES = [
   "archive.ok",
   "destinations.updated",
   "intake.changed",
-  "permission.state",
   "session.prepared",
   "session.started",
   "session.replaced",
+  "session.updated",
   "session.stopped",
   "snapshot.update",
   "native.error",
@@ -668,7 +670,8 @@ const webToNativeMessages = z.discriminatedUnion("type", [
   envelope(
     "route.offer",
     // The answer to an offer the trip made, never a route: the trip has it.
-    z.object({ offerId: boundedId, answer: z.enum(["accept", "dismiss"]) }),
+    // `switch` is the page taking it for a driver who lets it do so.
+    z.object({ offerId: boundedId, answer: z.enum(["accept", "switch", "dismiss"]) }),
   ),
   envelope(
     "settings.update",
@@ -775,6 +778,12 @@ const nativeHello = envelope(
   }),
 );
 
+const sessionReplySchema = z.object({
+  sessionId: boundedId,
+  revision: safeInteger,
+  forMessageId: boundedId,
+});
+
 const nativeToWebMessages = z.discriminatedUnion("type", [
   envelope(
     "intake.items",
@@ -852,31 +861,11 @@ const nativeToWebMessages = z.discriminatedUnion("type", [
   envelope("voice.availability", z.object({ forMessageId: boundedId, available: z.boolean() })),
   envelope("voice.event", voiceEventSchema),
   nativeHello,
-  envelope("permission.state", z.object({ permission: permissionStateSchema })),
-  envelope(
-    "session.prepared",
-    z.object({
-      sessionId: boundedId,
-      revision: safeInteger,
-      forMessageId: boundedId,
-    }),
-  ),
-  envelope(
-    "session.started",
-    z.object({
-      sessionId: boundedId,
-      revision: safeInteger,
-      forMessageId: boundedId,
-    }),
-  ),
-  envelope(
-    "session.replaced",
-    z.object({
-      sessionId: boundedId,
-      revision: safeInteger,
-      forMessageId: boundedId,
-    }),
-  ),
+  // What a command came to. What it changed follows in a snapshot of its own.
+  envelope("session.prepared", sessionReplySchema),
+  envelope("session.started", sessionReplySchema),
+  envelope("session.replaced", sessionReplySchema),
+  envelope("session.updated", sessionReplySchema),
   envelope(
     "session.stopped",
     z.object({

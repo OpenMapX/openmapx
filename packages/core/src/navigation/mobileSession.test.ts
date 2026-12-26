@@ -6,7 +6,6 @@ import {
   MOBILE_SESSION_LEDGER_LIMIT,
   parseMobileSession,
   parseMobileSessionState,
-  redactSessionForDiagnostics,
 } from "./mobileSession";
 import { navOptionsForMode } from "./options";
 import { processFix } from "./processFix";
@@ -37,6 +36,7 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
     payload: {
       startPackage: {
         kind: "ground",
+        routeId: "s-1:route:1",
         route: {
           distance: 100,
           duration: 60,
@@ -59,7 +59,6 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
           incidentAlerts: true,
           avoidIncidents: true,
           fasterRoutes: true,
-          autoSwitchFasterRoutes: false,
         },
       },
       tickState: { offRouteScore: 0, lastRerouteAtMs: null, rerouteBackoffMs: 0, spokenCues: [] },
@@ -342,39 +341,6 @@ describe("appendToLedger", () => {
     const source = ["a"];
     appendToLedger(source, ["b"]);
     expect(source).toEqual(["a"]);
-  });
-});
-
-describe("redactSessionForDiagnostics", () => {
-  it("returns shape and counts only", () => {
-    const result = parseMobileSession(transitSession());
-    if (!result.ok) throw new Error("expected success");
-    const redacted = redactSessionForDiagnostics(result.session, NOW + 5_000);
-    expect(redacted).toEqual({
-      kind: "transit",
-      status: "active",
-      revision: 3,
-      ageMs: 5_000,
-      connectivity: "offline",
-      permissionMode: "background",
-      spokenCueCount: 1,
-      eventCount: 1,
-      hasLastFix: false,
-    });
-  });
-
-  it("leaks no supplied token, coordinate or fingerprint", () => {
-    const source = transitSession({
-      lastAcceptedFix: { coords: [8.6, 50.1], accuracy: 5, timestampMs: NOW },
-    });
-    const result = parseMobileSession(source);
-    if (!result.ok) throw new Error("expected success");
-    const redacted = redactSessionForDiagnostics(result.session, NOW);
-    expect(redacted.hasLastFix).toBe(true);
-    const serialized = JSON.stringify(redacted);
-    for (const secret of [SECRET_TOKEN, "8.6", "50.1", "fp-1"]) {
-      expect(serialized).not.toContain(secret);
-    }
   });
 });
 

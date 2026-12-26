@@ -9,8 +9,12 @@ import {
   transitBoardPrompt,
   type VoiceCue,
 } from "@openmapx/core/navigation";
-import { createTranslator, formatNavigationCue, type NavigationCueIntent } from "@openmapx/i18n";
-import type { ServiceAlert, TripLeg } from "@openmapx/mobility-core/transit";
+import {
+  createTranslator,
+  formatNavigationCue,
+  type NavigationCueIntent,
+} from "@openmapx/i18n/navigationCuesCompact";
+import type { TripLeg } from "@openmapx/mobility-core/transit";
 import type { SessionEffect } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
 
@@ -18,21 +22,15 @@ import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
  * What the engine's events become: an identifier that survives a restart, and
  * one already-localised sentence.
  *
- * The mapping is a closed switch over the engine's own event union, and every
- * name it speaks comes from the *validated captured itinerary* — never from a
- * bridge command. A page that could hand this module arbitrary text would be a
- * page that could make the app say anything, in the user's ear, while they are
- * driving or on a platform.
- *
- * Feed-supplied text gets the same treatment as any other untrusted input:
- * bounded, control characters stripped, and only ever tied to an alert already
- * attached to the active itinerary.
+ * The mapping is a closed switch over the engine's own event union. The
+ * sentences are the catalog's; of the itinerary, which came from a feed through
+ * the page, only the names of lines, stops and platforms are spoken, bounded and
+ * without control characters. The text of an alert never is: it could be any
+ * sentence at all, in the ear of someone on a platform.
  */
 
 /** Long enough for a real line, destination or stop name. */
 const MAX_NAME_LENGTH = 120;
-/** Feed alert text ceiling, matching the shared formatter's own bound. */
-export const MAX_ALERT_TEXT_LENGTH = 240;
 
 export function transitCueId(
   sessionId: string,
@@ -79,7 +77,6 @@ function legsOf(session: TransitMobileSession): TripLeg[] {
 
 export interface TransitCueEffect {
   cueId: string;
-  critical: boolean;
   effect: Extract<SessionEffect, { kind: "speak" }>;
 }
 
@@ -103,7 +100,7 @@ function cueEffect(
     return null;
   }
   if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
-  return { cueId, critical: true, effect: { kind: "speak", cueId, text, locale, ...options } };
+  return { cueId, effect: { kind: "speak", cueId, text, locale, ...options } };
 }
 
 /**
@@ -214,50 +211,26 @@ export function transitWalkCueEffect(
   session: TransitMobileSession,
   cueKey: string,
   action: string,
-  street?: string,
-  timing?: Pick<VoiceCue, "tier" | "distance">,
+  { tier, distance }: Pick<VoiceCue, "tier" | "distance">,
 ): TransitCueEffect | null {
-  const boundedAction = boundedName(action);
-  if (!boundedAction) return null;
-  const boundedStreet = street === undefined ? undefined : boundedName(street);
-
-  const cueId = transitCueId(
-    session.sessionId,
-    session.payload.startPackage.itineraryFingerprint,
-    cueKey,
-  );
-  try {
-    const text = formatNavigationCue(
-      timing
-        ? {
-            kind: "ground-maneuver",
-            tier: timing.tier,
-            instruction: boundedAction,
-            ...(timing.tier === "now" ? {} : { distanceMeters: timing.distance }),
-          }
-        : {
-            kind: "walk",
-            action: boundedAction,
-            ...(boundedStreet ? { street: boundedStreet } : {}),
-          },
-      session.locale,
-      { units: session.units },
-    );
-    if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
-    return {
-      cueId,
-      critical: false,
-      effect: { kind: "speak", cueId, text, locale: session.locale },
-    };
-  } catch {
-    return null;
-  }
+  const instruction = boundedName(action);
+  if (!instruction) return null;
+  return cueEffect(session, cueKey, {
+    kind: "ground-maneuver",
+    tier,
+    instruction,
+    ...(tier === "now" ? {} : { distanceMeters: distance }),
+  });
 }
+
+/** The alerts that change what the rider does, and are therefore spoken. */
+const SPOKEN_SEVERITIES: ReadonlySet<string> = new Set(["critical", "severe"]);
 
 /**
  * The news about the rest of the trip, once: a ride that is cancelled, else the
- * most severe alert. Whatever is being spoken finishes first, because the news
- * matters longer than the prompt to get off does.
+ * line with the most severe alert, whose text is on the screen. Whatever is being
+ * spoken finishes first, because the news matters longer than the prompt to get
+ * off does.
  */
 export function transitAlertCueEffect(
   session: TransitMobileSession,
@@ -265,34 +238,20 @@ export function transitAlertCueEffect(
 ): TransitCueEffect | null {
   const { sessionId, locale } = session;
   const legs = legsOf(session);
-  const cancelled = legs.find((leg, i) => i >= currentLegIndex && leg.cancelled && leg.route);
-  const line = boundedName(cancelled?.route?.shortName || cancelled?.route?.longName);
-  const alert = cancelled ? null : collectActiveAlerts(legs, currentLegIndex)[0];
-  const text = line
-    ? createTranslator(locale, "navigation")("legCancelled", { line })
-    : alert && speakableAlertText(alert);
-  if (!text) return null;
-  const subject = cancelled ? `cancel:${cancelled.tripId ?? line}` : alert?.id;
+  const ahead = legs.slice(currentLegIndex).filter(({ route }) => route);
+  const cancelled = ahead.find((leg) => leg.cancelled);
+  const alert = cancelled ? undefined : collectActiveAlerts(legs, currentLegIndex)[0];
+  if (alert && !SPOKEN_SEVERITIES.has(alert.severity)) return null;
+  const about =
+    cancelled ?? (alert && ahead.find(({ alerts }) => alerts?.some(({ id }) => id === alert.id)));
+  const line = boundedName(about?.route?.shortName || about?.route?.longName);
+  if (!about || !line) return null;
+  const text = createTranslator(locale, "navigation")(
+    cancelled ? "legCancelled" : "lineDisrupted",
+    { line },
+  );
+  const subject = alert ? alert.id : `cancel:${about.tripId ?? line}`;
   // The same news about a replaced itinerary is no news.
   const cueId = `${sessionId}:transit:alert:${subject}`.slice(0, MAX_CUE_ID_LENGTH);
-  return {
-    cueId,
-    critical: false,
-    effect: { kind: "speak", cueId, text, locale, wait: true },
-  };
-}
-
-/**
- * The text a feed's alert may be spoken with, or null.
- *
- * Only at the top severities, and only its short text. A description or a URL
- * is never read aloud: it is arbitrary length, arbitrary content, and often HTML.
- */
-export function speakableAlertText({
-  severity,
-  title,
-  ttsTitle,
-}: Pick<ServiceAlert, "severity" | "title" | "ttsTitle">): string | null {
-  if (severity !== "critical" && severity !== "severe") return null;
-  return boundedName(ttsTitle ?? title, MAX_ALERT_TEXT_LENGTH);
+  return { cueId, effect: { kind: "speak", cueId, text, locale, wait: true } };
 }

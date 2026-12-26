@@ -9,6 +9,7 @@ import {
 import {
   createTransitPreparingSession,
   NEAR_EVENT_SECONDS,
+  refreshTokenOf,
   transitProfileFor,
   transitProfileForTime,
   validateTransitStartPackage,
@@ -66,6 +67,14 @@ describe("validateTransitStartPackage", () => {
     ["an unsupported locale", { ...transitStartPackageFixture(), locale: "fr" }],
   ])("refuses %s", (_label, value) => {
     expect(validateTransitStartPackage(value)).toEqual({ ok: false, code: "invalid-package" });
+  });
+});
+
+describe("refreshTokenOf", () => {
+  it("takes a token that a stored trip can hold, and no other", () => {
+    expect(refreshTokenOf({ refreshToken: "a".repeat(4096) })).toHaveLength(4096);
+    for (const refreshToken of ["", "a".repeat(4097), 7, null, undefined])
+      expect(refreshTokenOf({ refreshToken })).toBeNull();
   });
 });
 

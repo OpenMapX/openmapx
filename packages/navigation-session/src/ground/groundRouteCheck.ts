@@ -4,6 +4,7 @@ import {
   formatDuration,
   type GroundMobileSession,
   type GuidedRoute,
+  type LngLat,
   type MobileNavigationSession,
   type NavProgress,
   type Route,
@@ -11,7 +12,7 @@ import {
   selectFasterRoute,
   withRouteTiming,
 } from "@openmapx/core/navigation";
-import { createTranslator } from "@openmapx/i18n";
+import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
 import type { ProcessorMutation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
 import type { RouteCheckOutcome } from "./GroundRouteCheckService";
@@ -25,8 +26,6 @@ import { tripOnRoute } from "./groundDirections";
 
 /** How often to ask whether a better route exists. */
 const CHECK_INTERVAL_MS = 300_000;
-/** How long an offer stands before a trip that switches by itself takes it. */
-const AUTO_ACCEPT_MS = 10_000;
 
 type GroundPayload = GroundMobileSession["payload"];
 
@@ -73,12 +72,7 @@ export function askForRouteCheck(
     return { session, effects: [] };
   return {
     session: { ...session, payload: { ...payload, routeCheckedAtMs: nowMs } },
-    effects: [
-      {
-        kind: "request-route-check",
-        requestId: routeFingerprint(payload.startPackage.route.geometry),
-      },
-    ],
+    effects: [{ kind: "request-route-check", routeId: payload.startPackage.routeId }],
   };
 }
 
@@ -98,11 +92,18 @@ export function withTraffic(payload: GroundPayload): GroundPayload {
   };
 }
 
+/** Whether two answers from different points of one road go the same way from there on. */
+function sameWayOn(held: { geometry: unknown[] }, next: { geometry: unknown[] }): boolean {
+  const ahead = next.geometry.slice(1) as LngLat[];
+  const heldAhead = held.geometry.slice(-ahead.length) as LngLat[];
+  return ahead.length > 0 && routeFingerprint(heldAhead) === routeFingerprint(ahead);
+}
+
 /**
  * The mutation that commits a comparison, or null when it belongs to another
- * session or route or the driver has left the route meanwhile. A route is
- * offered only while `visible`: behind a hidden screen nobody sees the offer,
- * and it could be taken without having been seen.
+ * route or the driver has left the route meanwhile. A route is offered only
+ * while `visible`: behind a hidden screen nobody sees the offer, and it could
+ * be taken without having been seen.
  */
 export function applyRouteCheck(
   session: MobileNavigationSession,
@@ -110,11 +111,9 @@ export function applyRouteCheck(
   nowMs: number,
   visible: boolean,
 ): ProcessorMutation | null {
-  if (!outcome.ok || session.kind !== "ground" || session.sessionId !== outcome.sessionId)
-    return null;
+  if (session.kind !== "ground" || !onItsWay(session)) return null;
   const { startPackage } = session.payload;
-  if (routeFingerprint(startPackage.route.geometry) !== outcome.requestId || !onItsWay(session))
-    return null;
+  if (startPackage.routeId !== outcome.routeId) return null;
 
   const { offer: held, ...guided } = startPackage;
   const payload = withTraffic({
@@ -139,17 +138,19 @@ export function applyRouteCheck(
           travelledMeters: alongMeters - outcome.fromMeters,
         })
       : null;
-  const offered = faster && tripOnRoute(session, outcome.answer, faster.route, outcome.waypoints);
+  const offered =
+    faster && tripOnRoute(session, outcome.answer, faster.route, outcome.waypoints, true);
   // An offer that no snapshot can carry beside the route could be taken without having been seen.
   if (!faster || !offered || !fittingAlternatives(startPackage.route, [offered.route]).length)
     return { session: checked, effects: [publish] };
 
+  // An offer that still stands is updated, not announced a second time.
+  const known = held && sameWayOn(held.startPackage.route, offered.route) ? held.offerId : null;
   const offer = {
-    // An offer that still stands is updated, not announced a second time.
-    offerId: held?.offerId ?? `${session.sessionId}:offer:${checked.revision}`,
-    offeredAtMs: held?.offeredAtMs ?? nowMs,
+    offerId: known ?? `${session.sessionId}:offer:${checked.revision}`,
     startPackage: offered,
     savedSeconds: faster.savedSeconds,
+    divergesAtMeters: outcome.fromMeters + faster.divergenceMeters,
   };
   return {
     session: {
@@ -157,7 +158,7 @@ export function applyRouteCheck(
       payload: { ...payload, startPackage: { ...payload.startPackage, offer } },
     },
     effects: [
-      ...(held || !startPackage.settings.voiceEnabled
+      ...(known || !startPackage.settings.voiceEnabled
         ? []
         : [
             {
@@ -175,6 +176,12 @@ export function applyRouteCheck(
   };
 }
 
+/** Whether an offered route can no longer be taken: the driver has passed the turn to it. */
+export function offerPassed({ startPackage, progress }: GroundPayload): boolean {
+  const along = (progress as unknown as NavProgress | null)?.alongMeters ?? 0;
+  return !!startPackage.offer && along >= startPackage.offer.divergesAtMeters;
+}
+
 /** The session without its offer. Withdrawing one is no answer to it, so another may follow. */
 export function withoutOffer(session: GroundMobileSession): GroundMobileSession {
   const { startPackage } = session.payload;
@@ -183,38 +190,12 @@ export function withoutOffer(session: GroundMobileSession): GroundMobileSession 
   return { ...session, payload: { ...session.payload, startPackage: guided } };
 }
 
-/** When the offer is taken without an answer, or null while it waits for one. */
-export function offerAcceptAtMs({ startPackage }: GroundPayload): number | null {
-  const { offer, routeSelectionIntent, settings } = startPackage;
-  // A route the driver picked is only ever changed by the driver.
-  if (!offer || !settings.autoSwitchFasterRoutes || routeSelectionIntent !== "automatic")
-    return null;
-  return offer.offeredAtMs + AUTO_ACCEPT_MS;
-}
-
-/** How long after its time an offer may still be taken without an answer. */
-const MAX_ACCEPT_DELAY_MS = 5_000;
-
-/** What becomes of an offer nobody has answered: taken, withdrawn, or left standing. */
-export function offerDue(
-  payload: GroundPayload,
-  nowMs: number,
-  visible: boolean,
-): "accept" | "withdraw" | null {
-  if (!payload.startPackage.offer) return null;
-  if (!visible) return "withdraw";
-  const acceptAtMs = offerAcceptAtMs(payload);
-  if (acceptAtMs === null || nowMs < acceptAtMs) return null;
-  // The trip slept through the moment. The offer belongs to where it was then.
-  return nowMs - acceptAtMs > MAX_ACCEPT_DELAY_MS ? "withdraw" : "accept";
-}
-
-/** The mutation that takes an offer off the screen, for the rest of the trip when it was declined. */
+/** The mutation that takes an offer off the screen. After a declined one, this route gets no other. */
 export function endOffer(
   session: GroundMobileSession,
   nowMs: number,
   declined: boolean,
-): ProcessorMutation {
+): ProcessorMutation<GroundMobileSession> {
   const { payload, ...rest } = withoutOffer(session);
   return {
     session: {

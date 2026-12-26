@@ -1,4 +1,3 @@
-import { navigationExecutor } from "@openmapx/navigation-session";
 import {
   type ReactElement,
   useCallback,
@@ -40,7 +39,7 @@ import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
-import { getTripCore } from "./navigation/tripCore";
+import { getTripCore, navigationExecutor } from "./navigation/tripCore";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
 import { LoadingOverlay } from "./shell/LoadingOverlay";

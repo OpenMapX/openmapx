@@ -1,4 +1,10 @@
-import { continuingRideFor, type TransitMobileSession } from "@openmapx/core/navigation";
+import {
+  continuingRideFor,
+  expectedArrivalMs,
+  parseTimeMs,
+  type TransitMobileSession,
+} from "@openmapx/core/navigation";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { boundedName } from "../transit/transitCue";
 import type { AlertTrigger, ScheduledNotification } from "./NotificationScheduler";
 import { notificationIdFor } from "./notificationIds";
@@ -43,32 +49,12 @@ interface LegLike {
   mode?: string;
   route?: unknown;
   to?: { name?: string; platformCode?: string };
-  endTime?: string;
-  scheduledEndTime?: string;
   cancelled?: boolean;
   interlineWithPrevious?: boolean;
 }
 
 function legsOf(session: TransitMobileSession): LegLike[] {
   return ((session.payload.startPackage.itinerary as { legs?: LegLike[] }).legs ?? []) as LegLike[];
-}
-
-function parseTime(value: unknown): number | null {
-  if (typeof value !== "string") return null;
-  const parsed = new Date(value).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-/**
- * When the server planned or last refreshed an itinerary, 0 if it does not say.
- *
- * Captured stops get the time of the itinerary they came with, or were renewed
- * for: older stops are the ones a later itinerary arrived without. The phone's
- * clock has no part in it, since it can be ahead of the server's or behind.
- */
-export function itineraryTimeMs(itinerary: unknown): number {
-  const { refreshedAt, plannedAt } = itinerary as { refreshedAt?: string; plannedAt?: string };
-  return parseTime(refreshedAt ?? plannedAt) ?? 0;
 }
 
 /**
@@ -80,29 +66,17 @@ export function itineraryTimeMs(itinerary: unknown): number {
  * warning waits until the arrival is near as well.
  */
 function triggerFor(
-  session: TransitMobileSession,
-  leg: LegLike,
+  { payload: { startPackage } }: TransitMobileSession,
   legIndex: number,
 ): { atMs: number; arrivalMs: number; basis: AlightAlert["basis"] } | null {
-  const capture = session.payload.startPackage.captures.find(
-    (entry) => entry.legIndex === legIndex,
-  );
-  const stops = capture?.status === "captured" ? capture.stops : [];
-  const last = stops.at(-1);
-  const penultimate = stops.at(-2);
-
-  // Itinerary and stops are renewed by separate requests, and either can fail:
-  // the arrival comes from whichever is newer.
-  const stopsAreCurrent =
-    (capture?.capturedAtMs ?? 0) >= itineraryTimeMs(session.payload.startPackage.itinerary);
-  const arrivalMs =
-    (stopsAreCurrent ? parseTime(last?.expectedArrival) : null) ??
-    parseTime(leg.endTime) ??
-    parseTime(last?.scheduledArrival) ??
-    parseTime(leg.scheduledEndTime);
+  const { captures } = startPackage;
+  const itinerary = startPackage.itinerary as unknown as TripItinerary;
+  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
   if (arrivalMs === null) return null;
+  const capture = captures.find((c) => c.legIndex === legIndex && c.status === "captured");
+  const penultimate = capture?.stops.at(-2);
   const leftMs =
-    parseTime(penultimate?.expectedDeparture) ?? parseTime(penultimate?.scheduledDeparture);
+    parseTimeMs(penultimate?.expectedDeparture) ?? parseTimeMs(penultimate?.scheduledDeparture);
   const departureMs = leftMs !== null && leftMs < arrivalMs ? leftMs : null;
 
   return {
@@ -161,7 +135,7 @@ export function computeAlightAlert(
   const stop = boundedName(leg.to?.name);
   if (!stop) return null;
 
-  const trigger = triggerFor(session, leg, legIndex);
+  const trigger = triggerFor(session, legIndex);
   if (!trigger) return null;
   const { arrivalMs } = trigger;
   if (nowMs >= arrivalMs) return null;

@@ -7,13 +7,13 @@ import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 export function useTransitRiderAction() {
   const { commands } = useMobileRuntimeContext();
   return async (action: TransitRiderAction) => {
-    const { tripFingerprint, transitProgress } = useNavigationStore.getState();
-    if (!commands || tripFingerprint === null) throw Error("unavailable");
+    const { tripPlanId, transitProgress } = useNavigationStore.getState();
+    if (!commands || tripPlanId === null) throw Error("unavailable");
     try {
       await commands.transitAction({
         ...action,
         actionId: crypto.randomUUID(),
-        itineraryFingerprint: tripFingerprint,
+        itineraryFingerprint: tripPlanId,
         expectedPhase: transitProgress?.phase ?? "walking",
       });
     } catch (error) {

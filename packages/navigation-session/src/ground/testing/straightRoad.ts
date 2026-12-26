@@ -1,10 +1,9 @@
-import {
-  type GroundMobileSession,
-  type GroundNavigationSettings,
-  type GuidedRoute,
-  type LngLat,
-  type NavProgress,
-  routeFingerprint,
+import type {
+  GroundMobileSession,
+  GroundNavigationSettings,
+  GuidedRoute,
+  LngLat,
+  NavProgress,
 } from "@openmapx/core/navigation";
 import { groundSessionFixture, groundSettingsFixture } from "../../testing/groundFixture";
 
@@ -73,6 +72,12 @@ export function drivingAt(
   };
   return {
     ...base,
+    lastAcceptedFix: {
+      coords: pointAt(alongMeters),
+      accuracy: 5,
+      timestampMs: base.startedAtMs,
+      speed: speedMps,
+    },
     payload: {
       ...base.payload,
       progress: progress as Record<string, unknown>,
@@ -90,5 +95,5 @@ export function drivingAt(
 
 /** The id of every request about the route a trip follows. */
 export function routeIdOf(session: GroundMobileSession): string {
-  return routeFingerprint(session.payload.startPackage.route.geometry);
+  return session.payload.startPackage.routeId;
 }

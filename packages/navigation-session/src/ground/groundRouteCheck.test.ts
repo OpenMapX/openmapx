@@ -1,14 +1,7 @@
 import type { GroundMobileSession, LngLat, RouteOffer } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import type { RouteCheckOutcome } from "./GroundRouteCheckService";
-import {
-  applyRouteCheck,
-  askForRouteCheck,
-  offerAcceptAtMs,
-  offerDue,
-  withoutOffer,
-  withTraffic,
-} from "./groundRouteCheck";
+import { applyRouteCheck, askForRouteCheck, offerPassed, withTraffic } from "./groundRouteCheck";
 import {
   type DriveOptions,
   drivingAt,
@@ -30,7 +23,7 @@ const BYPASS = routeAlong(
 
 function offerOf(session: GroundMobileSession): RouteOffer {
   const { startPackage } = session.payload;
-  return { offerId: "o1", startPackage, savedSeconds: 600, offeredAtMs: NOW };
+  return { offerId: "o1", startPackage, savedSeconds: 600, divergesAtMeters: 10_000 };
 }
 
 describe("askForRouteCheck", () => {
@@ -39,7 +32,7 @@ describe("askForRouteCheck", () => {
 
   it("asks every five minutes, whoever may have an answer", () => {
     const { session, effects } = askForRouteCheck(drivingAt(0, { settings: OFFERS }), NOW);
-    expect(effects).toEqual([{ kind: "request-route-check", requestId: routeIdOf(session) }]);
+    expect(effects).toEqual([{ kind: "request-route-check", routeId: routeIdOf(session) }]);
     expect(asks(session, NOW + 299_000)).toBe(false);
     expect(asks(session, NOW + 300_000)).toBe(true);
   });
@@ -73,15 +66,15 @@ describe("askForRouteCheck", () => {
 });
 
 describe("applyRouteCheck", () => {
-  type Answer = Extract<RouteCheckOutcome, { ok: true }>;
-
-  function apply(session: GroundMobileSession, answer: Partial<Answer> = {}, visible = true) {
+  function apply(
+    session: GroundMobileSession,
+    answer: Partial<RouteCheckOutcome> = {},
+    visible = true,
+  ) {
     const mutation = applyRouteCheck(
       session,
       {
-        ok: true,
-        requestId: routeIdOf(session),
-        sessionId: session.sessionId,
+        routeId: routeIdOf(session),
         fromMeters: 0,
         remainingSeconds: 5_000,
         trafficKnown: true,
@@ -126,7 +119,7 @@ describe("applyRouteCheck", () => {
     const first = apply(session);
     expect(first?.payload.startPackage.offer).toMatchObject({
       savedSeconds: 1_700,
-      offeredAtMs: NOW,
+      divergesAtMeters: 10_000,
       startPackage: { route: { duration: 3_300 }, mode: "driving" },
     });
     expect(first?.effects).toEqual([
@@ -134,11 +127,35 @@ describe("applyRouteCheck", () => {
       { kind: "publish-snapshot", immediate: true },
     ]);
 
-    const again = apply({ ...session, payload: first?.payload ?? session.payload });
-    expect(again?.payload.startPackage.offer?.offerId).toBe(
-      first?.payload.startPackage.offer?.offerId,
-    );
+    const held = { ...session, revision: 2, payload: first?.payload ?? session.payload };
+    // The same way from further on, and with another saving, is the same offer.
+    const { geometry } = BYPASS;
+    const later = { ...BYPASS, geometry: [pointAt(5_200), ...geometry.slice(11)], duration: 3_200 };
+    const again = apply(held, {
+      fromMeters: 5_200,
+      divergent: [{ route: later as never, divergenceMeters: 4_800 }],
+      answer: { routes: [later] } as never,
+    });
+    expect(again?.payload.startPackage.offer).toMatchObject({
+      offerId: first?.payload.startPackage.offer?.offerId,
+      savedSeconds: 1_800,
+      divergesAtMeters: 10_000,
+    });
     expect(again?.effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
+  });
+
+  it("makes a new offer of a route along other roads", () => {
+    const session = drivingAt(0, { settings: OFFERS });
+    session.payload.startPackage.offer = {
+      ...offerOf(session),
+      startPackage: {
+        ...session.payload.startPackage,
+        route: routeAlong([pointAt(0), pointAt(50_000, 9_000), pointAt(100_000)], 1, 1) as never,
+      },
+    };
+    const applied = apply(session);
+    expect(applied?.payload.startPackage.offer?.offerId).not.toBe("o1");
+    expect(applied?.effects[0]?.kind).toBe("speak");
   });
 
   it("withdraws an offer that the traffic has overtaken", () => {
@@ -170,38 +187,19 @@ describe("applyRouteCheck", () => {
     expect(applied?.payload.startPackage.offer).toBeUndefined();
   });
 
-  it("drops an answer for another route, another trip, or a driver who left the route", () => {
-    const session = drivingAt(0);
-    expect(apply(session, { requestId: "another" })).toBeNull();
-    expect(apply(session, { sessionId: "another" })).toBeNull();
+  it("drops an answer for another route, or a driver who left the route", () => {
+    expect(apply(drivingAt(0), { routeId: "another" })).toBeNull();
     expect(apply(drivingAt(0, { payload: { offRoute: true } }))).toBeNull();
   });
 });
 
-describe("an offer that nobody answers", () => {
-  const offered = (settings = {}, intent: "automatic" | "userSelected" = "automatic") => {
-    const session = drivingAt(0, { settings: { ...OFFERS, ...settings } });
+it("lets an offer stand until the turn to it", () => {
+  const at = (alongMeters: number) => {
+    const session = drivingAt(alongMeters);
     session.payload.startPackage.offer = offerOf(session);
-    session.payload.startPackage.routeSelectionIntent = intent;
-    return session;
+    return offerPassed(session.payload);
   };
-  const AUTO = { autoSwitchFasterRoutes: true };
-
-  it("waits, unless the driver lets the trip switch by itself", () => {
-    expect(offerAcceptAtMs(offered().payload)).toBeNull();
-    expect(offerDue(offered().payload, NOW + 60_000, true)).toBeNull();
-    expect(offerAcceptAtMs(offered(AUTO).payload)).toBe(NOW + 10_000);
-    expect(offerDue(offered(AUTO).payload, NOW + 9_999, true)).toBeNull();
-    expect(offerDue(offered(AUTO).payload, NOW + 10_000, true)).toBe("accept");
-  });
-
-  it("never replaces a route the driver chose", () => {
-    expect(offerAcceptAtMs(offered(AUTO, "userSelected").payload)).toBeNull();
-  });
-
-  it("is withdrawn when it cannot be seen, or when its moment was slept through", () => {
-    expect(offerDue(offered().payload, NOW, false)).toBe("withdraw");
-    expect(offerDue(offered(AUTO).payload, NOW + 60_000, true)).toBe("withdraw");
-    expect(offerDue(withoutOffer(offered()).payload, NOW, false)).toBeNull();
-  });
+  expect(at(9_900)).toBe(false);
+  expect(at(10_000)).toBe(true);
+  expect(offerPassed(drivingAt(10_000).payload)).toBe(false);
 });

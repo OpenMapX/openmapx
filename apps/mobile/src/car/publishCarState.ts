@@ -1,4 +1,4 @@
-import { MOBILE_PROTOCOL_MAX, routeFingerprint } from "@openmapx/core/navigation";
+import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { groundFullSnapshot, groundProgressSnapshot } from "@openmapx/navigation-session";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { buildCarTripProjection } from "./CarTripProjection";
@@ -13,8 +13,8 @@ let last: {
   id: string;
   revision: number;
   at: number;
-  fingerprint?: string;
-  ownership?: string;
+  routeId: string;
+  limitCredit: string;
 } | null = null;
 /** Read committed state independently of whether the phone document accepted its message. */
 export function publishCarState(
@@ -90,29 +90,20 @@ async function publish(
   }
   if (pending) clearTimeout(pending);
   pending = null;
-  const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
-  // A geometry fingerprint alone misses replacement receipts on the same road.
+  const { routeId } = session.payload.startPackage;
   const badge = activeLimitCredit(
     session.payload.startPackage,
     session.payload.progress,
     session.payload.currentSpeedLimit,
   );
-  const ownership = JSON.stringify([
-    badge,
-    [session.payload.startPackage.route, ...session.payload.startPackage.alternatives].map(
-      ({ contributors, fieldContributors, geometryContributors }) => [
-        contributors,
-        fieldContributors,
-        geometryContributors,
-      ],
-    ),
-  ]);
+  // The credit goes with a full snapshot only, and can change with the road's limit.
+  const limitCredit = JSON.stringify(badge);
   const fullNeeded =
     forceFull ||
     immediate ||
     last?.id !== session.sessionId ||
-    last.fingerprint !== fingerprint ||
-    last.ownership !== ownership;
+    last.routeId !== routeId ||
+    last.limitCredit !== limitCredit;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
   // The route is the stored trip's own, which every reader shares, so the credit goes on a copy.
   if (snapshot.type === "full")
@@ -122,8 +113,8 @@ async function publish(
     id: session.sessionId,
     revision: session.revision,
     at: now,
-    fingerprint,
-    ownership,
+    routeId,
+    limitCredit,
   };
   await native.publish(
     JSON.stringify({

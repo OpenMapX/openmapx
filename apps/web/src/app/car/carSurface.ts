@@ -9,7 +9,11 @@ import {
   parseCarSurfaceMessage,
 } from "@openmapx/core/navigation";
 import type { Map as LibreMap } from "maplibre-gl";
-import { placeSnapshot, tripProgressOf, tripSnapshotOf } from "@/lib/navigation/trip/tripSnapshots";
+import {
+  type ShownSnapshot,
+  tripProgressOf,
+  tripSnapshotOf,
+} from "@/lib/navigation/trip/tripSnapshots";
 
 export interface CarHost {
   postMessage(data: string): void;
@@ -222,12 +226,13 @@ export function createCarSnapshotReceiver(error: (code: string) => void) {
       return;
     }
     if (message.type !== "snapshot.update") return;
-    const placed = placeSnapshot(message.payload.snapshot);
-    if (placed?.kind !== "ground") {
+    const { snapshot } = message.payload;
+    if (!("kind" in snapshot) || snapshot.kind !== "ground") {
       error("invalid-snapshot");
       return;
     }
-    const { type, route, progress } = placed.snapshot;
+    const placed = snapshot as Extract<ShownSnapshot, { kind: "ground" }>;
+    const { type, route, progress } = placed;
     if (type === "full" && !groundStartPackageSchema.shape.route.safeParse(route).success) {
       error("invalid-snapshot");
       return;

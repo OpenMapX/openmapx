@@ -37,6 +37,7 @@ export function useTripStops(): TripStopAhead[] {
       parkingLeg: s.parkingLeg,
       route: s.route,
       mode: s.mode,
+      stopCount: s.stopCount,
     })),
   );
   const progress = useNavigationStore((s) => s.progress);

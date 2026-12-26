@@ -13,8 +13,6 @@ export const groundNavigationSettingsSchema = z.object({
   avoidIncidents: z.boolean(),
   /** Offer a faster route when the traffic changes. */
   fasterRoutes: z.boolean(),
-  /** Take that offer after a countdown. */
-  autoSwitchFasterRoutes: z.boolean(),
 });
 
 export type GroundNavigationSettings = z.infer<typeof groundNavigationSettingsSchema>;

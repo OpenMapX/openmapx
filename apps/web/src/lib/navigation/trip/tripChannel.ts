@@ -1,7 +1,7 @@
-import type { NativeToWebType, WebToNativeType } from "@openmapx/core/navigation";
+import type { TripCommand } from "@openmapx/navigation-session";
 
-export interface TripReply {
-  type: NativeToWebType;
+export interface TripAnswer {
+  type: string;
   payload: unknown;
 }
 
@@ -15,8 +15,8 @@ export interface TripReply {
  */
 export interface TripChannel {
   request(
-    type: WebToNativeType,
+    type: TripCommand["type"],
     payload: unknown,
     options?: { timeoutMs?: number; sessionId?: string; revision?: number },
-  ): Promise<TripReply>;
+  ): Promise<TripAnswer>;
 }

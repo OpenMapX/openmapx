@@ -45,6 +45,15 @@ describe("collectActiveAlerts", () => {
     expect(collectActiveAlerts(legs, 0)).toEqual([shared]);
   });
 
+  it("skips what is no alert and sorts an unknown severity last", () => {
+    const odd = { ...alert("odd", "info"), severity: "new" } as unknown as ServiceAlert;
+    const legs = [
+      leg([odd, null, { severity: "severe" }, alert("info", "info")] as ServiceAlert[]),
+      leg("none" as unknown as ServiceAlert[]),
+    ];
+    expect(collectActiveAlerts(legs, 0).map(({ id }) => id)).toEqual(["info", "odd"]);
+  });
+
   it("returns an empty list when there are no alerts", () => {
     expect(collectActiveAlerts([leg(), leg()], 0)).toEqual([]);
   });

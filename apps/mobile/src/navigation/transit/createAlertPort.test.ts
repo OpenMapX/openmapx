@@ -3,7 +3,6 @@ import {
   ALIGHT_LEAD_MS,
   CATCH_UP_DELAY_MS,
   createAlertPort,
-  createPublishPort,
   notificationIdFor,
 } from "@openmapx/navigation-session";
 import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
@@ -71,19 +70,6 @@ async function harness() {
   const clock = { value: NOW };
   const now = () => clock.value;
   const grant = { available: true, running: true };
-  const snapshots: unknown[] = [];
-  const publish = createPublishPort({
-    repository,
-    now,
-    send: (_, payload) => {
-      snapshots.push(payload.snapshot);
-      return true;
-    },
-  });
-  const snapshot = async (immediate = true) => {
-    await publish.port.snapshot(immediate);
-    return snapshots.at(-1);
-  };
 
   // Only Expo is fake. Re-reading the platform's request after a restart is
   // essential: iOS exports a relative trigger, losing the original Date.
@@ -142,7 +128,6 @@ async function harness() {
     grant,
     clock,
     update,
-    snapshot,
   };
 }
 
@@ -296,10 +281,9 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect([...c.held.keys()]).toEqual([current.alertId]);
   });
 
-  it("replaces a delayed stop under the same ID and publishes only acknowledged availability", async () => {
+  it("replaces a delayed stop under the same ID", async () => {
     const context = await harness();
     await context.repository.createPreparing(riding());
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "unavailable" });
     await context.reconcile();
     const before = nth(await context.rows(), 0);
     await context.shift(before.triggerAtMs + 4_999);
@@ -316,7 +300,6 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect(context.held.size).toBe(1);
     expect(context.held.get(before.alertId)?.trigger).toMatchObject({ date: new Date(delayed) });
     expect(await context.rows()).toEqual([{ ...before, triggerAtMs: delayed }]);
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "scheduled" });
   });
 
   it("retries after a failed replacement and a restart without reporting a false success", async () => {
@@ -329,11 +312,10 @@ describe("alighting alerts through the Expo scheduler", () => {
     schedule.mockRejectedValueOnce(new Error("unavailable"));
     await expect(context.reconcile()).rejects.toThrow("unavailable");
     expect(await context.rows()).toEqual([]);
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "unavailable" });
 
     await context.create().reconcile("session-t1");
     expect(context.held.get(before.alertId)?.trigger).toMatchObject({ date: new Date(delayed) });
-    expect(await context.snapshot(false)).toMatchObject({ alightAlertAvailability: "scheduled" });
+    expect(await context.rows()).toEqual([{ ...before, triggerAtMs: delayed }]);
   });
 
   it("repairs lost or unrecognised platform requests and a missing acknowledgement", async () => {
@@ -452,7 +434,6 @@ describe("alighting alerts through the Expo scheduler", () => {
     const triggerAtMs = context.clock.value + CATCH_UP_DELAY_MS;
     expect(context.held.get(first.alertId)?.trigger).toMatchObject({ date: new Date(triggerAtMs) });
     expect(await context.rows()).toEqual([{ ...first, triggerAtMs }]);
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "scheduled" });
   });
 
   it("does not repeat a delivered alert with every small change of the arrival", async () => {
@@ -468,7 +449,6 @@ describe("alighting alerts through the Expo scheduler", () => {
       await context.reconcile();
     }
     expect(schedule).toHaveBeenCalledTimes(1);
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "unavailable" });
 
     const delayed = first.triggerAtMs + 20 * 60_000;
     await context.shift(delayed);
@@ -606,10 +586,11 @@ describe("alighting alerts through the Expo scheduler", () => {
     await context.repository.createPreparing(riding());
     await context.reconcile();
     pending.mockRejectedValueOnce(new Error("unavailable"));
+    const recorded = await context.rows();
     await expect(context.reconcile()).rejects.toThrow("unavailable");
-    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "unavailable" });
+    expect(await context.rows()).toEqual([]);
     await context.reconcile();
-    expect(await context.snapshot(false)).toMatchObject({ alightAlertAvailability: "scheduled" });
+    expect(await context.rows()).toEqual(recorded);
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 
@@ -652,7 +633,7 @@ describe("alighting alerts through the Expo scheduler", () => {
   });
 });
 
-it("recovers a lost platform request and reports the confirmed state through the shell", async () => {
+it("recovers a lost platform request, and follows the setting and the grant", async () => {
   const phone = createFakePhone();
   phone.clock.advance(NOW - phone.clock.now());
   let shell = await startForegroundHarness({ phone });
@@ -669,9 +650,6 @@ it("recovers a lost platform request and reports the confirmed state through the
     phone.location.running = true;
     await shell.navigation.recovery.reconcile("active");
     expect(phone.notifications.scheduled.size).toBe(1);
-    expect(await shell.command("snapshot.request")).toMatchObject({
-      payload: { snapshot: { alightAlertAvailability: "scheduled" } },
-    });
 
     const first = nth([...phone.notifications.scheduled.values()], 0);
     const delayed = first.triggerAtMs + 120_000;
@@ -690,34 +668,24 @@ it("recovers a lost platform request and reports the confirmed state through the
     });
     expect(phone.notifications.scheduled.size).toBe(1);
     expect(phone.notifications.scheduled.get(first.id)?.triggerAtMs).toBe(delayed);
-    expect(shell.sent.at(-1)).toMatchObject({
-      type: "snapshot.update",
-      payload: { snapshot: { alightAlertAvailability: "scheduled" } },
-    });
     phone.notifications.scheduled.clear();
     shell = await shell.relaunch();
     await shell.navigation.recovery.reconcile("active");
     expect(phone.notifications.scheduled.get(first.id)?.triggerAtMs).toBe(delayed);
-    expect(await shell.command("settings.update", { alightAlertsEnabled: false })).toMatchObject({
-      payload: { snapshot: { alightAlertAvailability: "disabled" } },
-    });
+    await shell.command("settings.update", { alightAlertsEnabled: false });
     expect(phone.notifications.scheduled.size).toBe(0);
-    expect(await shell.command("settings.update", { alightAlertsEnabled: true })).toMatchObject({
-      payload: { snapshot: { alightAlertAvailability: "scheduled" } },
-    });
+    await shell.command("settings.update", { alightAlertsEnabled: true });
+    expect(phone.notifications.scheduled.size).toBe(1);
     phone.notifications.granted = false;
     await shell.navigation.recovery.reconcile("active");
     expect(phone.notifications.scheduled.size).toBe(0);
-    expect(await shell.command("snapshot.request")).toMatchObject({
-      payload: { snapshot: { alightAlertAvailability: "unavailable" } },
-    });
     expect(phone.location.running).toBe(true);
   } finally {
     await shell.shutdown();
   }
 });
 
-it("starts transit guidance without a notification grant and reports no backup", async () => {
+it("starts transit guidance without a notification grant", async () => {
   const phone = createFakePhone();
   phone.clock.advance(NOW - phone.clock.now());
   phone.notifications.granted = false;
@@ -727,9 +695,6 @@ it("starts transit guidance without a notification grant and reports no backup",
     await shell.start(riding().payload.startPackage);
     expect(phone.location.running).toBe(true);
     expect(phone.notifications.scheduled.size).toBe(0);
-    expect(await shell.command("snapshot.request")).toMatchObject({
-      payload: { snapshot: { alightAlertAvailability: "unavailable" } },
-    });
   } finally {
     await shell.shutdown();
   }
@@ -847,9 +812,6 @@ it.each(["foreground-only", "background"] as const)(
       const request = nth([...phone.notifications.scheduled.values()], 0);
       phone.notifications.scheduled.clear();
       await reconcile();
-      expect(await shell.command("snapshot.request")).toMatchObject({
-        payload: { snapshot: { alightAlertAvailability: "unavailable" } },
-      });
       expect(phone.notifications.scheduled.size).toBe(0);
       phone.notifications.scheduled.set(request.id, request);
       phone.notifications.granted = false;

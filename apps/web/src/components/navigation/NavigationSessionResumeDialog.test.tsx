@@ -6,6 +6,7 @@ import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigatio
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { offerOf } from "@/lib/navigation/trip/tripCheckpoint";
 import { NavigationSessionResumeDialog } from "./NavigationSessionResumeDialog";
 
 type GroundSession = ReturnType<typeof groundSessionFixture>;
@@ -30,7 +31,7 @@ function renderDialog(session: MobileNavigationSession = savedDrive()) {
   render(
     <NextIntlClientProvider locale="en" messages={en}>
       <NavigationSessionResumeDialog
-        session={session}
+        offer={offerOf({ ownerId: null, session })}
         coverage={{ kind: "route-line-only", packageIds: [] }}
         onResume={onResume}
         onDiscard={onDiscard}

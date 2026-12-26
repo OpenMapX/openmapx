@@ -38,10 +38,11 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
     },
   },
 }));
-const resume = vi.fn(async (_sessionId: string, _wanted: () => boolean) => {});
+const resume = vi.fn(async (_offered: SavedTripState, _wanted: () => boolean) => {});
 const runtime = { pageTrip: { resume } };
 vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
+import type { SavedTripState } from "./tripCheckpoint";
 import { useTripResume } from "./useTripResume";
 
 const KEY = STORAGE_KEYS.navigationSession.key;
@@ -86,12 +87,15 @@ describe("useTripResume", () => {
     ["a visitor", visitor, null],
   ])("offers %s its own trip and goes on only when told to", async (_name, account, ownerId) => {
     signIn(account);
-    const session = keepTrip(ownerId);
+    const { sessionId, revision } = keepTrip(ownerId);
     const { result } = await open();
-    await waitFor(() => expect(result.current.pending).toEqual({ ownerId, session }));
+    await waitFor(() => expect(result.current.pending).toMatchObject({ ownerId, revision }));
     expect(resume).not.toHaveBeenCalled();
     act(() => result.current.accept());
-    expect(resume).toHaveBeenCalledWith(session.sessionId, expect.any(Function));
+    expect(resume).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId, revision }),
+      expect.any(Function),
+    );
   });
 
   it.each([

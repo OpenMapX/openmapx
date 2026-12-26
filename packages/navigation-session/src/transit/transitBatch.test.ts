@@ -4,7 +4,7 @@ import {
   processTransitFix,
   type TransitMobileSession,
 } from "@openmapx/core/navigation";
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { ServiceAlert, TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import { nth } from "../testing/nth";
 import { FIXTURE_FINGERPRINT, transitSessionFixture } from "../testing/transitFixture";
@@ -65,8 +65,7 @@ describe("processTransitBatch parity with the shared engine", () => {
     expect(next.payload.tickState).toEqual(durable);
     expect(next.lastAcceptedFix).toEqual(direct.state.lastAcceptedFix);
     expect(next.payload.confidence).toBe(direct.confidence);
-    expect(outcome.needsReplan).toBe(direct.needsReplan);
-    expect(outcome.events).toEqual(direct.events);
+    expect(next.cueLedger.events).toEqual(direct.events.map(({ id }) => id));
   });
 
   it("matches the engine for a wake-up that carried no fix", () => {
@@ -169,12 +168,15 @@ describe("processTransitBatch events", () => {
   it("never advances or emits a transfer from elapsed schedule alone", () => {
     const outcome = run({ session: riding(), nowMs: new Date("2026-08-09T08:42:00Z").getTime() });
     expect((outcome.session as TransitMobileSession).payload.tickState.phase).toBe("riding");
-    expect(outcome.events).toEqual([]);
+    expect(outcome.session.cueLedger.events).toEqual([]);
   });
+
   it("records explicit alighting and transfer once, and shows them at once", () => {
     const first = run({ session: riding(), action: { type: "alight", legIndex: 1 } });
-    expect(first.events.map((e) => e.type)).toEqual(["alight", "transfer"]);
-    expect(first.session.cueLedger.events).toEqual(first.events.map((e) => e.id));
+    expect(first.session.cueLedger.events).toEqual([
+      expect.stringContaining(":alight:"),
+      expect.stringContaining(":transfer:"),
+    ]);
     expect(first.effects).toContainEqual({ kind: "publish-snapshot", immediate: true });
     const second = run({ session: first.session as TransitMobileSession });
     expect(second.session.cueLedger.events).toEqual(first.session.cueLedger.events);
@@ -213,10 +215,9 @@ describe("processTransitBatch events", () => {
       action: { type: "alight", legIndex: 1 },
     });
 
-    expect(alight.arrived).toBe(false);
     expect(alight.session.status).toBe("active");
     expect((alight.session as TransitMobileSession).payload.tickState.phase).toBe("walking");
-    expect(alight.events.some((event) => event.type === "alight")).toBe(true);
+    expect(alight.session.cueLedger.events).toContainEqual(expect.stringContaining(":alight:"));
 
     (nth(itinerary.legs, 2) as unknown as { to: unknown }).to = {
       name: "Office",
@@ -229,7 +230,6 @@ describe("processTransitBatch events", () => {
       fixes: [fixAt(destinationAt, { coords: [8.63, 50.11] })],
       nowMs: destinationAt,
     });
-    expect(destination.arrived).toBe(true);
     expect(destination.session.status).toBe("arrived");
   });
 
@@ -272,8 +272,7 @@ describe("processTransitBatch events", () => {
     });
 
     expect((outcome.session as TransitMobileSession).payload.tickState.phase).toBe("arrived");
-    expect(outcome.events.some((e) => e.type === "arrival")).toBe(false);
-    expect(outcome.arrived).toBe(true);
+    expect(outcome.session.cueLedger.events).toEqual([]);
     expect(outcome.session.status).toBe("arrived");
 
     const later = run({
@@ -281,7 +280,6 @@ describe("processTransitBatch events", () => {
       fixes: [fixAt(arriveAt + 1_000, { coords: [8.63, 50.11] })],
       nowMs: arriveAt + 1_000,
     });
-    expect(later.arrived).toBe(false);
     expect(later.session.status).toBe("arrived");
   });
 });
@@ -388,6 +386,21 @@ describe("processTransitBatch speech", () => {
     expect(rider.tap("alight")).toEqual([]);
     expect(rider.at(8.63)).toEqual([U4]);
     expect(rider.tap("board")).toEqual([]);
+  });
+
+  it("says what does not wait first, so that it cuts off nothing said with it", () => {
+    const current = session();
+    const { itinerary } = current.payload.startPackage;
+    const ride = nth((itinerary as unknown as { legs: TripLeg[] }).legs, 1);
+    ride.alerts = [{ id: "a1", severity: "severe", title: "Short trains" } as ServiceAlert];
+    Object.assign(current.payload.tickState, { phase: "waiting-to-board", currentLegIndex: 1 });
+    // The changed platform is told before the prompt to board is made.
+    ride.from = { ...ride.from, track: "7", scheduledTrack: "3" } as never;
+
+    const effects = run({ session: current }).effects ?? [];
+    const waits = effects.flatMap((effect) => (effect.kind === "speak" ? [!!effect.wait] : []));
+    expect(waits.length).toBeGreaterThan(1);
+    expect(waits).toEqual([...waits].sort());
   });
 
   it("prompts for the ride a trip starts with", () => {

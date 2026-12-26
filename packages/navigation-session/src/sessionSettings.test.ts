@@ -36,7 +36,7 @@ describe("applySettingsPatch", () => {
     const session = groundSessionFixture();
     const { startPackage } = session.payload;
     startPackage.settings.fasterRoutes = true;
-    startPackage.offer = { offerId: "o1", startPackage, savedSeconds: 400, offeredAtMs: NOW };
+    startPackage.offer = { offerId: "o1", startPackage, savedSeconds: 400, divergesAtMeters: 900 };
     expect(patched(session, { voiceEnabled: false }).payload.startPackage.offer).toBeDefined();
     expect(patched(session, { fasterRoutes: false }).payload.startPackage.offer).toBeUndefined();
   });

@@ -123,7 +123,7 @@ export function RouteSearchControl() {
       )
     : [];
   // A new search or route must retire any pending selection in this sheet.
-  const route = useNavigationStore((s) => s.tripFingerprint);
+  const route = useNavigationStore((s) => s.tripPlanId);
   const session = useNavigationStore((s) => s.tripSessionId);
   useEffect(() => {
     void activeKey;

@@ -1,7 +1,6 @@
 import type { Route } from "../types/routing";
 import { eta } from "./eta";
 import { prepareManeuverPositions } from "./maneuverPosition";
-import { computeProgress } from "./progress";
 import type { NavProgress } from "./types";
 
 /**
@@ -21,15 +20,16 @@ export interface RouteTiming {
 export function routeTimingFrom(answer: Route, fromMeters: number): RouteTiming {
   const { ends, total } = prepareManeuverPositions(answer);
   // Without steps the time passes evenly all the way.
-  const parts = ends.length > 0 ? ends : [total];
-  const shares = total > 0 ? [0, ...parts.map((end) => end / total)] : [0];
-  return {
-    fromMeters,
-    remaining: shares.map((share) => [
-      share,
-      computeProgress(answer, share * total).durationRemaining,
-    ]),
-  };
+  const parts = answer.steps.length > 0 ? answer.steps : [answer];
+  let left = parts.reduce((sum, { duration }) => sum + duration, 0);
+  const remaining: RouteTiming["remaining"] = [[0, left]];
+  if (total > 0) {
+    for (const [i, { duration }] of parts.entries()) {
+      left = Math.max(0, left - duration);
+      remaining.push([(ends[i] ?? total) / total, left]);
+    }
+  }
+  return { fromMeters, remaining };
 }
 
 /**

@@ -1,7 +1,9 @@
 import type { GroundMobileSession, RoadHazards } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
+import { applySettingsPatch } from "../sessionSettings";
 import type { HazardOutcome } from "./GroundHazardService";
 import {
+  activeAlertOf,
   applyGroundHazards,
   askForHazards,
   closureAhead,
@@ -45,7 +47,7 @@ function near(
   hazards: Partial<RoadHazards>,
   { settings, guided, ...options }: DriveOptions = {},
 ): GroundMobileSession {
-  return drivingAt(alongMeters, {
+  const session = drivingAt(alongMeters, {
     ...options,
     settings: { incidentAlerts: true, avoidIncidents: true, speedCameraAlerts: true, ...settings },
     guided: {
@@ -54,14 +56,19 @@ function near(
       ...guided,
     },
   });
+  return seenAt(session, NOW);
+}
+
+/** The trip with its last position from this moment. */
+function seenAt(session: GroundMobileSession, timestampMs: number): GroundMobileSession {
+  const { coords, accuracy } = session.lastAcceptedFix ?? { coords: pointAt(0), accuracy: 5 };
+  return { ...session, lastAcceptedFix: { coords, accuracy, timestampMs } };
 }
 
 describe("askForHazards", () => {
   it("asks at the start, on each new stretch, and again after two minutes", () => {
     const start = askForHazards(drivingAt(0), NOW);
-    expect(start.effects).toEqual([
-      { kind: "request-hazards", requestId: routeIdOf(start.session) },
-    ]);
+    expect(start.effects).toEqual([{ kind: "request-hazards", routeId: routeIdOf(start.session) }]);
 
     const { hazardsAsked } = start.session.payload;
     const later = (alongMeters: number, ms: number) =>
@@ -78,19 +85,15 @@ describe("askForHazards", () => {
 });
 
 describe("applyGroundHazards", () => {
-  type Answer = Extract<HazardOutcome, { ok: true }>;
   const nothing = { items: [], complete: true };
 
-  function apply(session: GroundMobileSession, answer: Partial<Answer>): RoadHazards | undefined {
+  function apply(
+    session: GroundMobileSession,
+    answer: Partial<HazardOutcome>,
+  ): RoadHazards | undefined {
     const mutation = applyGroundHazards(
       session,
-      {
-        ok: true,
-        requestId: routeIdOf(session),
-        sessionId: session.sessionId,
-        alerts: nothing,
-        ...answer,
-      },
+      { routeId: routeIdOf(session), alerts: nothing, ...answer },
       NOW,
     );
     if (mutation?.session.kind !== "ground") return undefined;
@@ -165,9 +168,7 @@ describe("applyGroundHazards", () => {
       const mutation = applyGroundHazards(
         session,
         {
-          ok: true,
-          requestId: routeIdOf(session),
-          sessionId: session.sessionId,
+          routeId: routeIdOf(session),
           alerts: { items: [camera(2_000, extra)], complete: true },
         },
         NOW,
@@ -180,21 +181,18 @@ describe("applyGroundHazards", () => {
     expect(askedAgain("AT")).toBe(false);
   });
 
-  it("drops an answer for another route, another trip, or a trip that ended", () => {
-    const session = drivingAt(0);
-    expect(apply(session, { requestId: "another" })).toBeUndefined();
-    expect(apply(session, { sessionId: "another" })).toBeUndefined();
-    expect(apply({ ...session, status: "arrived" }, {})).toBeUndefined();
+  it("drops an answer for another route", () => {
+    expect(apply(drivingAt(0), { routeId: "another" })).toBeUndefined();
   });
 });
 
 describe("followHazards", () => {
-  const follow = (session: GroundMobileSession, atMs = NOW) => followHazards(session, atMs, NOW);
-  const shown = (session: GroundMobileSession) => follow(session).session.payload.activeAlert;
+  const follow = (session: GroundMobileSession) => followHazards(session, NOW);
+  const shown = activeAlertOf;
 
   it("warns of a camera once, after a turn prompt of the same moment", () => {
     const { session, effects } = follow(near(1_800, { alerts: [camera(2_000)] }));
-    expect(session.payload.activeAlert).toMatchObject({
+    expect(shown(session)).toMatchObject({
       id: "camera-2000",
       type: "speed_camera",
       distanceMeters: 200,
@@ -214,23 +212,35 @@ describe("followHazards", () => {
   it("does not announce later what was on the screen while the voice was off", () => {
     const quiet = near(1_800, { alerts: [camera(2_000)] }, { settings: { voiceEnabled: false } });
     const { session, effects } = follow(quiet);
-    expect(session.payload.activeAlert?.id).toBe("camera-2000");
+    expect(shown(session)?.id).toBe("camera-2000");
     expect(effects).toEqual([]);
     session.payload.startPackage.settings.voiceEnabled = true;
     expect(follow(session).effects).toEqual([]);
   });
 
   it("does not speak for a position from a while ago", () => {
-    const { session, effects } = follow(near(1_800, { alerts: [camera(2_000)] }), NOW - 60_000);
+    const stale = seenAt(near(1_800, { alerts: [camera(2_000)] }), NOW - 60_000);
+    const { session, effects } = follow(stale);
     expect(effects).toEqual([]);
     // The next position is still in time for it.
-    expect(follow(session).effects).toHaveLength(1);
+    expect(follow(seenAt(session, NOW)).effects).toHaveLength(1);
+    // So is one that is estimated for now.
+    expect(
+      follow({ ...session, payload: { ...session.payload, coasting: true } }).effects,
+    ).toHaveLength(1);
+  });
+
+  it("shows a warning no longer once the driver does not want it", () => {
+    const session = near(1_800, { alerts: [camera(2_000)] });
+    expect(shown(session)).not.toBeNull();
+    const without = applySettingsPatch(session, { speedCameraAlerts: false }, NOW).session;
+    expect(shown(without as GroundMobileSession)).toBeNull();
   });
 
   it("shows a crossing for pedestrians without a word", () => {
     const crossing = { ...camera(1_800), id: "zebra", type: "pedestrian_crossing" as const };
     const { session, effects } = follow(near(1_760, { alerts: [crossing] }));
-    expect(session.payload.activeAlert?.type).toBe("pedestrian_crossing");
+    expect(shown(session)?.type).toBe("pedestrian_crossing");
     expect(effects).toEqual([]);
   });
 
@@ -243,16 +253,16 @@ describe("followHazards", () => {
         progress: { alongMeters: 2_100, distanceRemaining: 97_900, speedMps: 20 },
       },
     };
-    expect(follow(passed).session.payload).not.toHaveProperty("activeAlert");
+    expect(shown(passed)).toBeNull();
     const off = { ...session, payload: { ...session.payload, offRoute: true } };
-    expect(follow(off).session.payload).not.toHaveProperty("activeAlert");
+    expect(shown(off)).toBeNull();
   });
 
   it("tells what an incident is and what it costs", () => {
     const { session, effects } = follow(
       near(5_000, { incidents: [incident(6_000, { delaySeconds: 600 })] }),
     );
-    expect(session.payload.activeAlert).toMatchObject({
+    expect(shown(session)).toMatchObject({
       type: "traffic_incident",
       eventType: "accident",
       delaySeconds: 600,
@@ -262,8 +272,8 @@ describe("followHazards", () => {
 
   it("warns of incidents neither offline nor when they are only wanted for the route", () => {
     const hazards = { incidents: [incident(6_000)] };
-    expect(shown({ ...near(5_000, hazards), connectivity: "offline" })).toBeUndefined();
-    expect(shown(near(5_000, hazards, { settings: { incidentAlerts: false } }))).toBeUndefined();
+    expect(shown({ ...near(5_000, hazards), connectivity: "offline" })).toBeNull();
+    expect(shown(near(5_000, hazards, { settings: { incidentAlerts: false } }))).toBeNull();
   });
 
   it("keeps warning of what the map knows while offline", () => {
@@ -286,12 +296,12 @@ describe("followHazards", () => {
 
     it("warns of none that the driver did not ask for", () => {
       const settings = { speedCameraAlerts: false };
-      expect(shown(near(1_800, { alerts: [camera(2_000)] }, { settings }))).toBeUndefined();
+      expect(shown(near(1_800, { alerts: [camera(2_000)] }, { settings }))).toBeNull();
     });
 
     it("warns of none where the law forbids it", () => {
-      expect(at("AT")).toBeDefined();
-      expect(at("DE")).toBeUndefined();
+      expect(at("AT")).not.toBeNull();
+      expect(at("DE")).toBeNull();
     });
 
     it("warns of none just behind a border into such a country", () => {
@@ -301,7 +311,7 @@ describe("followHazards", () => {
       ];
       expect(
         shown(near(1_800, { alerts: [camera(2_000)] }, { guided: { routeCountries } })),
-      ).toBeUndefined();
+      ).toBeNull();
     });
 
     it("waits until the countries on the way to it are known", () => {
@@ -311,15 +321,15 @@ describe("followHazards", () => {
       ]) {
         expect(
           shown(near(1_800, { alerts: [camera(2_000)] }, { guided: { routeCountries } })),
-        ).toBeUndefined();
+        ).toBeNull();
       }
     });
 
     it("trusts what was looked up where the route's countries have a gap", () => {
-      expect(at(null)).toBeUndefined();
-      expect(at(null, { countries: ["at", "at"] })).toBeDefined();
-      expect(at(null, { countries: ["at", null] })).toBeUndefined();
-      expect(at(null, { countries: ["at", "de"] })).toBeUndefined();
+      expect(at(null)).toBeNull();
+      expect(at(null, { countries: ["at", "at"] })).not.toBeNull();
+      expect(at(null, { countries: ["at", null] })).toBeNull();
+      expect(at(null, { countries: ["at", "de"] })).toBeNull();
     });
   });
 
@@ -342,7 +352,7 @@ describe("followHazards", () => {
     };
     const walking = { guided: { mode: "walking" as const }, speedMps: 1.4 };
     expect(shown(near(1_760, hazards, walking))?.id).toBe("rail");
-    expect(shown(near(1_760, { alerts: [camera(1_790)] }, walking))).toBeUndefined();
+    expect(shown(near(1_760, { alerts: [camera(1_790)] }, walking))).toBeNull();
   });
 });
 
@@ -350,28 +360,22 @@ describe("withoutIncidents", () => {
   const closure = incident(1_900, { closesRoad: true });
 
   it("neither warns of an incident nor leaves the route for one until the next answer", () => {
-    const { session } = followHazards(near(1_800, { incidents: [closure] as never }), NOW, NOW);
-    expect(session.payload.activeAlert?.type).toBe("traffic_incident");
+    const session = near(1_800, { incidents: [closure] });
+    expect(activeAlertOf(session)?.type).toBe("traffic_incident");
     expect(closureAhead(session, NOW)).toBe(true);
 
     const reconnected = { ...session, payload: withoutIncidents(session.payload) };
-    expect(reconnected.payload.activeAlert).toBeUndefined();
-    expect(followHazards(reconnected, NOW, NOW).session.payload.activeAlert).toBeUndefined();
+    expect(activeAlertOf(reconnected)).toBeNull();
     expect(closureAhead(reconnected, NOW)).toBe(false);
   });
 
   it("keeps an alert from the map, and what the route was planned with", () => {
-    const { session } = followHazards(
-      near(1_800, { alerts: [camera(2_000)], incidents: [closure], knownIncidentIds: ["known"] }),
-      NOW,
-      NOW,
-    );
-    const { activeAlert, startPackage } = withoutIncidents({
-      ...session.payload,
-      activeAlert: { id: "camera-2000", type: "speed_camera", distanceMeters: 200, warn: true },
+    const { payload } = near(1_800, {
+      alerts: [camera(2_000)],
+      incidents: [closure],
+      knownIncidentIds: ["known"],
     });
-    expect(activeAlert?.id).toBe("camera-2000");
-    expect(startPackage.hazards).toMatchObject({
+    expect(withoutIncidents(payload).startPackage.hazards).toMatchObject({
       alerts: [{ id: "camera-2000" }],
       knownIncidentIds: ["known"],
     });

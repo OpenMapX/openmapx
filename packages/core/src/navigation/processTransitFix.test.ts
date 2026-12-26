@@ -257,6 +257,15 @@ describe("rider-owned ride boundaries", () => {
   });
 });
 describe("no-fix and rejected callbacks", () => {
+  it("flags a changed platform to whoever waits without a position", () => {
+    const trip = itinerary();
+    rideOf(trip).from.platformCode = "4";
+    rideOf(trip).from.scheduledPlatformCode = "3";
+    const first = tick({ itinerary: trip, state: { ...atRide(), phase: "waiting-to-board" } });
+    expect(first.events).toMatchObject([{ type: "platform-change", platform: "4" }]);
+    const later = tick({ itinerary: trip, state: first.state, nowMs: NOW + 5_000 });
+    expect(later.events).toEqual([]);
+  });
   it.each(["walking", "waiting-to-board", "riding"] as const)(
     "holds %s through an arbitrary schedule gap",
     (phase) => {

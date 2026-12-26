@@ -249,10 +249,8 @@ export {
   mobileTerminalAckSchema,
   parseMobileSession,
   parseMobileSessionState,
-  type RedactedSession,
   type RoadHazards,
   type RouteOffer,
-  redactSessionForDiagnostics,
   type SessionParseResult,
   type TransitMobileSession,
 } from "./mobileSession";
@@ -266,7 +264,6 @@ export {
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
   groundSnapshotWireSchema,
-  NATIVE_SNAPSHOT_VERSION,
   type NativeSnapshot,
   type NativeSnapshotWire,
   nativeSnapshotWireSchema,
@@ -425,6 +422,7 @@ export {
   windowGeometry,
 } from "./trafficSignals";
 export { transitAlternativeOrigin } from "./transitAlternatives";
+export { expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
 export {
   type ConnectionRisk,
   type ConnectionRiskLevel,
@@ -472,7 +470,6 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
-  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,

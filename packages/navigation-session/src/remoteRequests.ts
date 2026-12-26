@@ -1,5 +1,7 @@
-/** Why a request brought no answer of its own. */
-export type RequestGivenUp = "aborted" | "timeout";
+import { isUpdateRequired } from "./apiErrors";
+
+/** Why a request brought no answer. */
+export type RequestFailure = "aborted" | "timeout" | "network" | "update-required";
 
 /** The requests of one service: each has a time limit, and all can be given up together. */
 export class RemoteRequests {
@@ -13,11 +15,14 @@ export class RemoteRequests {
   }
 
   /**
-   * Runs `work` with a signal that ends it. What it resolves to after that is
-   * dropped, and `null` stands for a failure: an error is never inspected,
-   * because its message can carry a URL with the user's coordinates.
+   * Runs `work` with a signal that ends it. Work that still answers when its
+   * time is up is heard; work that was given up is not. An error is never
+   * inspected beyond its status, because its message can carry a URL with the
+   * user's coordinates.
    */
-  async run<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T | RequestGivenUp | null> {
+  async run<T extends object>(
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | RequestFailure> {
     const controller = new AbortController();
     this.inFlight.add(controller);
     let timedOut = false;
@@ -25,12 +30,14 @@ export class RemoteRequests {
       timedOut = true;
       controller.abort();
     }, this.timeoutMs);
-    const givenUp = () => (timedOut ? "timeout" : "aborted");
+    const givenUp = () => controller.signal.aborted && !timedOut;
     try {
       const answer = await work(controller.signal);
-      return controller.signal.aborted ? givenUp() : answer;
-    } catch {
-      return controller.signal.aborted ? givenUp() : null;
+      return givenUp() ? "aborted" : answer;
+    } catch (error) {
+      if (givenUp()) return "aborted";
+      if (timedOut) return "timeout";
+      return isUpdateRequired(error) ? "update-required" : "network";
     } finally {
       clearTimeout(timer);
       this.inFlight.delete(controller);

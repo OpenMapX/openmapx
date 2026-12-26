@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import type { BridgeClient } from "../../mobile/bridgeClient";
 import { BridgeError, NativeCommandError } from "../../mobile/bridgeClient";
@@ -26,7 +26,7 @@ function fakeClient() {
       calls.push({ type, payload, options });
       const answer = answers.get(type);
       if (answer) return answer() as Promise<never>;
-      return Promise.resolve(reply(replyTypeFor(type)) as never);
+      return Promise.resolve(reply(replyTypeFor(type), { sessionId: "s1", revision: 1 }) as never);
     },
   } as unknown as BridgeClient;
 
@@ -44,8 +44,10 @@ function replyTypeFor(type: string): string {
     case "session.stop":
     case "session.complete":
       return "session.stopped";
-    default:
+    case "snapshot.request":
       return "snapshot.update";
+    default:
+      return "session.updated";
   }
 }
 
@@ -67,28 +69,38 @@ function deferred<T>() {
 }
 
 describe("TripCommands start", () => {
-  it("prepares before it starts", async () => {
+  it("starts the trip that it prepared", async () => {
     const { client, calls, answers, reply } = fakeClient();
     answers.set("session.prepare", async () =>
-      reply("session.prepared", { sessionId: "s1", revision: 1 }),
+      reply("session.prepared", { sessionId: "new", revision: 1 }),
     );
-    answers.set("session.start", async () =>
-      reply("session.started", { sessionId: "s1", revision: 2 }),
-    );
+    const prepared = vi.fn(async () => {
+      expect(calls.map((call) => call.type)).toEqual(["session.prepare"]);
+    });
+    const start = new TripCommands(client, acknowledged("shown")).start({ any: 1 }, { prepared });
 
-    const started = await new TripCommands(client, acknowledged()).start({ any: 1 });
-
-    expect(calls.map((call) => call.type)).toEqual(["session.prepare", "session.start"]);
-    expect(started).toEqual({ sessionId: "s1", revision: 2 });
+    await expect(start).resolves.toBe("new");
+    expect(prepared).toHaveBeenCalledOnce();
+    expect(calls.map((call) => [call.type, call.options.sessionId])).toEqual([
+      ["session.prepare", undefined],
+      ["session.start", "new"],
+    ]);
   });
 
-  it("starts nothing that was given up once it was accepted", async () => {
-    const { client, calls } = fakeClient();
-    const start = new TripCommands(client, acknowledged(null, null)).start({}, async () => {
-      throw new CommandError("aborted");
-    });
+  it("prepares nothing that was given up before its turn", async () => {
+    const { client, calls, answers, reply } = fakeClient();
+    const slow = deferred<unknown>();
+    answers.set("settings.update", () => slow.promise);
+    let wanted = true;
+    const commands = new TripCommands(client, acknowledged(null, null));
+    const settings = commands.updateSettings({ voiceEnabled: false });
+    const start = commands.start({}, { wanted: () => wanted });
+    wanted = false;
+    slow.settle(reply("session.updated"));
+
+    await settings;
     await expect(start).rejects.toMatchObject({ code: "aborted" });
-    expect(calls.map(({ type }) => type)).toEqual(["session.prepare"]);
+    expect(calls.map(({ type }) => type)).toEqual(["settings.update"]);
   });
 
   it("reconciles a timed-out start without holding the caller on the snapshot", async () => {
@@ -107,15 +119,6 @@ describe("TripCommands start", () => {
       "snapshot.request",
     ]);
     snapshot.settle(reply("snapshot.update"));
-  });
-
-  it("reports an unexpected answer as a refusal rather than a session", async () => {
-    const { client, answers, reply } = fakeClient();
-    answers.set("session.prepare", async () => reply("session.stopped", {}));
-
-    await expect(new TripCommands(client, acknowledged()).start({})).rejects.toBeInstanceOf(
-      CommandError,
-    );
   });
 });
 
@@ -221,10 +224,7 @@ describe("TripCommands road route replacement", () => {
     });
     const commands = new TripCommands(client, () => ({ sessionId: "s1", revision }));
 
-    await expect(commands.replaceRoute({ any: 1 }, () => true)).resolves.toEqual({
-      sessionId: "s1",
-      revision: 6,
-    });
+    await commands.replaceRoute({ any: 1 }, () => true);
     expect(calls.map((call) => [call.type, call.options.revision])).toEqual([
       ["session.replace", 4],
       ["snapshot.request", undefined],
@@ -260,7 +260,7 @@ describe("TripCommands road route replacement", () => {
     const settings = commands.updateSettings({ voiceEnabled: false });
     const replacing = commands.replaceRoute({}, () => wanted);
     wanted = false;
-    slow.settle(reply("snapshot.update"));
+    slow.settle(reply("session.updated"));
 
     await settings;
     await expect(replacing).rejects.toBeInstanceOf(CommandError);
@@ -283,7 +283,7 @@ describe("TripCommands serialization", () => {
     // Two sessions racing means one nobody is watching still holds a location
     // subscription.
     expect(calls.map((call) => call.type)).toEqual(["session.prepare"]);
-    slow.settle(reply("session.prepared", {}));
+    slow.settle(reply("session.prepared", { sessionId: "s1", revision: 1 }));
     await starting;
     await stopping;
     expect(calls.map((call) => call.type)).toEqual([
@@ -303,7 +303,7 @@ describe("TripCommands serialization", () => {
     const starting = commands.start({});
     const settings = commands.updateSettings({ keepScreenOn: false });
     await Promise.resolve();
-    slow.settle(reply("session.prepared", {}));
+    slow.settle(reply("session.prepared", { sessionId: "s1", revision: 1 }));
     await starting;
     await settings;
 
@@ -347,23 +347,38 @@ describe("TripCommands serialization", () => {
 });
 
 describe("TripCommands revision stamping", () => {
-  it("stamps a mutation with the rendered session and revision", async () => {
+  it("replaces the trip in the state that is shown", async () => {
     const { client, calls } = fakeClient();
 
-    await new TripCommands(client, acknowledged("s7", 12)).stop();
+    await new TripCommands(client, acknowledged("s7", 12)).replace({}, "it-1");
 
-    expect(nth(calls, 0).options).toMatchObject({ sessionId: "s7", revision: 12 });
+    expect(nth(calls, 0)).toMatchObject({
+      payload: { expectedItineraryFingerprint: "it-1" },
+      options: { sessionId: "s7", revision: 12 },
+    });
   });
 
-  it("omits a stamp it does not have", async () => {
+  it("ends the trip that was shown when End was pressed, not the one after it", async () => {
+    const { client, calls, answers, reply } = fakeClient();
+    const slow = deferred<unknown>();
+    answers.set("settings.update", () => slow.promise);
+    let shown = "first";
+    const commands = new TripCommands(client, () => ({ sessionId: shown, revision: 3 }));
+    const settings = commands.updateSettings({ voiceEnabled: false });
+    const stop = commands.stop();
+    shown = "second";
+    slow.settle(reply("session.updated"));
+
+    await Promise.all([settings, stop]);
+    expect(nth(calls, 1)).toMatchObject({ type: "session.stop", options: { sessionId: "first" } });
+  });
+
+  it("tells a setting to whichever trip there is", async () => {
     const { client, calls } = fakeClient();
 
-    await new TripCommands(client, acknowledged(null, null)).updateSettings({
-      voiceEnabled: true,
-    });
+    await new TripCommands(client, acknowledged("s7", 12)).updateSettings({ voiceEnabled: true });
 
     expect(nth(calls, 0).options.sessionId).toBeUndefined();
-    expect(nth(calls, 0).options.revision).toBeUndefined();
   });
 
   it("sends arrival as its own command", async () => {

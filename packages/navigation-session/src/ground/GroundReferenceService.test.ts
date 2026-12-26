@@ -1,20 +1,14 @@
-import {
-  cumulativeDistances,
-  type GroundMobileSession,
-  routeFingerprint,
-} from "@openmapx/core/navigation";
+import { cumulativeDistances, type GroundMobileSession } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
-import { GroundReferenceService } from "./GroundReferenceService";
+import { GroundReferenceService, type ReferenceOutcome } from "./GroundReferenceService";
 
 // Eastbound along 50.11°N, ~143 m per vertex: right turns at vertices 4 and 8.
 const GEOMETRY: Array<[number, number]> = Array.from({ length: 13 }, (_, i) => [
   8.68 + i * 0.002,
   50.11,
 ]);
-/** Requests are identified by the route they are about. */
-const QUERY = routeFingerprint(GEOMETRY);
 const turn = (index: number) => ({
   instruction: "Turn right",
   distance: 572,
@@ -97,25 +91,23 @@ function fakeClient(
 const answerAll = (path: string, body: { points?: { lat: number; lon: number }[] }) =>
   path.endsWith("/match") ? MATCH : landmarkAnswer(body.points ?? []);
 
+function ask(client: ApiClient, about: GroundMobileSession): Promise<ReferenceOutcome | null> {
+  return new GroundReferenceService({ client }).request(about);
+}
+
 describe("GroundReferenceService", () => {
   it("fetches the first window and its landmarks", async () => {
     const { client, calls } = fakeClient(answerAll);
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session(),
-    });
+    const outcome = await ask(client, session());
 
     expect(outcome).toMatchObject({
-      ok: true,
-      requestId: QUERY,
-      sessionId: "session-1",
+      routeId: "session-1:route:1",
       countries: { startIndex: 0, byPoint: GEOMETRY.map(() => null) },
       signalSpans: [{ from: 0, to: expect.closeTo(1_716, -1) }],
       landmarkReferences: [{ stepIndex: 1, category: "fuel", brand: "Aral" }],
     });
-    if (!outcome.ok) return;
-    expect(outcome.signalsAlong).toHaveLength(1);
-    expect(outcome.signalsAlong?.[0]).toBeCloseTo(429, -1);
+    expect(outcome?.signalsAlong).toHaveLength(1);
+    expect(outcome?.signalsAlong?.[0]).toBeCloseTo(429, -1);
     expect(calls.map((call) => call.path).sort()).toEqual([
       "/api/integrations/routing/match",
       "/api/integrations/routing/navigation/landmarks",
@@ -137,12 +129,8 @@ describe("GroundReferenceService", () => {
           }
         : landmarkAnswer(body.points ?? []),
     );
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session(),
-    });
+    const outcome = await ask(client, session());
     expect(outcome).toMatchObject({
-      ok: true,
       speedLimits: {
         startIndex: 0,
         byPoint: GEOMETRY.map((_, i) => (i < 6 ? 50 : 30)),
@@ -166,12 +154,8 @@ describe("GroundReferenceService", () => {
           }
         : { results: [{ candidates: [] }] },
     );
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: known,
-    });
+    const outcome = await ask(client, known);
     expect(outcome).toMatchObject({
-      ok: true,
       signalsAlong: [expect.closeTo(1_001, -1)],
       signalSpans: [{ from: covered, to: expect.closeTo(1_716, -1) }],
       speedLimits: { startIndex: 6, byPoint: rest.map(() => 70) },
@@ -190,12 +174,8 @@ describe("GroundReferenceService", () => {
     ahead.payload.startPackage.signalSpans = [{ from: 0, to: cum[2] ?? 0 }];
     ahead.payload.progress = { alongMeters: (cum[7] ?? 0) + 50 };
     const { client, calls } = fakeClient(answerAll);
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: ahead,
-    });
+    const outcome = await ask(client, ahead);
     expect(outcome).toMatchObject({
-      ok: true,
       signalSpans: [{ from: cum[7], to: expect.closeTo(1_716, -1) }],
     });
     const match = calls.find(({ path }) => path.endsWith("/match"));
@@ -211,39 +191,56 @@ describe("GroundReferenceService", () => {
       { from: 0, to: cumulativeDistances(GEOMETRY).at(-1) ?? 0 },
     ];
     const { client, calls } = fakeClient(answerAll);
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: known,
-    });
-    expect(outcome).toMatchObject({ ok: false, code: "unsupported" });
+    const outcome = await ask(client, known);
+    expect(outcome).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+
+  it("asks for the landmarks of all turns, forty at a time", async () => {
+    const line = Array.from({ length: 96 }, (_, i): [number, number] => [8.68 + i * 0.002, 50.11]);
+    const { route: _route, ...rest } = session().payload.startPackage;
+    const winding = session();
+    winding.payload.startPackage = {
+      ...rest,
+      route: {
+        ..._route,
+        geometry: line,
+        steps: line.slice(0, -1).map((point, i) => ({
+          instruction: "Turn right",
+          distance: 143,
+          duration: 15,
+          coordinates: [point, line[i + 1]],
+          bearingBefore: 90,
+          bearingAfter: 180,
+          maneuver: { type: i === 0 ? "depart" : "turn", modifier: "right" },
+        })),
+      } as never,
+    };
+    const { client, calls } = fakeClient(answerAll);
+    const outcome = await ask(client, winding);
+    const sizes = calls
+      .filter(({ path }) => path.endsWith("/landmarks"))
+      .map(({ body }) => (body as { points: unknown[] }).points.length);
+    expect(sizes).toEqual([40, 40, 10]);
+    // The fake finds one at the first turn of each request.
+    expect(outcome?.landmarkReferences?.map(({ stepIndex }) => stepIndex)).toEqual([3, 43, 83]);
   });
 
   it("keeps the landmarks when the match fails", async () => {
     const { client } = fakeClient((path, body) =>
       path.endsWith("/match") ? new Error("no matcher") : landmarkAnswer(body.points ?? []),
     );
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session(),
-    });
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    expect(outcome.signalsAlong).toBeUndefined();
-    expect(outcome.signalSpans).toBeUndefined();
-    expect(outcome.landmarkReferences).toHaveLength(1);
+    const outcome = await ask(client, session());
+    expect(outcome?.signalsAlong).toBeUndefined();
+    expect(outcome?.signalSpans).toBeUndefined();
+    expect(outcome?.landmarkReferences).toHaveLength(1);
   });
 
   it("a failed fetch gives plain prompts, and says that no country is known", async () => {
     const { client } = fakeClient(() => new Error("offline"));
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session(),
-    });
+    const outcome = await ask(client, session());
     expect(outcome).toEqual({
-      ok: true,
-      requestId: QUERY,
-      sessionId: "session-1",
+      routeId: "session-1:route:1",
       countries: { startIndex: 0, byPoint: GEOMETRY.map(() => null) },
     });
   });
@@ -261,10 +258,7 @@ describe("GroundReferenceService", () => {
           }
         : landmarkAnswer(body.points ?? []),
     );
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session(),
-    });
+    const outcome = await ask(client, session());
     expect(outcome).toMatchObject({
       countries: { startIndex: 0, byPoint: GEOMETRY.map((_, i) => (i < 5 ? "AT" : "DE")) },
       approachWayIds: { 1: 11 },
@@ -273,25 +267,12 @@ describe("GroundReferenceService", () => {
 
   it("asks for the road but no landmarks on foot", async () => {
     const { client, calls } = fakeClient(answerAll);
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: QUERY,
-      session: session("walking"),
-    });
-    expect(outcome).toMatchObject({ ok: true, signalsAlong: [expect.any(Number)] });
+    const outcome = await ask(client, session("walking"));
+    expect(outcome).toMatchObject({ signalsAlong: [expect.any(Number)] });
     expect(calls.map(({ path }) => path)).toEqual(["/api/integrations/routing/match"]);
   });
 
-  it("asks nothing for a route the trip has left", async () => {
-    const { client, calls } = fakeClient(answerAll);
-    const outcome = await new GroundReferenceService({ client }).request({
-      requestId: "another-route",
-      session: session(),
-    });
-    expect(outcome).toMatchObject({ ok: false, code: "unsupported" });
-    expect(calls).toHaveLength(0);
-  });
-
-  it("reports an aborted request", async () => {
+  it("has no answer once it was given up", async () => {
     const pendingRequests: Array<() => void> = [];
     const { client } = fakeClient(
       () =>
@@ -300,9 +281,9 @@ describe("GroundReferenceService", () => {
         }),
     );
     const service = new GroundReferenceService({ client });
-    const pending = service.request({ requestId: QUERY, session: session() });
+    const pending = service.request(session());
     service.abortAll();
     for (const reject of pendingRequests) reject();
-    expect(await pending).toMatchObject({ ok: false, code: "aborted" });
+    expect(await pending).toBeNull();
   });
 });

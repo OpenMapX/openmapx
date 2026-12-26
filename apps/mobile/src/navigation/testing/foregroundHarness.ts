@@ -6,7 +6,6 @@ import {
   webToNativeSchema,
 } from "@openmapx/core/navigation";
 import type {
-  BridgePort,
   ConnectivityDriver,
   ConnectivityState,
   NavigationCoordinator,
@@ -27,6 +26,7 @@ import {
   releaseHeadlessComposition,
 } from "../../background/createHeadlessCoordinator";
 import type { AuxiliaryCommandHandler } from "../../bridge/answerCommand";
+import type { BridgePort } from "../../bridge/bridgePort";
 import { selectedConfig } from "../../instances/instances";
 import type { RecoveryEvent } from "../../lifecycle/NavigationRecoveryController";
 import { type AppActivity, withBackgroundSafeProfiles } from "../../location/backgroundSafeDriver";
@@ -389,8 +389,6 @@ export function createFakePhone(options: { os?: "ios" | "android" } = {}): FakeP
 export interface SentMessage {
   type: string;
   payload: unknown;
-  sessionId?: string;
-  revision?: number;
   forMessageId?: string;
   channelNonce?: string;
 }

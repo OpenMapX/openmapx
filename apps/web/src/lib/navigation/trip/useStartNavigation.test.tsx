@@ -41,7 +41,7 @@ vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: 
 
 import { providerPlanSelection } from "../../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
 import { NavigationViewLoadersContext } from "../navigationViewLoaders";
-import { CommandError } from "./tripCommands";
+import { CommandError, type TripCommands } from "./tripCommands";
 import { useStartNavigation } from "./useStartNavigation";
 
 const route = {
@@ -66,6 +66,7 @@ const trip = {
   locale: "en" as const,
   units: "metric" as const,
 };
+type StartOptions = NonNullable<Parameters<TripCommands["start"]>[1]>;
 const started = () => runtime.commands.start.mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
@@ -73,12 +74,14 @@ beforeEach(() => {
   auth.current = owner;
   runtime.commands.start
     .mockReset()
-    .mockImplementation(async (_startPackage: unknown, prepared: () => Promise<void>) => {
+    .mockImplementation(async (_startPackage: unknown, { wanted, prepared }: StartOptions) => {
       expect(runtime.pageTrip.belongsTo).not.toHaveBeenCalled();
-      await prepared();
+      if (!wanted?.()) throw new CommandError("aborted");
+      await prepared?.();
+      return "trip";
     });
   runtime.pageTrip.belongsTo.mockClear();
-  runtime.pageTrip.load.mockClear();
+  runtime.pageTrip.load.mockReset().mockResolvedValue(undefined);
 });
 
 describe("starting a road trip", () => {
@@ -118,14 +121,19 @@ describe("starting a road trip", () => {
     expect(runtime.pageTrip.load).toHaveBeenCalledOnce();
   });
 
-  it("does not start for an account that has signed out before the trip was accepted", async () => {
+  it("does not start a trip whose session cannot be fetched", async () => {
+    runtime.pageTrip.load.mockRejectedValue(new Error("offline"));
     const { result } = renderHook(() => useStartNavigation());
-    runtime.commands.start.mockImplementationOnce(
-      async (_startPackage: unknown, prepared: () => Promise<void>) => {
-        auth.current = { data: null };
-        await prepared();
-      },
-    );
+    await expect(result.current.startGround(trip)).resolves.toEqual({
+      ok: false,
+      code: "unavailable",
+    });
+    expect(runtime.commands.start).not.toHaveBeenCalled();
+  });
+
+  it("does not start for an account that has signed out before the trip had its turn", async () => {
+    const { result } = renderHook(() => useStartNavigation());
+    auth.current = { data: null };
     await expect(result.current.startGround(trip)).resolves.toEqual({ ok: false, code: "aborted" });
     expect(runtime.pageTrip.belongsTo).not.toHaveBeenCalled();
 
@@ -197,4 +205,25 @@ it("fills an imported origin only for guidance and keeps the chosen destination"
   ]);
   expect(useDirectionsStore.getState().waypoints).toBe(stops);
   expect(stops[0]?.coords).toBeNull();
+});
+
+it("gives up a public transport trip that is not wanted any more", async () => {
+  const itinerary = providerPlanSelection().plan.data.itineraries[0];
+  if (!itinerary) throw new Error("Missing itinerary");
+  const client = { get: async () => Promise.reject(new Error("offline")) } as unknown as ApiClient;
+  const controller = new AbortController();
+  // Another connection is chosen while an earlier command holds the start up.
+  runtime.commands.start.mockImplementationOnce(async (_package, { wanted }: StartOptions) => {
+    expect(wanted?.()).toBe(true);
+    controller.abort();
+    expect(wanted?.()).toBe(false);
+    throw new CommandError("aborted");
+  });
+  const { result } = renderHook(() => useStartNavigation());
+  const { signal } = controller;
+  const start = () =>
+    result.current.startTransit({ itinerary, client, locale: "en", units: "metric", signal });
+  await expect(start()).resolves.toEqual({ ok: false, code: "aborted" });
+  await expect(start()).resolves.toEqual({ ok: false, code: "aborted" });
+  expect(runtime.commands.start).toHaveBeenCalledOnce();
 });

@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { CommandError } from "./tripCommands";
 import { type TripEndFailureKind, useTripEndFailure } from "./tripEndFailure";
+import { endTrip } from "./tripSnapshots";
 
 /**
  * Ending a trip.
@@ -35,9 +36,10 @@ export function useNavigationMutations() {
   const end = useCallback(
     async (arrived: boolean): Promise<boolean> => {
       if (!commands) return false;
+      const { tripSessionId } = useNavigationStore.getState();
       try {
         await commands.stop(arrived);
-        useNavigationStore.getState().clearTrip();
+        if (tripSessionId !== null) endTrip(tripSessionId);
         return true;
       } catch (error) {
         // The session may well still be guiding. Ask what is actually true

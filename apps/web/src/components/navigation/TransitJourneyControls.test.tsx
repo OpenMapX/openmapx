@@ -141,12 +141,29 @@ it("shows the captured boarding platform while walking toward a distant stop", (
 });
 
 it.each([
-  { realtime: true, unavailable: false, label: "navigation.departureLive" },
-  { realtime: true, unavailable: true, label: "navigation.departureLastKnown" },
-  { realtime: false, unavailable: true, label: "navigation.departureScheduled" },
+  { realtime: true, itineraryLive: true, unavailable: false, label: "navigation.departureLive" },
+  {
+    realtime: true,
+    itineraryLive: true,
+    unavailable: true,
+    label: "navigation.departureLastKnown",
+  },
+  // The vehicle is followed again, but nothing refreshes the itinerary any more.
+  {
+    realtime: true,
+    itineraryLive: false,
+    unavailable: false,
+    label: "navigation.departureLastKnown",
+  },
+  {
+    realtime: false,
+    itineraryLive: true,
+    unavailable: true,
+    label: "navigation.departureScheduled",
+  },
 ])(
-  "labels departure freshness honestly: $label / unavailable=$unavailable",
-  ({ realtime, unavailable, label }) => {
+  "labels departure freshness honestly: $label / live=$itineraryLive unavailable=$unavailable",
+  ({ realtime, itineraryLive, unavailable, label }) => {
     const itinerary = {
       duration: 1200,
       startTime: "",
@@ -173,7 +190,7 @@ it.each([
         },
       ],
     } as TripItinerary;
-    showTransitTrip(itinerary, { liveDataUnavailable: unavailable });
+    showTransitTrip(itinerary, { itineraryLive, liveDataUnavailable: unavailable });
     render(controls());
     expect(screen.getByText(label)).toBeTruthy();
     if (label !== "navigation.departureLive")
@@ -209,7 +226,7 @@ it.each([
       },
     ],
   } as TripItinerary;
-  showTransitTrip(itinerary, { liveDataUnavailable: unavailable });
+  showTransitTrip(itinerary, { itineraryLive: true, liveDataUnavailable: unavailable });
   render(controls());
   expect(screen.getByText(label)).toBeInTheDocument();
   expect(screen.getByText("navigation.delayMinutes")).toBeInTheDocument();

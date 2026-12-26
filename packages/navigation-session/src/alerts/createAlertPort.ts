@@ -1,12 +1,12 @@
 import type { AlertPort } from "../effects";
-import type { NavigationSessionStore } from "../sessionStore";
+import type { NavigationSessionStore, ScheduledAlertStore } from "../sessionStore";
 import { alertHasChanged, computeAlightAlert, MIN_LEAD_MS } from "./AlightAlertPolicy";
 import { alightAlertCopy } from "./alightAlertCopy";
 import type { NotificationScheduler } from "./NotificationScheduler";
 import { isOpenMapXNotificationId } from "./notificationIds";
 
 export interface AlertPortDeps {
-  repository: NavigationSessionStore;
+  repository: NavigationSessionStore & ScheduledAlertStore;
   scheduler: NotificationScheduler;
   now: () => number;
   isAvailable: () => boolean;
@@ -19,7 +19,8 @@ const MAX_ATTEMPTS = 4;
 
 /**
  * The session determines what we want, Expo tells us what it holds, and the
- * alert table records only acknowledged requests for snapshot projection.
+ * alert table records only acknowledged requests, so that one the platform no
+ * longer holds is known to have been shown.
  */
 export function createAlertPort(deps: AlertPortDeps): AlertPort & {
   clear(): Promise<void>;

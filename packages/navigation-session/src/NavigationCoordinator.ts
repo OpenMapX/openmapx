@@ -1,10 +1,8 @@
 import {
   type FixInput,
-  type GroundNavigationStartPackage,
   isMobileSessionExpired,
   type MobileNavigationSession,
   type MobileTerminalAck,
-  type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import { locationReleaseAtMs } from "./arrival";
 import { executeCarTripStart, handleCoordinatorCommand } from "./coordinatorCommands";
@@ -14,13 +12,7 @@ import {
   processLocationBatch,
   refreshActiveLocationProfile,
 } from "./coordinatorLocation";
-import {
-  commitOverdueReroute,
-  commitRerouteOutcome,
-  commitRouteAnswer,
-  commitTransitRefreshOutcome,
-  settleDueOffer,
-} from "./coordinatorRemoteResults";
+import { applyReroute, commitAnswer, overdueReroute } from "./coordinatorRemoteResults";
 import type { CoastOrigin } from "./ground/GroundCoastingScheduler";
 import type { HazardOutcome } from "./ground/GroundHazardService";
 import type { ReferenceOutcome } from "./ground/GroundReferenceService";
@@ -28,19 +20,20 @@ import type { RerouteOutcome } from "./ground/GroundRerouteService";
 import type { RouteCheckOutcome } from "./ground/GroundRouteCheckService";
 import { applyGroundHazards } from "./ground/groundHazards";
 import { applyGroundReferences } from "./ground/groundReferences";
-import { applyRouteCheck } from "./ground/groundRouteCheck";
+import { applyRouteCheck, endOffer } from "./ground/groundRouteCheck";
 import type { RawLocation } from "./location/sanitiseFixes";
 import type {
-  CommandResponse,
+  CarTripStart,
   CoordinatorDeps,
   CoordinatorSessionOps,
   SessionEnded,
+  TripCommand,
+  TripReply,
 } from "./navigationCoordinatorTypes";
 import type { ProcessorMutation } from "./processor";
 import { SerialExecutor } from "./serialExecutor";
 import { profileForSession } from "./sessionProfile";
 import type { CommitResult, SessionEffect } from "./sessionStore";
-import type { NavigationStartContext } from "./startContext";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
 
 /**
@@ -156,41 +149,21 @@ export class NavigationCoordinator {
     });
   }
 
-  async dispatch(command: WebToNativeMessage): Promise<CommandResponse | null> {
-    const response = await this.queue.run(() =>
+  async dispatch(command: TripCommand): Promise<TripReply> {
+    const reply = await this.queue.run(() =>
       handleCoordinatorCommand(this.deps, this.sessionOps, command),
     );
-    if (response?.type === "session.started" || response?.type === "session.replaced") {
+    if (reply.type === "session.started" || reply.type === "session.replaced") {
       const session = await this.deps.repository.loadActive(this.deps.clock());
       // A public transport trip can begin underground, where the first position is a long wait.
-      // A repeated command gets its old reply, whose revision the trip has left behind.
-      if (
-        session?.kind === "transit" &&
-        session.sessionId === response.sessionId &&
-        session.revision === response.revision
-      )
-        await this.handleLocationBatch({ locations: [] });
+      if (session?.kind === "transit") await this.handleLocationBatch({ locations: [] });
     }
-    return response;
+    return reply;
   }
 
   /** Car starts enter the same executor; authorization is checked again after planning. */
-  startCarTrip(
-    startPackage: GroundNavigationStartPackage,
-    context: () => NavigationStartContext,
-    valid: () => boolean,
-    replaceSessionId?: string,
-  ): Promise<CommandResponse | null> {
-    return this.queue.run(() =>
-      executeCarTripStart(
-        this.deps,
-        this.sessionOps,
-        startPackage,
-        context,
-        valid,
-        replaceSessionId,
-      ),
-    );
+  startCarTrip(start: CarTripStart): Promise<TripReply> {
+    return this.queue.run(() => executeCarTripStart(this.deps, this.sessionOps, start));
   }
 
   /**
@@ -225,7 +198,7 @@ export class NavigationCoordinator {
   passTime(): Promise<void> {
     return this.queue.run(async () => {
       try {
-        if (await this.deps.driver.isRunning())
+        if ((await this.deps.driver?.isRunning()) ?? true)
           await processLocationBatch(this.deps, this.sessionOps, { locations: [] }, true);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope: "pass-time" });
@@ -272,83 +245,71 @@ export class NavigationCoordinator {
    * stale one is dropped. Fixes that arrived while it was in flight do not make
    * it stale, because the new route starts from where the user actually is.
    */
-  async applyReroute(outcome: RerouteOutcome): Promise<void> {
-    await this.queue.run(async () => {
-      try {
-        await commitRerouteOutcome(this.deps, this.sessionOps, outcome);
-      } catch {
-        this.deps.diagnostics.record("typed.error", { scope: "reroute" });
-      }
-    });
+  applyReroute(outcome: RerouteOutcome): Promise<void> {
+    return this.applyAnswer("reroute", (session, nowMs) =>
+      applyReroute(this.deps, session, outcome, nowMs),
+    );
   }
 
   /** Ends a reroute request that is overdue, also while no position comes in. */
   expireOverdueReroute(): Promise<void> {
-    return this.queue.run(async () => {
-      try {
-        await commitOverdueReroute(this.deps, this.sessionOps);
-      } catch {
-        this.deps.diagnostics.record("typed.error", { scope: "reroute" });
-      }
-    });
+    return this.applyAnswer("reroute", overdueReroute);
   }
 
   /** Applies what the map knows about the roads of the followed route. */
   applyReferences(outcome: ReferenceOutcome): Promise<void> {
-    return this.applyRouteAnswer("references", (session, nowMs) =>
+    return this.applyAnswer("references", (session, nowMs) =>
       applyGroundReferences(session, outcome, nowMs),
     );
   }
 
   /** Applies what lies on the road ahead. */
   applyHazards(outcome: HazardOutcome): Promise<void> {
-    return this.applyRouteAnswer("hazards", (session, nowMs) =>
+    return this.applyAnswer("hazards", (session, nowMs) =>
       applyGroundHazards(session, outcome, nowMs),
     );
   }
 
   /** Applies what the router would plan now. */
   applyRouteCheck(outcome: RouteCheckOutcome): Promise<void> {
-    return this.applyRouteAnswer("route-check", (session, nowMs) =>
-      applyRouteCheck(session, outcome, nowMs, this.deps.permissions.isAppActive()),
+    return this.applyAnswer("route-check", (session, nowMs) =>
+      applyRouteCheck(session, outcome, nowMs, this.deps.isVisible()),
+    );
+  }
+
+  /** Takes an offer back that nobody can see any more. */
+  withdrawOffer(): Promise<void> {
+    return this.applyAnswer("route-offer", (session, nowMs) =>
+      session.kind === "ground" && session.payload.startPackage.offer && !this.deps.isVisible()
+        ? endOffer(session, nowMs, false)
+        : null,
+    );
+  }
+
+  /** Applies an itinerary refresh, if the trip still waits for this answer. */
+  applyTransitRefresh(outcome: RefreshOutcome): Promise<void> {
+    return this.applyAnswer("transit-refresh", (session, nowMs) =>
+      session.kind === "transit"
+        ? this.deps.processors.transit.applyRefresh(session, outcome, nowMs)
+        : null,
     );
   }
 
   /**
-   * An answer about the followed route. Like a reroute it ran outside the
-   * queue; it is committed only for the session and route it was asked for.
+   * An answer that was fetched outside the queue. It is committed only while
+   * the trip it is about is under way and still waits for it.
    */
-  private applyRouteAnswer(
+  private applyAnswer(
     scope: string,
     apply: (session: MobileNavigationSession, nowMs: number) => ProcessorMutation | null,
   ): Promise<void> {
     return this.queue.run(async () => {
       try {
-        await commitRouteAnswer(this.deps, this.sessionOps, apply);
+        await commitAnswer(this.deps, this.sessionOps, apply);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope });
       }
     });
-  }
-
-  /** Takes an offered route whose time is up, and withdraws an offer nobody can see. */
-  settleOffer(): Promise<void> {
-    return this.queue.run(async () => {
-      try {
-        await settleDueOffer(this.deps, this.sessionOps);
-      } catch {
-        this.deps.diagnostics.record("typed.error", { scope: "route-offer" });
-      }
-    });
-  }
-
-  /**
-   * Applies an itinerary refresh answer. Like a reroute it ran outside the
-   * queue, so only an answer for the trip still running is passed on; the
-   * transit processor drops one its session no longer waits for.
-   */
-  async applyTransitRefresh(outcome: RefreshOutcome): Promise<void> {
-    await this.queue.run(() => commitTransitRefreshOutcome(this.deps, this.sessionOps, outcome));
   }
 
   /**
@@ -381,10 +342,9 @@ export class NavigationCoordinator {
   /**
    * The one way a session ends. It removes the row, runs the device effects
    * (location, audio, alerts, surface, snapshot), then tells every consumer
-   * once. The page hears it as the reply to its own command, or, when the
-   * session ended the trip, as an unsolicited `session.stopped`: never both, so a page
-   * neither misses an end nor hears it twice. A page that is not loaded learns
-   * it from the next handshake, which reports no active session.
+   * once. The page hears it as the reply to its own command or, when the session
+   * ended the trip, through its port: never both, so a page neither misses an end
+   * nor hears it twice.
    */
   private async endSession(
     session: MobileNavigationSession,
@@ -419,13 +379,7 @@ export class NavigationCoordinator {
       finalStatus: ack.finalStatus,
       revision: ack.finalRevision,
     };
-    if (origin === "session") {
-      this.deps.bridge.send(
-        "session.stopped",
-        { sessionId: ended.sessionId, finalStatus: ended.finalStatus, revision: ended.revision },
-        { sessionId: ended.sessionId },
-      );
-    }
+    if (origin === "session") this.deps.page.ended(ended);
     try {
       this.deps.onSessionEnded?.(ended);
     } catch {

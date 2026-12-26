@@ -16,7 +16,7 @@ import { useCallback, useEffect } from "react";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { type NavigationViewLoaders, useNavigationViewReady } from "../navigationViewLoaders";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
-import { degradedLegIndices, prepareTransitStart } from "./transitCapture";
+import { prepareTransitStart } from "./transitCapture";
 import { CommandError } from "./tripCommands";
 import { currentAccount } from "./tripOwner";
 
@@ -50,9 +50,8 @@ export interface StartTransitInput {
   replanOptions?: TransitReplanOptions;
   locale: "en" | "de";
   units: "metric" | "imperial";
+  /** Gives the start up, until the session has accepted the trip. */
   signal?: AbortSignal;
-  /** Reports which legs will run on schedule data alone. */
-  onCaptured?: (degradedLegIndices: readonly number[]) => void;
 }
 
 export type StartResult = { ok: true } | { ok: false; code: StartFailure };
@@ -96,7 +95,7 @@ export function useStartNavigation() {
     async (
       kind: keyof NavigationViewLoaders,
       prepare: () => Prepared | Promise<Prepared>,
-      continuesTrip = false,
+      { continuesTrip, signal }: { continuesTrip?: boolean; signal?: AbortSignal },
     ): Promise<StartResult> => {
       if (!commands || (state !== "browser" && state !== "native-compatible")) {
         return {
@@ -104,17 +103,25 @@ export function useStartNavigation() {
           code: state === "native-incompatible" ? "incompatible" : "unavailable",
         };
       }
+      const sessionReady = pageTrip?.load().then(
+        () => true,
+        () => false,
+      );
       // Without its screen a started trip would leave a bare map.
-      if (!(await viewReady(kind))) return { ok: false, code: "unavailable" };
+      if (!(await viewReady(kind)) || (await sessionReady) === false) {
+        return { ok: false, code: "unavailable" };
+      }
       const prepared = await prepare();
       if (!prepared.ok) return prepared;
       try {
-        await commands.start(prepared.startPackage, async () => {
-          // Another account may have signed in while the start was prepared.
-          const owner = sessionOwner(currentAccount() ?? { isPending: true });
-          if (owner !== undefined && ownerId !== undefined && owner !== ownerId)
-            throw new CommandError("aborted");
-          if (!continuesTrip) await pageTrip?.belongsTo(ownerId);
+        await commands.start(prepared.startPackage, {
+          wanted() {
+            // Another account may have signed in while the start was prepared.
+            const owner = sessionOwner(currentAccount() ?? { isPending: true });
+            const sameOwner = owner === undefined || ownerId === undefined || owner === ownerId;
+            return sameOwner && !signal?.aborted;
+          },
+          prepared: continuesTrip ? undefined : async () => pageTrip?.belongsTo(ownerId),
         });
         return { ok: true };
       } catch (error) {
@@ -134,32 +141,33 @@ export function useStartNavigation() {
           const tooLarge = built.code === "route-too-large";
           return { ok: false, code: tooLarge ? "route-too-large" : "invalid-route" };
         },
-        continuesTrip,
+        { continuesTrip },
       ),
     [start],
   );
 
   const startTransit = useCallback(
     (input: StartTransitInput): Promise<StartResult> =>
-      start("transit", async () => {
-        // Captured while the connection still works. Underground, the stop count
-        // this produces is the only thing the rider has.
-        const prepared = await prepareTransitStart({
-          journey: transitJourney(input.itinerary),
-          itinerary: input.itinerary,
-          client: input.client,
-          locale: input.locale,
-          units: input.units,
-          replanOptions: input.replanOptions as unknown as Record<string, unknown> | undefined,
-          capturedAtMs: Date.now(),
-          signal: input.signal,
-        });
-        if (!prepared.ok) {
+      start(
+        "transit",
+        async () => {
+          // Captured while the connection still works. Underground, the stop count
+          // this produces is the only thing the rider has.
+          const prepared = await prepareTransitStart({
+            journey: transitJourney(input.itinerary),
+            itinerary: input.itinerary,
+            client: input.client,
+            locale: input.locale,
+            units: input.units,
+            replanOptions: input.replanOptions as unknown as Record<string, unknown> | undefined,
+            capturedAtMs: Date.now(),
+            signal: input.signal,
+          });
+          if (prepared.ok) return prepared;
           return { ok: false, code: prepared.code === "aborted" ? "aborted" : "invalid-route" };
-        }
-        input.onCaptured?.(degradedLegIndices(input.itinerary, prepared.outcomes));
-        return prepared;
-      }),
+        },
+        { signal: input.signal },
+      ),
     [start],
   );
 

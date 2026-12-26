@@ -1,25 +1,25 @@
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
-import { groundNavigationSettingsSchema } from "./groundSettings";
 
 /**
- * What the native session tells the page about itself: a full snapshot that a
+ * What a trip session tells the page about itself: a full snapshot that a
  * page can render from scratch, or a progress snapshot carrying only the values
- * that change as the user moves.
+ * that change as the user moves. A page knows the settings, language and units
+ * without being told, so neither repeats them.
  *
  * Each shape has two schemas, because the two sides are held to different
  * standards. The app and the page update independently (store releases on one
  * side, a self-hosted server's deploys on the other), so either may be the
  * newer one.
  *
- *  - The **produced** schemas are what this build's native session must emit:
+ *  - The **produced** schemas are what this build's session must emit:
  *    complete, strict and with every vocabulary closed. The snapshot builders
  *    are typed from them, so a renamed field fails to compile, and a field that
- *    must never reach the page (the raw last fix, a refresh token) fails the
- *    strict parse in the builders' tests.
+ *    must never reach the page (a refresh token, the points a reroute goes
+ *    through) fails the strict parse in the builders' tests.
  *  - The **wire** schemas are what the page accepts. They require only the
- *    identity a page needs to place a snapshot (its type, session, revision and
- *    route or itinerary fingerprint) and check the type of every value they
+ *    identity a page needs to place a snapshot (its kind, type, session, revision
+ *    and route or itinerary) and check the type of every value they
  *    name, but leave the vocabularies open and let unknown fields through. An
  *    app newer than the page can add a field or a status without the page
  *    refusing everything it sends; the page ignores what it does not know.
@@ -31,8 +31,6 @@ const indexSchema = z.number().int().nonnegative().max(10_000);
 const shortText = z.string().max(64);
 const recordSchema = z.record(z.string(), z.unknown());
 
-export const NATIVE_SNAPSHOT_VERSION = 1 as const;
-
 const sessionStatusSchema = z.enum([
   "preparing",
   "active",
@@ -42,9 +40,6 @@ const sessionStatusSchema = z.enum([
   "error",
 ]);
 const connectivitySchema = z.enum(["online", "offline", "unknown"]);
-const permissionModeSchema = z.enum(["background", "foreground-only"]);
-const localeSchema = z.enum(["en", "de"]);
-const unitsSchema = z.enum(["metric", "imperial"]);
 
 /** The one approach alert to show now, with the distance left to it. */
 export const activeAlertSchema = z.object({
@@ -67,13 +62,15 @@ export const activeAlertSchema = z.object({
   delaySeconds: z.number().finite().nonnegative().optional(),
 });
 
-const countrySpanSchema = z.object({
+/** A stretch of a route in one country, null where the map-match found none. */
+export const countrySpanSchema = z.object({
   fromMeters: z.number().finite(),
   toMeters: z.number().finite(),
   countryCode: z.string().max(8).nullable(),
 });
 
-const routeTimingSchema = z.object({
+/** How long a route takes by a newer answer; see `RouteTiming`. */
+export const routeTimingSchema = z.object({
   fromMeters: z.number().finite().nonnegative(),
   remaining: z.array(z.tuple([z.number().finite(), z.number().finite()])),
 });
@@ -89,11 +86,18 @@ const groundRerouteSchema = z
   })
   .strict();
 
+/** The faster route on offer. */
+const offerSchema = z.object({
+  offerId: boundedId,
+  route: recordSchema,
+  savedSeconds: z.number().finite().nonnegative(),
+});
+
 const groundProgressFields = {
-  version: z.literal(NATIVE_SNAPSHOT_VERSION),
+  kind: z.literal("ground"),
   sessionId: boundedId,
   revision: revisionSchema,
-  routeFingerprint: boundedId,
+  routeId: boundedId,
   status: sessionStatusSchema,
   progress: recordSchema.nullable(),
   weakGps: z.boolean(),
@@ -115,7 +119,6 @@ export const groundFullSnapshotSchema = z
   .object({
     ...groundProgressFields,
     type: z.literal("full"),
-    kind: z.literal("ground"),
     mode: z.enum(["driving", "walking", "cycling", "motorcycle"]),
     route: recordSchema,
     alternatives: z.array(recordSchema),
@@ -141,33 +144,22 @@ export const groundFullSnapshotSchema = z
       })
       .strict()
       .optional(),
-    /** A faster route the driver may take. */
-    offer: z
-      .object({
-        offerId: boundedId,
-        route: recordSchema,
-        savedSeconds: z.number().finite().nonnegative(),
-        /** When it is taken without an answer; absent when it waits for one. */
-        acceptAtMs: revisionSchema.optional(),
-      })
-      .strict()
-      .optional(),
-    settings: groundNavigationSettingsSchema,
-    locale: localeSchema,
-    units: unitsSchema,
-    permissionMode: permissionModeSchema,
+    offer: offerSchema.strict().optional(),
+    /** How many stops the route visits, the destination included. */
+    stopCount: indexSchema,
   })
   .strict();
 
 const liveStatusSchema = z
   .object({
     refresh: z.enum(["ready", "in-flight", "stale", "broken"]),
-    hasLiveToken: z.boolean(),
+    /** Whether the itinerary itself is still refreshed, and not only the stops of its rides. */
+    itineraryLive: z.boolean(),
   })
   .strict();
 
 const transitProgressFields = {
-  version: z.literal(NATIVE_SNAPSHOT_VERSION),
+  kind: z.literal("transit"),
   sessionId: boundedId,
   revision: revisionSchema,
   itineraryFingerprint: boundedId,
@@ -189,22 +181,10 @@ export const transitFullSnapshotSchema = z
   .object({
     ...transitProgressFields,
     type: z.literal("full"),
-    kind: z.literal("transit"),
     journey: journeyIntentSchema.optional(),
     itinerary: recordSchema,
     captures: z.array(recordSchema),
     transitReplanOptions: recordSchema.nullable(),
-    settings: z
-      .object({
-        voiceEnabled: z.boolean(),
-        keepScreenOn: z.boolean(),
-        alightAlertsEnabled: z.boolean(),
-      })
-      .strict(),
-    locale: localeSchema,
-    units: unitsSchema,
-    permissionMode: permissionModeSchema,
-    alightAlertAvailability: z.enum(["scheduled", "unavailable", "disabled"]),
   })
   .strict();
 
@@ -219,25 +199,20 @@ export type NativeSnapshot =
 /** A value from an open vocabulary: what a page accepts may be newer than it knows. */
 const openText = z.string().max(64);
 
-/** What every snapshot a page accepts may carry; only type, session and revision are required. */
+/** What every snapshot a page accepts carries. */
 const wireCommon = {
   type: z.enum(["full", "progress"]),
   sessionId: boundedId,
   revision: revisionSchema,
-  version: z.number().int().positive().optional(),
   status: openText.optional(),
   connectivity: openText.optional(),
-  permissionMode: openText.optional(),
-  locale: openText.optional(),
-  units: openText.optional(),
-  settings: recordSchema.optional(),
 };
 
 export const groundSnapshotWireSchema = z
   .object({
     ...wireCommon,
-    kind: z.literal("ground").optional(),
-    routeFingerprint: boundedId,
+    kind: z.literal("ground"),
+    routeId: boundedId,
     mode: openText.optional(),
     route: recordSchema.optional(),
     alternatives: z.array(recordSchema).optional(),
@@ -256,14 +231,8 @@ export const groundSnapshotWireSchema = z
         incidents: z.array(recordSchema),
       })
       .optional(),
-    offer: z
-      .object({
-        offerId: boundedId,
-        route: recordSchema,
-        savedSeconds: z.number().finite().nonnegative(),
-        acceptAtMs: revisionSchema.optional(),
-      })
-      .optional(),
+    offer: offerSchema.optional(),
+    stopCount: indexSchema.optional(),
     progress: recordSchema.nullable().optional(),
     activeAlert: activeAlertSchema.extend({ type: openText }).nullable().optional(),
     liveDataUnavailable: z.boolean().optional(),
@@ -285,7 +254,7 @@ export const groundSnapshotWireSchema = z
 export const transitSnapshotWireSchema = z
   .object({
     ...wireCommon,
-    kind: z.literal("transit").optional(),
+    kind: z.literal("transit"),
     itineraryFingerprint: boundedId,
     journey: journeyIntentSchema.optional(),
     itinerary: recordSchema.optional(),
@@ -297,10 +266,9 @@ export const transitSnapshotWireSchema = z
     confidence: openText.optional(),
     transitProgress: recordSchema.nullable().optional(),
     liveStatus: z
-      .object({ refresh: openText.optional(), hasLiveToken: z.boolean().optional() })
+      .object({ refresh: openText.optional(), itineraryLive: z.boolean().optional() })
       .passthrough()
       .optional(),
-    alightAlertAvailability: openText.optional(),
   })
   .passthrough();
 

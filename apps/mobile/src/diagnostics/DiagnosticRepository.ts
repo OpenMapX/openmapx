@@ -31,6 +31,7 @@ export const DIAGNOSTIC_FIELDS = {
       "command",
       "session-ended",
       "location-batch",
+      "pass-time",
       "coasted-fix",
       "connectivity",
       "reroute",

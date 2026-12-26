@@ -1,19 +1,16 @@
 import { useSettingsStore } from "@openmapx/core";
-import {
-  MOBILE_PROTOCOL_MAX,
-  type NativeToWebPayload,
-  type WebToNativeMessage,
-  webToNativeSchema,
-} from "@openmapx/core/navigation";
+import type { NativeSnapshotWire } from "@openmapx/core/navigation";
 import { apiClient } from "@openmapx/core/navigation/api";
 import {
-  type CommandResponse,
   type ConnectivityState,
-  createProcessorRegistry,
+  createProcessors,
   createTripHost,
   MemorySessionStore,
   type RawLocation,
   SerialExecutor,
+  type TripCommand,
+  type TripReply,
+  withProcessor,
 } from "@openmapx/navigation-session";
 import { clientLog } from "../../clientLog";
 import { useNavRecordingStore } from "../navRecordingStore";
@@ -26,17 +23,19 @@ import type { SavedTrip, TripCheckpoint } from "./tripCheckpoint";
  *
  * It is the session the installed app runs outside the page, on what a browser
  * offers: speech synthesis, the page's own visibility and a trip in memory with
- * a checkpoint. The page watches the position and holds the screen itself.
+ * a checkpoint. The page watches the position and holds the screen itself, and
+ * nothing can remind a rider while it is closed.
  */
 
-export type PageTripNews = {
-  [T in "snapshot.update" | "session.stopped"]: { type: T; payload: NativeToWebPayload<T> };
-}["snapshot.update" | "session.stopped"];
+/** The screens of the page that show the trip. */
+export interface TripScreen {
+  show(snapshot: NativeSnapshotWire): void;
+  /** The trip ended without a command to end it. */
+  ended(sessionId: string): void;
+}
 
 export interface PageTrip {
-  dispatch(
-    command: Pick<WebToNativeMessage, "type" | "payload" | "sessionId" | "revision">,
-  ): Promise<CommandResponse | null>;
+  dispatch(command: TripCommand): Promise<TripReply>;
   locate(fix: RawLocation): Promise<void>;
   /** Goes on with a trip from before the page was loaded; does nothing while one is under way. */
   resume(saved: SavedTrip): Promise<void>;
@@ -55,51 +54,35 @@ const browserConnectivity = {
   },
 };
 
-export function createPageTrip(
-  checkpoint: TripCheckpoint,
-  onNews: (news: PageTripNews) => void,
-): PageTrip {
+export function createPageTrip(checkpoint: TripCheckpoint, screen: TripScreen): PageTrip {
   const repository = new MemorySessionStore("page");
-  let commands = 0;
-  const nothing = async () => {};
+  const processors = createProcessors();
+  // Whatever fails on a screen that shows the trip must not end the trip.
+  const show = (snapshot: NativeSnapshotWire) => queueMicrotask(() => screen.show(snapshot));
+  const replaying = () => useNavRecordingStore.getState().replay !== null;
 
   const host = createTripHost({
-    core: { repository, processors: createProcessorRegistry(), executor: new SerialExecutor() },
+    core: { repository, processors, executor: new SerialExecutor() },
     client: apiClient,
-    bridge: {
-      send(type, payload, options) {
-        // A command gets its reply from `dispatch`, but a snapshot is also news of the trip.
-        if (
-          type === "snapshot.update" ||
-          (type === "session.stopped" && options?.forMessageId === undefined)
-        ) {
-          // Whatever fails on a screen that shows the trip must not end the trip.
-          queueMicrotask(() => onNews({ type, payload } as PageTripNews));
-        }
-        return "sent";
+    page: {
+      show(snapshot) {
+        show(snapshot);
+        return true;
       },
+      ended: ({ sessionId }) => queueMicrotask(() => screen.ended(sessionId)),
     },
-    permissions: {
-      // The browser asks when the page starts to watch the position.
-      state: async () => "foreground",
-      requestForStart: async () => "foreground-only",
-      startContext: () => ({ kind: "phone", activityVisible: true }),
-      isAppActive: () => document.visibilityState === "visible",
-    },
-    // The page watches the position for as long as it shows a live trip.
-    driver: { start: nothing, stop: nothing, updateProfile: nothing, isRunning: async () => true },
+    inPage: true,
+    // A replay moves by its recording alone, so nothing coasts between its positions.
+    isVisible: () => document.visibilityState === "visible" && !replaying(),
     audio: {
       speak: async (_cueId, text, locale, wait) =>
         speakOnce(text, locale, useSettingsStore.getState().voiceName, { wait }),
       stop: async () => stopSpeaking(),
     },
-    // Nothing can remind the rider while the page is closed.
-    alerts: { reconcile: nothing, cancelSession: nothing },
     connectivity: browserConnectivity,
-    keepAwake: { activate: nothing, deactivate: nothing },
     onPublished: (session) => checkpoint.save(session),
     onSessionEnded: () => checkpoint.clear(),
-    plansRoutes: () => useNavRecordingStore.getState().replay === null,
+    plansRoutes: () => !replaying(),
     progressIntervalMs: 0,
     diagnostics: {
       record(type, fields) {
@@ -117,27 +100,25 @@ export function createPageTrip(
   document.addEventListener("visibilitychange", () => void host.reviewForegroundWork());
 
   const dispatch: PageTrip["dispatch"] = async (command) => {
-    commands += 1;
-    const message = webToNativeSchema.parse({
-      ...command,
-      protocolVersion: MOBILE_PROTOCOL_MAX,
-      messageId: `page-${commands}`,
-      channelNonce: "page",
-      sentAtMs: Date.now(),
-    });
-    return host.coordinator.dispatch(message);
+    const reply = await host.coordinator.dispatch(command);
+    // What the page asked to see is news of the trip like any other.
+    if (reply.type === "snapshot.update") show(reply.payload.snapshot);
+    return reply;
   };
 
   return {
     dispatch,
     locate: (fix) => host.coordinator.handleLocationBatch({ locations: [fix] }),
-    async resume({ ownerId, session }) {
-      // What is known of the connection is from the page before.
-      const { ok } = await repository.createPreparing({ ...session, connectivity: "unknown" });
+    async resume({ ownerId, session: saved }) {
+      // What was going on while the page was closed is as unknown as after an outage:
+      // the offered route and the incidents ahead count for nothing.
+      const { session } = withProcessor(processors, saved, (processor, trip) =>
+        processor.onConnectivityLost(trip, Date.now()),
+      );
+      const connectivity = navigator.onLine ? "unknown" : "offline";
+      const { ok } = await repository.createPreparing({ ...session, connectivity });
       if (!ok) return;
       checkpoint.ownerId = ownerId;
-      // Without a connection an offered route and the incidents ahead count for nothing.
-      await host.coordinator.connectivityChanged();
       // The traveller may have changed the settings since. This also shows the trip.
       await dispatch({
         type: "settings.update",

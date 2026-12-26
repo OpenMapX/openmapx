@@ -1,19 +1,18 @@
-import {
-  type GroundNavigationSettings,
-  MOBILE_PROTOCOL_MAX,
-  type NativeSnapshot,
-  type TransitFullSnapshot,
-  webToNativeSchema,
+import type {
+  GroundNavigationSettings,
+  NativeSnapshot,
+  TransitFullSnapshot,
 } from "@openmapx/core/navigation";
-import type { ApiClient } from "@openmapx/core/navigation/api";
-import { afterEach, describe, expect, it } from "vitest";
+import type { ApiClient, ApiRequestOptions } from "@openmapx/core/navigation/api";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONNECTIVITY_DEBOUNCE_MS,
   type ConnectivityState,
 } from "./connectivity/ConnectivityDriver";
-import { createProcessorRegistry, createTripHost } from "./createTripHost";
+import { createProcessors, createTripHost } from "./createTripHost";
 import { drivingAt, pointAt, roadGeometry, routeAlong } from "./ground/testing/straightRoad";
 import { MemorySessionStore } from "./MemorySessionStore";
+import type { SessionEnded, TripCommand } from "./navigationCoordinatorTypes";
 import { SerialExecutor } from "./serialExecutor";
 import { FakeClock, transitStartPackageFixture } from "./testing";
 
@@ -37,12 +36,16 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     connection: "online" as ConnectivityState,
     running: false,
     startFails: false,
+    /** The server takes its time over everything that is posted. */
+    slow: false,
     spoken: [] as string[],
     profiles: [] as string[],
   };
   let reportConnection = (_state: ConnectivityState) => {};
   const asked: string[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   const snapshots: NativeSnapshot[] = [];
+  const ended: SessionEnded[] = [];
   const store = new MemorySessionStore("https://openmapx.example");
   const client = {
     get: async (path: string) => {
@@ -50,8 +53,11 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       if (!(path in answers)) throw new Error("no answer");
       return answers[path];
     },
-    post: async (path: string) => {
+    post: async (path: string, _body: unknown, options?: ApiRequestOptions) => {
       asked.push(path);
+      signals.push(options?.signal);
+      if (device.slow)
+        await new Promise((resolve) => options?.signal?.addEventListener("abort", resolve));
       throw new Error("no answer");
     },
   } as unknown as ApiClient;
@@ -59,20 +65,17 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
   const host = createTripHost({
     core: {
       repository: store,
-      processors: createProcessorRegistry(),
+      processors: createProcessors(),
       executor: queue,
     },
     client,
-    bridge: {
-      send: (type, payload) => {
-        if (type === "snapshot.update")
-          snapshots.push((payload as { snapshot: NativeSnapshot }).snapshot);
-        return "sent";
-      },
+    page: {
+      show: (snapshot) => snapshots.push(snapshot) > 0,
+      ended: (end) => ended.push(end),
     },
+    isVisible: () => device.visible,
     permissions: {
       state: async () => "foreground",
-      isAppActive: () => device.visible,
       requestForStart: async () => "foreground-only",
     },
     driver: {
@@ -108,14 +111,16 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     schedule: clock.schedule,
   });
 
-  let messages = 0;
   const trip = {
     host,
     queue,
     device,
     asked,
+    signals,
     clock,
     snapshots,
+    ended,
+    store,
     /** Lets everything that is under way finish. */
     async settle() {
       for (let i = 0; i < 5; i += 1) {
@@ -123,21 +128,10 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
     },
-    async command(type: string, payload: unknown = {}) {
-      messages += 1;
-      const { sessionId, revision } = store.current ?? {};
-      const reply = await host.coordinator.dispatch(
-        webToNativeSchema.parse({
-          protocolVersion: MOBILE_PROTOCOL_MAX,
-          type,
-          messageId: `m${messages}`,
-          channelNonce: "page",
-          sentAtMs: clock.now(),
-          payload,
-          ...(sessionId && { sessionId }),
-          ...(type === "session.start" && { revision }),
-        }),
-      );
+    async command(type: TripCommand["type"], payload: unknown = {}) {
+      const sessionId = (await store.loadActive())?.sessionId;
+      const command = { type, payload, ...(sessionId && { sessionId }) } as TripCommand;
+      const reply = await host.coordinator.dispatch(command);
       await trip.settle();
       return reply;
     },
@@ -165,8 +159,8 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       clock.advance(ms);
       await trip.settle();
     },
-    guided() {
-      const session = store.current;
+    async guided() {
+      const session = await store.loadActive();
       return session?.kind === "ground" ? session.payload.startPackage : null;
     },
   };
@@ -188,9 +182,9 @@ describe("a road trip", () => {
     }).payload;
     await trip.begin(startPackage);
     await trip.drive(10);
-    expect(trip.guided()?.offer).toBeUndefined();
+    expect((await trip.guided())?.offer).toBeUndefined();
     await trip.drive(60, 300_000);
-    const offer = trip.guided()?.offer;
+    const offer = (await trip.guided())?.offer;
     if (!offer) throw new Error("no offer");
     return offer;
   }
@@ -208,64 +202,114 @@ describe("a road trip", () => {
     const { offerId } = await offered();
     expect(trip.device.spoken).toContain(offerId);
     const reply = await trip.command("route.offer", { offerId, answer: "accept" });
-    expect(reply).toMatchObject({
-      type: "snapshot.update",
-      payload: { snapshot: { route: { duration: 1_800 } } },
-    });
-    expect(trip.guided()).toMatchObject({ routeSelectionIntent: "userSelected" });
-    expect(trip.guided()?.offer).toBeUndefined();
+    expect(reply.type).toBe("session.updated");
+    expect(trip.snapshots.at(-1)).toMatchObject({ route: { duration: 1_800 } });
+    expect(await trip.guided()).toMatchObject({ routeSelectionIntent: "userSelected" });
+    expect((await trip.guided())?.offer).toBeUndefined();
   });
 
   it("offers nothing more on a trip whose driver declined", async () => {
     const { offerId } = await offered();
     await trip.command("route.offer", { offerId, answer: "dismiss" });
-    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+    expect(await trip.guided()).toMatchObject({ route: { duration: 3_000 } });
     await trip.drive(120, 300_000);
-    expect(trip.guided()?.offer).toBeUndefined();
+    expect((await trip.guided())?.offer).toBeUndefined();
   });
 
   it("does not act on an answer to an offer that is gone", async () => {
     await offered();
     const reply = await trip.command("route.offer", { offerId: "earlier", answer: "accept" });
-    expect(reply?.type).toBe("snapshot.update");
-    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+    expect(reply.type).toBe("session.updated");
+    expect(await trip.guided()).toMatchObject({ route: { duration: 3_000 } });
   });
 
-  it("switches by itself after ten seconds when the driver wants that", async () => {
-    await offered({ autoSwitchFasterRoutes: true });
-    await trip.elapse(9_000);
-    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
-    await trip.elapse(1_000);
-    expect(trip.guided()).toMatchObject({
+  it("keeps the route the router's choice when the page takes the offer by itself", async () => {
+    const { offerId } = await offered();
+    await trip.command("route.offer", { offerId, answer: "switch" });
+    expect(await trip.guided()).toMatchObject({
       route: { duration: 1_800 },
       routeSelectionIntent: "automatic",
     });
   });
 
   it("withdraws the offer once nobody can see it", async () => {
-    await offered({ autoSwitchFasterRoutes: true });
+    await offered();
     trip.device.visible = false;
     await trip.host.reviewForegroundWork();
-    await trip.elapse(20_000);
-    expect(trip.guided()?.offer).toBeUndefined();
-    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+    await trip.settle();
+    expect((await trip.guided())?.offer).toBeUndefined();
+    expect(await trip.guided()).toMatchObject({ route: { duration: 3_000 } });
   });
 });
 
 describe("a trip without a connection", () => {
-  it("withdraws an offer at once, so that nothing switches to it", async () => {
+  it("withdraws an offer at once", async () => {
     trip = memoryTrip({ [DIRECTIONS]: { routes: [BYPASS] } });
-    const settings = { fasterRoutes: true, autoSwitchFasterRoutes: true };
+    const settings = { fasterRoutes: true };
     await trip.begin(drivingAt(0, { lengthMeters: LENGTH, settings }).payload.startPackage);
     await trip.drive(10);
     await trip.drive(60, 300_000);
-    expect(trip.guided()?.offer).toBeDefined();
+    expect((await trip.guided())?.offer).toBeDefined();
 
     await trip.connection("offline");
     expect(trip.snapshots.at(-1)).toMatchObject({ connectivity: "offline" });
     expect(trip.snapshots.at(-1)).not.toHaveProperty("offer");
-    await trip.elapse(20_000);
-    expect(trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+    expect((await trip.guided())?.offer).toBeUndefined();
+  });
+});
+
+describe("positions from before the route was replaced", () => {
+  it.each([
+    ["a road trip", () => drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage],
+    ["a public transport trip", () => transitStartPackageFixture()],
+  ])("are not followed when they arrive late on %s", async (_kind, startPackage) => {
+    trip = memoryTrip();
+    await trip.begin(startPackage());
+    await trip.drive(100);
+    const reply = await trip.command("session.replace", { startPackage: startPackage() });
+    expect(reply.type).toBe("session.replaced");
+    const { lastAcceptedFix, revision } = (await trip.store.loadActive()) ?? {};
+    expect(lastAcceptedFix?.timestampMs).toBe(trip.clock.now());
+
+    await trip.drive(60, -500);
+    expect((await trip.store.loadActive())?.lastAcceptedFix).toEqual(lastAcceptedFix);
+    await trip.drive(120, 1_500);
+    const later = await trip.store.loadActive();
+    expect(later?.lastAcceptedFix?.timestampMs).toBe(trip.clock.now());
+    expect(later?.revision).toBeGreaterThan(revision ?? 0);
+  });
+});
+
+describe("a trip that is prepared", () => {
+  it("is shown to nobody until it is started, whatever changes meanwhile", async () => {
+    trip = memoryTrip();
+    const { startPackage } = drivingAt(0, { lengthMeters: LENGTH }).payload;
+    await trip.command("session.prepare", { startPackage });
+    const changed = await trip.command("settings.update", { voiceEnabled: false });
+    expect(changed.type).toBe("session.updated");
+    expect(trip.snapshots).toEqual([]);
+    expect(await trip.command("snapshot.request")).toEqual({
+      type: "snapshot.update",
+      payload: { snapshot: {} },
+    });
+
+    // The settings changed its revision, but it is still the trip that was prepared.
+    expect((await trip.command("session.start")).type).toBe("session.started");
+    expect(trip.snapshots.at(-1)).toMatchObject({ status: "active" });
+  });
+
+  it("is not started by a page that prepared another one", async () => {
+    trip = memoryTrip();
+    const { startPackage } = drivingAt(0, { lengthMeters: LENGTH }).payload;
+    const { payload: earlier } = await trip.command("session.prepare", { startPackage });
+    await trip.command("session.prepare", { startPackage });
+    const reply = await trip.host.coordinator.dispatch({
+      type: "session.start",
+      payload: {},
+      sessionId: (earlier as { sessionId: string }).sessionId,
+    });
+    expect(reply).toEqual({ type: "native.error", payload: { code: "revision-conflict" } });
+    expect(trip.device.running).toBe(false);
   });
 });
 
@@ -283,7 +327,7 @@ describe("a trip whose positions cannot be started", () => {
     });
     expect(trip.snapshots).toEqual([]);
     expect(trip.asked).toEqual([]);
-    expect(trip.guided()).toBeNull();
+    expect(await trip.guided()).toBeNull();
   });
 });
 
@@ -393,6 +437,21 @@ describe("the end of a trip", () => {
     const reply = await trip.command("session.stop");
     expect(reply).toMatchObject({ type: "session.stopped", payload: { finalStatus: "stopped" } });
     expect(trip.device.running).toBe(false);
-    expect(trip.guided()).toBeNull();
+    expect(await trip.guided()).toBeNull();
+    // The reply was the page's notice.
+    expect(trip.ended).toEqual([]);
+  });
+
+  it("gives up what was asked about its route", async () => {
+    trip = memoryTrip();
+    trip.device.slow = true;
+    const { coordinator } = trip.host;
+    const { startPackage } = drivingAt(0, { lengthMeters: LENGTH }).payload;
+    await coordinator.dispatch({ type: "session.prepare", payload: { startPackage } });
+    await coordinator.dispatch({ type: "session.start", payload: {} });
+    await vi.waitFor(() => expect(trip.signals).toHaveLength(1));
+    expect(trip.signals[0]?.aborted).toBe(false);
+    await coordinator.dispatch({ type: "session.stop", payload: {} });
+    expect(trip.signals[0]?.aborted).toBe(true);
   });
 });

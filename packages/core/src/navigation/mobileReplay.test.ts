@@ -283,7 +283,6 @@ describe("maximum realistic payloads", () => {
             incidentAlerts: true,
             avoidIncidents: true,
             fasterRoutes: true,
-            autoSwitchFasterRoutes: false,
           },
         },
       },

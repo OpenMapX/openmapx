@@ -1,16 +1,12 @@
-import {
-  MOBILE_PROTOCOL_MAX,
-  type TransitMobileSession,
-  type WebToNativeMessage,
-} from "@openmapx/core/navigation";
-import type { RawLocation } from "@openmapx/navigation-session";
+import type { TransitMobileSession } from "@openmapx/core/navigation";
 import {
   type CoordinatorDeps,
+  createProcessors,
   createPublishPort,
   EffectRunner,
   NavigationCoordinator,
-  ProcessorRegistry,
-  TransitNavigationProcessor,
+  type RawLocation,
+  type TripCommand,
 } from "@openmapx/navigation-session";
 import { FIXTURE_TOKEN, transitStartPackageFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "../../storage/database";
@@ -46,7 +42,6 @@ interface Harness {
   database: Database;
   spoken: string[];
   driverEvents: string[];
-  sent: Array<{ type: string; payload: unknown }>;
   clock: { value: number };
   advance: (ms: number) => void;
   restart: () => Harness;
@@ -54,29 +49,19 @@ interface Harness {
 
 function build(
   database: Database,
-  carried: {
-    spoken: string[];
-    driverEvents: string[];
-    sent: Array<{ type: string; payload: unknown }>;
-  },
+  carried: { spoken: string[]; driverEvents: string[] },
   clock: { value: number },
 ): Harness {
   const repository = new SessionRepository(database, "https://openmapx.com");
-  const processors = new ProcessorRegistry();
-  processors.register(new TransitNavigationProcessor());
-
   const publish = createPublishPort({
     repository,
-    send: (type, payload) => {
-      carried.sent.push({ type, payload });
-      return true;
-    },
+    show: () => true,
     now: () => clock.value,
   });
 
   const deps: CoordinatorDeps = {
     repository,
-    processors,
+    processors: createProcessors(),
     effects: new EffectRunner({
       driver: {
         start: async () => {
@@ -107,15 +92,10 @@ function build(
       },
       diagnostics: { record: () => undefined },
     }),
-    bridge: {
-      send: (type, payload) => {
-        carried.sent.push({ type, payload });
-        return "sent";
-      },
-    },
+    page: { show: () => true, ended: () => undefined },
+    isVisible: () => true,
     permissions: {
       state: async () => "background",
-      isAppActive: () => true,
       requestForStart: async () => "background",
     },
     driver: { isRunning: async () => true },
@@ -130,7 +110,6 @@ function build(
     database,
     spoken: carried.spoken,
     driverEvents: carried.driverEvents,
-    sent: carried.sent,
     clock,
     advance: (ms) => {
       clock.value += ms;
@@ -143,26 +122,15 @@ async function harness(): Promise<Harness> {
   const database = openTestDatabase();
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
-  return build(database, { spoken: [], driverEvents: [], sent: [] }, { value: START });
+  return build(database, { spoken: [], driverEvents: [] }, { value: START });
 }
 
-let messageCounter = 0;
 function cmd(
-  type: WebToNativeMessage["type"],
+  type: TripCommand["type"],
   payload: unknown,
-  extra: { sessionId?: string; revision?: number; messageId?: string } = {},
-): WebToNativeMessage {
-  messageCounter += 1;
-  return {
-    protocolVersion: MOBILE_PROTOCOL_MAX,
-    type,
-    messageId: extra.messageId ?? `t-e2e-${messageCounter}`,
-    channelNonce: "nonce",
-    sentAtMs: START,
-    payload,
-    ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
-    ...(extra.revision === undefined ? {} : { revision: extra.revision }),
-  } as WebToNativeMessage;
+  about: { sessionId?: string; revision?: number } = {},
+): TripCommand {
+  return { type, payload, ...about } as TripCommand;
 }
 
 function locationAt(timestampMs: number, longitude = 8.68): RawLocation {
@@ -219,7 +187,7 @@ async function riderAction(context: Harness, type: "board" | "alight") {
     cmd(
       "transit.action",
       {
-        actionId: type + ":confirmed",
+        actionId: `${type}:confirmed`,
         itineraryFingerprint: session.payload.startPackage.itineraryFingerprint,
         expectedPhase: session.payload.tickState.phase,
         type,
@@ -228,7 +196,7 @@ async function riderAction(context: Harness, type: "board" | "alight") {
       { sessionId: session.sessionId },
     ),
   );
-  expect(response?.type).toBe("snapshot.update");
+  expect(response.type).toBe("session.updated");
 }
 
 describe("transit navigation end to end", () => {
@@ -277,10 +245,8 @@ describe("transit navigation end to end", () => {
       initial.payload.startPackage.itineraryFingerprint,
     );
     expect(context.driverEvents.filter((event) => event === "start")).toHaveLength(1);
-    context.sent.length = 0;
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
-    expect(context.sent).toHaveLength(1);
-    expect(context.sent[0]).toMatchObject({
+    const answer = await context.coordinator.dispatch(cmd("snapshot.request", {}));
+    expect(answer).toMatchObject({
       type: "snapshot.update",
       payload: {
         snapshot: {
@@ -291,7 +257,7 @@ describe("transit navigation end to end", () => {
         },
       },
     });
-    expect(JSON.stringify(context.sent)).not.toContain(FIXTURE_TOKEN);
+    expect(JSON.stringify(answer)).not.toContain(FIXTURE_TOKEN);
   });
   it("starts one location stream and reports the session as active", async () => {
     const context = await harness();
@@ -453,7 +419,7 @@ describe("transit navigation end to end", () => {
       ),
     );
 
-    expect(response?.type).toBe("native.error");
+    expect(response.type).toBe("native.error");
   });
 
   it("applies a settings change without disturbing the leg", async () => {
@@ -473,31 +439,5 @@ describe("transit navigation end to end", () => {
     )) as TransitMobileSession;
     expect(after.locale).toBe("de");
     expect(after.payload.tickState.currentLegIndex).toBe(before.payload.tickState.currentLegIndex);
-  });
-
-  it("answers a snapshot request from what was committed", async () => {
-    const context = await harness();
-    await begin(context);
-    await travel(context, START, RIDE_START);
-    context.sent.length = 0;
-
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
-
-    const session = (await context.repository.loadActive(
-      context.clock.value,
-    )) as TransitMobileSession;
-    expect(context.sent).toHaveLength(1);
-    expect(context.sent[0]).toMatchObject({
-      type: "snapshot.update",
-      payload: {
-        snapshot: {
-          kind: "transit",
-          sessionId: session.sessionId,
-          revision: session.revision,
-          currentLegIndex: session.payload.tickState.currentLegIndex,
-        },
-      },
-    });
-    expect(JSON.stringify(context.sent)).not.toContain(FIXTURE_TOKEN);
   });
 });

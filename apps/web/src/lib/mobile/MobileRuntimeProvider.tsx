@@ -72,9 +72,9 @@ const commandsOver = (channel: TripChannel) =>
  * The trip session of this page. It outlives the provider, which is mounted
  * anew when the account changes: that must not end a trip under way.
  */
-const pageTrip = new PageTripChannel((news) => {
-  if (news.type === "session.stopped") endTrip(news.payload.sessionId);
-  else showTrip(news.payload.snapshot, () => void pageCommands.requestSnapshot());
+const pageTrip = new PageTripChannel({
+  show: (snapshot) => showTrip(snapshot, () => void pageCommands.requestSnapshot()),
+  ended: endTrip,
 });
 const pageCommands = commandsOver(pageTrip);
 
@@ -148,8 +148,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
           notify: () => window.dispatchEvent(new Event(DEEPLINK_OPEN_EVENT)),
           // The navigation view mounts itself off store state, so bringing the
           // trip to the front is exactly reconciling with native.
-          showActiveNavigation: () => nativeCommands.requestSnapshot(),
-          requestSnapshot: () => nativeCommands.requestSnapshot(),
+          showActiveNavigation: () => void nativeCommands.requestSnapshot(),
         });
         return;
       }

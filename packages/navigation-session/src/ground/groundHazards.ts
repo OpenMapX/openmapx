@@ -1,4 +1,6 @@
 import {
+  type ActiveRouteAlert,
+  appendToLedger,
   CAMERA_RESTRICTED_COUNTRIES,
   countriesBetweenMeters,
   cumulativeDistances,
@@ -13,12 +15,11 @@ import {
   type RoadAlertType,
   type RoadHazards,
   type RouteCountrySpan,
-  routeFingerprint,
   SILENT_ALERT_TYPES,
   selectActiveAlert,
   shouldRerouteForClosure,
 } from "@openmapx/core/navigation";
-import { createTranslator } from "@openmapx/i18n";
+import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
 import type { ProcessorMutation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
@@ -64,7 +65,7 @@ export function wantsIncidents({ startPackage }: Along): boolean {
 }
 
 /** On foot only level crossings matter: the others tell people to slow down or give way. */
-export function wantsCameras({ startPackage }: Along): boolean {
+function wantsCameras({ startPackage }: Along): boolean {
   return startPackage.settings.speedCameraAlerts && startPackage.mode !== "walking";
 }
 
@@ -82,15 +83,12 @@ export function askForHazards(
   const payload = ageMs >= 2 * REFRESH_MS ? withoutIncidents(session.payload) : session.payload;
   return {
     session: { ...session, payload: { ...payload, hazardsAsked: { atMs: nowMs, bucket } } },
-    effects: [
-      { kind: "request-hazards", requestId: routeFingerprint(startPackage.route.geometry) },
-    ],
+    effects: [{ kind: "request-hazards", routeId: startPackage.routeId }],
   };
 }
 
 /**
- * The mutation that keeps an answer, or null when it belongs to another
- * session or route.
+ * The mutation that keeps an answer, or null when it belongs to another route.
  *
  * Only a complete answer proves that nothing else is there. An incomplete one
  * can add or update a warning, but neither withdraws one it leaves out nor
@@ -101,10 +99,9 @@ export function applyGroundHazards(
   outcome: HazardOutcome,
   nowMs: number,
 ): ProcessorMutation | null {
-  if (!outcome.ok || session.kind !== "ground" || session.status !== "active") return null;
-  if (session.sessionId !== outcome.sessionId) return null;
+  if (session.kind !== "ground") return null;
   const { startPackage } = session.payload;
-  if (routeFingerprint(startPackage.route.geometry) !== outcome.requestId) return null;
+  if (startPackage.routeId !== outcome.routeId) return null;
 
   const held = startPackage.hazards;
   const hazards: RoadHazards = {
@@ -143,7 +140,7 @@ const NO_INCIDENTS: Omit<RoadHazards, "alerts"> = {
 
 function withIncidents(
   held: RoadHazards | undefined,
-  answer: Extract<HazardOutcome, { ok: true }>["incidents"],
+  answer: HazardOutcome["incidents"],
 ): Omit<RoadHazards, "alerts"> {
   if (!answer) return NO_INCIDENTS;
   const { complete, noSource } = answer;
@@ -245,49 +242,47 @@ function approachingAlert({ connectivity, payload }: GroundMobileSession) {
   );
 }
 
+/** The alert to show now, with the distance left to it. */
+export function activeAlertOf(session: GroundMobileSession): ActiveRouteAlert | null {
+  const active = approachingAlert(session);
+  if (!active) return null;
+  const { alert, distanceMeters, warn } = active;
+  const incident = alert.type === "traffic_incident" ? (alert as IncidentAlert) : null;
+  return {
+    id: alert.id,
+    type: alert.type,
+    distanceMeters,
+    warn,
+    ...(incident && { eventType: incident.eventType }),
+    ...(incident?.delaySeconds !== undefined && { delaySeconds: incident.delaySeconds }),
+  };
+}
+
 /**
- * Brings the alert to show in line with where the traveller was at `fixAtMs`,
- * and speaks each one once. The ledger remembers it whether or not the voice was on, so
- * switching it on does not announce what has been on the screen for a while.
+ * Speaks the alert the traveller is approaching, once. The ledger remembers it
+ * whether or not the voice was on, so switching it on does not announce what
+ * has been on the screen for a while.
  */
 export function followHazards(
   session: GroundMobileSession,
-  fixAtMs: number,
   nowMs: number,
 ): { session: GroundMobileSession; effects: SessionEffect[] } {
+  const nothing = { session, effects: [] };
   const active = approachingAlert(session);
-  const { activeAlert: _previous, ...payload } = session.payload;
-  if (!active) return { session: { ...session, payload }, effects: [] };
-
-  const { alert } = active;
-  const incident = alert.type === "traffic_incident" ? (alert as IncidentAlert) : null;
-  const next: GroundMobileSession = {
-    ...session,
-    payload: {
-      ...payload,
-      activeAlert: {
-        id: alert.id,
-        type: alert.type,
-        distanceMeters: active.distanceMeters,
-        warn: active.warn,
-        ...(incident && { eventType: incident.eventType }),
-        ...(incident?.delaySeconds !== undefined && { delaySeconds: incident.delaySeconds }),
-      },
-    },
-  };
-  // Not tied to the route: a new one that passes the same place is no news.
-  const cueId = `${session.sessionId}:alert:${alert.id}`.slice(0, MAX_CUE_ID_LENGTH);
-  const { events } = session.cueLedger;
+  if (!active || SILENT_ALERT_TYPES.has(active.alert.type)) return nothing;
   // A position from a while ago does not tell how far it is now.
-  const late = nowMs - fixAtMs > MAX_CUE_AGE_MS;
-  if (late || SILENT_ALERT_TYPES.has(alert.type) || events.includes(cueId))
-    return { session: next, effects: [] };
+  const seenAtMs = session.payload.coasting ? nowMs : (session.lastAcceptedFix?.timestampMs ?? 0);
+  if (nowMs - seenAtMs > MAX_CUE_AGE_MS) return nothing;
+  // Not tied to the route: a new one that passes the same place is no news.
+  const cueId = `${session.sessionId}:alert:${active.alert.id}`.slice(0, MAX_CUE_ID_LENGTH);
+  const { events } = session.cueLedger;
+  if (events.includes(cueId)) return nothing;
 
-  const text = announcementOf(session, alert, active.distanceMeters);
+  const text = announcementOf(session, active.alert, active.distanceMeters);
   return {
     session: {
-      ...next,
-      cueLedger: { ...session.cueLedger, events: [...events, cueId].slice(-512) },
+      ...session,
+      cueLedger: { ...session.cueLedger, events: appendToLedger(events, [cueId]) },
     },
     effects:
       session.payload.startPackage.settings.voiceEnabled && text.length <= MAX_SPEECH_TEXT_LENGTH
@@ -317,14 +312,15 @@ function announcementOf(
  * knowledge of what the route was planned with.
  */
 export function withoutIncidents(payload: Along): Along {
-  const { activeAlert, startPackage, ...rest } = payload;
+  const { startPackage } = payload;
   const { hazards } = startPackage;
+  if (!hazards?.incidents.length) return payload;
   return {
-    ...rest,
-    ...(activeAlert && activeAlert.type !== "traffic_incident" && { activeAlert }),
-    startPackage: hazards?.incidents.length
-      ? { ...startPackage, hazards: { ...hazards, incidents: [], incidentsComplete: false } }
-      : startPackage,
+    ...payload,
+    startPackage: {
+      ...startPackage,
+      hazards: { ...hazards, incidents: [], incidentsComplete: false },
+    },
   };
 }
 

@@ -16,9 +16,11 @@ import { nth } from "../testing/nth";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
-import { GROUND_MODES, type GroundMode } from "./groundSession";
 
 const NOW = 1_700_000_100_000;
+
+type GroundMode = GroundMobileSession["payload"]["startPackage"]["mode"];
+const GROUND_MODES: GroundMode[] = ["driving", "cycling", "motorcycle", "walking"];
 
 /** A route long enough for the engine to report meaningful progress along it. */
 function longRoute(mode: GroundMode) {
@@ -784,7 +786,7 @@ describe("GroundNavigationProcessor", () => {
     const mutation = processor().processFixes(current, [fixAt(5.5, NOW)], NOW);
     const request = {
       kind: "request-references",
-      requestId: routeFingerprint(route.geometry),
+      routeId: current.payload.startPackage.routeId,
     };
 
     expect((mutation.session as GroundMobileSession).payload.currentSpeedLimit).toBe(50);
@@ -797,6 +799,32 @@ describe("GroundNavigationProcessor", () => {
     expect(
       processor().processFixes(stored.session, [fixAt(5.6, later)], later).effects,
     ).not.toContainEqual(request);
+  });
+
+  describe("an offered route", () => {
+    function offered(divergesAtMeters: number): GroundMobileSession {
+      const current = session();
+      const { startPackage } = current.payload;
+      startPackage.offer = { offerId: "o1", startPackage, savedSeconds: 400, divergesAtMeters };
+      return current;
+    }
+    const offerAfter = (current: GroundMobileSession, fixes: FixInput[]) => {
+      const { session: next } = processor().processFixes(current, fixes, NOW + 20_000);
+      return (next as GroundMobileSession).payload.startPackage.offer?.offerId;
+    };
+
+    it("stands until the traveller has passed the place where it turns off", () => {
+      const at = [fixAt(9, NOW + 19_000), fixAt(10, NOW + 20_000)];
+      expect(offerAfter(offered(1_000), at)).toBe("o1");
+      expect(offerAfter(offered(500), at)).toBeUndefined();
+    });
+
+    it("is withdrawn off the route, from where it does not start", () => {
+      const away = Array.from({ length: 20 }, (_, index) =>
+        fixAt(5, NOW + index * 1_000, { coords: [8.75, 50.2] }),
+      );
+      expect(offerAfter(offered(3_000), away)).toBeUndefined();
+    });
   });
 
   it("sends no second request while one is open", () => {
@@ -867,7 +895,9 @@ describe("GroundNavigationProcessor", () => {
     expect(next.payload.coasting).toBe(false);
     expect(next.payload.currentSpeedLimit).toBeNull();
     expect(next.payload.tickState.offRouteScore).toBe(0);
-    expect(next.lastAcceptedFix).toBeUndefined();
+    // Where the traveller was does not depend on the route; older fixes must not follow it.
+    expect(next.lastAcceptedFix).toEqual(advanced.lastAcceptedFix);
+    expect(next.payload.startPackage.routeId).not.toBe(advanced.payload.startPackage.routeId);
   });
 
   it("refuses a replacement that changes mode", () => {

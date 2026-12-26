@@ -61,7 +61,7 @@ export function useTripStopsChange() {
           !controller.signal.aborted &&
           pending.current === own &&
           current.tripSessionId === store.tripSessionId &&
-          current.tripFingerprint === store.tripFingerprint &&
+          current.tripPlanId === store.tripPlanId &&
           wanted()
         );
       };

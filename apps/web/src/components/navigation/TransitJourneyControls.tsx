@@ -30,6 +30,8 @@ export function TransitJourneyControls({
   const t = useTranslations("navigation");
   const now = useNow(5000);
   const liveUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
+  // The vehicle may be followed again while the itinerary cannot be refreshed any more.
+  const itineraryLive = useNavigationStore((s) => s.itineraryLive);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const p = useNavigationStore((s) => s.transitProgress);
@@ -141,7 +143,7 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && !liveUnavailable
+                ride.realtime && itineraryLive && !liveUnavailable
                   ? "departureLive"
                   : !ride.realtime && !timeChanged
                     ? "departureScheduled"

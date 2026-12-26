@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { MobileRuntimeProvider, useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { CHANNEL_GLOBAL } from "./mobileShellEnvironment";
-import { useMobileRuntime, useNavigationModeAvailable } from "./useMobileRuntime";
+import { useMobileRuntime } from "./useMobileRuntime";
 
 const NONCE = "nonce-abc";
 
@@ -74,8 +74,6 @@ function Probe() {
   const runtime = useMobileRuntime();
   const { pageTrip, awaitsTrip } = useMobileRuntimeContext();
   const revision = useNavigationStore((s) => s.tripRevision);
-  const ground = useNavigationModeAvailable("ground");
-  const transit = useNavigationModeAvailable("transit");
   return (
     <div>
       <span data-testid="state">{runtime.state}</span>
@@ -83,8 +81,6 @@ function Probe() {
       <span data-testid="awaits-trip">{String(awaitsTrip)}</span>
       <span data-testid="in-shell">{String(runtime.isInstalledShell)}</span>
       <span data-testid="microphone">{String(runtime.features.microphone)}</span>
-      <span data-testid="ground">{String(ground)}</span>
-      <span data-testid="transit">{String(transit)}</span>
       <span data-testid="revision">{revision ?? "none"}</span>
     </div>
   );
@@ -110,8 +106,6 @@ describe("MobileRuntimeProvider in an ordinary browser", () => {
     expect(text("page-trip")).toBe("true");
     expect(text("in-shell")).toBe("false");
     expect(text("microphone")).toBe("true");
-    expect(text("ground")).toBe("true");
-    expect(text("transit")).toBe("true");
   });
 
   it("leaves page zoom alone", () => {
@@ -151,17 +145,14 @@ describe("MobileRuntimeProvider inside the shell", () => {
     }
   });
 
-  it("reports only the modes the shell actually has a processor for", async () => {
+  it("leaves the trip to a shell that answers", async () => {
     const shell = shellScope();
     mount(shell.scope);
 
     deliverHello(shell);
 
-    await waitFor(() => expect(text("ground")).toBe("true"));
-    expect(text("state")).toBe("native-compatible");
+    await waitFor(() => expect(text("state")).toBe("native-compatible"));
     expect(text("page-trip")).toBe("false");
-    // Claiming transit would strand the rider on a session nothing can advance.
-    expect(text("transit")).toBe("false");
   });
 
   it("reports an old shell as incompatible, never as a browser", async () => {
@@ -181,7 +172,6 @@ describe("MobileRuntimeProvider inside the shell", () => {
 
     await waitFor(() => expect(text("state")).toBe("native-incompatible"));
     expect(text("page-trip")).toBe("false");
-    expect(text("ground")).toBe("false");
   });
 
   it("reports a shell with no transport as an error, never as a browser", async () => {
@@ -210,12 +200,11 @@ describe("MobileRuntimeProvider read model", () => {
     sentAtMs: 1_700_000_000_000,
     payload: {
       snapshot: {
-        version: 1,
         type: "full",
         kind: "ground",
         sessionId: "s1",
         revision: 4,
-        routeFingerprint: "route-a",
+        routeId: "route-a",
         status: "active",
         ...overrides,
       },
@@ -228,7 +217,7 @@ describe("MobileRuntimeProvider read model", () => {
     await waitFor(() => expect(text("revision")).toBe("4"));
     shell.sent.length = 0;
 
-    shell.deliver(snapshot({ type: "progress", revision: 20, kind: undefined }));
+    shell.deliver(snapshot({ type: "progress", revision: 20 }));
 
     await waitFor(() => expect(text("revision")).toBe("20"));
     expect(shell.sent).toEqual([]);
@@ -240,9 +229,7 @@ describe("MobileRuntimeProvider read model", () => {
     await waitFor(() => expect(text("revision")).toBe("4"));
     shell.sent.length = 0;
 
-    shell.deliver(
-      snapshot({ type: "progress", revision: 5, kind: undefined, routeFingerprint: "route-b" }),
-    );
+    shell.deliver(snapshot({ type: "progress", revision: 5, routeId: "route-b" }));
 
     await waitFor(() => expect(shell.sent.length).toBeGreaterThan(0));
     expect(JSON.parse(nth(shell.sent, 0)).type).toBe("snapshot.request");
@@ -255,7 +242,7 @@ describe("MobileRuntimeProvider read model", () => {
     await waitFor(() => expect(text("revision")).toBe("9"));
     shell.sent.length = 0;
 
-    shell.deliver(snapshot({ type: "progress", revision: 3, kind: undefined }));
+    shell.deliver(snapshot({ type: "progress", revision: 3 }));
 
     expect(text("revision")).toBe("9");
     expect(shell.sent).toEqual([]);
@@ -287,12 +274,11 @@ describe("MobileRuntimeProvider store integration", () => {
     sentAtMs: 1_700_000_000_000,
     payload: {
       snapshot: {
-        version: 1,
         type: "full",
         kind: "ground",
         sessionId: "s1",
         revision: 4,
-        routeFingerprint: "route-a",
+        routeId: "route-a",
         status: "active",
         route: { geometry: [[8.68, 50.11]] },
         alternatives: [],
@@ -300,7 +286,6 @@ describe("MobileRuntimeProvider store integration", () => {
         offRoute: false,
         coasting: false,
         currentSpeedLimit: 50,
-        permissionMode: "background",
         ...overrides,
       },
     },
@@ -314,10 +299,10 @@ describe("MobileRuntimeProvider store integration", () => {
     const transit = (revision: number, departure: string) =>
       snapshot({
         kind: "transit",
-        routeFingerprint: undefined,
+        routeId: undefined,
         itineraryFingerprint: "bus-21",
         revision,
-        liveStatus: { refresh: "broken", hasLiveToken: true },
+        liveStatus: { refresh: "broken", itineraryLive: true },
         itinerary: {
           legs: [{ startTime: departure, scheduledStartTime: "2026-11-06T08:44:00Z" }],
           endTime: revision === 8 ? "2026-11-06T09:01:00Z" : "2026-11-06T09:00:00Z",
@@ -370,21 +355,13 @@ describe("MobileRuntimeProvider store integration", () => {
       currentSpeedLimit: 50,
       progress: { alongMeters: 100 },
     });
-    shell.deliver(
-      snapshot({ type: "progress", revision: 5, kind: undefined, progress: { alongMeters: 200 } }),
-    );
+    shell.deliver(snapshot({ type: "progress", revision: 5, progress: { alongMeters: 200 } }));
     await waitFor(() => expect(text("revision")).toBe("5"));
     expect(useNavigationStore.getState().progress).toEqual({ alongMeters: 200 });
-    shell.deliver(
-      snapshot({ type: "progress", revision: 6, kind: undefined, progress: { alongMeters: 300 } }),
-    );
+    shell.deliver(snapshot({ type: "progress", revision: 6, progress: { alongMeters: 300 } }));
 
-    shell.deliver(
-      snapshot({ type: "progress", revision: 7, kind: undefined, progress: { alongMeters: 400 } }),
-    );
-    shell.deliver(
-      snapshot({ type: "progress", revision: 8, kind: undefined, progress: { alongMeters: 500 } }),
-    );
+    shell.deliver(snapshot({ type: "progress", revision: 7, progress: { alongMeters: 400 } }));
+    shell.deliver(snapshot({ type: "progress", revision: 8, progress: { alongMeters: 500 } }));
     await waitFor(() => expect(text("revision")).toBe("8"));
     const renderPhaseUpdates = errors.mock.calls.filter((call) =>
       String(call[0]).includes("while rendering a different component"),
@@ -425,7 +402,7 @@ describe("MobileRuntimeProvider store integration", () => {
     const transit = (overrides: Record<string, unknown>) =>
       snapshot({
         kind: "transit",
-        routeFingerprint: undefined,
+        routeId: undefined,
         itineraryFingerprint: "trip",
         itinerary: { legs: [] },
         transitProgress: p,

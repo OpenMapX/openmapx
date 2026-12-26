@@ -1,12 +1,12 @@
 import {
   freshTransitTickState,
+  itineraryTimeMs,
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,
   type TransitMobileSession,
   type TransitNavigationStartPackage,
   transitStartPackageSchema,
 } from "@openmapx/core/navigation";
-import { itineraryTimeMs } from "../alerts/AlightAlertPolicy";
 import type { LocationProfileKind } from "../location/profileKinds";
 
 /**
@@ -24,6 +24,9 @@ export type TransitPackageError =
 export type TransitPackageResult =
   | { ok: true; startPackage: TransitNavigationStartPackage }
   | { ok: false; code: TransitPackageError };
+
+/** What the session's schema stores. */
+const MAX_REFRESH_TOKEN_LENGTH = 4_096;
 
 interface LegLike {
   mode?: string;
@@ -60,6 +63,16 @@ export function validateTransitStartPackage(value: unknown): TransitPackageResul
   return { ok: true, startPackage: { ...startPackage, captures } };
 }
 
+/** The one-time token an itinerary is refreshed with, or null without one that can be used. */
+export function refreshTokenOf(itinerary: object): string | null {
+  const { refreshToken } = itinerary as { refreshToken?: unknown };
+  return typeof refreshToken === "string" &&
+    refreshToken.length > 0 &&
+    refreshToken.length <= MAX_REFRESH_TOKEN_LENGTH
+    ? refreshToken
+    : null;
+}
+
 export interface TransitSessionIdentity {
   sessionId: string;
   permissionMode: "background" | "foreground-only";
@@ -76,8 +89,7 @@ export function createTransitPreparingSession(
   identity: TransitSessionIdentity,
   nowMs: number,
 ): TransitMobileSession {
-  const itinerary = startPackage.itinerary as { refreshToken?: unknown };
-  const refreshToken = typeof itinerary.refreshToken === "string" ? itinerary.refreshToken : null;
+  const refreshToken = refreshTokenOf(startPackage.itinerary);
 
   return {
     schemaVersion: MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,

@@ -56,7 +56,7 @@ describe("voice guidance switched off and on during a trip", () => {
         { sessionId, revision: await currentRevision() },
       );
 
-      expect(reply?.type).toBe("snapshot.update");
+      expect(reply?.type).toBe("session.updated");
       expect(harness.phone.speech.stops).toBeGreaterThan(stopsBefore);
       const spokenWhileMuted = harness.phone.speech.cueIds.length;
       await driveStraightRoute(harness, 120, 150);
@@ -82,7 +82,7 @@ describe("voice guidance switched off and on during a trip", () => {
       { sessionId, revision: acknowledged },
     );
 
-    expect(reply?.type).toBe("snapshot.update");
+    expect(reply?.type).toBe("session.updated");
     const session = await harness.session();
     expect(session?.kind === "ground" && session.payload.startPackage.settings.voiceEnabled).toBe(
       false,

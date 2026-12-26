@@ -1,5 +1,5 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
-import type { CommandResponse } from "@openmapx/navigation-session";
+import type { BridgeReply } from "../bridge/bridgePort";
 import { withPermissionPrompt } from "../permissions/permissionPromptLock";
 import {
   createFakePhone,
@@ -28,7 +28,7 @@ function heldAuxiliary() {
   const answered = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const handler = async (command: WebToNativeMessage): Promise<CommandResponse | null> => {
+  const handler = async (command: WebToNativeMessage): Promise<BridgeReply | null> => {
     asked.push(command.type);
     await answered;
     return {

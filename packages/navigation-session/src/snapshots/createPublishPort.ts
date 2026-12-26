@@ -1,13 +1,9 @@
-import type { NativeToWebPayload, TransitFullSnapshot } from "@openmapx/core/navigation";
 import type { PublishPort } from "../effects";
+import type { PagePort } from "../navigationCoordinatorTypes";
 import type { NavigationSessionStore } from "../sessionStore";
 import { groundFullSnapshot, groundProgressSnapshot } from "./groundSnapshot";
 import { SnapshotPublisher } from "./SnapshotPublisher";
-import {
-  alightAvailability,
-  transitFullSnapshot,
-  transitProgressSnapshot,
-} from "./transitSnapshot";
+import { transitFullSnapshot, transitProgressSnapshot } from "./transitSnapshot";
 
 /**
  * The publish side of the effect runner.
@@ -20,8 +16,7 @@ import {
 
 export interface PublishPortDeps {
   repository: NavigationSessionStore;
-  /** Sends the page a message; false when no document can receive it. */
-  send(type: "snapshot.update", payload: NativeToWebPayload<"snapshot.update">): boolean;
+  show: PagePort["show"];
   now: () => number;
   progressIntervalMs?: number;
   reconcileSurface?: () => Promise<void>;
@@ -36,12 +31,11 @@ export interface PublishPortHandle {
 
 export function createPublishPort(deps: PublishPortDeps): PublishPortHandle {
   const publisher = new SnapshotPublisher({
-    deliver: (snapshot) => deps.send("snapshot.update", { snapshot }),
+    deliver: (snapshot) => deps.show(snapshot),
     now: deps.now,
     progressIntervalMs: deps.progressIntervalMs,
   });
 
-  let lastAvailability: TransitFullSnapshot["alightAlertAvailability"] | undefined;
   const port: PublishPort = {
     snapshot: async (immediate) => {
       // Independent of bridge availability, including a terminal/no-row state.
@@ -52,26 +46,20 @@ export function createPublishPort(deps: PublishPortDeps): PublishPortHandle {
         // Another screen's failure must not suppress this one.
       }
       const session = await deps.repository.loadActive(deps.now());
-      if (!session) return;
+      // A page learns of a trip once it has started, by the answer to its command.
+      if (!session || session.status === "preparing") return;
 
       // A full snapshot for anything that changed what the page is rendering
       // against; a delta for ordinary movement along something it already has.
-      if (session.kind === "ground") {
-        publisher.offer(immediate ? groundFullSnapshot(session) : groundProgressSnapshot(session), {
-          immediate,
-        });
-        return;
-      }
-
-      // Progress deltas do not carry alert availability. Send a full snapshot
-      // on loss or recovery even if this was an otherwise ordinary fix.
-      const availability = await alightAvailability(session, deps.repository, deps.now());
-      const full = immediate || lastAvailability !== availability;
-      const snapshot = full
-        ? transitFullSnapshot(session, availability)
-        : transitProgressSnapshot(session);
-      if (publisher.offer(snapshot, { immediate: full }) === "sent")
-        lastAvailability = availability;
+      const snapshot =
+        session.kind === "ground"
+          ? immediate
+            ? groundFullSnapshot(session)
+            : groundProgressSnapshot(session)
+          : immediate
+            ? transitFullSnapshot(session)
+            : transitProgressSnapshot(session);
+      publisher.offer(snapshot, { immediate });
     },
   };
 

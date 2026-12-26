@@ -1,3 +1,4 @@
+import { countryCodeOf } from "../navigation/routeCountries";
 import type { LngLat } from "../types/geometry";
 import { type ApiClient, type ApiRequestOptions, apiClient } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
@@ -16,5 +17,5 @@ export async function fetchCountry(
     { lat: String(lat), lng: String(lng) },
     options,
   );
-  return countryCode ?? null;
+  return countryCodeOf(countryCode);
 }

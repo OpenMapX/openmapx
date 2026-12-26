@@ -7,8 +7,7 @@ import {
   navigationRouteSchema,
 } from "@openmapx/core/navigation";
 import { fetchDirections } from "@openmapx/core/navigation/api";
-import type { NavigationCoordinator, NavigationStartContext } from "@openmapx/navigation-session";
-import { isUpdateRequired } from "@openmapx/navigation-session";
+import { type CarTripStart, isUpdateRequired, type TripReply } from "@openmapx/navigation-session";
 import { createNativeApiClient } from "../api/nativeApiClient";
 import { createLocationDriver } from "../location/createLocationDriver";
 import { carRowCredit, distinctReceipts, plannedLimitCredits } from "./carRowCredit";
@@ -37,6 +36,9 @@ export function carPlanError(error: unknown): CarPlanError {
   return "unavailable";
 }
 
+/** Starts a trip from the car, and stores it with the trips of the selected server. */
+export type StartCarTrip = (start: Omit<CarTripStart, "commit">) => Promise<TripReply>;
+
 /** Network work runs outside the coordinator queue and loses authority on stop/supersede. */
 export class CarRoutePlanner {
   private generation = 0;
@@ -44,8 +46,9 @@ export class CarRoutePlanner {
   private candidates: (GroundNavigationStartPackage | null)[] = [];
   constructor(
     private readonly apiOrigin: string,
-    private readonly coordinator: () => Promise<NavigationCoordinator>,
-    private readonly context: () => NavigationStartContext,
+    private readonly startTrip: StartCarTrip,
+    /** Whether the car's host and the operating system let a trip start now. */
+    private readonly allowed: () => boolean,
   ) {}
   cancel() {
     this.generation++;
@@ -177,10 +180,12 @@ export class CarRoutePlanner {
     const candidate = this.candidates[index];
     const generation = this.generation;
     if (!candidate) return null;
-    const coordinator = await this.coordinator();
-    const valid = () =>
-      generation === this.generation && candidate === this.candidates[index] && authorized();
-    if (!valid()) return null;
-    return coordinator.startCarTrip(candidate, this.context, valid, replaceSessionId);
+    return this.startTrip({
+      startPackage: candidate,
+      allowed: this.allowed,
+      valid: () =>
+        generation === this.generation && candidate === this.candidates[index] && authorized(),
+      ...(replaceSessionId === undefined ? {} : { replaceSessionId }),
+    });
   }
 }

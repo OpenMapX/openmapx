@@ -149,6 +149,9 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
 
   it("leads with where to get off, and how far that is, once aboard", () => {
     const leg = { ...freshLeg(), endTime: new Date(Date.now() + 5 * 60_000).toISOString() };
+    showTransitTrip(tripAlong(leg), {
+      transitCaptures: useNavigationStore.getState().transitCaptures,
+    });
     render(<TransitLegBanner leg={leg} legIndex={0} transitProgress={progressAt(0.0005)} />);
     expect(screen.getByText("alightAt")).toBeTruthy();
     expect(screen.getByText("rideRemaining")).toBeTruthy();

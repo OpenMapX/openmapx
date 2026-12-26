@@ -129,9 +129,10 @@ describe("car surface protocol", () => {
           payload: {
             snapshot: {
               type: "full",
+              kind: "ground",
               sessionId: "s",
               revision: 1,
-              routeFingerprint: "f",
+              routeId: "f",
               route: { geometry: Array.from({ length: MAX_TOTAL_COORDINATES + 1 }, () => [0, 0]) },
             },
           },

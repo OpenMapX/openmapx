@@ -4,7 +4,6 @@ import {
   type GroundMobileSession,
   type GuidedRoute,
   type MobileNavigationSession,
-  routeFingerprint,
 } from "@openmapx/core/navigation";
 import type { ProcessorMutation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
@@ -20,40 +19,46 @@ import type { ReferenceOutcome } from "./GroundReferenceService";
 const PREFETCH_METERS = 5_000;
 /** While that stretch is missing, ask again after this much progress. */
 const RETRY_METERS = 2_000;
+/** A traffic light at the border of two stretches is found in both, not quite at the same place. */
+const SAME_SIGNAL_METERS = 1;
 
 /** How far along the route its roads are known. */
 export function coveredMeters({ signalSpans }: GuidedRoute): number {
   return signalSpans?.at(-1)?.to ?? 0;
 }
 
-/** The request for a route nothing is known about yet, keyed by its fingerprint. */
+/** The request for a route nothing is known about yet. */
 export function referenceRequestEffects(session: MobileNavigationSession): SessionEffect[] {
   if (session.kind !== "ground") return [];
   const { startPackage } = session.payload;
   if (startPackage.signalsAlong !== undefined) return [];
-  return [{ kind: "request-references", requestId: routeFingerprint(startPackage.route.geometry) }];
+  return [{ kind: "request-references", routeId: startPackage.routeId }];
 }
 
 /**
  * The request for the stretch behind the known one, on a route longer than one
- * answer. The session keeps where it last asked, so a position that drifts back
- * and forth while the driver stands still does not ask again.
+ * answer or when the first one failed. The session keeps where it last asked, so
+ * a position that drifts back and forth while the driver stands still does not
+ * ask again.
  */
 export function askForNextReferences(session: GroundMobileSession): {
   session: GroundMobileSession;
   effects: SessionEffect[];
 } {
   const nothing = { session, effects: [] };
-  const { startPackage, referencesAskedAtMeters: askedAt } = session.payload;
+  const { startPackage, referencesAskedAtMeters: askedAt, referencesFailed } = session.payload;
   const covered = coveredMeters(startPackage);
   const along = alongMeters(session);
-  if (covered === 0 || along === null || along < covered - PREFETCH_METERS) return nothing;
+  if (along === null || session.connectivity === "offline") return nothing;
+  // Until it has failed, the first request is still under way.
+  if (covered === 0 && !referencesFailed) return nothing;
+  if (along < (covered === 0 ? RETRY_METERS : covered - PREFETCH_METERS)) return nothing;
   if (askedAt !== undefined && along < askedAt + RETRY_METERS) return nothing;
   const { geometry } = startPackage.route;
   if (covered >= (cumulativeDistances(geometry).at(-1) ?? 0)) return nothing;
   return {
     session: { ...session, payload: { ...session.payload, referencesAskedAtMeters: along } },
-    effects: [{ kind: "request-references", requestId: routeFingerprint(geometry) }],
+    effects: [{ kind: "request-references", routeId: startPackage.routeId }],
   };
 }
 
@@ -81,24 +86,17 @@ function withSpeedLimits(
 
 /**
  * The mutation that adds an answer to what is known about the route, or null
- * when it belongs to another session or route or changes nothing. After a
- * failure prompts stay plain, and the page can say that data is missing.
+ * when it belongs to another route. After a failure prompts stay plain, and the
+ * page can say that data is missing.
  */
 export function applyGroundReferences(
   session: MobileNavigationSession,
   outcome: ReferenceOutcome,
   nowMs: number,
 ): ProcessorMutation | null {
-  if (session.kind !== "ground" || session.status !== "active") return null;
-  if (session.sessionId !== outcome.sessionId) return null;
-  const { startPackage, referencesFailed: failedBefore = false } = session.payload;
-  const fingerprint = routeFingerprint(startPackage.route.geometry);
-  if (fingerprint !== outcome.requestId) return null;
-  if (!outcome.ok && (outcome.code === "aborted" || outcome.code === "unsupported")) return null;
-
-  const referencesFailed = !outcome.ok || !outcome.signalSpans;
-  const guided = outcome.ok ? withReferences(startPackage, outcome) : startPackage;
-  if (guided === startPackage && referencesFailed === failedBefore) return null;
+  if (session.kind !== "ground") return null;
+  const { startPackage } = session.payload;
+  if (startPackage.routeId !== outcome.routeId) return null;
   const { hazardsAsked, ...payload } = session.payload;
   // A camera is held back until the countries on the way to it are known, and
   // where they are not, they are looked up with the next answer about hazards.
@@ -110,8 +108,8 @@ export function applyGroundReferences(
       updatedAtMs: nowMs,
       payload: {
         ...payload,
-        startPackage: guided,
-        referencesFailed,
+        startPackage: withReferences(startPackage, outcome),
+        referencesFailed: !outcome.signalSpans,
         ...(hazardsAsked && !awaited && { hazardsAsked }),
       },
     },
@@ -128,25 +126,31 @@ function withReferences(
     countries,
     approachWayIds,
     landmarkReferences,
-  }: Extract<ReferenceOutcome, { ok: true }>,
+  }: ReferenceOutcome,
 ): GuidedRoute {
   // A stretch that is answered twice must not have its lights counted twice.
   const further = signalSpans?.[0] && signalSpans[0].from >= coveredMeters(guided);
+  const lastSignal = guided.signalsAlong?.at(-1) ?? Number.NEGATIVE_INFINITY;
   const known = guided.landmarkReferences ?? [];
   const landmarks = (landmarkReferences ?? []).filter(
     ({ stepIndex }) => !known.some((landmark) => landmark.stepIndex === stepIndex),
   );
   return {
     ...guided,
-    routeCountries: appendCountrySpans(
-      guided.routeCountries ?? [],
-      cumulativeDistances(guided.route.geometry),
-      countries.startIndex,
-      countries.byPoint,
-    ),
+    ...(countries && {
+      routeCountries: appendCountrySpans(
+        guided.routeCountries ?? [],
+        cumulativeDistances(guided.route.geometry),
+        countries.startIndex,
+        countries.byPoint,
+      ),
+    }),
     ...(speedLimits && { speedLimits: withSpeedLimits(guided, speedLimits) }),
     ...(further && {
-      signalsAlong: [...(guided.signalsAlong ?? []), ...(signalsAlong ?? [])],
+      signalsAlong: [
+        ...(guided.signalsAlong ?? []),
+        ...(signalsAlong ?? []).filter((at) => at > lastSignal + SAME_SIGNAL_METERS),
+      ],
       signalSpans: [...(guided.signalSpans ?? []), ...signalSpans],
     }),
     ...(approachWayIds && { approachWayIds: { ...guided.approachWayIds, ...approachWayIds } }),

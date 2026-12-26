@@ -43,7 +43,6 @@ describe("applyNativeDeepLink", () => {
     replaceSearch: vi.fn(),
     notify: vi.fn(),
     showActiveNavigation: vi.fn(),
-    requestSnapshot: vi.fn(),
   });
 
   it("applies a map link through the machinery the browser already uses", () => {
@@ -57,14 +56,12 @@ describe("applyNativeDeepLink", () => {
     expect(d.showActiveNavigation).not.toHaveBeenCalled();
   });
 
-  it("reconciles before showing the running trip", () => {
+  it("asks once for the trip that is running", () => {
     const d = deps();
 
     applyNativeDeepLink({ kind: "active-navigation" }, d);
 
-    // The page may have reloaded while the trip kept running natively.
-    expect(d.requestSnapshot).toHaveBeenCalled();
-    expect(d.showActiveNavigation).toHaveBeenCalled();
+    expect(d.showActiveNavigation).toHaveBeenCalledOnce();
     expect(d.replaceSearch).not.toHaveBeenCalled();
   });
 });

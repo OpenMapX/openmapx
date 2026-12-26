@@ -81,7 +81,7 @@ afterEach(() => {
 });
 it("repairs walking to the same stop without replacing the selected bus", async () => {
   start();
-  const { tripFingerprint } = useNavigationStore.getState();
+  const { tripPlanId } = useNavigationStore.getState();
   const route = {
     mode: "walking",
     geometry: [
@@ -110,7 +110,7 @@ it("repairs walking to the same stop without replacing the selected bus", async 
   expect(sentToPageTrip).toEqual([
     {
       type: "transit.walk-route",
-      payload: { itineraryFingerprint: tripFingerprint, legIndex: 0, route },
+      payload: { itineraryFingerprint: tripPlanId, legIndex: 0, route },
     },
   ]);
   await waitFor(() => expect(result.current).toBe("idle"));

@@ -42,11 +42,8 @@ async function check(
     },
   } as unknown as ApiClient;
   const session = drivingAt(along, options);
-  const outcome = await new GroundRouteCheckService({ client }).request({
-    requestId: routeIdOf(session),
-    session,
-    offers,
-  });
+  const outcome = await new GroundRouteCheckService({ client }).request({ session, offers });
+  if (outcome) expect(outcome.routeId).toBe(routeIdOf(session));
   return { outcome, calls };
 }
 
@@ -58,7 +55,6 @@ describe("GroundRouteCheckService", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ mode: "driving", provider: "traffic-router", heading: "90" });
     expect(outcome).toMatchObject({
-      ok: true,
       fromMeters: 20_000,
       remainingSeconds: 6_000,
       trafficKnown: true,
@@ -75,7 +71,7 @@ describe("GroundRouteCheckService", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]?.waypoints?.split(";")).toHaveLength(3);
     expect(outcome).toMatchObject({ remainingSeconds: 5_500, trafficKnown: true });
-    expect(outcome.ok && outcome.divergent).toHaveLength(1);
+    expect(outcome?.divergent).toHaveLength(1);
   });
 
   it("compares by the plan's own time when the router knows no traffic", async () => {
@@ -94,13 +90,8 @@ describe("GroundRouteCheckService", () => {
     expect((await check([{ routes: [] }], { ...short, ...known })).calls).toHaveLength(1);
   });
 
-  it("reports a failure without its message", async () => {
+  it("has no answer after a failure", async () => {
     const { outcome } = await check([new Error("https://example.org/?waypoints=8,50")], {});
-    expect(outcome).toEqual({
-      ok: false,
-      requestId: expect.any(String),
-      sessionId: "session-1",
-      code: "network",
-    });
+    expect(outcome).toBeNull();
   });
 });

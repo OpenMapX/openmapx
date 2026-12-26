@@ -69,25 +69,34 @@ export async function replayTrip(
   commands: TripCommands,
   pageTrip: PageTripChannel,
 ): Promise<void> {
+  // One that cannot be replayed must not end the trip under way.
+  const recorded = recordedTrip(recording.route, recording);
+  const reroutes = recording.reroutes.map(({ afterFixCount, route }) => ({
+    afterFixCount,
+    trip: recordedTrip(route, recording),
+  }));
   const replay = new AbortController();
   // Until its trip has ended, the page leaves the positions to the replay.
   useNavRecordingStore.setState({ replay });
   try {
     if (useNavigationStore.getState().status !== "idle") await commands.stop();
-    const { sessionId } = await commands.start(recordedTrip(recording.route, recording), () =>
-      pageTrip.belongsTo(undefined),
-    );
+    const sessionId = await commands.start(recorded, {
+      prepared: () => pageTrip.belongsTo(undefined),
+    });
     const running = () =>
       !replay.signal.aborted &&
       useNavigationStore.getState().tripSessionId === sessionId &&
       useNavigationStore.getState().status !== "arrived";
+    // Ending the trip ends the replay at once, however long the next pause is.
+    const unsubscribe = useNavigationStore.subscribe(() => {
+      if (!running()) replay.abort();
+    });
 
     try {
-      const reroutes = [...recording.reroutes];
       for (const [i, fix] of recording.fixes.entries()) {
         while (running() && reroutes[0] && reroutes[0].afterFixCount <= i) {
-          const { route } = reroutes.shift() as (typeof reroutes)[number];
-          await commands.replaceRoute(recordedTrip(route, recording), running);
+          const { trip } = reroutes.shift() as (typeof reroutes)[number];
+          await commands.replaceRoute(trip, running);
         }
         if (!running()) break;
         // The trip lives now, not when it was recorded.
@@ -103,6 +112,7 @@ export async function replayTrip(
         await pause(Math.min(gap, MAX_GAP_MS), replay.signal);
       }
     } finally {
+      unsubscribe();
       const { tripSessionId, status } = useNavigationStore.getState();
       if (tripSessionId === sessionId && status !== "arrived") {
         await commands.stop();

@@ -75,8 +75,6 @@ export interface RouteOffer {
   offerId: string;
   route: Route;
   savedSeconds: number;
-  /** When it is taken without an answer; absent when it waits for one. */
-  acceptAtMs?: number;
 }
 
 /** What moves with the traveller. */
@@ -102,6 +100,8 @@ interface TripPosition {
   rerouteFailedNonce: number;
   /** True when live incidents/traffic/alerts are not known to be current. */
   liveDataUnavailable: boolean;
+  /** Whether the itinerary itself is still refreshed, and not only the stops of its rides. */
+  itineraryLive: boolean;
 }
 
 /** What a trip follows, and what is known about it. */
@@ -112,6 +112,8 @@ interface TripDescription {
   parkingLeg: boolean;
   mode: TravelMode;
   route: Route | null;
+  /** How many stops the route still visits, the destination included. */
+  stopCount: number;
   /** The followed route first, then the alternatives the user can switch to. */
   routes: Route[];
   /** Whether the active route is still the driver's explicit choice. */
@@ -148,8 +150,8 @@ interface TripDescription {
 interface TripIdentity {
   sessionId: string;
   revision: number;
-  /** Identifies the route or itinerary the revisions are counted against. */
-  fingerprint: string;
+  /** Names the route or itinerary followed; a position counts only for that one. */
+  planId: string;
 }
 
 /** A whole trip, in the shape the navigation UI reads. What it leaves out is unknown. */
@@ -185,8 +187,8 @@ interface NavigationState extends TripDescription, TripPosition {
   tripSessionId: string | null;
   /** The last revision of the trip that is shown, or null. */
   tripRevision: number | null;
-  /** The route/itinerary those revisions are counted against. */
-  tripFingerprint: string | null;
+  /** Names the route or itinerary followed, so that another one is told from it. */
+  tripPlanId: string | null;
   cameraMode: CameraMode;
   voiceEnabled: boolean;
   keepScreenOn: boolean;
@@ -219,17 +221,18 @@ interface NavigationState extends TripDescription, TripPosition {
 
 type TripState = TripDescription &
   TripPosition &
-  Pick<NavigationState, "tripSessionId" | "tripRevision" | "tripFingerprint" | "cameraMode">;
+  Pick<NavigationState, "tripSessionId" | "tripRevision" | "tripPlanId" | "cameraMode">;
 
 const NO_TRIP: TripState = {
   tripSessionId: null,
   tripRevision: null,
-  tripFingerprint: null,
+  tripPlanId: null,
   kind: "ground",
   journey: null,
   parkingLeg: false,
   mode: "driving",
   route: null,
+  stopCount: 1,
   routes: [],
   routeSelectionIntent: "automatic",
   routeProvider: null,
@@ -256,6 +259,7 @@ const NO_TRIP: TripState = {
   rerouteUnavailable: false,
   rerouteFailedNonce: 0,
   liveDataUnavailable: false,
+  itineraryLive: false,
   cameraMode: "follow",
 };
 
@@ -274,11 +278,11 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   voiceEnabled: readBoolPref(VOICE_STORAGE_KEY, true),
   keepScreenOn: readBoolPref(KEEP_SCREEN_ON_STORAGE_KEY, true),
 
-  applyTripSnapshot: ({ sessionId, revision, fingerprint, ...trip }) => {
+  applyTripSnapshot: ({ sessionId, revision, planId, ...trip }) => {
     const current = get();
     const sameTrip = current.tripSessionId === sessionId;
     if (sameTrip && revision < (current.tripRevision ?? 0)) return "stale";
-    const sameRoute = sameTrip && current.tripFingerprint === fingerprint;
+    const sameRoute = sameTrip && current.tripPlanId === planId;
     const roadConditionImpact =
       expireRoadConditionRouteImpact(trip.roadConditionImpact ?? undefined, Date.now()) ?? null;
     // What the driver did on the page during this trip stays: the trip does not know of it.
@@ -293,17 +297,17 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         trip.liveDataUnavailable === true || roadConditionImpact?.availability === "expired",
       tripSessionId: sessionId,
       tripRevision: revision,
-      tripFingerprint: fingerprint,
+      tripPlanId: planId,
     });
     armRoadConditionLeaseTimer(roadConditionImpact);
     return "applied";
   },
 
-  applyTripProgress: ({ sessionId, revision, fingerprint, ...moved }) => {
+  applyTripProgress: ({ sessionId, revision, planId, ...moved }) => {
     const current = get();
     const sameTrip = current.tripSessionId === sessionId;
     if (sameTrip && revision <= (current.tripRevision ?? 0)) return "stale";
-    if (!sameTrip || current.tripFingerprint !== fingerprint) return "needs-full-snapshot";
+    if (!sameTrip || current.tripPlanId !== planId) return "needs-full-snapshot";
     const expired = current.roadConditionImpact?.availability === "expired";
     set({ ...moved, ...(expired && { liveDataUnavailable: true }), tripRevision: revision });
     return "applied";

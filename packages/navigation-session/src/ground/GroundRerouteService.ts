@@ -1,58 +1,42 @@
 import {
   type GroundMobileSession,
+  type GroundNavigationStartPackage,
+  type LngLat,
+  navOptionsForMode,
   REROUTE_REQUEST_TIMEOUT_MS,
   remainingWaypoints,
   rerouteCandidate,
   visitedRouteMeters,
 } from "@openmapx/core/navigation";
-import {
-  type ApiClient,
-  type ApiRequestOptions,
-  fetchDirections,
-  isApiRequestAbortedError,
-} from "@openmapx/core/navigation/api";
-import { isUpdateRequired } from "../apiErrors";
+import { type ApiClient, fetchDirections } from "@openmapx/core/navigation/api";
+import { RemoteRequests, type RequestFailure } from "../remoteRequests";
 import { tripDirections, tripOnRoute } from "./groundDirections";
 
 /**
  * Asking the server for a new route, from outside the coordinator's queue.
  *
- * A reroute is the only navigation operation that waits on a socket. Running it
- * inside the serialised queue would stall every location fix behind a request
- * that might take fifteen seconds, so it happens here and its *result* re-enters
- * as an ordinary command bound to the session and revision it was computed from.
- * A result for a session that has since stopped, or a route that has since been
- * replaced, is discarded rather than applied.
+ * Running the request inside the serialised queue would stall every location
+ * fix behind it, so it happens here and its *result* re-enters as an ordinary
+ * mutation bound to the request the session waits for. A result for a session
+ * that has since stopped, or a request that a newer one took the place of, is
+ * discarded rather than applied.
  *
- * The request itself is deliberately unauthenticated: it goes to the compiled
- * API origin with `credentials: "omit"`, so no WebView cookie, token or session
- * travels with it. Rerouting needs a road network, not an identity.
+ * It carries no credentials: rerouting needs a road network, not an identity.
  */
 
 export type RerouteFailureCode =
-  "timeout" | "aborted" | "network" | "invalid-response" | "no-route" | "update-required";
+  Exclude<RequestFailure, "aborted"> | "invalid-response" | "no-route";
 
-export type RerouteOutcome =
-  | { ok: true; requestId: string; sessionId: string; baseRevision: number; route: unknown }
-  | {
-      ok: false;
-      requestId: string;
-      sessionId: string;
-      baseRevision: number;
-      code: RerouteFailureCode;
-    };
+export type RerouteOutcome = { requestId: string } & (
+  | { route: GroundNavigationStartPackage; code?: undefined }
+  | { route?: undefined; code: RerouteFailureCode }
+);
 
 export interface RerouteRequest {
   requestId: string;
   session: GroundMobileSession;
   /** The raw accepted fix — never the position snapped to the obsolete route. */
   origin: [number, number];
-}
-
-export interface RerouteServiceDeps {
-  /** Reaches the trip's server without credentials: a road network needs no identity. */
-  client: ApiClient;
-  now: () => number;
 }
 
 /**
@@ -64,86 +48,53 @@ export interface RerouteServiceDeps {
  * is used only to decide which intermediate stops are already visited; the
  * destination is always kept.
  */
-export function rerouteWaypoints(request: RerouteRequest): Array<[number, number]> {
-  const { session, origin } = request;
-  const waypoints = session.payload.startPackage.destinationWaypoints as Array<[number, number]>;
-  const progress = session.payload.progress as {
-    alongMeters?: number;
-    visitedMeters?: number;
-  } | null;
-
+export function rerouteWaypoints({ session, origin }: Omit<RerouteRequest, "requestId">): LngLat[] {
+  const { startPackage, progress } = session.payload;
   // `remainingWaypoints` re-anchors the list at `origin` itself, so the raw fix
   // becomes the start and only genuinely-passed intermediate stops are pruned.
   return remainingWaypoints(
-    session.payload.startPackage.route.geometry as Array<[number, number]>,
-    waypoints,
+    startPackage.route.geometry as LngLat[],
+    startPackage.destinationWaypoints as LngLat[],
     origin,
-    visitedRouteMeters(progress),
-  ) as Array<[number, number]>;
+    visitedRouteMeters(progress as Parameters<typeof visitedRouteMeters>[0]),
+  );
+}
+
+/**
+ * The direction of travel, which on a road driven the wrong way is not the
+ * route's. Someone standing still can set off in either.
+ */
+function travelHeading({ lastAcceptedFix, payload }: GroundMobileSession) {
+  const { minMovingSpeedMps } = navOptionsForMode(payload.startPackage.mode);
+  return (lastAcceptedFix?.speed ?? 0) > minMovingSpeedMps ? lastAcceptedFix?.heading : null;
 }
 
 export class GroundRerouteService {
-  private readonly client: ApiClient;
-  /** One controller per in-flight request, so a stop can abort it immediately. */
-  private readonly inFlight = new Map<string, AbortController>();
+  private readonly requests = new RemoteRequests(REROUTE_REQUEST_TIMEOUT_MS);
 
-  constructor(deps: RerouteServiceDeps) {
-    this.client = deps.client;
-  }
-
-  /** Aborts a request whose session has ended or been replaced. */
-  abort(requestId: string): void {
-    this.inFlight.get(requestId)?.abort();
-    this.inFlight.delete(requestId);
-  }
+  constructor(private readonly deps: { client: ApiClient; inPage: boolean }) {}
 
   abortAll(): void {
-    for (const controller of this.inFlight.values()) controller.abort();
-    this.inFlight.clear();
+    this.requests.abortAll();
   }
 
-  async request(request: RerouteRequest): Promise<RerouteOutcome> {
-    const { requestId, session } = request;
-    const base = {
-      requestId,
-      sessionId: session.sessionId,
-      baseRevision: session.revision,
-    };
+  async request({ requestId, session, origin }: RerouteRequest): Promise<RerouteOutcome | null> {
+    const { client, inPage } = this.deps;
+    const waypoints = rerouteWaypoints({ session, origin });
+    const answer = await this.requests.run((signal) =>
+      fetchDirections(tripDirections(session, waypoints, travelHeading(session)), client, {
+        signal,
+      }),
+    );
+    if (answer === "aborted") return null;
+    if (typeof answer === "string") return { requestId, code: answer };
+    const candidate = rerouteCandidate(answer);
+    if (!candidate) return { requestId, code: "no-route" };
 
-    const controller = new AbortController();
-    this.inFlight.set(requestId, controller);
-    const options: ApiRequestOptions = {
-      signal: controller.signal,
-      timeoutMs: REROUTE_REQUEST_TIMEOUT_MS,
-    };
-
-    try {
-      const waypoints = rerouteWaypoints(request);
-      const answer = await fetchDirections(
-        tripDirections(session, waypoints),
-        this.client,
-        options,
-      );
-      const candidate = rerouteCandidate(answer);
-      if (!candidate) return { ...base, ok: false, code: "no-route" };
-
-      // Validated through exactly the schema a captured package uses. A server
-      // response is not more trustworthy than the page, and a malformed route
-      // must leave the old one in place rather than half-replace it.
-      const route = tripOnRoute(session, answer, candidate, waypoints);
-      if (!route) return { ...base, ok: false, code: "invalid-response" };
-
-      return { ...base, ok: true, route };
-    } catch (error) {
-      if (isApiRequestAbortedError(error)) {
-        return { ...base, ok: false, code: error.code === "timeout" ? "timeout" : "aborted" };
-      }
-      if (isUpdateRequired(error)) return { ...base, ok: false, code: "update-required" };
-      // The error is deliberately not inspected further: a message can contain
-      // a URL with the user's coordinates in its query.
-      return { ...base, ok: false, code: "network" };
-    } finally {
-      this.inFlight.delete(requestId);
-    }
+    // Validated through exactly the schema a captured package uses. A server
+    // response is not more trustworthy than the page, and a malformed route
+    // must leave the old one in place rather than half-replace it.
+    const route = tripOnRoute(session, answer, candidate, waypoints, inPage);
+    return route ? { requestId, route } : { requestId, code: "invalid-response" };
   }
 }

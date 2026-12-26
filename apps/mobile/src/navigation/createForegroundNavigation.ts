@@ -1,12 +1,11 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import {
-  type BridgePort,
   type ConnectivityDriver,
   createAlertPort,
   createTripHost,
   type DiagnosticType,
+  isTripMessage,
   type NavigationCoordinator,
-  type NavigationStartContext,
   type NotificationScheduler,
   profileForSession,
   type SessionEnded,
@@ -20,8 +19,9 @@ import { getNavigationAudio, isNavigationAudioAvailable } from "../audio/navigat
 import {
   type AuxiliaryCommandHandler,
   answerCommand,
-  isAuxiliaryCommand,
+  answerTripCommand,
 } from "../bridge/answerCommand";
+import type { BridgePort } from "../bridge/bridgePort";
 import type { ShellDescription } from "../bridge/nativeBridge";
 import { publishCarState } from "../car/publishCarState";
 import { NetInfoConnectivityDriver } from "../connectivity/NetInfoConnectivityDriver";
@@ -80,7 +80,6 @@ export interface ForegroundNavigationOptions {
   /** Told once whenever a session ends, whoever ended it. */
   onSessionEnded?(ended: SessionEnded): void;
   registerAsForeground?: boolean;
-  startContext?(): NavigationStartContext;
   /** Replaces device services; production binds the Expo modules. */
   device?: Partial<ForegroundDevice>;
 }
@@ -168,6 +167,7 @@ export interface ForegroundNavigation {
    */
   dispatch(command: WebToNativeMessage): Promise<void>;
   capabilities(): ShellDescription["capabilities"];
+  /** The trip a page can show, which one that was only prepared is not. */
   activeSession(): Promise<ShellDescription["activeSession"]>;
   /**
    * Re-reads visibility and the durable session for the work that runs only
@@ -295,11 +295,18 @@ export async function createForegroundNavigation(
     schedule: (callback, delayMs) => device.schedule(callback, delayMs),
     connectivity: device.connectivity,
     keepAwake: device.keepAwake,
-    bridge: { send: options.send },
+    page: {
+      show: (snapshot) => {
+        const outcome = options.send("snapshot.update", { snapshot });
+        return outcome === "sent" || outcome === "queued";
+      },
+      ended: (ended) => {
+        options.send("session.stopped", ended);
+      },
+    },
+    isVisible: options.isAppActive,
     permissions: {
       state: () => driver.getPermissionState(),
-      isAppActive: options.isAppActive,
-      ...(options.startContext ? { startContext: options.startContext } : {}),
       // The whole flow is one prompt sequence, so no other prompt interleaves.
       requestForStart: () =>
         withPermissionPrompt(async () => {
@@ -417,8 +424,17 @@ export async function createForegroundNavigation(
     return event;
   };
 
-  const unregister =
-    options.registerAsForeground === false ? () => {} : registerForegroundCoordinator(coordinator);
+  let unregister = () => {};
+  if (options.registerAsForeground === false) {
+    // An app update can drop the trip a reminder was for. The visible app's
+    // recovery takes such a reminder back; a runtime without it does so here,
+    // before the first command or batch it was started for.
+    void executor
+      .run(async () => {
+        if (!(await repository.loadActive(now()))) await alerts.clear();
+      })
+      .catch(() => record("typed.error", { scope: "effect", kind: "cancel-session-alerts" }));
+  } else unregister = registerForegroundCoordinator(coordinator);
   // On Android a cadence change asked for in the background was not applied,
   // and the runtime that asked may no longer exist. Apply the session's cadence
   // whenever the app becomes active, including a cold open where the app is
@@ -434,15 +450,10 @@ export async function createForegroundNavigation(
 
   return {
     coordinator,
-    dispatch: async (command) => {
-      if (isAuxiliaryCommand(command.type)) {
-        await answerCommand(command, options.auxiliary, (type, payload, sendOptions) =>
-          options.send(type, payload, sendOptions),
-        );
-        return;
-      }
-      await coordinator.dispatch(command);
-    },
+    dispatch: (command) =>
+      isTripMessage(command)
+        ? answerTripCommand(command, { coordinator, repository, now, send: options.send })
+        : answerCommand(command, options.auxiliary, options.send),
     capabilities: () => ({
       groundNavigation: true,
       transitNavigation: true,
@@ -453,7 +464,7 @@ export async function createForegroundNavigation(
     }),
     activeSession: async () => {
       const session = await repository.loadActive(now());
-      if (!session) return null;
+      if (!session || session.status === "preparing") return null;
       return { sessionId: session.sessionId, revision: session.revision, kind: session.kind };
     },
     reviewForegroundWork: () => host.reviewForegroundWork(),

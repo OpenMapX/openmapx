@@ -36,7 +36,6 @@ const input = (overrides: Record<string, unknown> = {}) => ({
     incidentAlerts: true,
     avoidIncidents: true,
     fasterRoutes: true,
-    autoSwitchFasterRoutes: false,
   },
   ...overrides,
 });

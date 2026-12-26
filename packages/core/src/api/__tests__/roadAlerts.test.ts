@@ -26,6 +26,11 @@ afterEach(() => {
 });
 
 describe("fetchRoadAlerts", () => {
+  it("leaves out an alert without an id", async () => {
+    respond({ alerts: [{ type: "stop", lat: 51.2, lng: 6.61, roads: [] }] });
+    await expect(fetchRoadAlerts(BBOX)).resolves.toEqual([]);
+  });
+
   it("passes the alerts' roads through", async () => {
     const roads = [
       {

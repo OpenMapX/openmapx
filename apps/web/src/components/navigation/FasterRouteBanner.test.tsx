@@ -1,4 +1,4 @@
-import { type Route, useNavigationStore } from "@openmapx/core";
+import { type Route, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -28,10 +28,12 @@ const routeOf = (summary: string): Route => ({
 });
 const followed = routeOf("via A46");
 
-const offer = (acceptAtMs?: number) =>
+const offer = (offerId = "offer-1", intent: "automatic" | "userSelected" = "automatic") =>
   showGroundTrip(followed, {
-    routeOffer: { offerId: "offer-1", route: routeOf("via A61"), savedSeconds: 720, acceptAtMs },
+    routeSelectionIntent: intent,
+    routeOffer: { offerId, route: routeOf("via A61"), savedSeconds: 720 },
   });
+const answered = () => request.mock.calls.map(([, payload]) => payload);
 
 const renderBanner = () =>
   render(
@@ -43,12 +45,14 @@ const banner = () => screen.getByTestId("faster-route-banner");
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  request.mockReset().mockResolvedValue({ type: "snapshot.update", payload: {} });
+  request.mockReset().mockResolvedValue({ type: "session.updated", payload: {} });
+  useSettingsStore.setState({ autoSwitchFasterRoutes: true });
   showGroundTrip(followed);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  useSettingsStore.setState({ autoSwitchFasterRoutes: false });
   useNavigationStore.getState().clearTrip();
 });
 
@@ -65,22 +69,45 @@ describe("FasterRouteBanner", () => {
     expect(within(banner()).getByText("via A61")).toBeInTheDocument();
   });
 
-  it("counts down to the switch and leaves it to the trip", () => {
-    vi.setSystemTime(1_800_000_000_000);
-    offer(Date.now() + 10_000);
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("takes the route by itself ten seconds after the driver could see it", async () => {
+    offer();
     renderBanner();
     expect(banner()).toHaveTextContent("Switching in 10s");
-    act(() => vi.advanceTimersByTime(4_000));
+    await wait(4_000);
     expect(banner()).toHaveTextContent("Switching in 6s");
-    act(() => vi.advanceTimersByTime(11_000));
-    expect(banner()).toHaveTextContent("Switching in 0s");
+    expect(request).not.toHaveBeenCalled();
+    await wait(7_000);
+    expect(answered()).toEqual([{ offerId: "offer-1", answer: "switch" }]);
+    // The trip has not answered yet; asking again would not help.
+    await wait(5_000);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("starts to count again for another offer, and stops with the banner", async () => {
+    offer();
+    const { unmount } = renderBanner();
+    await wait(8_000);
+    act(() => offer("offer-2"));
+    expect(banner()).toHaveTextContent("Switching in 10s");
+    await wait(8_000);
+    expect(request).not.toHaveBeenCalled();
+    unmount();
+    await wait(20_000);
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("shows no countdown for an offer that waits for an answer", () => {
-    offer();
+  it.each([
+    ["the driver does not want that", false, "automatic" as const],
+    ["the driver chose the present route", true, "userSelected" as const],
+  ])("waits for an answer when %s", async (_why, autoSwitchFasterRoutes, intent) => {
+    useSettingsStore.setState({ autoSwitchFasterRoutes });
+    offer("offer-1", intent);
     renderBanner();
     expect(banner()).not.toHaveTextContent("Switching in");
+    await wait(30_000);
+    expect(request).not.toHaveBeenCalled();
   });
 
   it.each(["accept", "dismiss"] as const)("sends the answer %s to the trip", async (answer) => {

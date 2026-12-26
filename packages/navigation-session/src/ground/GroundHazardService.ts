@@ -12,7 +12,6 @@ import {
   type RoadAlert,
   type RoadHazards,
   type Route,
-  routeFingerprint,
 } from "@openmapx/core/navigation";
 import {
   type ApiClient,
@@ -20,7 +19,7 @@ import {
   fetchRoadAlerts,
   fetchRoadConditionsWithStatus,
 } from "@openmapx/core/navigation/api";
-import { RemoteRequests, type RequestGivenUp } from "../remoteRequests";
+import { RemoteRequests } from "../remoteRequests";
 import {
   cameraStretch,
   INCIDENT_LOOKAHEAD_METERS,
@@ -32,8 +31,8 @@ import {
 /**
  * Fetches what lies on the road ahead, from outside the coordinator's queue:
  * incidents and closures from the server's road-condition sources, and cameras,
- * crossings and the like from the map. The answer is bound to the session and
- * route it was asked for.
+ * crossings and the like from the map. The answer is bound to the route it was
+ * asked for.
  *
  * Both are asked for in a window that starts where the traveller's 5 km stretch
  * does and always reaches one stretch further than anything is warned of, so
@@ -49,24 +48,18 @@ export interface HazardAnswer<T> {
 /** An alert from the map, with the countries looked up for a camera. */
 export type MapAlert = RoadAlert & Pick<RoadHazards["alerts"][number], "countries">;
 
-export type HazardOutcome =
-  | {
-      ok: true;
-      /** The fingerprint of the route it was asked for. */
-      requestId: string;
-      sessionId: string;
-      /** Absent when the trip did not want them. */
-      incidents?: HazardAnswer<IncidentAlert> & { noSource: boolean };
-      alerts: HazardAnswer<MapAlert>;
-    }
-  | { ok: false; requestId: string; sessionId: string; code: RequestGivenUp | "network" };
-
-export interface HazardRequest {
-  requestId: string;
-  session: GroundMobileSession;
+export interface HazardOutcome {
+  /** The route it was asked for. */
+  routeId: string;
+  /** Absent when the trip did not want them. */
+  incidents?: HazardAnswer<IncidentAlert> & { noSource: boolean };
+  alerts: HazardAnswer<MapAlert>;
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** The answer about the road ahead does not wait longer for the country of a camera. */
+const COUNTRY_TIMEOUT_MS = 5_000;
+const NOTHING_KNOWN = { items: [], complete: false };
 const INCIDENT_WINDOW_METERS = PROGRESS_BUCKET_METERS + INCIDENT_LOOKAHEAD_METERS;
 const ALERT_WINDOW_METERS = PROGRESS_BUCKET_METERS + MAX_ALERT_APPROACH_METERS;
 /** The server's cap on the area of one alert request, in square degrees. */
@@ -74,37 +67,36 @@ const MAX_ALERT_BOX_DEG2 = 0.6;
 const MAX_WINDOW_SPLITS = 4;
 
 export class GroundHazardService {
-  private readonly client: ApiClient;
   private readonly requests = new RemoteRequests(REQUEST_TIMEOUT_MS);
 
-  constructor(deps: { client: ApiClient }) {
-    this.client = deps.client;
-  }
+  constructor(private readonly deps: { client: ApiClient }) {}
 
   abortAll(): void {
     this.requests.abortAll();
   }
 
-  async request({ requestId, session }: HazardRequest): Promise<HazardOutcome> {
-    const base = { requestId, sessionId: session.sessionId };
+  /** Null when it was given up. A source that failed has an answer that is not complete. */
+  async request(session: GroundMobileSession): Promise<HazardOutcome | null> {
     const { startPackage, hazardsAsked } = session.payload;
+    const { routeId } = startPackage;
     const route = startPackage.route as unknown as Route;
-    // An effect left over from a replaced route asks for nothing.
-    if (requestId !== routeFingerprint(route.geometry)) {
-      return { ...base, ok: false, code: "aborted" };
-    }
+    const wanted = wantsIncidents(session.payload);
     const fromMeters = progressBucketStartMeters(hazardsAsked?.bucket ?? 0);
     const answer = await this.requests.run(async (signal) => {
       const [incidents, alerts] = await Promise.all([
-        wantsIncidents(session.payload) ? this.incidents(route, fromMeters, signal) : undefined,
+        wanted ? this.incidents(route, fromMeters, signal) : undefined,
         this.alerts(route.geometry, fromMeters, signal),
       ]);
       const items = await this.withCountries(session, alerts.items, signal);
       return { ...(incidents && { incidents }), alerts: { ...alerts, items } };
     });
-    if (typeof answer === "string") return { ...base, ok: false, code: answer };
-    if (!answer) return { ...base, ok: false, code: "network" };
-    return { ...base, ok: true, ...answer };
+    if (answer === "aborted") return null;
+    if (typeof answer !== "string") return { routeId, ...answer };
+    return {
+      routeId,
+      ...(wanted && { incidents: { ...NOTHING_KNOWN, noSource: false } }),
+      alerts: NOTHING_KNOWN,
+    };
   }
 
   /** A route across the date line has two boxes; both must answer for the absence of anything to count. */
@@ -112,7 +104,10 @@ export class GroundHazardService {
     const boxes = paddedRouteAheadBounds(route.geometry, fromMeters, INCIDENT_WINDOW_METERS) ?? [];
     const answers = await Promise.all(
       boxes.map(({ west, south, east, north }) =>
-        fetchRoadConditionsWithStatus([west, south, east, north], { client: this.client, signal }),
+        fetchRoadConditionsWithStatus([west, south, east, north], {
+          client: this.deps.client,
+          signal,
+        }),
       ),
     );
     return {
@@ -134,7 +129,7 @@ export class GroundHazardService {
   ): Promise<HazardAnswer<RoadAlert>> {
     const answers = await Promise.all(
       alertBoxes(geometry, fromMeters, ALERT_WINDOW_METERS).map((box) =>
-        fetchRoadAlerts(box, { client: this.client, signal }),
+        fetchRoadAlerts(box, { client: this.deps.client, signal }),
       ),
     );
     // Neighbouring boxes overlap, so an alert can come from both.
@@ -163,7 +158,9 @@ export class GroundHazardService {
     const geometry = route.geometry as LngLat[];
     const cum = cumulativeDistances(geometry);
     const countryAt = (point: LngLat) =>
-      fetchCountry(point, this.client, { signal }).catch(() => null);
+      fetchCountry(point, this.deps.client, { signal, timeoutMs: COUNTRY_TIMEOUT_MS }).catch(
+        () => null,
+      );
     return Promise.all(
       alerts.map(async (alert) => {
         if (!needsCountries(alert, session.payload)) return alert;

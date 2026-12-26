@@ -1,10 +1,9 @@
-import {
-  createProcessorRegistry,
-  navigationExecutor,
-  type TripCore,
-} from "@openmapx/navigation-session";
+import { createProcessors, SerialExecutor, type TripCore } from "@openmapx/navigation-session";
 import { type Database, getDatabase } from "../storage/database";
 import { SessionRepository } from "../storage/SessionRepository";
+
+/** Choosing the server and every command and location batch of its trip share this queue. */
+export const navigationExecutor = new SerialExecutor();
 
 /**
  * One durable trip per process, whichever composition works on it.
@@ -30,7 +29,7 @@ export async function getTripCore(
     return {
       database,
       repository: new SessionRepository(database, instance),
-      processors: createProcessorRegistry(),
+      processors: createProcessors(),
       executor: navigationExecutor,
     };
   })().catch((error) => {

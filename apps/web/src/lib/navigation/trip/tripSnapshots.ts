@@ -28,30 +28,7 @@ import type { TripItinerary } from "@openmapx/mobility-core/transit";
  * objects; their bodies are the session's own types.
  */
 
-type Placed =
-  | { kind: "ground"; fingerprint: string; snapshot: GroundSnapshotWire }
-  | { kind: "transit"; fingerprint: string; snapshot: TransitSnapshotWire };
-
-/**
- * A ground snapshot names its route's fingerprint and a transit one its
- * itinerary's; that is what tells them apart, including a progress snapshot,
- * which does not repeat its kind. The empty snapshot that answers a request
- * when there is no trip places nowhere.
- */
-export function placeSnapshot(snapshot: NativeSnapshotWire): Placed | null {
-  if (!("type" in snapshot)) return null;
-  // The schema guarantees one of the two fingerprints; their index signatures
-  // keep TypeScript from narrowing on it, so the branch is asserted here.
-  if (typeof snapshot.routeFingerprint === "string") {
-    const ground = snapshot as GroundSnapshotWire;
-    return { kind: "ground", fingerprint: ground.routeFingerprint, snapshot: ground };
-  }
-  if (typeof snapshot.itineraryFingerprint === "string") {
-    const transit = snapshot as TransitSnapshotWire;
-    return { kind: "transit", fingerprint: transit.itineraryFingerprint, snapshot: transit };
-  }
-  return null;
-}
+export type ShownSnapshot = GroundSnapshotWire | TransitSnapshotWire;
 
 /** Leaves out what the snapshot did not say, so that it does not overwrite what is known. */
 function known<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
@@ -60,8 +37,10 @@ function known<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], un
   ) as never;
 }
 
-function identityOf({ fingerprint, snapshot }: Placed) {
-  return { sessionId: snapshot.sessionId, revision: snapshot.revision, fingerprint };
+function identityOf(snapshot: ShownSnapshot) {
+  const { sessionId, revision } = snapshot;
+  const planId = snapshot.kind === "ground" ? snapshot.routeId : snapshot.itineraryFingerprint;
+  return { sessionId, revision, planId };
 }
 
 /** The session's own `unknown` is no reading at all, so it is not shown as one. */
@@ -103,7 +82,7 @@ function groundPosition(ground: GroundSnapshotWire) {
 }
 
 function transitPosition(transit: TransitSnapshotWire) {
-  const refresh = transit.liveStatus?.refresh;
+  const { refresh, itineraryLive } = transit.liveStatus ?? {};
   return {
     status: statusOf(transit.status),
     connectivity: connectivityOf(transit.connectivity),
@@ -112,6 +91,7 @@ function transitPosition(transit: TransitSnapshotWire) {
     transitProgress: (transit.transitProgress ?? undefined) as TransitProgress | undefined,
     liveDataUnavailable:
       refresh === undefined ? undefined : refresh === "broken" || refresh === "stale",
+    itineraryLive,
   };
 }
 
@@ -119,12 +99,13 @@ const TRAVEL_MODES: readonly string[] = ["driving", "walking", "cycling", "motor
 
 function groundTrip(ground: GroundSnapshotWire) {
   const route = ground.route as Route | undefined;
-  const { mode, routeSelectionIntent: intent, hazards, offer } = ground;
+  const { mode, routeSelectionIntent: intent, hazards, offer, stopCount } = ground;
   return {
     journey: ground.journey,
     parkingLeg: ground.parkingLeg,
     mode: mode !== undefined && TRAVEL_MODES.includes(mode) ? (mode as TravelMode) : undefined,
     route,
+    stopCount,
     routes: route && [route, ...((ground.alternatives ?? []) as unknown as Route[])],
     routeProvider: ground.routeProvider,
     routeSelectionIntent: (intent === "automatic" || intent === "userSelected"
@@ -151,30 +132,30 @@ function transitTrip(transit: TransitSnapshotWire) {
 }
 
 /** A whole trip as the screens show it. */
-export function tripSnapshotOf(placed: Placed): TripSnapshot {
-  if (placed.kind === "ground") {
-    const position = groundPosition(placed.snapshot);
+export function tripSnapshotOf(snapshot: ShownSnapshot): TripSnapshot {
+  if (snapshot.kind === "ground") {
+    const position = groundPosition(snapshot);
     return {
-      ...known({ ...groundTrip(placed.snapshot), ...position }),
-      ...identityOf(placed),
+      ...known({ ...groundTrip(snapshot), ...position }),
+      ...identityOf(snapshot),
       kind: "ground",
       status: position.status,
     };
   }
-  const position = transitPosition(placed.snapshot);
+  const position = transitPosition(snapshot);
   return {
-    ...known({ ...transitTrip(placed.snapshot), ...position }),
-    ...identityOf(placed),
+    ...known({ ...transitTrip(snapshot), ...position }),
+    ...identityOf(snapshot),
     kind: "transit",
     status: position.status,
   };
 }
 
 /** Where the trip has got to, as the screens show it. */
-export function tripProgressOf(placed: Placed): TripProgress {
+export function tripProgressOf(snapshot: ShownSnapshot): TripProgress {
   const position =
-    placed.kind === "ground" ? groundPosition(placed.snapshot) : transitPosition(placed.snapshot);
-  return { ...known(position), ...identityOf(placed) };
+    snapshot.kind === "ground" ? groundPosition(snapshot) : transitPosition(snapshot);
+  return { ...known(position), ...identityOf(snapshot) };
 }
 
 /**
@@ -183,17 +164,17 @@ export function tripProgressOf(placed: Placed): TripProgress {
  * position on a route the page does not have would be a guess.
  */
 export function showTrip(snapshot: NativeSnapshotWire, behind: () => void): void {
-  const placed = placeSnapshot(snapshot);
   const store = useNavigationStore.getState();
-  if (!placed) {
+  if (!("kind" in snapshot)) {
     // There is no trip: the one shown ended while the page did not listen.
     if (store.tripSessionId !== null) store.clearTrip();
     return;
   }
+  const shown = snapshot as ShownSnapshot;
   const outcome =
-    placed.snapshot.type === "full"
-      ? store.applyTripSnapshot(tripSnapshotOf(placed))
-      : store.applyTripProgress(tripProgressOf(placed));
+    shown.type === "full"
+      ? store.applyTripSnapshot(tripSnapshotOf(shown))
+      : store.applyTripProgress(tripProgressOf(shown));
   if (outcome === "needs-full-snapshot") behind();
 }
 

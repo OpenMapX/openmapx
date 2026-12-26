@@ -7,7 +7,7 @@ import {
   spokenInstructionFor,
   type VoiceCue,
 } from "@openmapx/core/navigation";
-import { formatNavigationCue } from "@openmapx/i18n";
+import { formatNavigationCue } from "@openmapx/i18n/navigationCuesCompact";
 import type { SessionEffect } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
 

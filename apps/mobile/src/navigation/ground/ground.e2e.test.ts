@@ -1,17 +1,16 @@
 import {
-  MOBILE_PROTOCOL_MAX,
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
   setRouteMatcherCounting,
-  type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
-import type { RawLocation } from "@openmapx/navigation-session";
 import {
-  createProcessorRegistry,
+  createProcessors,
   createTripHost,
   type NavigationCoordinator,
+  type RawLocation,
   SerialExecutor,
+  type TripCommand,
 } from "@openmapx/navigation-session";
 import { groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "../../storage/database";
@@ -87,7 +86,6 @@ interface Harness {
   database: Database;
   spoken: string[];
   driverEvents: string[];
-  sent: Array<{ type: string; payload: unknown }>;
   advance: (ms: number) => void;
   now: () => number;
   /** What the server was asked to plan. */
@@ -102,14 +100,13 @@ function buildHarness(
     routeRequests: unknown[][];
     spoken: string[];
     driverEvents: string[];
-    sent: Array<{ type: string; payload: unknown }>;
   },
   clock: { value: number },
   apiClient: ApiClient,
 ): Harness {
   const repository = new SessionRepository(database, "https://openmapx.com");
   const { coordinator } = createTripHost({
-    core: { repository, processors: createProcessorRegistry(), executor: new SerialExecutor() },
+    core: { repository, processors: createProcessors(), executor: new SerialExecutor() },
     client: apiClient,
     driver: {
       start: async () => {
@@ -130,15 +127,10 @@ function buildHarness(
       stop: async () => undefined,
     },
     alerts: { reconcile: async () => undefined, cancelSession: async () => undefined },
-    bridge: {
-      send: (type, payload) => {
-        carried.sent.push({ type, payload });
-        return "sent";
-      },
-    },
+    page: { show: () => true, ended: () => undefined },
+    isVisible: () => true,
     permissions: {
       state: async () => "background",
-      isAppActive: () => true,
       requestForStart: async () => "background",
     },
     connectivity: { current: () => "unknown", subscribe: () => () => {} },
@@ -157,7 +149,6 @@ function buildHarness(
     spoken: carried.spoken,
     routeRequests: carried.routeRequests,
     driverEvents: carried.driverEvents,
-    sent: carried.sent,
     advance: (ms) => {
       clock.value += ms;
     },
@@ -185,29 +176,18 @@ async function harness(apiAnswer: unknown = { routes: [] }): Promise<Harness> {
   } as unknown as ApiClient;
   return buildHarness(
     database,
-    { spoken: [], driverEvents: [], sent: [], routeRequests },
+    { spoken: [], driverEvents: [], routeRequests },
     { value: START },
     client,
   );
 }
 
-let messageCounter = 0;
 function cmd(
-  type: WebToNativeMessage["type"],
+  type: TripCommand["type"],
   payload: unknown,
-  extra: { sessionId?: string; revision?: number; messageId?: string } = {},
-): WebToNativeMessage {
-  messageCounter += 1;
-  return {
-    protocolVersion: MOBILE_PROTOCOL_MAX,
-    type,
-    messageId: extra.messageId ?? `e2e-${messageCounter}`,
-    channelNonce: "nonce",
-    sentAtMs: START,
-    payload,
-    ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
-    ...(extra.revision === undefined ? {} : { revision: extra.revision }),
-  } as WebToNativeMessage;
+  about: { sessionId?: string; revision?: number } = {},
+): TripCommand {
+  return { type, payload, ...about } as TripCommand;
 }
 
 function locationAt(index: number, timestampMs: number): RawLocation {
@@ -317,7 +297,8 @@ describe("ground navigation route index reuse across durable reloads", () => {
     );
     const replaced = await context.repository.loadActive(context.now());
     expect(replaced?.kind === "ground" && replaced.payload.progress).toBeNull();
-    expect(replaced?.lastAcceptedFix).toBeUndefined();
+    // Where the driver was last seen holds for the new road too.
+    expect(replaced?.lastAcceptedFix?.timestampMs).toBe(context.now());
     resetRouteMatcherCounters();
 
     await drive(context, 20, 25);
@@ -350,9 +331,7 @@ describe("ground navigation end to end", () => {
     await drive(context, 298, 300);
 
     const restarted = context.restart();
-    restarted.sent.length = 0;
-    await restarted.coordinator.dispatch(cmd("snapshot.request", {}));
-    expect(restarted.sent).toContainEqual({
+    expect(await restarted.coordinator.dispatch(cmd("snapshot.request", {}))).toEqual({
       type: "snapshot.update",
       payload: {
         snapshot: expect.objectContaining({
@@ -488,29 +467,23 @@ describe("ground navigation end to end", () => {
     const context = await harness();
     await begin(context);
     await drive(context, 0, 10);
-    context.sent.length = 0;
 
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
+    const answer = await context.coordinator.dispatch(cmd("snapshot.request", {}));
 
-    const snapshots = context.sent.filter((entry) => entry.type === "snapshot.update");
     const stored = await context.repository.loadActive(context.now());
     expect(stored?.kind).toBe("ground");
-    expect(snapshots).toEqual([
-      {
-        type: "snapshot.update",
-        payload: {
-          snapshot: expect.objectContaining({
-            version: 1,
-            type: "full",
-            sessionId: stored?.sessionId,
-            revision: stored?.revision,
-            status: "active",
-            route: stored?.kind === "ground" ? stored.payload.startPackage.route : undefined,
-            progress: stored?.kind === "ground" ? stored.payload.progress : undefined,
-            locale: stored?.locale,
-          }),
-        },
+    expect(answer).toEqual({
+      type: "snapshot.update",
+      payload: {
+        snapshot: expect.objectContaining({
+          type: "full",
+          sessionId: stored?.sessionId,
+          revision: stored?.revision,
+          status: "active",
+          route: stored?.kind === "ground" ? stored.payload.startPackage.route : undefined,
+          progress: stored?.kind === "ground" ? stored.payload.progress : undefined,
+        }),
       },
-    ]);
+    });
   });
 });

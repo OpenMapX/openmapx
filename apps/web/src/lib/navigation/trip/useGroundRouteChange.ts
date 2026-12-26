@@ -25,16 +25,14 @@ export function useGroundRouteChange() {
    */
   const replaceRoute = useCallback(
     async ({ wanted = () => true, ...next }: GroundRouteReplacement): Promise<boolean> => {
-      const { mode, parkingLeg, tripSessionId, tripFingerprint } = useNavigationStore.getState();
+      const { mode, parkingLeg, tripSessionId, tripPlanId } = useNavigationStore.getState();
       const { units } = useSettingsStore.getState();
       const built = groundPackage({ ...next, mode, parkingLeg, locale, units });
       if (!commands || !built.ok) return false;
       const stillWanted = () => {
         const current = useNavigationStore.getState();
         return (
-          current.tripSessionId === tripSessionId &&
-          current.tripFingerprint === tripFingerprint &&
-          wanted()
+          current.tripSessionId === tripSessionId && current.tripPlanId === tripPlanId && wanted()
         );
       };
       return commands.replaceRoute(built.startPackage, stillWanted).then(

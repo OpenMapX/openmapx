@@ -7,6 +7,7 @@ import { type CoastOrigin, canCoast } from "./ground/GroundCoastingScheduler";
 import { referenceRequestEffects } from "./ground/groundReferences";
 import { type RawLocation, sanitiseFixes } from "./location/sanitiseFixes";
 import type { CoordinatorDeps, CoordinatorSessionOps } from "./navigationCoordinatorTypes";
+import { withProcessor } from "./processor";
 import { profileForSession } from "./sessionProfile";
 
 export async function processLocationBatch(
@@ -37,7 +38,6 @@ export async function processLocationBatch(
     return;
   }
 
-  if (!processors.supports(session.kind)) return;
   // A batch is the one input a backgrounded Android app still receives, so it
   // also carries a connectivity change no timer could deliver.
   const current = await applyConfirmedConnectivity(deps, ops, session, now);
@@ -49,8 +49,8 @@ export async function processLocationBatch(
   const { accepted, rejectedCount } = sanitiseFixes(
     batch.locations ?? [],
     now,
-    // OS batches can outlive a trip. Recompute the floor on every retry,
-    // including after a route replacement has reset the last fix.
+    // OS batches can outlive a trip or a route, and a retry finds the session
+    // that won the race.
     Math.max(current.startedAtMs - 1, current.lastAcceptedFix?.timestampMs ?? 0),
   );
   diagnostics.record("location.batch", {
@@ -62,7 +62,7 @@ export async function processLocationBatch(
   // transit rider underground produces no fix for twenty minutes, and the
   // engine still has to update freshness without inferring movement. Ground has no such tick, so
   // an empty batch there really is nothing.
-  const mutation = processors.withProcessor(current, (processor, active) =>
+  const mutation = withProcessor(processors, current, (processor, active) =>
     accepted.length === 0 && !processor.needsScheduleTicks
       ? null
       : processor.processFixes(active, accepted, now),
@@ -90,9 +90,8 @@ export async function processCoastedFix(
   if (isMobileSessionExpired(session, now)) return;
   if (session.payload.coastingAnchor?.acceptedAtMs !== origin.anchorAtMs) return;
   if (!canCoast(session, "active")) return;
-  const processor = deps.processors.get("ground");
-  if (!processor) return;
-  const committed = await ops.commit(session, processor.processFixes(session, [fix], now), now);
+  const { ground } = deps.processors;
+  const committed = await ops.commit(session, ground.processFixes(session, [fix], now), now);
   if (committed.ok) await deps.effects.run(committed.effects);
 }
 
@@ -128,12 +127,11 @@ async function applyConfirmedConnectivity(
     session.status !== "active"
   )
     return session;
-  const mutation = deps.processors.withProcessor(session, (processor, current) =>
+  const mutation = withProcessor(deps.processors, session, (processor, current) =>
     confirmed === "online"
       ? processor.onConnectivityRestored(current, now)
       : processor.onConnectivityLost(current, now),
   );
-  if (!mutation) return session;
   deps.diagnostics.record("network.transition", {
     from: session.connectivity,
     to: confirmed,
@@ -161,7 +159,7 @@ export async function refreshActiveLocationProfile(deps: CoordinatorDeps): Promi
   const now = deps.clock();
   const session = await deps.repository.loadActive(now);
   if (session?.status !== "active") return;
-  if (!(await deps.driver.isRunning())) return;
+  if (!(await deps.driver?.isRunning())) return;
   await deps.effects.run([
     { kind: "update-location-profile", profile: profileForSession(session, now) },
   ]);

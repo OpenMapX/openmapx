@@ -47,7 +47,7 @@ const alongMeters = (value: number) => ({ alongMeters: value }) as unknown as Na
 const snapshot = (overrides: Partial<TripSnapshot> = {}): TripSnapshot => ({
   sessionId: "trip",
   revision: 4,
-  fingerprint: "route-a",
+  planId: "route-a",
   kind: "ground",
   status: "navigating",
   mode: "driving",
@@ -61,7 +61,7 @@ const snapshot = (overrides: Partial<TripSnapshot> = {}): TripSnapshot => ({
 const moved = (overrides: Partial<TripProgress> = {}): TripProgress => ({
   sessionId: "trip",
   revision: 5,
-  fingerprint: "route-a",
+  planId: "route-a",
   progress: alongMeters(200),
   ...overrides,
 });
@@ -103,7 +103,7 @@ describe("a snapshot of the whole trip", () => {
     store().applyTripSnapshot({
       sessionId: "trip",
       revision: 1,
-      fingerprint: "itinerary-a",
+      planId: "itinerary-a",
       kind: "transit",
       status: "navigating",
       itinerary,
@@ -122,7 +122,7 @@ describe("a snapshot of the whole trip", () => {
       snapshot({ signalsAlong: [10], offRoute: true, routeOffer: { offerId: "o" } as never }),
     );
     store().applyTripSnapshot(
-      snapshot({ revision: 5, fingerprint: "route-b", currentSpeedLimit: undefined }),
+      snapshot({ revision: 5, planId: "route-b", currentSpeedLimit: undefined }),
     );
     expect(store()).toMatchObject({ signalsAlong: null, offRoute: false, routeOffer: null });
   });
@@ -142,7 +142,7 @@ describe("a snapshot of the whole trip", () => {
   it("keeps the camera the driver chose for as long as the trip goes on", () => {
     store().applyTripSnapshot(snapshot());
     store().setCameraMode("free");
-    store().applyTripSnapshot(snapshot({ revision: 6, fingerprint: "route-b" }));
+    store().applyTripSnapshot(snapshot({ revision: 6, planId: "route-b" }));
     expect(store().cameraMode).toBe("free");
 
     store().applyTripSnapshot(snapshot({ sessionId: "next" }));
@@ -185,7 +185,7 @@ describe("a snapshot of the whole trip", () => {
     store().applyTripSnapshot(snapshot());
     const next = routeOf(100);
     store().applyTripSnapshot(
-      snapshot({ revision: 5, fingerprint: "route-b", route: next, routes: [next] }),
+      snapshot({ revision: 5, planId: "route-b", route: next, routes: [next] }),
     );
     expect(store().route).toBe(next);
   });
@@ -218,7 +218,7 @@ describe("news of where the trip has got to", () => {
 
   it.each([
     ["another trip", { sessionId: "next" }],
-    ["another route", { fingerprint: "route-b" }],
+    ["another route", { planId: "route-b" }],
   ])("asks for a whole snapshot when it is about %s", (_what, other) => {
     store().applyTripSnapshot(snapshot());
     expect(store().applyTripProgress(moved(other))).toBe("needs-full-snapshot");
@@ -258,7 +258,7 @@ describe("the assessment of the road conditions", () => {
   it.each([
     [
       "the route it was made for",
-      () => store().applyTripSnapshot(snapshot({ revision: 5, fingerprint: "route-b" })),
+      () => store().applyTripSnapshot(snapshot({ revision: 5, planId: "route-b" })),
     ],
     ["the trip", () => store().clearTrip()],
   ])("goes with %s", (_what, leave) => {

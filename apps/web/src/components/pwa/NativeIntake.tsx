@@ -302,7 +302,6 @@ export function NativeIntake() {
             },
             notify: () => window.dispatchEvent(new Event(DEEPLINK_OPEN_EVENT)),
             showActiveNavigation: () => undefined,
-            requestSnapshot: () => undefined,
           });
         } else {
           setError("unsupported");

@@ -1,6 +1,6 @@
 import type { GroundMobileSession, GroundNavigationStartPackage } from "@openmapx/core/navigation";
 import type { ProcessorMutation } from "../processor";
-import { type GroundPackageError, validateGroundStartPackage } from "./groundSession";
+import { type GroundPackageError, routeIdFor, validateGroundStartPackage } from "./groundSession";
 
 /**
  * Replacing the route a session is following.
@@ -51,6 +51,9 @@ export function validateGroundReplacement(
  * keeping them costs nothing while clearing them would lose the arrival and
  * off-route events the page may not have acknowledged yet.
  *
+ * The last accepted fix stays as well: it is where the traveller was, whatever
+ * the route, and older fixes must not follow it.
+ *
  * Settings belong to the session, not to the route. A reroute carries the ones
  * from when it was requested, which the user may have changed since.
  */
@@ -58,17 +61,16 @@ export function applyGroundReplacement(
   session: GroundMobileSession,
   startPackage: GroundNavigationStartPackage,
   nowMs: number,
-): ProcessorMutation {
+): ProcessorMutation<GroundMobileSession> {
+  const revision = session.revision + 1;
   const next: GroundMobileSession = {
     ...session,
-    revision: session.revision + 1,
+    revision,
     updatedAtMs: nowMs,
-    // A replacement is the moment a stale last fix would be most misleading, so
-    // it goes with the route it was snapped against.
-    lastAcceptedFix: undefined,
     payload: {
       startPackage: {
         ...startPackage,
+        routeId: routeIdFor(session.sessionId, revision),
         settings: { ...session.payload.startPackage.settings },
       },
       tickState: {
@@ -88,12 +90,8 @@ export function applyGroundReplacement(
       ...(session.payload.rerouteChurn ? { rerouteChurn: session.payload.rerouteChurn } : {}),
       // The new route is as good as any the router would plan now.
       routeCheckedAtMs: nowMs,
-      ...(session.payload.offersDeclined ? { offersDeclined: true } : {}),
     },
   };
-  // `lastAcceptedFix` is optional in the schema, and an explicit `undefined`
-  // would fail a strict parse, so the key is removed rather than blanked.
-  delete (next as { lastAcceptedFix?: unknown }).lastAcceptedFix;
 
   return {
     session: next,

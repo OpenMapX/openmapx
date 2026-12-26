@@ -1,6 +1,5 @@
 import {
   type MobileNavigationSession,
-  type NavigationStartPackage,
   parseMobileSession,
   parseMobileSessionState,
   type SessionParseResult,
@@ -16,7 +15,7 @@ export interface StoredSession {
 
 export interface KnownStartPackage {
   id: number;
-  startPackage: NavigationStartPackage;
+  startPackage: MobileNavigationSession["payload"]["startPackage"];
 }
 
 /**

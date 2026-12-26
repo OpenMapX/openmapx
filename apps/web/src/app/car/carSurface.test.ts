@@ -72,9 +72,10 @@ describe("car surface", () => {
       payload: {
         snapshot: {
           type: "progress",
+          kind: "ground",
           sessionId: "car-fixture",
           revision: 3,
-          routeFingerprint: "another-route",
+          routeId: "another-route",
         },
       },
     });

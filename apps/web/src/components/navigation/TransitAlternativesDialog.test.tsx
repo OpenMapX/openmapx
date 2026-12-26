@@ -77,7 +77,7 @@ it("retains the chosen place when a replan ends at a different station", async (
     waypoints: [{ lng: 0, lat: 0 }, destination],
   };
   start(journey);
-  const { tripFingerprint } = useNavigationStore.getState();
+  const { tripPlanId } = useNavigationStore.getState();
   const alternative = { ...trip(), id: "alternative" };
   const get = vi
     .spyOn(apiClient, "get")
@@ -95,7 +95,7 @@ it("retains the chosen place when a replan ends at a different station", async (
   expect(sentToPageTrip).toEqual([
     {
       type: "session.replace",
-      payload: { startPackage, expectedItineraryFingerprint: tripFingerprint },
+      payload: { startPackage, expectedItineraryFingerprint: tripPlanId },
     },
   ]);
 });

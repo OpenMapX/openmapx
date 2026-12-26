@@ -3,11 +3,8 @@ import {
   type GroundFullSnapshot,
   type GroundMobileSession,
   type GroundProgressSnapshot,
-  NATIVE_SNAPSHOT_VERSION,
-  routeFingerprint,
 } from "@openmapx/core/navigation";
-import { wantsIncidents } from "../ground/groundHazards";
-import { offerAcceptAtMs } from "../ground/groundRouteCheck";
+import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
 
 /**
  * What the page is told about a ground session.
@@ -34,27 +31,22 @@ import { offerAcceptAtMs } from "../ground/groundRouteCheck";
  */
 
 /** What moves with every fix, in both shapes. */
-function groundProgressFields({
-  connectivity,
-  revision,
-  sessionId,
-  status,
-  payload,
-}: GroundMobileSession) {
+function groundProgressFields(session: GroundMobileSession) {
+  const { connectivity, revision, sessionId, status, payload } = session;
   const { startPackage } = payload;
   const unknownAhead = payload.referencesFailed || startPackage.hazards?.incidentsMissing;
   return {
-    version: NATIVE_SNAPSHOT_VERSION,
+    kind: "ground" as const,
     sessionId,
     revision,
-    routeFingerprint: routeFingerprint(startPackage.route.geometry),
+    routeId: startPackage.routeId,
     status,
     progress: payload.progress,
     weakGps: payload.weakGps,
     offRoute: payload.offRoute,
     coasting: payload.coasting,
     currentSpeedLimit: payload.currentSpeedLimit,
-    activeAlert: payload.activeAlert ?? null,
+    activeAlert: activeAlertOf(session),
     connectivity,
     liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
     reroute: payload.reroute,
@@ -65,11 +57,9 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
   const { payload } = session;
   const { startPackage } = payload;
   const { hazards, offer } = startPackage;
-  const acceptAtMs = offerAcceptAtMs(payload);
   return {
     ...groundProgressFields(session),
     type: "full",
-    kind: "ground",
     mode: startPackage.mode,
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
@@ -97,13 +87,10 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
         offerId: offer.offerId,
         route: offer.startPackage.route,
         savedSeconds: offer.savedSeconds,
-        ...(acceptAtMs !== null && { acceptAtMs }),
       },
     }),
-    settings: startPackage.settings,
-    locale: session.locale,
-    units: session.units,
-    permissionMode: session.permissionMode,
+    // The first point is where the route starts.
+    stopCount: Math.max(1, startPackage.destinationWaypoints.length - 1),
   };
 }
 

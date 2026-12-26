@@ -14,6 +14,7 @@ import {
   journeyWithStop,
   type LngLat,
   MAX_DIRECTIONS_WAYPOINTS,
+  type NavProgress,
   type OverpassFilter,
   paddedRouteAheadBounds,
   positionAt,
@@ -103,23 +104,26 @@ export interface UseRouteSearch {
 export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const locale = useLocale();
   const route = useNavigationStore((s) => s.route);
-  const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
-  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(s.progress));
-  const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
+  // Nothing depends on the position before something is searched.
+  const progressOf = (s: { progress: NavProgress | null }) => (query ? s.progress : null);
+  const alongMeters = useNavigationStore((s) => progressOf(s)?.alongMeters ?? 0);
+  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(progressOf(s)));
+  const speedMps = useNavigationStore((s) => progressOf(s)?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
   const { corridorMeters } = reach;
   const provider = useNavigationStore((s) => s.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
+  const stopCount = useNavigationStore((s) => s.stopCount);
   const tripSessionId = useNavigationStore((s) => s.tripSessionId);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const units = useSettingsStore((s) => s.units);
   const status = useNavigationStore((s) => s.status);
   const live = status === "navigating";
   const plan = useMemo(
-    () => groundTripPlan({ journey, parkingLeg, route, mode }, avoidClosures),
-    [journey, parkingLeg, route, mode, avoidClosures],
+    () => groundTripPlan({ journey, parkingLeg, route, mode, stopCount }, avoidClosures),
+    [journey, parkingLeg, route, mode, stopCount, avoidClosures],
   );
   const waypoints = plan?.waypoints ?? NO_WAYPOINTS;
   const options = plan?.options;

@@ -24,7 +24,6 @@ const payload = {
     incidentAlerts: true,
     avoidIncidents: true,
     fasterRoutes: true,
-    autoSwitchFasterRoutes: false,
   },
 };
 describe("car destinations boundary", () => {

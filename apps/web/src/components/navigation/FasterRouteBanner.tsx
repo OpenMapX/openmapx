@@ -4,11 +4,20 @@ import AltRouteIcon from "@mui/icons-material/AltRoute";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import { formatDuration, type RouteOffer, useNavigationStore } from "@openmapx/core";
+import {
+  formatDuration,
+  type RouteOffer,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { useCallback, useEffect, useState } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { useNow } from "@/lib/useNow";
+
+/** How long the offer stands before the page takes it, where the driver wants that. */
+const AUTO_SWITCH_MS = 10_000;
 
 /** Offers the faster route that the trip found mid-drive. */
 export function FasterRouteBanner() {
@@ -20,13 +29,24 @@ function Offer({ offer }: { offer: RouteOffer }) {
   const t = useTranslations("navigation");
   const locale = useLocale();
   const { commands } = useMobileRuntimeContext();
-  // The trip switches by itself at that time; this only counts down to it.
-  const { acceptAtMs } = offer;
-  const now = useNow(1000);
-  const answer = (value: "accept" | "dismiss") => {
-    // An offer that is gone by now needs no answer.
-    void commands?.answerOffer(offer.offerId, value).catch(() => {});
-  };
+  // A route the driver chose waits for the driver's answer.
+  const switches = useSettingsStore((s) => s.autoSwitchFasterRoutes);
+  const chosen = useNavigationStore((s) => s.routeSelectionIntent === "userSelected");
+  const automatic = switches && !chosen;
+  // Counted from when the driver can see the offer.
+  const [shownAtMs] = useState(Date.now);
+  const leftMs = shownAtMs + AUTO_SWITCH_MS - useNow(1000);
+  const due = automatic && leftMs <= 0;
+  const answer = useCallback(
+    (value: "accept" | "switch" | "dismiss") => {
+      // An offer that is gone by now needs no answer.
+      void commands?.answerOffer(offer.offerId, value).catch(() => {});
+    },
+    [commands, offer.offerId],
+  );
+  useEffect(() => {
+    if (due) answer("switch");
+  }, [due, answer]);
 
   return (
     <Box
@@ -53,11 +73,9 @@ function Offer({ offer }: { offer: RouteOffer }) {
         </Typography>
         {offer.route.summary && <Typography variant="body2">{offer.route.summary}</Typography>}
         <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-          {acceptAtMs === undefined
-            ? t("fasterRouteManual")
-            : t("fasterRouteCountdown", {
-                seconds: Math.max(0, Math.ceil((acceptAtMs - now) / 1000)),
-              })}
+          {automatic
+            ? t("fasterRouteCountdown", { seconds: Math.max(0, Math.ceil(leftMs / 1000)) })
+            : t("fasterRouteManual")}
         </Typography>
       </Box>
       <Button

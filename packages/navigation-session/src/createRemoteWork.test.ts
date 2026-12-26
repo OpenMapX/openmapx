@@ -1,4 +1,4 @@
-import { type MobileNavigationSession, routeFingerprint } from "@openmapx/core/navigation";
+import type { MobileNavigationSession } from "@openmapx/core/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { createRemoteWork, type RemoteWorkDeps } from "./createRemoteWork";
 import type { ReferenceOutcome } from "./ground/GroundReferenceService";
@@ -10,8 +10,9 @@ const NOW = 1_700_000_100_000;
 
 /** Remote work whose requests are never answered, except where a test says how. */
 function remoteWork(deps: Partial<RemoteWorkDeps>) {
-  const unasked = () => ({ request: vi.fn(), abortAll: vi.fn() });
-  return createRemoteWork({
+  const unasked = () => ({ request: vi.fn(async () => null), abortAll: vi.fn() });
+  const started: Promise<void>[] = [];
+  const work = createRemoteWork({
     repository: { loadActive: async () => null },
     reroute: unasked(),
     applyReroute: vi.fn(),
@@ -23,12 +24,24 @@ function remoteWork(deps: Partial<RemoteWorkDeps>) {
     applyRouteCheck: vi.fn(),
     visible: () => true,
     plansRoutes: () => true,
-    transitRefresh: { request: vi.fn() },
+    transitRefresh: { request: vi.fn(async () => null as never) },
     applyTransitRefresh: vi.fn(),
     now: () => NOW,
     diagnostics: { record: vi.fn() },
+    track: (task) => started.push(task),
     ...deps,
   });
+  return {
+    ...work,
+    /** Everything started so far, and what that started in turn. */
+    async idle() {
+      for (let done = -1; done < started.length; ) {
+        done = started.length;
+        await Promise.all(started);
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+    },
+  };
 }
 
 function activeGround(requestId: string | undefined, withFix = true): MobileNavigationSession {
@@ -55,13 +68,7 @@ function harness(session: MobileNavigationSession | null, plansRoutes = true) {
     reroute: {
       request: async (request) => {
         requests.push({ requestId: request.requestId, origin: request.origin });
-        return {
-          ok: true,
-          requestId: request.requestId,
-          sessionId: request.session.sessionId,
-          baseRevision: request.session.revision,
-          route: {},
-        };
+        return { requestId: request.requestId, code: "no-route" };
       },
       abortAll: () => {
         aborts += 1;
@@ -141,29 +148,18 @@ it("runs native transit refresh through the remote-work production port", async 
 });
 
 describe("createRemoteWork references", () => {
-  const answered = (requestId: string): ReferenceOutcome => ({
-    ok: true,
-    requestId,
-    sessionId: "session-1",
-    countries: { startIndex: 0, byPoint: [] },
+  const ROUTE = "session-1:route:1";
+  const answered: ReferenceOutcome = {
+    routeId: ROUTE,
     signalsAlong: [],
     signalSpans: [{ from: 0, to: 1_000 }],
-  });
-  const failed = (code: "network" | "aborted") => (requestId: string) => ({
-    ok: false as const,
-    requestId,
-    sessionId: "session-1",
-    code,
-  });
+  };
 
-  function referenceHarness(
-    session: MobileNavigationSession | null,
-    answer: (requestId: string) => ReferenceOutcome = answered,
-  ) {
-    const request = vi.fn(async ({ requestId }: { requestId: string }) => answer(requestId));
+  function referenceHarness(answer: ReferenceOutcome | null = answered) {
+    const request = vi.fn(async () => answer);
     const apply = vi.fn(async () => undefined);
     const work = remoteWork({
-      repository: { loadActive: async () => session },
+      repository: { loadActive: async () => activeGround(undefined) },
       references: { request, abortAll: vi.fn() },
       applyReferences: apply,
     });
@@ -171,57 +167,53 @@ describe("createRemoteWork references", () => {
   }
 
   it("asks for the references of the route the session still follows", async () => {
-    const session = activeGround(undefined);
-    if (session.kind !== "ground") throw new Error("not ground");
-    const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
-    const { work, request, apply } = referenceHarness(session);
+    const { work, request, apply } = referenceHarness();
 
-    await work.port.references(fingerprint);
+    await work.port.references(ROUTE);
     await work.idle();
-
     expect(request).toHaveBeenCalledTimes(1);
     expect(apply).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not ask for a route the session no longer follows", async () => {
-    const { work, request } = referenceHarness(activeGround(undefined));
 
     await work.port.references("another-route");
     await work.idle();
-
-    expect(request).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("does not start over while the same route is being answered", async () => {
-    const session = activeGround(undefined);
-    if (session.kind !== "ground") throw new Error("not ground");
-    const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
-    const { work, request } = referenceHarness(session);
+    const { work, request } = referenceHarness();
 
-    await Promise.all([work.port.references(fingerprint), work.port.references(fingerprint)]);
+    await Promise.all([work.port.references(ROUTE), work.port.references(ROUTE)]);
     await work.idle();
     expect(request).toHaveBeenCalledTimes(1);
 
-    await work.port.references(fingerprint);
+    await work.port.references(ROUTE);
     await work.idle();
     expect(request).toHaveBeenCalledTimes(2);
   });
 
   it.each([
-    ["failed", failed("network"), 2],
-    ["was given up", failed("aborted"), 1],
+    ["failed", { routeId: ROUTE }, 2],
+    ["was given up", null, 1],
   ] as const)(
     "asks once more when the connection came back before the request %s",
     async (_, answer, requests) => {
-      const session = activeGround(undefined);
-      if (session.kind !== "ground") throw new Error("not ground");
-      const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
-      const { work, request } = referenceHarness(session, answer);
+      const { work, request } = referenceHarness(answer);
 
-      await Promise.all([work.port.references(fingerprint), work.port.references(fingerprint)]);
+      await Promise.all([work.port.references(ROUTE), work.port.references(ROUTE)]);
       await work.idle();
 
       expect(request).toHaveBeenCalledTimes(requests);
     },
   );
+});
+
+it("gives up what was asked about a route, but never a refresh whose token may be spent", () => {
+  const clients = {
+    reroute: { request: vi.fn(), abortAll: vi.fn() },
+    references: { request: vi.fn(), abortAll: vi.fn() },
+    hazards: { request: vi.fn(), abortAll: vi.fn() },
+    routeCheck: { request: vi.fn(), abortAll: vi.fn() },
+  };
+  remoteWork(clients).abortRouteWork();
+  for (const { abortAll } of Object.values(clients)) expect(abortAll).toHaveBeenCalledTimes(1);
 });

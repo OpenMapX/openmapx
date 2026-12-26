@@ -63,9 +63,9 @@ export interface PublishPort {
 export interface RemoteWorkPort {
   reroute(requestId: string): Promise<void>;
   transitRefresh(requestId: string): Promise<void>;
-  references(requestId: string): Promise<void>;
-  hazards(requestId: string): Promise<void>;
-  routeCheck(requestId: string): Promise<void>;
+  references(routeId: string): Promise<void>;
+  hazards(routeId: string): Promise<void>;
+  routeCheck(routeId: string): Promise<void>;
 }
 
 /** What the session reports about itself. Never a position, a place or a spoken text. */
@@ -78,9 +78,11 @@ export interface DiagnosticSink {
 
 export interface EffectPorts {
   reconcileSurface?: () => Promise<void>;
-  driver: LocationDriverPort;
+  /** Absent where the page watches the position by itself. */
+  driver?: LocationDriverPort;
   audio: AudioPort;
-  alerts: AlertPort;
+  /** Absent where nothing can remind the rider while the page is closed. */
+  alerts?: AlertPort;
   publish: PublishPort;
   remote: RemoteWorkPort;
   diagnostics: DiagnosticSink;
@@ -112,19 +114,19 @@ export class EffectRunner {
       case "reconcile-surface":
         return this.ports.reconcileSurface?.();
       case "start-location":
-        return driver.start(effect.permissionMode);
+        return driver?.start(effect.permissionMode);
       case "stop-location":
-        return driver.stop();
+        return driver?.stop();
       case "update-location-profile":
-        return driver.updateProfile(effect.profile);
+        return driver?.updateProfile(effect.profile);
       case "speak":
         return audio.speak(effect.cueId, effect.text, effect.locale, effect.wait === true);
       case "stop-audio":
         return audio.stop();
       case "reconcile-alerts":
-        return alerts.reconcile(effect.sessionId);
+        return alerts?.reconcile(effect.sessionId);
       case "cancel-session-alerts":
-        return alerts.cancelSession(effect.sessionId);
+        return alerts?.cancelSession(effect.sessionId);
       case "publish-snapshot":
         return publish.snapshot(effect.immediate);
       case "request-reroute":
@@ -132,11 +134,11 @@ export class EffectRunner {
       case "request-transit-refresh":
         return remote.transitRefresh(effect.requestId);
       case "request-references":
-        return remote.references(effect.requestId);
+        return remote.references(effect.routeId);
       case "request-hazards":
-        return remote.hazards(effect.requestId);
+        return remote.hazards(effect.routeId);
       case "request-route-check":
-        return remote.routeCheck(effect.requestId);
+        return remote.routeCheck(effect.routeId);
     }
   }
 }

@@ -13,20 +13,13 @@
  */
 
 import type { WebToNativePayload } from "@openmapx/core/navigation";
-import { BridgeError, NativeCommandError } from "../../mobile/bridgeClient";
+import { BridgeError, NativeCommandError, PREPARE_TIMEOUT_MS } from "../../mobile/bridgeClient";
 import type { TripChannel } from "./tripChannel";
 
-/** How long a prepare may take, matching the client's slow-path budget. */
-export const PREPARE_TIMEOUT_MS = 15_000;
 /** The app may wait ten minutes for a settings round trip; allow its reply time. */
 const START_TIMEOUT_MS = 10 * 60_000 + PREPARE_TIMEOUT_MS;
 /** How often a route is sent to a session that positions keep moving on. */
 const REPLACE_ATTEMPTS = 3;
-
-export interface StartedSession {
-  sessionId: string;
-  revision: number;
-}
 
 export type CommandFailure =
   "unavailable" | "incompatible" | "permission-denied" | "rejected" | "timeout" | "aborted";
@@ -48,12 +41,12 @@ export class CommandError extends Error {
 export type TripSettingsPatch = WebToNativePayload<"settings.update">;
 
 /**
- * Whether the answer was that there is no session. For a stop or a settings
- * change that is an outcome, not a failure: there is nothing left to end, and
- * the next start reads the stored preference.
+ * That there is no session is an outcome for a stop or a settings change, not a
+ * failure: there is nothing left to end, and the next start reads the stored
+ * preference.
  */
-function isNoSession(error: unknown): boolean {
-  return error instanceof NativeCommandError && error.code === "no-session";
+function unlessNoSession(error: unknown): void {
+  if (!(error instanceof CommandError) || error.nativeCode !== "no-session") throw error;
 }
 
 /** What the commands need to know about the session the page is rendering. */
@@ -117,49 +110,52 @@ export class TripCommands {
     return result;
   }
 
-  /**
-   * The app's start owns its permission screens, so it gets a longer deadline.
-   * `prepared` is called once the session has accepted the trip, before it starts,
-   * and can still give the start up.
-   */
-  start(startPackage: unknown, prepared?: () => Promise<void>): Promise<StartedSession> {
-    return this.serialize(async () => {
-      let startRequested = false;
-      try {
-        const accepted = await this.channel.request(
-          "session.prepare",
-          { startPackage },
-          { timeoutMs: PREPARE_TIMEOUT_MS },
-        );
-        if (accepted.type !== "session.prepared") throw new CommandError("rejected");
-        await prepared?.();
+  /** Sends one command and returns what the answer says, or throws why there is none. */
+  private async send(...request: Parameters<TripChannel["request"]>): Promise<unknown> {
+    try {
+      return (await this.channel.request(...request)).payload;
+    } catch (error) {
+      throw asCommandError(error);
+    }
+  }
 
-        startRequested = true;
-        const started = await this.channel.request(
-          "session.start",
-          {},
-          { timeoutMs: START_TIMEOUT_MS },
-        );
-        if (started.type !== "session.started") throw new CommandError("rejected");
-        const payload = started.payload as { sessionId: string; revision: number };
-        return { sessionId: payload.sessionId, revision: payload.revision };
+  /**
+   * Starts a trip and returns its session id. `wanted` is asked when its turn has
+   * come, and `prepared` is called once the session has accepted the trip.
+   *
+   * The app's start owns its permission screens, so it gets a longer deadline.
+   */
+  start(
+    startPackage: unknown,
+    {
+      wanted = () => true,
+      prepared,
+    }: { wanted?: () => boolean; prepared?: () => Promise<void> } = {},
+  ): Promise<string> {
+    return this.serialize(async () => {
+      if (!wanted()) throw new CommandError("aborted");
+      const { sessionId } = (await this.send(
+        "session.prepare",
+        { startPackage },
+        { timeoutMs: PREPARE_TIMEOUT_MS },
+      )) as { sessionId: string };
+      await prepared?.();
+      try {
+        await this.send("session.start", {}, { sessionId, timeoutMs: START_TIMEOUT_MS });
       } catch (error) {
-        const failure = asCommandError(error);
         // A deadline is not proof that the start stopped. Its eventual snapshot
         // remains authoritative, including a start completed after permission UI.
-        if (startRequested && failure.code === "timeout") void this.requestSnapshot();
-        throw failure;
+        if (error instanceof CommandError && error.code === "timeout") void this.requestSnapshot();
+        throw error;
       }
+      return sessionId;
     });
   }
 
-  /** Swaps the followed itinerary on the running session. */
-  replace(startPackage: unknown, expectedItineraryFingerprint?: string): Promise<StartedSession> {
+  /** Swaps the itinerary `expectedItineraryFingerprint` that the running session follows. */
+  replace(startPackage: unknown, expectedItineraryFingerprint: string): Promise<void> {
     return this.serialize(() =>
-      this.sendReplacement({
-        startPackage,
-        ...(expectedItineraryFingerprint ? { expectedItineraryFingerprint } : {}),
-      }),
+      this.sendReplacement({ startPackage, expectedItineraryFingerprint }),
     );
   }
 
@@ -169,7 +165,7 @@ export class TripCommands {
    * Every position moves the session's revision on, so a route sent just as one
    * arrives is refused. It is then sent again on the state the session reports.
    */
-  replaceRoute(startPackage: unknown, wanted: () => boolean): Promise<StartedSession> {
+  replaceRoute(startPackage: unknown, wanted: () => boolean): Promise<void> {
     return this.serialize(async () => {
       for (let attempt = 1; ; attempt++) {
         if (!wanted()) throw new CommandError("rejected");
@@ -185,92 +181,53 @@ export class TripCommands {
     });
   }
 
-  private async sendReplacement(payload: Record<string, unknown>): Promise<StartedSession> {
-    try {
-      const replaced = await this.channel.request("session.replace", payload, {
-        ...this.stamp(),
-        timeoutMs: PREPARE_TIMEOUT_MS,
-      });
-      if (replaced.type !== "session.replaced") throw new CommandError("rejected");
-      const { sessionId, revision } = replaced.payload as { sessionId: string; revision: number };
-      return { sessionId, revision };
-    } catch (error) {
-      throw asCommandError(error);
-    }
-  }
-
-  /** Takes or dismisses the faster route on offer. */
-  answerOffer(offerId: string, answer: "accept" | "dismiss"): Promise<void> {
-    return this.serialize(async () => {
-      try {
-        await this.channel.request(
-          "route.offer",
-          { offerId, answer },
-          { sessionId: this.acknowledged().sessionId ?? undefined },
-        );
-      } catch (error) {
-        throw asCommandError(error);
-      }
+  /** Names the revision this page shows, so that a replacement for another state is refused. */
+  private async sendReplacement(payload: Record<string, unknown>): Promise<void> {
+    const { sessionId, revision } = this.acknowledged();
+    await this.send("session.replace", payload, {
+      sessionId: sessionId ?? undefined,
+      revision: revision ?? undefined,
+      timeoutMs: PREPARE_TIMEOUT_MS,
     });
   }
 
-  repairTransitWalk(itineraryFingerprint: string, legIndex: number, route: unknown): Promise<void> {
+  /** A change to the trip shown now, not to one that follows it before its turn comes. */
+  private change(type: Parameters<TripChannel["request"]>[0], payload: unknown): Promise<void> {
+    const sessionId = this.acknowledged().sessionId ?? undefined;
     return this.serialize(async () => {
-      try {
-        await this.channel.request(
-          "transit.walk-route",
-          { itineraryFingerprint, legIndex, route },
-          { sessionId: this.acknowledged().sessionId ?? undefined },
-        );
-      } catch (error) {
-        throw asCommandError(error);
-      }
-    });
-  }
-
-  transitAction(payload: {
-    actionId: string;
-    itineraryFingerprint: string;
-    expectedPhase: "walking" | "waiting-to-board" | "riding" | "transferring" | "arrived";
-    type: "board" | "alight" | "continue" | "undo";
-    legIndex: number;
-  }): Promise<void> {
-    return this.serialize(async () => {
-      try {
-        await this.channel.request("transit.action", payload, {
-          sessionId: this.acknowledged().sessionId ?? undefined,
-        });
-      } catch (error) {
-        throw asCommandError(error);
-      }
+      await this.send(type, payload, { sessionId });
     });
   }
 
   /**
-   * Ends the session. `arrived` reports a trip that finished on its own.
+   * Answers the offer of a faster route. `switch` says that the page takes it by
+   * itself, so the route followed then is still the router's choice.
+   */
+  answerOffer(offerId: string, answer: WebToNativePayload<"route.offer">["answer"]): Promise<void> {
+    return this.change("route.offer", { offerId, answer });
+  }
+
+  repairTransitWalk(itineraryFingerprint: string, legIndex: number, route: unknown): Promise<void> {
+    return this.change("transit.walk-route", { itineraryFingerprint, legIndex, route });
+  }
+
+  transitAction(payload: WebToNativePayload<"transit.action">): Promise<void> {
+    return this.change("transit.action", payload);
+  }
+
+  /**
+   * Ends the trip shown now. `arrived` reports a trip that finished on its own.
    * Rejects when the session refuses, because the trip is then still running.
    */
   stop(arrived = false): Promise<void> {
-    return this.serialize(async () => {
-      try {
-        await this.channel.request(arrived ? "session.complete" : "session.stop", {}, this.stamp());
-      } catch (error) {
-        if (isNoSession(error)) return;
-        throw asCommandError(error);
-      }
-    });
+    return this.change(arrived ? "session.complete" : "session.stop", {}).catch(unlessNoSession);
   }
 
-  /** Applies a settings change to the trip, if there is one. */
+  /** Applies a settings change to the trip, if there is one by the time its turn comes. */
   updateSettings(patch: TripSettingsPatch): Promise<void> {
     return this.serialize(async () => {
-      try {
-        await this.channel.request("settings.update", patch, this.stamp());
-      } catch (error) {
-        if (isNoSession(error)) return;
-        throw asCommandError(error);
-      }
-    });
+      await this.send("settings.update", patch);
+    }).catch(unlessNoSession);
   }
 
   /**
@@ -280,23 +237,9 @@ export class TripCommands {
    * is exactly the case where the page most needs to know where it stands.
    */
   requestSnapshot(): Promise<void> {
-    return this.channel.request("snapshot.request", {}, {}).then(
+    return this.channel.request("snapshot.request", {}).then(
       () => undefined,
       () => undefined,
     );
-  }
-
-  /**
-   * The session and revision this page has actually rendered.
-   *
-   * Sent with every mutation so the session can refuse a command issued against a
-   * state the user was no longer looking at.
-   */
-  private stamp(): { sessionId?: string; revision?: number } {
-    const { sessionId, revision } = this.acknowledged();
-    return {
-      ...(sessionId === null ? {} : { sessionId }),
-      ...(revision === null ? {} : { revision }),
-    };
   }
 }

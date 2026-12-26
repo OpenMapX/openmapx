@@ -2,7 +2,6 @@ import {
   type GroundMobileSession,
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
-  NATIVE_SNAPSHOT_VERSION,
   nativeSnapshotWireSchema,
 } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
@@ -44,14 +43,13 @@ describe("groundFullSnapshot", () => {
   it("carries the identity and route a page needs to start rendering", () => {
     const snapshot = groundFullSnapshot(session());
 
-    expect(snapshot.version).toBe(NATIVE_SNAPSHOT_VERSION);
     expect(snapshot.type).toBe("full");
     expect(snapshot.sessionId).toBe("session-1");
     expect(snapshot.revision).toBe(4);
     expect(snapshot.kind).toBe("ground");
     expect(snapshot.mode).toBe("driving");
     expect(snapshot.route).toBeTruthy();
-    expect(snapshot.routeFingerprint).toEqual(expect.any(String));
+    expect(snapshot.routeId).toBe("session-1:route:1");
     expect(snapshot.routeSelectionIntent).toBe("automatic");
 
     expect(snapshot).toMatchObject({
@@ -59,12 +57,8 @@ describe("groundFullSnapshot", () => {
       offRoute: false,
       coasting: false,
       currentSpeedLimit: null,
-      locale: "en",
-      units: "metric",
       connectivity: "online",
-      permissionMode: "background",
     });
-    expect(snapshot.settings).toBeTruthy();
     expect(snapshot.reroute).toBeTruthy();
   });
 
@@ -139,21 +133,33 @@ describe("groundFullSnapshot", () => {
     expect(JSON.stringify(snapshot)).not.toContain("c1");
   });
 
-  it("offers a faster route without the trip behind it, and says when it is taken", () => {
+  it("tells how many stops there are to go, but not where the trip began", () => {
+    const s = session();
+    const stops = (waypoints: Array<[number, number]>) => {
+      s.payload.startPackage.destinationWaypoints = waypoints;
+      return groundFullSnapshot(s).stopCount;
+    };
+    expect(
+      stops([
+        [8.68, 50.11],
+        [8.685, 50.115],
+        [8.69, 50.12],
+      ]),
+    ).toBe(2);
+    expect(stops([[8.69, 50.12]])).toBe(1);
+  });
+
+  it("offers a faster route without the trip behind it", () => {
     const s = session();
     const { startPackage } = s.payload;
-    const settings = groundSettingsFixture({ fasterRoutes: true, autoSwitchFasterRoutes: true });
-    const offer = { offerId: "o1", startPackage, savedSeconds: 420, offeredAtMs: 1_000 };
-    s.payload.startPackage = { ...startPackage, settings, offer };
+    const offer = { offerId: "o1", startPackage, savedSeconds: 420, divergesAtMeters: 900 };
+    s.payload.startPackage = { ...startPackage, offer };
 
     expect(groundFullSnapshotSchema.parse(groundFullSnapshot(s)).offer).toEqual({
       offerId: "o1",
       route: startPackage.route,
       savedSeconds: 420,
-      acceptAtMs: 11_000,
     });
-    s.payload.startPackage.routeSelectionIntent = "userSelected";
-    expect(groundFullSnapshot(s).offer).not.toHaveProperty("acceptAtMs");
   });
 
   it("leaves out alternatives that one message cannot carry beside the offered route", () => {
@@ -165,7 +171,12 @@ describe("groundFullSnapshot", () => {
     s.payload.startPackage = trip;
     expect(groundFullSnapshot(s).alternatives).toHaveLength(1);
 
-    const offer = { offerId: "o1", startPackage: trip, savedSeconds: 420, offeredAtMs: 1_000 };
+    const offer = {
+      offerId: "o1",
+      startPackage: trip,
+      savedSeconds: 420,
+      divergesAtMeters: 900,
+    };
     s.payload.startPackage = { ...trip, offer };
     expect(groundFullSnapshot(s)).toMatchObject({ alternatives: [], offer: { offerId: "o1" } });
   });
@@ -189,7 +200,7 @@ describe("groundProgressSnapshot", () => {
     expect(snapshot.type).toBe("progress");
     expect(snapshot.sessionId).toBe("session-1");
     expect(snapshot.revision).toBe(4);
-    expect(snapshot.routeFingerprint).toEqual(expect.any(String));
+    expect(snapshot.routeId).toBe("session-1:route:1");
   });
 
   it("carries only the values that change while moving", () => {
@@ -200,16 +211,16 @@ describe("groundProgressSnapshot", () => {
       "coasting",
       "connectivity",
       "currentSpeedLimit",
+      "kind",
       "liveDataUnavailable",
       "offRoute",
       "progress",
       "reroute",
       "revision",
-      "routeFingerprint",
+      "routeId",
       "sessionId",
       "status",
       "type",
-      "version",
       "weakGps",
     ]);
   });

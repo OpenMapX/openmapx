@@ -12,7 +12,6 @@ import {
 import { getTripCore } from "../navigation/tripCore";
 import { deviceMobileLocale } from "../shell/shellCopy";
 import { CarCommands } from "./CarCommands";
-import { CarSessionAdapter } from "./CarSessionAdapter";
 import { nativeCar } from "./nativeCar";
 import { publishCarState } from "./publishCarState";
 import { prepareAutoDrive, simulatedSessionId, startTestDrive, stopTestDrive } from "./testDrive";
@@ -96,7 +95,11 @@ async function runCarRuntime(current: number): Promise<void> {
     native,
     config.webOrigin,
     config.apiOrigin,
-    ensureOwner,
+    async (start) =>
+      (await ensureOwner()).startCarTrip({
+        ...start,
+        commit: (...change) => repository.commitCarStart(...change),
+      }),
     async (geometry) => prepareAutoDrive(geometry, await ensureOwner(), repository),
     () => stopTestDrive(repository),
   );
@@ -129,14 +132,14 @@ async function runCarRuntime(current: number): Promise<void> {
         await native.acknowledge(event.command);
         return;
       }
-      const adapter = new CarSessionAdapter(await ensureOwner(), repository);
+      const owner = await ensureOwner();
       if (event.command === "stop") {
         commands.cancel();
         await stopTestDrive(repository);
-        await adapter.stop();
+        const shown = await repository.loadActive(Date.now());
+        if (shown) await owner.stopNatively(shown.sessionId);
       }
-      if (__DEV__ && event.command === "simulate")
-        await startTestDrive(await ensureOwner(), repository);
+      if (__DEV__ && event.command === "simulate") await startTestDrive(owner, repository);
       await publishCarState(repository, Date.now(), true);
       await native.acknowledge(event.command);
     })().catch(async () => {
@@ -159,8 +162,7 @@ async function runCarRuntime(current: number): Promise<void> {
     // A simulated trip has no real position to continue on once the car is gone.
     const simulated = simulatedSessionId();
     const owner = foregroundCoordinator(config.webOrigin) ?? (await runtime)?.coordinator;
-    if (owner && simulated && (await repository.loadActive(Date.now()))?.sessionId === simulated)
-      await new CarSessionAdapter(owner, repository).stop().catch(() => {});
+    if (owner && simulated) await owner.stopNatively(simulated).catch(() => {});
     await stopTestDrive(repository);
     subscription.remove();
     unregister();

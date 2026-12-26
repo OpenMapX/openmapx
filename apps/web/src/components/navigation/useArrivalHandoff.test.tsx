@@ -532,6 +532,22 @@ describe("useArrivalHandoff", () => {
     );
   });
 
+  it("leaves a trip alone that began while the way to the car park was planned", async () => {
+    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    const planned = Promise.withResolvers<{ routes: Route[] }>();
+    fetchDirections.mockReturnValue(planned.promise);
+    const garage = { id: "p1", name: "Garage", coordinates: [10.015, 50.015] as [number, number] };
+    let handoff: Promise<boolean> | undefined;
+    act(() => {
+      handoff = result.current.handleDriveToParking(garage);
+      showGroundTrip(walkingRoute, { sessionId: "another-trip" });
+    });
+    planned.resolve({ routes: [drivingRoute] });
+    await act(async () => expect(await handoff).toBe(false));
+    expect(state.completeArrival).not.toHaveBeenCalled();
+    expect(state.startGround).not.toHaveBeenCalled();
+  });
+
   it("keeps the original endpoint of a coordinate-only route on a parking handoff", async () => {
     fetchDirections.mockResolvedValue({ routes: [drivingRoute] });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));

@@ -1,4 +1,3 @@
-import { replyTo } from "@openmapx/navigation-session";
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { AccessibilityInfo, Platform } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
@@ -6,6 +5,7 @@ import { ArchiveController } from "../archive/ArchiveController";
 import { createNativeArchivePort, type NativeArchivePort } from "../archive/nativeArchiveModule";
 import { getNavigationAudio } from "../audio/navigationAudioModule";
 import { answerCommand } from "../bridge/answerCommand";
+import { type BridgePort, replyTo } from "../bridge/bridgePort";
 import { createShellBridge, type ShellBridge } from "../bridge/createShellBridge";
 import type { MobileRuntimeConfig } from "../config/runtimeConfig";
 import { IntakeController } from "../intake/IntakeController";
@@ -106,6 +106,8 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     channel: () => (shell.registry.handshake() ? String(shell.registry.currentGeneration()) : null),
     emit: (event) => shell.bridge.send("voice.event", event),
   });
+  const send: BridgePort["send"] = (type, payload, stamp) =>
+    shell.bridge.send(type, payload, stamp);
   const shell: ShellBridge = createShellBridge({
     webOrigin: config.webOrigin,
     inject: options.inject,
@@ -153,9 +155,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
         await composedNavigation.dispatch(message);
         return;
       }
-      await answerCommand(message, services.auxiliary, (type, payload, sendOptions) =>
-        shell.bridge.send(type, payload, sendOptions),
-      );
+      await answerCommand(message, services.auxiliary, send);
     },
     capabilities: async () => ({
       ...((await navigation)?.capabilities() ?? NO_NAVIGATION),
@@ -173,7 +173,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
       webOrigin: config.webOrigin,
       apiOrigin: config.apiOrigin,
       locale,
-      send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),
+      send,
       permissionUi: prompter.ui,
       isAppActive: options.isAppActive,
       auxiliary: services.auxiliary,
@@ -185,7 +185,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     port: intakePort,
     scheme: config.scheme,
     isCurrent: (nonce, generation) => shell.registry.isCurrent(nonce, generation),
-    send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),
+    send,
     canApply: async () => {
       const runtime = await navigation;
       if (runtime === null) {
@@ -204,7 +204,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     port: archivePort,
     instanceOrigin: config.webOrigin,
     isCurrent: (nonce, generation) => shell.registry.isCurrent(nonce, generation),
-    send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),
+    send,
   });
 
   return {

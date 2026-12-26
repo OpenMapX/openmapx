@@ -212,7 +212,8 @@ describe("TransitNavigationProcessor.replace", () => {
     expect(next.payload.confidence).toBe("gps");
     expect(next.payload.progress).toBeNull();
     expect(next.payload.refresh).toMatchObject({ generation: 5, status: "ready" });
-    expect(Object.hasOwn(next, "lastAcceptedFix")).toBe(false);
+    // Older positions must not follow the last one, whatever the itinerary.
+    expect(next.lastAcceptedFix).toEqual(previous.lastAcceptedFix);
   });
 
   it("cancels superseded alerts before scheduling anything new", () => {
@@ -405,7 +406,7 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
 
   it("shows old times as such from the outage until the next answer", () => {
     const shown = (current: MobileNavigationSession) =>
-      transitFullSnapshot(current as TransitMobileSession, "unavailable").liveStatus.refresh;
+      transitFullSnapshot(current as TransitMobileSession).liveStatus.refresh;
     const p = processor();
     const live = session();
     live.payload.refresh = { status: "ready", generation: 1, attempts: 0 };
@@ -457,6 +458,23 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
 
     const replaced = p.replace(lost, transitStartPackageFixture(), NOW) as ProcessorMutation;
     expect((replaced.session as TransitMobileSession).payload.refresh.outdated).toBe(true);
+  });
+
+  it("gives up a token that no longer works, and shows the times as old until its stops answer", () => {
+    const current = session();
+    current.payload.refresh = { status: "broken", generation: 2, attempts: 3 };
+
+    const given = processor().processFixes(current, [], NOW).session as TransitMobileSession;
+
+    expect(given.payload.refreshToken).toBeNull();
+    expect(transitFullSnapshot(given).liveStatus).toMatchObject({
+      refresh: "stale",
+      itineraryLive: false,
+    });
+    const polling = processor().processFixes(given, [], NOW + 60_000);
+    expect(polling.effects).toContainEqual(
+      expect.objectContaining({ kind: "request-transit-refresh" }),
+    );
   });
 
   it("calls nothing old on a trip that has no live data", () => {

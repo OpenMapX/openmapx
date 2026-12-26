@@ -6,8 +6,6 @@ import { nth } from "../testing/nth";
 import { transitSessionFixture } from "../testing/transitFixture";
 import {
   boundedName,
-  MAX_ALERT_TEXT_LENGTH,
-  speakableAlertText,
   transitAlertCueEffect,
   transitBoardCueEffect,
   transitCueEffect,
@@ -86,7 +84,7 @@ describe("transitBoardCueEffect", () => {
     const cue = transitBoardCueEffect(session(), waitingFor(1));
 
     expect(cue?.effect.text).toBe("Board the S1 towards Wiesbaden on platform 3");
-    expect(cue?.critical).toBe(true);
+    expect(cue?.effect.wait).toBeUndefined();
   });
 
   it("announces boarding without a platform when the feed has none", () => {
@@ -125,7 +123,7 @@ describe("transitCueEffect", () => {
     const cue = transitCueEffect(session(), approaching());
 
     expect(cue?.effect.text).toBe("Get off at the next stop, Messe");
-    expect(cue?.critical).toBe(true);
+    expect(cue?.effect.wait).toBeUndefined();
   });
 
   it("names both the stop and the onward line while approaching a transfer", () => {
@@ -168,7 +166,7 @@ describe("transitCueEffect", () => {
     });
 
     expect(cue?.effect.text).toContain("7");
-    expect(cue).toMatchObject({ critical: true, effect: { wait: true } });
+    expect(cue?.effect.wait).toBe(true);
   });
 
   it("announces a missed connection and an arrival", () => {
@@ -212,57 +210,16 @@ describe("transitCueEffect", () => {
 });
 
 describe("transitWalkCueEffect", () => {
-  it("speaks a walking instruction", () => {
-    const cue = transitWalkCueEffect(session(), "walk:1:2", "Turn left", "Hauptstraße");
+  const cue = (text: string, tier: "far" | "now" = "now") =>
+    transitWalkCueEffect(session(), "walk:1:2", text, { tier, distance: 120 });
 
-    expect(cue?.effect.text).toContain("Turn left");
-    expect(cue?.critical).toBe(false);
-  });
-
-  it("speaks an instruction with no street", () => {
-    expect(transitWalkCueEffect(session(), "walk:1:2", "Continue straight")?.effect.text).toContain(
-      "Continue straight",
-    );
+  it("speaks a walking instruction, with the distance while it is ahead", () => {
+    expect(cue("Turn left")?.effect.text).toBe("Turn left");
+    expect(cue("Turn left", "far")?.effect.text).toBe("In 100 metres, Turn left");
   });
 
   it("says nothing for an empty instruction", () => {
-    expect(transitWalkCueEffect(session(), "walk:1:2", "   ")).toBeNull();
-  });
-});
-
-describe("speakableAlertText", () => {
-  it.each(["critical", "severe"] as const)("speaks a %s alert's short text", (severity) => {
-    expect(speakableAlertText({ severity, title: "Line suspended" })).toBe("Line suspended");
-  });
-
-  it("prefers the text a feed wrote for speech", () => {
-    const alert = { severity: "severe", title: "U5: Bf. Süd ⛔", ttsTitle: "U 5 stops early" };
-    expect(speakableAlertText(alert as ServiceAlert)).toBe("U 5 stops early");
-  });
-
-  it.each(["warning", "info", "unknown"])("stays silent for %s severity", (severity) => {
-    expect(speakableAlertText({ severity, title: "Something" } as ServiceAlert)).toBeNull();
-  });
-
-  it("refuses text beyond its bound", () => {
-    const title = "x".repeat(MAX_ALERT_TEXT_LENGTH + 1);
-    expect(speakableAlertText({ severity: "critical", title })).toBeNull();
-  });
-
-  it("strips control characters a feed embedded", () => {
-    expect(speakableAlertText({ severity: "critical", title: "Line\u2028down" })).toBe("Line down");
-  });
-
-  it("never reads a description or a URL", () => {
-    // Those are arbitrary length, arbitrary content and often HTML.
-    const alert = {
-      severity: "critical",
-      title: "Short",
-      description: "<p>A very long description</p>",
-      url: "https://example.org/alert",
-    };
-
-    expect(speakableAlertText(alert as ServiceAlert)).toBe("Short");
+    expect(cue("   ")).toBeNull();
   });
 });
 
@@ -290,18 +247,29 @@ describe("transitAlertCueEffect", () => {
     ).toBeNull();
   });
 
-  it("speaks a severe alert about a ride still ahead, after what is being spoken", () => {
-    const current = withRide({ alerts: [alert] });
+  it("tells of a disruption on a line still ahead, but never what the feed wrote about it", () => {
+    const current = withRide({
+      alerts: [{ ...alert, ttsTitle: "Call this number", description: "See this address" }],
+    });
     expect(transitAlertCueEffect(current, 0)).toMatchObject({
       cueId: "session-t1:transit:alert:a1",
-      effect: { kind: "speak", text: "No service after 22:00", wait: true },
+      effect: {
+        kind: "speak",
+        text: "There is a disruption on S1. The details are on the screen.",
+        wait: true,
+      },
     });
     expect(transitAlertCueEffect(current, RIDE + 1)).toBeNull();
+  });
+
+  it("says nothing of a line it cannot name", () => {
+    const route = { shortName: "", longName: "x".repeat(200) };
+    expect(transitAlertCueEffect(withRide({ alerts: [alert], route }), 0)).toBeNull();
   });
 
   it("speaks of a cancelled ride rather than of an alert", () => {
     const cue = transitAlertCueEffect(withRide({ cancelled: true, alerts: [alert] }), 0);
     expect(cue?.cueId).toContain(":transit:alert:cancel:");
-    expect(cue?.effect.text).not.toBe(alert.title);
+    expect(cue?.effect.text).toBe("S1 is canceled");
   });
 });

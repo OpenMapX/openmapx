@@ -22,7 +22,6 @@ export function groundNavigationSettings(): GroundNavigationSettings {
     incidentAlerts: settings.incidentAlerts,
     avoidIncidents: settings.avoidIncidents,
     fasterRoutes: settings.fasterRoutes,
-    autoSwitchFasterRoutes: settings.autoSwitchFasterRoutes,
   };
 }
 

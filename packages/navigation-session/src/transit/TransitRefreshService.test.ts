@@ -9,7 +9,6 @@ import { nth } from "../testing/nth";
 import { FIXTURE_TOKEN, transitSessionFixture } from "../testing/transitFixture";
 import { journeysToRefetch, TransitRefreshService } from "./TransitRefreshService";
 
-const NOW = 1_700_000_100_000;
 const NEW_TOKEN = "tok_rotated_replacement";
 
 function session(overrides: Partial<TransitMobileSession> = {}): TransitMobileSession {
@@ -53,7 +52,7 @@ const refreshedItinerary = () => ({
   },
 });
 
-const service = (client: ApiClient) => new TransitRefreshService({ client, now: () => NOW });
+const service = (client: ApiClient) => new TransitRefreshService({ client });
 
 const request = (overrides: Partial<Parameters<TransitRefreshService["request"]>[0]> = {}) => ({
   requestId: "r1",

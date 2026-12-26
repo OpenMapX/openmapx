@@ -19,10 +19,9 @@ import { GroundNavigationProcessor } from "./ground/GroundNavigationProcessor";
 import { GroundReferenceService } from "./ground/GroundReferenceService";
 import { GroundRerouteService } from "./ground/GroundRerouteService";
 import { GroundRouteCheckService } from "./ground/GroundRouteCheckService";
-import { offerAcceptAtMs } from "./ground/groundRouteCheck";
 import { NavigationCoordinator } from "./NavigationCoordinator";
-import type { BridgePort, PermissionPort, SessionEnded } from "./navigationCoordinatorTypes";
-import { ProcessorRegistry } from "./processor";
+import type { PagePort, PermissionPort, SessionEnded } from "./navigationCoordinatorTypes";
+import type { NavigationProcessors } from "./processor";
 import type { SerialExecutor } from "./serialExecutor";
 import type { NavigationSessionStore } from "./sessionStore";
 import { createPublishPort } from "./snapshots/createPublishPort";
@@ -46,32 +45,35 @@ const TRANSIT_TICK_MS = 5_000;
 /** What every composition over the same stored trip shares. */
 export interface TripCore {
   repository: NavigationSessionStore;
-  processors: ProcessorRegistry;
+  processors: NavigationProcessors;
   /** The queue every mutation of the trip runs on. */
   executor: SerialExecutor;
 }
 
-export function createProcessorRegistry(): ProcessorRegistry {
-  const processors = new ProcessorRegistry();
-  processors.register(new GroundNavigationProcessor());
-  processors.register(new TransitNavigationProcessor());
-  return processors;
+export function createProcessors(): NavigationProcessors {
+  return { ground: new GroundNavigationProcessor(), transit: new TransitNavigationProcessor() };
 }
 
 export interface TripHostOptions {
   core: TripCore;
   /** Reaches the trip's server. No request of a trip needs an identity. */
   client: ApiClient;
-  bridge: BridgePort;
-  /** `isAppActive` also decides whether the screen is held and the puck coasts. */
-  permissions: PermissionPort;
-  driver: LocationDriverPort;
+  /** The page that shows the trip. */
+  page: PagePort;
+  /** Whether the trip runs in that page, so that no message limits the size of its routes. */
+  inPage?: boolean;
+  /** Whether the user can see the trip now. Only then does the puck coast and is a route offered. */
+  isVisible(): boolean;
+  /** The location permission and stream. Absent where the page has both by itself. */
+  permissions?: PermissionPort;
+  driver?: LocationDriverPort;
   audio: AudioPort;
-  alerts: AlertPort;
+  /** What can remind the rider while the page is closed, if anything can. */
+  alerts?: AlertPort;
   /** Whether the internet is reachable, as the platform reports it. */
   connectivity: ConnectivityDriver;
-  /** The screen's wake lock. Both calls are idempotent. */
-  keepAwake: { activate(): Promise<void>; deactivate(): Promise<void> };
+  /** The screen's wake lock, unless the page holds it by itself. Both calls are idempotent. */
+  keepAwake?: { activate(): Promise<void>; deactivate(): Promise<void> };
   /** Brings a surface outside the page, such as a trip card, in line with the trip. */
   reconcileSurface?(): Promise<void>;
   /** Another screen that follows the trip, such as the car's. */
@@ -124,11 +126,12 @@ export function createTripHost(options: TripHostOptions): TripHost {
   let screenHeld = false;
   let reviews = 0;
   let cancelRerouteExpiry = () => {};
-  let cancelOfferDue = () => {};
   let cancelTransitTick = () => {};
 
+  const visible = () => !disposed && options.isVisible();
+
   const holdScreen = (wanted: boolean) => {
-    if (wanted === screenHeld) return;
+    if (!keepAwake || wanted === screenHeld) return;
     screenHeld = wanted;
     if (wanted) {
       keepAwake.activate().catch(() => {
@@ -160,21 +163,6 @@ export function createTripHost(options: TripHostOptions): TripHost {
     cancelRerouteExpiry = schedule(() => reviewRerouteExpiry(session), leftMs);
   };
 
-  /**
-   * A faster route is offered only while the user can see it, and a trip that
-   * switches by itself takes it once it has stood for a while.
-   */
-  const reviewOffer = (session: MobileNavigationSession | null, visible: boolean) => {
-    cancelOfferDue();
-    cancelOfferDue = () => {};
-    if (session?.kind !== "ground" || !session.payload.startPackage.offer) return;
-    const dueAtMs = visible ? offerAcceptAtMs(session.payload) : now();
-    if (dueAtMs === null) return;
-    const leftMs = dueAtMs - now();
-    if (leftMs <= 0) void coordinator.settleOffer();
-    else cancelOfferDue = schedule(() => reviewOffer(session, visible), leftMs);
-  };
-
   /** A rider underground gets no position, but what is shown still ages. */
   const reviewTransitTick = (session: MobileNavigationSession | null) => {
     cancelTransitTick();
@@ -200,15 +188,15 @@ export function createTripHost(options: TripHostOptions): TripHost {
     const review = ++reviews;
     let wanted = false;
     let session: MobileNavigationSession | null = null;
-    const visible = !disposed && options.permissions.isAppActive();
+    const seen = visible();
     if (!disposed) {
       try {
         session = loaded === undefined ? await repository.loadActive(now()) : loaded;
         wanted =
-          visible &&
+          seen &&
           session?.status === "active" &&
           session.payload.startPackage.settings.keepScreenOn &&
-          (screenHeld || (await driver.isRunning()));
+          (screenHeld || ((await driver?.isRunning()) ?? true));
       } catch {
         wanted = false;
       }
@@ -216,10 +204,12 @@ export function createTripHost(options: TripHostOptions): TripHost {
     // Only the newest review decides; an older one may have read older state.
     if (review !== reviews || disposed) return;
     holdScreen(wanted);
-    coaster.sync(session?.kind === "ground" ? session : null, visible ? "active" : "background");
-    reviewRerouteExpiry(visible ? session : null);
-    reviewOffer(session, visible);
-    reviewTransitTick(visible ? session : null);
+    coaster.sync(session?.kind === "ground" ? session : null, seen ? "active" : "background");
+    reviewRerouteExpiry(seen ? session : null);
+    reviewTransitTick(seen ? session : null);
+    // A faster route is offered only while the user can see it.
+    if (!seen && session?.kind === "ground" && session.payload.startPackage.offer)
+      void coordinator.withdrawOffer();
   };
 
   const connectivity = new ConfirmedConnectivity({ driver: options.connectivity, now, schedule });
@@ -229,17 +219,13 @@ export function createTripHost(options: TripHostOptions): TripHost {
     progressIntervalMs: options.progressIntervalMs,
     ...(options.reconcileSurface ? { reconcileSurface: options.reconcileSurface } : {}),
     ...(options.publishElsewhere ? { publishElsewhere: options.publishElsewhere } : {}),
-    send: (type, payload) => {
-      if (disposed) return false;
-      const outcome = options.bridge.send(type, payload);
-      return outcome === "sent" || outcome === "queued";
-    },
+    show: (snapshot) => !disposed && options.page.show(snapshot),
     now,
   });
 
   const remote = createRemoteWork({
     repository,
-    reroute: new GroundRerouteService({ client, now }),
+    reroute: new GroundRerouteService({ client, inPage: options.inPage === true }),
     applyReroute: (outcome) => coordinator.applyReroute(outcome),
     references: new GroundReferenceService({ client }),
     applyReferences: (outcome) => coordinator.applyReferences(outcome),
@@ -247,9 +233,9 @@ export function createTripHost(options: TripHostOptions): TripHost {
     applyHazards: (outcome) => coordinator.applyHazards(outcome),
     routeCheck: new GroundRouteCheckService({ client }),
     applyRouteCheck: (outcome) => coordinator.applyRouteCheck(outcome),
-    visible: () => !disposed && options.permissions.isAppActive(),
+    visible,
     plansRoutes: () => options.plansRoutes?.() ?? true,
-    transitRefresh: new TransitRefreshService({ client, now }),
+    transitRefresh: new TransitRefreshService({ client }),
     applyTransitRefresh:
       options.applyTransitRefresh ?? ((outcome) => coordinator.applyTransitRefresh(outcome)),
     now,
@@ -278,7 +264,8 @@ export function createTripHost(options: TripHostOptions): TripHost {
         remote: remote.port,
         diagnostics,
       }),
-      bridge: options.bridge,
+      page: options.page,
+      isVisible: visible,
       permissions: options.permissions,
       driver,
       diagnostics,
@@ -287,6 +274,8 @@ export function createTripHost(options: TripHostOptions): TripHost {
       newSessionId: options.newSessionId ?? randomSessionId,
       connectivity,
       onSessionEnded: (ended) => {
+        // An answer about the trip that is over changes nothing.
+        remote.abortRouteWork();
         options.onSessionEnded?.(ended);
         void reviewForegroundWork(null);
       },
@@ -319,7 +308,6 @@ export function createTripHost(options: TripHostOptions): TripHost {
       holdScreen(false);
       coaster.stop();
       cancelRerouteExpiry();
-      cancelOfferDue();
       cancelTransitTick();
     },
   };

@@ -1,7 +1,7 @@
-import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
+import type { GroundMobileSession } from "@openmapx/core/navigation";
 import type { DiagnosticSink, RemoteWorkPort } from "./effects";
-import type { HazardOutcome, HazardRequest } from "./ground/GroundHazardService";
-import type { ReferenceOutcome, ReferenceRequest } from "./ground/GroundReferenceService";
+import type { HazardOutcome } from "./ground/GroundHazardService";
+import type { ReferenceOutcome } from "./ground/GroundReferenceService";
 import type { RerouteOutcome, RerouteRequest } from "./ground/GroundRerouteService";
 import type { RouteCheckOutcome, RouteCheckRequest } from "./ground/GroundRouteCheckService";
 import { wantsOffers } from "./ground/groundRouteCheck";
@@ -12,13 +12,14 @@ import type { RefreshOutcome, TransitRefreshService } from "./transit/TransitRef
  * Runs the network requests a session asks for, off the coordinator's queue.
  *
  * An effect only starts the request. Its answer re-enters through the
- * coordinator as a queued mutation bound to the request it answers, so a slow
- * response never holds up location fixes and a stale one is discarded there.
+ * coordinator as a queued mutation bound to the request or route it answers, so
+ * a slow response never holds up location fixes and a stale one is discarded there.
  */
 
 /** Runs one kind of request; only the latest matters, so the earlier ones can be given up. */
 export interface RemoteClient<Request, Outcome> {
-  request(request: Request): Promise<Outcome>;
+  /** Null when there is nothing to apply. */
+  request(request: Request): Promise<Outcome | null>;
   abortAll(): void;
 }
 
@@ -29,10 +30,10 @@ export interface RemoteWorkDeps {
   transitRefresh: Pick<TransitRefreshService, "request">;
   applyTransitRefresh(outcome: RefreshOutcome): Promise<void>;
   /** What the map knows about the roads of the followed route. */
-  references: RemoteClient<ReferenceRequest, ReferenceOutcome>;
+  references: RemoteClient<GroundMobileSession, ReferenceOutcome>;
   applyReferences(outcome: ReferenceOutcome): Promise<void>;
   /** What lies on the road ahead. */
-  hazards: RemoteClient<HazardRequest, HazardOutcome>;
+  hazards: RemoteClient<GroundMobileSession, HazardOutcome>;
   applyHazards(outcome: HazardOutcome): Promise<void>;
   /** What the router would plan now. */
   routeCheck: RemoteClient<RouteCheckRequest, RouteCheckOutcome>;
@@ -47,44 +48,46 @@ export interface RemoteWorkDeps {
    * Told about each request started, so whoever must not finish while one is
    * in flight (the background task) can wait for it.
    */
-  track?(work: Promise<void>): void;
+  track(work: Promise<void>): void;
 }
 
 export interface RemoteWork {
   port: RemoteWorkPort;
-  /** Settles once every request started so far has been answered. Test seam. */
-  idle(): Promise<void>;
   /**
-   * Abandons the requests about a route in flight, e.g. when the composition is torn down; an
-   * abandoned answer is dropped. A transit refresh is left to finish: the
-   * server may already have spent the one-time token, and only the answer
-   * carries its replacement, so abandoning it would cost one of the token's
-   * replay attempts. The answer re-enters through the shared queue.
+   * Gives up the requests about a route, when the trip has ended or its host is
+   * torn down. A transit refresh is left to finish: the server may already have
+   * spent the one-time token, and only the answer carries its replacement, so
+   * abandoning it would cost one of the token's replay attempts. The answer
+   * re-enters through the shared queue.
    */
   abortRouteWork(): void;
 }
 
 export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
-  const inFlight = new Set<Promise<void>>();
-  /** The session and route whose references are being fetched, and whether they were asked for again. */
-  let pendingReferences: { key: string; askedAgain: boolean } | null = null;
+  /** The route whose references are being fetched, and whether they were asked for again. */
+  let pendingReferences: { routeId: string; askedAgain: boolean } | null = null;
 
-  const track = (work: Promise<void>) => {
-    inFlight.add(work);
-    void work.finally(() => inFlight.delete(work));
-    deps.track?.(work);
+  /** The trip, if it still follows this route: an effect left over from a replaced one asks for nothing. */
+  const following = async (routeId: string): Promise<GroundMobileSession | null> => {
+    const session = await deps.repository.loadActive(deps.now());
+    return session?.kind === "ground" &&
+      session.status === "active" &&
+      session.payload.startPackage.routeId === routeId
+      ? session
+      : null;
   };
 
-  /**
-   * The trip, if it still follows the route with this fingerprint, which is the
-   * request id of everything asked about a route: an effect left over from a
-   * replaced one asks for nothing.
-   */
-  const followedRoute = async (requestId: string): Promise<GroundMobileSession | null> => {
-    const session = await deps.repository.loadActive(deps.now());
-    if (session?.kind !== "ground" || session.status !== "active") return null;
-    const { geometry } = session.payload.startPackage.route;
-    return routeFingerprint(geometry) === requestId ? session : null;
+  /** Starts a request whose answer goes to `apply`, and leaves a trace of a failure in doing so. */
+  const start = <Outcome>(
+    answer: Promise<Outcome | null>,
+    apply: (outcome: Outcome) => Promise<void>,
+    scope: string,
+  ): Promise<void> => {
+    const work = answer
+      .then((outcome) => (outcome === null ? undefined : apply(outcome)))
+      .catch(() => deps.diagnostics.record("typed.error", { scope }));
+    deps.track(work);
+    return work;
   };
 
   /** Gives up the last request of its kind and starts this one. */
@@ -95,61 +98,49 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
     scope: string,
   ) => {
     client.abortAll();
-    track(
-      client
-        .request(request)
-        .then(apply)
-        .catch(() => {
-          deps.diagnostics.record("typed.error", { scope });
-        }),
-    );
+    void start(client.request(request), apply, scope);
   };
 
   const port: RemoteWorkPort = {
-    hazards: async (requestId) => {
-      const session = await followedRoute(requestId);
-      if (!session) return;
-      const apply = (outcome: HazardOutcome) => deps.applyHazards(outcome);
-      latest(deps.hazards, { requestId, session }, apply, "hazard-request");
+    hazards: async (routeId) => {
+      const session = await following(routeId);
+      if (session) latest(deps.hazards, session, (o) => deps.applyHazards(o), "hazard-request");
     },
-    routeCheck: async (requestId) => {
-      if (!deps.plansRoutes()) return;
-      const session = await followedRoute(requestId);
+    routeCheck: async (routeId) => {
+      const session = deps.plansRoutes() ? await following(routeId) : null;
       if (!session) return;
       const offers = wantsOffers(session.payload) && deps.visible();
-      const apply = (outcome: RouteCheckOutcome) => deps.applyRouteCheck(outcome);
-      latest(deps.routeCheck, { requestId, session, offers }, apply, "route-check-request");
+      latest(
+        deps.routeCheck,
+        { session, offers },
+        (outcome) => deps.applyRouteCheck(outcome),
+        "route-check-request",
+      );
     },
-    references: async (requestId) => {
-      const session = await followedRoute(requestId);
+    references: async (routeId) => {
+      const session = await following(routeId);
       if (!session) return;
-      const key = `${session.sessionId}:${requestId}`;
-      if (pendingReferences?.key === key) {
+      if (pendingReferences?.routeId === routeId) {
         pendingReferences.askedAgain = true;
         return;
       }
-      // Only the latest route's references matter.
-      deps.references.abortAll();
-      const pending = { key, askedAgain: false };
+      const pending = { routeId, askedAgain: false };
       pendingReferences = pending;
       let missing = false;
-      track(
-        deps.references
-          .request({ requestId, session })
-          .then((outcome) => {
-            missing = outcome.ok ? !outcome.signalSpans : outcome.code !== "aborted";
-            return deps.applyReferences(outcome);
-          })
-          .catch(() => {
-            deps.diagnostics.record("typed.error", { scope: "reference-request" });
-          })
-          .finally(async () => {
-            if (pendingReferences !== pending) return;
-            pendingReferences = null;
-            // Typically the connection came back while this request was failing.
-            if (missing && pending.askedAgain) await port.references(requestId);
-          }),
-      );
+      deps.references.abortAll();
+      void start(
+        deps.references.request(session),
+        (outcome) => {
+          missing = !outcome.signalSpans;
+          return deps.applyReferences(outcome);
+        },
+        "reference-request",
+      ).then(async () => {
+        if (pendingReferences !== pending) return;
+        pendingReferences = null;
+        // Typically the connection came back while this request was failing.
+        if (missing && pending.askedAgain) await port.references(routeId);
+      });
     },
     reroute: async (requestId) => {
       if (!deps.plansRoutes()) return;
@@ -159,9 +150,6 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       // The raw fix, not the position snapped to the route being abandoned.
       const origin = session.lastAcceptedFix?.coords;
       if (!origin) return;
-
-      // One reroute at a time: a newer request supersedes the one in flight,
-      // whose answer would be dropped anyway.
       latest(
         deps.reroute,
         { requestId, session, origin: [origin[0], origin[1]] },
@@ -178,22 +166,17 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
         session.payload.refresh.requestId !== requestId
       )
         return;
-      track(
-        deps.transitRefresh
-          .request({ session, requestId, generation: session.payload.refresh.generation })
-          .then((outcome) => deps.applyTransitRefresh(outcome))
-          .catch(() => {
-            deps.diagnostics.record("typed.error", { scope: "transit-refresh" });
-          }),
+      const { generation } = session.payload.refresh;
+      void start(
+        deps.transitRefresh.request({ session, requestId, generation }),
+        (outcome) => deps.applyTransitRefresh(outcome),
+        "transit-refresh",
       );
     },
   };
 
   return {
     port,
-    idle: async () => {
-      while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
-    },
     abortRouteWork: () => {
       deps.reroute.abortAll();
       deps.references.abortAll();

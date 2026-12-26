@@ -23,26 +23,11 @@ import type { LocationProfileKind } from "../location/profileKinds";
  *    stale index outlive the route it indexes.
  */
 
-export const GROUND_MODES = ["driving", "walking", "cycling", "motorcycle"] as const;
-export type GroundMode = (typeof GROUND_MODES)[number];
-
-export const MAX_ALTERNATIVES = 8;
-export const MAX_DESTINATION_WAYPOINTS = 64;
-
-export type GroundPackageError =
-  | "invalid-package"
-  | "unsupported-mode"
-  | "mode-mismatch"
-  | "invalid-alternative"
-  | "missing-destination";
+export type GroundPackageError = "invalid-package" | "mode-mismatch" | "invalid-alternative";
 
 export type GroundPackageResult =
   | { ok: true; startPackage: GroundNavigationStartPackage }
   | { ok: false; code: GroundPackageError };
-
-function isGroundMode(mode: string): mode is GroundMode {
-  return (GROUND_MODES as readonly string[]).includes(mode);
-}
 
 /**
  * Validates a captured package beyond what the wire schema can express.
@@ -56,24 +41,9 @@ export function validateGroundStartPackage(value: unknown): GroundPackageResult 
   if (!parsed.success) return { ok: false, code: "invalid-package" };
   const startPackage = parsed.data;
 
-  if (!isGroundMode(startPackage.mode)) return { ok: false, code: "unsupported-mode" };
-
-  // Geometry length, coordinate ranges and aggregate size are already enforced
-  // by the shared schema and the bridge's byte and coordinate ceilings, so this
-  // function checks only what those cannot: coherence between the parts.
   const { route } = startPackage;
   if (route.mode !== startPackage.mode) return { ok: false, code: "mode-mismatch" };
 
-  if (startPackage.destinationWaypoints.length === 0) {
-    return { ok: false, code: "missing-destination" };
-  }
-  if (startPackage.destinationWaypoints.length > MAX_DESTINATION_WAYPOINTS) {
-    return { ok: false, code: "invalid-package" };
-  }
-
-  if (startPackage.alternatives.length > MAX_ALTERNATIVES) {
-    return { ok: false, code: "invalid-alternative" };
-  }
   for (const alternative of startPackage.alternatives) {
     // An alternative for a different mode is not an alternative for this
     // journey; following it would silently change how the user is guided.
@@ -84,17 +54,15 @@ export function validateGroundStartPackage(value: unknown): GroundPackageResult 
 }
 
 /** Which qualified location cadence a mode asks the operating system for. */
-export function locationProfileForMode(mode: GroundMode): LocationProfileKind {
-  switch (mode) {
-    case "driving":
-      return "driving";
-    case "motorcycle":
-      return "motorcycle";
-    case "cycling":
-      return "cycling";
-    case "walking":
-      return "walking";
-  }
+export function locationProfileForMode(
+  mode: GroundNavigationStartPackage["mode"],
+): LocationProfileKind {
+  return mode;
+}
+
+/** The id of the route a session got with this revision. */
+export function routeIdFor(sessionId: string, revision: number): string {
+  return `${sessionId}:route:${revision}`;
 }
 
 export interface GroundSessionIdentity {
@@ -130,7 +98,10 @@ export function createGroundPreparingSession(
     cueLedger: { spoken: [], events: [] },
     kind: "ground",
     payload: {
-      startPackage: structuredClone(startPackage),
+      startPackage: {
+        ...structuredClone(startPackage),
+        routeId: routeIdFor(identity.sessionId, 1),
+      },
       tickState: {
         offRouteScore: 0,
         lastRerouteAtMs: null,

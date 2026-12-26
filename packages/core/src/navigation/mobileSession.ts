@@ -3,11 +3,10 @@ import {
   groundStartPackageSchema,
   lngLatSchema,
   localeSchema,
-  type NavigationStartPackage,
   transitStartPackageSchema,
   unitsSchema,
 } from "./mobileProtocol";
-import { activeAlertSchema } from "./nativeSnapshot";
+import { countrySpanSchema, routeTimingSchema } from "./nativeSnapshot";
 import { MAX_SPOKEN_CUES } from "./voiceCue";
 
 /**
@@ -105,14 +104,6 @@ const landmarkReferenceSchema = z
   })
   .strict();
 
-const countrySpanSchema = z
-  .object({
-    fromMeters: z.number().finite(),
-    toMeters: z.number().finite(),
-    countryCode: z.string().max(8).nullable(),
-  })
-  .strict();
-
 /** An alert on the route. Its other fields are the source's own and stay as they came. */
 const routeAlertSchema = z
   .object({
@@ -146,20 +137,14 @@ const roadHazardsSchema = z
   })
   .strict();
 
-const routeTimingSchema = z
-  .object({
-    fromMeters: z.number().finite().nonnegative(),
-    remaining: z.array(z.tuple([z.number().finite(), z.number().finite()])),
-  })
-  .strict();
-
 const routeOfferSchema = z
   .object({
     offerId: boundedId,
     /** Everything the trip needs to follow the offered route. */
     startPackage: groundStartPackageSchema,
     savedSeconds: z.number().finite().nonnegative(),
-    offeredAtMs: safeInteger,
+    /** Where the offered route leaves the followed one. Past it, the offer is void. */
+    divergesAtMeters: z.number().finite().nonnegative(),
   })
   .strict();
 
@@ -170,6 +155,11 @@ const routeOfferSchema = z
  * every fix, so whatever is large and belongs to the route is kept here.
  */
 const guidedRouteSchema = groundStartPackageSchema.extend({
+  /**
+   * New whenever the trip gets another route, also one along the same roads to
+   * another stop. An answer about a route counts only while it is this one.
+   */
+  routeId: boundedId,
   /** Posted limits, one per segment, where the route itself carries none. */
   speedLimits: z.array(z.number().finite().nullable()).optional(),
   /** Traffic-signal along-distances, for traffic-light prompts. */
@@ -214,12 +204,11 @@ const groundPayloadSchema = z
       .object({ atMs: safeInteger, bucket: z.number().int().nonnegative() })
       .strict()
       .optional(),
-    activeAlert: activeAlertSchema.strict().optional(),
     /** When the route was last compared with what the router would plan now. */
     routeCheckedAtMs: safeInteger.optional(),
     /** Whether the router knew the traffic the last time it was asked. */
     trafficKnown: z.boolean().optional(),
-    /** The driver declined a faster route; none is offered on this route again. */
+    /** The driver declined a faster route. None is offered until the trip gets another route. */
     offersDeclined: z.boolean().optional(),
     reroute: groundRerouteStateSchema,
     /** Recent successful reroutes and the pause they imposed, for the churn guard. */
@@ -290,7 +279,7 @@ const transitPayloadSchema = z
     progress: z.record(z.string(), z.unknown()).nullable(),
     confidence: z.enum(["gps", "schedule", "stale"]),
     /**
-     * The rotating live-refresh token. Native is its exclusive consumer; it is
+     * The rotating live-refresh token. Only the session uses it; it is
      * stripped from every snapshot, event, notification and diagnostic.
      */
     refreshToken: z.string().max(4_096).nullable(),
@@ -427,7 +416,7 @@ export function parseMobileSession(value: unknown): SessionParseResult {
  */
 export function parseMobileSessionState(
   text: string,
-  startPackage: NavigationStartPackage,
+  startPackage: MobileNavigationSession["payload"]["startPackage"],
 ): SessionParseResult {
   const decoded = safeJsonParse(text);
   const unusable = unusableSchemaVersion(decoded);
@@ -464,43 +453,10 @@ export function isMobileSessionExpired(session: MobileNavigationSession, nowMs: 
 }
 
 /** Appends to a ledger, dropping the oldest entries beyond the cap. */
-export function appendToLedger(ledger: string[], ids: readonly string[]): string[] {
+export function appendToLedger(ledger: readonly string[], ids: readonly string[]): string[] {
   const next = [...ledger];
   for (const id of ids) if (!next.includes(id)) next.push(id);
   return next.length > MOBILE_SESSION_LEDGER_LIMIT
     ? next.slice(next.length - MOBILE_SESSION_LEDGER_LIMIT)
     : next;
-}
-
-export interface RedactedSession {
-  kind: "ground" | "transit";
-  status: MobileNavigationSession["status"];
-  revision: number;
-  ageMs: number;
-  connectivity: MobileNavigationSession["connectivity"];
-  permissionMode: MobileNavigationSession["permissionMode"];
-  spokenCueCount: number;
-  eventCount: number;
-  hasLastFix: boolean;
-}
-
-/**
- * What a diagnostic export may contain about a session: shape and counts only.
- * No coordinates, geometry, stop names, instructions, tokens or cue text.
- */
-export function redactSessionForDiagnostics(
-  session: MobileNavigationSession,
-  nowMs: number,
-): RedactedSession {
-  return {
-    kind: session.kind,
-    status: session.status,
-    revision: session.revision,
-    ageMs: Math.max(0, nowMs - session.startedAtMs),
-    connectivity: session.connectivity,
-    permissionMode: session.permissionMode,
-    spokenCueCount: session.cueLedger.spoken.length,
-    eventCount: session.cueLedger.events.length,
-    hasLastFix: session.lastAcceptedFix !== undefined,
-  };
 }

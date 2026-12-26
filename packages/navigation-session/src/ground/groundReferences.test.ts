@@ -1,4 +1,4 @@
-import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
+import type { GroundMobileSession } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
 import type { ReferenceOutcome } from "./GroundReferenceService";
@@ -21,15 +21,12 @@ function session(extra: Record<string, unknown> = {}): GroundMobileSession {
   };
 }
 
-const fingerprint = (s: GroundMobileSession) =>
-  routeFingerprint(s.payload.startPackage.route.geometry);
+const ROUTE = "session-1:route:1";
 
 describe("referenceRequestEffects", () => {
   it("asks when nothing is known about the route", () => {
     const s = session();
-    expect(referenceRequestEffects(s)).toEqual([
-      { kind: "request-references", requestId: fingerprint(s) },
-    ]);
+    expect(referenceRequestEffects(s)).toEqual([{ kind: "request-references", routeId: ROUTE }]);
   });
 
   it("asks for signals when only landmarks are known", () => {
@@ -74,7 +71,7 @@ describe("askForNextReferences", () => {
     const near = known(111_000);
     near.payload.progress = { alongMeters: 106_100 };
     expect(askForNextReferences(near).effects).toEqual([
-      { kind: "request-references", requestId: fingerprint(near) },
+      { kind: "request-references", routeId: ROUTE },
     ]);
     expect(drive(known(111_000), 103_900, 104_100, 105_900, 106_100).askedAt).toEqual([106_100]);
   });
@@ -95,8 +92,24 @@ describe("askForNextReferences", () => {
     expect(drive(standing, 205_900, 206_100, 205_900, 206_100).askedAt).toEqual([206_100]);
   });
 
-  it("asks nothing when no stretch is known or the whole route is", () => {
-    expect(drive(known(0, { signalSpans: undefined }), 105_900, 106_100).askedAt).toEqual([]);
+  it("asks again on the way when the first request failed, but not while it is under way", () => {
+    const pending = session({ route });
+    expect(drive(pending, 1_900, 2_100, 106_100).askedAt).toEqual([]);
+    const failed = { ...pending, payload: { ...pending.payload, referencesFailed: true } };
+    expect(drive(failed, 1_900, 2_100, 3_900, 4_200).askedAt).toEqual([2_100, 4_200]);
+  });
+
+  it("asks nothing offline, and at once when the connection is back", () => {
+    const { askedAt, session: offline } = drive(
+      { ...known(111_000), connectivity: "offline" },
+      106_100,
+      108_600,
+    );
+    expect(askedAt).toEqual([]);
+    expect(drive({ ...offline, connectivity: "online" }, 108_700).askedAt).toEqual([108_700]);
+  });
+
+  it("asks nothing when the whole route is known", () => {
     expect(drive(known(223_000), 220_000, 222_000).askedAt).toEqual([]);
   });
 });
@@ -108,21 +121,9 @@ describe("applyGroundReferences", () => {
   };
   const NO_COUNTRIES = { startIndex: 0, byPoint: [null, null, null, null, null] };
 
-  function apply(
-    s: GroundMobileSession,
-    answer: Partial<Extract<ReferenceOutcome, { ok: true }>>,
-  ): GroundMobileSession {
-    const next = applyGroundReferences(
-      s,
-      {
-        ok: true,
-        requestId: fingerprint(s),
-        sessionId: s.sessionId,
-        countries: NO_COUNTRIES,
-        ...answer,
-      },
-      2_000,
-    )?.session;
+  function apply(s: GroundMobileSession, answer: Partial<ReferenceOutcome>): GroundMobileSession {
+    const outcome = { routeId: ROUTE, countries: NO_COUNTRIES, ...answer };
+    const next = applyGroundReferences(s, outcome, 2_000)?.session;
     if (next?.kind !== "ground") throw new Error("no mutation");
     return next;
   }
@@ -184,17 +185,20 @@ describe("applyGroundReferences", () => {
     });
   });
 
-  it("remembers a failure until the next answer, and an aborted request not at all", () => {
-    const s = session();
-    const answer = { ok: false as const, requestId: fingerprint(s), sessionId: s.sessionId };
-    const failed = applyGroundReferences(s, { ...answer, code: "network" }, 2_000)?.session;
-    if (failed?.kind !== "ground") throw new Error("no mutation");
+  it("counts a light once that stands where two stretches meet", () => {
+    const s = session({ signalsAlong: [400, 999.6], signalSpans: [{ from: 0, to: 1_000 }] });
+    const { startPackage } = apply(s, {
+      signalsAlong: [1_000.2, 1_500],
+      signalSpans: [{ from: 1_000, to: 2_000 }],
+    }).payload;
+    expect(startPackage.signalsAlong).toEqual([400, 999.6, 1_500]);
+  });
+
+  it("remembers a failure until the next answer", () => {
+    const failed = apply(session(), { countries: undefined });
     expect(failed.payload.referencesFailed).toBe(true);
-    expect(applyGroundReferences(failed, { ...answer, code: "timeout" }, 3_000)).toBeNull();
-    expect(applyGroundReferences(s, { ...answer, code: "aborted" }, 2_000)).toBeNull();
-    expect(apply(failed, { signalSpans: [{ from: 0, to: 1 }] }).payload.referencesFailed).toBe(
-      false,
-    );
+    const { payload } = apply(failed, { signalSpans: [{ from: 0, to: 1 }] });
+    expect(payload.referencesFailed).toBe(false);
   });
 
   it("asks about the hazards again when a camera waited for the countries", () => {
@@ -214,8 +218,6 @@ describe("applyGroundReferences", () => {
   });
 
   it("drops an answer for a route the trip has left", () => {
-    const s = session();
-    const answer = { ok: true as const, sessionId: s.sessionId, countries: NO_COUNTRIES };
-    expect(applyGroundReferences(s, { ...answer, requestId: "another" }, 2_000)).toBeNull();
+    expect(applyGroundReferences(session(), { routeId: "another" }, 2_000)).toBeNull();
   });
 });

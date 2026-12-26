@@ -72,9 +72,9 @@ function drawRoute(credited: boolean) {
   const trip = credited ? shownTrip() : null;
   const route = trip?.route;
   const source = map?.getSource<libre.GeoJSONSource>("guidance");
-  const fingerprint = route ? trip?.tripFingerprint : undefined;
-  if (!source || drawnRoute === fingerprint) return;
-  drawnRoute = fingerprint;
+  const routeId = route ? trip?.tripPlanId : undefined;
+  if (!source || drawnRoute === routeId) return;
+  drawnRoute = routeId;
   source.setData({
     type: "FeatureCollection",
     features: route?.geometry?.length ? routeGeometryFeatures(route, {}) : [],

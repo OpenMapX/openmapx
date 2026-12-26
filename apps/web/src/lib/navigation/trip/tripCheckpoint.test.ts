@@ -1,8 +1,15 @@
 import type { MobileNavigationSession } from "@openmapx/core/navigation";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeLocks } from "@/test/locks";
-import { forgetSavedTrip, readSavedTrip, savedTripOf, TripCheckpoint } from "./tripCheckpoint";
+import {
+  forgetSavedTrip,
+  offerOf,
+  readSavedTrip,
+  savedTripOf,
+  TripCheckpoint,
+} from "./tripCheckpoint";
 
 const store = vi.hoisted(() => ({ kept: undefined as unknown, writes: 0 }));
 vi.mock("../../idbStore", () => ({
@@ -109,7 +116,11 @@ describe("keeping a trip", () => {
 
     if (session.kind !== "ground") throw new Error("fixture");
     const { payload } = session;
-    const journey = { version: 2 as const, mode: "driving" as const, waypoints: [] };
+    const waypoints = [
+      { lng: 8, lat: 50 },
+      { lng: 9, lat: 51, label: "Museum" },
+    ];
+    const journey = { version: 2 as const, mode: "driving" as const, waypoints };
     const startPackage = { ...payload.startPackage, parkingLeg: true, journey };
     checkpoint.save({ ...session, status: "arrived", payload: { ...payload, startPackage } }, NOW);
     await settle();
@@ -165,37 +176,40 @@ describe("a browser with two tabs", () => {
 
   it("goes on with a trip in one tab only", async () => {
     store.kept = kept;
-    const { sessionId } = session;
-    const yes = () => true;
-    await expect(checkpointOf(undefined).take("other", yes)).resolves.toBeNull();
-    await expect(checkpointOf(undefined).take(sessionId, () => false)).resolves.toBeNull();
+    const { sessionId, revision } = session;
+    const offered = { sessionId, revision };
+    const take = (state: typeof offered, wanted = true) =>
+      checkpointOf(undefined).take(state, () => wanted);
+    await expect(take({ ...offered, sessionId: "other" })).resolves.toBeNull();
+    // Another tab went on with the trip and was closed since this one offered it.
+    await expect(take({ ...offered, revision: revision - 1 })).resolves.toBeNull();
+    await expect(take(offered, false)).resolves.toBeNull();
     await settle();
 
-    const taken = await checkpointOf(undefined).take(sessionId, yes);
-    expect(taken).toMatchObject({ ownerId: "me", session: { sessionId } });
-    await expect(checkpointOf(undefined).take(sessionId, yes)).resolves.toBeNull();
+    expect(await take(offered)).toMatchObject({ ownerId: "me", session: { sessionId } });
+    await expect(take(offered)).resolves.toBeNull();
   });
 });
 
 describe("a trip that is not wanted any more", () => {
   it("is removed, but not one that came after it", async () => {
     store.kept = kept;
-    await forgetSavedTrip({ ...kept, session: { ...session, sessionId: "before" } });
+    await forgetSavedTrip({ ...session, sessionId: "before" });
     expect(store.kept).toBeDefined();
-    await forgetSavedTrip(kept);
+    await forgetSavedTrip(session);
     expect(store.kept).toBeUndefined();
   });
 
   it("stays when another tab went on with it since it was offered", async () => {
     store.kept = { ...kept, session: { ...kept.session, revision: session.revision + 40 } };
-    await forgetSavedTrip(kept);
+    await forgetSavedTrip(session);
     expect(store.kept).toBeDefined();
   });
 
   it("is offered to its own account and removed for another", async () => {
     store.kept = kept;
     const { signal } = new AbortController();
-    await expect(savedTripOf("me", signal)).resolves.toEqual(kept);
+    await expect(savedTripOf("me", signal)).resolves.toEqual(offerOf(kept));
     await expect(savedTripOf("you", signal)).resolves.toBeNull();
     expect(store.kept).toBeUndefined();
   });
@@ -213,6 +227,20 @@ describe("reading a kept trip", () => {
     store.kept = kept;
     await expect(readSavedTrip(atMs)).resolves.toBeNull();
     expect(store.kept).toBeUndefined();
+  });
+
+  it("offers what names the trip, without its token and its last position", () => {
+    const { itinerary } = startPackage;
+    const offer = offerOf({ ownerId: "me", session: ride });
+    expect(offer).toEqual({
+      ownerId: "me",
+      sessionId: ride.sessionId,
+      revision: ride.revision,
+      arrivedAtParking: false,
+      title: (itinerary as unknown as TripItinerary).legs.at(-1)?.to.name,
+      route: null,
+    });
+    expect(offer.title).toBeTruthy();
   });
 
   it("finds nothing when none was kept", async () => {

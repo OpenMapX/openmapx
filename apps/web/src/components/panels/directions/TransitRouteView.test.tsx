@@ -143,6 +143,45 @@ it("passes chain access requirements to navigation when starting a segment", asy
   expect(startTransit).toHaveBeenCalledWith(expect.objectContaining({ itinerary, replanOptions }));
 });
 
+describe("starting a connection", () => {
+  const card = (props: Partial<Parameters<typeof TransitItineraryCard>[0]> = {}) => (
+    <TransitItineraryCard
+      itinerary={itineraryWith([railLeg])}
+      active
+      onDetails={vi.fn()}
+      {...props}
+    />
+  );
+  /** Presses Start and returns the signal that gives the start up. */
+  const start = async () => {
+    startTransit.mockClear().mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "start" }));
+    return startTransit.mock.calls[0]?.[0].signal as AbortSignal;
+  };
+
+  it("is given up when another connection is chosen or the directions are closed", async () => {
+    const view = render(card());
+    const chosen = await start();
+    view.rerender(card({ onDetails: vi.fn() }));
+    expect(chosen.aborted).toBe(false);
+    view.rerender(card({ active: false }));
+    expect(chosen.aborted).toBe(true);
+    view.unmount();
+
+    const closed = render(card());
+    const signal = await start();
+    closed.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("is not offered for a connection without a ride", () => {
+    const { route: _, tripId: _tripId, ...leg } = railLeg;
+    render(card({ itinerary: itineraryWith([{ ...leg, mode: "cycling" } as typeof railLeg]) }));
+    expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "start" })).toBeNull();
+  });
+});
+
 describe("TransitItineraryCard", () => {
   it("shows each boarded leg's own departure, known platform, and vehicle direction", () => {
     const markup = renderToStaticMarkup(

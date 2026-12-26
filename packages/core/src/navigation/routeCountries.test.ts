@@ -15,14 +15,16 @@ describe("route countries", () => {
       edges: [
         { length: 1, beginShapeIndex: 0, endShapeIndex: 1, endNodeCountryCode: "NL" },
         { length: 1, beginShapeIndex: 1, endShapeIndex: 2 },
+        { length: 1, beginShapeIndex: 2, endShapeIndex: 3, endNodeCountryCode: "none" },
       ],
       points: [
         { lat: 0, lng: 0, type: "matched", edgeIndex: 0 },
         { lat: 0, lng: 0, type: "matched", edgeIndex: 1 },
+        { lat: 0, lng: 0, type: "matched", edgeIndex: 2 },
         { lat: 0, lng: 0, type: "unmatched" },
       ],
     };
-    expect(matchCountriesByPoint(match)).toEqual(["NL", null, null]);
+    expect(matchCountriesByPoint(match)).toEqual(["NL", null, null, null]);
   });
 
   it("opens a span only where the country changes, across windows", () => {

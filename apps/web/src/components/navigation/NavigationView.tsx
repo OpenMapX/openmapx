@@ -1,6 +1,6 @@
 "use client";
 
-import { type NavProgress, useNavigationStore } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
 import { useMemo } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { useTripResume } from "@/lib/navigation/trip/useTripResume";
@@ -25,15 +25,7 @@ export function NavigationView() {
   const kind = useNavigationStore((s) => s.kind);
   const { pageTrip } = useMobileRuntimeContext();
   const { pending, accept, discard } = useTripResume();
-  const savedRoute = useMemo(() => {
-    if (pending?.session.kind !== "ground") return null;
-    const { startPackage, progress } = pending.session.payload;
-    return {
-      geometry: startPackage.route.geometry,
-      position: (progress as NavProgress | null)?.snapped,
-    };
-  }, [pending]);
-  const coverage = useOfflineRouteCoverage(savedRoute);
+  const coverage = useOfflineRouteCoverage(pending?.route ?? null);
   useWarmChunksOnIdle(
     useMemo(() => (pageTrip ? [...OFFLINE_VIEWS, pageTrip.load] : OFFLINE_VIEWS), [pageTrip]),
   );
@@ -46,7 +38,7 @@ export function NavigationView() {
       <NavigationConnectivityTracker />
       {pending && status === "idle" ? (
         <NavigationSessionResumeDialog
-          session={pending.session}
+          offer={pending}
           coverage={coverage}
           onResume={accept}
           onDiscard={discard}

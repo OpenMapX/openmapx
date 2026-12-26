@@ -88,16 +88,11 @@ describe("validateGroundReplacement", () => {
     });
   });
 
-  it.each([
-    [
-      "a route whose mode disagrees",
-      { route: { ...replacement().route, mode: "cycling" } },
-      "mode-mismatch",
-    ],
-  ])("refuses %s", (_label, overrides, code) => {
-    expect(validateGroundReplacement(advancedSession(), replacement(overrides))).toEqual({
+  it("refuses a route whose mode disagrees", () => {
+    const mixed = replacement({ route: { ...replacement().route, mode: "cycling" } });
+    expect(validateGroundReplacement(advancedSession(), mixed)).toEqual({
       ok: false,
-      code,
+      code: "mode-mismatch",
     });
   });
 
@@ -142,10 +137,21 @@ describe("applyGroundReplacement", () => {
     });
     expect(next.payload.tickState.committedStepIndex).toBeUndefined();
     expect(next.payload.tickState.reachedStepEnd).toBeUndefined();
-    expect(Object.hasOwn(next, "lastAcceptedFix")).toBe(false);
+    // Older positions that are still to come must not follow the last one.
+    expect(next.lastAcceptedFix?.timestampMs).toBe(NOW - 1_000);
     expect(next.cueLedger).toEqual({ spoken: ["old-cue"], events: ["old-event"] });
     expect(mutation.effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
     expect(parseMobileSession(JSON.stringify(next)).ok).toBe(true);
+  });
+
+  it("is another route to everyone, also along the same roads", () => {
+    const base = advancedSession();
+    base.payload.offersDeclined = true;
+    const same = structuredClone(base.payload.startPackage);
+    const next = applyGroundReplacement(base, same, NOW).session;
+    expect(next.payload.startPackage.routeId).not.toBe(base.payload.startPackage.routeId);
+    // What was declined was declined for the route before.
+    expect(next.payload).not.toHaveProperty("offersDeclined");
   });
 
   it("keeps the settings the session has now, not the ones the route was asked for with", () => {

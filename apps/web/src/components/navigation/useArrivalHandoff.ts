@@ -381,6 +381,7 @@ export function useArrivalHandoff({
       }
       handoffInFlight.current = true;
       setIsStartingHandoff(true);
+      const { tripSessionId } = useNavigationStore.getState();
       try {
         const result = await fetchDirections({
           waypoints: [currentCoords, parkingCoords],
@@ -390,7 +391,9 @@ export function useArrivalHandoff({
           ...routeOptions,
         });
         const [parkingRoute, ...alternatives] = result.routes;
-        if (!parkingRoute) return false;
+        // Another trip may have begun while this one's next leg was planned.
+        if (!parkingRoute || useNavigationStore.getState().tripSessionId !== tripSessionId)
+          return false;
         const completed = await completeArrival();
         if (!completed) return false;
         const started = await startGround({

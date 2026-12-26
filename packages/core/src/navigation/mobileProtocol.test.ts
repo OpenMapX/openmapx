@@ -57,7 +57,6 @@ function groundPackage() {
       incidentAlerts: true,
       avoidIncidents: true,
       fasterRoutes: true,
-      autoSwitchFasterRoutes: false,
     },
   };
 }

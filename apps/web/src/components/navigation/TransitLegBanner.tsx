@@ -10,7 +10,11 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
-import { isApproachingTransitAlight, selectLegPlatform } from "@openmapx/core/navigation";
+import {
+  expectedArrivalMs,
+  isApproachingTransitAlight,
+  selectLegPlatform,
+} from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
@@ -104,7 +108,7 @@ export function TransitLegBanner({
   // woken in time. The installed app has an alarm of its own.
   const { isInstalledShell } = useMobileRuntime();
   const alightNow = alightSoon && !continuesAs && !isInstalledShell;
-  const ride = useNavigationStore((s) => `${s.tripSessionId}:${s.tripFingerprint}:${legIndex}`);
+  const ride = useNavigationStore((s) => `${s.tripSessionId}:${s.tripPlanId}:${legIndex}`);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one alarm per ride, not for each change of its wording.
   useEffect(() => {
     if (!alightNow || alarmedRide === ride) return;
@@ -130,11 +134,11 @@ export function TransitLegBanner({
   // Aboard, what matters is where to get off and how long until then; the
   // next stop moves to the sub-row, where driving shows its "Then" line.
   const riding = departed && isTransitLeg && !leg.cancelled && legStops.length > 0;
-  const alightStop = legStops[legStops.length - 1];
-  const alightIso = alightStop?.expectedArrival ?? leg.endTime;
-  const minutesToAlight = alightIso
-    ? Math.max(0, Math.round((new Date(alightIso).getTime() - now) / 60_000))
-    : null;
+  const alightMs = useNavigationStore((s) =>
+    s.itinerary ? expectedArrivalMs(s.itinerary, s.transitCaptures, legIndex) : null,
+  );
+  const minutesToAlight =
+    alightMs === null ? null : Math.max(0, Math.round((alightMs - now) / 60_000));
 
   const title =
     leg.mode === "walking"

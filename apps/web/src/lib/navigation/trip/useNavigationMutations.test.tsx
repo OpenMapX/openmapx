@@ -60,6 +60,14 @@ describe("ending a trip", () => {
     },
   );
 
+  it("does not hide a trip that is shown by the time the one before has ended", async () => {
+    const next = { mode: "walking", distance: 1, geometry: [] } as unknown as Route;
+    answering(async () => showGroundTrip(next, { sessionId: "another-trip" }));
+    const { endNavigation } = mutations();
+    await act(() => endNavigation());
+    expect(useNavigationStore.getState().tripSessionId).toBe("another-trip");
+  });
+
   it("is unconfirmed, not refused, when there was no answer", async () => {
     refusing(new CommandError("timeout"));
     const { endNavigation } = mutations();

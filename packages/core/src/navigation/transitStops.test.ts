@@ -82,6 +82,26 @@ describe("captureTransitLegStops", () => {
     expect(captures[0]?.status).toBe("captured");
   });
 
+  it("tells the expected arrival of a stop from its delay where a provider gives only that", () => {
+    const at = (stopId: string) => ({ ...s(stopId), lat: 50, lng: 8 });
+    const [stops] = captureTransitLegStops(
+      [{ tripId: "t1", from: { stopId: "b" }, to: { stopId: "d" } }],
+      {
+        t1: [
+          { ...at("b"), scheduledArrival: "2026-06-18T12:00:00.000Z", delaySeconds: 180 },
+          { ...at("c"), scheduledArrival: "2026-06-18T12:05:00.000Z" },
+          { ...at("d"), delaySeconds: 180 },
+        ],
+      },
+      1_000,
+    );
+    expect(stops?.stops.map((stop) => stop.expectedArrival)).toEqual([
+      "2026-06-18T12:03:00.000Z",
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("keeps schedule, live, platform and cancellation fields", () => {
     const [capture] = captureTransitLegStops(
       [{ tripId: "t1", from: { stopId: "a" }, to: { stopId: "c" } }],

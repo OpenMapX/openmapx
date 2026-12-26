@@ -38,11 +38,6 @@ export interface RefreshRequest {
   session: TransitMobileSession;
 }
 
-export interface RefreshServiceDeps {
-  client: ApiClient;
-  now: () => number;
-}
-
 interface LegLike {
   mode?: string;
   route?: unknown;
@@ -70,16 +65,15 @@ export function journeysToRefetch(session: TransitMobileSession): string[] {
 }
 
 export class TransitRefreshService {
-  private readonly client: ApiClient;
-
-  constructor(deps: RefreshServiceDeps) {
-    // The token in the body is the only credential this call carries. A
-    // WebView cookie riding along would be an identity the rider never agreed
-    // to attach to a timetable lookup.
-    this.client = deps.client;
-  }
+  /**
+   * The token in the body is the only credential this call carries. A cookie
+   * riding along would be an identity the rider never agreed to attach to a
+   * timetable lookup.
+   */
+  constructor(private readonly deps: { client: ApiClient }) {}
 
   async request(request: RefreshRequest): Promise<RefreshOutcome> {
+    const { client } = this.deps;
     const { requestId, generation, session } = request;
     const base = { requestId, generation, sessionId: session.sessionId };
 
@@ -91,8 +85,8 @@ export class TransitRefreshService {
 
     try {
       const [envelope, journeys] = await Promise.all([
-        token ? refreshTransitItinerary(token, this.client, options) : Promise.resolve(null),
-        fetchJourneyCaptures(journeysToRefetch(session).slice(0, 4), this.client, options).catch(
+        token ? refreshTransitItinerary(token, client, options) : Promise.resolve(null),
+        fetchJourneyCaptures(journeysToRefetch(session).slice(0, 4), client, options).catch(
           (error): JourneyCaptures => {
             if (!token) throw error;
             // The answer to the spent token carries its replacement and must not be lost.

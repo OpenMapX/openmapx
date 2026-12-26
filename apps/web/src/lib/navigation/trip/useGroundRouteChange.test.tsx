@@ -44,9 +44,9 @@ const journey: JourneyIntent = {
   ],
   avoidTolls: true,
 };
-const show = (fingerprint = "followed") =>
+const show = (planId = "followed") =>
   showGroundTrip(followed, {
-    fingerprint,
+    planId,
     routes: [followed, scenic, quiet],
     routeProvider: "routing-fixture",
     journey,
@@ -56,7 +56,7 @@ describe("useGroundRouteChange", () => {
   beforeEach(() => {
     useNavigationStore.getState().clearTrip();
     runtime.commands = {
-      replaceRoute: vi.fn(async () => ({ sessionId: "trip", revision: 9 })),
+      replaceRoute: vi.fn(async () => undefined),
     };
     show();
   });
@@ -108,6 +108,7 @@ describe("useGroundRouteChange", () => {
 
     show();
     expect(wanted()).toBe(true);
+    // The route is another one although it runs along the same roads.
     show("rerouted");
     expect(wanted()).toBe(false);
   });

@@ -121,7 +121,13 @@ function deliverHello(
 
 /** The least a snapshot carries for the page to place it. */
 function snapshotAt(revision: number) {
-  return { type: "progress", sessionId: "s1", revision, routeFingerprint: "2:abc" } as const;
+  return {
+    type: "progress",
+    kind: "ground",
+    sessionId: "s1",
+    revision,
+    routeId: "route-1",
+  } as const;
 }
 
 function snapshotMessage(revision: number) {
@@ -692,7 +698,7 @@ describe("navigation Start with production timers", () => {
         payload: { sessionId: "s1", revision: 2, forMessageId: startedFor },
       });
       await pending;
-      expect(outcome).toEqual({ sessionId: "s1", revision: 2 });
+      expect(outcome).toBe("s1");
       expect(client.pendingCount).toBe(0);
     } finally {
       client.close();

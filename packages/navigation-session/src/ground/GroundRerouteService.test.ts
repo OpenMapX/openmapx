@@ -69,7 +69,7 @@ describe("rerouteWaypoints", () => {
       [8.727, 50.11],
     ];
 
-    const waypoints = rerouteWaypoints({ requestId: "r1", session: simple, origin: ORIGIN });
+    const waypoints = rerouteWaypoints({ session: simple, origin: ORIGIN });
 
     expect(waypoints).toEqual([ORIGIN, [8.727, 50.11]]);
   });
@@ -108,24 +108,22 @@ describe("GroundRerouteService", () => {
     });
 
     expect(calls[0]?.params).toMatchObject({ lang: "de", units: "imperial" });
-    expect(outcome).toMatchObject({ ok: true, route: { locale: "de", units: "imperial" } });
+    expect(outcome).toMatchObject({ route: { locale: "de", units: "imperial" } });
   });
 
-  const service = (client: ApiClient) => new GroundRerouteService({ client, now: () => NOW });
+  const service = (client: ApiClient, inPage = false) =>
+    new GroundRerouteService({ client, inPage });
 
-  it("returns a bound replacement and forwards captured preferences with a bounded request", async () => {
+  it("returns the replacement for the request, by the preferences of the trip", async () => {
     const { client, calls } = fakeClient(routeAnswer());
 
     const outcome = await service(client).request({
       requestId: "r1",
-      session: session({ revision: 42 }),
+      session: session(),
       origin: ORIGIN,
     });
 
-    expect(outcome.ok).toBe(true);
-    expect(outcome.requestId).toBe("r1");
-    expect(outcome.sessionId).toBe("session-1");
-    expect(outcome.baseRevision).toBe(42);
+    expect(outcome).toMatchObject({ requestId: "r1", route: { kind: "ground" } });
     expect(calls[0]?.params).toMatchObject({
       avoidTolls: "true",
       avoidFerries: "true",
@@ -134,10 +132,43 @@ describe("GroundRerouteService", () => {
       units: "metric",
       lang: "en",
     });
-    expect(calls[0]?.options).toMatchObject({ timeoutMs: 15_000, signal: expect.any(AbortSignal) });
+    expect(calls[0]?.options).toMatchObject({ signal: expect.any(AbortSignal) });
   });
 
-  it("a native reroute never carries the old route's references", async () => {
+  it("sets off in the direction of travel, which is not the route's after a turn-back", async () => {
+    const heading = async (speed: number | undefined) => {
+      const { client, calls } = fakeClient(routeAnswer());
+      const turned = session({
+        lastAcceptedFix: {
+          coords: ORIGIN,
+          accuracy: 5,
+          timestampMs: NOW,
+          heading: 270,
+          ...(speed !== undefined && { speed }),
+        },
+      });
+      await service(client).request({ requestId: "r1", session: turned, origin: ORIGIN });
+      return calls[0]?.params.heading;
+    };
+    expect(await heading(14)).toBe("270");
+    // Someone standing still can set off in either direction.
+    expect(await heading(0)).toBeUndefined();
+    expect(await heading(undefined)).toBeUndefined();
+  });
+
+  it("takes a route that is too large for a message only where no message carries it", async () => {
+    const answer = routeAnswer();
+    nth(answer.routes, 0).geometry = Array.from({ length: 60_001 }, (_, i) => [
+      8 + i / 100_000,
+      50.11,
+    ]);
+    const { client } = fakeClient(answer);
+    const request = { requestId: "r1", session: session(), origin: ORIGIN };
+    expect(await service(client).request(request)).toMatchObject({ code: "invalid-response" });
+    expect((await service(client, true).request(request))?.route).toBeDefined();
+  });
+
+  it("a reroute never carries the old route's references", async () => {
     const { client } = fakeClient(routeAnswer());
     const withReferences = session();
     withReferences.payload.startPackage = {
@@ -154,8 +185,7 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
+    if (!outcome?.route) throw new Error("no replacement");
     expect(outcome.route).not.toHaveProperty("signalsAlong");
     expect(outcome.route).not.toHaveProperty("signalSpans");
     expect(outcome.route).not.toHaveProperty("landmarkReferences");
@@ -173,9 +203,7 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome.ok && (outcome.route as { route: { distance: number } }).route.distance).toBe(
-      4_200,
-    );
+    expect(outcome?.route?.route.distance).toBe(4_200);
   });
 
   it("pairs a successful replacement with the requested itinerary", async () => {
@@ -188,14 +216,12 @@ describe("GroundRerouteService", () => {
       session: current,
       origin: ORIGIN,
     });
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) throw new Error("Expected replacement");
+    if (!outcome?.route) throw new Error("no replacement");
     expect(calls[0]?.params.waypoints).toBe("8.7,50.15;8.727,50.11");
-    const next = applyGroundReplacement(current, outcome.route as never, NOW)
-      .session as GroundMobileSession;
+    const next = applyGroundReplacement(current, outcome.route, NOW).session as GroundMobileSession;
     expect(next.payload.startPackage.routeProvider).toBe("routing-valhalla");
     expect(next.payload.startPackage.destinationWaypoints).toEqual([ORIGIN, [8.727, 50.11]]);
-    expect(rerouteWaypoints({ requestId: "r2", session: next, origin: [8.701, 50.15] })).toEqual([
+    expect(rerouteWaypoints({ session: next, origin: [8.701, 50.15] })).toEqual([
       [8.701, 50.15],
       [8.727, 50.11],
     ]);
@@ -211,19 +237,9 @@ describe("GroundRerouteService", () => {
     current.payload.startPackage.route.geometry = [origin, b, a, b, destination];
     current.payload.startPackage.destinationWaypoints = [origin, a, b, destination];
     current.payload.progress = { alongMeters: 1500 } as never;
-    expect(rerouteWaypoints({ requestId: "before-a", session: current, origin: from })).toEqual([
-      from,
-      a,
-      b,
-      destination,
-    ]);
+    expect(rerouteWaypoints({ session: current, origin: from })).toEqual([from, a, b, destination]);
     current.payload.progress = { alongMeters: 2500, visitedMeters: 1500 } as never;
-    expect(rerouteWaypoints({ requestId: "around-a", session: current, origin: from })).toEqual([
-      from,
-      a,
-      b,
-      destination,
-    ]);
+    expect(rerouteWaypoints({ session: current, origin: from })).toEqual([from, a, b, destination]);
     current.payload.progress = { alongMeters: 2500 } as never;
     const answer = routeAnswer();
     nth(answer.routes, 0).geometry = [from, b, destination];
@@ -233,14 +249,12 @@ describe("GroundRerouteService", () => {
       session: current,
       origin: from,
     });
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) throw new Error("Expected replacement");
+    if (!outcome?.route) throw new Error("no replacement");
     expect(calls[0]?.params.waypoints).toBe("0.0175,0.002;0.01,0;0.03,0");
-    const next = applyGroundReplacement(current, outcome.route as never, NOW)
-      .session as GroundMobileSession;
+    const next = applyGroundReplacement(current, outcome.route, NOW).session as GroundMobileSession;
     expect(next.payload.startPackage.destinationWaypoints).toEqual([from, b, destination]);
     expect(next.payload.progress).toBeNull();
-    expect(rerouteWaypoints({ requestId: "r2", session: next, origin: [0.017, 0.002] })).toEqual([
+    expect(rerouteWaypoints({ session: next, origin: [0.017, 0.002] })).toEqual([
       [0.017, 0.002],
       b,
       destination,
@@ -257,7 +271,7 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome).toMatchObject({ ok: false, code: "no-route" });
+    expect(outcome).toMatchObject({ code: "no-route" });
   });
 
   it.each([
@@ -289,7 +303,7 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome).toMatchObject({ ok: false, code: "invalid-response" });
+    expect(outcome).toMatchObject({ code: "invalid-response" });
   });
 
   it("reports a network failure without leaking the request", async () => {
@@ -303,7 +317,7 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome).toMatchObject({ ok: false, code: "network" });
+    expect(outcome).toMatchObject({ code: "network" });
     // A message can carry a URL with the user's coordinates in its query.
     expect(JSON.stringify(outcome)).not.toContain("50.15");
   });
@@ -319,29 +333,10 @@ describe("GroundRerouteService", () => {
       origin: ORIGIN,
     });
 
-    expect(outcome).toMatchObject({ ok: false, code: "update-required" });
+    expect(outcome).toMatchObject({ code: "update-required" });
   });
 
-  it("aborts a request whose session has ended", async () => {
-    let observed: AbortSignal | undefined;
-    const instance = service({
-      get: async (_path: string, _params: unknown, options: { signal?: AbortSignal }) => {
-        observed = options.signal;
-        return new Promise((_resolve, reject) => {
-          options.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-        });
-      },
-    } as unknown as ApiClient);
-
-    const pending = instance.request({ requestId: "r1", session: session(), origin: ORIGIN });
-    instance.abort("r1");
-    const outcome = await pending;
-
-    expect(observed?.aborted).toBe(true);
-    expect(outcome.ok).toBe(false);
-  });
-
-  it("aborts everything in flight at once", async () => {
+  it("gives up everything in flight at once, without an answer", async () => {
     const signals: AbortSignal[] = [];
     const instance = service({
       get: async (_path: string, _params: unknown, options: { signal?: AbortSignal }) => {
@@ -355,7 +350,7 @@ describe("GroundRerouteService", () => {
     const first = instance.request({ requestId: "r1", session: session(), origin: ORIGIN });
     const second = instance.request({ requestId: "r2", session: session(), origin: ORIGIN });
     instance.abortAll();
-    await Promise.all([first, second]);
+    expect(await Promise.all([first, second])).toEqual([null, null]);
 
     expect(signals).toHaveLength(2);
     for (const signal of signals) expect(signal.aborted).toBe(true);

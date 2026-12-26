@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
 import {
   createGroundPreparingSession,
-  GROUND_MODES,
-  type GroundMode,
   locationProfileForMode,
   validateGroundStartPackage,
 } from "./groundSession";
@@ -30,25 +28,17 @@ const IDENTITY = {
 };
 
 describe("validateGroundStartPackage", () => {
-  it.each(GROUND_MODES)("accepts a well-formed %s package", (mode) => {
-    const result = validateGroundStartPackage(
-      startPackage({ mode, route: routeWith({ mode }) as never }),
-    );
-
-    expect(result.ok).toBe(true);
-  });
-
-  it("rejects a mode the ground engine cannot guide", () => {
-    for (const mode of ["transit", "ride", "flight", "teleport"]) {
+  it.each(["driving", "walking", "cycling", "motorcycle"] as const)(
+    "guides and tracks by %s",
+    (mode) => {
+      expect(locationProfileForMode(mode)).toBe(mode);
       const result = validateGroundStartPackage(
-        startPackage({ mode: mode as GroundMode, route: routeWith({ mode }) as never }),
+        startPackage({ mode, route: routeWith({ mode }) as never }),
       );
 
-      // The wire schema already narrows the mode, so this is the schema's
-      // refusal — what matters is that no unsupported mode reaches a session.
-      expect(result.ok).toBe(false);
-    }
-  });
+      expect(result.ok).toBe(true);
+    },
+  );
 
   it("rejects a route whose own mode disagrees with the requested one", () => {
     const result = validateGroundStartPackage(
@@ -56,16 +46,6 @@ describe("validateGroundStartPackage", () => {
     );
 
     expect(result).toEqual({ ok: false, code: "mode-mismatch" });
-  });
-
-  it("rejects a route that is not a line", () => {
-    // Enforced by the shared schema, which every layer parses through, so the
-    // adapter does not repeat the check.
-    const result = validateGroundStartPackage(
-      startPackage({ route: routeWith({ geometry: [[8.68, 50.11]] }) as never }),
-    );
-
-    expect(result).toEqual({ ok: false, code: "invalid-package" });
   });
 
   it("accepts a route without steps, which is guided along without prompts", () => {
@@ -82,24 +62,6 @@ describe("validateGroundStartPackage", () => {
     expect(result).toEqual({ ok: false, code: "invalid-alternative" });
   });
 
-  it("rejects an alternative that is not a line", () => {
-    const result = validateGroundStartPackage(
-      startPackage({ alternatives: [routeWith({ geometry: [[8.68, 50.11]] })] as never }),
-    );
-
-    expect(result).toEqual({ ok: false, code: "invalid-package" });
-  });
-
-  it("rejects a package with no destination", () => {
-    expect(validateGroundStartPackage(startPackage({ destinationWaypoints: [] })).ok).toBe(false);
-  });
-
-  it("rejects far too many waypoints", () => {
-    const many = Array.from({ length: 200 }, () => [8.68, 50.11] as [number, number]);
-
-    expect(validateGroundStartPackage(startPackage({ destinationWaypoints: many })).ok).toBe(false);
-  });
-
   it("leaves out what it does not know, such as what was learned about another route", () => {
     const result = validateGroundStartPackage({ ...startPackage(), signalsAlong: [400] });
 
@@ -114,13 +76,11 @@ describe("validateGroundStartPackage", () => {
     expect(validateGroundStartPackage(value)).toEqual({ ok: false, code: "invalid-package" });
   });
 
-  it.each([
-    ["an unsupported locale", { locale: "fr" }],
-    ["an unsupported unit", { units: "furlongs" }],
-    ["an unsupported voice timing", { settings: { ...startPackage().settings, voiceTiming: "x" } }],
-    ["an unsupported selection intent", { routeSelectionIntent: "guessed" }],
-  ])("rejects %s", (_label, overrides) => {
-    expect(validateGroundStartPackage({ ...startPackage(), ...overrides }).ok).toBe(false);
+  it("rejects a package that the shared schema refuses", () => {
+    expect(validateGroundStartPackage(startPackage({ destinationWaypoints: [] }))).toEqual({
+      ok: false,
+      code: "invalid-package",
+    });
   });
 });
 
@@ -139,6 +99,7 @@ describe("createGroundPreparingSession", () => {
       spokenCues: [],
     });
 
+    expect(session.payload.startPackage.routeId).toBe("session-1:route:1");
     expect(session.payload.progress).toBeNull();
     expect(session.lastAcceptedFix).toBeUndefined();
     expect(session.payload.reroute).toEqual({ status: "idle", attempts: 0 });
@@ -167,16 +128,5 @@ describe("createGroundPreparingSession", () => {
     expect(session.locale).toBe("de");
     expect(session.units).toBe("imperial");
     expect(session.permissionMode).toBe("foreground-only");
-  });
-});
-
-describe("locationProfileForMode", () => {
-  it.each([
-    ["driving", "driving"],
-    ["motorcycle", "motorcycle"],
-    ["cycling", "cycling"],
-    ["walking", "walking"],
-  ] as Array<[GroundMode, string]>)("asks for the %s cadence", (mode, expected) => {
-    expect(locationProfileForMode(mode)).toBe(expected);
   });
 });

@@ -12,7 +12,6 @@ const mockPreferences = {
     incidentAlerts: false,
     avoidIncidents: false,
     fasterRoutes: false,
-    autoSwitchFasterRoutes: false,
   },
 };
 const mockDriver = {

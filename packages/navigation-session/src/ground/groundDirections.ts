@@ -4,8 +4,6 @@ import {
   type GroundMobileSession,
   type GroundNavigationStartPackage,
   type LngLat,
-  type NavProgress,
-  navOptionsForMode,
   type Route,
 } from "@openmapx/core/navigation";
 import {
@@ -18,23 +16,21 @@ import {
 
 /** Planning a new route for the trip under way, and turning the answer into what the trip follows. */
 
-/** The request that keeps everything the traveller chose for the trip. */
+/**
+ * The request that keeps everything the traveller chose for the trip. `heading`
+ * is the direction it sets off in; below zero, or absent, there is none to keep.
+ */
 export function tripDirections(
-  { locale, units, lastAcceptedFix, payload }: GroundMobileSession,
+  { locale, units, payload }: GroundMobileSession,
   waypoints: LngLat[],
+  heading?: number | null,
 ): FetchDirectionsParams {
   const { mode, routeOptions, settings } = payload.startPackage;
   if (!validBikeRoutingOptions(routeOptions)) throw new Error("Invalid bicycle preferences");
-  const heading = payload.offRoute
-    ? // Someone standing still can set off in either direction.
-      (lastAcceptedFix?.speed ?? 0) > navOptionsForMode(mode).minMovingSpeedMps
-      ? (lastAcceptedFix?.heading ?? -1)
-      : -1
-    : ((payload.progress as unknown as NavProgress | null)?.bearing ?? -1);
   return {
     waypoints,
     mode,
-    ...(heading >= 0 && { heading }),
+    ...(typeof heading === "number" && heading >= 0 && { heading }),
     ...bicycleOptions(mode, routeOptions as BikeRoutingOptions),
     units,
     lang: locale,
@@ -50,13 +46,15 @@ export function tripDirections(
 /**
  * The trip on another route of an answer, or null when the answer is unusable.
  * What was learned about the old route is left behind: signals, limits and
- * hazards are positions on it.
+ * hazards are positions on it. Unless the trip runs `inPage`, one message has
+ * to carry the route to the page that shows it.
  */
 export function tripOnRoute(
   { locale, units, payload }: GroundMobileSession,
   answer: Awaited<ReturnType<typeof fetchDirections>>,
   route: Route,
   waypoints: LngLat[],
+  inPage: boolean,
 ): GroundNavigationStartPackage | null {
   const { startPackage } = payload;
   if (answer.routes.some(({ mode }) => mode !== startPackage.mode)) return null;
@@ -78,8 +76,7 @@ export function tripOnRoute(
     locale,
     units,
     settings: startPackage.settings,
-    // A route the trip needs is never too large to follow.
-    inPage: true,
+    inPage,
   });
   return built.ok ? built.startPackage : null;
 }

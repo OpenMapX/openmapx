@@ -52,7 +52,7 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
   jest.useRealTimers();
 });
 
-it("publishes a full snapshot when only ownership of a route field changes", async () => {
+it("publishes a full snapshot for another route on the same line", async () => {
   const publish = jest.fn(async (_json: string) => {});
   (nativeCar as jest.Mock).mockReturnValue({ publish });
   const session = groundSessionFixture();
@@ -62,6 +62,7 @@ it("publishes a full snapshot when only ownership of a route field changes", asy
   } as unknown as SessionRepository;
   await publishCarState(repository, 1000, true);
   session.revision++;
+  session.payload.startPackage.routeId = "replacement";
   session.payload.startPackage.route.fieldContributors = {
     geometry: [{ sourceId: "r", name: "Replacement" }],
   };

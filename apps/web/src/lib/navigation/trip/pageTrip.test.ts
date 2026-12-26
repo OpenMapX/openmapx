@@ -5,7 +5,6 @@ import {
   type Route,
   STORAGE_KEYS,
   useNavigationStore,
-  useSettingsStore,
 } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useNavRecordingStore } from "../navRecordingStore";
@@ -101,9 +100,9 @@ let answers: Record<string, unknown> = {};
 /** A page of its own, with nothing but what the browser kept from the one before. */
 function openPage() {
   useNavigationStore.getState().clearTrip();
-  const trip = new PageTripChannel((news) => {
-    if (news.type === "session.stopped") endTrip(news.payload.sessionId);
-    else showTrip(news.payload.snapshot, () => void commands.requestSnapshot());
+  const trip = new PageTripChannel({
+    show: (snapshot) => showTrip(snapshot, () => void commands.requestSnapshot()),
+    ended: endTrip,
   });
   const commands = new TripCommands(trip, () => {
     const { tripSessionId, tripRevision } = useNavigationStore.getState();
@@ -112,7 +111,7 @@ function openPage() {
   const start = async (route: Route) => {
     const built = groundPackage(tripTo(route));
     if (!built.ok) throw new Error(built.code);
-    await commands.start(built.startPackage, () => trip.belongsTo("me"));
+    await commands.start(built.startPackage, { prepared: () => trip.belongsTo("me") });
   };
   /** Drives north at 20 m/s, a position a second. */
   const drive = async (from: number, seconds: number, east = 0) => {
@@ -185,6 +184,25 @@ describe("a trip that the page guides itself", () => {
 
     await page.commands.stop();
     expect(kept.size).toBe(0);
+  });
+
+  it("shows and keeps nothing of a trip that was prepared and not started", async () => {
+    const page = openPage();
+    const built = groundPackage(tripTo(road(0, 20, "Main Street")));
+    if (!built.ok) throw new Error(built.code);
+    const start = page.commands.start(built.startPackage, {
+      prepared: async () => {
+        await page.commands.requestSnapshot();
+        throw new Error("the page has changed its mind");
+      },
+    });
+    await expect(start).rejects.toThrow();
+    await page.commands.requestSnapshot();
+    expect(shown().tripSessionId).toBeNull();
+    expect(kept.size).toBe(0);
+
+    await page.start(road(0, 20, "Second Street"));
+    expect(shown().route?.summary).toBe("Second Street");
   });
 
   it("goes on when a screen that shows it fails", async () => {
@@ -302,6 +320,45 @@ describe("a trip that the page guides itself", () => {
       expect(during).toEqual([null]);
     });
 
+    it("is over as soon as the traveller ends its trip", async () => {
+      const page = openPage();
+      const replay = replayTrip(recordingTo([0, 1, 2], 9_000), page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await page.commands.stop();
+      endTrip(shown().tripSessionId ?? "");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useNavRecordingStore.getState().replay).toBeNull();
+      await replay;
+    });
+
+    it("leaves the trip under way alone when the recording cannot be replayed", async () => {
+      const page = openPage();
+      await page.start(road(0, 20, "Main Street"));
+      const { tripSessionId } = shown();
+      const broken = { ...road(0, 20, "Nowhere"), geometry: [at(0), at(0)], distance: Number.NaN };
+      const recording = {
+        ...recordingTo([0, 1, 2]),
+        reroutes: [{ afterFixCount: 1, route: broken }],
+      };
+      await expect(replayTrip(recording, page.commands, page.trip)).rejects.toThrow();
+      expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
+      expect(useNavRecordingStore.getState().replay).toBeNull();
+    });
+
+    it("does not guess on between two recorded positions", async () => {
+      const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      onTestFinished(() => visible.mockRestore());
+      const page = openPage();
+      const replay = replayTrip(recordingTo([0, 2, 4, 6], 6_000), page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(6_100);
+      const { alongMeters } = shown().progress ?? {};
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(shown()).toMatchObject({ coasting: false, progress: { alongMeters } });
+      useNavRecordingStore.getState().replay?.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      await replay;
+    });
+
     it("ends its trip when it is stopped just before a recorded reroute", async () => {
       const page = openPage();
       const reroutes = [{ afterFixCount: 1, route: road(0, 20, "Second Street") }];
@@ -327,12 +384,12 @@ describe("a trip that the page guides itself", () => {
     const saved = await readSavedTrip();
     expect(saved).toMatchObject({ ownerId: "me", session: { sessionId: tripSessionId } });
     if (!saved) return;
-    await after.trip.resume(saved.session.sessionId, () => false);
+    await after.trip.resume(saved.session, () => false);
     expect(shown().tripSessionId).toBeNull();
     // Muted since, in a page that knew nothing of the trip.
     shown().toggleVoice();
     onTestFinished(() => shown().toggleVoice());
-    await after.trip.resume(saved.session.sessionId, () => true);
+    await after.trip.resume(saved.session, () => true);
     expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
     spoken.length = 0;
     const { alongMeters = 0 } = shown().progress ?? {};
@@ -346,36 +403,40 @@ describe("a trip that the page guides itself", () => {
   });
 
   it.each([
-    [true, "o1"],
-    [false, undefined],
-  ])("goes on with the faster route on offer while online (%s)", async (onLine, offerId) => {
-    useSettingsStore.setState({ fasterRoutes: true });
-    onTestFinished(() => useSettingsStore.setState({ fasterRoutes: false }));
-    // Nothing is offered on a page that nobody sees.
-    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-    onTestFinished(() => visible.mockRestore());
+    ["online", true],
+    ["offline", false],
+  ])("goes on %s without what was offered and reported before the break", async (_, onLine) => {
     const before = openPage();
     await before.start(road(0, 20, "Main Street"));
     await before.drive(0, 5);
 
     vi.stubGlobal("navigator", { onLine });
-    const after = openPage();
-    await after.trip.load();
-    await vi.advanceTimersByTimeAsync(5_000);
-
     const saved = kept.get(STORAGE_KEYS.navigationSession.key) as SavedTrip;
     const faster = groundPackage(tripTo(road(0, 20, "Bypass")));
     if (!faster.ok || saved.session.kind !== "ground") throw new Error("no trip");
-    saved.session.payload.startPackage.offer = {
+    const { startPackage } = saved.session.payload;
+    startPackage.offer = {
       offerId: "o1",
       startPackage: faster.startPackage,
       savedSeconds: 120,
-      offeredAtMs: Date.now(),
+      divergesAtMeters: 2_000,
     };
-    // The page before is still there and has shown its trip meanwhile.
-    shown().clearTrip();
-    await after.trip.resume(saved.session.sessionId, () => true);
+    startPackage.hazards = {
+      incidents: [{ id: "i1", type: "traffic_incident", coord: at(8), alongMeters: 900 }],
+      incidentsComplete: true,
+      incidentsMissing: false,
+      alerts: [],
+    };
+    const after = openPage();
+    const seen: unknown[] = [];
+    onTestFinished(
+      useNavigationStore.subscribe(({ tripSessionId, routeOffer, routeIncidents, connectivity }) =>
+        seen.push(tripSessionId && [routeOffer, routeIncidents, connectivity === "offline"]),
+      ),
+    );
+    await after.trip.resume(saved.session, () => true);
     expect(shown()).toMatchObject({ status: "navigating" });
-    expect(shown().routeOffer?.offerId).toBe(offerId);
+    // From the first moment on, not only once the connection has been checked.
+    expect(seen.find(Boolean)).toEqual([null, [], !onLine]);
   });
 });

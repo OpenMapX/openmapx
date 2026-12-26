@@ -57,7 +57,7 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
     await repository.createPreparing(s);
     const { port } = createPublishPort({
       repository,
-      send: () => false,
+      show: () => false,
       now: () => now,
       reconcileSurface: reconcile,
     });

@@ -1,6 +1,6 @@
 import type { RoadHazards } from "@openmapx/core/navigation";
 import { type ApiClient, ApiClientError } from "@openmapx/core/navigation/api";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GroundHazardService, type HazardOutcome } from "./GroundHazardService";
 import { type DriveOptions, drivingAt, pointAt, routeIdOf } from "./testing/straightRoad";
 
@@ -63,15 +63,13 @@ async function ask(answers: Answers, options: DriveOptions = {}, along = 0) {
     settings: { incidentAlerts: true, speedCameraAlerts: true, ...options.settings },
     payload: { hazardsAsked: { atMs: 1, bucket: Math.floor(along / 5_000) } },
   });
-  const outcome = await new GroundHazardService({ client }).request({
-    requestId: routeIdOf(session),
-    session,
-  });
+  const outcome = await new GroundHazardService({ client }).request(session);
+  expect(outcome?.routeId).toBe(routeIdOf(session));
   return { outcome, calls, to: (path: string) => calls.filter((call) => call.path === path) };
 }
 
-function answered(outcome: HazardOutcome) {
-  if (!outcome.ok) throw new Error(outcome.code);
+function answered(outcome: HazardOutcome | null) {
+  if (!outcome) throw new Error("no answer");
   return outcome;
 }
 
@@ -120,6 +118,28 @@ describe("GroundHazardService", () => {
     const { incidents, alerts } = answered(outcome);
     expect(incidents).toMatchObject({ complete: false, noSource: false });
     expect(alerts).toEqual({ items: [], complete: false });
+  });
+
+  it("keeps what one source knows when the other is out of time", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = {
+        get: (path: string, _params: unknown, { signal }: { signal: AbortSignal }) =>
+          path === EVENTS
+            ? Promise.resolve({ features: [closure(12_000)] })
+            : new Promise((_, reject) =>
+                signal.addEventListener("abort", () => reject(new Error("aborted"))),
+              ),
+      } as unknown as ApiClient;
+      const session = drivingAt(0, { settings: { incidentAlerts: true } });
+      const pending = new GroundHazardService({ client }).request(session);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const { incidents, alerts } = answered(await pending);
+      expect(incidents).toMatchObject({ complete: true, items: [{ id: "closure-12000" }] });
+      expect(alerts).toEqual({ items: [], complete: false });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tells an instance without a source from one that failed", async () => {
@@ -182,26 +202,16 @@ describe("GroundHazardService", () => {
     });
   });
 
-  it("asks nothing for a route the trip has left, and gives up with it", async () => {
-    let asked = 0;
+  it("has no answer once it was given up", async () => {
     const client = {
-      get: (_path: string, _params: unknown, { signal }: { signal: AbortSignal }) => {
-        asked += 1;
-        return new Promise((_, reject) =>
+      get: (_path: string, _params: unknown, { signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) =>
           signal.addEventListener("abort", () => reject(new Error("aborted"))),
-        );
-      },
+        ),
     } as unknown as ApiClient;
     const hazards = new GroundHazardService({ client });
-    const session = drivingAt(0);
-    expect(await hazards.request({ requestId: "another", session })).toMatchObject({
-      ok: false,
-      code: "aborted",
-    });
-    expect(asked).toBe(0);
-
-    const pending = hazards.request({ requestId: routeIdOf(session), session });
+    const pending = hazards.request(drivingAt(0));
     hazards.abortAll();
-    expect(await pending).toMatchObject({ ok: false, code: "aborted" });
+    expect(await pending).toBeNull();
   });
 });

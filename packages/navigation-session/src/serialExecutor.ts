@@ -47,6 +47,3 @@ export class SerialExecutor {
     await this.tail;
   }
 }
-
-/** Startup selection, phone, headless and car commands share this queue. */
-export const navigationExecutor = new SerialExecutor();

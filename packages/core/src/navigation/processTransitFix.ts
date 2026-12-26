@@ -364,12 +364,21 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         const stop = targets[index]?.board ?? targets[index - 1]?.end ?? [];
         if (isWithinStopArea(stop, accepted.coords, accepted.accuracy)) state.offPlan = false;
       }
-      const board = selectLegPlatform(leg, index, input.captures, "departure");
-      if (isTransitRide(leg) && state.phase !== "riding" && board.changed && board.code)
-        emit({ type: "platform-change", legIndex: index, platform: board.code });
     }
     state.lastAcceptedFix = accepted;
     state.lastProgressAtMs = nowMs;
+  }
+  // Whoever waits underground gets no position, and has to hear of it all the same.
+  const awaited = legs[state.currentLegIndex];
+  if (awaited && isTransitRide(awaited) && state.phase !== "riding" && state.phase !== "arrived") {
+    const { changed, code } = selectLegPlatform(
+      awaited,
+      state.currentLegIndex,
+      input.captures,
+      "departure",
+    );
+    if (changed && code)
+      emit({ type: "platform-change", legIndex: state.currentLegIndex, platform: code });
   }
   if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > 30000)
     state.progressConfidence = "stale";

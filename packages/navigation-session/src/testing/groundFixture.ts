@@ -16,7 +16,6 @@ export function groundSettingsFixture(
     incidentAlerts: false,
     avoidIncidents: false,
     fasterRoutes: false,
-    autoSwitchFasterRoutes: false,
     ...overrides,
   };
 }
@@ -49,6 +48,7 @@ export function groundSessionFixture(
     payload: {
       startPackage: {
         kind: "ground",
+        routeId: "session-1:route:1",
         route: {
           distance: 1_200,
           duration: 300,

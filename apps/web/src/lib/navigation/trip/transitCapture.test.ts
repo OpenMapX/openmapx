@@ -2,7 +2,7 @@ import { useNavigationStore } from "@openmapx/core";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CAPTURE_CONCURRENCY, degradedLegIndices, prepareTransitStart } from "./transitCapture";
+import { CAPTURE_CONCURRENCY, CAPTURE_TIMEOUT_MS, prepareTransitStart } from "./transitCapture";
 
 function stop(id: string, index: number) {
   return {
@@ -56,8 +56,13 @@ function fakeClient(answer: (tripId: string) => unknown | Promise<unknown>) {
   return { client: { get } as unknown as ApiClient, fetched, peak: () => peak };
 }
 
+/** Where the rides of `itineraryWith` begin and end, in order: a0, b0, a1, b1. */
 const withStops = (count: number) => ({
-  data: { stops: Array.from({ length: count }, (_, index) => stop(`s${index}`, index)) },
+  data: {
+    stops: Array.from({ length: count }, (_, index) =>
+      stop(`${index % 2 ? "b" : "a"}${Math.floor(index / 2)}`, index),
+    ),
+  },
 });
 
 const baseInput = {
@@ -65,6 +70,11 @@ const baseInput = {
   units: "metric" as const,
   capturedAtMs: 1_700_000_000_000,
 };
+
+const capturesOf = ({
+  startPackage,
+}: Extract<Awaited<ReturnType<typeof prepareTransitStart>>, { ok: true }>) =>
+  startPackage.captures.map(({ tripId, status }) => [tripId, status]);
 
 afterEach(() => vi.useRealTimers());
 
@@ -123,7 +133,15 @@ describe("prepareTransitStart", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.outcomes.map((outcome) => outcome.status)).toEqual(["captured", "captured"]);
+    expect(capturesOf(result)).toEqual([
+      ["t1", "captured"],
+      ["t2", "captured"],
+    ]);
+    // One slow provider must not hold up the start.
+    expect(client.get).toHaveBeenCalledWith(expect.anything(), undefined, {
+      signal: undefined,
+      timeoutMs: CAPTURE_TIMEOUT_MS,
+    });
   });
 
   it("carries the stops' shapes, leaving out any it could not get", async () => {
@@ -203,9 +221,9 @@ describe("prepareTransitStart", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // Guessing intermediate stops is how somebody gets off at the wrong station.
-    expect(result.outcomes).toEqual([
-      { tripId: "t1", status: "captured" },
-      { tripId: "t2", status: "missing" },
+    expect(capturesOf(result)).toEqual([
+      ["t1", "captured"],
+      ["t2", "missing"],
     ]);
   });
 
@@ -278,7 +296,7 @@ describe("prepareTransitStart", () => {
     expect(peak()).toBe(CAPTURE_CONCURRENCY);
     expect(areaPeak).toBe(CAPTURE_CONCURRENCY);
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.outcomes.map((outcome) => outcome.tripId)).toEqual(ids);
+    if (result.ok) expect(capturesOf(result).map(([tripId]) => tripId)).toEqual(ids);
   });
 
   it("reports an aborted preparation rather than a degraded package", async () => {
@@ -313,24 +331,5 @@ describe("prepareTransitStart", () => {
     // One place it can leak from is one place to strip it.
     expect(pkg.refreshToken).toBeUndefined();
     expect((pkg.itinerary as Record<string, unknown>).refreshToken).toBe("rotating-secret");
-  });
-});
-
-describe("degradedLegIndices", () => {
-  it("names the legs running on schedule data alone", () => {
-    const itinerary = itineraryWith(["t1", null, "t2"]);
-
-    expect(
-      degradedLegIndices(itinerary, [
-        { tripId: "t1", status: "captured" },
-        { tripId: "t2", status: "missing" },
-      ]),
-    ).toEqual([2]);
-  });
-
-  it("names nothing when every ridden leg was captured", () => {
-    expect(
-      degradedLegIndices(itineraryWith(["t1"]), [{ tripId: "t1", status: "captured" }]),
-    ).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  appendToLedger,
   composeWalkInstruction,
   DEFAULT_TRANSIT_TICK_OPTIONS,
   type FixInput,
@@ -8,12 +9,11 @@ import {
   type TransitMobileSession,
   type TransitNavigationEvent,
   type TransitRiderAction,
-  type TransitTickState,
   transitProgressFromTick,
   transitWalkVoiceCue,
   walkStepInfo,
 } from "@openmapx/core/navigation";
-import { createTranslator } from "@openmapx/i18n";
+import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { ProcessorMutation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
@@ -63,11 +63,8 @@ export class TransitItineraryCache {
   }
 }
 
-export interface TransitBatchOutcome extends ProcessorMutation {
-  arrived: boolean;
-  needsReplan: boolean;
-  actionRejected?: boolean;
-  events: TransitNavigationEvent[];
+export interface TransitBatchOutcome extends ProcessorMutation<TransitMobileSession> {
+  actionRejected: boolean;
 }
 
 export interface ProcessTransitBatchInput {
@@ -94,7 +91,6 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     ...(session.lastAcceptedFix ? { lastAcceptedFix: session.lastAcceptedFix } : {}),
   };
   let confidence = session.payload.confidence;
-  let needsReplan = false;
   let actionRejected = false;
   const allEvents: TransitNavigationEvent[] = [];
 
@@ -116,26 +112,19 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     actionRejected ||= !!result.actionRejected;
     tickState = result.state as never;
     confidence = result.confidence;
-    if (result.needsReplan) needsReplan = true;
     allEvents.push(...result.events);
   }
 
-  const progress = followAlongProgress(
-    tickState as TransitTickState,
-    prepared,
-    startPackage.itinerary as never,
-  );
+  const progress = transitProgressFromTick(tickState, prepared);
 
-  const effects: SessionEffect[] = [];
+  const cues: TransitCueEffect[] = [];
   const eventIds: string[] = [];
-  const spokenCueIds: string[] = [];
   // The engine's phase owns arrival; its arrival event is a one-shot that an undo may already have spent.
   const arrived = tickState.phase === "arrived" && session.status !== "arrived";
 
   const speakOnce = (cue: TransitCueEffect | null) => {
     if (!cue || session.cueLedger.spoken.includes(cue.cueId)) return;
-    spokenCueIds.push(cue.cueId);
-    if (startPackage.settings.voiceEnabled) effects.push(cue.effect);
+    cues.push(cue);
   };
 
   for (const event of allEvents) {
@@ -168,8 +157,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
           .filter((id) => id.startsWith(namespace + prefix))
           .map((id) => id.slice((namespace + prefix).length)),
       );
-      if (timing)
-        speakOnce(transitWalkCueEffect(session, prefix + timing.key, text, undefined, timing));
+      if (timing) speakOnce(transitWalkCueEffect(session, prefix + timing.key, text, timing));
     }
   }
 
@@ -183,8 +171,11 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
         ? "active"
         : session.status,
     cueLedger: {
-      spoken: appendBounded(session.cueLedger.spoken, spokenCueIds),
-      events: appendBounded(session.cueLedger.events, eventIds),
+      spoken: appendToLedger(
+        session.cueLedger.spoken,
+        cues.map(({ cueId }) => cueId),
+      ),
+      events: appendToLedger(session.cueLedger.events, eventIds),
     },
     ...(tickState.lastAcceptedFix ? { lastAcceptedFix: tickState.lastAcceptedFix } : {}),
     payload: {
@@ -198,31 +189,14 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     },
   };
 
-  effects.push({ kind: "reconcile-alerts", sessionId: session.sessionId });
-  // A new trip event (boarding, a transfer, a platform change) is shown at once.
-  effects.push({ kind: "publish-snapshot", immediate: arrived || eventIds.length > 0 });
-
-  return {
-    session: next,
-    effects,
-    arrived,
-    needsReplan,
-    actionRejected,
-    events: allEvents,
-  };
-}
-
-export function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
-  const next = [...existing];
-  for (const id of additions) if (!next.includes(id)) next.push(id);
-  return next.length > 512 ? next.slice(next.length - 512) : next;
-}
-
-/** Shared rider progress; no placeholder coordinate is published as a location. */
-function followAlongProgress(
-  state: TransitTickState,
-  prepared: PreparedTransitProgress,
-  _itinerary: unknown,
-) {
-  return transitProgressFromTick(state, prepared);
+  const spoken = startPackage.settings.voiceEnabled ? cues.map(({ effect }) => effect) : [];
+  const effects: SessionEffect[] = [
+    // A prompt that does not wait would cut off one that was begun before it.
+    ...spoken.filter(({ wait }) => !wait),
+    ...spoken.filter(({ wait }) => wait),
+    { kind: "reconcile-alerts", sessionId: session.sessionId },
+    // A new trip event (boarding, a transfer, a platform change) is shown at once.
+    { kind: "publish-snapshot", immediate: arrived || eventIds.length > 0 },
+  ];
+  return { session: next, effects, actionRejected };
 }

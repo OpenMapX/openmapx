@@ -35,6 +35,8 @@ export interface JourneyStopLike {
   scheduledDeparture?: string;
   expectedArrival?: string;
   expectedDeparture?: string;
+  /** How late the vehicle is, from providers that do not give expected times. */
+  delaySeconds?: number;
   canceled?: boolean;
   departed?: boolean;
 }
@@ -128,6 +130,18 @@ function copyPlatform(
   return result;
 }
 
+function expectedArrivalOf({
+  expectedArrival,
+  scheduledArrival,
+  delaySeconds,
+}: JourneyStopLike): string | undefined {
+  const scheduledMs = Date.parse(scheduledArrival ?? "");
+  if (expectedArrival || delaySeconds === undefined || !Number.isFinite(scheduledMs))
+    return bounded(expectedArrival, 64);
+  const expected = new Date(scheduledMs + delaySeconds * 1_000);
+  return Number.isFinite(expected.getTime()) ? expected.toISOString() : undefined;
+}
+
 function copyStop(stop: JourneyStopLike): TransitLegCapture["stops"][number] {
   // Capture a bounded projection so newer provider fields cannot break an installed shell.
   return {
@@ -145,7 +159,7 @@ function copyStop(stop: JourneyStopLike): TransitLegCapture["stops"][number] {
     scheduledPlatform: bounded(stop.scheduledPlatform, 64),
     scheduledArrival: bounded(stop.scheduledArrival, 64),
     scheduledDeparture: bounded(stop.scheduledDeparture, 64),
-    expectedArrival: bounded(stop.expectedArrival, 64),
+    expectedArrival: expectedArrivalOf(stop),
     expectedDeparture: bounded(stop.expectedDeparture, 64),
     canceled: typeof stop.canceled === "boolean" ? stop.canceled : undefined,
     departed: typeof stop.departed === "boolean" ? stop.departed : undefined,
@@ -325,24 +339,6 @@ function matchingOccurrence(
   const exact = candidates.find((i) => Date.parse(stops[i]?.[field] ?? "") === timestamp);
   // Ambiguous occurrence identity is unavailable, rather than a different lap.
   return exact ?? -1;
-}
-
-/** The stop where a leg leaves its vehicle, among all stops of the vehicle's journey. */
-export function alightingStop<T extends JourneyStopLike>(
-  stops: readonly T[],
-  leg: CapturableLeg,
-): T | undefined {
-  const { from, to, scheduledStartTime, scheduledEndTime } = leg;
-  const board = matchingOccurrence(
-    stops,
-    from?.stopId,
-    0,
-    scheduledStartTime,
-    "scheduledDeparture",
-  );
-  return stops[
-    matchingOccurrence(stops, to?.stopId, board + 1, scheduledEndTime, "scheduledArrival")
-  ];
 }
 
 /** Capture endpoints already identify the ridden occurrence, including loops. */

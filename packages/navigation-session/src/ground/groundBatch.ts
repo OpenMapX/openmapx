@@ -1,4 +1,5 @@
 import {
+  appendToLedger,
   type FixInput,
   type GroundMobileSession,
   type GuidedRoute,
@@ -116,7 +117,7 @@ export class GroundRouteCache {
   }
 }
 
-export interface GroundBatchOutcome extends ProcessorMutation {
+export interface GroundBatchOutcome extends ProcessorMutation<GroundMobileSession> {
   /** Whether the engine reported arrival, so the caller can terminalise. */
   arrived: boolean;
   /** Whether a reroute is wanted; the service decides if one is actually sent. */
@@ -310,8 +311,8 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
       updatedAtMs: nowMs,
       status: arrived ? "arrived" : session.status,
       cueLedger: {
-        spoken: appendBounded(ledger, spokenCueIds),
-        events: appendBounded(session.cueLedger.events, eventIds),
+        spoken: appendToLedger(ledger, spokenCueIds),
+        events: appendToLedger(session.cueLedger.events, eventIds),
       },
       ...(lastAcceptedFix ? { lastAcceptedFix } : {}),
       payload: {
@@ -329,11 +330,4 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     arrived,
     needsReroute: rerouteFor !== null,
   };
-}
-
-/** Appends without duplicates, trimming the oldest past the shared cap. */
-function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
-  const next = [...existing];
-  for (const id of additions) if (!next.includes(id)) next.push(id);
-  return next.length > 512 ? next.slice(next.length - 512) : next;
 }

@@ -1,17 +1,16 @@
 import { useNavigationStore } from "@openmapx/core";
 import { nativeSnapshotWireSchema } from "@openmapx/core/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { endTrip, placeSnapshot, showTrip } from "./tripSnapshots";
+import { endTrip, type ShownSnapshot, showTrip, tripProgressOf } from "./tripSnapshots";
 
 const route = { distance: 100, geometry: [[8.68, 50.11]] };
 
 const full = (overrides: Record<string, unknown> = {}) => ({
-  version: 1,
   type: "full",
   kind: "ground",
   sessionId: "s1",
   revision: 4,
-  routeFingerprint: "route-a",
+  routeId: "route-a",
   route,
   status: "active",
   progress: { alongMeters: 100 },
@@ -20,11 +19,11 @@ const full = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const progress = (overrides: Record<string, unknown> = {}) => ({
-  version: 1,
   type: "progress",
+  kind: "ground",
   sessionId: "s1",
   revision: 5,
-  routeFingerprint: "route-a",
+  routeId: "route-a",
   status: "active",
   progress: { alongMeters: 200 },
   offRoute: false,
@@ -34,7 +33,7 @@ const progress = (overrides: Record<string, unknown> = {}) => ({
 const transitFull = (overrides: Record<string, unknown> = {}) =>
   full({
     kind: "transit",
-    routeFingerprint: undefined,
+    routeId: undefined,
     route: undefined,
     progress: undefined,
     itineraryFingerprint: "itinerary-a",
@@ -44,7 +43,8 @@ const transitFull = (overrides: Record<string, unknown> = {}) =>
 
 const transitProgress = (overrides: Record<string, unknown> = {}) =>
   progress({
-    routeFingerprint: undefined,
+    kind: "transit",
+    routeId: undefined,
     progress: undefined,
     itineraryFingerprint: "itinerary-a",
     ...overrides,
@@ -61,17 +61,12 @@ beforeEach(() => {
 });
 
 describe("what a snapshot is about", () => {
-  const place = (raw: unknown) => placeSnapshot(nativeSnapshotWireSchema.parse(raw));
+  const planOf = (raw: unknown) =>
+    tripProgressOf(nativeSnapshotWireSchema.parse(raw) as ShownSnapshot).planId;
 
-  it("is told by the fingerprint of a route or of an itinerary", () => {
-    expect(place(full())).toMatchObject({ kind: "ground", fingerprint: "route-a" });
-    expect(place(progress())).toMatchObject({ kind: "ground", fingerprint: "route-a" });
-    expect(place(transitFull())).toMatchObject({ kind: "transit", fingerprint: "itinerary-a" });
-    expect(place(transitProgress())).toMatchObject({ kind: "transit", fingerprint: "itinerary-a" });
-  });
-
-  it("is nothing for the empty answer that means there is no trip", () => {
-    expect(place({})).toBeNull();
+  it("is told by the id of a route or the fingerprint of an itinerary", () => {
+    expect([full(), progress()].map(planOf)).toEqual(["route-a", "route-a"]);
+    expect([transitFull(), transitProgress()].map(planOf)).toEqual(["itinerary-a", "itinerary-a"]);
   });
 
   it.each([
@@ -80,7 +75,7 @@ describe("what a snapshot is about", () => {
     { label: "an unknown type", value: full({ type: "guess" }) },
     { label: "no session", value: full({ sessionId: "" }) },
     { label: "a non-numeric revision", value: full({ revision: "4" }) },
-    { label: "no fingerprint", value: full({ routeFingerprint: "" }) },
+    { label: "no route id", value: full({ routeId: "" }) },
   ])("is never asked of $label: the schema refuses it", ({ value }) => {
     expect(nativeSnapshotWireSchema.safeParse(value).success).toBe(false);
   });
@@ -112,7 +107,7 @@ describe("showing a trip", () => {
     expect(behind).toHaveBeenCalledTimes(1);
 
     receive(full());
-    receive(progress({ routeFingerprint: "route-b" }));
+    receive(progress({ routeId: "route-b" }));
     expect(behind).toHaveBeenCalledTimes(2);
     expect(shown().progress).toMatchObject({ alongMeters: 100 });
   });
@@ -164,6 +159,11 @@ describe("what is known about the route", () => {
       signalsAlong: [40],
       namesLandmarks: true,
     });
+  });
+
+  it("knows how many stops are ahead, whatever the legs say", () => {
+    receive(full({ stopCount: 2, route: { ...route, legs: [] } }));
+    expect(shown().stopCount).toBe(2);
   });
 
   it("shows no alert of a type it does not know", () => {
@@ -233,12 +233,13 @@ describe("a public transport trip", () => {
       transitProgress({
         transitProgress: next,
         itinerary: { legs: ["must not replace the trip"] },
-        liveStatus: { refresh: "stale", hasLiveToken: true },
+        liveStatus: { refresh: "stale", itineraryLive: true },
       }),
     );
     expect(shown()).toMatchObject({
       transitProgress: next,
       liveDataUnavailable: true,
+      itineraryLive: true,
       itinerary: { legs: [] },
     });
 

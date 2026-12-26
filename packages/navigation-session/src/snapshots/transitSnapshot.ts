@@ -1,5 +1,4 @@
 import {
-  NATIVE_SNAPSHOT_VERSION,
   prepareTransitProgress,
   stripTransitSecretsForSnapshot,
   type TransitFullSnapshot,
@@ -7,9 +6,6 @@ import {
   type TransitProgressSnapshot,
   transitProgressFromTick,
 } from "@openmapx/core/navigation";
-import { alertHasChanged, computeAlightAlert } from "../alerts/AlightAlertPolicy";
-import { alightAlertCopy } from "../alerts/alightAlertCopy";
-import type { NavigationSessionStore } from "../sessionStore";
 import { shownRefreshStatus } from "../transit/refreshState";
 
 /**
@@ -22,95 +18,58 @@ import { shownRefreshStatus } from "../transit/refreshState";
  * server moved the field, and a session's itinerary is server-shaped.
  */
 
-function liveStatus(session: TransitMobileSession) {
+/** What moves with every fix, in both shapes. */
+function transitProgressFields(session: TransitMobileSession) {
+  const { startPackage, tickState, confidence, refresh, refreshToken } = session.payload;
+  const { legs } = startPackage.itinerary as { legs?: { route?: unknown }[] };
+  // On the last walk there is no departure or arrival left that could be late.
+  const rideAhead = legs?.slice(tickState.currentLegIndex).some(({ route }) => route);
   return {
-    refresh: shownRefreshStatus(session.payload.refresh),
-    // Whether a token exists, never what it is. The page needs to know live data
-    // is possible; it has no use for the value and no business holding it.
-    hasLiveToken: session.payload.refreshToken !== null,
-  };
-}
-
-type AlertAvailability = TransitFullSnapshot["alightAlertAvailability"];
-
-/** Both command responses and unsolicited snapshots read the same receipts. */
-export async function alightAvailability(
-  session: TransitMobileSession,
-  repository: NavigationSessionStore,
-  nowMs: number,
-): Promise<AlertAvailability> {
-  if (!session.payload.startPackage.settings.alightAlertsEnabled) return "disabled";
-  if (session.status !== "active" || session.payload.tickState.phase !== "riding")
-    return "unavailable";
-  const confirmed = (await repository.listScheduledAlerts(session.sessionId)).filter(
-    (entry) => entry.state === "scheduled" && entry.triggerAtMs > nowMs,
-  );
-  const desired = computeAlightAlert(session, nowMs, alightAlertCopy(session.locale), confirmed);
-  return desired &&
-    confirmed.some((row) => row.legIndex === desired.legIndex && !alertHasChanged(row, desired))
-    ? "scheduled"
-    : "unavailable";
-}
-
-export function transitFullSnapshot(
-  session: TransitMobileSession,
-  availability: AlertAvailability,
-): TransitFullSnapshot {
-  const { startPackage, tickState } = session.payload;
-  return {
-    version: NATIVE_SNAPSHOT_VERSION,
-    type: "full",
+    kind: "transit" as const,
     sessionId: session.sessionId,
     revision: session.revision,
-    status: session.status,
-    kind: "transit",
     itineraryFingerprint: startPackage.itineraryFingerprint,
-    ...(startPackage.journey && { journey: structuredClone(startPackage.journey) }),
-    itinerary: stripTransitSecretsForSnapshot(structuredClone(startPackage.itinerary)),
-    captures: stripTransitSecretsForSnapshot(structuredClone(startPackage.captures)),
-    transitReplanOptions: stripTransitSecretsForSnapshot(startPackage.replanOptions ?? null),
+    status: session.status,
     currentLegIndex: tickState.currentLegIndex,
     currentWalkStepIndex: tickState.currentWalkStepIndex,
     phase: tickState.phase,
-    confidence: session.payload.confidence,
+    confidence,
+    connectivity: session.connectivity,
+    liveStatus: {
+      refresh: rideAhead ? shownRefreshStatus(refresh) : ("ready" as const),
+      // Whether a token exists, never what it is.
+      itineraryLive: refreshToken !== null,
+    },
+  };
+}
+
+export function transitFullSnapshot(session: TransitMobileSession): TransitFullSnapshot {
+  const { startPackage, tickState, progress } = session.payload;
+  return {
+    ...transitProgressFields(session),
+    type: "full",
+    ...(startPackage.journey && { journey: startPackage.journey }),
+    itinerary: stripTransitSecretsForSnapshot(startPackage.itinerary),
+    captures: stripTransitSecretsForSnapshot(startPackage.captures),
+    transitReplanOptions: stripTransitSecretsForSnapshot(startPackage.replanOptions ?? null),
     // Spread into a plain record, which is what the snapshot carries.
     transitProgress: {
-      ...structuredClone(
-        session.payload.progress ??
-          transitProgressFromTick(
-            {
-              ...tickState,
-              ...(session.lastAcceptedFix ? { lastAcceptedFix: session.lastAcceptedFix } : {}),
-            },
-            prepareTransitProgress(startPackage.itinerary as never),
-          ),
-      ),
+      ...(progress ??
+        transitProgressFromTick(
+          {
+            ...tickState,
+            ...(session.lastAcceptedFix ? { lastAcceptedFix: session.lastAcceptedFix } : {}),
+          },
+          prepareTransitProgress(startPackage.itinerary as never),
+        )),
     },
-    settings: structuredClone(startPackage.settings),
-    locale: session.locale,
-    units: session.units,
-    connectivity: session.connectivity,
-    permissionMode: session.permissionMode,
-    liveStatus: liveStatus(session),
-    alightAlertAvailability: availability,
   };
 }
 
 export function transitProgressSnapshot(session: TransitMobileSession): TransitProgressSnapshot {
-  const { tickState } = session.payload;
   return {
-    version: NATIVE_SNAPSHOT_VERSION,
+    ...transitProgressFields(session),
     type: "progress",
-    sessionId: session.sessionId,
-    revision: session.revision,
-    itineraryFingerprint: session.payload.startPackage.itineraryFingerprint,
-    status: session.status,
-    currentLegIndex: tickState.currentLegIndex,
-    currentWalkStepIndex: tickState.currentWalkStepIndex,
-    phase: tickState.phase,
-    confidence: session.payload.confidence,
-    transitProgress: structuredClone(session.payload.progress),
-    connectivity: session.connectivity,
-    liveStatus: liveStatus(session),
+    transitProgress: session.payload.progress,
   };
 }

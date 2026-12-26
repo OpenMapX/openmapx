@@ -37,7 +37,7 @@ import { transitClockText } from "@/lib/transitTime";
 
 /** Tells the trip and the journey it follows apart from any other. */
 function identity(s = useNavigationStore.getState()) {
-  return `${s.tripSessionId}:${s.tripFingerprint}`;
+  return `${s.tripSessionId}:${s.tripPlanId}`;
 }
 /** Querying never mutates the followed journey. Only explicit, guarded adoption can do so. */
 export function TransitAlternativesDialog({
@@ -162,8 +162,8 @@ export function TransitAlternativesDialog({
         throw Error("position-changed");
       if (latest.transitProgress?.phase === "riding" || latest.status !== "navigating")
         throw Error("changed");
-      if (!commands || latest.tripFingerprint === null) throw Error("unavailable");
-      await commands.replace(built.startPackage, latest.tripFingerprint);
+      if (!commands || latest.tripPlanId === null) throw Error("unavailable");
+      await commands.replace(built.startPackage, latest.tripPlanId);
       onClose();
     } catch {
       if (!run.controller.signal.aborted) setError("transitAlternativesFailed");

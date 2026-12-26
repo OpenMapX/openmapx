@@ -206,11 +206,7 @@ export function TransitNavigation() {
               transitProgress={transitProgress}
             />
             {currentLeg?.route && transfer && (
-              <TransitConnectionRisk
-                leg={currentLeg}
-                legIndex={currentLegIndex}
-                transfer={transfer}
-              />
+              <TransitConnectionRisk legIndex={currentLegIndex} transfer={transfer} />
             )}
           </Box>
 

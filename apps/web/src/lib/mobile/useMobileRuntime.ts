@@ -25,18 +25,3 @@ export function useMobileRuntime() {
     platform: runtime.handshake?.platform ?? null,
   } as const;
 }
-
-/**
- * Whether a given navigation mode can actually be started here.
- *
- * A browser page runs both. In the shell, only a mode the shell has a processor
- * for: claiming otherwise would strand the user on a session nothing can advance.
- */
-export function useNavigationModeAvailable(kind: "ground" | "transit"): boolean {
-  const runtime = useMobileRuntimeContext();
-  if (!runtime.isInstalledShell) return true;
-  if (runtime.state !== "native-compatible") return false;
-  const capabilities = runtime.handshake?.capabilities;
-  if (!capabilities) return false;
-  return kind === "ground" ? capabilities.groundNavigation : capabilities.transitNavigation;
-}
