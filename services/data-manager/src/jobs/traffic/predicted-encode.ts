@@ -30,7 +30,7 @@ const INV_SQRT2 = 1 / Math.sqrt(2);
 
 /**
  * Lazily-built 200 x 2016 cosine matrix (~3.2 MB) for arbitrary 5-minute bucket
- * inputs. Stored unscaled so applying `INV_SQRT2` and `DCT_SCALE` after the
+ * inputs. Stored unscaled so applying the DC factor and DCT scale after the
  * inner summation preserves the exact IEEE-754 operation order of the direct
  * formula.
  */
