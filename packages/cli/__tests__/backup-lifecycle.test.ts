@@ -292,7 +292,9 @@ beforeEach(() => {
     if (args.includes("ps"))
       return Promise.resolve({
         exitCode: 0,
-        stdout: JSON.stringify([...runningDatabases, ...held()].map((Service) => ({ Service }))),
+        stdout: JSON.stringify(
+          [...runningDatabases, ...held()].map((Service) => ({ Service, State: "running" })),
+        ),
         stderr: "",
       });
     if (args.includes("config"))

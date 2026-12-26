@@ -44,6 +44,7 @@ import {
   type BackupManifest,
   filterManifestServices,
   isValidBackupName,
+  listReadyServices,
   listRunningServices,
   readBackupManifest,
   readKeyFingerprints,
@@ -1141,7 +1142,7 @@ describe("backup volume modes", () => {
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
-          stdout: '{"Service":"timeline"}\n{"Service":"postgis"}\n',
+          stdout: '{"Service":"timeline"}\n{"Service":"postgis","State":"running"}\n',
           stderr: "",
         });
       }
@@ -2003,9 +2004,9 @@ describe("listRunningServices", () => {
       new URL(`../../core/src/services/__tests__/__fixtures__/compose-ps/${name}`, import.meta.url),
       "utf8",
     );
-  const running = (stdout: string) => {
+  const running = (stdout: string, list = listRunningServices) => {
     vi.mocked(execa).mockResolvedValueOnce({ exitCode: 0, stdout, stderr: "" } as never);
-    return listRunningServices({ composeArgs: ["compose"], cwd: tmp });
+    return list({ composeArgs: ["compose"], cwd: tmp });
   };
 
   it.each([["compose-5.6.1.stdout"], ["compose-2.20.3.stdout"]])(
@@ -2014,8 +2015,19 @@ describe("listRunningServices", () => {
       await expect(running(captured(name))).resolves.toEqual(
         new Set(["crashloop", "web", "worker"]),
       );
+      // `worker` is paused and `crashloop` restarts.
+      await expect(running(captured(name), listReadyServices)).resolves.toEqual(new Set(["web"]));
     },
   );
+
+  it("does not take a one-off container for the service it was run from", async () => {
+    const oneOff = JSON.stringify({
+      Service: "postgis",
+      State: "running",
+      Labels: "com.docker.compose.service=postgis,com.docker.compose.oneoff=True",
+    });
+    await expect(running(oneOff, listReadyServices)).resolves.toEqual(new Set());
+  });
 
   it.each([["compose-5.6.1-empty.stdout"], ["compose-2.20.3-empty.stdout"]])(
     "reads the empty stack in %s as nothing running",
@@ -2480,7 +2492,7 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
             stderr: "",
           })) as never);
     try {
@@ -2533,7 +2545,7 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
             stderr: "",
           })) as never);
     try {
@@ -2642,7 +2654,7 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
             stderr: "",
           })) as never);
   }

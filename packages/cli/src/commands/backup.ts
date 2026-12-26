@@ -39,6 +39,7 @@ import {
   type HostUpdateBackupDatabaseState,
   isHostUpdateId,
   isValidBackupName,
+  listReadyServices,
   listRunningServices,
   manifestTotalBytes,
   preUpdateBackupUpdateId,
@@ -513,7 +514,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 
   const ctx = ctxFromRepo(opts.rootDir);
-  const stopped = stoppedDatabases(targets, await listRunningServices(ctx));
+  const stopped = stoppedDatabases(targets, await listReadyServices(ctx));
   if (stopped.length > 0)
     throw new BackupPreflightError(
       `Not running: ${stopped.join(", ")}. A backup dumps these databases while they run. Start them with openmapx services start ${stopped.join(" ")}, then try again`,

@@ -8,7 +8,7 @@ import {
   type ComposeContext,
   ctxFromRepo,
   dockerCompose,
-  listRunningServices,
+  listReadyServices,
   stoppedDatabases,
 } from "./backup-common";
 import { RestoreTestBusyError, withRestoreTestLock } from "./backup-restore-test";
@@ -373,7 +373,7 @@ async function dailyBackup(
   ctx: ComposeContext,
   instanceId: string,
   policy: ReturnType<typeof schedule>,
-  running: ReadonlySet<string>,
+  ready: ReadonlySet<string>,
   { create, discover }: Pick<DueBackupEffects, "create" | "discover">,
   now: Date,
 ): Promise<DueBackupStatus> {
@@ -393,7 +393,7 @@ async function dailyBackup(
   }
   const slot = services.mostRecentSlot({ ...policy, now, instanceId });
   if (!slot) return "idle";
-  const stopped = stoppedDatabases(await discover(), running);
+  const stopped = stoppedDatabases(await discover(), ready);
   const job = await claim(ctx, slot.toISOString(), stopped.length === 0);
   if (job === "busy" && stopped.length > 0) {
     log.warn(
@@ -443,11 +443,11 @@ export async function runDueBackup(
         if (await hostBusy(infraDir, host.discover)) return busy;
         const policy = schedule(infraDir);
         const ctx = ctxFromRepo(rootDir);
-        const running = await listRunningServices(ctx);
-        if (!running.has(services.CORE_SERVICE_ID.postgis)) return busy;
+        const ready = await listReadyServices(ctx);
+        if (!ready.has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, running, host, now());
+        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, ready, host, now());
         if (daily === "busy") return busy;
         const work = await adminWork(ctx);
 

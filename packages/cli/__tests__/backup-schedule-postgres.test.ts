@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMigratedPostgresContainer } from "../../../apps/api/src/test/postgres-fixture";
-import { dockerCompose, listRunningServices } from "../src/lib/backup-common";
+import { dockerCompose, listReadyServices } from "../src/lib/backup-common";
 import { runDueBackup } from "../src/lib/backup-schedule";
 import { FORMAT_ONE_FIXTURE } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
@@ -21,7 +21,7 @@ import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 vi.mock("../src/lib/backup-common", async (original) => ({
   ...(await original<typeof import("../src/lib/backup-common")>()),
   dockerCompose: vi.fn(),
-  listRunningServices: vi.fn(),
+  listReadyServices: vi.fn(),
 }));
 
 const SLOT = "2026-03-16T04:23:00.000Z";
@@ -82,7 +82,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       writeRecoveryKitSources(infra);
       writeFileSync(join(infra, "state/instance-id"), instance, { mode: 0o600 });
       configure(enabled);
-      vi.mocked(listRunningServices).mockResolvedValue(new Set(["postgis"]));
+      vi.mocked(listReadyServices).mockResolvedValue(new Set(["postgis"]));
       await db.sql`DELETE FROM admin_job`;
       await db.sql`DELETE FROM restore_replay_pending`;
       await db.sql`DELETE FROM data_manager.configuration_fence`;
@@ -184,7 +184,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     });
 
     it("leaves a stopped database stopped and the slot available", async () => {
-      vi.mocked(listRunningServices).mockResolvedValueOnce(new Set());
+      vi.mocked(listReadyServices).mockResolvedValueOnce(new Set());
       await run();
       expect(dockerCompose).not.toHaveBeenCalled();
       expect(await jobs()).toEqual([]);
@@ -202,7 +202,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         await expect(run()).resolves.toBe("deferred");
         expect(warnings.mock.calls.flat().join()).toContain("dawarich-postgis not running");
         expect(await jobs()).toEqual([]);
-        vi.mocked(listRunningServices).mockResolvedValue(new Set(databases));
+        vi.mocked(listReadyServices).mockResolvedValue(new Set(databases));
         await expect(run()).resolves.toBe("created");
       } finally {
         discover.mockResolvedValue([{ id: "postgis", volumes: [{ mode: "pg_dump" }] }]);
@@ -305,7 +305,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       const file = join(infra, "state/restore-instance.json");
       writeFileSync(file, JSON.stringify({ version: 1, completedAt: null }), { mode: 0o600 });
       await expect(run()).resolves.toBe("busy");
-      expect(listRunningServices).not.toHaveBeenCalled();
+      expect(listReadyServices).not.toHaveBeenCalled();
       expect(await jobs()).toEqual([]);
       rmSync(file);
       await run();
@@ -334,7 +334,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       }
       rmSync(join(infra, ".env"));
       await expect(run()).rejects.toThrow(/\.env/);
-      expect(listRunningServices).not.toHaveBeenCalled();
+      expect(listReadyServices).not.toHaveBeenCalled();
       expect(await jobs()).toEqual([]);
     });
 

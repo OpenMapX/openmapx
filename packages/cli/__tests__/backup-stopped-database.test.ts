@@ -2,14 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { dockerCompose, listRunningServices } from "../src/lib/backup-common";
+import { dockerCompose, listReadyServices } from "../src/lib/backup-common";
 import { runDueBackup } from "../src/lib/backup-schedule";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("../src/lib/backup-common", async (original) => ({
   ...(await original<typeof import("../src/lib/backup-common")>()),
   dockerCompose: vi.fn(),
-  listRunningServices: vi.fn(),
+  listReadyServices: vi.fn(),
 }));
 
 let root: string;
@@ -62,7 +62,7 @@ afterEach(() => {
 
 it("defers the due backup without spending its slot while a database it dumps is stopped", async () => {
   const warnings = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.mocked(listRunningServices).mockResolvedValue(new Set(["postgis"]));
+  vi.mocked(listReadyServices).mockResolvedValue(new Set(["postgis"]));
   await expect(run()).resolves.toBe("deferred");
   expect(create).not.toHaveBeenCalled();
   expect(claims).toEqual([expect.stringContaining("FROM due WHERE false")]);
@@ -70,7 +70,7 @@ it("defers the due backup without spending its slot while a database it dumps is
   expect(warning).toContain("dawarich-postgis not running");
   expect(warning).not.toContain("photon");
 
-  vi.mocked(listRunningServices).mockResolvedValue(new Set(["postgis", "dawarich-postgis"]));
+  vi.mocked(listReadyServices).mockResolvedValue(new Set(["postgis", "dawarich-postgis"]));
   await expect(run()).resolves.toBe("created");
   expect(create).toHaveBeenCalledTimes(1);
 });

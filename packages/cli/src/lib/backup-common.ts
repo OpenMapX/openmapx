@@ -450,12 +450,27 @@ export async function listRunningServices(ctx: ComposeContext): Promise<Set<stri
   return running;
 }
 
+/**
+ * The services whose own container is in state running. A paused or restarting
+ * one cannot be dumped, and a `compose run` container is not the service.
+ */
+export async function listReadyServices(ctx: ComposeContext): Promise<Set<string>> {
+  const stdout = await dockerCompose(ctx, ["ps", "--all", "--format", "json"]);
+  const ready = new Set<string>();
+  for (const { Service, State, Labels } of coreServices.parseComposePsJson(stdout)) {
+    if (State !== "running" || typeof Service !== "string") continue;
+    if (String(Labels).split(",").includes("com.docker.compose.oneoff=True")) continue;
+    ready.add(Service);
+  }
+  return ready;
+}
+
 /** The backup targets whose database has to run for its dump and does not. */
 export function stoppedDatabases(
   targets: ReadonlyArray<{ id: string; volumes: ReadonlyArray<{ mode: string }> }>,
-  running: ReadonlySet<string>,
+  ready: ReadonlySet<string>,
 ): string[] {
   return targets
-    .filter(({ id, volumes }) => !running.has(id) && volumes.some(({ mode }) => mode === "pg_dump"))
+    .filter(({ id, volumes }) => !ready.has(id) && volumes.some(({ mode }) => mode === "pg_dump"))
     .map(({ id }) => id);
 }
