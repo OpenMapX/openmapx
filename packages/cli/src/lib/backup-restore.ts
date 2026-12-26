@@ -894,10 +894,14 @@ export async function dropLeftoverPreviousDatabases(
   return dropped;
 }
 
-/** The command that removes the replaced database an earlier restore of `db` kept. */
-function dropPreviousCommand(serviceId: string, user: string, db: string): string {
+/**
+ * How to remove the replaced database an earlier restore of `db` kept. A name
+ * may hold a `$`, which the shell would expand outside single quotes; it never
+ * holds a quote (`isSafePostgresIdentifier`).
+ */
+function removePreviousHint(serviceId: string, user: string, db: string): string {
   const { previous } = coreServices.restoreDatabaseNames(db);
-  return `docker exec ${coreServices.serviceContainerName(serviceId)} dropdb --force -U ${user} ${previous}`;
+  return `remove it with \`docker exec ${coreServices.serviceContainerName(serviceId)} dropdb --force -U '${user}' '${previous}'\` while ${serviceId} is running`;
 }
 
 /**
@@ -927,7 +931,7 @@ async function planDatabaseRestore(
     throw new Error(`Looking for a leftover ${previous} failed: ${leftover.stderr}`);
   if (leftover.stdout.trim() === previous)
     throw new Error(
-      `Database ${previous} still exists. An earlier restore replaced it but did not remove it, and this restore needs the name. Once you no longer need its data, remove it with \`${dropPreviousCommand(serviceId, user, db)}\` and run the restore again`,
+      `Database ${previous} still exists. An earlier restore replaced it but did not remove it, and this restore needs the name. Once you no longer need its data, ${removePreviousHint(serviceId, user, db)}, and run the restore again`,
     );
   return coreServices.planArchiveRestore(container, user);
 }
@@ -1020,7 +1024,7 @@ async function pgRestoreFromFile(
   });
   if (kept)
     log.warn(
-      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}, because it could not be removed. Once you no longer need it, remove it with \`${dropPreviousCommand(serviceId, user, db)}\`; the next restore of ${db} refuses until then. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
+      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}, because it could not be removed. Once you no longer need it, ${removePreviousHint(serviceId, user, db)}; the next restore of ${db} refuses until then. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
     );
 }
 

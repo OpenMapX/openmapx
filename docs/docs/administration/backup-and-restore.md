@@ -282,10 +282,10 @@ openmapx backup restore weekly --stop-running --yes
 
 Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services.
 
-A successful restore deletes the database it replaced. The only way back is a backup you took before the restore. If the command warns that the replaced database is kept as `openmapx__previous`, it could not delete it. The copy holds the old personal data and can block the removal of extension roles, and the next restore refuses to start while it exists. Once you have verified the recovery and no longer need the copy, run the command from the warning. For the OpenMapX database it is:
+A successful restore deletes the database it replaced. The only way back is a backup you took before the restore. If the command warns that the replaced database is kept as `openmapx__previous`, it could not delete it. The copy holds the old personal data and can block the removal of extension roles, and the next restore refuses to start while it exists. Once you have verified the recovery and no longer need the copy, run the command from the warning while the database service is running. For the OpenMapX database it is:
 
 ```bash
-docker exec openmapx-postgis dropdb --force -U postgres openmapx__previous
+docker exec openmapx-postgis dropdb --force -U 'postgres' 'openmapx__previous'
 ```
 
 ### Rebuild search and place data

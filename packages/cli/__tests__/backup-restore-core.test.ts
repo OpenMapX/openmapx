@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -626,25 +627,48 @@ describe("restoreBackup core", () => {
     }
   });
 
-  it("refuses while an earlier restore's replaced database exists, before stopping or loading anything", async () => {
-    running(["postgis", "api"]);
-    const docker = vi.mocked(execa).getMockImplementation();
-    if (!docker) throw Error("missing mock");
-    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
-      args.some((arg) => arg.includes("datname = 'openmapx__previous'"))
-        ? Promise.resolve({ exitCode: 0, stdout: "openmapx__previous\n", stderr: "" })
-        : Reflect.apply(docker, undefined, [command, args, options])) as never);
-    await expect(
-      restoreBackup(infraDir, {
-        backupId: "pre-update-1",
+  it.each([
+    ["openmapx", "postgres"],
+    ["sales$HOME", "admin$HOME"],
+  ])(
+    "refuses while an earlier restore's replaced %s exists, before stopping or loading anything",
+    async (db, user) => {
+      writeBackup("again", [{ ...POSTGIS_DUMP, postgresDb: db, postgresUser: user }], {
+        "postgis__openmapx-pgdata.dump": "dump",
+      });
+      running(["postgis", "api"]);
+      const docker = vi.mocked(execa).getMockImplementation();
+      if (!docker) throw Error("missing mock");
+      vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+        args.some((arg) => arg.includes(`datname = '${db}__previous'`))
+          ? Promise.resolve({ exitCode: 0, stdout: `${db}__previous\n`, stderr: "" })
+          : Reflect.apply(docker, undefined, [command, args, options])) as never);
+      const refusal = await restoreBackup(infraDir, {
+        backupId: "again",
         serviceIds: ["postgis"],
         stopRunning: true,
         leaveStopped: false,
-      }),
-    ).rejects.toThrow("docker exec openmapx-postgis dropdb --force -U postgres openmapx__previous");
-    const calls = vi.mocked(execa).mock.calls.map(([, args]) => (args as string[]).join(" "));
-    expect(calls.filter((call) => /\bstop\b|createdb|dropdb/.test(call))).toEqual([]);
-  });
+      }).then(
+        () => "",
+        (error: Error) => error.message,
+      );
+      expect(refusal).toContain("while postgis is running");
+      // What the shell passes on when an operator pastes the printed command.
+      const printed = /`(docker [^`]+)`/.exec(refusal)?.[1];
+      const pasted = execFileSync("sh", ["-c", `docker() { printf '%s\\n' "$@"; }; ${printed}`]);
+      expect(pasted.toString().trimEnd().split("\n")).toEqual([
+        "exec",
+        "openmapx-postgis",
+        "dropdb",
+        "--force",
+        "-U",
+        user,
+        `${db}__previous`,
+      ]);
+      const calls = vi.mocked(execa).mock.calls.map(([, args]) => (args as string[]).join(" "));
+      expect(calls.filter((call) => /\bstop\b|createdb|dropdb/.test(call))).toEqual([]);
+    },
+  );
 
   it("refuses a volume restore without a pinned helper image before stopping anything", async () => {
     delete process.env.OPENMAPX_LAUNCHER_IMAGE;
