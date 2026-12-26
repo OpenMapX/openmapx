@@ -12,7 +12,6 @@ import {
   SearchPreferences,
 } from "@/components/settings/Preferences";
 import { Section, SwitchRow } from "@/components/settings/settingsPrimitives";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 
 export function PreferencesClient() {
   const t = useTranslations("settings");
@@ -20,7 +19,8 @@ export function PreferencesClient() {
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
   // Through the navigation mutations, so a change made here during an
   // installed-app trip reaches the native session too.
-  const { toggleVoice, toggleKeepScreenOn } = useNavigationMutations();
+  const toggleVoice = useNavigationStore((s) => s.toggleVoice);
+  const toggleKeepScreenOn = useNavigationStore((s) => s.toggleKeepScreenOn);
   return (
     <Stack spacing={3}>
       <Box>
@@ -39,13 +39,13 @@ export function PreferencesClient() {
             label={t("voiceGuidance")}
             description={t("voiceGuidanceDescription")}
             checked={voiceEnabled}
-            onChange={() => void toggleVoice()}
+            onChange={toggleVoice}
           />
           <SwitchRow
             label={t("keepScreenOn")}
             description={t("keepScreenOnDescription")}
             checked={keepScreenOn}
-            onChange={() => void toggleKeepScreenOn()}
+            onChange={toggleKeepScreenOn}
           />
         </Section>
         <SearchPreferences />

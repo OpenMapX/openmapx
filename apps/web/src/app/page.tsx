@@ -54,7 +54,6 @@ import { UserLocationMarker } from "@/components/map/UserLocationMarker";
 import { WaypointMarkers } from "@/components/map/WaypointMarkers";
 import { HamburgerMenu } from "@/components/menu/HamburgerMenu";
 import { HideDuringNavigation } from "@/components/navigation/HideDuringNavigation";
-import { NavIncidentsProvider } from "@/components/navigation/NavIncidentsProvider";
 import { NavigationBackHandler } from "@/components/navigation/NavigationBackHandler";
 import { NavigationEndFailureNotice } from "@/components/navigation/NavigationEndFailureNotice";
 import { NavigationView } from "@/components/navigation/NavigationView";
@@ -76,89 +75,83 @@ export default function HomePage() {
       <GlobalKeybindings />
       <ElevationHoverProvider>
         <Box sx={{ position: "relative", width: "100%", height: "100dvh", overflow: "hidden" }}>
-          {/* Shares one road-conditions fetch/timer/projection between the
-              reroute engine and approach-alert selector in NavigationView and
-              map-layer extensions mounted through MapLayerHost — all live in
-              this subtree. */}
-          <NavIncidentsProvider>
-            <MapCanvas />
-            <MapPaddingSync />
-            <MapAtmosphere />
-            <SceneLighting />
-            <BaseAttributions />
-            <SatelliteBaseLayer />
-            <CyclingBaseLayer />
-            {/* Core layers (not integration-managed) */}
-            <PlaceBoundaryLayer />
-            <MapLayerStack />
-            <RouteLayer />
-            <NavigationRouteLayer />
-            <Navigation3dController />
-            <NavManeuverArrowLayer />
-            <RouteTrafficLayer />
-            <NavTrafficSignalsLayer />
-            <NavigationView />
-            <TransitNavigationView />
-            <NavigationBackHandler />
-            <NavigationEndFailureNotice />
-            <FlightArcLayer />
-            <TimelineMapLayer />
-            <TransitRouteLayer />
-            <VehicleLiveLayer />
-            <TransitItineraryLayer />
-            <ContextualOverlays />
-            <CategoryResultMarkers />
-            <DataSourceLayer />
-            <SavedPlacesLayer />
-            <ImportedGeometryLayer />
-            {/* Built-in overlay/tool layers loaded dynamically by MapLayerHost. */}
-            <MapLayerHost />
-            <DataSourceDetailBridge />
-            <GarageSyncBridge />
-            <MapClickHandler />
-            <MapStylePoiClickHandler />
-            <TransitStopLabels />
-            <MapContextMenu />
-            <UserLocationMarker />
-            <SelectedPlaceMarker />
-            <ParkedVehicleMarkers />
-            <ExploreAnchorMarker />
-            <SelectedStopInfrastructureLayer />
-            <WaypointMarkers />
-            <ElevationHoverMarker />
-            <HideDuringNavigation>
-              <HamburgerMenu />
-              <SearchBar />
-              <WeatherWidget />
-              <CategoryChips />
-              <CategoryFilterBar />
-            </HideDuringNavigation>
-            <SearchInAreaChip />
-            <ImportedGeometryBanner />
-            <NavigationViewLoadersProvider>
-              <PanelHost />
-            </NavigationViewLoadersProvider>
-            <MapClickFloatingCard />
-            <HideDuringNavigation>
-              <TopRightControls />
-            </HideDuringNavigation>
-            <StreetLevelViewer />
-            {/* Overlay legends — self-positioned (sheet-aware), hidden behind a
-                toggle during navigation / when a panel is expanded. */}
-            <LegendHost />
-            <HideDuringNavigation>
-              <LayerSelector />
-            </HideDuringNavigation>
-            <MapControls />
-            <MapScaleBar variant="overlay" />
-            <MapFooter />
-            <Suspense>
-              <DeepLinkManager />
-            </Suspense>
-            <Suspense>
-              <ShareIntentHandler />
-            </Suspense>
-          </NavIncidentsProvider>
+          <MapCanvas />
+          <MapPaddingSync />
+          <MapAtmosphere />
+          <SceneLighting />
+          <BaseAttributions />
+          <SatelliteBaseLayer />
+          <CyclingBaseLayer />
+          {/* Core layers (not integration-managed) */}
+          <PlaceBoundaryLayer />
+          <MapLayerStack />
+          <RouteLayer />
+          <NavigationRouteLayer />
+          <Navigation3dController />
+          <NavManeuverArrowLayer />
+          <RouteTrafficLayer />
+          <NavTrafficSignalsLayer />
+          <NavigationView />
+          <TransitNavigationView />
+          <NavigationBackHandler />
+          <NavigationEndFailureNotice />
+          <FlightArcLayer />
+          <TimelineMapLayer />
+          <TransitRouteLayer />
+          <VehicleLiveLayer />
+          <TransitItineraryLayer />
+          <ContextualOverlays />
+          <CategoryResultMarkers />
+          <DataSourceLayer />
+          <SavedPlacesLayer />
+          <ImportedGeometryLayer />
+          {/* Built-in overlay/tool layers loaded dynamically by MapLayerHost. */}
+          <MapLayerHost />
+          <DataSourceDetailBridge />
+          <GarageSyncBridge />
+          <MapClickHandler />
+          <MapStylePoiClickHandler />
+          <TransitStopLabels />
+          <MapContextMenu />
+          <UserLocationMarker />
+          <SelectedPlaceMarker />
+          <ParkedVehicleMarkers />
+          <ExploreAnchorMarker />
+          <SelectedStopInfrastructureLayer />
+          <WaypointMarkers />
+          <ElevationHoverMarker />
+          <HideDuringNavigation>
+            <HamburgerMenu />
+            <SearchBar />
+            <WeatherWidget />
+            <CategoryChips />
+            <CategoryFilterBar />
+          </HideDuringNavigation>
+          <SearchInAreaChip />
+          <ImportedGeometryBanner />
+          <NavigationViewLoadersProvider>
+            <PanelHost />
+          </NavigationViewLoadersProvider>
+          <MapClickFloatingCard />
+          <HideDuringNavigation>
+            <TopRightControls />
+          </HideDuringNavigation>
+          <StreetLevelViewer />
+          {/* Overlay legends — self-positioned (sheet-aware), hidden behind a
+              toggle during navigation / when a panel is expanded. */}
+          <LegendHost />
+          <HideDuringNavigation>
+            <LayerSelector />
+          </HideDuringNavigation>
+          <MapControls />
+          <MapScaleBar variant="overlay" />
+          <MapFooter />
+          <Suspense>
+            <DeepLinkManager />
+          </Suspense>
+          <Suspense>
+            <ShareIntentHandler />
+          </Suspense>
         </Box>
       </ElevationHoverProvider>
     </MapProvider>

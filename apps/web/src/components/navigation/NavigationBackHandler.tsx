@@ -1,7 +1,7 @@
 "use client";
 
 import { useNavigationStore } from "@openmapx/core";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 
 /**

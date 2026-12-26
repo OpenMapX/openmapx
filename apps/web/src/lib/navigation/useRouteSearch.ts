@@ -38,9 +38,9 @@ import {
 import { useLocale } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUTE_FUEL_CATEGORY } from "@/lib/fuel/fuelGrades";
-import { groundTripPlan } from "./groundTripPlan";
+import { groundTripPlan } from "./trip/groundTripPlan";
+import { useTripStopsChange } from "./trip/useTripStopsChange";
 import { type RouteFuelPrices, useRouteFuelPrices } from "./useRouteFuelPrices";
-import { useTripStopsChange } from "./useTripStopsChange";
 
 /** How far ahead along the route to search for POIs. */
 const LOOKAHEAD_M = 25_000;
@@ -109,41 +109,17 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
   const { corridorMeters } = reach;
-  const routeOptions = useNavigationStore((s) => s.routeOptions);
   const provider = useNavigationStore((s) => s.routeProvider);
-  const destinationWaypoints = useNavigationStore((s) => s.destinationWaypoints);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
-  const startedAt = useNavigationStore((s) => s.navigationStartedAtMs);
-  const navigationAuthority = useNavigationStore((s) => s.navigationAuthority);
+  const tripSessionId = useNavigationStore((s) => s.tripSessionId);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const units = useSettingsStore((s) => s.units);
   const status = useNavigationStore((s) => s.status);
   const live = status === "navigating";
   const plan = useMemo(
-    () =>
-      groundTripPlan(
-        {
-          navigationAuthority,
-          destinationWaypoints,
-          routeOptions,
-          journey,
-          parkingLeg,
-          route,
-          mode,
-        },
-        avoidClosures,
-      ),
-    [
-      navigationAuthority,
-      destinationWaypoints,
-      routeOptions,
-      journey,
-      parkingLeg,
-      route,
-      mode,
-      avoidClosures,
-    ],
+    () => groundTripPlan({ journey, parkingLeg, route, mode }, avoidClosures),
+    [journey, parkingLeg, route, mode, avoidClosures],
   );
   const waypoints = plan?.waypoints ?? NO_WAYPOINTS;
   const options = plan?.options;
@@ -226,10 +202,10 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       options,
       provider,
       waypoints,
-      startedAt,
+      tripSessionId,
       mode,
     }),
-    [route, options, provider, waypoints, startedAt, mode],
+    [route, options, provider, waypoints, tripSessionId, mode],
   );
   const bucket = Math.floor(alongMeters / ROUTE_STOP_PROGRESS_METERS);
   const scope = categoryKey ?? JSON.stringify(filter);
@@ -415,7 +391,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     // The store's route wins if a reroute landed since the last render, in which
     // case the memoized index no longer describes it and the geometry is used.
     const positions =
-      r === route && trip.waypoints === waypoints
+      r === route && store.journey === journey
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
     const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));

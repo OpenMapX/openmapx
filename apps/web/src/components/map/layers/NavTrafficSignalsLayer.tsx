@@ -1,19 +1,37 @@
 "use client";
 
-import { signalCoordKey } from "@openmapx/core";
+import {
+  cumulativeDistances,
+  type LngLat,
+  positionAt,
+  signalCoordKey,
+  useNavigationStore,
+} from "@openmapx/core";
 import { useMemo } from "react";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
-import { useNavTrafficSignals } from "@/lib/navigation/useNavTrafficSignals";
 import { loadTrafficLightImage, TRAFFIC_LIGHT_IMAGE_ID } from "@/lib/trafficLightMarker";
 
 const SOURCE = "nav-traffic-signals-source";
 export const NAV_TRAFFIC_SIGNALS_LAYER_ID = "nav-traffic-signals";
 
+const NO_SIGNALS: LngLat[] = [];
+
+/** The traffic signals on the route of the live ground trip. */
+function useRouteSignals(): LngLat[] {
+  const live = useNavigationStore((s) => s.status === "navigating" || s.status === "rerouting");
+  const route = useNavigationStore((s) => s.route);
+  const along = useNavigationStore((s) => s.signalsAlong);
+  return useMemo(() => {
+    if (!live || !route || !along?.length) return NO_SIGNALS;
+    const cumulative = cumulativeDistances(route.geometry);
+    return along.map((meters) => positionAt(route.geometry, cumulative, meters).point);
+  }, [live, route, along]);
+}
+
 export function NavTrafficSignalsLayer() {
-  // Keep the shared route match alive even when every signal has a 3D pole.
-  const signals = useNavTrafficSignals();
+  const signals = useRouteSignals();
   const drawn = useNavigationSceneStore((s) => s.drawnSignals);
 
   const data = useMemo(

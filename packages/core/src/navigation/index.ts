@@ -21,6 +21,7 @@ export {
   CAMERA_RESTRICTED_COUNTRIES,
   type RoadAlert,
   type RoadAlertType,
+  SILENT_ALERT_TYPES,
   selectActiveAlert,
   shouldWarnCamera,
 } from "./alerts";
@@ -292,15 +293,6 @@ export {
   type NavCameraProfileName,
   speedZoom,
 } from "./navCameraFraming";
-export {
-  createNavigationSessionSnapshot,
-  isNavigationSessionExpired,
-  NAVIGATION_SESSION_MAX_AGE_MS,
-  NAVIGATION_SESSION_SCHEMA_VERSION,
-  type NavigationSessionSnapshot,
-  navigationSessionFingerprint,
-  parseNavigationSessionSnapshot,
-} from "./offlineSession";
 export { navOptionsForMode } from "./options";
 export { processFix } from "./processFix";
 export {

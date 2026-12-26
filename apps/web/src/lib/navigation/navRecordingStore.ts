@@ -15,7 +15,7 @@ interface NavRecordingState {
   fixCount: number;
   /** A recording loaded from disk, available to replay. */
   loaded: NavRecording | null;
-  /** Replaying `loaded` through the live engine. */
+  /** Replaying `loaded` as a trip of its own. */
   replaying: boolean;
   startRecording: () => void;
   stopRecording: () => void;

@@ -23,7 +23,7 @@ vi.mock("./useRouteFuelPrices", async (importOriginal) => ({
 }));
 const directions = vi.hoisted(() => vi.fn());
 const replaceNativeRoute = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
+vi.mock("@/lib/navigation/trip/useGroundRouteChange", () => ({
   useGroundRouteChange: () => ({ replaceNativeRoute }),
 }));
 

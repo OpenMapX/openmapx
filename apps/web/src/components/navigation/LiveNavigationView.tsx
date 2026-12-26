@@ -3,7 +3,7 @@
 import Button from "@mui/material/Button";
 import Snackbar from "@mui/material/Snackbar";
 import { useTranslations } from "next-intl";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { type OnDemandView, useOnDemandView } from "@/lib/onDemandView";
 
 /**

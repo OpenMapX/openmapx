@@ -79,6 +79,10 @@ export interface TripHostOptions {
   /** Told after each publish while a trip exists; its end is `onSessionEnded`. */
   onPublished?(session: MobileNavigationSession): void;
   onSessionEnded?(ended: SessionEnded): void;
+  /** Whether new routes may be asked for. A recorded trip that is replayed brings its own. */
+  plansRoutes?(): boolean;
+  /** How often the page hears about ordinary progress; by default no more than once a second. */
+  progressIntervalMs?: number;
   /**
    * Commits an itinerary answer. Only the answer carries the replacement for a
    * spent refresh token, so a host that may be gone by then hands it to the one
@@ -224,6 +228,7 @@ export function createTripHost(options: TripHostOptions): TripHost {
 
   const publish = createPublishPort({
     repository,
+    progressIntervalMs: options.progressIntervalMs,
     ...(options.reconcileSurface ? { reconcileSurface: options.reconcileSurface } : {}),
     ...(options.publishElsewhere ? { publishElsewhere: options.publishElsewhere } : {}),
     send: (type, payload) => {
@@ -245,6 +250,7 @@ export function createTripHost(options: TripHostOptions): TripHost {
     routeCheck: new GroundRouteCheckService({ client }),
     applyRouteCheck: (outcome) => coordinator.applyRouteCheck(outcome),
     visible: () => !disposed && options.permissions.isAppActive(),
+    plansRoutes: () => options.plansRoutes?.() ?? true,
     transitRefresh: new TransitRefreshService({ client, now }),
     applyTransitRefresh:
       options.applyTransitRefresh ?? ((outcome) => coordinator.applyTransitRefresh(outcome)),

@@ -14,7 +14,7 @@ import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
-import { useGroundRouteChange } from "@/lib/mobile/useGroundRouteChange";
+import { useGroundRouteChange } from "@/lib/navigation/trip/useGroundRouteChange";
 import { useNavRouteWidthLatitude } from "@/lib/navigation/useNavRouteWidthLatitude";
 import { navRouteWidths, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { buildNavRouteLine, navRouteProgressFraction } from "./navRouteSplit";
@@ -85,8 +85,7 @@ export function NavigationRouteLayer() {
   const status = useNavigationStore((s) => s.status);
   const route = useNavigationStore((s) => s.route);
   const routes = useNavigationStore((s) => s.routes);
-  const activeRouteIndex = useNavigationStore((s) => s.activeRouteIndex);
-  const fasterRoute = useNavigationStore((s) => s.fasterRoute);
+  const offer = useNavigationStore((s) => s.routeOffer);
   const progress = useNavigationStore((s) => s.progress);
   const sceneActive = useNavigationSceneStore((s) => s.active);
   const highlightSpan = useNavigationSceneStore((s) => s.highlightSpan);
@@ -222,13 +221,11 @@ export function NavigationRouteLayer() {
   const altFeatures = useMemo(() => {
     if (status === "idle") return EMPTY_FEATURE_COLLECTION;
     const alts = routes.flatMap((r, i) =>
-      i === activeRouteIndex ? [] : routeGeometryFeatures(r, { routeIndex: i, kind: "alt" }),
+      i === 0 ? [] : routeGeometryFeatures(r, { routeIndex: i, kind: "alt" }),
     );
-    const proposed = fasterRoute
-      ? routeGeometryFeatures(fasterRoute.route, { kind: "proposed" })
-      : [];
+    const proposed = offer ? routeGeometryFeatures(offer.route, { kind: "proposed" }) : [];
     return { type: "FeatureCollection" as const, features: [...alts, ...proposed] };
-  }, [status, routes, activeRouteIndex, fasterRoute]);
+  }, [status, routes, offer]);
 
   // Each layer's slot, not its creation order, puts the alternates beneath the
   // active route. The order values deliberately sit above the ones `RouteLayer`

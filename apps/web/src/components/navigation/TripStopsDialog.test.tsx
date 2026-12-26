@@ -24,11 +24,11 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   fetchDirections: directions,
 }));
 const replaceNativeRoute = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
+vi.mock("@/lib/navigation/trip/useGroundRouteChange", () => ({
   useGroundRouteChange: () => ({ replaceNativeRoute }),
 }));
 
-import { useTripStops } from "@/lib/navigation/useTripStops";
+import { useTripStops } from "@/lib/navigation/trip/useTripStops";
 import { TripStopsDialog } from "./TripStopsDialog";
 
 type Point = [number, number];

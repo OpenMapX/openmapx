@@ -2,6 +2,7 @@ import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_TRANSIT_ITINERARY } from "@/components/panels/directions/TransitRouteView.fixtures";
 import { nth } from "@/test";
+import { type CommandError, NativeNavigationCommands } from "../navigation/trip/tripCommands";
 import {
   BridgeClient,
   BridgeError,
@@ -11,7 +12,6 @@ import {
   READ_TIMEOUT_MS,
 } from "./bridgeClient";
 import { CHANNEL_GLOBAL } from "./mobileShellEnvironment";
-import { type CommandError, NativeNavigationCommands } from "./navigationCommands";
 
 const NONCE = "nonce-abc";
 

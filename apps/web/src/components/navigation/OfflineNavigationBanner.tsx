@@ -1,6 +1,5 @@
 "use client";
 
-import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -13,10 +12,6 @@ export interface OfflineNavigationBannerProps {
   rerouteUnavailable: boolean;
   liveDataUnavailable: boolean;
   coverage: OfflineRouteCoverage;
-  offRoute?: boolean;
-  rerouting?: boolean;
-  /** Absent in the mobile app, whose own engine retries by itself. */
-  onRetryReroute?: () => void;
 }
 
 export function OfflineNavigationBanner({
@@ -24,9 +19,6 @@ export function OfflineNavigationBanner({
   rerouteUnavailable,
   liveDataUnavailable,
   coverage,
-  offRoute = false,
-  rerouting = false,
-  onRetryReroute,
 }: OfflineNavigationBannerProps) {
   const t = useTranslations("navigation");
   const offline = connectivity === "offline";
@@ -61,18 +53,6 @@ export function OfflineNavigationBanner({
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {mapMessage}
           </Typography>
-        )}
-        {onRetryReroute && connectivity === "online" && rerouteUnavailable && offRoute && (
-          <Button
-            size="small"
-            variant="outlined"
-            disabled={rerouting}
-            onClick={onRetryReroute}
-            data-testid="offline-navigation-retry-reroute"
-            sx={{ alignSelf: "flex-start" }}
-          >
-            {t("offlineRerouteRetry")}
-          </Button>
         )}
       </Stack>
     </Paper>

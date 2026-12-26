@@ -29,10 +29,10 @@ const state = vi.hoisted(() => ({
 vi.mock("@/components/panels/parking/useSaveParking", () => ({
   useSaveParking: () => ({ saveHere: state.saveHere, isSaving: false }),
 }));
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ completeArrival: state.completeArrival }),
 }));
-vi.mock("@/lib/mobile/useStartNavigation", () => ({
+vi.mock("@/lib/navigation/trip/useStartNavigation", () => ({
   useStartNavigation: () => ({ startGround: state.startGround }),
 }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());

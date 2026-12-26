@@ -6,9 +6,11 @@ import Typography from "@mui/material/Typography";
 import type { NavRecording } from "@openmapx/core";
 import { useRef } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { NAV_PERF_SCENARIOS } from "@/lib/navigation/navigationPerfMonitor";
 import { useNavRecordingStore } from "@/lib/navigation/navRecordingStore";
 import { SIM_SPEED_PRESETS, useNavSimStore } from "@/lib/navigation/navSimStore";
+import { replayTrip } from "@/lib/navigation/trip/replayTrip";
 
 const PLAYBACK_RATES = [1, 2, 4] as const;
 
@@ -46,9 +48,15 @@ export function NavSimControl() {
   const startRecording = useNavRecordingStore((s) => s.startRecording);
   const stopRecording = useNavRecordingStore((s) => s.stopRecording);
   const loadRecording = useNavRecordingStore((s) => s.loadRecording);
-  const startReplay = useNavRecordingStore((s) => s.startReplay);
   const stopReplay = useNavRecordingStore((s) => s.stopReplay);
+  const { commands, pageTrip } = useMobileRuntimeContext();
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const startReplay = () => {
+    if (!loaded || !commands || !pageTrip) return;
+    // Like a malformed file, a recording that no trip can follow is ignored.
+    void replayTrip(loaded, commands, pageTrip).catch(() => {});
+  };
 
   // Wall-clock length of the loaded recording, from its own fix timestamps —
   // how long a replay run will take, without touching any position.

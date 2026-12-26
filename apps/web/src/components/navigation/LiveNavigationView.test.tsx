@@ -6,7 +6,7 @@ import { LiveNavigationView } from "./LiveNavigationView";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 const endNavigation = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ endNavigation }),
 }));
 

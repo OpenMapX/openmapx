@@ -31,12 +31,16 @@ export function isUnanswered(error: unknown): boolean {
   );
 }
 
-/** Keep one typed browser connectivity signal in the navigation store. */
-export function useNavigationConnectivity(): NavigationConnectivity {
-  const connectivity = useNavigationStore((state) => state.connectivity);
+/**
+ * Keeps the store's connectivity in line with the browser while no trip is
+ * shown. A trip reports its own: a brief loss of the connection is no change to it.
+ */
+export function useNavigationConnectivity(): void {
+  const tripShown = useNavigationStore((state) => state.tripSessionId !== null);
   const setConnectivity = useNavigationStore((state) => state.setConnectivity);
 
   useEffect(() => {
+    if (tripShown) return;
     const sync = () => setConnectivity(readNavigationConnectivity());
     sync();
     window.addEventListener("online", sync);
@@ -45,7 +49,5 @@ export function useNavigationConnectivity(): NavigationConnectivity {
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
     };
-  }, [setConnectivity]);
-
-  return connectivity;
+  }, [tripShown, setConnectivity]);
 }

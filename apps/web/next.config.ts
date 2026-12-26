@@ -99,6 +99,7 @@ const nextConfig: NextConfig = {
     "@openmapx/mangrove-client",
     "@openmapx/mangrove-react",
     "@openmapx/mobility-core",
+    "@openmapx/navigation-session",
     "@openmapx/noaa-coops-data",
     "@openmapx/ourairports-data",
     "@openmapx/place-ids",

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { useNativeEndFailure } from "@/lib/mobile/nativeEndFailure";
+import { useNativeEndFailure } from "@/lib/navigation/trip/tripEndFailure";
 import { act, render, screen } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());

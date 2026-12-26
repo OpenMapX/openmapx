@@ -4,7 +4,7 @@ import type { NativeSnapshot } from "@openmapx/core/navigation";
 export type PublishableSnapshot = NativeSnapshot;
 
 /**
- * How often the page hears about progress.
+ * How often a page behind a bridge hears about progress.
  *
  * The engine produces a new position at up to 5 Hz; the page renders a puck
  * that a human is looking at. Five updates a second buys nothing visible and
@@ -24,6 +24,8 @@ export interface PublisherPorts {
   /** Delivers a snapshot; returns false when there is no page to receive it. */
   deliver(snapshot: PublishableSnapshot): boolean;
   now(): number;
+  /** The least time between two progress snapshots; 0 delivers each one. */
+  progressIntervalMs?: number;
 }
 
 export type OfferOutcome = "sent" | "throttled" | "dropped";
@@ -42,7 +44,8 @@ export class SnapshotPublisher {
   offer(snapshot: PublishableSnapshot, options: { immediate?: boolean } = {}): OfferOutcome {
     const now = this.ports.now();
     const urgent = snapshot.type === "full" || options.immediate === true;
-    if (!urgent && now - this.lastProgressAtMs < PROGRESS_INTERVAL_MS) return "throttled";
+    const { progressIntervalMs = PROGRESS_INTERVAL_MS } = this.ports;
+    if (!urgent && now - this.lastProgressAtMs < progressIntervalMs) return "throttled";
     // Not queued when there is no page: after a reload the page gets a full
     // snapshot built from the committed session, which cannot be stale.
     if (!this.ports.deliver(snapshot)) return "dropped";

@@ -20,7 +20,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 vi.mock("@/lib/mobile/useMobileRuntime", () => ({
   useMobileRuntime: () => ({ browserAuthority: true }),
 }));
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ endNavigation: vi.fn() }),
 }));
 

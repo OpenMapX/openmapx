@@ -6,25 +6,28 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
-import { transitItineraryFingerprint } from "@openmapx/core/navigation";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { useMobileRuntimeContext } from "../mobile/MobileRuntimeProvider";
+
+/** Tells the walk under way apart from any other of this or another trip. */
+const legIdentity = (s: ReturnType<typeof useNavigationStore.getState>) =>
+  `${s.tripSessionId}:${s.tripFingerprint}:${s.transitProgress?.currentLegIndex ?? 0}`;
+
 /** Recompute only a deviated walking leg; the selected services are immutable here. */
 export function useTransitWalkRepair() {
-  const runtime = useMobileRuntimeContext();
+  const { commands } = useMobileRuntimeContext();
   const locale = useLocale();
   const p = useNavigationStore((s) => s.transitProgress);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const status = useNavigationStore((s) => s.status);
-  const session = useNavigationStore((s) => s.nativeSessionId ?? s.transitRequestId);
   const firstDeviation = useRef<{ key: string; at: number } | null>(null);
   const flight = useRef<{ key: string; controller: AbortController } | null>(null);
   const nextAttempt = useRef(0);
   const [state, setState] = useState<"idle" | "repairing" | "unavailable" | "accessibility">(
     "idle",
   );
-  const key = `${session}:${itinerary ? transitItineraryFingerprint(itinerary) : ""}:${p?.currentLegIndex ?? 0}`;
+  const key = useNavigationStore(legIdentity);
   // biome-ignore lint/correctness/useExhaustiveDependencies: journey/leg identity owns cancellation and retry state.
   useEffect(() => {
     setState("idle");
@@ -67,7 +70,7 @@ export function useTransitWalkRepair() {
       setState("accessibility");
       return;
     }
-    if (!runtime.browserAuthority && !runtime.handshake?.capabilities.transitActions) return;
+    if (!commands) return;
     const controller = new AbortController();
     const run = { key, controller };
     flight.current = run;
@@ -86,10 +89,9 @@ export function useTransitWalkRepair() {
     )
       .then(async (response) => {
         const s = useNavigationStore.getState();
-        const currentKey = `${s.nativeSessionId ?? s.transitRequestId}:${s.itinerary ? transitItineraryFingerprint(s.itinerary) : ""}:${s.transitProgress?.currentLegIndex ?? 0}`;
         if (
           controller.signal.aborted ||
-          currentKey !== key ||
+          legIdentity(s) !== key ||
           s.status !== "navigating" ||
           s.transitProgress?.phase !== "walking"
         )
@@ -105,16 +107,7 @@ export function useTransitWalkRepair() {
           throw Error("position-changed");
         const route = response.routes?.[response.activeRouteIndex ?? 0];
         if (!route) throw Error("no-walking-route");
-        if (runtime.browserAuthority) {
-          if (!s.repairTransitWalk(legIndex, route)) throw Error("invalid-route");
-        } else {
-          if (!runtime.commands) throw Error("unavailable");
-          await runtime.commands.repairTransitWalk(
-            s.nativeRouteFingerprint ?? transitItineraryFingerprint(itinerary),
-            legIndex,
-            route,
-          );
-        }
+        await commands.repairTransitWalk(s.tripFingerprint ?? "", legIndex, route);
         setState("idle");
         firstDeviation.current = null;
       })
@@ -124,6 +117,6 @@ export function useTransitWalkRepair() {
       .finally(() => {
         if (flight.current === run) flight.current = null;
       });
-  }, [p, itinerary, status, key, locale, runtime]);
+  }, [p, itinerary, status, key, locale, commands]);
   return state;
 }

@@ -32,8 +32,8 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, BRAND_HEX, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
-import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
 import { ensureNotificationPermission } from "@/lib/navigation/navNotify";
+import { type StartFailure, useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import {
   otherDayText,

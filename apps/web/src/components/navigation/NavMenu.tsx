@@ -12,7 +12,6 @@ import Divider from "@mui/material/Divider";
 import List from "@mui/material/List";
 import { OVERLAY_REGISTRY, useCapabilities, useNavigationStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useSatelliteToggle } from "@/lib/navigation/satelliteToggle";
 import { ActionRow, OverlayToggleRow, ToggleRow } from "./navMenuRows";
 
@@ -43,7 +42,7 @@ export function NavMenu({
     (s) => !s.parkingLeg && (s.journey?.waypoints.length ?? 0) > 2,
   );
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
-  const { toggleKeepScreenOn } = useNavigationMutations();
+  const toggleKeepScreenOn = useNavigationStore((s) => s.toggleKeepScreenOn);
   const satellite = useSatelliteToggle();
   const { isAvailable } = useCapabilities();
   const overlayIds = OVERLAY_REGISTRY.filter((entry) => isAvailable(entry.serviceId)).map(
@@ -86,7 +85,7 @@ export function NavMenu({
         icon={<ScreenLockPortraitIcon />}
         label={t("keepScreenOn")}
         checked={keepScreenOn}
-        onToggle={() => void toggleKeepScreenOn()}
+        onToggle={toggleKeepScreenOn}
       />
 
       <Divider component="li" />

@@ -1,4 +1,4 @@
-import type { NativeNavigationProjection } from "@openmapx/core";
+import type { TripSnapshot } from "@openmapx/core";
 import {
   type AttributionDetailLabels,
   buildAttributionPresentation,
@@ -17,7 +17,11 @@ import { ATTRIBUTION_LOGO_ASSETS } from "../attributionLogoAssets";
 import { offlineMapCredits } from "../map";
 
 type Labels = AttributionDetailLabels & { credits: string; close: string };
-type Projection = NativeNavigationProjection | null;
+/** What the screen shows of a trip, whose sources it has to credit. */
+export type OfflineTrip = Pick<
+  TripSnapshot,
+  "status" | "weakGps" | "offRoute" | "route" | "progress" | "itinerary" | "transitProgress"
+>;
 
 /** Refuse an unbounded or empty list before it can replace a usable package. */
 export function supportsPackageCredits(values: readonly string[]) {
@@ -42,7 +46,7 @@ export function fittingOfflinePackages<T extends { createdAt: number }>(
   return accepted;
 }
 
-function cueCredits(view: Projection) {
+function cueCredits(view: OfflineTrip | null) {
   if (!view || view.status === "arrived" || view.weakGps || view.offRoute) return [];
   if (view.progress && view.route?.steps) {
     const route = view.route;
@@ -103,7 +107,7 @@ function cueCredits(view: Projection) {
  * A navigation cue can still be displayed on a device with no downloaded map. */
 export function offlineCredits(
   packages: Parameters<typeof offlineMapCredits>[0],
-  view: Projection,
+  view: OfflineTrip | null,
   drawn: boolean,
   labels: Labels,
 ) {

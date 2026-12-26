@@ -13,6 +13,7 @@ import {
   type RoadHazards,
   type RouteCountrySpan,
   routeFingerprint,
+  SILENT_ALERT_TYPES,
   selectActiveAlert,
   shouldRerouteForClosure,
 } from "@openmapx/core/navigation";
@@ -54,8 +55,6 @@ const LABEL_KEY: Record<Exclude<RoadAlertType, "traffic_incident">, string> = {
   traffic_calming: "alertTrafficCalming",
   tunnel: "alertTunnel",
 };
-/** Frequent in town, so they are shown but never spoken over the turn prompts. */
-const SILENT_TYPES: ReadonlySet<RoadAlertType> = new Set(["pedestrian_crossing", "give_way"]);
 
 type Along = GroundMobileSession["payload"];
 
@@ -263,7 +262,7 @@ export function followHazards(
   const { events } = session.cueLedger;
   // A position from a while ago does not tell how far it is now.
   const late = nowMs - fixAtMs > MAX_CUE_AGE_MS;
-  if (late || SILENT_TYPES.has(alert.type) || events.includes(cueId))
+  if (late || SILENT_ALERT_TYPES.has(alert.type) || events.includes(cueId))
     return { session: next, effects: [] };
 
   const text = announcementOf(session, alert, active.distanceMeters);

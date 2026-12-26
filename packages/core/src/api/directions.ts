@@ -45,8 +45,8 @@ export interface FetchDirectionsParams extends BikeRoutingOptions {
 }
 
 /**
- * Plain (hook-free) directions fetch, shared by useDirections, the browser
- * reroute path and the mobile background reroute.
+ * Plain (hook-free) directions fetch, shared by useDirections and the
+ * navigation session.
  *
  * The client is injectable so the native caller can pass one bound to the
  * compiled API origin with `credentials: "omit"`; existing callers keep the

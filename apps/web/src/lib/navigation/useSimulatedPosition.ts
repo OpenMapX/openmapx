@@ -7,7 +7,7 @@ import { SIM_INTERVAL_MS, useNavSimStore } from "./navSimStore";
 /**
  * Drop-in replacement for {@link useWatchPosition} that replays synthetic GPS
  * fixes along the active route instead of reading the device. Feeds the SAME
- * `onFix` the real engine uses, so the entire pipeline (snap, progress, voice,
+ * `onFix` the device positions go to, so the whole trip (snap, progress, voice,
  * off-route, reroute, speed limit) runs unchanged.
  *
  * Fixes are regenerated whenever the route changes — including after a reroute,

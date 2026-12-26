@@ -23,6 +23,7 @@ export interface PublishPortDeps {
   /** Sends a native-to-web message; false when no document can receive it. */
   send(type: "snapshot.update", payload: NativeToWebPayload<"snapshot.update">): boolean;
   now: () => number;
+  progressIntervalMs?: number;
   reconcileSurface?: () => Promise<void>;
   /** Another screen that follows the trip, such as the car's. */
   publishElsewhere?: (nowMs: number, immediate: boolean) => Promise<void>;
@@ -37,6 +38,7 @@ export function createPublishPort(deps: PublishPortDeps): PublishPortHandle {
   const publisher = new SnapshotPublisher({
     deliver: (snapshot) => deps.send("snapshot.update", { snapshot }),
     now: deps.now,
+    progressIntervalMs: deps.progressIntervalMs,
   });
 
   let lastAvailability: TransitFullSnapshot["alightAlertAvailability"] | undefined;

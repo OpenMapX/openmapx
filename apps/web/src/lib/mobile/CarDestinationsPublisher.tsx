@@ -13,6 +13,7 @@ import { carDestinationSchema, carDestinationsSchema } from "@openmapx/core/navi
 import { useLocale } from "next-intl";
 import { useEffect, useRef } from "react";
 import { scopeRecentDestinations, useRecentSearchStore } from "@/stores/recentSearchStore";
+import { groundNavigationSettings } from "../navigation/trip/groundPackage";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 
 /** Publishes only coordinate-bearing saved data, never cookies or account credentials. */
@@ -38,7 +39,9 @@ export function CarDestinationsPublisher() {
   const locale = useLocale();
   const settings = useSettingsStore();
   const directions = useDirectionsStore((s) => s.linkedRouteDefaults ?? s);
-  const navigation = useNavigationStore();
+  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
+  const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the settings are read from the stores these values come from.
   useEffect(() => {
     const client = runtime.client;
     const scopedRecent = account === undefined ? [] : scopeRecentDestinations(account);
@@ -78,10 +81,7 @@ export function CarDestinationsPublisher() {
       avoidHighways: directions.avoidHighways,
       avoidTolls: directions.avoidTolls,
       avoidFerries: directions.avoidFerries,
-      avoidClosures: settings.avoidIncidents,
-      voiceEnabled: navigation.voiceEnabled,
-      keepScreenOn: navigation.keepScreenOn,
-      voiceTiming: settings.voiceGuidanceTiming,
+      settings: groundNavigationSettings(),
     });
     const json = JSON.stringify([payload, preserveSaved]);
     if (delivery.current?.client === client && delivery.current.json === json) return;
@@ -104,6 +104,6 @@ export function CarDestinationsPublisher() {
       }
     };
     void publish();
-  }, [runtime, account, labels, recent, locale, settings, directions, navigation]);
+  }, [runtime, account, labels, recent, locale, settings, directions, voiceEnabled, keepScreenOn]);
   return null;
 }

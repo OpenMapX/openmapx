@@ -22,6 +22,7 @@ function remoteWork(deps: Partial<RemoteWorkDeps>) {
     routeCheck: unasked(),
     applyRouteCheck: vi.fn(),
     visible: () => true,
+    plansRoutes: () => true,
     transitRefresh: { request: vi.fn() },
     applyTransitRefresh: vi.fn(),
     now: () => NOW,
@@ -44,12 +45,13 @@ function activeGround(requestId: string | undefined, withFix = true): MobileNavi
   } as MobileNavigationSession;
 }
 
-function harness(session: MobileNavigationSession | null) {
+function harness(session: MobileNavigationSession | null, plansRoutes = true) {
   const requests: Array<{ requestId: string; origin: [number, number] }> = [];
   const applied: RerouteOutcome[] = [];
   let aborts = 0;
   const work = remoteWork({
     repository: { loadActive: async () => session },
+    plansRoutes: () => plansRoutes,
     reroute: {
       request: async (request) => {
         requests.push({ requestId: request.requestId, origin: request.origin });
@@ -83,6 +85,12 @@ describe("createRemoteWork reroute", () => {
     expect(applied.map((outcome) => outcome.requestId)).toEqual(["r1"]);
     // A newer request always supersedes whatever was still in flight.
     expect(aborts()).toBe(1);
+  });
+
+  it("asks for no route while a recorded trip is replayed", async () => {
+    const { work, requests } = harness(activeGround("req-1"), false);
+    await work.port.reroute("req-1");
+    expect(requests).toEqual([]);
   });
 
   it("does not start a request the session no longer wants", async () => {

@@ -14,8 +14,6 @@ export function useMobileRuntime() {
   const runtime = useMobileRuntimeContext();
 
   return {
-    /** Whether the browser may run its own navigation engine. */
-    browserAuthority: runtime.browserAuthority,
     /** True from the first render inside the shell, whatever the bridge did. */
     isInstalledShell: runtime.isInstalledShell,
     /** Which browser capabilities the installed shell removes. */
@@ -25,21 +23,18 @@ export function useMobileRuntime() {
     capabilities: runtime.handshake?.capabilities ?? null,
     permission: runtime.handshake?.permission ?? null,
     platform: runtime.handshake?.platform ?? null,
-    /** The native session as this page understands it. */
-    session: runtime.readModel,
   } as const;
 }
 
 /**
  * Whether a given navigation mode can actually be started here.
  *
- * In a browser, the browser engine answers for both. In the shell, only a mode
- * the shell has a processor for — claiming otherwise would strand the user on a
- * session nothing can advance.
+ * A browser page runs both. In the shell, only a mode the shell has a processor
+ * for: claiming otherwise would strand the user on a session nothing can advance.
  */
 export function useNavigationModeAvailable(kind: "ground" | "transit"): boolean {
   const runtime = useMobileRuntimeContext();
-  if (runtime.browserAuthority) return true;
+  if (!runtime.isInstalledShell) return true;
   if (runtime.state !== "native-compatible") return false;
   const capabilities = runtime.handshake?.capabilities;
   if (!capabilities) return false;

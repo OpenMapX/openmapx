@@ -18,7 +18,7 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
-import { transitAlternativeOrigin, transitItineraryFingerprint } from "@openmapx/core/navigation";
+import { transitAlternativeOrigin } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -32,12 +32,12 @@ import {
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
-import { prepareTransitStart } from "@/lib/mobile/transitCapture";
+import { prepareTransitStart } from "@/lib/navigation/trip/transitCapture";
 import { transitClockText } from "@/lib/transitTime";
 
-function identity() {
-  const s = useNavigationStore.getState();
-  return `${s.nativeSessionId ?? s.transitRequestId}:${s.itinerary ? transitItineraryFingerprint(s.itinerary) : ""}`;
+/** Tells the trip and the journey it follows apart from any other. */
+function identity(s = useNavigationStore.getState()) {
+  return `${s.tripSessionId}:${s.tripFingerprint}`;
 }
 /** Querying never mutates the followed journey. Only explicit, guarded adoption can do so. */
 export function TransitAlternativesDialog({
@@ -53,11 +53,8 @@ export function TransitAlternativesDialog({
   const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const fmt = useDateTimeFormat();
-  const runtime = useMobileRuntimeContext();
-  const itinerary = useNavigationStore((s) => s.itinerary);
-  const requestId = useNavigationStore((s) => s.transitRequestId);
-  const nativeId = useNavigationStore((s) => s.nativeSessionId);
-  const fingerprint = itinerary ? transitItineraryFingerprint(itinerary) : "";
+  const { commands } = useMobileRuntimeContext();
+  const trip = useNavigationStore(identity);
   const [results, setResults] = useState<TripItinerary[]>([]);
   const [loading, setLoading] = useState(false);
   const [adopting, setAdopting] = useState(false);
@@ -119,7 +116,7 @@ export function TransitAlternativesDialog({
       run.controller.abort();
       if (flight.current === run) flight.current = null;
     };
-  }, [open, requestId, nativeId, fingerprint, nonce, locale]);
+  }, [open, trip, nonce, locale]);
   const adopt = async (next: TripItinerary) => {
     const run = flight.current;
     const store = useNavigationStore.getState();
@@ -170,16 +167,8 @@ export function TransitAlternativesDialog({
         throw Error("position-changed");
       if (latest.transitProgress?.phase === "riding" || latest.status !== "navigating")
         throw Error("changed");
-      if (runtime.browserAuthority) {
-        latest.replaceItinerary(next);
-        latest.setTransitCaptures(built.startPackage.captures);
-      } else {
-        if (!runtime.commands) throw Error("unavailable");
-        await runtime.commands.replace(
-          built.startPackage,
-          latest.nativeRouteFingerprint ?? fingerprint,
-        );
-      }
+      if (!commands || latest.tripFingerprint === null) throw Error("unavailable");
+      await commands.replace(built.startPackage, latest.tripFingerprint);
       onClose();
     } catch {
       if (!run.controller.signal.aborted) setError("transitAlternativesFailed");

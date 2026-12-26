@@ -1,15 +1,12 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import { type TransitProgress, useNavigationStore } from "@openmapx/core";
+import type { TransitProgress } from "@openmapx/core";
 import { changedFromPlatform, collectActiveAlerts } from "@openmapx/core/navigation";
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
-import { useLocale, useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
 /** Cap so a noisy feed can't push the banner over the map. */
 const MAX_CARDS = 2;
@@ -29,11 +26,7 @@ export function TransitAlertBanner({
   currentLegIndex: number;
   transitProgress: TransitProgress | null;
 }) {
-  const { browserAuthority } = useMobileRuntime();
   const t = useTranslations("navigation");
-  const locale = useLocale();
-  const speak = useNavigationVoice(locale);
-  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
   const legs = itinerary.legs;
   const alerts = collectActiveAlerts(legs, currentLegIndex);
 
@@ -80,19 +73,6 @@ export function TransitAlertBanner({
   cards.push(...alerts);
 
   const shown = cards.slice(0, MAX_CARDS);
-
-  // Announce the most urgent alert once (keyed on its id), using the feed's
-  // TTS-optimized text when present. Effect must precede the early return.
-  // The first progress of a trip can bring the prompt to board, which would cut
-  // off news that is already being spoken, so the news waits for that progress.
-  const topAlert = shown[0];
-  const topId = topAlert?.id;
-  const underway = transitProgress !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per distinct alert.
-  useEffect(() => {
-    if (browserAuthority && topAlert && voiceEnabled && underway)
-      speak(topAlert.ttsTitle ?? topAlert.title, { wait: true });
-  }, [topId, underway]);
 
   if (shown.length === 0) return null;
 

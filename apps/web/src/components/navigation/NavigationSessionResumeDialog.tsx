@@ -6,24 +6,21 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Typography from "@mui/material/Typography";
-import {
-  formatMeasurementDistance,
-  type NavigationSessionSnapshot,
-  useNavigationStore,
-  useSettingsStore,
-} from "@openmapx/core";
+import { formatMeasurementDistance, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import type { MobileNavigationSession } from "@openmapx/core/navigation";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import Dialog from "@/components/ui/Dialog";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
 
 interface Props {
-  snapshot: NavigationSessionSnapshot;
+  session: MobileNavigationSession;
   coverage: OfflineRouteCoverage;
   onResume: () => void;
   onDiscard: () => void;
 }
 
-export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, onDiscard }: Props) {
+export function NavigationSessionResumeDialog({ session, coverage, onResume, onDiscard }: Props) {
   const t = useTranslations("navigation");
   const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
@@ -37,34 +34,49 @@ export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, on
         ? t("offlineRouteLineOnly")
         : t("offlineMapNotDownloaded");
 
+  const { journey } = session.payload.startPackage;
+  const arrivedAtParking = session.status === "arrived";
+  const ground = session.kind === "ground" ? session.payload.startPackage : null;
+  const itinerary =
+    session.kind === "transit"
+      ? (session.payload.startPackage.itinerary as unknown as TripItinerary)
+      : null;
+  const details = ground
+    ? [formatMeasurementDistance(ground.route.distance, units, locale), coverageText]
+    : [];
+
   return (
     <Dialog open maxWidth="xs" fullWidth data-testid="navigation-session-resume-dialog">
       <DialogTitle>{t("offlineResumeTitle")}</DialogTitle>
       <DialogContent dividers>
-        {snapshot.arrivedAtParking ? (
+        {arrivedAtParking ? (
           <>
             <Typography>{t("walkToDestination")}</Typography>
             <Typography sx={{ overflowWrap: "anywhere" }}>
-              {snapshot.journey?.waypoints.at(-1)?.label}
+              {journey?.waypoints.at(-1)?.label}
             </Typography>
             {offline && <Alert severity="info">{t("offlineRoutingNotSupported")}</Alert>}
           </>
         ) : (
           <>
-            <Typography variant="body1" sx={{ mb: 1 }}>
-              {snapshot.route.summary ??
+            <Typography variant="body1" sx={{ mb: 1, overflowWrap: "anywhere" }}>
+              {ground?.route.summary ??
+                itinerary?.legs.at(-1)?.to.name ??
                 t(offline ? "offlineRouteContinuation" : "resumeRouteContinuation")}
             </Typography>
-            <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-              {formatMeasurementDistance(snapshot.route.distance, units, locale)}
-              {coverageText && (
-                <>
-                  <br />
-                  {coverageText}
-                </>
-              )}
-            </Typography>
-            {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}
+            {details.map(
+              (detail) =>
+                detail && (
+                  <Typography key={detail} variant="body2" sx={{ color: "text.secondary" }}>
+                    {detail}
+                  </Typography>
+                ),
+            )}
+            {offline && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                {t("offlineResumeBody")}
+              </Alert>
+            )}
           </>
         )}
       </DialogContent>

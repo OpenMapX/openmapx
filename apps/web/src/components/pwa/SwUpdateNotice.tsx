@@ -58,11 +58,7 @@ export function SwUpdateNotice() {
       if (document.visibilityState !== "hidden") return;
       const runtime = mobileRuntimeRef.current;
       // The store can still say idle before the shell has restored its session.
-      if (
-        runtime.isInstalledShell &&
-        (runtime.state !== "native-compatible" ||
-          (runtime.handshake?.activeSession && !runtime.readModel))
-      )
+      if (runtime.isInstalledShell && (runtime.state !== "native-compatible" || runtime.awaitsTrip))
         return;
       const safe = isSafeToAutoReload({
         online: navigator.onLine,

@@ -1,17 +1,13 @@
 "use client";
 
-import { useNavIncidentResource } from "@openmapx/integration-framework/react";
-import { useNavAlerts } from "@/lib/navigation/useNavAlerts";
+import { useNavigationStore } from "@openmapx/core";
 import { AlertWidget } from "./AlertWidget";
 
 /**
- * The approach-alert (speed camera / crossing / incident) banner. Subscribes
- * to `progress` (through `useNavAlerts`) itself, so a fix that doesn't change
- * the active alert doesn't re-render the rest of the chrome. Reads the shared
- * nav-incident context — the same resource `GroundNavigationRuntime` and
- * map-layer extensions read — rather than creating its own.
+ * The approach alert (speed camera, crossing, incident) the trip wants shown.
+ * Subscribes to it alone, so its shrinking distance re-renders nothing else.
  */
 export function NavAlertSlot() {
-  const activeAlert = useNavAlerts(useNavIncidentResource());
-  return activeAlert ? <AlertWidget alert={activeAlert} /> : null;
+  const alert = useNavigationStore((s) => s.activeAlert);
+  return alert ? <AlertWidget alert={alert} /> : null;
 }

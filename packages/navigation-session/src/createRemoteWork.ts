@@ -39,6 +39,8 @@ export interface RemoteWorkDeps {
   applyRouteCheck(outcome: RouteCheckOutcome): Promise<void>;
   /** Whether a faster route could be shown now. */
   visible(): boolean;
+  /** Whether new routes may be asked for. */
+  plansRoutes(): boolean;
   now(): number;
   diagnostics: DiagnosticSink;
   /**
@@ -111,6 +113,7 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       latest(deps.hazards, { requestId, session }, apply, "hazard-request");
     },
     routeCheck: async (requestId) => {
+      if (!deps.plansRoutes()) return;
       const session = await followedRoute(requestId);
       if (!session) return;
       const offers = wantsOffers(session.payload) && deps.visible();
@@ -149,6 +152,7 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       );
     },
     reroute: async (requestId) => {
+      if (!deps.plansRoutes()) return;
       const session = await deps.repository.loadActive(deps.now());
       if (session?.kind !== "ground" || session.status !== "active") return;
       if (session.payload.reroute.requestId !== requestId) return;

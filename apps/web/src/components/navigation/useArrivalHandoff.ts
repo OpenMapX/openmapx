@@ -19,8 +19,8 @@ import {
 import { useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SaveParkingResult, useSaveParking } from "@/components/panels/parking/useSaveParking";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
-import { useStartNavigation } from "@/lib/mobile/useStartNavigation";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
+import { useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
 import {
   byDistance,
   MEASURED_PARKING,
@@ -79,10 +79,6 @@ interface PlannedGroundRoute {
   provider?: string;
 }
 
-function finalPoint(route: Route | null, waypoints: LngLat[]): LngLat | null {
-  return waypoints.at(-1) ?? route?.geometry.at(-1) ?? null;
-}
-
 export function useArrivalHandoff({
   onClose,
   destinationName = null,
@@ -92,17 +88,12 @@ export function useArrivalHandoff({
   const kind = useNavigationStore((state) => state.kind);
   const mode = useNavigationStore((state) => state.mode);
   const route = useNavigationStore((state) => state.route);
-  const waypoints = useNavigationStore((state) => state.destinationWaypoints);
   const progress = useNavigationStore((state) => state.progress);
-  const storedOptions = useNavigationStore((state) => state.routeOptions);
   const routeProvider = useNavigationStore((state) => state.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
-  const continuationOwnerId = useNavigationStore((s) => s.navigationOwnerId);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
-  // Native snapshots carry the journey but omit the active route options.
-  const preferences = journey ?? storedOptions;
-  const avoidFerries = !!preferences.avoidFerries;
+  const avoidFerries = !!journey?.avoidFerries;
   const walkingOptions = useMemo(
     () => ({
       avoidHighways: false,
@@ -115,10 +106,10 @@ export function useArrivalHandoff({
   const routeOptions = useMemo(
     () => ({
       ...walkingOptions,
-      avoidHighways: honoursRoadAvoidance(mode) && !!preferences.avoidHighways,
-      avoidTolls: honoursRoadAvoidance(mode) && !!preferences.avoidTolls,
+      avoidHighways: honoursRoadAvoidance(mode) && !!journey?.avoidHighways,
+      avoidTolls: honoursRoadAvoidance(mode) && !!journey?.avoidTolls,
     }),
-    [walkingOptions, mode, preferences.avoidHighways, preferences.avoidTolls],
+    [walkingOptions, mode, journey],
   );
   const { completeArrival } = useNavigationMutations();
   const { startGround } = useStartNavigation();
@@ -137,15 +128,15 @@ export function useArrivalHandoff({
   const showParkingOptions = isDrivingArrival && !parkingLeg;
   const destination = journey?.waypoints.at(-1);
   const destinationCoords = useMemo<LngLat | null>(
-    () => (destination ? [destination.lng, destination.lat] : finalPoint(route, waypoints)),
-    [destination, route, waypoints],
+    () => (destination ? [destination.lng, destination.lat] : (route?.geometry.at(-1) ?? null)),
+    [destination, route],
   );
   const resolvedDestinationName = destination?.label || destinationName;
   // Car and replay starts can have a route without a planner draft. Capture its
   // endpoints before replacing the active leg, while the destination is known.
   const handoffJourney = useMemo(() => {
     if (journey) return journey;
-    const origin = waypoints[0] ?? route?.geometry[0];
+    const origin = route?.geometry[0];
     if (!origin || !destinationCoords || !isDrivingArrival) return undefined;
     return (
       encodeJourneyIntent({
@@ -161,7 +152,6 @@ export function useArrivalHandoff({
     );
   }, [
     journey,
-    waypoints,
     route,
     destinationCoords,
     resolvedDestinationName,
@@ -405,7 +395,7 @@ export function useArrivalHandoff({
         if (!completed) return false;
         const started = await startGround({
           journey: handoffJourney,
-          continuationOwnerId,
+          continuesTrip: true,
           parkingLeg: true,
           route: parkingRoute,
           alternatives,
@@ -427,7 +417,6 @@ export function useArrivalHandoff({
     },
     [
       completeArrival,
-      continuationOwnerId,
       currentCoords,
       destinationCoords,
       locale,
@@ -452,7 +441,7 @@ export function useArrivalHandoff({
       if (!completed) return false;
       const started = await startGround({
         journey: handoffJourney,
-        continuationOwnerId,
+        continuesTrip: true,
         route: walkingPlan.route,
         alternatives: walkingPlan.alternatives,
         mode: "walking",
@@ -472,7 +461,6 @@ export function useArrivalHandoff({
     }
   }, [
     completeArrival,
-    continuationOwnerId,
     currentCoords,
     destinationCoords,
     handoffJourney,

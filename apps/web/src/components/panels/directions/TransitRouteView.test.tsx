@@ -93,7 +93,7 @@ vi.mock("@/lib/fareUtils", () => ({
 }));
 
 const startTransit = vi.fn().mockResolvedValue({ ok: true });
-vi.mock("@/lib/mobile/useStartNavigation", () => ({
+vi.mock("@/lib/navigation/trip/useStartNavigation", () => ({
   useStartNavigation: () => ({ startTransit }),
 }));
 vi.mock("@/lib/navigation/navNotify", () => ({ ensureNotificationPermission: vi.fn() }));

@@ -1,0 +1,216 @@
+import { encodeJourneyIntent, type LngLat, type Route, useNavigationStore } from "@openmapx/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type GroundTripInput, groundPackage } from "./groundPackage";
+import { PageTripChannel } from "./pageTripChannel";
+import { TripCommands } from "./tripCommands";
+import { endTrip, showTrip } from "./tripSnapshots";
+
+const kept = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("../../idbStore", () => ({
+  idbGet: async (key: string) => structuredClone(kept.get(key)),
+  idbSet: async (key: string, value: unknown) => void kept.set(key, structuredClone(value)),
+  idbDelete: async (key: string) => void kept.delete(key),
+}));
+
+/** Along a meridian, where a thousandth of a degree is about 111 metres. */
+const at = (thousandths: number, east = 0): LngLat => [8.6 + east / 1000, 50 + thousandths / 1000];
+const METERS = 111.19;
+
+/** North for two kilometres, then to the right. */
+function road(from: number, to: number, name: string): Route {
+  const geometry = Array.from({ length: to - from + 1 }, (_, i) => at(from + i));
+  const turn = [at(to), at(to, 5)];
+  const length = (to - from) * METERS;
+  return {
+    mode: "driving",
+    distance: length + 357,
+    duration: 200,
+    summary: name,
+    geometry: [...geometry, at(to, 5)],
+    steps: [
+      {
+        distance: length,
+        duration: 150,
+        instruction: "Head north",
+        name,
+        maneuver: { type: "depart", location: at(from) },
+        coordinates: geometry,
+      },
+      {
+        distance: 357,
+        duration: 50,
+        instruction: "Turn right onto Side Street",
+        name: "Side Street",
+        maneuver: { type: "turn", modifier: "right", location: at(to) },
+        coordinates: turn,
+      },
+      {
+        distance: 0,
+        duration: 0,
+        instruction: "You have arrived",
+        name: "",
+        maneuver: { type: "arrive", location: at(to, 5) },
+        coordinates: [at(to, 5)],
+      },
+    ],
+  } as unknown as Route;
+}
+
+function tripTo(route: Route): GroundTripInput {
+  const start = route.geometry[0] as LngLat;
+  const end = route.geometry.at(-1) as LngLat;
+  return {
+    route,
+    mode: "driving",
+    journey:
+      encodeJourneyIntent({
+        mode: "driving",
+        waypoints: [
+          { coords: start, label: "Home" },
+          { coords: end, label: "Work" },
+        ],
+      }) ?? undefined,
+    destinationWaypoints: [start, end],
+    routeSelectionIntent: "automatic",
+    routeOptions: {
+      avoidHighways: false,
+      avoidTolls: false,
+      avoidFerries: false,
+      avoidClosures: false,
+    },
+    locale: "en",
+    units: "metric",
+  };
+}
+
+const spoken: string[] = [];
+const asked: URL[] = [];
+let answers: Record<string, unknown> = {};
+
+/** A page of its own, with nothing but what the browser kept from the one before. */
+function openPage() {
+  useNavigationStore.getState().clearTrip();
+  const trip = new PageTripChannel((news) => {
+    if (news.type === "session.stopped") endTrip(news.payload.sessionId);
+    else showTrip(news.payload.snapshot, () => void commands.requestSnapshot());
+  });
+  const commands = new TripCommands(trip, () => {
+    const { tripSessionId, tripRevision } = useNavigationStore.getState();
+    return { sessionId: tripSessionId, revision: tripRevision };
+  });
+  const start = async (route: Route) => {
+    const built = groundPackage(tripTo(route));
+    if (!built.ok) throw new Error(built.code);
+    await trip.startFor("me");
+    await commands.start(built.startPackage);
+  };
+  /** Drives north at 20 m/s, a position a second. */
+  const drive = async (from: number, seconds: number, east = 0) => {
+    for (let i = 0; i < seconds; i++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      trip.locate({
+        coords: at(from + (i * 20) / METERS, east),
+        accuracy: 5,
+        heading: 0,
+        speed: 20,
+        timestampMs: Date.now(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  };
+  return { trip, commands, start, drive };
+}
+
+const shown = () => useNavigationStore.getState();
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: 1_800_000_000_000 });
+  kept.clear();
+  spoken.length = 0;
+  asked.length = 0;
+  answers = {};
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class {
+      constructor(readonly text: string) {}
+    },
+  );
+  vi.stubGlobal("speechSynthesis", {
+    getVoices: () => [],
+    addEventListener: () => {},
+    cancel: () => {},
+    speak: ({ text }: { text: string }) => spoken.push(text),
+  });
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(
+      input instanceof Request ? input : new URL(input, "http://x"),
+      init,
+    );
+    const url = new URL(request.url);
+    asked.push(url);
+    const answer = Object.entries(answers).find(([path]) => url.pathname.endsWith(path))?.[1];
+    return answer === undefined ? new Response("{}", { status: 503 }) : Response.json(answer);
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("a trip that the page guides itself", () => {
+  it("shows the way, speaks and ends", async () => {
+    const page = openPage();
+    const route = road(0, 20, "Main Street");
+    await page.start(route);
+    expect(shown()).toMatchObject({ kind: "ground", status: "navigating", routes: [{}] });
+    expect(shown().route).toEqual(route);
+    const { route: first } = shown();
+
+    await page.drive(0, 10);
+    expect(shown().progress?.alongMeters).toBeGreaterThan(150);
+    expect(shown().route).toBe(first);
+    await page.drive(16, 30);
+    expect(spoken.some((text) => text.includes("Side Street"))).toBe(true);
+
+    await page.commands.stop();
+    expect(kept.size).toBe(0);
+  });
+
+  it("finds another way for a driver who left the route", async () => {
+    const page = openPage();
+    const detour = road(5, 20, "Detour Road");
+    detour.geometry = detour.geometry.map(([lng, lat]) => [lng + 0.002, lat]);
+    answers = {
+      "/directions": { routes: [detour], activeRouteIndex: 0, waypoints: [], provider: "osrm" },
+    };
+    await page.start(road(0, 20, "Main Street"));
+    await page.drive(0, 4);
+    await page.drive(4, 12, 2);
+    const request = asked.find(({ pathname }) => pathname.endsWith("/directions"));
+    // The driver goes on ahead instead of turning round.
+    expect(request?.searchParams.get("heading")).toBe("0");
+    expect(spoken).toContain("You are off the route");
+    expect(shown()).toMatchObject({ status: "navigating", route: { summary: "Detour Road" } });
+  });
+
+  it("goes on after the page was loaded anew", async () => {
+    const before = openPage();
+    await before.start(road(0, 20, "Main Street"));
+    await before.drive(0, 40);
+    const { tripSessionId } = shown();
+
+    const after = openPage();
+    const { readSavedTrip } = await import("./tripCheckpoint");
+    const saved = await readSavedTrip();
+    expect(saved).toMatchObject({ ownerId: "me", session: { sessionId: tripSessionId } });
+    if (!saved) return;
+    await after.trip.resume(saved.ownerId, saved.session);
+    expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
+    const { alongMeters = 0 } = shown().progress ?? {};
+    expect(alongMeters).toBeGreaterThan(200);
+
+    await after.drive(8, 5);
+    expect(shown().progress?.alongMeters).toBeGreaterThan(alongMeters);
+  });
+});

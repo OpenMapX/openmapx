@@ -665,6 +665,9 @@ importers:
       '@openmapx/mobility-core':
         specifier: workspace:^
         version: link:../../packages/mobility-core
+      '@openmapx/navigation-session':
+        specifier: workspace:^
+        version: link:../../packages/navigation-session
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids

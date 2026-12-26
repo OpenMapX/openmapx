@@ -50,6 +50,7 @@
     "@openmapx/mangrove-client": "workspace:^",
     "@openmapx/mangrove-react": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
+    "@openmapx/navigation-session": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
     "@openmapx/web-sdk": "workspace:^",

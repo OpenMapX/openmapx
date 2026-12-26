@@ -57,6 +57,12 @@ const PRIORITY: Record<RoadAlertType, number> = {
   tunnel: 6,
 };
 
+/** Frequent in town: shown, but never spoken or buzzed over the turn prompts. */
+export const SILENT_ALERT_TYPES: ReadonlySet<RoadAlertType> = new Set([
+  "pedestrian_crossing",
+  "give_way",
+]);
+
 /** Per-type approach window: announce `leadSec` ahead, clamped to [minM, maxM]. */
 const APPROACH: Record<RoadAlertType, { leadSec: number; minM: number; maxM: number }> = {
   traffic_incident: { leadSec: 12, minM: 200, maxM: 800 },

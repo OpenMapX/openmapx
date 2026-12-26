@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 const capture = vi.hoisted(() => ({ prepare: vi.fn() }));
-vi.mock("@/lib/mobile/transitCapture", () => ({ prepareTransitStart: capture.prepare }));
+vi.mock("@/lib/navigation/trip/transitCapture", () => ({ prepareTransitStart: capture.prepare }));
 
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 

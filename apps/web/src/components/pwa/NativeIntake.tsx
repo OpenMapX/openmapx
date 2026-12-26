@@ -40,13 +40,13 @@ export function NativeIntake() {
     [runtime.client],
   );
   const navStatus = useNavigationStore((s) => s.status);
-  const nativeSessionId = useNavigationStore((s) => s.nativeSessionId);
+  const tripSessionId = useNavigationStore((s) => s.tripSessionId);
   const imported = useImportedGeometryStore((s) => s.imported);
   const localBlocked = useCallback(
     () =>
       pathRef.current !== "/" ||
       runtime.commands?.isMutating === true ||
-      useNavigationStore.getState().nativeSessionId !== null ||
+      useNavigationStore.getState().tripSessionId !== null ||
       !["idle", "planning", "preview"].includes(useNavigationStore.getState().status),
     [runtime.commands],
   );
@@ -83,11 +83,11 @@ export function NativeIntake() {
   useEffect(() => {
     if (
       pathname !== "/" ||
-      nativeSessionId !== null ||
+      tripSessionId !== null ||
       !["idle", "planning", "preview"].includes(navStatus)
     )
       applyAbort.current?.abort();
-  }, [navStatus, nativeSessionId, pathname]);
+  }, [navStatus, tripSessionId, pathname]);
   const cancelApply = useCallback(() => {
     applyAbort.current?.abort();
     applyAbort.current = null;
@@ -175,8 +175,8 @@ export function NativeIntake() {
     };
   }, [refresh, runtime.client, pathname]);
   useEffect(() => {
-    if (navStatus === "idle" && nativeSessionId === null) void refresh();
-  }, [navStatus, nativeSessionId, refresh]);
+    if (navStatus === "idle" && tripSessionId === null) void refresh();
+  }, [navStatus, tripSessionId, refresh]);
   useEffect(() => {
     const selectedItem = selectedItemRef.current;
     if (

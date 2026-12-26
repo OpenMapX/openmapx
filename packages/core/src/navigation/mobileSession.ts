@@ -10,12 +10,7 @@ import {
 import { activeAlertSchema } from "./nativeSnapshot";
 
 /**
- * The persisted active navigation session — native's source of truth.
- *
- * Deliberately a new schema rather than an extension of the browser's
- * ground-only `offlineSession`: transit needs stateful leg progress, a rotating
- * refresh token and scheduled alert identities, and quietly widening the browser
- * schema would make both harder to reason about.
+ * The persisted active navigation session: the source of truth of a trip.
  *
  * Three rules shape it:
  *

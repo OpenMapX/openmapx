@@ -152,8 +152,7 @@ export function MapCanvas({
   const applySelectionRef = useRef<(() => void) | null>(null);
   const { setCenter, setZoom, setBearing, setPitch, setUserLocation } = useMapStore();
   const requestFix = useForegroundLocation();
-  const { browserAuthority, permission: nativePermission } = useMobileRuntime();
-  const locationAuthority = browserAuthority ? "browser" : "native";
+  const { isInstalledShell, permission: nativePermission } = useMobileRuntime();
   useEffect(() => {
     if (!containerRef.current) return;
     if (!carSurface) initializeMapClickModes();
@@ -464,7 +463,7 @@ export function MapCanvas({
         });
       });
     };
-    if (locationAuthority === "native") {
+    if (isInstalledShell) {
       // The shell already told us what the OS granted it, so no query is needed
       // and none would be meaningful inside a WebView anyway.
       if (nativePermission === "foreground" || nativePermission === "background") takeFix();
@@ -482,7 +481,7 @@ export function MapCanvas({
     };
   }, [
     carSurface,
-    locationAuthority,
+    isInstalledShell,
     mapRef,
     nativePermission,
     requestFix,

@@ -2,9 +2,9 @@
 
 import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import type { ReactNode } from "react";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
-import { useTripStops } from "@/lib/navigation/useTripStops";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
+import { useTripStops } from "@/lib/navigation/trip/useTripStops";
 import { NavBottomBar } from "./NavBottomBar";
 
 interface Props {

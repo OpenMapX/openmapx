@@ -85,7 +85,7 @@ const SHELL_BOUNDARY_CONSUMERS = [
   "apps/web/src/components/search/VoiceSearchButton.tsx",
   "apps/web/src/lib/navigation/useNavigationVoice.ts",
   "apps/web/src/lib/navigation/navNotify.ts",
-  "apps/web/src/lib/navigation/useNavigationSessionPersistence.ts",
+  "apps/web/src/lib/navigation/trip/useTripResume.ts",
 ];
 
 for (const file of SHELL_BOUNDARY_CONSUMERS) {

@@ -8,31 +8,21 @@ import NotificationImportantIcon from "@mui/icons-material/NotificationImportant
 import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { type TransitProgress, useNavigationStore, useVehicleJourney } from "@openmapx/core";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
-import {
-  isApproachingTransitAlight,
-  selectLegPlatform,
-  transitAlightPrompt,
-  transitBoardPrompt,
-} from "@openmapx/core/navigation";
+import { isApproachingTransitAlight, selectLegPlatform } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
-import { useLocale, useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useRef } from "react";
 import { tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
-import {
-  TransitDataStatus,
-  TransitQueryNotice,
-} from "@/components/panels/transit/TransitDataStatus";
+import { TransitDataStatus } from "@/components/panels/transit/TransitDataStatus";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
-import { claimBrowserTransitCue } from "@/lib/navigation/transitCueLedger";
-import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
 import { trainLabel } from "@/lib/trainLabel";
 import { useNow } from "@/lib/useNow";
@@ -67,19 +57,8 @@ export function TransitLegBanner({
   const t = useTranslations("navigation");
   const tt = useTranslations("transit");
   const now = useNow(30_000);
-  const locale = useLocale();
-  const speak = useNavigationVoice(locale);
-  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
   const isTransitLeg = leg.mode !== "walking" && !!leg.route;
   const endLabels = useTripEndLabels();
-  // The shell captured this leg's stops before the trip started and keeps them
-  // in the session. Querying again would be a second live-data owner, and the
-  // one that stops working underground.
-  const { browserAuthority } = useMobileRuntime();
-  const journeyQuery = useVehicleJourney(
-    browserAuthority && isTransitLeg ? (leg.tripId ?? null) : null,
-  );
-  const { data: journey } = journeyQuery;
   const line = leg.route?.shortName || leg.route?.longName || "";
 
   const captures = useNavigationStore((s) => s.transitCaptures);
@@ -108,8 +87,7 @@ export function TransitLegBanner({
   // Show the vehicle's destination sign when it adds information beyond the
   // alight stop already named in the title.
   const headsign = leg.headsign && leg.headsign !== leg.to.name ? leg.headsign : undefined;
-  // Prefer the live vehicle's crowding, falling back to the planned leg value.
-  const occupancy = journey?.occupancy ?? leg.occupancy;
+  const { occupancy } = leg;
   // Specific vehicle identity ("RE 10123, DB Regio") to find the right train.
   const identity = [trainLabel(leg), leg.operatorName].filter(Boolean).join(", ");
   // Bus-stop signage code, shown while boarding when there's no platform.
@@ -118,56 +96,20 @@ export function TransitLegBanner({
   const boardingLevel = leg.from.level != null && leg.from.level !== 0 ? leg.from.level : null;
   const alightLevel = leg.to.level != null && leg.to.level !== 0 ? leg.to.level : null;
 
-  // Fire the haptic pulse — and, when voice is on, the alight/transfer cue —
-  // once per ride. Staying aboard and getting off are separate prompts: a live
-  // update can turn one into the other.
-  const staysAboard = !!continuesAs;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per ride and decision, not for each change of its wording.
+  // Get-off alarm, once per ride: an attention tone, and a system notification
+  // when the page is in the background or the screen locked, so the rider is
+  // woken in time. The installed app has an alarm of its own.
+  const { isInstalledShell } = useMobileRuntime();
+  const alightNow = alightSoon && !continuesAs && !isInstalledShell;
+  const alarmedLeg = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one alarm per ride, not for each change of its wording.
   useEffect(() => {
-    if (!browserAuthority) return;
-    if (alightSoon && claimBrowserTransitCue(`${staysAboard ? "stay" : "alight"}:${legIndex}`)) {
-      if (!staysAboard) {
-        haptics.warn();
-        // Get-off alarm: an attention tone always, and a system notification when
-        // the app is backgrounded / screen locked so the rider is woken in time.
-        playAlarmTone();
-        if (typeof document !== "undefined" && document.hidden) {
-          void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
-        }
-      }
-      const prompt = transitAlightPrompt(leg, transfer, continuesAs);
-      if (voiceEnabled && prompt) {
-        speak(
-          prompt.kind === "alight"
-            ? t("voiceAlight", { stop: prompt.stop })
-            : t(prompt.kind === "stay" ? "voiceStayAboard" : "voiceTransfer", {
-                stop: prompt.stop,
-                line: prompt.line,
-              }),
-        );
-      }
-    }
-  }, [alightSoon, legIndex, staysAboard]);
-
-  // Speak the boarding cue once while the rider waits for a ride: when the ride
-  // becomes the current leg, or once a cancelled one runs after all. Off the
-  // plan after getting off early, the rider is not at its stop. An undone tap
-  // or a replaced trip can lead to the same ride anew, which makes it due again.
-  const legEnteredAtMs = useNavigationStore((s) => s.transitTickState?.legEnteredAtMs);
-  const waiting = transitProgress?.phase === "waiting-to-board" && !transitProgress.offPlan;
-  const boardPrompt = waiting ? transitBoardPrompt(leg, legIndex, captures) : null;
-  const mayBoard = boardPrompt !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per entry into the leg, not for each change of its wording.
-  useEffect(() => {
-    if (!browserAuthority || !boardPrompt) return;
-    if (!claimBrowserTransitCue(`boarding:${legIndex}:${legEnteredAtMs}`) || !voiceEnabled) return;
-    const { destination, platform } = boardPrompt;
-    speak(
-      platform
-        ? t("voiceBoardPlatform", { line, destination, platform })
-        : t("voiceBoard", { line, destination }),
-    );
-  }, [legIndex, leg.tripId, legEnteredAtMs, mayBoard]);
+    if (!alightNow || alarmedLeg.current === legIndex) return;
+    alarmedLeg.current = legIndex;
+    haptics.warn();
+    playAlarmTone();
+    if (document.hidden) void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
+  }, [alightNow, legIndex]);
 
   const leading =
     leg.mode === "walking" || !leg.route ? (
@@ -260,14 +202,7 @@ export function TransitLegBanner({
           </Typography>
         )}
         {isTransitLeg && (
-          <TransitDataStatus
-            now={now}
-            realtime={leg.realtime}
-            freshness={journeyQuery.freshness}
-            source={source}
-            queryFailed={journeyQuery.isError}
-            onBanner
-          />
+          <TransitDataStatus now={now} realtime={leg.realtime} source={source} onBanner />
         )}
         {isTransitLeg &&
           (((departed || leg.cancelled) && headsign) ||
@@ -304,21 +239,6 @@ export function TransitLegBanner({
           </Typography>
         )}
       </NavBannerShell>
-      {isTransitLeg && (
-        <TransitQueryNotice
-          onMap
-          failed={journeyQuery.isError}
-          partial={journeyQuery.freshness?.isPartial}
-          onRetry={
-            browserAuthority
-              ? () => {
-                  void journeyQuery.refetch();
-                }
-              : undefined
-          }
-          retrying={journeyQuery.isFetching}
-        />
-      )}
       {alightSoon && transfer && !transfer.nextLeg.cancelled ? (
         <TransitTransferCard
           fromLeg={leg}

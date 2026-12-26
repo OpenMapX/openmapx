@@ -150,6 +150,7 @@ const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMess
   "session.replace": "session.replaced",
   "transit.action": "snapshot.update",
   "transit.walk-route": "snapshot.update",
+  "route.offer": "snapshot.update",
   "settings.update": "snapshot.update",
   "snapshot.request": "snapshot.update",
   "session.stop": "session.stopped",

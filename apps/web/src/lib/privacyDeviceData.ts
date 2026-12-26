@@ -1,6 +1,8 @@
-import { PREFERENCE_KEYS, takeLocalGarage } from "@openmapx/core";
+import { type NavProgress, PREFERENCE_KEYS, type Route, takeLocalGarage } from "@openmapx/core";
+import type { GroundMobileSession, TransitMobileSession } from "@openmapx/core/navigation";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { downloadFile } from "./downloadFile";
-import { readNavigationSession } from "./navigation/navigationSessionStorage";
+import { readSavedTrip } from "./navigation/trip/tripCheckpoint";
 import { createOfflinePackageStorage, type OfflinePackageEntry } from "./offlineAreas";
 
 /** Browser-only data that is not held by OpenMapX. Keep this allowlist small:
@@ -100,63 +102,88 @@ function sampleCoordinates(values: unknown): Array<[number, number]> {
   );
 }
 
-function activeNavigationSnapshot(snapshot: Awaited<ReturnType<typeof readNavigationSession>>) {
-  if (!snapshot) return null;
-  const route = snapshot.route;
-  const summary = {
-    schemaVersion: snapshot.schemaVersion,
-    kind: snapshot.kind,
-    mode: snapshot.mode,
-    routeProvider: safeText(snapshot.routeProvider),
-    routeFingerprint: safeText(snapshot.routeFingerprint),
-    startedAt: isoFromMillis(snapshot.startedAtMs),
-    updatedAt: isoFromMillis(snapshot.updatedAtMs),
+function navigationPlace(place: TripLeg["from"]) {
+  return { name: safeText(place.name), coordinates: coordinate([place.lng, place.lat]) };
+}
+
+function groundTrip({ payload }: GroundMobileSession) {
+  const { mode, route, alternatives, ...plan } = payload.startPackage;
+  const progress = payload.progress as NavProgress | null;
+  const geometry = (route as unknown as Route).geometry;
+  return {
+    mode,
+    routeProvider: safeText(plan.routeProvider),
     route: {
       distance: finiteNumber(route.distance, 0),
       duration: finiteNumber(route.duration, 0),
-      pointCount: Array.isArray(route.geometry) ? route.geometry.length : 0,
-      geometry: sampleCoordinates(route.geometry),
+      pointCount: geometry.length,
+      geometry: sampleCoordinates(geometry),
     },
-    alternatives: snapshot.routes.slice(0, 8).map((alternative) => ({
+    alternatives: ((alternatives ?? []) as unknown as Route[]).slice(0, 8).map((alternative) => ({
       distance: finiteNumber(alternative.distance, 0),
       duration: finiteNumber(alternative.duration, 0),
-      pointCount: Array.isArray(alternative.geometry) ? alternative.geometry.length : 0,
+      pointCount: alternative.geometry.length,
     })),
-    activeRouteIndex: snapshot.activeRouteIndex,
-    routeSelectionIntent: snapshot.routeSelectionIntent,
+    routeSelectionIntent: plan.routeSelectionIntent,
     routeOptions: {
-      avoidHighways: snapshot.routeOptions.avoidHighways,
-      avoidTolls: snapshot.routeOptions.avoidTolls,
-      avoidFerries: snapshot.routeOptions.avoidFerries,
-      avoidClosures: snapshot.routeOptions.avoidClosures,
+      avoidHighways: plan.routeOptions?.avoidHighways === true,
+      avoidTolls: plan.routeOptions?.avoidTolls === true,
+      avoidFerries: plan.routeOptions?.avoidFerries === true,
+      avoidClosures: plan.routeOptions?.avoidClosures === true,
     },
-    destinationWaypoints: snapshot.destinationWaypoints
-      .slice(0, 32)
-      .map(coordinate)
-      .filter((entry): entry is [number, number] => entry !== null),
-    progress: snapshot.progress
+    destinationWaypoints: sampleCoordinates(plan.destinationWaypoints).slice(0, 32),
+    progress: progress && {
+      currentStepIndex: progress.currentStepIndex,
+      distanceToNextManeuver: finiteNumber(progress.distanceToNextManeuver, 0),
+      distanceRemaining: finiteNumber(progress.distanceRemaining, 0),
+      durationRemaining: finiteNumber(progress.durationRemaining, 0),
+      snapped: coordinate(progress.snapped),
+      alongMeters: finiteNumber(progress.alongMeters, 0),
+      deviationMeters: finiteNumber(progress.deviationMeters, 0),
+      segmentIndex: progress.segmentIndex,
+      eta: isoFromMillis(progress.etaEpochMs),
+      bearing: finiteNumber(progress.bearing),
+      speedMps: finiteNumber(progress.speedMps, 0),
+    },
+  };
+}
+
+function transitTrip({ payload }: TransitMobileSession) {
+  const itinerary = payload.startPackage.itinerary as unknown as TripItinerary;
+  return {
+    departure: safeText(itinerary.startTime),
+    arrival: safeText(itinerary.endTime),
+    legs: itinerary.legs.slice(0, 32).map((leg) => ({
+      mode: safeText(leg.mode),
+      line: safeText(leg.route?.shortName),
+      from: navigationPlace(leg.from),
+      to: navigationPlace(leg.to),
+      departure: safeText(leg.startTime),
+      arrival: safeText(leg.endTime),
+    })),
+  };
+}
+
+/** The trip kept in this browser, without the token that refreshes a planned journey. */
+function activeNavigationSnapshot(saved: Awaited<ReturnType<typeof readSavedTrip>>) {
+  if (!saved) return null;
+  const { session } = saved;
+  const { startPackage } = session.payload;
+  const summary = {
+    schemaVersion: session.schemaVersion,
+    kind: session.kind,
+    status: session.status,
+    startedAt: isoFromMillis(session.startedAtMs),
+    updatedAt: isoFromMillis(session.updatedAtMs),
+    stops: (startPackage.journey?.waypoints ?? []).map(({ label, lng, lat }) => ({
+      name: safeText(label),
+      coordinates: coordinate([lng, lat]),
+    })),
+    trip: session.kind === "ground" ? groundTrip(session) : transitTrip(session),
+    lastKnownPosition: session.lastAcceptedFix
       ? {
-          currentStepIndex: snapshot.progress.currentStepIndex,
-          distanceToNextManeuver: finiteNumber(snapshot.progress.distanceToNextManeuver, 0),
-          distanceRemaining: finiteNumber(snapshot.progress.distanceRemaining, 0),
-          durationRemaining: finiteNumber(snapshot.progress.durationRemaining, 0),
-          snapped: coordinate(snapshot.progress.snapped),
-          alongMeters: finiteNumber(snapshot.progress.alongMeters, 0),
-          deviationMeters: finiteNumber(snapshot.progress.deviationMeters, 0),
-          segmentIndex: snapshot.progress.segmentIndex,
-          eta: isoFromMillis(snapshot.progress.etaEpochMs),
-          bearing: finiteNumber(snapshot.progress.bearing),
-          speedMps: finiteNumber(snapshot.progress.speedMps, 0),
-        }
-      : null,
-    packageIds: snapshot.packageIds
-      .slice(0, 64)
-      .map(safeText)
-      .filter((entry): entry is string => entry !== null),
-    lastKnownPosition: snapshot.lastKnownPosition
-      ? {
-          coordinates: coordinate(snapshot.lastKnownPosition.coords),
-          timestamp: isoFromMillis(snapshot.lastKnownPosition.timestampMs),
+          coordinates: coordinate(session.lastAcceptedFix.coords),
+          timestamp: isoFromMillis(session.lastAcceptedFix.timestampMs),
         }
       : null,
   };
@@ -220,7 +247,7 @@ export async function collectPrivacyDeviceData(now = new Date()): Promise<Privac
   }
   let activeNavigation: ReturnType<typeof activeNavigationSnapshot> = null;
   try {
-    activeNavigation = activeNavigationSnapshot(await readNavigationSession());
+    activeNavigation = activeNavigationSnapshot(await readSavedTrip());
   } catch {
     activeNavigation = null;
   }

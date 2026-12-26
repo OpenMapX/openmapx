@@ -42,7 +42,7 @@ const ROUTE_LAYERS: IncidentLayerIds = {
 };
 const CREDIT_LAYERS = [ROUTE_LAYERS.marker, ROUTE_LAYERS.line];
 
-// Same coarse cadence the nav incident fetch uses (useNavIncidents.ts).
+// Same coarse cadence as the hazards a navigation session looks up.
 const REFRESH_MS = 120_000;
 // Stable reference (not a fresh `[]` literal) so a repeat "nothing to show"
 // call is a no-op for React's setState identity check — `useDrawnDirectionsRoutes`
@@ -220,8 +220,6 @@ export function RouteConditionsLayer() {
     if (geometry.length < 2 || events.length === 0) return [];
     // The whole route, not just the stretch ahead: while planning there is no
     // "ahead" yet, and while driving the overview still shows the full trip.
-    // `useNavIncidents` establishes the same "whole route" precedent for its
-    // own overview consumers.
     const lookaheadMeters = Number.POSITIVE_INFINITY;
     return projectEventsToRoute(events, geometry, 0, { lookaheadMeters });
   }, [events, geometry]);

@@ -26,6 +26,7 @@ import { createAppQueryClient } from "../lib/appQueryClient";
 import { localizedAppTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
+import { TripSettingsSync } from "../lib/navigation/trip/TripSettingsSync";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
 import { createIdbPersister } from "../lib/queryPersister";
 import { RecentMapDataQueryProvider } from "../lib/RecentMapDataQueryProvider";
@@ -143,6 +144,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
           <MangroveTransportProvider>
             <MobileRuntimeProvider webBuildId={WEB_BUILD_ID}>
               <CarDestinationsPublisher />
+              <TripSettingsSync />
               <AuthPromptHost />
               <IntegrationProvider>{children}</IntegrationProvider>
             </MobileRuntimeProvider>

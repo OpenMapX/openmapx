@@ -4,82 +4,29 @@ import AltRouteIcon from "@mui/icons-material/AltRoute";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import { formatDuration, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { formatDuration, type RouteOffer, useNavigationStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
-import { useInterval } from "@/hooks/useTimers";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import { haptics } from "@/lib/haptics";
-import { useGroundRouteChange } from "@/lib/mobile/useGroundRouteChange";
-import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
+import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
+import { useNow } from "@/lib/useNow";
 
-/** Seconds the offer stands before it is taken automatically. */
-const AUTO_ACCEPT_SECONDS = 10;
-
-/**
- * Offers a faster route found mid-drive. Automatic switching is only available
- * for a router-selected route when the driver has explicitly enabled it;
- * manually selected routes always wait for a deliberate answer.
- */
+/** Offers the faster route that the trip found mid-drive. */
 export function FasterRouteBanner() {
+  const offer = useNavigationStore((s) => s.routeOffer);
+  return offer ? <Offer key={offer.offerId} offer={offer} /> : null;
+}
+
+function Offer({ offer }: { offer: RouteOffer }) {
   const t = useTranslations("navigation");
   const locale = useLocale();
-  const speak = useNavigationVoice(locale);
-  const proposal = useNavigationStore((s) => s.fasterRoute);
-  const routeSelectionIntent = useNavigationStore((s) => s.routeSelectionIntent);
-  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
-  const { acceptFasterRoute } = useGroundRouteChange();
-  const dismiss = useNavigationStore((s) => s.dismissFasterRoute);
-  const fasterRoutesEnabled = useSettingsStore((s) => s.fasterRoutes);
-  const autoSwitchSetting = useSettingsStore((s) => s.autoSwitchFasterRoutes);
-  const [remaining, setRemaining] = useState(AUTO_ACCEPT_SECONDS);
-  const announcedRef = useRef<number | null>(null);
-  const autoAcceptedProposalRef = useRef<number | null>(null);
-  const autoSwitch =
-    fasterRoutesEnabled && autoSwitchSetting && routeSelectionIntent === "automatic";
-
-  const savedText = proposal ? formatDuration(proposal.savedSeconds, locale) : "";
-
-  useEffect(() => {
-    if (!proposal) {
-      announcedRef.current = null;
-      return;
-    }
-    if (announcedRef.current === proposal.proposedAtMs) return;
-    announcedRef.current = proposal.proposedAtMs;
-    haptics.warn();
-    if (voiceEnabled) speak(t("fasterRouteAnnounce", { saving: savedText }));
-  }, [proposal, voiceEnabled, speak, t, savedText]);
-
-  // Count down against a fixed deadline rather than decrementing per tick, and
-  // accept from the interval body rather than from inside a state updater.
-  // Updater functions must be pure — React invokes them more than once in
-  // development — and a wall-clock deadline also survives the interval being
-  // throttled while the tab is backgrounded, where decrementing would stall.
-  useEffect(() => {
-    if (!proposal || !autoSwitch) {
-      autoAcceptedProposalRef.current = null;
-      return;
-    }
-    const deadline = proposal.proposedAtMs + AUTO_ACCEPT_SECONDS * 1000;
-    setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
-  }, [proposal, autoSwitch]);
-
-  useInterval(
-    () => {
-      if (!proposal || autoAcceptedProposalRef.current === proposal.proposedAtMs) return;
-      const deadline = proposal.proposedAtMs + AUTO_ACCEPT_SECONDS * 1000;
-      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setRemaining(left);
-      if (left <= 0) {
-        autoAcceptedProposalRef.current = proposal.proposedAtMs;
-        void acceptFasterRoute("automatic");
-      }
-    },
-    proposal && autoSwitch ? 1000 : null,
-  );
-
-  if (!proposal || !fasterRoutesEnabled) return null;
+  const { commands } = useMobileRuntimeContext();
+  // The trip switches by itself at that time; this only counts down to it.
+  const { acceptAtMs } = offer;
+  const now = useNow(1000);
+  const answer = (value: "accept" | "dismiss") => {
+    // An offer that is gone by now needs no answer.
+    void commands?.answerOffer(offer.offerId, value).catch(() => {});
+  };
 
   return (
     <Box
@@ -101,23 +48,31 @@ export function FasterRouteBanner() {
       <AltRouteIcon fontSize="small" color="success" />
       <Box>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
-          {t("fasterRouteTitle")} {t("fasterRouteSaving", { saving: savedText })}
+          {t("fasterRouteTitle")}{" "}
+          {t("fasterRouteSaving", { saving: formatDuration(offer.savedSeconds, locale) })}
         </Typography>
-        {proposal.route.summary && (
-          <Typography variant="body2">{proposal.route.summary}</Typography>
-        )}
+        {offer.route.summary && <Typography variant="body2">{offer.route.summary}</Typography>}
         <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-          {autoSwitch ? t("fasterRouteCountdown", { seconds: remaining }) : t("fasterRouteManual")}
+          {acceptAtMs === undefined
+            ? t("fasterRouteManual")
+            : t("fasterRouteCountdown", {
+                seconds: Math.max(0, Math.ceil((acceptAtMs - now) / 1000)),
+              })}
         </Typography>
       </Box>
-      <Button data-testid="faster-route-dismiss" size="small" variant="contained" onClick={dismiss}>
+      <Button
+        data-testid="faster-route-dismiss"
+        size="small"
+        variant="contained"
+        onClick={() => answer("dismiss")}
+      >
         {t("fasterRouteDismiss")}
       </Button>
       <Button
         data-testid="faster-route-accept"
         size="small"
         variant="outlined"
-        onClick={() => void acceptFasterRoute("userSelected")}
+        onClick={() => answer("accept")}
       >
         {t("fasterRouteAccept")}
       </Button>
