@@ -878,21 +878,12 @@ assert_host_update_records() {
     fail "the operations agent launched a release helper during the host apply: $(tr '\n' ' ' <<<"$helpers")"
 }
 
-# Order in which the update recreated services, from Compose's events.
-recreate_order() {
-  docker events --since "$1" --until "$(date +%s)" --filter "type=container" --filter "event=start" \
-    --filter "label=com.docker.compose.project=$project" \
-    --format '{{index .Actor.Attributes "com.docker.compose.service"}}'
-}
-
 case_happy() {
   step "Case: self-update to N+1"
   install_release_one
   publish_release
   stop_api
   read -r release digest < <(check_update)
-  local since
-  since="$(date +%s)"
   update_apply happy "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"

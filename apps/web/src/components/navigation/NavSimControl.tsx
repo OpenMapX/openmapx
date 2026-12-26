@@ -153,7 +153,7 @@ export function NavSimControl() {
       </Box>
       {loaded && (
         <Typography variant="caption" sx={{ opacity: 0.7 }}>
-          loaded: {loaded.fixes.length} fixes · {clock(loadedSeconds)}
+          loaded: {loaded.fixes.length} fixes, {clock(loadedSeconds)}
         </Typography>
       )}
       <input ref={fileRef} type="file" accept="application/json" hidden onChange={onFile} />

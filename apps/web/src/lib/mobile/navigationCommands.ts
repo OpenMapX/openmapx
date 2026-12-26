@@ -19,6 +19,8 @@ import { BridgeError, NativeCommandError } from "./bridgeClient";
 export const PREPARE_TIMEOUT_MS = 15_000;
 /** Native may wait ten minutes for a settings round trip; allow its reply time. */
 const START_TIMEOUT_MS = 10 * 60_000 + PREPARE_TIMEOUT_MS;
+/** How often a route is sent to a session that positions keep moving on. */
+const REPLACE_ATTEMPTS = 3;
 
 export interface StartedSession {
   sessionId: string;
@@ -151,25 +153,50 @@ export class NativeNavigationCommands {
     });
   }
 
-  /** Swaps the followed route or itinerary on the running session. */
+  /** Swaps the followed itinerary on the running session. */
   replace(startPackage: unknown, expectedItineraryFingerprint?: string): Promise<StartedSession> {
+    return this.serialize(() =>
+      this.sendReplacement({
+        startPackage,
+        ...(expectedItineraryFingerprint ? { expectedItineraryFingerprint } : {}),
+      }),
+    );
+  }
+
+  /**
+   * Swaps the followed road route on the running session while `wanted` says so.
+   *
+   * Every position moves the session's revision on, so a route sent just as one
+   * arrives is refused. It is then sent again on the state native reports.
+   */
+  replaceRoute(startPackage: unknown, wanted: () => boolean): Promise<StartedSession> {
     return this.serialize(async () => {
-      try {
-        const replaced = await this.client.request(
-          "session.replace",
-          {
-            startPackage,
-            ...(expectedItineraryFingerprint ? { expectedItineraryFingerprint } : {}),
-          },
-          { ...this.stamp(), timeoutMs: PREPARE_TIMEOUT_MS },
-        );
-        if (replaced.type !== "session.replaced") throw new CommandError("rejected");
-        const payload = replaced.payload as { sessionId: string; revision: number };
-        return { sessionId: payload.sessionId, revision: payload.revision };
-      } catch (error) {
-        throw asCommandError(error);
+      for (let attempt = 1; ; attempt++) {
+        if (!wanted()) throw new CommandError("rejected");
+        try {
+          return await this.sendReplacement({ startPackage });
+        } catch (error) {
+          await this.requestSnapshot();
+          const conflict =
+            error instanceof CommandError && error.nativeCode === "revision-conflict";
+          if (!conflict || attempt === REPLACE_ATTEMPTS) throw error;
+        }
       }
     });
+  }
+
+  private async sendReplacement(payload: Record<string, unknown>): Promise<StartedSession> {
+    try {
+      const replaced = await this.client.request("session.replace", payload, {
+        ...this.stamp(),
+        timeoutMs: PREPARE_TIMEOUT_MS,
+      });
+      if (replaced.type !== "session.replaced") throw new CommandError("rejected");
+      const { sessionId, revision } = replaced.payload as { sessionId: string; revision: number };
+      return { sessionId, revision };
+    } catch (error) {
+      throw asCommandError(error);
+    }
   }
 
   repairTransitWalk(itineraryFingerprint: string, legIndex: number, route: unknown): Promise<void> {

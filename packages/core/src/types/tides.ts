@@ -1,6 +1,6 @@
 import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-core/contributors";
 export interface TideEvent {
-  /** Station-local wall time or ISO-8601 with an explicit UTC offset. */
+  /** ISO-8601 with `Z` or an explicit UTC offset, as every timestamp of the payload. */
   time: string;
   type: "H" | "L";
   valueFt: number;
@@ -54,15 +54,6 @@ export interface TideResponseStation {
 export type TideDatum = "MLLW" | "chart_datum" | "gauge_zero" | "sensor_reference";
 
 /**
- * Form of every timestamp in the payload.
- *
- * - `lst_ldt`: station-local standard/daylight wall time without an offset
- *   (NOAA CO-OPS `time_zone=lst_ldt`).
- * - `iso_offset`: ISO-8601 carrying its own UTC offset or `Z`.
- */
-export type TideTimeZone = "lst_ldt" | "iso_offset";
-
-/**
  * Where the `events` and `curve` heights come from.
  *
  * - `prediction`: the network's harmonic tide predictions, which model the
@@ -82,7 +73,6 @@ export interface TidesPayload extends ContributingRecord {
   curve: TideCurvePoint[];
   datum: TideDatum;
   units: "english";
-  timeZone: TideTimeZone;
   heightSource: TideHeightSource;
   currentLevel?: WaterLevelObservation;
   met?: MetObservation;

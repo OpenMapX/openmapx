@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rootLeaseAdmission } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
@@ -16,6 +17,9 @@ import {
   sendHostExtension,
 } from "../src/lib/extension-host";
 import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 vi.mock("@openmapx/core/server", async (original) => {
   const actual = await original<typeof import("@openmapx/core/server")>();

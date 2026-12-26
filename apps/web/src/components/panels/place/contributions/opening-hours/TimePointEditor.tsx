@@ -1,12 +1,10 @@
 "use client";
 
 import Checkbox from "@mui/material/Checkbox";
-import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { OSM_SOLAR_EVENTS, type OsmSolarEvent, type OsmTimePoint } from "@openmapx/core";
 import { useTranslations } from "next-intl";
@@ -41,25 +39,25 @@ export function TimePointEditor({
   return (
     <Stack spacing={1} sx={{ flex: 1, width: "100%" }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-        <FormControl size="small" sx={{ minWidth: 135 }}>
-          <InputLabel>{label}</InputLabel>
-          <Select
-            label={label}
-            value={point.kind}
-            disabled={disabled}
-            onChange={(e) => {
-              const nextKind = e.target.value as "clock" | "variable";
-              if (nextKind === "clock") {
-                onChange({ kind: "clock", hours: 9, minutes: 0 });
-              } else {
-                onChange({ kind: "variable", event: "sunrise" });
-              }
-            }}
-          >
-            <MenuItem value="clock">{t("ohPointTypeClock")}</MenuItem>
-            <MenuItem value="variable">{t("ohPointTypeSolar")}</MenuItem>
-          </Select>
-        </FormControl>
+        <TextField
+          select
+          size="small"
+          sx={{ minWidth: 135 }}
+          label={label}
+          value={point.kind}
+          disabled={disabled}
+          onChange={(e) => {
+            const nextKind = e.target.value as "clock" | "variable";
+            if (nextKind === "clock") {
+              onChange({ kind: "clock", hours: 9, minutes: 0 });
+            } else {
+              onChange({ kind: "variable", event: "sunrise" });
+            }
+          }}
+        >
+          <MenuItem value="clock">{t("ohPointTypeClock")}</MenuItem>
+          <MenuItem value="variable">{t("ohPointTypeSolar")}</MenuItem>
+        </TextField>
 
         {point.kind === "clock" ? (
           <ClockTimeField
@@ -82,26 +80,26 @@ export function TimePointEditor({
           />
         ) : (
           <>
-            <FormControl size="small" sx={{ minWidth: 130 }}>
-              <InputLabel>{t("ohPointTypeSolar")}</InputLabel>
-              <Select
-                label={t("ohPointTypeSolar")}
-                value={point.event}
-                disabled={disabled}
-                onChange={(e) =>
-                  onChange({
-                    ...point,
-                    event: e.target.value as OsmSolarEvent,
-                  })
-                }
-              >
-                {OSM_SOLAR_EVENTS.map((ev) => (
-                  <MenuItem key={ev} value={ev}>
-                    {t(SOLAR_LABEL_KEY[ev])}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <TextField
+              select
+              size="small"
+              sx={{ minWidth: 130 }}
+              label={t("ohPointTypeSolar")}
+              value={point.event}
+              disabled={disabled}
+              onChange={(e) =>
+                onChange({
+                  ...point,
+                  event: e.target.value as OsmSolarEvent,
+                })
+              }
+            >
+              {OSM_SOLAR_EVENTS.map((ev) => (
+                <MenuItem key={ev} value={ev}>
+                  {t(SOLAR_LABEL_KEY[ev])}
+                </MenuItem>
+              ))}
+            </TextField>
 
             <NumberField
               label={t("ohSolarOffsetMinutes")}

@@ -6,6 +6,7 @@ import {
   PANEL,
   type PlaceSelection,
   type PublicSharePlace,
+  type ReceivedPlace,
   type SavedPlace,
   usePlaceStore,
   useSidebarStore,
@@ -16,7 +17,12 @@ import {
   listSavedListPlaces,
   unwrapSavedResponse,
 } from "@openmapx/core/saved-places-sdk";
-import { resolvePublicShare, SHARE_TOKEN_PATTERN } from "@openmapx/core/sharing-sdk";
+import {
+  listReceivedListPlaces,
+  resolvePublicShare,
+  SHARE_TOKEN_PATTERN,
+  unwrapSharingResponse,
+} from "@openmapx/core/sharing-sdk";
 
 /** A saved label belongs to search, never to a destination that can be shared. */
 export function savedPlaceName(place: Pick<SavedPlace, "name" | "lng" | "lat">): string {
@@ -24,7 +30,7 @@ export function savedPlaceName(place: Pick<SavedPlace, "name" | "lng" | "lat">):
 }
 
 export function savedPlaceToPlace(
-  place: SavedPlace | LabeledPlace | PublicSharePlace,
+  place: ReceivedPlace | LabeledPlace | PublicSharePlace,
 ): PlaceSelection {
   const scheme = "label" in place ? "label" : "saved";
   const identity =
@@ -54,6 +60,13 @@ export function savedPlaceToPlace(
   };
 }
 
+/** The places of a list of the caller's, or of one another account shares with them. */
+async function readableListPlaces(listId: string): Promise<ReceivedPlace[]> {
+  const own = await listSavedListPlaces(listId);
+  if (own.status !== 404) return unwrapSavedResponse(own).places;
+  return unwrapSharingResponse(await listReceivedListPlaces(listId)).places;
+}
+
 // Fragments keep the locator out of HTTP requests and referrers. Re-read
 // the authorized row so a revoked share or a deleted place cannot be replayed.
 export async function restoreSavedPlace(id: string, hash: string) {
@@ -75,7 +88,7 @@ export async function restoreSavedPlace(id: string, hash: string) {
   const rows =
     listId === "label"
       ? unwrapSavedResponse(await listSavedLabels()).labels
-      : unwrapSavedResponse(await listSavedListPlaces(listId)).places;
+      : await readableListPlaces(listId);
   const row = rows.find((item) => item.id === rowId);
   if (!row) return;
   const place = savedPlaceToPlace(row);
@@ -83,7 +96,7 @@ export async function restoreSavedPlace(id: string, hash: string) {
 }
 
 export function openSavedPlace(
-  place: SavedPlace,
+  place: ReceivedPlace,
   flyTo: (coordinates: [number, number], zoom: number) => void,
 ) {
   usePlaceStore.getState().setSelectedPlace(savedPlaceToPlace(place));

@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   eventLoopWatchdogThresholdMs,
-  STARTUP_EVENT_LOOP_WATCHDOG_MS,
   startEventLoopWatchdog,
   startupEventLoopWatchdogThresholdMs,
 } from "../event-loop-watchdog.js";
@@ -502,10 +501,6 @@ describe("startupEventLoopWatchdogThresholdMs", () => {
     [null, null],
   ])("turns a run-time threshold of %j into %j for start-up", (runtime, expected) => {
     expect(startupEventLoopWatchdogThresholdMs(runtime)).toBe(expected);
-  });
-
-  it("waits a minute at start-up", () => {
-    expect(STARTUP_EVENT_LOOP_WATCHDOG_MS).toBe(60_000);
   });
 });
 

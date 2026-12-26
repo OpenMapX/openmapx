@@ -260,15 +260,11 @@ export function TransitAlternativesDialog({
                 <TransitLegChain legs={trip.legs} />
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {t("alternativeTransfers", { count: trip.transfers })}
-                </Typography>
-                {trip.walkDistance > 0 && (
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    ·{" "}
-                    {td("walkDistance", {
+                  {trip.walkDistance > 0 &&
+                    `, ${td("walkDistance", {
                       distance: formatOverviewDistance(trip.walkDistance, units, locale),
-                    })}
-                  </Typography>
-                )}
+                    })}`}
+                </Typography>
               </Box>
               {boarding && (
                 <Box

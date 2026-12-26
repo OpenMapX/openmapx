@@ -120,31 +120,29 @@ export default function Directory() {
               <summary>Data sent and source terms ({item.sources.length})</summary>
               {item.sources.map((s, i) => (
                 <div key={i} className="directory-source">
-                  <strong>{s.name}</strong> · {exposure[s.exposure]}
+                  <strong>{s.name}</strong>: {exposure[s.exposure]}
                   <p>{s.sent}</p>
                   {s.credit && (
                     <p>
-                      <strong>Credit</strong> · {s.credit}
+                      <strong>Credit</strong>: {s.credit}
                     </p>
                   )}
                   <small>
                     {s.licenses.map((license, j) => (
                       <React.Fragment key={j}>
                         {license.url ? <a href={license.url}>{license.text}</a> : license.text}
-                        {' · '}
+                        {', '}
                       </React.Fragment>
                     ))}
                     {use[s.commercial]}
                     {s.terms && (
                       <>
-                        {' '}
-                        · <a href={s.terms}>Terms</a>
+                        , <a href={s.terms}>Terms</a>
                       </>
                     )}
                     {s.privacy && (
                       <>
-                        {' '}
-                        · <a href={s.privacy}>Provider privacy</a>
+                        , <a href={s.privacy}>Provider privacy</a>
                       </>
                     )}
                   </small>

@@ -6,6 +6,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import type { Departure } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { PanelSectionTitle } from "@/components/panels/shared/PanelSectionTitle";
 import { DepartureRow } from "@/components/panels/transit/DepartureRow";
@@ -43,15 +44,10 @@ export function TransitBoardingDepartures({
   const { data: departures } = query;
   if (!departures?.length && !query.isError && !query.freshness?.isPartial) return null;
 
-  // Put the service the rider is catching first, then the soonest others.
-  const isTarget = (tripId: string, route: string) =>
-    (targetTripId && tripId === targetTripId) ||
-    (!!targetRouteShortName && route === targetRouteShortName);
-  const ordered = [...(departures ?? [])].sort((a, b) => {
-    const at = isTarget(a.tripId, a.route.shortName) ? 0 : 1;
-    const bt = isTarget(b.tripId, b.route.shortName) ? 0 : 1;
-    return at - bt;
-  });
+  // Put the service the rider is catching first, then its line's others, then the soonest.
+  const rank = ({ tripId, route }: Departure) =>
+    targetTripId && tripId === targetTripId ? 0 : route.shortName === targetRouteShortName ? 1 : 2;
+  const ordered = [...(departures ?? [])].sort((a, b) => rank(a) - rank(b));
 
   const displayed = ordered.slice(0, LIMIT);
   const receipts = snapshotContributors(

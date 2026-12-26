@@ -10,10 +10,6 @@ import { setup } from "./index.js";
 const GERMANY_CENTER = { lat: 52.52, lng: 13.405 };
 const OUTSIDE = { lat: 0, lng: 0 };
 
-function mockOk(data: unknown) {
-  return data;
-}
-
 /** Run setup() with credentials and return the registered realtime provider. */
 function registerProvider() {
   const ctx = createMockIntegrationContext({
@@ -60,7 +56,7 @@ afterEach(() => {
 /** First POST is /journey-positions/ (live), second is .../emulated. */
 function mockPositions(live: unknown, emulated: unknown) {
   mockFetch.mockImplementation((request: { url: string }) =>
-    Promise.resolve(mockOk(request.url.includes("/emulated") ? emulated : live)),
+    Promise.resolve(request.url.includes("/emulated") ? emulated : live),
   );
 }
 

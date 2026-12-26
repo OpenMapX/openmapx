@@ -73,8 +73,8 @@ it("captures explicit Nextbike parent credit with the cached acquisition before 
         JSON.stringify({
           countries: [
             {
-              country: "DE",
-              country_name: "Germany",
+              domain: "bn",
+              name: "nextbike Berlin",
               cities: [
                 {
                   uid: 1,
@@ -87,7 +87,9 @@ it("captures explicit Nextbike parent credit with the cached acquisition before 
                       name: "Station",
                       lat: 52.5,
                       lng: 13.4,
-                      bikes: 2,
+                      bike: false,
+                      bikes_available_to_rent: 2,
+                      active_place: 1,
                       bike_racks: 5,
                       free_racks: 3,
                     },
@@ -102,10 +104,10 @@ it("captures explicit Nextbike parent credit with the cached acquisition before 
   );
   vi.stubGlobal("fetch", http);
   const first = await searchNextbike(bbox, cache, [receipt]);
-  expect(first[0]?.contributors).toEqual([receipt]);
+  expect(first.stations[0]?.contributors).toEqual([receipt]);
   const retained = await searchNextbike({ ...bbox, east: 13.45 }, cache, [
     { ...receipt, attributionText: "Changed registry" },
   ]);
-  expect(retained[0]?.contributors).toEqual([receipt]);
+  expect(retained.stations[0]?.contributors).toEqual([receipt]);
   expect(http).toHaveBeenCalledTimes(1);
 });

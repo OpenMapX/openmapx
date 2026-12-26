@@ -28,6 +28,9 @@ import {
 import { currentHostLease, withHostTargets } from "../src/lib/host-effect";
 import { helperDocker } from "../src/release-helper/render";
 
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
+
 // No Docker, launcher or registry is reached: every external process fails,
 // and the Docker calls of the default effects answer from a script.
 vi.mock("execa", async (original) => ({

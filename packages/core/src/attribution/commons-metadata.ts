@@ -14,6 +14,8 @@ const HEADERS = {
 /** Shape of a single page from the Commons API query response. */
 export interface CommonsPage {
   title?: string;
+  /** Rank in the list a search returned. The pages themselves come keyed by page id. */
+  index?: number;
   imageinfo?: Array<{
     url?: string;
     thumburl?: string;

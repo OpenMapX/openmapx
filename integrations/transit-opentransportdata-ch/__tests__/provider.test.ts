@@ -390,6 +390,19 @@ const FARE_RESPONSE_XML = `<?xml version="1.0" encoding="UTF-8"?>
         <TravelClass>second</TravelClass>
       </FareProduct>
     </TripFareResult>
+    <TripFareResult>
+      <FromTripLegIdRef>2</FromTripLegIdRef>
+      <ToTripLegIdRef>2</ToTripLegIdRef>
+      <FareProduct>
+        <FareProductId>fp-2</FareProductId>
+        <FareProductName>Point-to-point ticket</FareProductName>
+        <FareAuthorityRef>NOVA</FareAuthorityRef>
+        <FareAuthorityText>NOVA</FareAuthorityText>
+        <Price>42.00</Price>
+        <Currency>CHF</Currency>
+        <TravelClass>first</TravelClass>
+      </FareProduct>
+    </TripFareResult>
   </FareResult>
 </OJPFareDelivery>`;
 
@@ -898,26 +911,24 @@ describe("transit-opentransportdata-ch provider", () => {
 
     expect(plan?.itineraries).toHaveLength(1);
     expect(plan?.itineraries[0]?.distanceMeters).toBe(31_250);
+    const products = [
+      expect.objectContaining({
+        amount: 24,
+        authorityName: "NOVA",
+        authorityRef: "NOVA",
+        currency: "CHF",
+        id: "fp-1",
+        netAmount: 22.28,
+        travelClass: "second",
+      }),
+      expect.objectContaining({ amount: 42, id: "fp-2", travelClass: "first" }),
+    ];
     expect(plan?.itineraries[0]?.fare).toEqual(
       expect.objectContaining({
-        results: [
-          {
-            fromLegId: "2",
-            products: [
-              expect.objectContaining({
-                amount: 24,
-                authorityName: "NOVA",
-                authorityRef: "NOVA",
-                currency: "CHF",
-                id: "fp-1",
-                netAmount: 22.28,
-                travelClass: "second",
-              }),
-            ],
-            toLegId: "2",
-          },
-        ],
+        results: [{ fromLegId: "2", products, toLegId: "2" }],
         source: "ojpfare",
+        // The classes are two choices for one ride, not two tickets.
+        transfers: [{ legProducts: [[products]] }],
       }),
     );
     const itinerary = nth(plan?.itineraries ?? [], 0);
@@ -1686,6 +1697,21 @@ describe("OJP cancellations without a GTFS-RT update", () => {
       return defaultImpl(input, init);
     });
   }
+
+  it("names where an arriving service comes from", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      stopEvent: STOP_EVENT_RESPONSE_XML.replace(
+        "<ServiceDeparture>",
+        "<ServiceArrival><TimetabledTime>2025-02-03T14:46:00Z</TimetabledTime></ServiceArrival><ServiceDeparture>",
+      ).replace(
+        "<DestinationText>",
+        "<OriginText><Text>Basel</Text></OriginText><DestinationText>",
+      ),
+    });
+    const arrival = nth(await provider.getArrivals("otdch:8507000", 30), 0);
+    expect(arrival).toMatchObject({ headsign: "Basel", scheduledAt: "2025-02-03T14:46:00Z" });
+  });
 
   it("marks a departure whose OJP service is cancelled", async () => {
     const provider = await loadProvider();

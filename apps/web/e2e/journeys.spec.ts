@@ -182,7 +182,7 @@ test.describe("phone journeys", () => {
     );
     await page.goto(DIRECTIONS_URL.replace("driving", "transit"));
     await expect(page.getByText("Timetable data from 45 minutes ago")).toBeInViewport();
-    await expect(page.getByText(/1 transfer · 200 m walk/)).toBeInViewport();
+    await expect(page.getByText(/1 transfer, 200 m walk/)).toBeInViewport();
     await page.getByRole("button", { name: "Start", exact: true }).last().tap();
     const board = page.getByRole("button", { name: "I'm on board" });
     const alight = page.getByRole("button", { name: "I've got off" });

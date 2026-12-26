@@ -7,7 +7,6 @@ import {
 } from "@openmapx/core";
 import { isPlausibleNlSearch } from "@openmapx/integration-framework";
 import type { SemanticCategoryDocument } from "@openmapx/presets";
-import { looksLikeProperName } from "./providers/keyword.js";
 import type { SemanticCategoryIndex } from "./semantic-category-index.js";
 import {
   type SemanticCalibration,
@@ -99,6 +98,112 @@ export function looksLikeAddressOrCodeIntent(query: string): boolean {
     return true;
   }
   return /^(?:[A-Z]\d+|[A-Z]\d{1,3})\s+(?:exit|ausfahrt)\s+\d+$/i.test(value);
+}
+
+/** Words that say what is searched rather than what it is called. */
+const DESCRIPTIVE_WORDS = new RegExp(
+  `\\b(?:${[
+    "coffee|cafe|café|espresso|latte",
+    "restaurant|food|eat|dinner|lunch|dining",
+    "bar|pub|beer|wine|drinks?",
+    "pharmacy|chemist|drugstore",
+    "hotel|hostel|motel|accommodation",
+    "museum|gallery|hospital|emergency room|er|park|garden",
+    "supermarket|grocery|groceries|atm|cash machine",
+    "fuel|petrol|gas station|gasoline",
+    "charging|ev charger|charge my (?:car|ev)|parking|car park",
+    "outdoor|terrace|patio|outside seating|wifi|wi-fi|internet",
+    "wheelchair|accessible|step.?free",
+    "vegan|vegetarian|halal|takeaway|take.?out|delivery",
+  ].join("|")})\\b`,
+  "g",
+);
+
+// Generic nouns that commonly appear in category phrases; Title-case versions of these
+// do NOT indicate a proper name (e.g. "Coffee Shop", "Gas Station").
+const GENERIC_NOUNS = new Set([
+  "shop",
+  "store",
+  "station",
+  "market",
+  "hall",
+  "house",
+  "lot",
+  "centre",
+  "center",
+  "court",
+  "square",
+  "park",
+  "bar",
+  "pub",
+  "club",
+  "place",
+  "spot",
+  "area",
+  "point",
+]);
+
+// Common function words that add no name-signal.
+const STOPWORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "near",
+  "nearest",
+  "closest",
+  "by",
+  "with",
+  "and",
+  "or",
+  "in",
+  "on",
+  "at",
+  "me",
+  "my",
+  "open",
+  "now",
+  "to",
+  "of",
+  "for",
+  "around",
+  "close",
+]);
+
+/**
+ * Returns true when the query looks like a proper name (e.g. "Cafe Central", "Hotel Adlon")
+ * rather than a generic category phrase (e.g. "Coffee Shop", "Gas Station").
+ *
+ * A query is treated as a proper name only when, after excluding tokens whose
+ * positions are covered by a keyword match in the full query, or whose
+ * lowercased form is a generic noun or stopword, at least one Title-case token
+ * remains unaccounted for. Single-word queries are never suppressed.
+ */
+function looksLikeProperName(originalQuery: string): boolean {
+  const q = originalQuery.trim();
+  const tokens = q
+    .split(/\s+/)
+    .map((w) => w.replace(/^\p{P}+|\p{P}+$/gu, ""))
+    .filter(Boolean);
+
+  if (tokens.length < 2) return false;
+
+  const titleCaseTokens = tokens.filter((w) => /^\p{Lu}/u.test(w));
+  if (titleCaseTokens.length === 0) return false;
+
+  const lower = q.toLowerCase();
+  const covered = [...lower.matchAll(DESCRIPTIVE_WORDS)].map(
+    ({ index, 0: words }) => [index, index + words.length] as const,
+  );
+
+  const unrecognized = titleCaseTokens.filter((w) => {
+    const wLower = w.toLowerCase();
+    if (STOPWORDS.has(wLower) || GENERIC_NOUNS.has(wLower)) return false;
+    const idx = lower.indexOf(wLower);
+    if (idx !== -1 && covered.some(([s, e]) => idx >= s && idx + wLower.length <= e)) return false;
+    return true;
+  });
+
+  return unrecognized.length > 0;
 }
 
 export function looksLikeGermanProperName(

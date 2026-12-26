@@ -21,7 +21,7 @@
     "noPrice": "Kein Preis gemeldet",
     "priceAt": "Aktualisiert {at, date, short}, {at, time, short}",
     "service": "{service, select, self {Selbstbedienung} served {Bedienung} other {}}",
-    "servicePriceAt": "{service, select, self {Selbstbedienung} served {Bedienung} other {}} · aktualisiert {at, date, short}, {at, time, short}"
+    "servicePriceAt": "{service, select, self {Selbstbedienung} served {Bedienung} other {}}, aktualisiert {at, date, short}, {at, time, short}"
   },
   "fuel": {
     "e5": "E5 (Super 95)",
@@ -56,12 +56,12 @@
     "b30": "Diesel B30"
   },
   "summary": {
-    "priceList": "{scope, select, car {{prices}} hgv {{hgvPrices} (Lkw)} other {{prices} · {hgvPrices} (Lkw)}}",
+    "priceList": "{scope, select, car {{prices}} hgv {{hgvPrices} (Lkw)} other {{prices}, {hgvPrices} (Lkw)}}",
     "price": "{label} {amount}",
-    "priceAge": "{label} {amount} · {age}",
+    "priceAge": "{label} {amount} ({age})",
     "noGradePrice": "{label} –",
     "age": "{unit, select, minutes {{count} Min.} hours {{count} Std.} other {{count} Tg.}}",
-    "join": "{head} · {tail}",
+    "join": "{head}, {tail}",
     "grade": {
       "e5": "E5",
       "e10": "E10",

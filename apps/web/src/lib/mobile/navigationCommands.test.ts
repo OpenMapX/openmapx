@@ -194,6 +194,71 @@ describe("NativeNavigationCommands refusals", () => {
   });
 });
 
+describe("NativeNavigationCommands road route replacement", () => {
+  const conflict = async () => {
+    throw new NativeCommandError("revision-conflict");
+  };
+
+  it("sends the route again on the state a position moved the session to", async () => {
+    const { client, calls, answers, reply } = fakeClient();
+    let revision = 4;
+    answers.set("session.replace", conflict);
+    answers.set("snapshot.request", async () => {
+      revision = 5;
+      answers.set("session.replace", async () =>
+        reply("session.replaced", { sessionId: "s1", revision: 6 }),
+      );
+      return reply("snapshot.update");
+    });
+    const commands = new NativeNavigationCommands(client, () => ({ sessionId: "s1", revision }));
+
+    await expect(commands.replaceRoute({ any: 1 }, () => true)).resolves.toEqual({
+      sessionId: "s1",
+      revision: 6,
+    });
+    expect(calls.map((call) => [call.type, call.options.revision])).toEqual([
+      ["session.replace", 4],
+      ["snapshot.request", undefined],
+      ["session.replace", 5],
+    ]);
+  });
+
+  it("gives up after three conflicts, and at once on any other refusal", async () => {
+    const { client, calls, answers } = fakeClient();
+    const sent = () => calls.filter((call) => call.type === "session.replace").length;
+    const commands = new NativeNavigationCommands(client, acknowledged());
+
+    answers.set("session.replace", conflict);
+    await expect(commands.replaceRoute({}, () => true)).rejects.toMatchObject({
+      nativeCode: "revision-conflict",
+    });
+    expect(sent()).toBe(3);
+
+    answers.set("session.replace", async () => {
+      throw new BridgeError("timeout");
+    });
+    await expect(commands.replaceRoute({}, () => true)).rejects.toMatchObject({ code: "timeout" });
+    expect(sent()).toBe(4);
+    expect(nth(calls, calls.length - 1).type).toBe("snapshot.request");
+  });
+
+  it("sends nothing once the change is no longer wanted", async () => {
+    const { client, calls, answers, reply } = fakeClient();
+    const slow = deferred<unknown>();
+    answers.set("settings.update", () => slow.promise);
+    let wanted = true;
+    const commands = new NativeNavigationCommands(client, acknowledged());
+    const settings = commands.updateSettings({ voiceEnabled: false });
+    const replacing = commands.replaceRoute({}, () => wanted);
+    wanted = false;
+    slow.settle(reply("snapshot.update"));
+
+    await settings;
+    await expect(replacing).rejects.toBeInstanceOf(CommandError);
+    expect(calls.map((call) => call.type)).toEqual(["settings.update"]);
+  });
+});
+
 describe("NativeNavigationCommands serialization", () => {
   it("runs mutations one at a time", async () => {
     const { client, calls, answers, reply } = fakeClient();

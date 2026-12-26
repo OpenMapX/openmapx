@@ -2166,6 +2166,9 @@
           "addressEvidence?": {
             "signature": "AddressEvidence | undefined"
           },
+          "boundingBox?": {
+            "signature": "BBox | undefined"
+          },
           "brand?": {
             "signature": "BrandSummary | undefined"
           },
@@ -2304,6 +2307,9 @@
           "aliases?": {
             "signature": "string[] | undefined"
           },
+          "boundingBox?": {
+            "signature": "BBox | undefined"
+          },
           "confidence": {
             "signature": "number"
           },
@@ -2357,6 +2363,9 @@
           },
           "addressEvidence?": {
             "signature": "AddressEvidence | undefined"
+          },
+          "boundingBox?": {
+            "signature": "BBox | undefined"
           },
           "brand?": {
             "signature": "BrandSummary | undefined"
@@ -3930,7 +3939,7 @@
       },
       "CATEGORY_FILTERS": {
         "kind": "const",
-        "signature": "Record<string, OsmFilter[]>"
+        "signature": "Record<string, CategoryFilter[]>"
       },
       "CategoryDefinition": {
         "kind": "interface",
@@ -10668,6 +10677,21 @@
       "kind": "type",
       "signature": "{ id: string; labelKey: string; minimum: number; maximum: null | number; color: string; rasterValue?: number | undefined; }"
     },
+    "CategoryFilter": {
+      "kind": "interface",
+      "members": {
+        "key": {
+          "signature": "string"
+        },
+        "tags?": {
+          "signature": "Readonly<Record<string, string>> | undefined"
+        },
+        "value": {
+          "signature": "string"
+        }
+      },
+      "signature": "extends OsmFilter"
+    },
     "CoherenceIdentity": {
       "kind": "type",
       "signature": "{ basis: \"ground\"; providerId: string; providerLocationId: string; spatialSupportId: string; } | { basis: \"hybrid\" | \"model\"; providerId: string; modelRunId: string; gridCellId: string; verticalLevel: string; spatialSupportId: string; } | { basis: AirQualityBasis; providerId: string; aggregateId: string; spatialSupportId: string; }"
@@ -11431,6 +11455,9 @@
         "nextChange?": {
           "signature": "OpeningHoursChange | undefined"
         },
+        "openEnd?": {
+          "signature": "true | undefined"
+        },
         "text?": {
           "signature": "string | undefined"
         },
@@ -11446,8 +11473,14 @@
         "from": {
           "signature": "string"
         },
+        "openEnd?": {
+          "signature": "true | undefined"
+        },
         "to": {
           "signature": "string"
+        },
+        "unknown?": {
+          "signature": "undefined | { comment?: string | undefined; }"
         }
       },
       "signature": ""

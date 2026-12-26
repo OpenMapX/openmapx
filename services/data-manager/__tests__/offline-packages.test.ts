@@ -596,7 +596,11 @@ describe("offline package generation", () => {
   });
 
   it("keeps invalid-request metadata cardinality bounded under sustained unique input", async () => {
-    const dataDir = createDataDir();
+    // Invalid requests must never start extraction or need an on-disk source.
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-offline-packages-"));
+    roots.push(dataDir);
+    let now = 0;
+    const limit = 25;
     const generator = new OfflinePackageGenerator({
       source: () => ({
         descriptor: sourceDescriptor,
@@ -605,25 +609,22 @@ describe("offline package generation", () => {
         packageRoot: join(dataDir, "offline-packages"),
       }),
       storage: new OfflinePackageStorage(join(dataDir, "offline-packages")),
-      maxTrackedJobs: 25,
+      maxTrackedJobs: limit,
+      clock: () => new Date(now++),
     });
     const ids: string[] = [];
 
-    for (let index = 0; index < 500; index++) {
+    for (let index = 0; index < 2 * limit + 1; index++) {
       const result = await generator.prepare(principal, {
         ...request,
         bbox: { west: -10 - index, south: 1, east: 2, north: 2 },
       });
+      expect(result).toMatchObject({ status: "failed", errorCode: "INVALID_REQUEST" });
       ids.push(result.jobId);
     }
 
     const retained = await Promise.all(ids.map((id) => generator.getJob(principal, id)));
-    expect(retained.filter((job) => job !== undefined)).toHaveLength(25);
-    expect(await generator.getJob(principal, ids[0] ?? "")).toBeUndefined();
-    expect(await generator.getJob(principal, ids.at(-1) ?? "")).toMatchObject({
-      status: "failed",
-      errorCode: "INVALID_REQUEST",
-    });
+    expect(retained.flatMap((job) => (job ? [job.jobId] : []))).toEqual(ids.slice(-limit));
   });
 
   it("rejects excess queued work without allocating another tracked job", async () => {

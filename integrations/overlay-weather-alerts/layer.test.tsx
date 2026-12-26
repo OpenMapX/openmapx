@@ -1,3 +1,4 @@
+import { ALERT_DISPLAY_MAX_AGE_MS } from "@openmapx/core";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
@@ -40,7 +41,7 @@ vi.mock("maplibre-gl", () => ({
   },
 }));
 
-import { ALERT_DISPLAY_MAX_AGE_MS, WeatherAlertLayer } from "./map-layer";
+import { WeatherAlertLayer } from "./map-layer";
 
 const SOURCE_ID = "openmapx-weather-alerts-source";
 const T = Date.parse("2026-10-09T12:00:00Z");

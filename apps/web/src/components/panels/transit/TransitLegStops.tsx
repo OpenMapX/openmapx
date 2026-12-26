@@ -75,7 +75,7 @@ export function TransitLegStops({
         <Typography
           variant="caption"
           sx={{
-            color: "text.disabled",
+            color: "text.secondary",
           }}
         >
           {label}

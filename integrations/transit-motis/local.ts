@@ -265,7 +265,7 @@ export function setupLocal(
       },
       vehiclePositions: false,
       vehicleJourney: true,
-      alerts: { byStop: false, byRoute: false, byBbox: false },
+      alerts: { byStop: true, byRoute: false, byBbox: false },
       facilities: false,
       reachability: { estimatedSurface: true, exactPointChecks: true },
     },
@@ -418,6 +418,13 @@ export function setupLocal(
       }
       const transitousInstance = requireHostedFallback();
       return wrapTransitousRT(await motis.getArrivals(transitousInstance, cloudId, min));
+    },
+    async getAlertsForStop(id) {
+      if (await isMotisReachableCached()) {
+        return wrapLocalRT(await motis.getStopAlerts(motisLocalInstance, withPrefix(id, "ms:")));
+      }
+      const transitousInstance = requireHostedFallback();
+      return wrapTransitousRT(await motis.getStopAlerts(transitousInstance, withPrefix(id, "mo:")));
     },
     async searchStopsByName(q, limit, context) {
       const lim = limit ?? 10;

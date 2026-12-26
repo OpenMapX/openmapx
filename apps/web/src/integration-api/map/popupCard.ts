@@ -68,7 +68,7 @@ function attributionText(raw: unknown): string {
     const parsed = parseLicensing(o.licensing);
     const licensing = parsed && creditLicensing(parsed);
     const license = licensing ? formatLicensing(licensing, { scopes: DISPLAY_LICENSE_SCOPES }) : "";
-    return provider && license ? `${provider} · ${license}` : provider || license;
+    return provider && license ? `${provider}, ${license}` : provider || license;
   }
   return "";
 }

@@ -179,6 +179,8 @@ export interface FasterRouteProposal {
   alternatives: Route[];
   /** Exact requested itinerary for this replacement, including its captured origin. */
   destinationWaypoints?: LngLat[];
+  /** The routing source that planned it. */
+  provider?: string;
   savedSeconds: number;
   proposedAtMs: number;
 }
@@ -334,18 +336,15 @@ interface NavigationState {
   /** Switch the followed route to one of `routes` (an alternative shown on the map). */
   selectRoute: (index: number) => void;
   /**
-   * Swap in a freshly-planned route that now routes through a newly-added stop,
-   * persisting the new waypoint list so later reroutes keep the stop. Clears
-   * stale progress like a reroute.
+   * Swap in a freshly-planned route after a stop was added or left out,
+   * persisting the new waypoint list and journey so later reroutes keep the
+   * change. Clears stale progress like a reroute.
    */
-  addStop: (
+  changeStops: (
     route: Route,
     waypoints: LngLat[],
     provider?: string,
-    insertion?: {
-      index: number;
-      waypoint: JourneyIntent["waypoints"][number];
-    },
+    journey?: JourneyIntent | null,
   ) => void;
   startTransitNavigation: (
     itinerary: TripItinerary,
@@ -714,31 +713,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         ...(s.status === "rerouting" ? { status: "navigating" as const } : {}),
       };
     }),
-  addStop: (route, waypoints, provider, insertion) =>
-    transitionRoute(set, (s) => {
-      let journey = s.journey;
-      if (journey && insertion) {
-        // The active route starts at the current fix. Count back from the final
-        // stop so the frozen plan keeps every stop already passed.
-        const index = journey.waypoints.length + 1 - waypoints.length + insertion.index;
-        const stops = [...journey.waypoints];
-        const schedules = journey.schedules?.slice();
-        stops.splice(index, 0, insertion.waypoint);
-        schedules?.splice(index, 0, null);
-        journey = { ...journey, waypoints: stops, schedules };
-      }
-      return {
-        journey,
-        status: "navigating",
-        route,
-        routes: [route],
-        activeRouteIndex: 0,
-        destinationWaypoints: waypoints,
-        routeProvider: provider ?? s.routeProvider,
-        routeSelectionIntent: "userSelected",
-        roadConditionImpact: null,
-      };
-    }),
+  changeStops: (route, waypoints, provider, journey) =>
+    transitionRoute(set, (s) => ({
+      journey: journey ?? s.journey,
+      status: "navigating",
+      route,
+      routes: [route],
+      activeRouteIndex: 0,
+      destinationWaypoints: waypoints,
+      routeProvider: provider ?? s.routeProvider,
+      routeSelectionIntent: "userSelected",
+      roadConditionImpact: null,
+    })),
   startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({
@@ -988,6 +974,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         route: proposal.route,
         destinationWaypoints: proposal.destinationWaypoints ?? s.destinationWaypoints,
         routes: [proposal.route, ...proposal.alternatives],
+        routeProvider: proposal.provider ?? s.routeProvider,
         activeRouteIndex: 0,
         routeSelectionIntent: routeIntent ?? s.routeSelectionIntent,
         roadConditionImpact: null,
@@ -1045,9 +1032,14 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       return "duplicate";
     }
     // A full snapshot replaces whatever browser read model a stale session
-    // left behind.
+    // left behind. What the driver did on the page during this trip stays:
+    // native does not know of it.
     const patch = nativeStatePatch(projection);
-    resetSession(set, () => patch);
+    const kept = sameSession && {
+      cameraMode: current.cameraMode,
+      fasterRouteSuppressed: current.fasterRouteSuppressed,
+    };
+    resetSession(set, () => ({ ...kept, ...patch }));
     return "applied";
   },
 

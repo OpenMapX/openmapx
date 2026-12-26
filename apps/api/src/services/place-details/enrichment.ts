@@ -1,7 +1,7 @@
 import { fetchOsmBoundary } from "@integrations/geocoding/place-lookup";
 import {
-  deduplicatePhotos,
   getPhotoProviders,
+  mergePlacePhotos,
   type PhotoProviderSource,
   searchHeroPhotos,
 } from "@integrations/photos/orchestrator";
@@ -157,7 +157,7 @@ export async function enrichPlace(
     ...knowledge
   } = knowledgeResult;
   const enriched = foldExternalIdsIntoPlace(place, externalIds);
-  const photos = deduplicatePhotos([...heroPhotos, ...(knowledgePhotos ?? [])]);
+  const photos = mergePlacePhotos(place.osmTags, heroPhotos, knowledgePhotos ?? []);
   const result: Place = {
     ...enriched,
     ...knowledge,

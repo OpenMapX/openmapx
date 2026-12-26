@@ -78,7 +78,7 @@ export function ExitSignStrip({ sign, country, size = "banner", hideHeadline = f
           variant={size === "banner" ? "body2" : "caption"}
           sx={{ whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
         >
-          {headline.join(" · ")}
+          {headline.join(", ")}
         </Typography>
       )}
     </Box>
