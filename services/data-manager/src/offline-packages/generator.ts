@@ -574,12 +574,19 @@ export class OfflinePackageGenerator {
     }
   }
 
-  private async removeUnreferencedPackage(packageId: string): Promise<OfflinePackageRemoval> {
+  private async removeUnreferencedPackage(
+    packageId: string,
+    staleBeforeMs?: number,
+  ): Promise<OfflinePackageRemoval> {
     try {
-      const result = await this.accounting.removeUnreferencedArtifact(packageId, {
-        readManifest: (id) => this.storage.readPublishedManifest(id),
-        remove: (id) => this.storage.removePackage(id),
-      });
+      const result = await this.accounting.removeUnreferencedArtifact(
+        packageId,
+        {
+          readManifest: (id) => this.storage.readPublishedManifest(id),
+          remove: (id) => this.storage.removePackage(id),
+        },
+        staleBeforeMs,
+      );
       if (result.status === "failed")
         this.logger?.warn("offline-package.cleanup.failed", { packageId, error: result.message });
       return result;
@@ -590,45 +597,36 @@ export class OfflinePackageGenerator {
     }
   }
 
-  private async ensureCapacity(datasetVersion: string): Promise<void> {
+  private async ensureCapacity(): Promise<void> {
     const packages = await this.storage.listPublishedPackages();
-    let usage = {
-      packageCount: packages.length,
-      byteLength: packages.reduce((total, item) => total + item.byteLength, 0),
-    };
+    let packageCount = packages.length;
+    let byteLength = packages.reduce((total, item) => total + item.byteLength, 0);
+    const overBudget = () =>
+      packageCount >= this.maxPackageCount ||
+      byteLength + this.maxPackageBytes > this.maxPackageBytesTotal;
 
-    // Retain the newest package for the current dataset. Older immutable
-    // packages are safe eviction candidates when the configured package budget
-    // is reached; active archive streams are protected by storage itself.
-    const newestCurrent = packages
-      .filter((item) => item.manifest.dataset.version === datasetVersion)
-      .sort((a, b) =>
-        b.manifest.dataset.generatedAt.localeCompare(a.manifest.dataset.generatedAt),
-      )[0]?.manifest.packageId;
-    const candidates = packages
-      .filter((item) => item.manifest.packageId !== newestCurrent)
-      .sort(
-        (a, b) =>
-          a.manifest.dataset.generatedAt.localeCompare(b.manifest.dataset.generatedAt) ||
-          a.manifest.packageId.localeCompare(b.manifest.packageId),
-      );
-
-    let candidateIndex = 0;
-    while (
-      usage.packageCount >= this.maxPackageCount ||
-      usage.byteLength + this.maxPackageBytes > this.maxPackageBytesTotal
-    ) {
-      const candidate = candidates[candidateIndex++];
-      if (!candidate) {
-        throw new Error("offline package capacity: configured package budget is full");
+    // Devices keep their own copy, so a package makes room once its download had
+    // as long as its job is kept. Packages without a reference go first. Storage
+    // itself protects an archive that is being downloaded.
+    const staleBeforeMs = this.clock().getTime() - this.terminalJobRetentionMs;
+    let candidates = packages;
+    for (const before of [undefined, staleBeforeMs]) {
+      const kept: typeof candidates = [];
+      for (const candidate of candidates) {
+        const removal = overBudget()
+          ? await this.removeUnreferencedPackage(candidate.manifest.packageId, before)
+          : undefined;
+        if (removal?.status !== "removed" && removal?.status !== "absent") {
+          kept.push(candidate);
+          continue;
+        }
+        packageCount -= 1;
+        byteLength -= candidate.byteLength;
       }
-      const removed = await this.removeUnreferencedPackage(candidate.manifest.packageId);
-      if (removed.status !== "removed" && removed.status !== "absent") continue;
-      usage = {
-        packageCount: usage.packageCount - 1,
-        byteLength: usage.byteLength - candidate.byteLength,
-      };
+      candidates = kept;
     }
+    if (overBudget())
+      throw new Error("offline package capacity: configured package budget is full");
 
     const freeBytes = this.storage.freeBytes?.();
     if (freeBytes !== undefined && freeBytes - this.minFreeBytes < this.maxPackageBytes * 2) {
@@ -669,7 +667,7 @@ export class OfflinePackageGenerator {
       if (!sameSourceDescriptor(job.request.source, source.descriptor)) {
         throw new Error("offline package source changed after preparation; prepare the area again");
       }
-      await this.ensureCapacity(source.descriptor.datasetVersion);
+      await this.ensureCapacity();
       temporaryPath = this.storage.temporaryArchivePath(job.jobId);
       if (this.closed) throw new Error("Offline package generator closed");
       const result = await this.extractor({
