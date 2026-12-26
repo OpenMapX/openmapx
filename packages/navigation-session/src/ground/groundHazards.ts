@@ -1,6 +1,7 @@
 import {
   CAMERA_RESTRICTED_COUNTRIES,
   countriesBetweenMeters,
+  cumulativeDistances,
   formatIncidentAnnouncement,
   formatMeasurementDistance,
   type GroundMobileSession,
@@ -110,12 +111,23 @@ export function applyGroundHazards(
     ...withIncidents(held, outcome.incidents),
     alerts: merged(held?.alerts ?? [], outcome.alerts),
   };
+  const { hazardsAsked, ...payload } = session.payload;
+  // The route's countries can become known while the request is under way. Where
+  // they turn out to have a gap, the next one looks them up.
+  const routeMeters = cumulativeDistances(startPackage.route.geometry).at(-1) ?? 0;
+  const unanswered = outcome.alerts.items.some(
+    (alert) => !alert.countries && needsCountries(alert, session.payload, routeMeters),
+  );
   return {
     session: {
       ...session,
       revision: session.revision + 1,
       updatedAtMs: nowMs,
-      payload: { ...session.payload, startPackage: { ...startPackage, hazards } },
+      payload: {
+        ...payload,
+        startPackage: { ...startPackage, hazards },
+        ...(hazardsAsked && !unanswered && { hazardsAsked }),
+      },
     },
     effects: [{ kind: "publish-snapshot", immediate: true }],
   };
@@ -174,8 +186,22 @@ export function cameraStretch(camera: { alongMeters: number }, routeMeters: numb
   };
 }
 
+/** Whether the traveller wants a camera whose countries have to be looked up: the route's have a gap there. */
+export function needsCountries(
+  alert: Pick<RoadAlert, "type" | "alongMeters">,
+  along: Along,
+  routeMeters: number,
+): boolean {
+  if (alert.type !== "speed_camera" || !wantsCameras(along)) return false;
+  const known = knownCountries(
+    along.startPackage.routeCountries,
+    cameraStretch(alert, routeMeters),
+  );
+  return known?.includes(null) ?? false;
+}
+
 /** The countries of a stretch, or null while the route's are not known that far. */
-export function knownCountries(
+function knownCountries(
   spans: readonly RouteCountrySpan[] | undefined,
   { fromMeters, toMeters }: { fromMeters: number; toMeters: number },
 ): (string | null)[] | null {

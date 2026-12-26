@@ -142,6 +142,33 @@ describe("applyGroundHazards", () => {
     });
   });
 
+  it("asks again for a camera when the countries on the way to it turned out unknown meanwhile", () => {
+    const askedAgain = (countryCode: string | null, extra = {}, speedCameraAlerts = true) => {
+      const { session } = askForHazards(
+        drivingAt(0, {
+          settings: { speedCameraAlerts },
+          guided: { routeCountries: [{ fromMeters: 0, toMeters: 100_000, countryCode }] },
+        }),
+        NOW,
+      );
+      const mutation = applyGroundHazards(
+        session,
+        {
+          ok: true,
+          requestId: routeIdOf(session),
+          sessionId: session.sessionId,
+          alerts: { items: [camera(2_000, extra)], complete: true },
+        },
+        NOW,
+      );
+      return askForHazards(mutation?.session as GroundMobileSession, NOW).effects.length > 0;
+    };
+    expect(askedAgain(null)).toBe(true);
+    expect(askedAgain(null, { countries: [null, null] })).toBe(false);
+    expect(askedAgain(null, {}, false)).toBe(false);
+    expect(askedAgain("AT")).toBe(false);
+  });
+
   it("drops an answer for another route, another trip, or a trip that ended", () => {
     const session = drivingAt(0);
     expect(apply(session, { requestId: "another" })).toBeUndefined();

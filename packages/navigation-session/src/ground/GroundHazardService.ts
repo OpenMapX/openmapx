@@ -24,9 +24,8 @@ import { RemoteRequests, type RequestGivenUp } from "../remoteRequests";
 import {
   cameraStretch,
   INCIDENT_LOOKAHEAD_METERS,
-  knownCountries,
   MAX_ALERT_APPROACH_METERS,
-  wantsCameras,
+  needsCountries,
   wantsIncidents,
 } from "./groundHazards";
 
@@ -160,20 +159,19 @@ export class GroundHazardService {
     alerts: RoadAlert[],
     signal: AbortSignal,
   ): Promise<MapAlert[]> {
-    if (!wantsCameras(session.payload)) return alerts;
-    const { route, routeCountries, hazards } = session.payload.startPackage;
+    const { route, hazards } = session.payload.startPackage;
     const geometry = route.geometry as LngLat[];
     const cum = cumulativeDistances(geometry);
+    const routeMeters = cum.at(-1) ?? 0;
     const countryAt = (point: LngLat) =>
       fetchCountry(point, this.client, { signal }).catch(() => null);
     return Promise.all(
       alerts.map(async (alert) => {
-        if (alert.type !== "speed_camera") return alert;
-        const stretch = cameraStretch(alert, cum.at(-1) ?? 0);
-        if (!knownCountries(routeCountries, stretch)?.includes(null)) return alert;
+        if (!needsCountries(alert, session.payload, routeMeters)) return alert;
         const before = hazards?.alerts.find(({ id }) => id === alert.id)?.countries;
         if (before && !before.includes(null)) return { ...alert, countries: before };
-        const approach = positionAt(geometry, cum, stretch.approachMeters).point;
+        const { approachMeters } = cameraStretch(alert, routeMeters);
+        const approach = positionAt(geometry, cum, approachMeters).point;
         return {
           ...alert,
           countries: await Promise.all([countryAt(approach), countryAt(alert.coord)]),
