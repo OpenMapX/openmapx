@@ -326,12 +326,16 @@ describe("reroute guards on the native session", () => {
     expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
   });
 
-  it("drops a request that a clock set back puts in the future", async () => {
-    await relaunchWithUnansweredReroute();
-    harness.phone.clock.setBack(5_000);
+  it.each([
+    ["", 5_000],
+    [" and before the start of the trip", 600_000],
+  ])("drops a request that a clock set back puts in the future%s", async (_, ms) => {
+    const { sessionId } = await relaunchWithUnansweredReroute();
+    harness.phone.clock.setBack(ms);
     await harness.setVisible(true);
     await harness.elapse(0);
 
+    expect((await ground()).sessionId).toBe(sessionId);
     expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
   });
 

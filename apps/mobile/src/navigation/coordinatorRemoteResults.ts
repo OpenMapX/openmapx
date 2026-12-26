@@ -96,7 +96,8 @@ export async function commitOverdueReroute(
       session: {
         ...session,
         revision: session.revision + 1,
-        updatedAtMs: now,
+        // A clock set back can put this before the start, which no session allows.
+        updatedAtMs: Math.max(session.updatedAtMs, now),
         payload: { ...session.payload, reroute },
       },
       effects: [{ kind: "publish-snapshot", immediate: true }],
