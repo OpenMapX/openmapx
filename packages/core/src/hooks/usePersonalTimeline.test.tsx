@@ -130,9 +130,10 @@ describe("personal timeline hooks", () => {
     const { result, rerender } = renderHook(
       ({ date }) => {
         const connection = useTimelineConnection("user-a").data?.connection?.timeZone;
-        const read = usePersonalTimelineDay("user-a", date, connection ?? "", !!connection).data;
-        if (read) shown.add(`${connection} ${read.timeZone}`);
-        return read?.timeZone;
+        const query = usePersonalTimelineDay("user-a", date, connection ?? "", !!connection);
+        if (query.data) shown.add(`${connection} ${query.data.timeZone}`);
+        if (query.error) shown.add(`error ${query.error.code}`);
+        return query.data?.timeZone;
       },
       { wrapper: wrapperWith(client), initialProps: { date: day.date } },
     );
@@ -141,29 +142,49 @@ describe("personal timeline hooks", () => {
     await waitFor(() => expect(result.current).toBe("Etc/UTC"));
     expect(get).toHaveBeenCalledTimes(3);
 
-    // A day reveals the change: the connection is read again, the day is not.
+    // A day reveals the change: the connection is read again, then the day for its new time zone.
     timeZone = "Asia/Tokyo";
     rerender({ date: "2026-08-03" });
     await waitFor(() => expect(result.current).toBe("Asia/Tokyo"));
-    expect(get).toHaveBeenCalledTimes(5);
-    rerender({ date: day.date });
-    await waitFor(() => expect(result.current).toBe("Asia/Tokyo"));
     expect(get).toHaveBeenCalledTimes(6);
+    const days = [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day"];
+    expect(client.getQueryData([...days, "Etc/UTC", "2026-08-03"])).toBeUndefined();
+    expect(
+      client.getQueryCache().find({ queryKey: [...days, "Asia/Tokyo", "2026-08-03"] })?.gcTime,
+    ).toBe(300_000);
 
-    // The connection reveals it: a day read a moment ago is read again.
-    timeZone = "Europe/Berlin";
+    // The connection reveals it: the day is read again, also if this time zone is an earlier one.
+    timeZone = "Etc/UTC";
     await act(() =>
       client.invalidateQueries({
         queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "connection"],
       }),
     );
-    await waitFor(() => expect(result.current).toBe("Europe/Berlin"));
+    await waitFor(() => expect(result.current).toBe("Etc/UTC"));
     expect(get).toHaveBeenCalledTimes(8);
-    expect([...shown]).toEqual([
-      "Etc/UTC Etc/UTC",
-      "Asia/Tokyo Asia/Tokyo",
-      "Europe/Berlin Europe/Berlin",
-    ]);
+    expect([...shown]).toEqual(["Etc/UTC Etc/UTC", "Asia/Tokyo Asia/Tokyo"]);
+  });
+
+  it("reports a day in another time zone as unavailable if the connection keeps the old one", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockImplementation((async (path: string) =>
+        path === API_ENDPOINTS.timelineConnection ? connected : day) as never);
+    const { result } = renderHook(
+      () => {
+        useTimelineConnection("user-a");
+        return usePersonalTimelineDay("user-a", day.date, "Asia/Tokyo", true);
+      },
+      { wrapper: wrapperWith(client) },
+    );
+
+    await waitFor(() =>
+      expect(result.current.error).toMatchObject({ code: "TIMELINE_UPSTREAM_UNAVAILABLE" }),
+    );
+    expect(result.current.data).toBeUndefined();
+    const dayReads = get.mock.calls.filter(([path]) => path !== API_ENDPOINTS.timelineConnection);
+    expect(dayReads).toHaveLength(2);
   });
 
   it("invalidates all connection/day queries after connect and test", async () => {

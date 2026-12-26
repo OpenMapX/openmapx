@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { act, createFakeMap, type FakeMap, render } from "@/test";
 
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+
 let fake: FakeMap;
 const fitBounds = vi.fn();
 const dayHook = vi.fn();
@@ -98,6 +100,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   }),
 }));
 
+import { TimelinePanelContent } from "@/components/panels/timeline/TimelinePanelContent";
 import {
   PERSONAL_TIMELINE_TRACKS_LAYER_ID,
   PERSONAL_TIMELINE_TRACKS_SOURCE_ID,
@@ -190,6 +193,31 @@ describe("TimelineMapLayer", () => {
     expect(fake.state.sources.has(PERSONAL_TIMELINE_VISITS_SOURCE_ID)).toBe(true);
   });
 
+  it("turns to the next day together with the panel", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T21:59:50.000Z"));
+    useSidebarStore.getState().openSidebar(PANEL.TIMELINE);
+    render(<TimelineMapLayer />);
+    const panel = render(<TimelinePanelContent />);
+    const inPanel = panel.getByLabelText("timeline.datePicker");
+    expect(inPanel).toHaveValue("2026-08-09");
+    fitBounds.mockClear();
+
+    // Midnight in Berlin passes, and only the panel renders again.
+    vi.setSystemTime(new Date("2026-08-09T22:00:05.000Z"));
+    queryState.day = { ...queryState.day, data: day("2026-08-10", [10, 40, 12, 42]) };
+    panel.rerender(<TimelinePanelContent />);
+    expect(inPanel).toHaveValue("2026-08-09");
+    expect(fitBounds).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(inPanel).toHaveValue("2026-08-10");
+    expect(fitBounds.mock.lastCall?.[0]).toEqual([
+      [10, 40],
+      [12, 42],
+    ]);
+  });
+
   it("does not call the day hook until an active readable connection exists", () => {
     queryState.connection = {
       data: {
@@ -213,7 +241,7 @@ describe("TimelineMapLayer", () => {
     render(<TimelineMapLayer />);
 
     expect(connectionHook).toHaveBeenCalledWith("user-a");
-    expect(dayHook).not.toHaveBeenCalled();
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-08-10", "Europe/Berlin", false);
     expect(fake.state.sources.size).toBe(0);
     expect(fake.state.layers.size).toBe(1);
     expect(fake.state.handlers.get("click")?.size ?? 0).toBe(0);

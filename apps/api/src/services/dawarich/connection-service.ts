@@ -44,11 +44,6 @@ export class TimelineConnectionError extends Error {
 export interface TimelineConnectionStore {
   findByUserId(userId: string): Promise<PersonalTimelineConnectionRow | null>;
   replaceForUser(row: PersonalTimelineConnectionRow): Promise<PersonalTimelineConnectionRow>;
-  updateForUser(
-    userId: string,
-    updates: Partial<PersonalTimelineConnectionRow>,
-    expectedEncryptedApiKey?: string,
-  ): Promise<PersonalTimelineConnectionRow | null>;
   recordFailureForUser(
     userId: string,
     expectedEncryptedApiKey: string,
@@ -118,26 +113,6 @@ export class DrizzleTimelineConnectionStore implements TimelineConnectionStore {
       if (!saved) throw new Error("Timeline connection upsert returned no row");
       return saved;
     });
-  }
-
-  async updateForUser(
-    userId: string,
-    updates: Partial<PersonalTimelineConnectionRow>,
-    expectedEncryptedApiKey?: string,
-  ): Promise<PersonalTimelineConnectionRow | null> {
-    const [row] = await db
-      .update(personalTimelineConnection)
-      .set(updates)
-      .where(
-        expectedEncryptedApiKey
-          ? and(
-              eq(personalTimelineConnection.userId, userId),
-              eq(personalTimelineConnection.apiKeyCiphertext, expectedEncryptedApiKey),
-            )
-          : eq(personalTimelineConnection.userId, userId),
-      )
-      .returning();
-    return row ?? null;
   }
 
   async recordFailureForUser(
@@ -515,8 +490,10 @@ export class TimelineConnectionService {
         apiKey: credential.apiKey,
       });
       const now = this.now();
-      await this.store.updateForUser(
+      // As for a day, a time zone that another request saved meanwhile is newer and stays.
+      await this.store.updateForSnapshot(
         userId,
+        credential.connectionSnapshot,
         {
           upstreamUserId: metadata.upstreamUserId,
           upstreamEmail: metadata.upstreamEmail,
@@ -527,7 +504,7 @@ export class TimelineConnectionService {
           validatedAt: now,
           updatedAt: now,
         },
-        row.apiKeyCiphertext,
+        credential.connectionSnapshot.timeZone,
       );
       await this.recordDisclosure?.({
         userId,

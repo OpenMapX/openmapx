@@ -101,15 +101,14 @@ export function usePersonalTimelineDay(
     queryKey: personalTimelineDayQueryKey(ownerId, timeZone, date),
     queryFn: async ({ signal }) => {
       const day = await getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal });
-      // Reading a day can reveal a time zone changed in Dawarich. The connection is then
-      // read again, and this day is kept for the time zone it will name.
-      if (day.timeZone !== timeZone) {
-        queryClient.setQueryData(personalTimelineDayQueryKey(ownerId, day.timeZone, date), day);
-        await queryClient.invalidateQueries({
-          queryKey: personalTimelineConnectionQueryKey(ownerId),
-        });
-      }
-      return day;
+      if (day.timeZone === timeZone) return day;
+      // The time zone was changed in Dawarich. Once the connection is read again and names the
+      // new one, the day is read for that instead. This happens during the pause before the
+      // retry below, so the error only shows if the connection still names the old one.
+      await queryClient.invalidateQueries({
+        queryKey: personalTimelineConnectionQueryKey(ownerId),
+      });
+      throw new PersonalTimelineApiError(503, "TIMELINE_UPSTREAM_UNAVAILABLE", null);
     },
     enabled,
     staleTime: 30_000,

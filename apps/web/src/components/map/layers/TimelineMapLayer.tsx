@@ -11,7 +11,7 @@ import {
 } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
-import { calendarDateInTimeZone } from "@/components/panels/timeline/TimelineDayHeader";
+import { useTimelineDate } from "@/components/panels/timeline/useTimelineDate";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -90,17 +90,10 @@ function buildTimelineLayerGroup(
   };
 }
 
-function ActiveTimelineGeometry({
-  ownerId,
-  date,
-  timeZone,
-}: {
-  ownerId: string;
-  date: string;
-  timeZone: string;
-}) {
+function ActiveTimelineGeometry({ ownerId, timeZone }: { ownerId: string; timeZone: string }) {
   const { fitBounds } = useMap();
-  const dayQuery = usePersonalTimelineDay(ownerId, date, timeZone, true);
+  const { date, today } = useTimelineDate(timeZone);
+  const dayQuery = usePersonalTimelineDay(ownerId, date, timeZone, date <= today);
   const selectedEntryId = usePersonalTimelineStore((state) => state.selectedEntryId);
   const selectEntry = usePersonalTimelineStore((state) => state.selectEntry);
   const day = dayQuery.data?.date === date ? dayQuery.data : null;
@@ -143,30 +136,18 @@ function ActiveTimelineGeometry({
   return null;
 }
 
-function ActiveTimelineConnection({
-  ownerId,
-  selectedDate,
-}: {
-  ownerId: string;
-  selectedDate: string | null;
-}) {
+function ActiveTimelineConnection({ ownerId }: { ownerId: string }) {
   const { data } = useTimelineConnection(ownerId);
   if (!data?.connected || !data.connection || data.connection.status === "invalid") return null;
-
-  const { timeZone } = data.connection;
-  const today = calendarDateInTimeZone(new Date(), timeZone);
-  const date = selectedDate ?? today;
-  if (date > today) return null;
-  return <ActiveTimelineGeometry ownerId={ownerId} date={date} timeZone={timeZone} />;
+  return <ActiveTimelineGeometry ownerId={ownerId} timeZone={data.connection.timeZone} />;
 }
 
 /** Temporary, read-only geometry for the active personal-timeline day. */
 export function TimelineMapLayer() {
   const active = useSidebarStore((state) => state.activeSidebarId === PANEL.TIMELINE);
-  const selectedDate = usePersonalTimelineStore((state) => state.selectedDate);
   const { data: session, isPending } = useSession();
   const ownerId = session?.user?.id ?? null;
 
   if (!active || isPending || !ownerId) return null;
-  return <ActiveTimelineConnection ownerId={ownerId} selectedDate={selectedDate} />;
+  return <ActiveTimelineConnection ownerId={ownerId} />;
 }
