@@ -420,6 +420,9 @@ export async function createForegroundNavigation(
         },
         stop: () => driver.stop(),
         updateProfile: async (profile) => {
+          // Starting is how a profile is applied, and only Resume may start a
+          // stream that recovery left stopped. It reads the profile it needs then.
+          if (heldByRecovery || !(await driver.isRunning())) return;
           const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           driver.setLocale?.(session?.locale ?? options.locale);
           await driver.start(profileFor(profile as LocationProfileKind, device.platform.os), {
