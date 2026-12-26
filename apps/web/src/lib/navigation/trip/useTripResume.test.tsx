@@ -26,9 +26,19 @@ const auth = vi.hoisted(() => ({ rendered: null as unknown, current: null as unk
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSession: () => auth.rendered,
-  authClient: { $store: { atoms: { session: { get: () => auth.current } } } },
+  authClient: {
+    $store: {
+      atoms: {
+        session: {
+          get value() {
+            return auth.current;
+          },
+        },
+      },
+    },
+  },
 }));
-const resume = vi.fn(async () => {});
+const resume = vi.fn(async (_sessionId: string, _wanted: () => boolean) => {});
 const runtime = { pageTrip: { resume } };
 vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
@@ -81,7 +91,7 @@ describe("useTripResume", () => {
     await waitFor(() => expect(result.current.pending).toEqual({ ownerId, session }));
     expect(resume).not.toHaveBeenCalled();
     act(() => result.current.accept());
-    expect(resume).toHaveBeenCalledWith(ownerId, session);
+    expect(resume).toHaveBeenCalledWith(session.sessionId, expect.any(Function));
   });
 
   it.each([
@@ -124,13 +134,36 @@ describe("useTripResume", () => {
     await waitFor(() => expect(kept.size).toBe(0));
   });
 
+  it.each<[string, (view: Awaited<ReturnType<typeof open>>) => void]>([
+    ["discards the trip", ({ result }) => result.current.discard()],
+    ["leaves", ({ unmount }) => unmount()],
+    [
+      "signs out",
+      ({ rerender }) => {
+        signIn(visitor);
+        rerender();
+      },
+    ],
+  ])("does not go on any more when the user %s meanwhile", async (_what, leave) => {
+    keepTrip("me");
+    const view = await open();
+    await waitFor(() => expect(view.result.current.pending).not.toBeNull());
+    // The code that guides is still being fetched.
+    resume.mockReturnValueOnce(new Promise(() => {}));
+    act(() => view.result.current.accept());
+    const wanted = resume.mock.calls[0]?.[1];
+    expect(wanted?.()).toBe(true);
+    act(() => leave(view));
+    expect(wanted?.()).toBe(false);
+  });
+
   it("forgets a trip that is discarded or too old", async () => {
     keepTrip("me");
     const { result, unmount } = await open();
     await waitFor(() => expect(result.current.pending).not.toBeNull());
     act(() => result.current.discard());
     expect(result.current.pending).toBeNull();
-    expect(kept.size).toBe(0);
+    await waitFor(() => expect(kept.size).toBe(0));
     unmount();
 
     keepTrip("me", 2 * 60 * 60_000);

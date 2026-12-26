@@ -4,16 +4,8 @@ import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useEffect, useRef } from "react";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
-import { groundNavigationSettings } from "./groundPackage";
+import { tripSettings } from "./groundPackage";
 import type { TripSettingsPatch } from "./tripCommands";
-
-function tripSettings(locale: string): TripSettingsPatch {
-  return {
-    ...groundNavigationSettings(),
-    units: useSettingsStore.getState().units,
-    locale: locale === "de" ? "de" : "en",
-  };
-}
 
 /**
  * Tells the trip under way about each setting that changes, wherever in the app

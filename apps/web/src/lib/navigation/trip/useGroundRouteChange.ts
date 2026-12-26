@@ -58,6 +58,8 @@ export function useGroundRouteChange() {
         destinationWaypoints: plan.waypoints,
         routeOptions: plan.options,
         routeProvider: store.routeProvider ?? undefined,
+        // The routes on offer were planned and assessed together.
+        roadConditionImpact: store.roadConditionImpact ?? undefined,
         journey: store.journey ?? undefined,
         routeSelectionIntent: "userSelected",
       });

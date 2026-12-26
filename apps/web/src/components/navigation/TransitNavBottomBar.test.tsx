@@ -18,8 +18,8 @@ vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
 }));
 
 /** What the trip knows of the stops of one vehicle. */
-const captureOf = (tripId: string, stops: object[]): TransitLegCapture => ({
-  legIndex: 0,
+const captureOf = (tripId: string, stops: object[], legIndex = 0): TransitLegCapture => ({
+  legIndex,
   tripId,
   capturedAtMs: 0,
   status: "captured",
@@ -63,7 +63,7 @@ describe("liveArrivalDelayMs", () => {
     { stopId: alight, expectedArrival: expected },
   ];
   const delay = (stops: object[], leg = legTo(alight)) =>
-    liveArrivalDelayMs([captureOf("bus", stops)], leg);
+    liveArrivalDelayMs([captureOf("bus", stops)], leg, 0);
 
   it("returns the positive delay when the bus runs late vs the plan", () => {
     // expectedArrival 8 min after the planned leg end.
@@ -84,10 +84,17 @@ describe("liveArrivalDelayMs", () => {
     expect(delay(loop)).toBe(7 * 60_000);
   });
 
+  it("tells two rides on the same vehicle apart", () => {
+    const captures = [3, 9].map((minutes, i) =>
+      captureOf("bus", stops(new Date(plannedMs + minutes * 60_000).toISOString()), i * 2),
+    );
+    expect(liveArrivalDelayMs(captures, legTo(alight), 2)).toBe(9 * 60_000);
+  });
+
   it("returns 0 when there is no live data, no matching stop, or no planned time", () => {
     const live = stops("2026-06-18T12:05:00.000Z");
-    expect(liveArrivalDelayMs([], legTo(alight))).toBe(0);
-    expect(liveArrivalDelayMs([captureOf("other", live)], legTo(alight))).toBe(0);
+    expect(liveArrivalDelayMs([], legTo(alight), 0)).toBe(0);
+    expect(liveArrivalDelayMs([captureOf("other", live)], legTo(alight), 0)).toBe(0);
     expect(delay(live, legTo("missing"))).toBe(0);
     expect(delay(live, legTo(undefined))).toBe(0);
     expect(delay(live, legTo(alight, ""))).toBe(0);
@@ -147,7 +154,7 @@ describe("TransitNavBottomBar", () => {
   });
 
   it("moves the arrival with the last vehicle, walks after it included", () => {
-    show(captureOf("second", [{ stopId: "end", expectedArrival: at(52) }]));
+    show(captureOf("second", [{ stopId: "end", expectedArrival: at(52) }], 2));
     expect(screen.getByRole("status")).toHaveTextContent("47 min");
     expect(screen.getByRole("status")).toHaveTextContent("+7 min");
   });

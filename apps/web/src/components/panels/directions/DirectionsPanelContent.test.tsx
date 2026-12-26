@@ -31,6 +31,7 @@ vi.mock("../../../../../../packages/core/src/auth/useSession", () => ({
 vi.mock("../../../../../../packages/core/src/auth/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../../../packages/core/src/auth/client")>()),
   authClient: {
+    $store: { atoms: {} },
     useSession: () => {
       throw new Error("Directions fixture must not mount Better Auth");
     },

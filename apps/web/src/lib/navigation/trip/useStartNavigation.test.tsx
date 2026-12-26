@@ -9,15 +9,32 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
 
+const owner = { data: { user: { id: "owner" } } };
+/** What the auth client knows by now of the account that React has rendered. */
+const auth = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
-  useSession: () => ({ data: { user: { id: "owner" } } }),
+  useSession: () => owner,
+  authClient: {
+    $store: {
+      atoms: {
+        session: {
+          get value() {
+            return auth.current;
+          },
+        },
+      },
+    },
+  },
 }));
 
 const runtime = vi.hoisted(() => ({
   state: "browser",
-  commands: { start: vi.fn(async (_startPackage: Record<string, unknown>) => undefined) },
-  pageTrip: { startFor: vi.fn(async (_ownerId: string | null | undefined) => undefined) },
+  commands: { start: vi.fn() },
+  pageTrip: {
+    load: vi.fn(async () => {}),
+    belongsTo: vi.fn(async (_ownerId: string | null | undefined) => {}),
+  },
 }));
 
 vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
@@ -53,8 +70,15 @@ const started = () => runtime.commands.start.mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
   runtime.state = "browser";
-  runtime.commands.start.mockReset();
-  runtime.pageTrip.startFor.mockClear();
+  auth.current = owner;
+  runtime.commands.start
+    .mockReset()
+    .mockImplementation(async (_startPackage: unknown, prepared: () => Promise<void>) => {
+      expect(runtime.pageTrip.belongsTo).not.toHaveBeenCalled();
+      await prepared();
+    });
+  runtime.pageTrip.belongsTo.mockClear();
+  runtime.pageTrip.load.mockClear();
 });
 
 describe("starting a road trip", () => {
@@ -89,14 +113,30 @@ describe("starting a road trip", () => {
     expect(runtime.commands.start).not.toHaveBeenCalled();
   });
 
+  it("fetches the trip session before Start is pressed", () => {
+    renderHook(() => useStartNavigation());
+    expect(runtime.pageTrip.load).toHaveBeenCalledOnce();
+  });
+
+  it("does not start for an account that has signed out meanwhile", async () => {
+    const { result } = renderHook(() => useStartNavigation());
+    auth.current = { data: null };
+    await expect(result.current.startGround(trip)).resolves.toEqual({ ok: false, code: "aborted" });
+    expect(runtime.commands.start).not.toHaveBeenCalled();
+
+    // While it is looked up again, nothing says that it has changed.
+    auth.current = { data: null, isPending: true };
+    await expect(result.current.startGround(trip)).resolves.toEqual({ ok: true });
+  });
+
   it("leaves the next leg of a trip with whoever started the first", async () => {
     const { result } = renderHook(() => useStartNavigation());
     await act(() => result.current.startGround({ ...trip, continuesTrip: true }));
     expect(runtime.commands.start).toHaveBeenCalledTimes(1);
-    expect(runtime.pageTrip.startFor).not.toHaveBeenCalled();
+    expect(runtime.pageTrip.belongsTo).not.toHaveBeenCalled();
 
     await act(() => result.current.startGround(trip));
-    expect(runtime.pageTrip.startFor).toHaveBeenCalledWith("owner");
+    expect(runtime.pageTrip.belongsTo).toHaveBeenCalledWith("owner");
   });
 
   it("uses the guidance settings of the traveller", async ({ onTestFinished }) => {

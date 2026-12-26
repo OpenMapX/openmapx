@@ -41,6 +41,20 @@ function recordedTrip(route: Route, { mode }: NavRecording) {
   return built.startPackage;
 }
 
+/** Waits, but no longer than the replay goes on. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
+  });
+}
+
 /**
  * Drives a recording again: a new trip on the recorded route gets the recorded
  * fixes at their original pace (divided by the playback rate) and takes each
@@ -55,15 +69,16 @@ export async function replayTrip(
   commands: TripCommands,
   pageTrip: PageTripChannel,
 ): Promise<void> {
-  const { startReplay, stopReplay } = useNavRecordingStore.getState();
-  const replaying = () => useNavRecordingStore.getState().replaying;
-  startReplay();
+  const replay = new AbortController();
+  // Until its trip has ended, the page leaves the positions to the replay.
+  useNavRecordingStore.setState({ replay });
   try {
     if (useNavigationStore.getState().status !== "idle") await commands.stop();
-    await pageTrip.startFor(undefined);
-    const { sessionId } = await commands.start(recordedTrip(recording.route, recording));
+    const { sessionId } = await commands.start(recordedTrip(recording.route, recording), () =>
+      pageTrip.belongsTo(undefined),
+    );
     const running = () =>
-      replaying() &&
+      !replay.signal.aborted &&
       useNavigationStore.getState().tripSessionId === sessionId &&
       useNavigationStore.getState().status !== "arrived";
 
@@ -75,12 +90,16 @@ export async function replayTrip(
       }
       if (!running()) break;
       // The trip lives now, not when it was recorded.
-      pageTrip.locate({ ...fix, timestampMs: Date.now() });
+      const located = pageTrip.locate({ ...fix, timestampMs: Date.now() });
       const next = recording.fixes[i + 1];
-      if (!next) break;
+      if (!next) {
+        // It may be the arrival.
+        await located;
+        break;
+      }
       const { playbackRate } = useNavSimStore.getState();
       const gap = Math.max(0, next.timestampMs - fix.timestampMs) / Math.max(0.1, playbackRate);
-      await new Promise((resolve) => setTimeout(resolve, Math.min(gap, MAX_GAP_MS)));
+      await pause(Math.min(gap, MAX_GAP_MS), replay.signal);
     }
     const { tripSessionId, status } = useNavigationStore.getState();
     if (tripSessionId === sessionId && status !== "arrived") {
@@ -88,6 +107,6 @@ export async function replayTrip(
       endTrip(sessionId);
     }
   } finally {
-    stopReplay();
+    useNavRecordingStore.setState({ replay: null });
   }
 }

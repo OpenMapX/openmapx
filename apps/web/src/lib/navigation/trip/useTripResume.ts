@@ -1,29 +1,18 @@
 "use client";
 
-import {
-  authClient,
-  STORAGE_KEYS,
-  sessionOwner,
-  useNavigationStore,
-  useSession,
-} from "@openmapx/core";
-import { useCallback, useEffect, useState } from "react";
-import { idbDelete, idbGet } from "../../idbStore";
+import { STORAGE_KEYS, useNavigationStore, useSession } from "@openmapx/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { idbGet } from "../../idbStore";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { shellFeatureBoundary } from "../../mobile/mobileShellEnvironment";
 import type { SavedTrip } from "./tripCheckpoint";
-
-// Better Auth retains the previous account while refreshing and after a failed lookup.
-function resumeOwner(session: ReturnType<typeof useSession> | undefined) {
-  if (!session || session.isPending || session.isRefetching || session.error) return undefined;
-  return sessionOwner(session);
-}
+import { settledOwner } from "./tripOwner";
 
 /** The trip this browser kept. Most visits have none, and need not fetch what checks one. */
-async function savedTrip(): Promise<SavedTrip | null> {
+async function savedTrip(ownerId: string | null, signal: AbortSignal): Promise<SavedTrip | null> {
   if ((await idbGet(STORAGE_KEYS.navigationSession.key)) === undefined) return null;
-  const { readSavedTrip } = await import("./tripCheckpoint");
-  return readSavedTrip();
+  const { savedTripOf } = await import("./tripCheckpoint");
+  return savedTripOf(ownerId, signal);
 }
 
 export interface TripResume {
@@ -40,41 +29,54 @@ export interface TripResume {
  */
 export function useTripResume(): TripResume {
   const { pageTrip } = useMobileRuntimeContext();
-  const owner = resumeOwner(useSession());
+  const owner = settledOwner(useSession());
   const tripShown = useNavigationStore((s) => s.tripSessionId !== null);
   const [saved, setSaved] = useState<SavedTrip | null>(null);
   const pending = !tripShown && saved?.ownerId === owner ? saved : null;
+  /** What the user is asked about now; an answer given before counts for nothing else. */
+  const offered = useRef<SavedTrip | null>(null);
 
   useEffect(() => {
     if (!shellFeatureBoundary().browserSessionPersistence) return;
     if (owner === undefined || tripShown) return;
-    let cancelled = false;
-    void savedTrip().then((trip) => {
-      if (cancelled) return;
-      const own = trip?.ownerId === owner;
-      setSaved(own ? trip : null);
-      if (trip && !own) void idbDelete(STORAGE_KEYS.navigationSession.key);
-    });
-    return () => {
-      cancelled = true;
-    };
+    const search = new AbortController();
+    savedTrip(owner, search.signal).then(
+      (trip) => {
+        if (!search.signal.aborted) setSaved(trip);
+      },
+      () => undefined,
+    );
+    return () => search.abort();
   }, [owner, tripShown]);
+
+  useEffect(() => {
+    offered.current = pending;
+    return () => {
+      offered.current = null;
+    };
+  }, [pending]);
 
   const accept = useCallback(() => {
     if (!pending) return;
-    // A cross-tab change can reach the session atom before React redraws the prompt.
-    if (resumeOwner(authClient.$store.atoms.session?.get()) !== pending.ownerId) return;
+    // A change in another tab can reach the auth client before React redraws the prompt.
+    const wanted = () => offered.current === pending && settledOwner() === pending.ownerId;
+    if (!wanted()) return;
     // Without the code that guides, the prompt stays and can be answered again.
-    pageTrip?.resume(pending.ownerId, pending.session).then(
-      () => setSaved(null),
+    pageTrip?.resume(pending.session.sessionId, wanted).then(
+      () => setSaved((now) => (now === pending ? null : now)),
       () => undefined,
     );
   }, [pending, pageTrip]);
 
   const discard = useCallback(() => {
-    void idbDelete(STORAGE_KEYS.navigationSession.key);
+    offered.current = null;
     setSaved(null);
-  }, []);
+    if (!pending) return;
+    void import("./tripCheckpoint").then(
+      ({ forgetSavedTrip }) => forgetSavedTrip(pending.session.sessionId),
+      () => undefined,
+    );
+  }, [pending]);
 
   return { pending, accept, discard };
 }

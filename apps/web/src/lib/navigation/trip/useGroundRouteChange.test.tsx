@@ -62,6 +62,13 @@ describe("useGroundRouteChange", () => {
   });
 
   it("has the trip follow the chosen route and leaves the page to its snapshot", async () => {
+    const roadConditionImpact = {
+      availability: "current" as const,
+      evaluatedAt: "2026-09-12T12:00:00Z",
+      validUntil: "2099-09-12T12:00:00Z",
+      reasons: [],
+    };
+    useNavigationStore.setState({ roadConditionImpact });
     const { result } = renderHook(() => useGroundRouteChange());
 
     await act(() => result.current.selectRoute(1));
@@ -77,6 +84,7 @@ describe("useGroundRouteChange", () => {
         [8.01, 50],
       ],
       routeProvider: "routing-fixture",
+      roadConditionImpact,
       routeSelectionIntent: "userSelected",
       routeOptions: { avoidTolls: true, avoidHighways: false },
       journey,

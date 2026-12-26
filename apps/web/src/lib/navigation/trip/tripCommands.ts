@@ -117,17 +117,21 @@ export class TripCommands {
     return result;
   }
 
-  /** The app's start owns its permission screens, so it gets a longer deadline. */
-  start(startPackage: unknown): Promise<StartedSession> {
+  /**
+   * The app's start owns its permission screens, so it gets a longer deadline.
+   * `prepared` is called once the session has accepted the trip, before it starts.
+   */
+  start(startPackage: unknown, prepared?: () => Promise<void>): Promise<StartedSession> {
     return this.serialize(async () => {
       let startRequested = false;
       try {
-        const prepared = await this.channel.request(
+        const accepted = await this.channel.request(
           "session.prepare",
           { startPackage },
           { timeoutMs: PREPARE_TIMEOUT_MS },
         );
-        if (prepared.type !== "session.prepared") throw new CommandError("rejected");
+        if (accepted.type !== "session.prepared") throw new CommandError("rejected");
+        await prepared?.();
 
         startRequested = true;
         const started = await this.channel.request(

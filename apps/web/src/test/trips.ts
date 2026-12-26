@@ -68,9 +68,9 @@ export function mockPageTripChannel() {
   return {
     PageTripChannel: class {
       load = async () => {};
-      startFor = async () => {};
+      belongsTo = async () => {};
       resume = async () => {};
-      locate = () => {};
+      locate = async () => {};
       request = async (type: string, payload: unknown) => {
         sentToPageTrip.push({ type, payload });
         return {

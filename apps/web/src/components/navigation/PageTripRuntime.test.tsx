@@ -67,7 +67,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   useNavigationStore.getState().clearTrip();
   useNavSimStore.getState().setEnabled(false);
-  useNavRecordingStore.getState().stopReplay();
+  useNavRecordingStore.setState({ replay: null });
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -113,7 +113,7 @@ describe("PageTripRuntime", () => {
 
   it("leaves the positions to a recording that is replayed", () => {
     useNavSimStore.getState().setEnabled(true);
-    useNavRecordingStore.getState().startReplay();
+    useNavRecordingStore.setState({ replay: new AbortController() });
     showGroundTrip(route);
     render(<PageTripRuntime />);
     act(() => vi.advanceTimersByTime(3_000));

@@ -1,7 +1,6 @@
 import { useSettingsStore } from "@openmapx/core";
 import {
   MOBILE_PROTOCOL_MAX,
-  type MobileNavigationSession,
   type NativeToWebPayload,
   type WebToNativeMessage,
   webToNativeSchema,
@@ -19,7 +18,8 @@ import {
 import { clientLog } from "../../clientLog";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { speakOnce, stopSpeaking } from "../useNavigationVoice";
-import type { TripCheckpoint } from "./tripCheckpoint";
+import { tripSettings } from "./groundPackage";
+import type { SavedTrip, TripCheckpoint } from "./tripCheckpoint";
 
 /**
  * The trip session of a browser page.
@@ -39,7 +39,7 @@ export interface PageTrip {
   ): Promise<CommandResponse | null>;
   locate(fix: RawLocation): Promise<void>;
   /** Goes on with a trip from before the page was loaded; does nothing while one is under way. */
-  resume(session: MobileNavigationSession): Promise<void>;
+  resume(saved: SavedTrip): Promise<void>;
 }
 
 const browserConnectivity = {
@@ -99,7 +99,7 @@ export function createPageTrip(
     keepAwake: { activate: nothing, deactivate: nothing },
     onPublished: (session) => checkpoint.save(session),
     onSessionEnded: () => checkpoint.clear(),
-    plansRoutes: () => !useNavRecordingStore.getState().replaying,
+    plansRoutes: () => useNavRecordingStore.getState().replay === null,
     progressIntervalMs: 0,
     diagnostics: {
       record(type, fields) {
@@ -131,10 +131,16 @@ export function createPageTrip(
   return {
     dispatch,
     locate: (fix) => host.coordinator.handleLocationBatch({ locations: [fix] }),
-    async resume(session) {
+    async resume({ ownerId, session }) {
       // What is known of the connection is from the page before.
       const { ok } = await repository.createPreparing({ ...session, connectivity: "unknown" });
       if (!ok) return;
+      checkpoint.ownerId = ownerId;
+      // The traveller may have changed the settings since.
+      await dispatch({
+        type: "settings.update",
+        payload: tripSettings(document.documentElement.lang),
+      });
       await dispatch({ type: "snapshot.request", payload: {} });
       await host.reviewForegroundWork();
     },

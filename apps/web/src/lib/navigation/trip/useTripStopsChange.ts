@@ -89,6 +89,7 @@ export function useTripStopsChange() {
           destinationWaypoints: change.waypoints,
           routeOptions: trip.options,
           routeProvider: res.provider ?? requestedProvider,
+          roadConditionImpact: res.roadConditionImpact,
           journey: change.journey ?? undefined,
           routeSelectionIntent: "userSelected",
           wanted: stillNavigating,

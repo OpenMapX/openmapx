@@ -33,8 +33,12 @@ export function liveArrivalDelayMs(
     TripLeg,
     "tripId" | "from" | "to" | "endTime" | "scheduledStartTime" | "scheduledEndTime"
   >,
+  legIndex: number,
 ): number {
-  const ride = captures.find((c) => c.status === "captured" && c.tripId === leg.tripId);
+  // The same vehicle may be ridden twice, so its trip ID alone does not tell the ride.
+  const ride = captures.find(
+    (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
+  );
   const expected = ride && alightingStop(ride.stops, leg)?.expectedArrival;
   if (!expected) return 0;
   const expectedMs = new Date(expected).getTime();
@@ -70,9 +74,10 @@ export function TransitNavBottomBar({
   const captures = useNavigationStore((s) => s.transitCaptures);
   // Not the last one with a trip ID: without live data for the last vehicle, the
   // delay of an earlier one says nothing about the arrival.
-  const lastRide = itinerary.legs.findLast(isTransitRide);
+  const lastRideIndex = itinerary.legs.findLastIndex(isTransitRide);
+  const lastRide = itinerary.legs[lastRideIndex];
 
-  const delayMs = lastRide ? liveArrivalDelayMs(captures, lastRide) : 0;
+  const delayMs = lastRide ? liveArrivalDelayMs(captures, lastRide, lastRideIndex) : 0;
   const arrivalMs = new Date(itinerary.endTime).getTime() + delayMs;
   const durationRemaining = transitRemainingSeconds(arrivalMs, now);
   const delayMinutes = delayMs >= 60_000 ? Math.round(delayMs / 60_000) : 0;

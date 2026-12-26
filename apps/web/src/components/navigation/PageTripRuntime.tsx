@@ -27,7 +27,7 @@ function Runtime({ pageTrip }: { pageTrip: PageTripChannel }) {
   const ground = useNavigationStore((s) => s.kind === "ground");
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
   const simulated = useNavSimStore((s) => s.enabled) && ground;
-  const replaying = useNavRecordingStore((s) => s.replaying);
+  const replaying = useNavRecordingStore((s) => s.replay !== null);
   const capture = useNavRecorder();
 
   // The simulator is asked for in the address (`?navsim=1`).
@@ -40,7 +40,7 @@ function Runtime({ pageTrip }: { pageTrip: PageTripChannel }) {
   const locate = useCallback(
     (fix: FixInput) => {
       capture(fix);
-      pageTrip.locate(fix);
+      void pageTrip.locate(fix);
     },
     [capture, pageTrip],
   );

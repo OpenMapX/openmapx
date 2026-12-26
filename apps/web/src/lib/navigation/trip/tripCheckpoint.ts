@@ -15,6 +15,41 @@ export interface SavedTrip {
 
 const KEY = STORAGE_KEYS.navigationSession.key;
 
+/**
+ * The kept trip belongs to one tab at a time, which holds this lock for as long
+ * as it guides along it. A second tab would otherwise overwrite the trip of the
+ * first, or offer to go on with it while it is under way. Without Web Locks the
+ * tabs do not know of each other.
+ */
+const LOCK = KEY;
+
+/** Claims the kept trip until the returned function is called; null while another tab has it. */
+function claimSavedTrip(): Promise<(() => void) | null> {
+  const { locks } = navigator;
+  if (!locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    locks
+      .request(LOCK, { ifAvailable: true }, async (lock) => {
+        if (!lock) resolve(null);
+        else await new Promise<void>((release) => resolve(release));
+      })
+      .catch(() => resolve(null));
+  });
+}
+
+/** Runs `task` as soon as no tab guides along the kept trip. */
+function onceUnclaimed<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+  const { locks } = navigator;
+  return locks ? locks.request(LOCK, { signal }, task) : task();
+}
+
+/** The session schema leaves an itinerary open; without its legs there is no trip to go on with. */
+function hasTrip({ kind, payload }: MobileNavigationSession): boolean {
+  if (kind === "ground") return true;
+  const { legs } = payload.startPackage.itinerary;
+  return Array.isArray(legs) && legs.length > 0;
+}
+
 /** The saved trip, unless it is unreadable or too old, in which case it is removed. */
 export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | null> {
   const raw = await idbGet<{ ownerId?: unknown; session?: unknown }>(KEY);
@@ -23,6 +58,7 @@ export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | nul
   const parsed = parseMobileSession(session);
   if (
     !parsed.ok ||
+    !hasTrip(parsed.session) ||
     isMobileSessionExpired(parsed.session, nowMs) ||
     (ownerId !== null && typeof ownerId !== "string")
   ) {
@@ -32,7 +68,31 @@ export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | nul
   return { ownerId, session: parsed.session };
 }
 
-export function clearSavedTrip(): Promise<void> {
+/**
+ * The trip to offer to `ownerId`, as soon as no other tab guides along it. The
+ * trip of another account is removed.
+ */
+export function savedTripOf(
+  ownerId: string | null,
+  signal: AbortSignal,
+): Promise<SavedTrip | null> {
+  return onceUnclaimed(signal, async () => {
+    const saved = await readSavedTrip();
+    if (!saved || saved.ownerId === ownerId) return saved;
+    await clearSavedTrip();
+    return null;
+  });
+}
+
+/** Removes the saved trip `sessionId`, unless another tab goes on with it. */
+export async function forgetSavedTrip(sessionId: string): Promise<void> {
+  await onceUnclaimed(AbortSignal.timeout(5_000), async () => {
+    const saved = await readSavedTrip();
+    if (saved?.session.sessionId === sessionId) await clearSavedTrip();
+  }).catch(() => undefined);
+}
+
+function clearSavedTrip(): Promise<void> {
   return idbDelete(KEY);
 }
 
@@ -46,6 +106,23 @@ function worthKeeping(session: MobileNavigationSession): boolean {
   return parkingLeg === true && journey !== undefined;
 }
 
+/** Whether the trip follows something else since, or has come to another part of the way. */
+function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession): boolean {
+  if (
+    before.sessionId !== now.sessionId ||
+    before.status !== now.status ||
+    before.payload.startPackage !== now.payload.startPackage
+  )
+    return true;
+  if (before.kind !== "transit" || now.kind !== "transit") return false;
+  const [was, is] = [before.payload.tickState, now.payload.tickState];
+  return (
+    was.currentLegIndex !== is.currentLegIndex ||
+    was.phase !== is.phase ||
+    was.lastActionId !== is.lastActionId
+  );
+}
+
 /**
  * Keeps the trip under way in this browser. It is written when what it follows
  * or its state changes, and otherwise at most every few seconds: a route is
@@ -53,6 +130,7 @@ function worthKeeping(session: MobileNavigationSession): boolean {
  */
 export class TripCheckpoint {
   private saved: { session: MobileNavigationSession; atMs: number } | null = null;
+  private claimed: Promise<(() => void) | null> | null = null;
 
   /** The account the trip belongs to; undefined while that is not known, and then nothing is kept. */
   ownerId: string | null | undefined;
@@ -62,22 +140,55 @@ export class TripCheckpoint {
       this.clear();
       return;
     }
-    const { ownerId, saved } = this;
+    const { ownerId, saved: before } = this;
     if (ownerId === undefined) return;
-    if (
-      saved?.session.sessionId === session.sessionId &&
-      saved.session.status === session.status &&
-      saved.session.payload.startPackage === session.payload.startPackage &&
-      nowMs - saved.atMs < CHECKPOINT_MS
-    ) {
+    if (before && !hasTurned(before.session, session) && nowMs - before.atMs < CHECKPOINT_MS) {
       return;
     }
-    this.saved = { session, atMs: nowMs };
-    void idbSet(KEY, { ownerId, session } satisfies SavedTrip);
+    const saved = { session, atMs: nowMs };
+    this.saved = saved;
+    void this.claim().then((claimed) => {
+      if (this.saved !== saved) return;
+      if (claimed) void idbSet(KEY, { ownerId, session } satisfies SavedTrip);
+      // The browser keeps the trip of another tab. That may have ended by the next position.
+      else this.saved = null;
+    });
   }
 
   clear(): void {
     this.saved = null;
-    void clearSavedTrip();
+    this.release(clearSavedTrip);
+  }
+
+  /**
+   * The kept trip `sessionId` for this page to go on with. Null when another
+   * tab has done so, when it is not there any more, or when `wanted` does not
+   * say so now that it has been read.
+   */
+  async take(sessionId: string, wanted: () => boolean): Promise<SavedTrip | null> {
+    if (!(await this.claim())) return null;
+    const saved = await readSavedTrip();
+    if (saved?.session.sessionId === sessionId && wanted()) return saved;
+    if (!this.saved) this.release();
+    return null;
+  }
+
+  private async claim(): Promise<boolean> {
+    this.claimed ??= claimSavedTrip();
+    const { claimed } = this;
+    if (await claimed) return true;
+    if (this.claimed === claimed) this.claimed = null;
+    return false;
+  }
+
+  /** Leaves the kept trip to other tabs, after `last` if this one had it. */
+  private release(last: () => Promise<void> = async () => {}): void {
+    const { claimed } = this;
+    this.claimed = null;
+    void claimed?.then(async (release) => {
+      if (!release) return;
+      await last();
+      release();
+    });
   }
 }

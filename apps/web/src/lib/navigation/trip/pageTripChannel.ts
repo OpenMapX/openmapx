@@ -1,5 +1,5 @@
 import type { FixInput } from "@openmapx/core";
-import type { MobileNavigationSession, WebToNativeMessage } from "@openmapx/core/navigation";
+import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import { BridgeError, NativeCommandError } from "../../mobile/bridgeClient";
 import type { PageTrip, PageTripNews } from "./pageTrip";
 import type { TripChannel, TripReply } from "./tripChannel";
@@ -41,27 +41,31 @@ export class PageTripChannel implements TripChannel {
     return reply;
   }
 
-  /** Says whose the trips started from now on are; undefined while that is not known. */
-  async startFor(ownerId: string | null | undefined): Promise<void> {
+  /** Says whose the trip just prepared is; undefined while that is not known. */
+  async belongsTo(ownerId: string | null | undefined): Promise<void> {
     const { checkpoint } = await this.open();
     checkpoint.ownerId = ownerId;
   }
 
-  /** Goes on with a trip from before the page was loaded. */
-  async resume(ownerId: string | null, session: MobileNavigationSession): Promise<void> {
+  /**
+   * Goes on with the trip `sessionId` that this browser kept. The code that
+   * guides may have to be fetched first, so `wanted` is asked again after that.
+   */
+  async resume(sessionId: string, wanted: () => boolean): Promise<void> {
     const { trip, checkpoint } = await this.open();
-    checkpoint.ownerId = ownerId;
-    await trip.resume(session);
+    const saved = await checkpoint.take(sessionId, wanted);
+    if (saved) await trip.resume(saved);
   }
 
   /** Tells the trip where the traveller is. */
-  locate({ coords: [longitude, latitude], accuracy, heading, speed, timestampMs }: FixInput): void {
-    void this.opening?.then(({ trip }) =>
-      trip.locate({
-        timestamp: timestampMs,
-        coords: { latitude, longitude, accuracy, heading, speed },
-      }),
-    );
+  async locate(fix: FixInput): Promise<void> {
+    const { coords, accuracy, heading, speed, timestampMs } = fix;
+    const [longitude, latitude] = coords;
+    const opened = await this.opening;
+    await opened?.trip.locate({
+      timestamp: timestampMs,
+      coords: { latitude, longitude, accuracy, heading, speed },
+    });
   }
 
   private open() {

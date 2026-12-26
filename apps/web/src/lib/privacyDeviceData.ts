@@ -2,7 +2,8 @@ import { type NavProgress, PREFERENCE_KEYS, type Route, takeLocalGarage } from "
 import type { GroundMobileSession, TransitMobileSession } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { downloadFile } from "./downloadFile";
-import { readSavedTrip } from "./navigation/trip/tripCheckpoint";
+import { readSavedTrip, type SavedTrip } from "./navigation/trip/tripCheckpoint";
+import { settledOwner } from "./navigation/trip/tripOwner";
 import { createOfflinePackageStorage, type OfflinePackageEntry } from "./offlineAreas";
 
 /** Browser-only data that is not held by OpenMapX. Keep this allowlist small:
@@ -165,9 +166,7 @@ function transitTrip({ payload }: TransitMobileSession) {
 }
 
 /** The trip kept in this browser, without the token that refreshes a planned journey. */
-function activeNavigationSnapshot(saved: Awaited<ReturnType<typeof readSavedTrip>>) {
-  if (!saved) return null;
-  const { session } = saved;
+function activeNavigationSnapshot({ session }: SavedTrip) {
   const { startPackage } = session.payload;
   const summary = {
     schemaVersion: session.schemaVersion,
@@ -247,7 +246,11 @@ export async function collectPrivacyDeviceData(now = new Date()): Promise<Privac
   }
   let activeNavigation: ReturnType<typeof activeNavigationSnapshot> = null;
   try {
-    activeNavigation = activeNavigationSnapshot(await readSavedTrip());
+    const saved = await readSavedTrip();
+    // On a shared computer it may be the trip of someone else.
+    if (saved && saved.ownerId === settledOwner()) {
+      activeNavigation = activeNavigationSnapshot(saved);
+    }
   } catch {
     activeNavigation = null;
   }

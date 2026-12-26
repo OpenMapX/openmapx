@@ -1,3 +1,4 @@
+import { useNavigationStore } from "@openmapx/core";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -62,7 +63,6 @@ const withStops = (count: number) => ({
 const baseInput = {
   locale: "en" as const,
   units: "metric" as const,
-  settings: { voiceEnabled: true, keepScreenOn: true, alightAlertsEnabled: true },
   capturedAtMs: 1_700_000_000_000,
 };
 
@@ -207,6 +207,25 @@ describe("prepareTransitStart", () => {
       { tripId: "t1", status: "captured" },
       { tripId: "t2", status: "missing" },
     ]);
+  });
+
+  it("starts with the settings as they are once the stops are there", async ({
+    onTestFinished,
+  }) => {
+    const { voiceEnabled, toggleVoice } = useNavigationStore.getState();
+    onTestFinished(() => useNavigationStore.setState({ voiceEnabled }));
+    const { client } = fakeClient(() => {
+      toggleVoice();
+      return withStops(3);
+    });
+    const result = await prepareTransitStart({
+      ...baseInput,
+      itinerary: itineraryWith(["trip-1"]),
+      client,
+    });
+    expect(result).toMatchObject({
+      startPackage: { settings: { voiceEnabled: !voiceEnabled, alightAlertsEnabled: true } },
+    });
   });
 
   it("still produces a startable package when a capture is missing", async () => {

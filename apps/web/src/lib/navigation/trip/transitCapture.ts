@@ -15,7 +15,7 @@ import pMap from "p-map";
  * invent stops that would put someone off a train in the wrong place.
  */
 
-import { itemAt } from "@openmapx/core";
+import { itemAt, useNavigationStore } from "@openmapx/core";
 import { transitStopAreaSchema, transitStopsNeedingAreas } from "@openmapx/core/navigation";
 import type { JourneyStopLike } from "@openmapx/core/navigation/api";
 import {
@@ -44,7 +44,6 @@ export interface PrepareTransitStartInput {
   client: ApiClient;
   locale: "en" | "de";
   units: "metric" | "imperial";
-  settings: { voiceEnabled: boolean; keepScreenOn: boolean; alightAlertsEnabled: boolean };
   journey?: JourneyIntent;
   replanOptions?: Record<string, unknown>;
   capturedAtMs: number;
@@ -189,6 +188,8 @@ export async function prepareTransitStart(
     if (area && transitStopAreaSchema.safeParse(area).success) stopAreas[need.key] = area;
   });
 
+  // As they are now: capturing the stops takes a while.
+  const { voiceEnabled, keepScreenOn } = useNavigationStore.getState();
   const built = buildTransitNavigationPackage({
     journey: input.journey,
     itinerary: input.itinerary,
@@ -197,7 +198,7 @@ export async function prepareTransitStart(
     replanOptions: input.replanOptions,
     locale: input.locale,
     units: input.units,
-    settings: input.settings,
+    settings: { voiceEnabled, keepScreenOn, alightAlertsEnabled: true },
     capturedAtMs: input.capturedAtMs,
   });
   if (!built.ok) return { ok: false, code: built.code };

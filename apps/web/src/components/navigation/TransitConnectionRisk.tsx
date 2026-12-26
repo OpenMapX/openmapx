@@ -35,9 +35,11 @@ function nextViableAlternative(
  */
 export function TransitConnectionRisk({
   leg,
+  legIndex,
   transfer,
 }: {
   leg: TripLeg;
+  legIndex: number;
   transfer: TransitTransfer;
 }) {
   const t = useTranslations("navigation");
@@ -45,7 +47,7 @@ export function TransitConnectionRisk({
   const captures = useNavigationStore((s) => s.transitCaptures);
 
   const nextLeg = transfer.nextLeg;
-  const arrivalMs = new Date(leg.endTime).getTime() + liveArrivalDelayMs(captures, leg);
+  const arrivalMs = new Date(leg.endTime).getTime() + liveArrivalDelayMs(captures, leg, legIndex);
   const departureMs = new Date(nextLeg.startTime).getTime();
   const risk = connectionRisk({
     currentArrivalMs: arrivalMs,

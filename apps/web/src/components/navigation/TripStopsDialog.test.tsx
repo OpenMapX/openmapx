@@ -175,7 +175,8 @@ describe("TripStopsDialog", () => {
 
   it("drives on without the stop, from where the driver is", async () => {
     const without = routeThrough([0.015, 0], hotel);
-    directions.mockResolvedValue(answer(without));
+    const roadConditionImpact = { availability: "current", reasons: [] } as never;
+    directions.mockResolvedValue({ ...answer(without), roadConditionImpact });
     render(open());
     driveTo(0.015);
     fireEvent.click(remove(0));
@@ -187,7 +188,10 @@ describe("TripStopsDialog", () => {
     });
     const trip = useNavigationStore.getState();
     expect(trip.status).toBe("navigating");
-    expect(replaceRoute.mock.calls[0]?.[0].destinationWaypoints).toEqual([[0.015, 0], hotel]);
+    expect(replaceRoute.mock.calls[0]?.[0]).toMatchObject({
+      destinationWaypoints: [[0.015, 0], hotel],
+      roadConditionImpact,
+    });
     // The bakery is behind the driver, and stays part of the journey.
     expect(trip.journey?.waypoints).toEqual([
       journey.waypoints[0],

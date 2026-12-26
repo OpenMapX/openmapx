@@ -15,11 +15,11 @@ const request = vi.fn<TripChannel["request"]>(async (type) => {
   if (type === "session.start") return { type: "session.started", payload: trip };
   return { type: "session.stopped", payload: { ...trip, finalStatus: "arrived" } };
 });
-const startFor = vi.fn();
+const belongsTo = vi.fn();
 const runtime = {
   state: "browser",
   commands: new TripCommands({ request }, () => ({ sessionId: TEST_TRIP, revision: 1 })),
-  pageTrip: { startFor },
+  pageTrip: { load: async () => {}, belongsTo },
 };
 vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
@@ -32,7 +32,7 @@ function expectNextLeg(next: Record<string, unknown>) {
   ]);
   expect(request.mock.calls[1]?.[1]).toEqual({ startPackage: expect.objectContaining(next) });
   // It stays with whoever started the trip, not with the account signed in by now.
-  expect(startFor).not.toHaveBeenCalled();
+  expect(belongsTo).not.toHaveBeenCalled();
 }
 
 vi.mock("@/components/panels/parking/useSaveParking", () => ({
@@ -101,7 +101,7 @@ const sampleParkingPlaces: CategoryPlace[] = [
 
 beforeEach(() => {
   request.mockClear();
-  startFor.mockClear();
+  belongsTo.mockClear();
   state.saveHere.mockClear();
   mockFetchDirections.mockReset();
   // No router answers unless a test gives one: parking stays unmeasured, in distance order.

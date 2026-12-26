@@ -145,11 +145,6 @@ export function TransitAlternativesDialog({
         replanOptions: store.transitReplanOptions as never,
         locale: locale === "de" ? "de" : "en",
         units: useSettingsStore.getState().units,
-        settings: {
-          voiceEnabled: store.voiceEnabled,
-          keepScreenOn: store.keepScreenOn,
-          alightAlertsEnabled: true,
-        },
         capturedAtMs: Date.now(),
         signal: run.controller.signal,
       });

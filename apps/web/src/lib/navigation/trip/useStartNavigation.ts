@@ -7,18 +7,18 @@ import {
   sessionOwner,
   type TransitReplanOptions,
   useDirectionsStore,
-  useNavigationStore,
   useSession,
 } from "@openmapx/core";
 import type { NavigationStartPackage } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { type NavigationViewLoaders, useNavigationViewReady } from "../navigationViewLoaders";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { degradedLegIndices, prepareTransitStart } from "./transitCapture";
 import { CommandError } from "./tripCommands";
+import { currentAccount } from "./tripOwner";
 
 /**
  * Starting a trip.
@@ -86,6 +86,11 @@ export function useStartNavigation() {
   const { commands, pageTrip, state } = useMobileRuntimeContext();
   const ownerId = sessionOwner(useSession());
   const viewReady = useNavigationViewReady();
+  // Like the screens, the session is fetched as soon as there is a Start button,
+  // so that a planned trip starts without a connection too.
+  useEffect(() => {
+    pageTrip?.load().catch(() => {});
+  }, [pageTrip]);
 
   const start = useCallback(
     async (
@@ -103,9 +108,15 @@ export function useStartNavigation() {
       if (!(await viewReady(kind))) return { ok: false, code: "unavailable" };
       const prepared = await prepare();
       if (!prepared.ok) return prepared;
+      // Another account may have signed in while the start was prepared.
+      const owner = sessionOwner(currentAccount() ?? { isPending: true });
+      if (owner !== undefined && ownerId !== undefined && owner !== ownerId) {
+        return { ok: false, code: "aborted" };
+      }
       try {
-        if (!continuesTrip) await pageTrip?.startFor(ownerId);
-        await commands.start(prepared.startPackage);
+        await commands.start(prepared.startPackage, async () => {
+          if (!continuesTrip) await pageTrip?.belongsTo(ownerId);
+        });
         return { ok: true };
       } catch (error) {
         return { ok: false, code: error instanceof CommandError ? error.code : "unavailable" };
@@ -132,7 +143,6 @@ export function useStartNavigation() {
   const startTransit = useCallback(
     (input: StartTransitInput): Promise<StartResult> =>
       start("transit", async () => {
-        const { voiceEnabled, keepScreenOn } = useNavigationStore.getState();
         // Captured while the connection still works. Underground, the stop count
         // this produces is the only thing the rider has.
         const prepared = await prepareTransitStart({
@@ -141,7 +151,6 @@ export function useStartNavigation() {
           client: input.client,
           locale: input.locale,
           units: input.units,
-          settings: { voiceEnabled, keepScreenOn, alightAlertsEnabled: true },
           replanOptions: input.replanOptions as unknown as Record<string, unknown> | undefined,
           capturedAtMs: Date.now(),
           signal: input.signal,

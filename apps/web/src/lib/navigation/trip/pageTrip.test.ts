@@ -5,7 +5,8 @@ import {
   type Route,
   useNavigationStore,
 } from "@openmapx/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { useNavRecordingStore } from "../navRecordingStore";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { PageTripChannel } from "./pageTripChannel";
 import { replayTrip } from "./replayTrip";
@@ -108,14 +109,13 @@ function openPage() {
   const start = async (route: Route) => {
     const built = groundPackage(tripTo(route));
     if (!built.ok) throw new Error(built.code);
-    await trip.startFor("me");
-    await commands.start(built.startPackage);
+    await commands.start(built.startPackage, () => trip.belongsTo("me"));
   };
   /** Drives north at 20 m/s, a position a second. */
   const drive = async (from: number, seconds: number, east = 0) => {
     for (let i = 0; i < seconds; i++) {
       await vi.advanceTimersByTimeAsync(1_000);
-      trip.locate({
+      void trip.locate({
         coords: at(from + (i * 20) / METERS, east),
         accuracy: 5,
         heading: 0,
@@ -257,6 +257,49 @@ describe("a trip that the page guides itself", () => {
     expect(asked.some(({ pathname }) => pathname.endsWith("/directions"))).toBe(false);
   });
 
+  describe("replaying a recording", () => {
+    const recordingTo = (thousandths: number[], pauseMs = 1_000): NavRecording => ({
+      version: 1,
+      startedAtMs: 0,
+      mode: "driving",
+      route: road(0, 20, "Main Street"),
+      reroutes: [],
+      fixes: thousandths.map((along, i) => ({
+        coords: along > 20 ? at(20, along - 20) : at(along),
+        accuracy: 5,
+        heading: along > 20 ? 90 : 0,
+        speed: 20,
+        timestampMs: pauseMs * i,
+      })),
+    });
+
+    it("leaves an arrival with the last position on the screen", async () => {
+      const page = openPage();
+      const way = [0, 5, 10, 15, 19.5, 20, 22, 24, 25, 25];
+      const replay = replayTrip(recordingTo(way, 5_000), page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await replay;
+      expect(shown().status).toBe("arrived");
+      expect(useNavRecordingStore.getState().replay).toBeNull();
+    });
+
+    it("ends its trip at once when it is stopped, before the page takes over", async () => {
+      const page = openPage();
+      const replay = replayTrip(recordingTo([0, 1, 2], 9_000), page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(shown().status).toBe("navigating");
+      const during: unknown[] = [];
+      onTestFinished(
+        useNavRecordingStore.subscribe(({ replay }) => during.push(replay && shown().status)),
+      );
+      useNavRecordingStore.getState().replay?.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      await replay;
+      expect(shown().status).toBe("idle");
+      expect(during).toEqual([null]);
+    });
+  });
+
   it("goes on after the page was loaded anew", async () => {
     const before = openPage();
     await before.start(road(0, 20, "Main Street"));
@@ -268,12 +311,21 @@ describe("a trip that the page guides itself", () => {
     const saved = await readSavedTrip();
     expect(saved).toMatchObject({ ownerId: "me", session: { sessionId: tripSessionId } });
     if (!saved) return;
-    await after.trip.resume(saved.ownerId, saved.session);
+    await after.trip.resume(saved.session.sessionId, () => false);
+    expect(shown().tripSessionId).toBeNull();
+    // Muted since, in a page that knew nothing of the trip.
+    shown().toggleVoice();
+    onTestFinished(() => shown().toggleVoice());
+    await after.trip.resume(saved.session.sessionId, () => true);
     expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
+    spoken.length = 0;
     const { alongMeters = 0 } = shown().progress ?? {};
     expect(alongMeters).toBeGreaterThan(200);
 
     await after.drive(8, 5);
     expect(shown().progress?.alongMeters).toBeGreaterThan(alongMeters);
+    await after.drive(9, 60);
+    expect(spoken).toEqual([]);
+    await expect(readSavedTrip()).resolves.toMatchObject({ ownerId: "me" });
   });
 });
