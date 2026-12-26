@@ -5,12 +5,13 @@ import {
   type AlongRange,
   type BoundingBox,
   CAMERA_RESTRICTED_COUNTRIES,
-  countriesNearMeters,
+  countriesBetweenMeters,
   cumulativeDistances,
   fetchRoadAlerts,
   type LngLat,
   PROGRESS_BUCKET_METERS,
   paddedRouteAheadBounds,
+  positionAt,
   progressBucket,
   progressBucketStartMeters,
   projectRoadAlertsOntoRoute,
@@ -44,9 +45,8 @@ const MAX_APPROACH_M = 500;
  */
 const WINDOW_LOOKAHEAD_M = PROGRESS_BUCKET_METERS + MAX_APPROACH_M;
 /**
- * How far from a border on the route the rules of both countries hold for a
- * camera: a matched point can lie a little beside the border, and the warning
- * already shows while the driver approaches from the other country.
+ * How far around the approach to a camera a country on the route still counts:
+ * a matched point has the country of its road's end, which can lie past a border.
  */
 const BORDER_MARGIN_M = 1_000;
 /** Deepest along-route halving before giving up and querying the box as-is. */
@@ -95,7 +95,7 @@ const NO_ALERTS: WindowAlerts = { alerts: [], range: { fromMeters: 0, toMeters: 
  * bucket, like `useNavIncidents`), attaches those the route arrives at along
  * their own road in a direction they apply to (`projectRoadAlertsOntoRoute`),
  * and picks the nearest in-range one each fix. Speed cameras are dropped unless
- * the user opted in AND the country they stand in permits warnings. On foot only
+ * the user opted in AND every country on the way to them permits warnings. On foot only
  * level crossings remain: the others tell people to slow down or give way.
  */
 export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert | null {
@@ -107,7 +107,6 @@ export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert
   const incidentAlerts = useSettingsStore((s) => s.incidentAlerts);
   const connectivity = useNavigationStore((s) => s.connectivity);
   const routeCountries = useNavigationStore((s) => s.routeCountries);
-  const matchedSpans = useNavigationStore((s) => s.signalSpans);
   const bucket = progressBucket(along);
 
   const [raw, setRaw] = useState<WindowAlerts>(NO_ALERTS);
@@ -179,26 +178,36 @@ export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert
     return next;
   }, [projected, along, speedCameraAlerts, onFoot]);
 
-  // A trip can cross into a country with other rules, so the camera's own
-  // country decides. It comes from the route's map-match where a window has
-  // covered the camera, and from one reverse geocode of the camera elsewhere.
-  const matchedCountries =
-    camera &&
-    routeCountries &&
-    matchedSpans.some(({ from, to }) => from <= camera.alongMeters && camera.alongMeters <= to)
-      ? countriesNearMeters(routeCountries, camera.alongMeters, BORDER_MARGIN_M)
-      : [];
-  const { data: lookedUpCountry } = useCountryFromCoordinates(
-    camera?.coord ?? null,
-    !!camera && matchedCountries.length === 0,
+  // The warning shows on the way to the camera, so the countries of that whole
+  // stretch decide. They come from the route's map-match. Where it leaves a part
+  // of the stretch open, both ends of the stretch are looked up as well.
+  const approachStart = camera ? Math.max(0, camera.alongMeters - MAX_APPROACH_M) : 0;
+  const matched =
+    camera && routeCountries
+      ? {
+          countries: countriesBetweenMeters(
+            routeCountries,
+            approachStart - BORDER_MARGIN_M,
+            camera.alongMeters + BORDER_MARGIN_M,
+          ),
+          complete: routeCountries.some(
+            ({ fromMeters, toMeters }) =>
+              fromMeters <= approachStart && toMeters >= camera.alongMeters,
+          ),
+        }
+      : { countries: [], complete: false };
+  const lookUp = !!camera && !matched.complete;
+  const { data: countryAtStart } = useCountryFromCoordinates(
+    lookUp && route ? positionAt(route.geometry, cum, approachStart).point : null,
+    lookUp,
   );
-  const cameraCountries =
-    matchedCountries.length > 0 ? matchedCountries : lookedUpCountry ? [lookedUpCountry] : [];
-  // Without a country, whether the lookup is still running or found none, the
-  // rules are not known and the camera stays hidden.
-  const cameraAllowed =
-    cameraCountries.length > 0 &&
-    !cameraCountries.some((code) => CAMERA_RESTRICTED_COUNTRIES.has(code.toLowerCase()));
+  const { data: countryAtCamera } = useCountryFromCoordinates(camera?.coord ?? null, lookUp);
+  // A country that is not known, whether its lookup is still running or found
+  // none, does not permit the warning.
+  const cameraAllowed = [
+    ...matched.countries,
+    ...(lookUp ? [countryAtStart, countryAtCamera] : []),
+  ].every((code) => !!code && !CAMERA_RESTRICTED_COUNTRIES.has(code.toLowerCase()));
 
   // Apply the travel mode, then the speed-camera opt-in + legal region gate.
   const alerts: RoadAlert[] = useMemo(() => {

@@ -347,7 +347,7 @@ export {
 export { isNearRoute, ROUTE_CORRIDOR_METERS } from "./routeCorridor";
 export {
   appendCountrySpans,
-  countriesNearMeters,
+  countriesBetweenMeters,
   countryAtMeters,
   matchCountriesByPoint,
   type RouteCountrySpan,

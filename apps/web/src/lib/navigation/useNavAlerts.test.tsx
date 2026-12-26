@@ -29,9 +29,8 @@ const paddedRouteAheadBoundsSpy = vi.fn();
 // synthetic — but still deterministic — box for a given window.
 const paddedRouteAheadBoundsOverride: { impl: PaddedRouteAheadBounds | null } = { impl: null };
 let countryValue: string | null | undefined;
-const useCountryFromCoordinatesSpy = vi.fn((_coordinates: LngLat | null, enabled: boolean) => ({
-  data: enabled ? countryValue : undefined,
-}));
+const useCountryFromCoordinatesSpy =
+  vi.fn<(coordinates: LngLat | null, enabled: boolean) => { data: string | null | undefined }>();
 
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
@@ -138,7 +137,9 @@ beforeEach(() => {
   paddedRouteAheadBoundsSpy.mockReset();
   paddedRouteAheadBoundsOverride.impl = null;
   countryValue = undefined;
-  useCountryFromCoordinatesSpy.mockClear();
+  useCountryFromCoordinatesSpy.mockReset().mockImplementation((_coordinates, enabled) => ({
+    data: enabled ? countryValue : undefined,
+  }));
   useNavigationStore.getState().stopNavigation();
   useSettingsStore.setState({ speedCameraAlerts: false, incidentAlerts: false });
 });
@@ -406,67 +407,77 @@ describe("useNavAlerts — speed-camera country gate", () => {
     expect(result.current).toBeNull();
   });
 
-  it("asks for the country the camera stands in, not the one the trip starts in", async () => {
+  it("asks for the countries where the warning can start and where the camera stands", async () => {
     useSettingsStore.setState({ speedCameraAlerts: true });
     renderHook(() => useNavAlerts(noIncidents));
     await flush();
-    expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)).toEqual([[0.01, 0], true]);
+    const [atStart, atCamera] = useCountryFromCoordinatesSpy.mock.calls.slice(-2);
+    // 500 m before the camera, 1113 m along the route.
+    expect(atStart?.[0]?.[0]).toBeCloseTo(0.0055, 4);
+    expect(atCamera).toEqual([[0.01, 0], true]);
+  });
+
+  it("stays silent while a border lies on the way to the camera", async () => {
+    useSettingsStore.setState({ speedCameraAlerts: true });
+    useCountryFromCoordinatesSpy.mockImplementation((coordinates) => ({
+      data: (coordinates?.[0] ?? 0) < 0.007 ? "de" : "nl",
+    }));
+    const { result } = renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(result.current).toBeNull();
   });
 
   describe("with the countries along the route", () => {
-    const show = async (
-      countries: [fromMeters: number, countryCode: string][],
-      matchedTo = 2226,
-    ) => {
+    // 2004 m along the route. The warning can start at 1504 m, and a country
+    // counts up to 1000 m before that.
+    const farCamera = onRoad("cam1", 0.018, "speed_camera");
+
+    const show = async (...countries: [from: number, to: number, countryCode: string][]) => {
+      const { alongMeters } = snapOnRoute(geometry, [farCamera.lng, farCamera.lat]);
+      start(route, alongMeters - 90, 20);
+      fetchRoadAlerts.mockResolvedValue([farCamera]);
       useSettingsStore.setState({ speedCameraAlerts: true });
       useNavigationStore.setState({
-        routeCountries: countries.map(([fromMeters, countryCode]) => ({ fromMeters, countryCode })),
-        signalSpans: [{ from: 0, to: matchedTo }],
+        routeCountries: countries.map(([fromMeters, toMeters, countryCode]) => ({
+          fromMeters,
+          toMeters,
+          countryCode,
+        })),
       });
       const { result } = renderHook(() => useNavAlerts(noIncidents));
       await flush();
       return result.current?.alert.id;
     };
+    const lookedUp = () => useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1];
 
     it("warns after a border into a country that permits it", async () => {
-      expect(
-        await show([
-          [0, "DE"],
-          [50, "NL"],
-        ]),
-      ).toBe("cam1");
-      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(false);
+      expect(await show([0, 400, "DE"], [450, 2226, "NL"])).toBe("cam1");
+      expect(lookedUp()).toBe(false);
     });
 
     it("stays silent after a border into a country that restricts it", async () => {
-      expect(
-        await show([
-          [0, "NL"],
-          [50, "DE"],
-        ]),
-      ).toBeUndefined();
-      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(false);
+      expect(await show([0, 400, "NL"], [450, 2226, "DE"])).toBeUndefined();
+      expect(lookedUp()).toBe(false);
     });
 
     it("stays silent close to a border when either country restricts it", async () => {
-      expect(
-        await show([
-          [0, "DE"],
-          [500, "NL"],
-        ]),
-      ).toBeUndefined();
-      expect(
-        await show([
-          [0, "NL"],
-          [1500, "DE"],
-        ]),
-      ).toBeUndefined();
+      expect(await show([0, 800, "DE"], [900, 2226, "NL"])).toBeUndefined();
+      expect(await show([0, 2100, "NL"], [2200, 2226, "DE"])).toBeUndefined();
     });
 
-    it("looks the country up where the route was not matched as far as the camera", async () => {
+    it("looks the countries up where a part of the way was not matched", async () => {
       countryValue = "de";
-      expect(await show([[0, "NL"]], 800)).toBeUndefined();
-      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(true);
+      expect(await show([0, 0, "NL"])).toBeUndefined();
+      expect(await show([0, 1900, "NL"])).toBeUndefined();
+      expect(await show([1600, 2226, "NL"])).toBeUndefined();
+      expect(lookedUp()).toBe(true);
+      countryValue = "nl";
+      expect(await show([1600, 2226, "NL"])).toBe("cam1");
+    });
+
+    it("keeps to the country the driver is still in, whatever the lookups say", async () => {
+      countryValue = "nl";
+      expect(await show([0, 1950, "DE"])).toBeUndefined();
     });
   });
 });

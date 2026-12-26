@@ -8,9 +8,10 @@ import type { MatchResult } from "../types/routing";
  * request of their own.
  */
 
-/** A stretch of the route in one country, from `fromMeters` to the next span. */
+/** A stretch of the route in one country, as far as every matched point confirms it. */
 export interface RouteCountrySpan {
   fromMeters: number;
+  toMeters: number;
   /** ISO 3166-1 alpha-2, upper case. */
   countryCode: string;
 }
@@ -30,8 +31,9 @@ export function matchCountriesByPoint(match: MatchResult): (string | null)[] {
 /**
  * Extend the spans with one window's per-point countries. `startIndex` is the
  * window's first `route.geometry` index and `cum` the route's cumulative
- * distances. Windows arrive in route order, so a span only opens where the
- * country differs from the last one known.
+ * distances. Windows arrive in route order, so a point extends the last span
+ * where that one reaches the point before it. A point without a country leaves
+ * a gap, because the route can cross a border there.
  */
 export function appendCountrySpans(
   spans: RouteCountrySpan[],
@@ -43,13 +45,17 @@ export function appendCountrySpans(
   countriesByPoint.forEach((countryCode, j) => {
     const meters = cum[startIndex + j];
     if (!countryCode || meters === undefined) return;
-    if (next.at(-1)?.countryCode === countryCode) return;
-    next.push({ fromMeters: meters, countryCode });
+    const last = next.at(-1);
+    if (last?.countryCode === countryCode && last.toMeters >= (cum[startIndex + j - 1] ?? 0)) {
+      next[next.length - 1] = { ...last, toMeters: meters };
+    } else {
+      next.push({ fromMeters: meters, toMeters: meters, countryCode });
+    }
   });
   return next;
 }
 
-/** The country at `meters` along the route; undefined before the first known span. */
+/** The last country known at `meters` along the route; undefined before the first span. */
 export function countryAtMeters(spans: RouteCountrySpan[], meters: number): string | undefined {
   let found: string | undefined;
   for (const span of spans) {
@@ -59,15 +65,13 @@ export function countryAtMeters(spans: RouteCountrySpan[], meters: number): stri
   return found;
 }
 
-/** Every country the route passes through within `marginMeters` of `meters`. */
-export function countriesNearMeters(
+/** Every country the route is known to touch between two distances along it. */
+export function countriesBetweenMeters(
   spans: RouteCountrySpan[],
-  meters: number,
-  marginMeters: number,
+  fromMeters: number,
+  toMeters: number,
 ): string[] {
-  const near = spans.filter((span, i) => {
-    const end = spans[i + 1]?.fromMeters ?? Number.POSITIVE_INFINITY;
-    return span.fromMeters <= meters + marginMeters && end > meters - marginMeters;
-  });
-  return near.map((span) => span.countryCode);
+  return spans
+    .filter((span) => span.fromMeters <= toMeters && span.toMeters >= fromMeters)
+    .map((span) => span.countryCode);
 }

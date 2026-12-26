@@ -95,7 +95,7 @@ describe("offline live-data gating", () => {
     expect(useNavigationStore.getState().liveSpeedLimits).toEqual([50, null]);
     await waitFor(() =>
       expect(useNavigationStore.getState().routeCountries).toEqual([
-        { fromMeters: 0, countryCode: "DE" },
+        { fromMeters: 0, toMeters: expect.any(Number), countryCode: "DE" },
       ]),
     );
 
@@ -104,7 +104,7 @@ describe("offline live-data gating", () => {
     expect(useNavigationStore.getState().liveSpeedLimits).toBeNull();
     expect(useNavigationStore.getState().route?.steps[0]?.speedLimit).toBe(50);
     expect(useNavigationStore.getState().routeCountries).toEqual([
-      { fromMeters: 0, countryCode: "DE" },
+      { fromMeters: 0, toMeters: expect.any(Number), countryCode: "DE" },
     ]);
   });
 
