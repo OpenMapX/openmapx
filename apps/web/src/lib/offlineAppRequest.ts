@@ -1,11 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { isInstalledShell } from "./mobile/mobileShellEnvironment";
 import { KEEP_OFFLINE_APP_MESSAGE } from "./offlineApp";
 import { createOfflinePackageStorage } from "./offlineAreas/packageStorage";
 
-/** Whether OpenMapX opens in this browser without a connection. "unneeded" without downloaded areas. */
+/**
+ * Whether OpenMapX opens without a connection in this browser or in the phone app.
+ * "unneeded" without downloaded areas and where no service worker can keep a copy.
+ */
 export type OfflineAppState = "unneeded" | "saving" | "saved" | "failed";
 
 /** Browsers end a longer task of a worker, which then never answers. */
@@ -21,12 +23,12 @@ function publish(next: OfflineAppState): void {
 }
 
 /**
- * Has the service worker keep a copy of the app for as long as this browser has
- * downloaded areas, so that their map opens without a connection. The phone app
- * opens its built-in map instead.
+ * Has the service worker keep a copy of the app for as long as this device has
+ * downloaded areas, so that their map opens without a connection. The WebView of
+ * the iPhone app has no service workers, so that app opens its built-in map instead.
  */
 export async function requestOfflineApp(language: string): Promise<void> {
-  if (isInstalledShell() || !("serviceWorker" in navigator)) return;
+  if (!("serviceWorker" in navigator)) return;
   const request = ++requests;
   const areas = await createOfflinePackageStorage().list();
   if (request !== requests) return;

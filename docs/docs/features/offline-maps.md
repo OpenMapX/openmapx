@@ -28,7 +28,9 @@ If the app cannot read a download’s details, **Offline maps** lists the area b
 
 ### Open the phone app offline
 
-If the selected server cannot load, the app opens its built-in map. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+Once you have downloaded an area, the Android app also opens the full map without a connection, [as a browser does](#browser-storage). Before you lose reception, check that **Offline maps** says that you can also search your areas then.
+
+On an iPhone, or if the copy could not be saved, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
 
 During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
 
@@ -65,7 +67,7 @@ When the connection is gone, type in the search bar as usual. Results come from 
 - **Enter:** opens a clear match when all your areas have been searched. For an address, type the whole street name and the number, with the town if you like, as in `Torstraße 3 Berlin`. In other cases Enter highlights the first result: while an area is still being read or cannot be read, and when an address contains something the map does not have, such as a postcode. Press Enter again or tap the result to open it. When you choose a trip stop on a phone, Enter waits until all areas have been read and then does the same.
 - **Privacy:** the search itself runs on this device. While the device has no connection, nothing you type is sent. If the device is connected but the server does not answer, the app keeps asking the server, so the text you type is still sent. Text that is in the search bar when the connection returns goes to the server as usual.
 
-The phone app's built-in map, which opens when the server cannot be loaded, has no search.
+The phone app's [built-in map](#open-the-phone-app-offline) has no search.
 
 ## Continue a route offline {/* #offline-navigation */}
 
