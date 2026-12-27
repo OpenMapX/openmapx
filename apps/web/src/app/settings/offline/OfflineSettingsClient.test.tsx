@@ -423,6 +423,59 @@ describe("OfflineSettingsClient download dialog", () => {
     await waitFor(() => expect(mocks.prepareOfflineNames).toHaveBeenCalledOnce());
   });
 
+  describe("with a server whose map covers one region", () => {
+    const openPicker = async (coverage: object) => {
+      mocks.api.capability.mockResolvedValue({
+        available: true,
+        provider: "openmapx",
+        sourceMaxZoom: 14,
+        sourceBounds: coverage,
+      });
+      const user = userEvent.setup();
+      renderSettings();
+      const open = await screen.findByRole("button", { name: "Download a new area" });
+      await waitFor(() => expect(open).toBeEnabled());
+      await user.click(open);
+      await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
+      return user;
+    };
+
+    it("asks for the covered part of the area on the screen and says so", async () => {
+      const user = await openPicker({ west: 13.1, south: 52.3, east: 13.8, north: 52.7 });
+      expect(screen.getByText(en.settings.offlineAreaPartial)).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Start download" }));
+      await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledOnce());
+      expect(mocks.api.prepare.mock.calls[0]?.[0]).toMatchObject({
+        bbox: { west: 13.1, south: 52.3, east: 13.8, north: 52.7 },
+      });
+    });
+
+    it("does not offer an area outside it", async () => {
+      await openPicker({ west: 5, south: 50, east: 7, north: 51 });
+      expect(screen.getByText(en.settings.offlineAreaNotCovered)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Start download" })).toBeDisabled();
+    });
+  });
+
+  it("says what to do about a refused preparation instead of the server's words", async () => {
+    mocks.api.prepare.mockResolvedValue({ status: "preparing", jobId: "job" });
+    mocks.api.getJob.mockResolvedValue({
+      jobId: "job",
+      status: "failed",
+      errorCode: "CAPACITY",
+      errorMessage: "offline package capacity: configured package budget is full",
+    });
+    const user = userEvent.setup();
+    renderSettings();
+    const open = await screen.findByRole("button", { name: "Download a new area" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
+    await user.click(screen.getByRole("button", { name: "Start download" }));
+    expect(await screen.findByText(en.settings.offlineFailedServerFull)).toBeVisible();
+    expect(screen.queryByText(/configured package budget/)).toBeNull();
+  });
+
   it("keeps the immutable transfer view and reports a failed preparation", async () => {
     const user = userEvent.setup();
     mocks.api.prepare.mockRejectedValue(new Error("Preparation exploded"));
@@ -435,7 +488,7 @@ describe("OfflineSettingsClient download dialog", () => {
     await user.click(screen.getByRole("button", { name: "Start download" }));
 
     await screen.findByRole("button", { name: "Close" });
-    expect(screen.getByText("Preparation exploded")).not.toBeNull();
+    expect(screen.getByText(en.settings.offlineFailed)).toBeVisible();
     expect(screen.getByText("Error")).not.toBeNull();
     expect(screen.queryAllByRole("slider")).toHaveLength(0);
   });

@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import type { OfflinePackageDownloadProgress, OfflinePackageRecord } from "@/lib/offlineAreas";
 import { formatBytes } from "@/lib/storageFormat";
+import { offlineFailureText } from "./offlineFailure";
 
 interface Props {
   record?: OfflinePackageRecord;
@@ -50,6 +51,7 @@ export function OfflinePackageStatus({ record, progress }: Props) {
     ? Math.round(Math.min(100, Math.max(0, (received / total) * 100)))
     : undefined;
   const speed = progress?.speedBytesPerSecond ?? 0;
+  const stopped = status === "paused" || status === "error";
 
   return (
     <Stack spacing={0.5} sx={{ width: "100%" }}>
@@ -77,7 +79,7 @@ export function OfflinePackageStatus({ record, progress }: Props) {
           </Typography>
         ) : null}
       </Stack>
-      {status === "ready" ? null : (
+      {status === "ready" || (stopped && percentage === undefined) ? null : (
         <Box sx={{ width: "100%" }}>
           <LinearProgress
             variant={percentage === undefined ? "indeterminate" : "determinate"}
@@ -89,7 +91,7 @@ export function OfflinePackageStatus({ record, progress }: Props) {
       )}
       {record?.lastError ? (
         <Typography variant="caption" component="span" sx={{ color: "error.main" }}>
-          {record.lastError.message}
+          {offlineFailureText(record.lastError.code, t)}
         </Typography>
       ) : null}
     </Stack>

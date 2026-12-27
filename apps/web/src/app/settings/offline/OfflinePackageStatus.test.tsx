@@ -49,6 +49,12 @@ describe("OfflinePackageStatus", () => {
     });
   }
 
+  it.each(["paused", "error"] as const)("shows no moving bar once it is %s", (status) => {
+    renderProgress(progress({ status, bytesReceived: 0, bytesTotal: 0, speedBytesPerSecond: 0 }));
+
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("clamps reported transfer progress to one hundred percent", () => {
     renderProgress(progress({ bytesReceived: 2048 }));
 
