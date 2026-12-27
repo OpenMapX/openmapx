@@ -589,6 +589,29 @@ describe("planCharges", () => {
     expect(plan.stops[0]?.site.id).toBe("half");
   });
 
+  it.each<[string, Partial<Evse>]>([
+    [
+      "a free plug the vehicle has no use for",
+      {
+        connectors: [
+          connector("dual/ccs", { status: "unknown" }),
+          connector("dual/type2", { standard: "IEC_62196_T2", current: "ac", status: "available" }),
+        ],
+      },
+    ],
+    ["a charge point that is still planned", { lifecycle: "planned", status: "available" }],
+  ])("does not count %s", async (_, over) => {
+    const mixed = withStatuses("mixed", 0.3, ["occupied"]);
+    const evses = [...mixed.evses, evse("other", over)];
+    const half = withStatuses("half", 0.31, ["available", "occupied"]);
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([{ ...mixed, evses }, half]),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, socStartKwh: 18 }, cb);
+    expect(plan.stops[0]?.site.id).toBe("half");
+  });
+
   it("does not treat a stale status as current occupancy", async () => {
     const full = withStatuses("full", 0.3, ["occupied", "occupied"], true);
     const free = withStatuses("free", 0.31, ["available", "available"]);
@@ -1018,6 +1041,24 @@ describe("pickEvses", () => {
     expect(pick?.evse.key).toBe("free");
     expect(pick?.standard).toBe("ccs2");
     expect(pick?.powerKw).toBe(150);
+  });
+
+  it("goes by the plugs the vehicle can use for what a charge point is doing", () => {
+    const dual = (key: string, ccs: EvseStatus, type2: EvseStatus) =>
+      evse(key, {
+        connectors: [
+          connector(`${key}/type2`, { standard: "IEC_62196_T2", current: "ac", status: type2 }),
+          connector(`${key}/ccs`, { status: ccs }),
+        ],
+      });
+    const freeForOthers = dual("others", "unknown", "available");
+    const free = dual("free", "available", "unknown");
+    expect(pickEvse(site("s", 1, { evses: [freeForOthers, free] }), vehicle)?.evse.key).toBe(
+      "free",
+    );
+    // A broken plug it does not need is no reason to pass the charge point over.
+    const brokenForOthers = dual("broken", "unknown", "out_of_order");
+    expect(pickEvse(site("s", 1, { evses: [brokenForOthers] }), vehicle)?.evse.key).toBe("broken");
   });
 
   it("prefers the highest power over a free charge point", () => {

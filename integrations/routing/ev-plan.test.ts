@@ -6,7 +6,7 @@ import {
   type HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
-import type { ChargingSite, EnergyTariff } from "@openmapx/mobility-core/ev-charging";
+import type { ChargingSite, EnergyTariff, EvseStatus } from "@openmapx/mobility-core/ev-charging";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { stubClosureExclusions } from "./__tests__/support/closure-exclusion-stub.js";
 import { type EvPlanArgs, type ResolvedRoutingProvider, runEvPlan } from "./ev-plan.js";
@@ -390,11 +390,19 @@ describe("runEvPlan", () => {
       standard: "IEC_62196_T2",
       current: "ac" as const,
     };
+    const dual = (ccs: EvseStatus, other: EvseStatus) => [
+      { ...type2, key: "type2", status: other },
+      { ...nth(visitors.connectors, 0), status: ccs },
+    ];
     const stalls = [
       { ...visitors, status: "occupied" as const },
       { ...visitors, key: "e2", parkingRestrictions: ["employees"] },
       { ...visitors, key: "e3", parkingRestrictions: ["customers"] },
       { ...visitors, key: "e4", connectors: [type2] },
+      { ...visitors, key: "e5", lifecycle: "planned" },
+      // Without a status of its own, only that of the plug the car uses counts.
+      { ...visitors, key: "e6", status: undefined, connectors: dual("unknown", "available") },
+      { ...visitors, key: "e7", status: undefined, connectors: dual("available", "occupied") },
     ];
     const credit = (sourceId: string) => [{ sourceId, name: sourceId }];
     const site = chargingSite({
@@ -404,6 +412,11 @@ describe("runEvPlan", () => {
         "evses.1": credit("staff"),
         "evses.2": credit("customers"),
         "evses.3": credit("type 2"),
+        "evses.4": credit("planned"),
+        "evses.5": credit("free for others"),
+        "evses.6.quantity": credit("dual"),
+        "evses.6.connectors.0": credit("dual type 2"),
+        "evses.6.connectors.1": credit("dual ccs"),
       },
     });
     const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
@@ -420,8 +433,12 @@ describe("runEvPlan", () => {
       },
     );
     const stop = nth(result.stops, 0);
-    expect(stop.availability).toMatchObject({ available: 0, total: 1 });
-    expect(stop.fieldContributors.availability?.map((c) => c.sourceId)).toEqual(["visitors"]);
+    expect(stop.availability).toMatchObject({ available: 1, total: 2 });
+    expect(stop.fieldContributors.availability?.map((c) => c.sourceId)).toEqual([
+      "visitors",
+      "dual ccs",
+      "dual",
+    ]);
   });
 
   it("reads a charger's opening hours on its own clock at the time of arrival", async () => {
