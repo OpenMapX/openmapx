@@ -70,9 +70,10 @@ export class NavigationCoordinator {
     commit: (current, mutation, now) => this.commit(current, mutation, now),
     endSession: (session, finalStatus, now, origin) =>
       this.endSession(session, finalStatus, now, origin),
-    finishCarReplacement: async (previous, now) => {
+    finishCarReplacement: async (previous, keepsLocation, now) => {
       // Storage already contains the new active trip. Nothing shows it before
       // its own start effects, so only the previous driver is cleaned up here.
+      const stopLocation: SessionEffect[] = keepsLocation ? [] : [{ kind: "stop-location" }];
       await this.finishSessionEnd(
         {
           sessionId: previous.sessionId,
@@ -82,7 +83,7 @@ export class NavigationCoordinator {
           completedAtMs: now,
         },
         [
-          { kind: "stop-location" },
+          ...stopLocation,
           { kind: "stop-audio" },
           { kind: "cancel-session-alerts", sessionId: previous.sessionId },
         ],

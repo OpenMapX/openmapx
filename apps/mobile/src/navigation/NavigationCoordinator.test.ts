@@ -943,6 +943,7 @@ describe("a trip started from the car", () => {
       startPackage: START_PACKAGE,
       allowed: () => true,
       valid: () => true,
+      canStartLocation: async () => true,
       commit: (...change) => h.repository.commitCarStart(...change),
       ...start,
     });
@@ -974,6 +975,28 @@ describe("a trip started from the car", () => {
       expect((await h.repository.loadActive(NOW))?.sessionId).toBe(sessionId);
       expect(code(await startFromCar(h, { replaceSessionId: sessionId }))).toBe("session.started");
       expect(h.effectLog.filter((entry) => entry === "driver.stop")).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+  it("goes on with the running location stream when the system would not start a new one", async () => {
+    const h = await harness({ appActive: false, permission: "background" });
+    try {
+      const { sessionId } = named(await startFromCar(h));
+      h.effectLog.length = 0;
+      let asked: string | undefined;
+      const replaced = await startFromCar(h, {
+        replaceSessionId: sessionId,
+        canStartLocation: async () => {
+          asked = (await h.repository.loadActive(NOW))?.sessionId;
+          return false;
+        },
+      });
+      expect(code(replaced)).toBe("session.started");
+      expect(h.effectLog).not.toContain("driver.stop");
+      expect(h.effectLog).toContain("driver.start");
+      // Any earlier, and the phone could be locked between the answer and the stop.
+      expect(asked).toBe(named(replaced).sessionId);
     } finally {
       await h.close();
     }
