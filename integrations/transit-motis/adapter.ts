@@ -983,8 +983,8 @@ function rideOf(chain: Leg[]): Leg | undefined {
 }
 
 /**
- * A leg's alternatives, each ride once. A train that two feeds carry comes back
- * as an alternative to itself, or twice.
+ * A leg's usable alternatives, each ride once. A train that two feeds carry comes
+ * back as an alternative to itself, or twice, and one of them may lack a place.
  */
 function distinctAlternatives(leg: Leg): Leg[][] {
   const key = (ride: Leg) => {
@@ -994,7 +994,8 @@ function distinctAlternatives(leg: Leg): Leg[][] {
   const seen = new Set([key(leg)]);
   return (leg.alternatives ?? []).filter((chain) => {
     const ride = rideOf(chain);
-    if (!ride || seen.has(key(ride))) return false;
+    if (!ride?.startTime || !ride.endTime || !chain.every(legIsPlaceable)) return false;
+    if (seen.has(key(ride))) return false;
     seen.add(key(ride));
     return true;
   });
@@ -1232,7 +1233,7 @@ export function mapItinerary(
         .slice(0, 2)
         .flatMap((chain) => {
           const compact = mapAlternatives(instance, [chain])[0];
-          if (!compact || !chain.every(legIsPlaceable)) return [];
+          if (!compact) return [];
           const replaces = alternativeReplacement(it, index, chain, context);
           if (replaces) {
             compact.replaces = replaces;

@@ -1135,6 +1135,11 @@ describe("MOTIS places without coordinates", () => {
     // As planned, and as refreshed.
     expect(offered(repeated, {})).toEqual(once);
     expect(offered(repeated)).toEqual(once);
+    // A copy without a place neither stands for the train nor counts as one of the two offered.
+    const lost = (minute: number) => ({ ...ride("ICE 1074", minute, "lost"), to: unplaced });
+    const mixed = [[lost(28)], [lost(38)], ...repeated];
+    expect(offered(mixed, {})).toEqual(once);
+    expect(offered(mixed)).toEqual(once);
     // Two trains of a line may run at the same time.
     const numbered = [[ride("RE1 (26826)", 28, "one")], [ride("RE1 (26828)", 28, "two")]];
     expect(offered(numbered)).toEqual(["10:28 ms:one", "10:28 ms:two"]);
