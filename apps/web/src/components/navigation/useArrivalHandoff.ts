@@ -360,13 +360,13 @@ export function useArrivalHandoff({
 
   const handleSaveParking = useCallback(async (): Promise<SaveParkingResult> => {
     try {
-      const result = await saveHere({ source: "arrival" });
+      const result = await saveHere({ source: "arrival", mode });
       if (result === "saved") setIsParkingSaved(true);
       return result;
     } catch {
       return "failed";
     }
-  }, [saveHere]);
+  }, [saveHere, mode]);
 
   const handleSelectParking = useCallback((place: CategoryPlace | null) => {
     setSelectedParking((current) => (current?.id === place?.id ? current : place));

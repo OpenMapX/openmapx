@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   save: vi.fn(async () => ({ id: "p1" })),
-  local: [] as { id: string }[],
-  defaultVehicle: null as { id: string } | null,
+  local: [] as { id: string; kind: string; isDefault: boolean }[],
+  vehicles: [] as { id: string; kind: string; isDefault: boolean }[],
   fix: { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } } as unknown,
   reverse: vi.fn(async () => ({ address: "Unter den Linden 37" }) as { address: string } | null),
 }));
@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSaveParkedLocation: () => ({ mutateAsync: state.save, isPending: false }),
-  useDefaultVehicle: () => state.defaultVehicle,
+  useVehicles: () => ({ data: state.vehicles }),
   useGarageIdentity: () => (state.local.length ? "local" : "account"),
   readLocalVehicles: () => state.local,
   apiClient: { get: state.reverse },
@@ -24,10 +24,13 @@ vi.mock("@/lib/mobile/useForegroundLocation", () => ({
 
 import { useSaveParking } from "./useSaveParking";
 
+const CAR = { id: "car", kind: "car", isDefault: true };
+const MOTORCYCLE = { id: "motorcycle", kind: "motorcycle", isDefault: false };
+
 beforeEach(() => {
   state.save.mockClear();
   state.reverse.mockClear();
-  state.defaultVehicle = null;
+  state.vehicles = [];
   state.local = [];
   state.fix = { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } };
 });
@@ -57,26 +60,71 @@ describe("useSaveParking", () => {
     );
   });
 
-  it("assigns the default vehicle when there is one", async () => {
-    state.defaultVehicle = { id: "v1" };
+  it("assigns the only vehicle", async () => {
+    state.vehicles = [CAR];
     const { result } = renderHook(() => useSaveParking());
     await result.current.saveAt([6.6, 51.55], {});
-    expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: "v1" }));
+    expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: "car" }));
+    // Its new spot replaces the previous one.
+    expect(state.save).toHaveBeenCalledWith(
+      expect.not.objectContaining({ onlyIfFree: expect.anything() }),
+    );
   });
 
-  it("cancels a GPS save if sign-in retired the local vehicle while waiting for the fix", async () => {
-    state.defaultVehicle = { id: "local-car" };
-    state.local = [state.defaultVehicle];
+  it("assigns a vehicle of the kind that was driven", async () => {
+    state.vehicles = [CAR, MOTORCYCLE];
+    const { result } = renderHook(() => useSaveParking());
+    await result.current.saveHere({ source: "arrival", mode: "motorcycle" });
+    expect(state.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicleId: "motorcycle" }),
+    );
+    await result.current.saveHere({ source: "arrival", mode: "driving" });
+    expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ vehicleId: "car" }));
+  });
+
+  it("names no vehicle for a pin saved by hand with several vehicles", async () => {
+    state.vehicles = [CAR, MOTORCYCLE];
+    const { result } = renderHook(() => useSaveParking());
+    await result.current.saveAt([6.6, 51.55], {});
+    expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ vehicleId: null }));
+    await result.current.saveHere();
+    expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ vehicleId: null }));
+  });
+
+  it("gives an arrival to the default of several cars only while it has no pin", async () => {
+    state.vehicles = [{ ...CAR, id: "second", isDefault: false }, CAR];
+    const { result } = renderHook(() => useSaveParking());
+    await result.current.saveHere({ source: "arrival", mode: "driving" });
+    expect(state.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicleId: "car", onlyIfFree: true }),
+    );
+  });
+
+  it("reads this device's garage at the moment of saving, which another tab may have changed", async () => {
+    state.vehicles = [CAR];
+    state.local = [CAR, { ...CAR, id: "second", isDefault: false }];
+    const { result } = renderHook(() => useSaveParking());
+    await result.current.saveAt([6.6, 51.55], {});
+    expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ vehicleId: null }));
+    await result.current.saveHere({ source: "arrival", mode: "driving" });
+    expect(state.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicleId: "car", onlyIfFree: true }),
+    );
+  });
+
+  it("names no vehicle if sign-in moved the local garage while waiting for the fix", async () => {
+    state.vehicles = [{ ...CAR, id: "local-car" }];
+    state.local = state.vehicles;
     const fix = Promise.withResolvers<unknown>();
     state.fix = fix.promise;
     const { result, rerender } = renderHook(() => useSaveParking());
     const saving = result.current.saveHere();
     state.local = [];
-    state.defaultVehicle = { id: "imported-car" };
+    state.vehicles = [{ ...CAR, id: "imported-car" }];
     rerender();
     fix.resolve({ status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } });
-    await expect(saving).resolves.toBe("failed");
-    expect(state.save).not.toHaveBeenCalled();
+    await expect(saving).resolves.toBe("saved");
+    expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: null }));
   });
 
   it("reports an unavailable fix without calling the mutation", async () => {

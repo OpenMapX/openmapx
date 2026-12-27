@@ -1,12 +1,19 @@
 "use client";
 
-import type { LngLat, ParkedSource } from "@openmapx/core";
+import type {
+  LngLat,
+  ParkedDraft,
+  ParkedSource,
+  PersonalVehicle,
+  TravelMode,
+  VehicleKind,
+} from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
   readLocalVehicles,
-  useDefaultVehicle,
   useGarageIdentity,
   useSaveParkedLocation,
+  useVehicles,
 } from "@openmapx/core";
 import { useCallback } from "react";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
@@ -17,6 +24,30 @@ interface SaveAtOptions {
   address?: string | null;
   source?: ParkedSource;
   accuracyMeters?: number | null;
+  /** How the vehicle was driven here, where that is known. */
+  mode?: TravelMode;
+}
+
+const DRIVEN_KIND: Partial<Record<TravelMode, VehicleKind>> = {
+  driving: "car",
+  motorcycle: "motorcycle",
+};
+
+/**
+ * The vehicle a new pin belongs to: the only one it can be for. A pin replaces
+ * the vehicle's previous one, so among several of the kind that was driven the
+ * default takes it only while it has none, and a pin saved by hand names no
+ * vehicle until one is chosen in the parking panel.
+ */
+function vehicleToPark(
+  vehicles: PersonalVehicle[],
+  mode?: TravelMode,
+): Pick<ParkedDraft, "vehicleId"> & { onlyIfFree?: boolean } {
+  const kind = mode && DRIVEN_KIND[mode];
+  const candidates = kind ? vehicles.filter((vehicle) => vehicle.kind === kind) : vehicles;
+  if (candidates.length < 2) return { vehicleId: candidates[0]?.id ?? null };
+  const preferred = kind && candidates.find((vehicle) => vehicle.isDefault);
+  return { vehicleId: preferred?.id ?? null, onlyIfFree: true };
 }
 
 /**
@@ -30,25 +61,19 @@ interface SaveAtOptions {
  */
 export function useSaveParking() {
   const save = useSaveParkedLocation(CALLER_SHOWS_ERRORS);
-  const defaultVehicle = useDefaultVehicle();
+  const { data: vehicles } = useVehicles();
   const local = useGarageIdentity() === "local";
   const requestFix = useForegroundLocation();
   const saveAsync = save.mutateAsync;
-  const defaultVehicleId = defaultVehicle?.id ?? null;
 
   const saveAt = useCallback(
     async (coords: LngLat, options: SaveAtOptions): Promise<SaveParkingResult> => {
       const [lng, lat] = coords;
       try {
-        // Sign-in can retire the local ID while a GPS fix is outstanding.
-        if (
-          local &&
-          defaultVehicleId &&
-          !readLocalVehicles().some((vehicle) => vehicle.id === defaultVehicleId)
-        )
-          return "failed";
+        // Another tab, or a sign-in during the GPS fix, can have changed the local garage.
+        const garage = local ? readLocalVehicles() : (vehicles ?? []);
         await saveAsync({
-          vehicleId: defaultVehicleId,
+          ...vehicleToPark(garage, options.mode),
           lat,
           lng,
           address: options.address ?? null,
@@ -62,14 +87,15 @@ export function useSaveParking() {
         return "failed";
       }
     },
-    [saveAsync, defaultVehicleId, local],
+    [saveAsync, vehicles, local],
   );
 
   const saveHere = useCallback(
-    async (options: { source?: ParkedSource } = {}): Promise<SaveParkingResult> => {
+    async (options: Pick<SaveAtOptions, "source" | "mode"> = {}): Promise<SaveParkingResult> => {
       const result = await requestFix();
       if (result.status !== "ok") return "unavailable";
       return saveAt([result.fix.lng, result.fix.lat], {
+        ...options,
         source: options.source ?? "device",
         accuracyMeters: result.fix.accuracy ?? null,
       });

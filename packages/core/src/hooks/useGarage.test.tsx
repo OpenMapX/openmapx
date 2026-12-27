@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient, configureApiClient } from "../api/client";
 import { configureStorage, type StorageAdapter } from "../platform/storage";
-import { LOCAL_VEHICLES_KEY } from "../vehicles";
+import { LOCAL_VEHICLES_KEY, type ParkedLocation } from "../vehicles";
 
 const session = vi.hoisted(() => ({
   value: null as { user: { id: string } } | null,
@@ -20,7 +20,6 @@ vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }
 import {
   useClearParkedLocation,
   useCreateVehicle,
-  useDefaultVehicle,
   useDeleteVehicle,
   useParkedLocations,
   useSaveParkedLocation,
@@ -197,26 +196,6 @@ describe("useDeleteVehicle", () => {
   );
 });
 
-describe("useDefaultVehicle", () => {
-  it("returns the default, or the only vehicle when none is flagged", async () => {
-    storage.map.set(
-      LOCAL_VEHICLES_KEY,
-      storedRows([{ ...LOCAL_ROW, isDefault: false, name: "Only" }]),
-    );
-    const { result } = renderHook(() => useDefaultVehicle(), { wrapper: wrapper(client()) });
-    await waitFor(() => expect(result.current?.name).toBe("Only"));
-  });
-
-  it("returns null with an empty garage", async () => {
-    const { result } = renderHook(
-      () => ({ vehicles: useVehicles(), selected: useDefaultVehicle() }),
-      { wrapper: wrapper(client()) },
-    );
-    await waitFor(() => expect(result.current.vehicles.isSuccess).toBe(true));
-    expect(result.current.selected).toBeNull();
-  });
-});
-
 describe("useSaveParkedLocation", () => {
   const DRAFT = {
     vehicleId: null,
@@ -289,6 +268,91 @@ describe("useSaveParkedLocation", () => {
     const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}").rows;
     expect(stored).toHaveLength(1);
     expect(stored[0].lat).toBe(51.55);
+  });
+
+  it("leaves a vehicle's pin when two arrivals are saved for it at once", async () => {
+    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
+    const arrival = { ...DRAFT, vehicleId: "car", onlyIfFree: true };
+    await Promise.all([
+      result.current.mutateAsync(arrival),
+      result.current.mutateAsync({ ...arrival, lat: 52 }),
+    ]);
+    const { rows } = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}");
+    // Newest first, but both may carry the same time.
+    const saved = new Map(rows.map((pin: ParkedLocation) => [pin.vehicleId, pin.lat]));
+    expect(saved).toEqual(
+      new Map([
+        ["car", DRAFT.lat],
+        [null, 52],
+      ]),
+    );
+  });
+
+  it("moves a pin to a vehicle in the place of the pin the person agreed to lose", async () => {
+    const { result } = renderHook(
+      () => ({ save: useSaveParkedLocation(), edit: useUpdateParkedLocation() }),
+      { wrapper: wrapper(client()) },
+    );
+    const moved = await result.current.save.mutateAsync(DRAFT);
+    const motorcycle = { ...DRAFT, vehicleId: "motorcycle" };
+    await result.current.save.mutateAsync(motorcycle);
+    await result.current.save.mutateAsync({ ...DRAFT, vehicleId: "car", lat: 53 });
+    const stored = (): ParkedLocation[] =>
+      JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}").rows;
+    const now = () =>
+      [undefined, "motorcycle"].map((v) =>
+        stored().find((pin) => (v ? pin.vehicleId === v : pin.id === moved.id)),
+      );
+    let agreed: ParkedLocation[] | undefined;
+    const answer = async () => {
+      const edit = { id: moved.id, vehicleId: "motorcycle", agreed };
+      const answered = await result.current.edit.mutateAsync(edit);
+      if (!answered.ok) agreed = answered.asked;
+      return answered;
+    };
+
+    expect(await answer()).toEqual({ ok: false, asked: now() });
+    // Before each next answer, another tab saves a newer spot for the
+    // motorcycle, moves that one, and edits the pin itself.
+    for (const change of [
+      () => result.current.save.mutateAsync({ ...motorcycle, lat: 52 }),
+      () => result.current.edit.mutateAsync({ id: now()[1]?.id ?? "", lat: 52.5 }),
+      () => result.current.edit.mutateAsync({ id: moved.id, note: "Level 2" }),
+    ]) {
+      await change();
+      const before = stored();
+      expect(await answer()).toEqual({ ok: false, asked: now() });
+      expect(stored()).toEqual(before);
+    }
+
+    expect(await answer()).toEqual({ ok: true });
+    const pins = stored().map((pin: ParkedLocation) => [pin.id, pin.vehicleId, pin.lat]);
+    expect(pins).toHaveLength(2);
+    expect(pins).toContainEqual([moved.id, "motorcycle", DRAFT.lat]);
+    expect(pins).toContainEqual([expect.any(String), "car", 53]);
+  });
+
+  it("keeps a vehicle's pin when the pin to move there is gone", async () => {
+    const { result } = renderHook(
+      () => ({
+        parked: useParkedLocations(),
+        save: useSaveParkedLocation(),
+        edit: useUpdateParkedLocation(),
+      }),
+      { wrapper: wrapper(client()) },
+    );
+    const gone = await act(() => result.current.save.mutateAsync(DRAFT));
+    await waitFor(() => expect(result.current.parked.data).toHaveLength(1));
+    const kept = { ...gone, id: LOCAL_ROW.id, vehicleId: "car" };
+    // Another tab cleared the one pin and saved the other.
+    storage.map.set("openmapx:garage:parked", storedRows([kept]));
+
+    await act(() =>
+      expect(result.current.edit.mutateAsync({ id: gone.id, vehicleId: "car" })).rejects.toThrow(),
+    );
+
+    expect(JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}").rows).toEqual([kept]);
+    await waitFor(() => expect(result.current.parked.data).toEqual([kept]));
   });
 });
 
