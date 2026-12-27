@@ -58,6 +58,7 @@ let state: {
   now: Date;
   settings: {
     scheduleEnabled: boolean;
+    scheduleTime: string;
     verifyWeekly: boolean;
   };
   inventory: BackupInventory | Error;
@@ -250,7 +251,7 @@ const signal = new AbortController().signal;
 beforeEach(() => {
   state = {
     now: new Date("2026-12-10T12:00:00Z"),
-    settings: { scheduleEnabled: true, verifyWeekly: false },
+    settings: { scheduleEnabled: true, scheduleTime: "", verifyWeekly: false },
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
@@ -359,6 +360,25 @@ describe("runBackupsTick", () => {
     await runBackupsTick(deps, controller.signal);
     expect(enqueueCalls()).toEqual([]);
     expect(attentionCalls()).toEqual([]);
+  });
+
+  it("keeps a healthy one-day schedule quiet when the next slot coincides with expiry", async () => {
+    settings({ scheduleTime: "18:00" });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("scheduled-09", "scheduled", 9, {
+          createdAt: "2026-12-09T18:00:00Z",
+          expiresAt: "2026-12-10T18:00:00Z",
+        }),
+      ]),
+      retentionDays: 1,
+    };
+    jobs([
+      { type: "backup.schedule.run", status: "succeeded", finishedAt: "2026-12-09T18:02:00Z" },
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(attentionCalls()).toContainEqual(["resolve", "backup-expiring"]);
+    expect(raisedKeys()).not.toContain("backup-expiring");
   });
 
   it("raises and resolves the items from the inventory and the job table", async () => {

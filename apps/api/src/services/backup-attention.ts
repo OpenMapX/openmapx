@@ -8,7 +8,7 @@
  */
 import type { AttentionInput, AttentionSeverity } from "@openmapx/core/api-contracts";
 import type { JobStatus } from "@openmapx/core/jobs";
-import { isoWeekStart } from "@openmapx/core/services/backup-schedule";
+import { isoWeekStart, nextSlot } from "@openmapx/core/services/backup-schedule";
 import { backupExportRefusal } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import { isoWeekKey, isoWeekStartOffset } from "./backup-schedule";
@@ -52,6 +52,7 @@ const LISTED_PRUNE_PROBLEMS = 12;
 export interface BackupAttentionInput {
   now: Date;
   scheduleEnabled: boolean;
+  scheduleTime?: string;
   inventory: Pick<
     BackupInventory,
     "backups" | "instanceId" | "missingKeys" | "lastPrune" | "retentionDays"
@@ -237,7 +238,6 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
 
   const ownershipKnown = input.inventory.instanceId !== null && !input.inventory.missingKeys;
   const newest = ownershipKnown ? newestRestorableInstance(input.inventory.backups) : null;
-  const newestAgeMs = newest ? now - Date.parse(newest.createdAt) : null;
 
   const staleness = readBackupStaleness(input);
   if (staleness?.stale) {
@@ -260,15 +260,26 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     EXPIRING_WINDOW_MAX_MS,
     retentionDays === null ? EXPIRING_WINDOW_MAX_MS : (retentionDays * DAY_MS) / 2,
   );
-  const expiresAt = newest?.expiresAt === undefined ? Number.NaN : Date.parse(newest.expiresAt);
-  if (
-    newest &&
-    newestAgeMs !== null &&
-    newest.expiresAt !== undefined &&
-    !Number.isNaN(expiresAt) &&
-    expiresAt - now <= windowMs &&
-    newestAgeMs > RECENT_BACKUP_MS
-  ) {
+  const createdAt = newest ? Date.parse(newest.createdAt) : Number.NaN;
+  const expiresAt = Math.min(
+    Date.parse(newest?.expiresAt ?? ""),
+    retentionDays === null ? Infinity : createdAt + retentionDays * DAY_MS,
+  );
+  // A daily backup can expire at the very next slot. Only trust that slot
+  // while both a restorable backup and a successful run are recent.
+  const slot = nextSlot({
+    now: input.now,
+    scheduleEnabled: input.scheduleEnabled,
+    scheduleTime: input.scheduleTime ?? "",
+    instanceId: input.inventory.instanceId,
+  });
+  const replacementExpected =
+    slot !== null &&
+    slot.getTime() <= expiresAt &&
+    now - createdAt <= RECENT_BACKUP_MS &&
+    newestRun?.failed === false &&
+    now - Date.parse(newestRun.run.finishedAt ?? "") <= RECENT_BACKUP_MS;
+  if (newest && expiresAt - now <= windowMs && !replacementExpected) {
     const date = new Date(expiresAt).toISOString().slice(0, 10);
     raise.push(
       item(
