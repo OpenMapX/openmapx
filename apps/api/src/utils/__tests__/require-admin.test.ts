@@ -12,6 +12,7 @@ vi.mock("../../auth", () => ({
 
 // Loaded *after* the mock is registered.
 const { requireAdmin, tryAdminSession } = await import("../require-admin");
+const { uniformErrorHandler } = await import("../../server-wiring");
 
 beforeEach(() => {
   mockGetSession.mockReset();
@@ -19,8 +20,9 @@ beforeEach(() => {
 
 function makeApp() {
   const app = Fastify({ trustProxy: "uniquelocal" });
-  // requireAdmin throws a 401/403 on failure; Fastify's default error handler
-  // turns that into the response, so the route body only runs when admitted.
+  // requireAdmin throws a 401/403 on failure; the server's error handler turns
+  // that into the response, so the route body only runs when admitted.
+  app.setErrorHandler(uniformErrorHandler);
   app.get("/protected", async (request) => {
     const session = await requireAdmin(request);
     return { ok: true, userId: session.user.id };
@@ -53,7 +55,10 @@ describe("requireAdmin admits only an administrator session", () => {
       await app.close();
       expect(res.statusCode).toBe(status);
       if (status === 403) {
-        expect(res.json().message).toMatch(/password and second factor/i);
+        expect(res.json()).toEqual({
+          error: expect.stringMatching(/password and second factor/i),
+          code: "TWO_FACTOR_REQUIRED",
+        });
         expect(await tryAdminSession({ headers: {} } as never)).toMatchObject({ error: 403 });
       }
     },
@@ -103,11 +108,11 @@ describe("requireAdmin throws (no manual reply)", () => {
     });
   });
 
-  it("throws a 403 for an authed non-admin", async () => {
+  it("throws a 403 without a code for an authed non-admin", async () => {
     mockGetSession.mockResolvedValue({ user: { id: "u1", role: "user" }, session: { id: "s1" } });
-    await expect(requireAdmin({ headers: {}, socket: {} } as never)).rejects.toMatchObject({
-      statusCode: 403,
-    });
+    const error = await requireAdmin({ headers: {}, socket: {} } as never).catch((e) => e);
+    expect(error).toMatchObject({ statusCode: 403 });
+    expect(error).not.toHaveProperty("code");
   });
 
   it("admits another allowed role when the caller names it", async () => {

@@ -8207,6 +8207,10 @@
     "invalidArchivesMore": "Invalid archives — {archives}; +{hidden, number} more",
     "fieldInvalidFormat": "{field} has an invalid format",
     "fieldInvalidJson": "{field} must be valid JSON",
+    "signInRequired": {
+      "title": "Second factor required",
+      "body": "This account uses two-factor authentication. To open the administration, sign in again with your password and second factor, or with a passkey. Signing in through another service such as OpenStreetMap is not enough."
+    },
     "accountErrors": {
       "mailRateLimited": "Too many mail requests. Wait an hour before requesting another.",
       "emailChanged": "This account's email changed. Refresh and confirm its current address.",

@@ -210,6 +210,15 @@ describe("uniformErrorHandler", () => {
     await app.close();
   });
 
+  it("keeps the codes of the framework out of the answer", async () => {
+    const app = await appThatThrows(
+      Object.assign(new Error("Bad body"), { statusCode: 400, code: "FST_ERR_VALIDATION" }),
+    );
+    const res = await app.inject({ method: "GET", url: "/boom" });
+    expect(res.json()).toEqual({ error: "Bad body" });
+    await app.close();
+  });
+
   it.each([
     ["an object without a prototype", () => Object.create(null)],
     [
