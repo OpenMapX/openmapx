@@ -28,9 +28,16 @@ import type { ParsedPointQuery } from "./query.js";
 
 const MAX_FORECAST_EVIDENCE = 1_024;
 const MAX_RESPONSE_BYTES = 2 * 1_024 * 1_024;
+/** Forecast values start on a full local hour, and time zones differ by multiples of this. */
+const VALUE_START_STEP_MS = 15 * 60_000;
 
 function bytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value));
+}
+
+/** Requests for equally many hours see the same forecast values while this is equal. */
+function firstValueStart(windowStart: number): number {
+  return Math.ceil(windowStart / VALUE_START_STEP_MS);
 }
 
 function compact(selected: ReturnType<typeof selectAirQuality>) {
@@ -49,9 +56,8 @@ function buildForecastResponse(input: {
   providersFailed: Array<{ providerId: string; code: AirQualityProviderFailureCode }>;
   providersPolicyExcluded: string[];
   truncated: boolean;
-  conflictingIds: readonly string[];
-  cache: "miss" | "fresh" | "stale";
-  extraWarnings?: readonly AirQualityWarningCode[];
+  conflicting: boolean;
+  cache: AirQualityForecastResponse["meta"]["cache"];
 }): AirQualityForecastResponse {
   const {
     items,
@@ -65,9 +71,8 @@ function buildForecastResponse(input: {
     providersFailed,
     providersPolicyExcluded,
     truncated,
-    conflictingIds,
+    conflicting,
     cache,
-    extraWarnings = [],
   } = input;
   const grouped = groupForecastEvidence({
     windowStart,
@@ -91,9 +96,8 @@ function buildForecastResponse(input: {
     providersFailed.length > 0 ||
     providersPolicyExcluded.length > 0 ||
     truncated ||
-    conflictingIds.length > 0 ||
-    cache === "stale" ||
-    extraWarnings.length > 0;
+    conflicting ||
+    cache === "stale";
   let comparisonTruncated = false;
   const frames = grouped.frames.map((frame) => {
     const primaryEvidence = items.find(
@@ -138,14 +142,14 @@ function buildForecastResponse(input: {
       selection: compact(frame.selection),
     };
   });
-  const warnings = new Set<AirQualityWarningCode>(extraWarnings);
+  const warnings = new Set<AirQualityWarningCode>();
   if (jurisdiction.resolution === "unresolved" || jurisdiction.resolution === "ambiguous")
     warnings.add("jurisdiction_unresolved");
   if (jurisdiction.requestHintMatched === false) warnings.add("jurisdiction_hint_mismatch");
   if (providersFailed.length > 0) warnings.add("partial_providers");
   if (providersPolicyExcluded.length > 0) warnings.add("policy_excluded");
   if (truncated || comparisonTruncated) warnings.add("quota_truncated");
-  if (conflictingIds.length > 0) warnings.add("duplicate_conflict");
+  if (conflicting) warnings.add("duplicate_conflict");
   if (query.comparisonStandard && frames.some(({ comparison }) => comparison.length === 0))
     warnings.add("comparison_unavailable");
   if (cache === "stale") warnings.add("stale_cache");
@@ -198,22 +202,45 @@ export function createForecastService(ctx: HostIntegrationContext) {
     const preflight = await orchestrator.preflight("forecast", point);
     const key = canonicalPointCacheKey({
       mode: "forecast",
-      latitude: query.latitude,
-      longitude: query.longitude,
-      hours: query.hours,
+      queryHash: query.queryHash,
       localStandardId: jurisdiction.localStandardId,
       localStandardRevision: initialStandard?.ok ? initialStandard.resolvedRevision : null,
-      comparisonStandardId: query.comparisonStandard ?? null,
-      queryBinding: query.queryHash,
-      providersCandidate: preflight.providersCandidate,
       providersPolicyExcluded: preflight.providersPolicyExcluded,
-      providerPriorities: preflight.providerPriorities,
+      providerOrigins: preflight.providerOrigins,
     });
     const priorities = preflight.providerPriorities;
     const start = Date.parse(query.evaluatedAt);
     const end = start + query.hours * 60 * 60_000;
     const windowStart = new Date(start).toISOString();
     const windowEnd = new Date(end).toISOString();
+
+    const inWindow = (item: AirQualityEvidence): boolean => {
+      const valueStart = Date.parse(item.forecastFor ?? "");
+      return Number.isFinite(valueStart) && valueStart >= start && valueStart < end;
+    };
+    /** This request's response from what an equal one gathered at another moment. */
+    const regroup = (
+      gathered: AirQualityForecastResponse,
+      cache: AirQualityForecastResponse["meta"]["cache"],
+      providersFailed = gathered.meta.providersFailed,
+    ): AirQualityForecastResponse =>
+      airQualityForecastResponseSchema.parse(
+        buildForecastResponse({
+          items: gathered.evidence.filter(inWindow),
+          query,
+          jurisdiction,
+          priorities,
+          windowStart,
+          windowEnd,
+          providersCandidate: gathered.meta.providersCandidate,
+          providersServed: gathered.meta.providersServed,
+          providersFailed,
+          providersPolicyExcluded: gathered.meta.providersPolicyExcluded,
+          truncated: gathered.meta.truncated,
+          conflicting: gathered.meta.warnings.includes("duplicate_conflict"),
+          cache,
+        }),
+      );
 
     const cached = await readCanonicalPointCache<AirQualityForecastResponse>(
       ctx.upstreamRuntime,
@@ -224,36 +251,14 @@ export function createForecastService(ctx: HostIntegrationContext) {
       preflight.providersProbe.length === 0 &&
       preflight.providersUnhealthy.length === 0
     ) {
-      const parsedCached = airQualityForecastResponseSchema.safeParse(cached.value);
-      if (parsedCached.success) {
-        const cachedEvidence = parsedCached.data.evidence.filter((item) => {
-          const frame = Date.parse(item.forecastFor ?? "");
-          return Number.isFinite(frame) && frame >= start && frame < end;
-        });
-        if (
-          cachedEvidence.length > 0 &&
-          cachedEvidence.some((item) => item.freshness === "fresh")
-        ) {
-          const refreshed = buildForecastResponse({
-            items: cachedEvidence,
-            query,
-            jurisdiction,
-            priorities,
-            windowStart,
-            windowEnd,
-            providersCandidate: preflight.providersCandidate,
-            providersServed: parsedCached.data.meta.providersServed,
-            providersFailed: parsedCached.data.meta.providersFailed,
-            providersPolicyExcluded: preflight.providersPolicyExcluded,
-            truncated: parsedCached.data.meta.truncated,
-            conflictingIds: [],
-            cache: "fresh",
-            extraWarnings: parsedCached.data.meta.warnings.filter(
-              (warning) => warning !== "stale_cache",
-            ),
-          });
-          return airQualityForecastResponseSchema.parse(refreshed);
-        }
+      const gathered = airQualityForecastResponseSchema.safeParse(cached.value);
+      if (
+        gathered.success &&
+        firstValueStart(Date.parse(gathered.data.window.startAt)) === firstValueStart(start) &&
+        !gathered.data.meta.providersFailed.some(({ code }) => code === "provider_unhealthy")
+      ) {
+        const response = regroup(gathered.data, "fresh");
+        if (response.evidence.some((item) => item.freshness === "fresh")) return response;
       }
     }
 
@@ -294,11 +299,7 @@ export function createForecastService(ctx: HostIntegrationContext) {
           }
         }
       }
-      const inWindowNormalized = normalized.filter((item) => {
-        const frame = Date.parse(item.forecastFor ?? "");
-        return Number.isFinite(frame) && frame >= start && frame < end;
-      });
-      const deduplicated = deduplicateCanonicalEvidence(inWindowNormalized);
+      const deduplicated = deduplicateCanonicalEvidence(normalized.filter(inWindow));
       let evidence = deduplicated.evidence
         .sort(
           (left, right) =>
@@ -314,11 +315,7 @@ export function createForecastService(ctx: HostIntegrationContext) {
         (a, b) => a.providerId.localeCompare(b.providerId),
       );
 
-      const build = (
-        items: AirQualityEvidence[],
-        cache: "miss" | "fresh" | "stale" = "miss",
-        extraWarnings: readonly AirQualityWarningCode[] = [],
-      ): AirQualityForecastResponse =>
+      const build = (items: AirQualityEvidence[]): AirQualityForecastResponse =>
         buildForecastResponse({
           items,
           query,
@@ -331,9 +328,8 @@ export function createForecastService(ctx: HostIntegrationContext) {
           providersFailed: failed,
           providersPolicyExcluded: orchestration.diagnostics.providersPolicyExcluded,
           truncated,
-          conflictingIds: deduplicated.conflictingIds,
-          cache,
-          extraWarnings,
+          conflicting: deduplicated.conflictingIds.length > 0,
+          cache: "miss",
         });
 
       let response = build(evidence);
@@ -347,20 +343,8 @@ export function createForecastService(ctx: HostIntegrationContext) {
       if (normalized.length === 0 && failed.length > 0 && cached.state !== "miss") {
         const stale = airQualityForecastResponseSchema.safeParse(cached.value);
         if (stale.success) {
-          const cachedEvidence = stale.data.evidence.filter((item) => {
-            const frame = Date.parse(item.forecastFor ?? "");
-            return Number.isFinite(frame) && frame >= start && frame < end;
-          });
-          if (cachedEvidence.length === 0) return parsed;
-          const cacheState = cached.state === "fresh" ? "fresh" : "stale";
-          const regrouped = build(cachedEvidence, cacheState, [
-            ...(cacheState === "stale" ? (["stale_cache"] as const) : []),
-            "partial_providers",
-          ]);
-          return {
-            ...regrouped,
-            status: regrouped.status === "unavailable" ? "unavailable" : "partial",
-          };
+          const kept = regroup(stale.data, cached.state === "fresh" ? "fresh" : "stale", failed);
+          if (kept.evidence.length > 0) return kept;
         }
       }
       if (parsed.evidence.length > 0)
@@ -369,11 +353,16 @@ export function createForecastService(ctx: HostIntegrationContext) {
     };
 
     const canCoalesce =
-      preflight.providersProbe.length === 0 &&
-      preflight.providersUnhealthy.length === 0 &&
-      preflight.providersRunnable.length > 0;
+      preflight.providersProbe.length === 0 && preflight.providersRunnable.length > 0;
     if (canCoalesce) {
-      return inFlight.run(key, () => fetchLive(undefined), signal);
+      const gathered = await inFlight.run(
+        JSON.stringify([key, firstValueStart(start), preflight.providersUnhealthy]),
+        () => fetchLive(undefined),
+        signal,
+      );
+      return gathered.window.startAt === windowStart
+        ? gathered
+        : regroup(gathered, gathered.meta.cache);
     }
     return fetchLive(signal);
   };

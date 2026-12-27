@@ -1,5 +1,9 @@
 import { airQualityForecastResponseSchema } from "@openmapx/air-quality/api";
-import type { AirQualityProvider, IntegrationContext } from "@openmapx/integration-framework";
+import type {
+  AirQualityProvider,
+  ForecastAirQualityQuery,
+  IntegrationContext,
+} from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
@@ -273,5 +277,196 @@ describe("canonical forecast route", () => {
     );
     expect(recovered.state.payload).toMatchObject({ status: "ok", meta: { cache: "miss" } });
     expect(getForecast).toHaveBeenCalledTimes(2);
+  });
+
+  describe("reusing what an equal request gathered", () => {
+    /** Hourly values for the requested window, as the built-in sources supply them. */
+    const hourly = async (query: ForecastAirQualityQuery) => {
+      const start = Date.parse(query.evaluatedAt);
+      const firstHour = Math.ceil(start / 3_600_000) * 3_600_000;
+      return Array.from({ length: query.hours }, (_, hour) => firstHour + hour * 3_600_000)
+        .filter((at) => at < start + query.hours * 3_600_000)
+        .map((at) => evidence({ at: new Date(at).toISOString(), forecast: true, value: 55 }));
+    };
+
+    function forecasting(getForecast: AirQualityProvider["getForecast"]) {
+      const ctx = context(getForecast);
+      Object.assign(ctx, { upstreamRuntime: new MemoryUpstreamRuntime() });
+      setup(ctx);
+      const handler = ctx.registered.routes.find(({ path }) => path === "/forecast")?.handler;
+      if (!handler) throw new Error("forecast route missing");
+      const request = async (time?: string, query: Record<string, string> = {}) => {
+        if (time) vi.setSystemTime(time);
+        const output = fakeReply();
+        await handler(
+          routeRequest({ query: { lat: "52.52", lng: "13.405", hours: "3", ...query } }),
+          output.reply,
+        );
+        return airQualityForecastResponseSchema.parse(output.state.payload);
+      };
+      return { ctx, request };
+    }
+    const starts = (response: { evidence: Array<{ forecastFor: string | null }> }) =>
+      response.evidence.map(({ forecastFor }) => forecastFor?.slice(11, 16));
+
+    it("asks again once another value has entered the window", async () => {
+      vi.useFakeTimers();
+      const getForecast = vi.fn(hourly);
+      const { request } = forecasting(getForecast);
+
+      expect(starts(await request("2026-08-30T10:59:00.000Z"))).toEqual([
+        "11:00",
+        "12:00",
+        "13:00",
+      ]);
+      const next = await request("2026-08-30T11:01:00.000Z");
+      expect(starts(next)).toEqual(["12:00", "13:00", "14:00"]);
+      expect(next.meta.cache).toBe("miss");
+
+      const reused = await request("2026-08-30T11:03:00.000Z");
+      expect(reused).toMatchObject({
+        window: { startAt: "2026-08-30T11:03:00.000Z", endAt: "2026-08-30T14:03:00.000Z" },
+        meta: { cache: "fresh" },
+      });
+      expect(starts(reused)).toEqual(["12:00", "13:00", "14:00"]);
+      expect(getForecast).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers concurrent requests for their own windows", async () => {
+      vi.useFakeTimers();
+      const getForecast = vi.fn(async (query: ForecastAirQualityQuery) => {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return hourly(query);
+      });
+      const { request } = forecasting(getForecast);
+
+      const pending = [
+        request("2026-08-30T10:59:59.700Z"),
+        request("2026-08-30T10:59:59.900Z"),
+        request("2026-08-30T11:00:00.100Z"),
+      ];
+      await vi.advanceTimersByTimeAsync(1_000);
+      const responses = await Promise.all(pending);
+
+      expect(responses.map(({ window }) => window.startAt)).toEqual([
+        "2026-08-30T10:59:59.700Z",
+        "2026-08-30T10:59:59.900Z",
+        "2026-08-30T11:00:00.100Z",
+      ]);
+      expect(responses.map(starts)).toEqual([
+        ["11:00", "12:00", "13:00"],
+        ["11:00", "12:00", "13:00"],
+        ["12:00", "13:00", "14:00"],
+      ]);
+      expect(getForecast).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks again when another integration takes over the provider", async () => {
+      vi.useFakeTimers();
+      const { ctx, request } = forecasting(hourly);
+      await request(now);
+
+      const successor = vi.fn(hourly);
+      const [entry] = ctx.getIntegrationsByDomain("air-quality");
+      const provider = entry?.providers.get("air-quality")?.[0] as AirQualityProvider;
+      Object.assign(ctx, {
+        getIntegrationsByDomain: () => [
+          { ...integration({ ...provider, getForecast: successor }), id: "successor" },
+        ],
+      });
+
+      expect((await request()).meta.cache).toBe("miss");
+      expect(successor).toHaveBeenCalledOnce();
+    });
+
+    it("asks again when a source that was left out for its health is back", async () => {
+      vi.useFakeTimers();
+      const getForecast = vi.fn(hourly);
+      const { ctx, request } = forecasting(hourly);
+      const [entry] = ctx.getIntegrationsByDomain("air-quality");
+      const provider = entry?.providers.get("air-quality")?.[0] as AirQualityProvider;
+      let state = "open";
+      Object.assign(ctx, {
+        getIntegrationsByDomain: () => [
+          entry,
+          integration({ ...provider, id: "recovering", getForecast }),
+        ],
+        providerHealth: {
+          getSnapshot: async (id: string) => ({
+            state: id === "recovering" ? state : "healthy",
+            ownsHalfOpenProbe: false,
+          }),
+          recordSuccess: async () => undefined,
+          recordFailure: async () => undefined,
+        },
+      });
+
+      expect((await request(now)).meta.providersFailed).toEqual([
+        { providerId: "recovering", code: "provider_unhealthy" },
+      ]);
+      state = "healthy";
+      expect((await request()).meta.providersFailed).toEqual([]);
+      expect(getForecast).toHaveBeenCalledOnce();
+    });
+
+    it("names the sources of the stored forecast it falls back to", async () => {
+      vi.useFakeTimers();
+      let down = false;
+      const { request } = forecasting(async (query) => {
+        if (down) throw new Error("offline");
+        return hourly(query);
+      });
+      await request("2026-08-30T10:59:00.000Z");
+      down = true;
+
+      const kept = await request("2026-08-30T11:01:00.000Z");
+      expect(starts(kept)).toEqual(["12:00", "13:00"]);
+      expect(kept.meta).toMatchObject({
+        cache: "fresh",
+        providersServed: ["fixture-provider"],
+        providersFailed: [{ providerId: "fixture-provider", code: "upstream_failure" }],
+        warnings: ["partial_providers"],
+      });
+    });
+
+    it("shares one call among equal requests while another source is left out", async () => {
+      vi.useFakeTimers();
+      const getForecast = vi.fn(hourly);
+      const { ctx, request } = forecasting(getForecast);
+      const [entry] = ctx.getIntegrationsByDomain("air-quality");
+      const provider = entry?.providers.get("air-quality")?.[0] as AirQualityProvider;
+      Object.assign(ctx, {
+        getIntegrationsByDomain: () => [entry, integration({ ...provider, id: "suppressed" })],
+        providerHealth: {
+          getSnapshot: async (id: string) => ({
+            state: id === "suppressed" ? "open" : "healthy",
+            ownsHalfOpenProbe: false,
+          }),
+          recordSuccess: async () => undefined,
+          recordFailure: async () => undefined,
+        },
+      });
+
+      const responses = await Promise.all(Array.from({ length: 5 }, () => request(now)));
+
+      expect(responses.map(starts)).toEqual(Array(5).fill(["12:00", "13:00", "14:00"]));
+      expect(getForecast).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the frames' status when a warning only concerns the request", async () => {
+      vi.useFakeTimers();
+      const { request } = forecasting(hourly);
+
+      const first = await request(now, { countryCode: "FR" });
+      const reused = await request(undefined, { countryCode: "FR" });
+
+      expect(reused.meta).toMatchObject({
+        cache: "fresh",
+        warnings: ["jurisdiction_hint_mismatch"],
+      });
+      expect(first.frames.map(({ status }) => status)).toEqual(["ok", "ok", "ok"]);
+      expect(reused.frames).toEqual(first.frames);
+      expect(reused.status).toBe("ok");
+    });
   });
 });

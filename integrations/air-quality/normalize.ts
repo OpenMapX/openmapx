@@ -193,6 +193,15 @@ function freshness(input: ProviderEvidence, targetAt: string): AirQualityEvidenc
   return target - Date.parse(anchorText) <= allowanceMinutes * 60_000 ? "fresh" : "stale";
 }
 
+/** Earlier samples serve the averages of a forecast, but do not stand in for its own value. */
+function reaches(series: PollutantSeries, targetAt: string): boolean {
+  const target = Date.parse(targetAt);
+  return series.samples.some(
+    (sample) =>
+      sample.valid && Date.parse(sample.startAt) <= target && Date.parse(sample.endAt) >= target,
+  );
+}
+
 function latestPollutantSummary(
   series: PollutantSeries,
   targetAt: string,
@@ -365,8 +374,14 @@ export function normalizeProviderEvidence(
   const parsed = providerEvidenceSchema.safeParse(value);
   if (!parsed.success)
     throw new ProviderNormalizationError(`Invalid provider evidence: ${parsed.error.message}`);
-  const input = parsed.data;
-  validateSemantics(input);
+  validateSemantics(parsed.data);
+  const input = {
+    ...parsed.data,
+    series:
+      options.mode === "forecast"
+        ? parsed.data.series.filter((series) => reaches(series, options.targetAt))
+        : parsed.data.series,
+  };
   registerBuiltinStandardAdapters();
 
   const indices = publishedIndices(input, options);
