@@ -1,6 +1,7 @@
 import {
   coordinateId,
   createPlace,
+  expectedOwner,
   idsFromPrimary,
   type LabeledPlace,
   PANEL,
@@ -23,6 +24,7 @@ import {
   SHARE_TOKEN_PATTERN,
   unwrapSharingResponse,
 } from "@openmapx/core/sharing-sdk";
+import { currentAccount } from "@/lib/navigation/trip/tripOwner";
 
 /** A saved label belongs to search, never to a destination that can be shared. */
 export function savedPlaceName(place: Pick<SavedPlace, "name" | "lng" | "lat">): string {
@@ -61,10 +63,10 @@ export function savedPlaceToPlace(
 }
 
 /** The places of a list of the caller's, or of one another account shares with them. */
-async function readableListPlaces(listId: string): Promise<ReceivedPlace[]> {
-  const own = await listSavedListPlaces(listId);
+async function readableListPlaces(listId: string, options: RequestInit): Promise<ReceivedPlace[]> {
+  const own = await listSavedListPlaces(listId, options);
   if (own.status !== 404) return unwrapSavedResponse(own).places;
-  return unwrapSharingResponse(await listReceivedListPlaces(listId)).places;
+  return unwrapSharingResponse(await listReceivedListPlaces(listId, options)).places;
 }
 
 // Fragments keep the locator out of HTTP requests and referrers. Re-read
@@ -85,10 +87,15 @@ export async function restoreSavedPlace(id: string, hash: string) {
   if (!locator || !/^(?:label|[a-f0-9-]{36}):[a-f0-9-]{36}$/i.test(locator)) return;
   const [listId, rowId] = locator.split(":");
   if (!listId || !rowId) return;
+  // The page belongs to nobody until the account is known. It then mounts
+  // again and reads the link again.
+  const userId = currentAccount()?.data?.user?.id;
+  if (!userId) return;
+  const options = expectedOwner(userId);
   const rows =
     listId === "label"
-      ? unwrapSavedResponse(await listSavedLabels()).labels
-      : await readableListPlaces(listId);
+      ? unwrapSavedResponse(await listSavedLabels(options)).labels
+      : await readableListPlaces(listId, options);
   const row = rows.find((item) => item.id === rowId);
   if (!row) return;
   const place = savedPlaceToPlace(row);
