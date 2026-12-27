@@ -1,4 +1,6 @@
+import { isComponentId } from "@openmapx/core/component-id";
 import { services as coreServices } from "@openmapx/core/server";
+import { terminalText } from "./extension-admin";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
@@ -85,8 +87,17 @@ export function applyServiceSelection(
     },
   );
 
-  if (selection.missingIds.length > 0) {
-    throw new Error(`Selected service(s) are not installed: ${selection.missingIds.join(", ")}`);
+  const { missingIds } = selection;
+  if (missingIds.length > 0) {
+    let repair = "";
+    if (requested.source === "env") repair = ` Remove them from ${SERVICE_SELECTION_ENV}.`;
+    else if (requested.source === "file")
+      repair = missingIds.every(isComponentId)
+        ? ` Run \`openmapx services disable ${missingIds.join(" ")}\` to remove them from the selection.`
+        : ` Remove them from ${serviceSelectionPath(opts.rootDir)}.`;
+    throw new Error(
+      `Selected service(s) are not installed: ${missingIds.map(terminalText).join(", ")}.${repair}`,
+    );
   }
 
   registry.applyEnabledIds(selection.enabledIds);
@@ -131,13 +142,13 @@ export function selectedRootsForEdit(rootDir?: string): string[] {
  * write the same file.
  */
 async function editSelectedServices(
-  edit: (selected: string[]) => string[],
+  edit: (selected: string[]) => string[] | Promise<string[]>,
   rootDir?: string,
 ): Promise<ServiceSelectionState> {
   const release = await coreServices.acquireConfigurationOwnership(repoPaths(rootDir).infraDir);
   try {
     coreServices.stableExtensionRecords(repoPaths(rootDir).infraDir);
-    const selected = edit(selectedRootsForEdit(rootDir));
+    const selected = await edit(selectedRootsForEdit(rootDir));
     writeServiceSelection({ selected }, rootDir);
     return { selected };
   } finally {
@@ -149,8 +160,18 @@ export function enableSelectedServices(
   ids: Iterable<string>,
   rootDir?: string,
 ): Promise<ServiceSelectionState> {
-  const added = [...ids];
-  return editSelectedServices((selected) => normalizeServiceIds([...selected, ...added]), rootDir);
+  const added = normalizeServiceIds(ids);
+  return editSelectedServices(async (selected) => {
+    const registry = new coreServices.ServiceRegistry({ rootDir: repoPaths(rootDir).root });
+    await registry.load();
+    const retired = registry.retiredServiceIds();
+    const unknown = added.filter((id) => !registry.get(id) && !retired.has(id));
+    if (unknown.length > 0)
+      throw new Error(
+        `Not installed: ${unknown.map(terminalText).join(", ")}. The selection was not changed. Run \`openmapx services list\` to see the installed services.`,
+      );
+    return normalizeServiceIds([...selected, ...added]);
+  }, rootDir);
 }
 
 export function disableSelectedServices(
