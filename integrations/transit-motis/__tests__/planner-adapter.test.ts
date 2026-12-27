@@ -45,6 +45,44 @@ describe("MOTIS planner request mapping", () => {
     await expect(run()).resolves.toBeNull();
   });
 
+  it("looks for stops further away only when no trip is found, on every page", async () => {
+    const leg = { from: response().data.from, to: response().data.to };
+    const walk = {
+      duration: 900,
+      legs: [
+        {
+          ...leg,
+          mode: "WALK",
+          startTime: "2026-07-15T10:00:00Z",
+          endTime: "2026-07-15T10:15:00Z",
+        },
+      ],
+    };
+    const answer = (found: object) => ({ data: { ...response().data, ...found } });
+    const search = (pageCursor?: string) => {
+      planMock.mockClear();
+      return planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, { pageCursor });
+    };
+    const limits = () =>
+      planMock.mock.calls.map(([{ query }]) => [query.maxPreTransitTime, query.maxPostTransitTime]);
+
+    for (const cursor of [undefined, "next-cursor"]) {
+      planMock.mockResolvedValueOnce(answer({}));
+      planMock.mockResolvedValueOnce(answer({ itineraries: [walk] }));
+      expect((await search(cursor))?.itineraries).toHaveLength(1);
+      expect(limits()).toEqual([
+        [undefined, undefined],
+        [2700, 2700],
+      ]);
+      expect(planMock.mock.calls[1]?.[0].query.pageCursor).toBe(cursor);
+    }
+
+    // Close enough to walk all the way, a trip lacks no stop.
+    planMock.mockResolvedValueOnce(answer({ direct: [walk] }));
+    await search();
+    expect(limits()).toHaveLength(1);
+  });
+
   it("separates unusable plan rows from mixed results and unrequested direct walks", async () => {
     const run = () =>
       planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, { throwOnError: true });

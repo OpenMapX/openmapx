@@ -1316,6 +1316,12 @@ export async function refreshTrip(
   }
 }
 
+/**
+ * How long the way to and from the stops may take when MOTIS finds no trip within its 15 minutes.
+ * Not the limit of every trip, where a long walk would replace a ride that leaves a little later.
+ */
+const FAR_STOP_SECONDS = 45 * 60;
+
 /** Plan a trip between two coordinates. */
 export async function planTrip(
   instance: MotisInstance,
@@ -1436,15 +1442,24 @@ export async function planTrip(
       ...(opts?.wheelchair ? { pedestrianProfile: "WHEELCHAIR" as const } : {}),
       withFares: true,
     };
-    const diversified = await diversifyPlan(
-      query,
-      (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
-      {
-        enabled: opts?.regionalAlternatives,
-        instance: instance.provider,
-        epoch: opts?.datasetEpoch ?? "",
-      },
-    );
+    const search = (query: PlanQuery) =>
+      diversifyPlan(
+        query,
+        (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
+        {
+          enabled: opts?.regionalAlternatives,
+          instance: instance.provider,
+          epoch: opts?.datasetEpoch ?? "",
+        },
+      );
+    let diversified = await search(query);
+    if (diversified && !diversified.data.itineraries.length && !diversified.data.direct?.length) {
+      diversified = await search({
+        ...query,
+        maxPreTransitTime: FAR_STOP_SECONDS,
+        maxPostTransitTime: FAR_STOP_SECONDS,
+      });
+    }
     // A non-2xx response can resolve as an error envelope. Only a usable
     // primary timetable may stop the planner waterfall with an empty answer.
     if (!diversified && opts?.throwOnError) throw new Error("MOTIS plan unavailable");
