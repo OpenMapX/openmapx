@@ -464,7 +464,7 @@ export interface MatchResult {
 
 /** Request body for `POST /directions/ev` — a route with EV charge stops inserted. */
 export interface EvDirectionsRequest {
-  /** Origin…destination, in order. At least 2 required. */
+  /** Origin and destination. Stops on the way are refused, because the planner adds only charging stops. */
   waypoints: LngLat[];
   /** Vehicle preset key. One of `vehicleId` or `vehicle` is required. */
   vehicleId?: string;

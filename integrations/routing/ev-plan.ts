@@ -481,15 +481,9 @@ export async function runEvPlan(
 
     // Re-route with inserted stops (same closure/avoid opts), if any.
     //
-    // This assumes a 2-endpoint trip (origin + destination): charge stops are
-    // spliced in between `args.waypoints[0]` and the last waypoint, and any
-    // intermediate waypoints in between are dropped. The web UI enforces this
-    // by hiding the add-stop control while EV mode is active (see
-    // DirectionsPanelContent/WaypointList's isEvMode gating), so args.waypoints
-    // should always have length 2 here. Full via-interleaving — figuring out
-    // where along the route each user-supplied via falls relative to the
-    // chosen charge stops — needs per-stop along-route distance the planner
-    // doesn't currently expose, and is a future enhancement, not this fix.
+    // A trip has two ends and no stops of its own: the endpoint refuses any,
+    // and the web app hides the control that adds one. Placing the charging
+    // stops among them would need to know where on the route each one lies.
     //
     // `planCharges` estimates the way to each charger from the BASE route and
     // the matrix; the route through the chosen stops says what it really takes.

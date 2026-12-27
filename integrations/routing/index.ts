@@ -1277,7 +1277,7 @@ export function setup(ctx: HostIntegrationContext): void {
    *
    * Body shape:
    *   {
-   *     waypoints?: [lng, lat][],                 // or originLng/originLat/destLng/destLat
+   *     waypoints?: [[lng, lat], [lng, lat]],     // or originLng/originLat/destLng/destLat; no stops between
    *     vehicleId?: string, vehicle?: EvVehicleSpec,
    *     socStartPct: number,                      // required, 0-100
    *     socArrivalMinPct?, socTargetPct?, ambientTempC?, departAt?,
@@ -1295,6 +1295,11 @@ export function setup(ctx: HostIntegrationContext): void {
       let planArgs: Parameters<typeof runEvPlan>[2];
       try {
         const waypoints = parseBodyWaypoints(body);
+        if (waypoints.length !== 2) {
+          throw new Error(
+            "An EV route needs one start and one destination; stops on the way are not supported",
+          );
+        }
         const socStartPct = Number(body?.socStartPct);
         if (!Number.isFinite(socStartPct) || socStartPct < 0 || socStartPct > 100) {
           throw Object.assign(new Error("socStartPct is required and must be between 0 and 100"), {
