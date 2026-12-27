@@ -13,7 +13,9 @@ const device = vi.hoisted(() => ({
   isStored: async (_packageId: string) => false,
 }));
 /** Areas that another window has downloaded, which this one does not know of until it looks again. */
-const elsewhere = vi.hoisted(() => ({ areas: undefined as Partial<typeof device> | undefined }));
+const elsewhere = vi.hoisted(() => ({
+  areas: undefined as ReturnType<typeof downloadedAreas> | undefined,
+}));
 vi.mock("@/lib/offlineAreas/runtime", () => ({
   ensureOfflinePackageRuntime: async () => device.resolver,
   refreshOfflinePackageRuntime: async () => {
