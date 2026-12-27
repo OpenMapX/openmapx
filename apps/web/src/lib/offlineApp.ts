@@ -13,6 +13,9 @@ export const KEEP_OFFLINE_APP_MESSAGE = "KEEP_OFFLINE_APP";
 /** Not an address of the app, so no request can ask for the stored page. */
 export const OFFLINE_APP_DOCUMENT_URL = "/__openmapx/map";
 
+/** Tells the phone app, which waits for a page to connect, that this one did not come from the server. */
+const STORED_COPY_ATTRIBUTE = "data-openmapx-stored-copy";
+
 /** The page carries the operator's map settings, which can change without a new build. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Leaves connections for what the open page itself loads. */
@@ -101,7 +104,12 @@ async function requestMapPage(language: string, files: ReadonlySet<string>): Pro
   if (!page.ok || page.redirected) throw new Error("map page unavailable without a session");
   // Right after a deployment the server can be ahead of this worker, whose
   // successor then keeps the copy.
-  const used = (await page.clone().text()).match(/\/_next\/static\/[\w./~-]+\.(?:css|js)\b/g);
+  const html = await page.text();
+  const used = html.match(/\/_next\/static\/[\w./~-]+\.(?:css|js)\b/g);
   if (!used?.every((file) => files.has(file))) throw new Error("map page of another build");
-  return page;
+  // The body is decoded and no longer as long as the server said.
+  const headers = new Headers(page.headers);
+  headers.delete("Content-Encoding");
+  headers.delete("Content-Length");
+  return new Response(html.replace(/<html\b/, `$& ${STORED_COPY_ATTRIBUTE}`), { headers });
 }

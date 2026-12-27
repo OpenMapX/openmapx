@@ -204,7 +204,7 @@ function serve(answers: Record<string, () => Response> | null) {
 }
 
 const mapPage = (text: string, date = new Date()) => {
-  const html = `${text}<script src="/_next/static/chunks/app.js"></script>`;
+  const html = `<html lang="en">${text}<script src="/_next/static/chunks/app.js"></script>`;
   return new Response(html, { headers: { "Cache-Control": "no-store", Date: date.toUTCString() } });
 };
 const buildFiles = {
@@ -250,7 +250,9 @@ it("opens the map without a connection from a copy that holds nothing of the acc
     "/",
     expect.objectContaining({ credentials: "omit", headers: { "Accept-Language": "de" } }),
   );
-  expect(await openOffline("/?q=Berlin", "navigate")).toContain("map");
+  // The phone app looks for the mark when the page does not connect.
+  const page = '<html data-openmapx-stored-copy lang="en">map';
+  expect(await openOffline("/?q=Berlin", "navigate")).toContain(page);
   // The panel's code was never loaded by a page.
   expect(await openOffline("/_next/static/panel.js")).toBe("panel");
   // Every other address needs content the copy does not have.
