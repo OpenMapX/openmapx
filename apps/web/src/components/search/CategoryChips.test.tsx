@@ -196,6 +196,30 @@ describe("CategoryChips discovery order", () => {
     expect(labels.indexOf("Webcams")).toBeGreaterThan(labels.indexOf("Gas Stations"));
   });
 
+  it("offers only what the downloaded maps show without a connection", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    sourcesRef.current = [
+      { id: "webcam", categoryChipLabel: "Webcams" },
+      { id: "ev-charging", categoryChipLabel: "EV Charging" },
+    ];
+
+    render(<CategoryChips />);
+    const labels = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "category.names.restaurants",
+        "category.names.ev_charging",
+        "category.names.fuel",
+      ]),
+    );
+    for (const missing of ["Webcams", "EV Charging", "category.names.gyms"])
+      expect(labels).not.toContain(missing);
+
+    fireEvent.click(screen.getByRole("button", { name: "category.names.fuel" }));
+    expect(useCategorySearchStore.getState().activeCategory).toBe("fuel");
+    vi.restoreAllMocks();
+  });
+
   it("leaves out sources whose manifest keeps them out of the chip bar", () => {
     sourcesRef.current = [
       { id: "webcam", categoryChipLabel: "Webcams" },

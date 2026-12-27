@@ -2,6 +2,8 @@ import "fake-indexeddb/auto";
 import {
   configureStorage,
   PANEL,
+  type Place,
+  useCategorySearchStore,
   useDirectionsStore,
   usePlaceStore,
   useSearchStore,
@@ -81,8 +83,8 @@ const BERLIN: DownloadedArea = {
   layers: {
     place: [{ id: 11, tags: { name: "Berlin", class: "city" }, at: [13.395, 52.517] }],
     poi: [
-      { id: 21, tags: { name: "Museum Mitte", class: "museum" }, at: [13.396, 52.518] },
-      { id: 31, tags: { name: "Museumsshop", class: "shop" }, at: [13.409, 52.528] },
+      { id: 21, tags: { name: "Rathaus Mitte", class: "town_hall" }, at: [13.396, 52.518] },
+      { id: 31, tags: { name: "Rathausshop", class: "shop" }, at: [13.409, 52.528] },
     ],
     transportation_name: [
       {
@@ -132,6 +134,7 @@ beforeEach(() => {
   useRecentSearchStore.getState().clear();
   useStopSearchStore.getState().close();
   useDirectionsStore.getState().close();
+  useCategorySearchStore.getState().clearCategory();
 });
 afterEach(() => {
   // Requests that wait for the connection must not start again without the stubs.
@@ -173,19 +176,19 @@ describe("search without a connection", () => {
   it("lists places from the downloaded areas, with their credits, and opens one", async () => {
     download([BERLIN]);
     connection(false);
-    search("museum");
+    search("rathaus");
 
     const rows = await options();
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("Museum Mitte");
-    expect(rows[1]).toHaveTextContent("Museumsshop");
+    expect(rows[0]).toHaveTextContent("Rathaus Mitte");
+    expect(rows[1]).toHaveTextContent("Rathausshop");
     expect(await screen.findByText("search.offlineAreasSearched")).toBeInTheDocument();
     expect(screen.getByText("Map data of the town")).toBeInTheDocument();
 
     fireEvent.click(rows[0] as HTMLElement);
     expect(usePlaceStore.getState().selectedPlace).toMatchObject({
       id: "osm:node/2",
-      name: "Museum Mitte",
+      name: "Rathaus Mitte",
     });
     expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.PLACE);
   });
@@ -204,7 +207,7 @@ describe("search without a connection", () => {
   it("highlights the best row on Enter when the text could mean several", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museum");
+    const input = search("rathaus");
     await options();
     await screen.findByText("search.offlineAreasSearched");
 
@@ -215,9 +218,39 @@ describe("search without a connection", () => {
     expect(launchTextSearch).not.toHaveBeenCalled();
   });
 
+  it("offers the categories that the downloaded maps show, and Enter opens one", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("beaches");
+    expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "cafes" } });
+    expect(await screen.findByRole("option")).toHaveTextContent("category.names.cafes");
+    await screen.findByText("search.offlineAreasSearched");
+    pressEnter(input);
+    await waitFor(() => expect(useCategorySearchStore.getState().activeCategory).toBe("cafes"));
+  });
+
+  it("offers the same categories around a place, and Enter highlights the first", async () => {
+    download([BERLIN]);
+    connection(false);
+    useCategorySearchStore.setState({
+      anchor: { id: "p1", name: "Alexanderplatz", coordinates: [13.41, 52.52] } as Place,
+      exploreBoxOpen: false,
+    });
+    const input = search("ev_charging");
+    // The typed text itself is something only the server can look for.
+    expect(await options()).toHaveLength(1);
+    pressEnter(input);
+    await expectChoice("category.names.ev_charging");
+    fireEvent.change(input, { target: { value: "beaches" } });
+    await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
+  });
+
   it("tells how to search offline when no area is downloaded", async () => {
     connection(false);
-    search("museum");
+    search("rathaus");
     expect(await screen.findByText("search.offlineNoAreas")).toBeInTheDocument();
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
   });
@@ -225,7 +258,7 @@ describe("search without a connection", () => {
   it("uses the downloaded areas when the server does not answer", async () => {
     download([BERLIN]);
     connection(true);
-    search("museum");
+    search("rathaus");
     expect(
       await screen.findByText("search.offlineAreasSearched", undefined, { timeout: 5_000 }),
     ).toBeInTheDocument();
@@ -235,13 +268,13 @@ describe("search without a connection", () => {
   it("drops the rows of an earlier text that the new one does not continue", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museum");
+    const input = search("rathaus");
     await options();
     await screen.findByText("search.offlineAreasSearched");
 
     fireEvent.change(input, { target: { value: "berlin" } });
     // At once: a click must not open a place of the text before.
-    expect(screen.queryByText("Museum Mitte")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rathaus Mitte")).not.toBeInTheDocument();
     const [town] = await options();
     expect(town).toHaveTextContent("Berlin");
   });
@@ -249,42 +282,46 @@ describe("search without a connection", () => {
   it("answers on its own when the connection goes while the server's rows show", async () => {
     download([BERLIN]);
     connection(true);
-    const online = { id: "osm:node/9", type: "poi", label: "Museum online", coordinates: [13, 52] };
+    const online = {
+      id: "osm:node/9",
+      type: "poi",
+      label: "Rathaus online",
+      coordinates: [13, 52],
+    };
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       if (!suggestions(input)) throw new TypeError("Failed to fetch");
       return Response.json({ suggestions: [online], partial: false });
     });
-    const input = search("mus");
-    const listbox = await screen.findByRole("listbox");
-    await waitFor(() => expect(listbox).toHaveTextContent("Museum online"));
+    const input = search("rat");
+    await waitFor(() => expect(screen.getByRole("listbox")).toHaveTextContent("Rathaus online"));
 
     connection(false);
-    fireEvent.change(input, { target: { value: "museumsshop" } });
-    await waitFor(() => expect(screen.getByRole("listbox")).toHaveTextContent("Museumsshop"));
+    fireEvent.change(input, { target: { value: "rathausshop" } });
+    await waitFor(() => expect(screen.getByRole("listbox")).toHaveTextContent("Rathausshop"));
     expect(screen.getByText("search.offlineAreasSearched")).toBeInTheDocument();
-    expect(screen.getByRole("listbox")).not.toHaveTextContent("Museum online");
+    expect(screen.getByRole("listbox")).not.toHaveTextContent("Rathaus online");
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     await waitFor(() =>
-      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Museumsshop" }),
+      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Rathausshop" }),
     );
   });
 
   it("does not wait for the server again at the next letter", async () => {
     download([BERLIN]);
     connection(true);
-    const input = search("museum");
+    const input = search("rathaus");
     await screen.findByText("search.offlineAreasSearched", undefined, { timeout: 5_000 });
 
     vi.stubGlobal("fetch", () => new Promise(() => {}));
-    fireEvent.change(input, { target: { value: "museums" } });
+    fireEvent.change(input, { target: { value: "rathauss" } });
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
-    expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
+    expect(screen.getByRole("option")).toHaveTextContent("Rathausshop");
   });
 
   it("keeps its rows after reconnecting until the server answers", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museumsshop");
+    const input = search("rathausshop");
     await options();
     await screen.findByText("search.offlineAreasSearched");
 
@@ -298,28 +335,28 @@ describe("search without a connection", () => {
     );
     connection(true);
     await waitFor(() => expect(answer).toBeDefined());
-    expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
+    expect(screen.getByRole("option")).toHaveTextContent("Rathausshop");
 
-    const online = { id: "osm:node/9", type: "poi", label: "Museumsshop online" };
+    const online = { id: "osm:node/9", type: "poi", label: "Rathausshop online" };
     answer?.(Response.json({ suggestions: [online], partial: false }));
     await waitFor(() =>
-      expect(screen.getByRole("listbox")).toHaveTextContent("Museumsshop online"),
+      expect(screen.getByRole("listbox")).toHaveTextContent("Rathausshop online"),
     );
     expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument();
-    expect(input).toHaveValue("museumsshop");
+    expect(input).toHaveValue("rathausshop");
   });
 
   it("opens its row on Enter while the returning connection is tried", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museumsshop");
+    const input = search("rathausshop");
     await screen.findByText("search.offlineAreasSearched");
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     connection(true);
 
     pressEnter(input);
     await waitFor(() =>
-      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Museumsshop" }),
+      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Rathausshop" }),
     );
     expect(launchTextSearch).not.toHaveBeenCalled();
   });
@@ -336,7 +373,7 @@ describe("search without a connection", () => {
         return openReader(id);
       };
     connection(false);
-    const input = search("museumsshop");
+    const input = search("rathausshop");
     const [row] = await options();
 
     pressEnter(input);
@@ -362,7 +399,7 @@ describe("search without a connection", () => {
   it("opens no row of an earlier search while the server answers a new one", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museum");
+    const input = search("rathaus");
     await screen.findByText("search.offlineAreasSearched");
     fireEvent.change(input, { target: { value: "" } });
     act(() => useSearchStore.getState().setIsFocused(false));
@@ -370,7 +407,7 @@ describe("search without a connection", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     connection(true);
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "museumsshop" } });
+    fireEvent.change(input, { target: { value: "rathausshop" } });
     pressEnter(input);
     await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
@@ -380,7 +417,7 @@ describe("search without a connection", () => {
   it("keeps its rows when the server reached too few sources to find anything", async () => {
     download([BERLIN]);
     connection(false);
-    const input = search("museumsshop");
+    const input = search("rathausshop");
     await screen.findByText("search.offlineAreasSearched");
 
     let partial = true;
@@ -393,12 +430,12 @@ describe("search without a connection", () => {
     connection(true);
     await waitFor(() => expect(asked).toHaveBeenCalled());
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
+    expect(screen.getByRole("option")).toHaveTextContent("Rathausshop");
     expect(screen.getByText("search.offlineAreasSearched")).toBeInTheDocument();
 
     // Only a complete answer says that there is nothing.
     partial = false;
-    fireEvent.change(input, { target: { value: "museumssho" } });
+    fireEvent.change(input, { target: { value: "rathaussho" } });
     await waitFor(() =>
       expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument(),
     );
@@ -420,7 +457,7 @@ describe("search without a connection", () => {
     download(areas);
     connection(false);
     // With the app's own client, which otherwise takes an answer for fresh for a while.
-    const input = search("museumsshop", createAppQueryClient());
+    const input = search("rathausshop", createAppQueryClient());
     await screen.findByText("search.offlineAreasSearched");
     expect(await options()).toHaveLength(1);
     fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -442,10 +479,10 @@ describe("search without a connection", () => {
       return openReader(id);
     };
     connection(false);
-    const input = search("museumsshop");
+    const input = search("rathausshop");
     expect(await screen.findByText("search.offlineAreasIncomplete")).toBeInTheDocument();
     pressEnter(input);
-    await expectChoice("Museumsshop");
+    await expectChoice("Rathausshop");
   });
 
   it.each(["at once", "after the rows are there"])(

@@ -54,6 +54,14 @@ interface StoredLines {
 
 type BlockArea = Omit<IndexBlock, "places">;
 
+/** A downloaded area with its most detailed tiles, which have every name and every place. */
+export interface SearchableArea {
+  packageId: string;
+  contributors: Attribution[];
+  bbox: OfflinePackageBbox;
+  nameZoom: number;
+}
+
 export interface PrepareProgress {
   done: number;
   total: number;
@@ -110,7 +118,10 @@ function centerOf({ z, x, y }: TileAddress): LngLat {
   return [((x + 0.5) / size) * 360 - 180, (Math.atan(Math.sinh(mercator)) * 180) / Math.PI];
 }
 
-function tilesOf({ west, south, east, north }: OfflinePackageBbox, z: number): TileAddress[] {
+export function tilesOf(
+  { west, south, east, north }: OfflinePackageBbox,
+  z: number,
+): TileAddress[] {
   const first = tileAt([west, north], z);
   const last = tileAt([east, south], z);
   const tiles: TileAddress[] = [];
@@ -181,6 +192,24 @@ export class OfflineNameIndex {
     return ids.filter((_, at) => stored[at]);
   }
 
+  async areas(): Promise<SearchableArea[]> {
+    return (await this.packageIds()).flatMap((packageId) => {
+      const manifest = this.resolver.get(packageId)?.manifest;
+      if (!manifest) return [];
+      const { bbox, minZoom, maxZoom } = manifest.coverage;
+      return {
+        packageId,
+        contributors: snapshotContributors(offlineMapCredits([{ manifest }])),
+        bbox,
+        nameZoom: Math.min(Math.max(minZoom, NAME_ZOOM), maxZoom),
+      };
+    });
+  }
+
+  async tileReader(packageId: string) {
+    return this.resolver.openReader(packageId);
+  }
+
   /** The blocks that can be searched now. */
   async readyBlocks(): Promise<IndexBlock[]> {
     const packageIds = await this.packageIds();
@@ -200,20 +229,15 @@ export class OfflineNameIndex {
     near: LngLat | null,
     { onProgress, signal }: PrepareOptions = {},
   ): Promise<boolean> {
-    const wanted = (await this.packageIds()).flatMap((packageId) => {
-      const manifest = this.resolver.get(packageId)?.manifest;
-      if (!manifest) return [];
-      const { coverage } = manifest;
-      const contributors = snapshotContributors(offlineMapCredits([{ manifest }]));
-      const nameZoom = Math.min(Math.max(coverage.minZoom, NAME_ZOOM), coverage.maxZoom);
-      return tilesOf(coverage.bbox, Math.max(0, nameZoom - BLOCK_LEVELS)).map((area) => ({
+    const wanted = (await this.areas()).flatMap(({ packageId, contributors, bbox, nameZoom }) =>
+      tilesOf(bbox, Math.max(0, nameZoom - BLOCK_LEVELS)).map((area) => ({
         packageId,
         contributors,
         area,
         nameZoom,
         center: centerOf(area),
-      }));
-    });
+      })),
+    );
     if (near)
       wanted.sort((a, b) => haversineDistance(a.center, near) - haversineDistance(b.center, near));
 
@@ -248,13 +272,18 @@ export class OfflineNameIndex {
     return remember(this.recentNames, key, names, RECENT_BLOCKS);
   }
 
+  /** Which of the areas the map shows at a position. */
+  areaShownAt(position: LngLat, packageIds: readonly string[]): string | undefined {
+    return this.resolver.packageForCoordinate(position, packageIds)?.id;
+  }
+
   /** Orders names that overlapping areas have at one position, the area that the map shows there first. */
   byPreference<T extends { block: IndexBlock }>(names: readonly T[], position: LngLat): T[] {
     const left = [...names];
     const ordered: T[] = [];
     while (left.length) {
       const ids = left.map(({ block }) => block.packageId);
-      const shown = this.resolver.packageForCoordinate(position, ids)?.id;
+      const shown = this.areaShownAt(position, ids);
       ordered.push(...left.splice(Math.max(0, ids.indexOf(shown ?? "")), 1));
     }
     return ordered;

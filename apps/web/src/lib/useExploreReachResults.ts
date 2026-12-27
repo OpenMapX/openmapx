@@ -11,13 +11,12 @@ import {
   type TransitReachabilityCheckRequest,
   type TransitReachabilityCheckResult,
   type TransitReachabilitySurfaceRequest,
-  useExploreResults,
   useIsochrone,
   useTransitReachability,
   useTransitReachabilityCheck,
 } from "@openmapx/core";
-import { useLocale } from "next-intl";
 import { useEffect, useMemo } from "react";
+import { useExploreResultsAnywhere } from "./useExploreResultsAnywhere";
 
 type ReachablePlace = { id: string; coordinates: readonly [number, number] };
 
@@ -54,7 +53,7 @@ export function restoreProviderOrder<T extends { id: string }>(
  * capability/check is pending, unavailable, malformed, or failed.
  */
 export function useExploreReachResults() {
-  const base = useExploreResults(useLocale());
+  const base = useExploreResultsAnywhere();
   const isActive = useTravelTimeStore((s) => s.isActive);
   const anchored = useTravelTimeStore((s) => s.anchored);
   const onlyWithinReach = useTravelTimeStore((s) => s.onlyWithinReach);

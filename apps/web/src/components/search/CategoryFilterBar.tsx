@@ -28,7 +28,6 @@ import {
   useCategoryFacetStore,
   useCategorySearchStore,
   useDataSourceStore,
-  useExploreResults,
   useNlpSearchStore,
   useOpeningHoursStore,
 } from "@openmapx/core";
@@ -37,6 +36,7 @@ import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
+import { useExploreResultsAnywhere } from "@/lib/useExploreResultsAnywhere";
 import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { CategoryFiltersPanel } from "./CategoryFiltersPanel";
 import { floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
@@ -311,7 +311,7 @@ export function CategoryFilterBar() {
   const setAdHocFilter = useCategorySearchStore((s) => s.setAdHocFilter);
   const isAdHocMode = activeCategory === AD_HOC_CATEGORY_ID;
 
-  const { rawResults, dominantCategory } = useExploreResults(locale);
+  const { rawResults, dominantCategory, device } = useExploreResultsAnywhere();
   // In text mode there is no active category chip — reuse the facets of the
   // category that the results predominantly belong to (e.g. "McDonald's" →
   // restaurants), so a text search shows the same filters as that category.
@@ -470,6 +470,8 @@ export function CategoryFilterBar() {
   // Facet selections persist across searches, but they should not render a
   // filter row when no category or usable text query is active.
   if (!activeCategory && !(mode === "text" && textQuery.trim().length >= 2)) return null;
+  // The downloaded maps have nothing to filter by.
+  if (device) return null;
 
   const hasHours = !!effectiveCategory && HOURS_FILTER_CATEGORY_IDS.has(effectiveCategory);
   if (!hasHours && panelFacets.length === 0 && !unmappedNotice) return null;

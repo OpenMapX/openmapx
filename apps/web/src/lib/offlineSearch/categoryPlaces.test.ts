@@ -1,0 +1,206 @@
+import "fake-indexeddb/auto";
+import { type BoundingBox, CATEGORY_FILTERS, type LngLat } from "@openmapx/core";
+import { describe, expect, it, vi } from "vitest";
+import { findCategoryPlaces, OFFLINE_CATEGORIES } from "./categoryPlaces";
+import { type DownloadedArea, downloadedAreas } from "./mapTile.fixtures";
+import { OfflineNameIndex } from "./nameIndex";
+
+const VIEW: BoundingBox = { west: 13.38, south: 52.51, east: 13.41, north: 52.53 };
+
+let nextId = 1;
+const poi = (kind: string, name: string | undefined, at: LngLat = [13.395, 52.52]) => {
+  const [category, subclass] = kind.split("/");
+  const tags = { class: `${category}`, subclass: `${subclass}`, ...(name && { name }) };
+  return { id: nextId++ * 10 + 1, tags, at };
+};
+const area = (
+  places: ReturnType<typeof poi>[],
+  bbox: BoundingBox = VIEW,
+  id = "berlin",
+): DownloadedArea => ({ id, bbox, layers: { poi: places } });
+
+function find(category: string, areas: DownloadedArea[], bbox = VIEW) {
+  const { resolver, read, isStored } = downloadedAreas(areas);
+  const found = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+    category,
+    bbox,
+    locale: "de",
+    kindLabel: ({ subclass }) => `kind:${subclass}`,
+  });
+  return { found, read, resolver };
+}
+const listed = async (category: string, places: ReturnType<typeof poi>[]) =>
+  (await find(category, [area(places)]).found).places.map(({ name }) => name).sort();
+
+describe("findCategoryPlaces", () => {
+  it("lists every kind of a category, and says which kind a place is", async () => {
+    const { places, total, truncated, areas } = await find("restaurants", [
+      area([
+        poi("restaurant/restaurant", "Zur Linde"),
+        poi("cafe/cafe", "Café Anna", [13.4, 52.52]),
+        poi("shop/bakery", "Bäckerei", [13.39, 52.52]),
+      ]),
+    ]).found;
+    expect(places).toEqual([
+      expect.objectContaining({
+        id: expect.stringMatching(/^osm:node\/\d+$/),
+        name: "Zur Linde",
+        category: "restaurant",
+        categoryLabel: "kind:restaurant",
+        contributors: expect.arrayContaining([
+          expect.objectContaining({ name: "Map data of the town" }),
+        ]),
+      }),
+      expect.objectContaining({ name: "Café Anna", categoryLabel: "kind:cafe" }),
+    ]);
+    expect({ total, truncated, areas }).toEqual({ total: 2, truncated: false, areas: "all" });
+  });
+
+  it("lists places without a name only where people look for them all the same", async () => {
+    expect(await listed("toilets", [poi("toilets/toilets", undefined)])).toEqual(["kind:toilets"]);
+    expect(await listed("restaurants", [poi("restaurant/restaurant", undefined)])).toEqual([]);
+    // A car wash belongs to the repair shops, but is not what they are named after.
+    expect(await listed("car_repair", [poi("car/car_wash", undefined)])).toEqual([]);
+  });
+
+  it("tells places apart that share a value on the map", async () => {
+    const university = poi("college/university", "Universität");
+    const office = poi("office/university", "Verwaltung der Universität");
+    expect(await listed("schools", [university, office])).toEqual(["Universität"]);
+    const church = poi("place_of_worship/christian", "Dom");
+    const mosque = poi("place_of_worship/muslim", "Moschee");
+    expect(await listed("mosques", [church, mosque])).toEqual(["Moschee"]);
+    expect(await listed("churches", [church, mosque])).toEqual(["Dom"]);
+  });
+
+  it("lists the two directions of a stop once, and each kind of stop there", async () => {
+    const stops = [
+      poi("bus/bus_stop", "Rathaus", [13.395, 52.52]),
+      poi("bus/bus_stop", "Rathaus", [13.396, 52.52]),
+      poi("railway/subway", "Rathaus", [13.3955, 52.52]),
+      // Another village has a town hall too.
+      poi("bus/bus_stop", "Rathaus", [13.405, 52.52]),
+      poi("railway/subway_entrance", "Rathaus", [13.3951, 52.52]),
+    ];
+    const { places } = await find("transit", [area(stops)]).found;
+    expect(places.map(({ categoryLabel }) => categoryLabel).sort()).toEqual([
+      "kind:bus_stop",
+      "kind:bus_stop",
+      "kind:subway",
+    ]);
+  });
+
+  it("looks only at the visible part of the areas", async () => {
+    const inside = poi("pharmacy/pharmacy", "Adler", [13.385, 52.52]);
+    const outside = poi("pharmacy/pharmacy", "Löwen", [13.405, 52.52]);
+    const { found, read } = find("pharmacies", [area([inside, outside])], {
+      ...VIEW,
+      west: 13.2,
+      east: 13.39,
+    });
+    expect((await found).places.map(({ name }) => name)).toEqual(["Adler"]);
+    expect(read.length).toBeLessThan(6);
+
+    const away = find("pharmacies", [area([inside])], { west: 9, south: 53, east: 9.1, north: 54 });
+    expect(await away.found).toMatchObject({ places: [], areas: "none" });
+    expect(away.read).toEqual([]);
+  });
+
+  it("searches 8 km around the middle of a wide view and says so", async () => {
+    const wide = { west: 12.9, south: 52.3, east: 13.9, north: 52.7 };
+    const near = poi("pharmacy/pharmacy", "Adler", [13.4, 52.5]);
+    const diagonal = poi("pharmacy/pharmacy", "Bären", [13.5, 52.56]);
+    const far = poi("pharmacy/pharmacy", "Löwen", [13.85, 52.5]);
+    const east = { ...wide, west: 13.7 };
+    const areas = [area([near, diagonal, far], wide), area([far], east, "east")];
+    const { found, read } = find("pharmacies", areas, wide);
+    const { places, ...rest } = await found;
+    expect(places.map(({ name }) => name)).toEqual(["Adler"]);
+    expect(rest).toEqual({ total: undefined, truncated: false, clipped: true, areas: "all" });
+    expect(read.length).toBeLessThan(200);
+
+    // Within the 16 km square around the middle, but more than 8 km away.
+    const corner = { west: 13.49, south: 52.55, east: 13.9, north: 52.7 };
+    const beside = find("pharmacies", [area([], corner)], wide);
+    expect(await beside.found).toMatchObject({ clipped: true, areas: "none" });
+    expect(beside.read).toEqual([]);
+  });
+
+  it("finds places when the map shows another copy of the world", async () => {
+    const copy = { ...VIEW, west: VIEW.west - 360, east: VIEW.east - 360 };
+    const { places } = await find("pharmacies", [area([poi("pharmacy/pharmacy", "Adler")])], copy)
+      .found;
+    expect(places[0]?.coordinates[0]).toBeCloseTo(13.395, 4);
+  });
+
+  it("stops when nobody waits any more, also after the last tile", async () => {
+    const { resolver, isStored } = downloadedAreas([area([poi("pharmacy/pharmacy", "Adler")])]);
+    const leave = new AbortController();
+    const reader = await resolver.openReader("berlin");
+    const readTile = reader.tile.bind(reader);
+    vi.spyOn(reader, "tile").mockImplementation((z, x, y) => {
+      leave.abort();
+      return readTile(z, x, y);
+    });
+    vi.spyOn(resolver, "openReader").mockResolvedValue(reader);
+    const found = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+      category: "pharmacies",
+      bbox: { west: 13.394, south: 52.519, east: 13.396, north: 52.521 },
+      locale: "de",
+      kindLabel: () => "",
+      signal: leave.signal,
+    });
+    await expect(found).rejects.toThrow();
+  });
+
+  it("lists the places of the area that the map shows where several overlap", async () => {
+    const old = { ...poi("pharmacy/pharmacy", "Adler"), id: 7771 };
+    const renamed = { ...old, tags: { ...old.tags, name: "Neue Adler" } };
+    const closed = poi("pharmacy/pharmacy", "Löwen");
+    const areas = [area([old, closed]), area([renamed], VIEW, "potsdam")];
+    const { resolver, isStored } = downloadedAreas(areas);
+    resolver.packageForCoordinate = (_, ids) =>
+      resolver.get(ids?.includes("potsdam") ? "potsdam" : "berlin");
+    const { places } = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+      category: "pharmacies",
+      bbox: VIEW,
+      locale: "de",
+      kindLabel: () => "",
+    });
+    expect(places.map(({ name }) => name)).toEqual(["Neue Adler"]);
+  });
+
+  it("lists a place in overlapping areas once, and the others when an area cannot be read", async () => {
+    const shared = poi("pharmacy/pharmacy", "Adler");
+    const areas = [area([shared]), area([shared], VIEW, "potsdam")];
+    expect((await find("pharmacies", areas).found).places).toHaveLength(1);
+
+    const damaged = new Set(["berlin"]);
+    const { resolver, isStored } = downloadedAreas(areas);
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      damaged.has(id) ? Promise.reject(new Error("damaged")) : open(id),
+    );
+    const again = () =>
+      findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+        category: "pharmacies",
+        bbox: VIEW,
+        locale: "de",
+        kindLabel: () => "",
+      });
+    expect(await again()).toMatchObject({
+      places: [{ name: "Adler" }],
+      total: undefined,
+      areas: "some",
+    });
+    damaged.add("potsdam");
+    expect(await again()).toMatchObject({ places: [], total: undefined, areas: "unreadable" });
+  });
+
+  it("offers only categories it can look for", () => {
+    const ids = OFFLINE_CATEGORIES.map(({ id }) => id);
+    expect(ids).toEqual(expect.arrayContaining(["fuel", "ev_charging", "transit", "gyms"]));
+    expect(ids).not.toContain("beaches");
+    expect(ids.filter((id) => !CATEGORY_FILTERS[id])).toEqual([]);
+  });
+});

@@ -3,16 +3,13 @@
 import { type LngLat, sharesPrefix } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
-import { OFFLINE_PACKAGE_CHANGED_EVENT } from "@/lib/offlineAreas/packageDownload";
+import { onOfflineAreaVisit } from "@/lib/offlineAreas/visits";
 import {
   type FoundNames,
   type OfflineNameIndex,
   openOfflineNames,
   searchNames,
 } from "@/lib/offlineSearch";
-
-/** When the downloaded areas can have changed. A window beside another one is focused, not shown. */
-const VISIT_EVENTS = [OFFLINE_PACKAGE_CHANGED_EVENT, "focus", "visibilitychange"];
 
 /** What a search without a connection can use on this device. */
 export type OfflineSearchStatus =
@@ -55,19 +52,16 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     });
     update({ kind: complete ? "ready" : "incomplete" });
   });
-  // Areas can come and go in this window, and in another one until the person returns from it.
   // Every visit asks anew what is stored and searches again, without the rows found earlier.
   // Nobody listens while the search is closed, so opening it again is another visit.
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const look = () => {
-      if (document.visibilityState === "visible") setVisit((count) => count + 1);
-    };
-    for (const event of VISIT_EVENTS) window.addEventListener(event, look);
+    const next = () => setVisit((count) => count + 1);
+    const stop = onOfflineAreaVisit(next);
     return () => {
-      for (const event of VISIT_EVENTS) window.removeEventListener(event, look);
-      setVisit((count) => count + 1);
+      stop();
+      next();
     };
   }, [active]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each visit looks at the areas again

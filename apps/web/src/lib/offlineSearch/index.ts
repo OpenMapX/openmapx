@@ -2,6 +2,12 @@ import { createOfflinePackageStorage } from "../offlineAreas/packageStorage";
 import { ensureOfflinePackageRuntime } from "../offlineAreas/runtime";
 import { deleteOrphanedNames, OfflineNameIndex } from "./nameIndex";
 
+export {
+  findCategoryPlaces,
+  isOfflineCategory,
+  OFFLINE_CATEGORIES,
+  stopLabelKey,
+} from "./categoryPlaces";
 export { deleteStoredNames, type OfflineNameIndex, type PrepareProgress } from "./nameIndex";
 export { type FoundNames, searchNames } from "./searchNames";
 

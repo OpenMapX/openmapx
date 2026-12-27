@@ -28,6 +28,7 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { useOfflineSuggestions } from "@/hooks/useOfflineSuggestions";
 import { isUnanswered } from "@/lib/navigation/navigationConnectivity";
+import { OFFLINE_CATEGORIES } from "@/lib/offlineSearch";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
@@ -142,16 +143,9 @@ export function useSuggestionRows({
     () => CATEGORY_DEFINITIONS.map((cat) => ({ ...cat, name: categoryName(cat.id) })),
     [categoryName],
   );
-  const categorySuggestions = useMemo<AutocompleteResult[]>(
-    () =>
-      matchCategorySuggestions({
-        query: q,
-        categories: builtInCategories,
-        integrationCategories: dataSourceCategories,
-        chipTranslations,
-        sublabel: t("searchCategory"),
-      }),
-    [q, t, builtInCategories, dataSourceCategories, chipTranslations],
+  const offlineCategories = useMemo(
+    () => OFFLINE_CATEGORIES.map((cat) => ({ ...cat, name: categoryName(cat.id) })),
+    [categoryName],
   );
 
   // "Apotheke in Köln" names a category and a place. The place is looked up on
@@ -212,7 +206,34 @@ export function useSuggestionRows({
     zoom: mapZoom,
   });
   // A server that does not answer leaves everything as it is unless this device can stand in.
-  const offline = !online || (!serverReachable && deviceSearch.status.kind !== "no-areas");
+  const hasAreas = deviceSearch.status.kind !== "no-areas";
+  const offline = !online || (!serverReachable && hasAreas);
+  // Without the server the downloaded maps answer the categories they show, and no data source any.
+  const categorySuggestions = useMemo<AutocompleteResult[]>(
+    () =>
+      matchCategorySuggestions({
+        query: q,
+        categories: offline
+          ? hasAreas && !stopSearch
+            ? offlineCategories
+            : []
+          : builtInCategories,
+        integrationCategories: offline ? [] : dataSourceCategories,
+        chipTranslations,
+        sublabel: t("searchCategory"),
+      }),
+    [
+      q,
+      t,
+      offline,
+      hasAreas,
+      stopSearch,
+      offlineCategories,
+      builtInCategories,
+      dataSourceCategories,
+      chipTranslations,
+    ],
+  );
   // Until the typing pauses, the rows of this device still answer the text before it.
   const devicePlaces = sharesPrefix(debouncedQuery, remoteQuery)
     ? deviceSearch.suggestions
@@ -291,7 +312,7 @@ export function useSuggestionRows({
       {
         saved: localSaved,
         recents: [...recent, ...texts],
-        categories: offline ? [] : categorySuggestions,
+        categories: categorySuggestions,
         places: (foundPlaces ?? [])
           .filter((row) => !matchesLocal(row) && (!stopSearch || row.coordinates))
           .map((row) => {
@@ -343,21 +364,22 @@ export function useSuggestionRows({
     const lower = q.toLowerCase();
     // The English word finds a category in every language, as in the search box.
     const matches = (name: string) => name.toLowerCase().includes(lower);
-    const categories = CATEGORY_DEFINITIONS.filter(
-      (cat) => cat.showInChipBar && (matches(categoryName(cat.id)) || matches(cat.label)),
-    ).map((cat) => ({
-      id: `nearby-cat-${cat.id}`,
-      label: categoryName(cat.id),
-      type: "category" as const,
-      iconPath: cat.iconPath,
-      rawCategory: cat.id,
-    }));
-    if (q === "") return categories;
+    const categories = (offline ? offlineCategories : builtInCategories)
+      .filter((cat) => cat.showInChipBar && (matches(cat.name) || matches(cat.label)))
+      .map((cat) => ({
+        id: `nearby-cat-${cat.id}`,
+        label: cat.name,
+        type: "category" as const,
+        iconPath: cat.iconPath,
+        rawCategory: cat.id,
+      }));
+    // Only the server can search for any text.
+    if (q === "" || offline) return categories;
     return [
       { id: "nearby-freetext", label: t("searchFreeText", { query: q }), type: "poi" as const },
       ...categories,
     ];
-  }, [nearbyMode, q, t, categoryName]);
+  }, [nearbyMode, q, t, offline, offlineCategories, builtInCategories]);
 
   const settled =
     suggesting &&
@@ -402,13 +424,14 @@ export function useSuggestionRows({
     rankedSuggestions,
     syntheticResult,
     namesPoint: typedPoint.isPoint,
-    dataSourceCategories,
+    /** Whose category rows a data source answers. */
+    dataSourceCategories: offline ? [] : dataSourceCategories,
     /** What this device can search, while it stands in for the server. */
     offline: offline
       ? {
           status: deviceSearch.status,
           // Whether nothing matches is known once the rows answer the text.
-          hasResults: !settled || Boolean(devicePlaces?.length),
+          hasResults: !settled || Boolean(devicePlaces?.length) || categorySuggestions.length > 0,
           // An area that cannot be read ends the search as well, but can have what is missing.
           complete: settled && deviceSearch.status.kind !== "incomplete",
         }

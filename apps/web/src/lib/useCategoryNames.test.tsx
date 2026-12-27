@@ -6,6 +6,7 @@ import { screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { renderWithIntl } from "@/test/intl";
+import { OFFLINE_CATEGORIES } from "./offlineSearch";
 import { useCategoryName, useSearchCategoryName } from "./useCategoryNames";
 
 const source = (id: string, label?: string, translated?: string) =>
@@ -42,7 +43,9 @@ it("names categories, data sources and the weather in the app's language", async
 
 it("has a name for every category and weather code", () => {
   expect(en.category.names).toEqual(
-    Object.fromEntries(CATEGORY_DEFINITIONS.map(({ id, label }) => [id, label])),
+    Object.fromEntries(
+      [...CATEGORY_DEFINITIONS, ...OFFLINE_CATEGORIES].map(({ id, label }) => [id, label]),
+    ),
   );
   const { unknown, ...conditions } = en.weather.conditions;
   expect(unknown).toBe(weatherCodeToDescription(-1));
