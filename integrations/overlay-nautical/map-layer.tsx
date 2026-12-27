@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
+import { EMPTY_FEATURE_COLLECTION } from "@/integration-api/map/mapLayerGroup";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
@@ -400,11 +401,16 @@ export function NauticalLayer() {
     }
     stationsFetchKeyRef.current = url;
     setStationsStatus("loading");
+    const fail = () => {
+      stationsFetchKeyRef.current = null;
+      publishStationGeoJson([{ sourceId: STATION_SOURCE, data: EMPTY_FEATURE_COLLECTION }]);
+      setStationsStatus("unavailable");
+    };
     try {
       const res = await fetch(url, { signal: request.signal });
       if (!request.isCurrent()) return;
       if (!res.ok) {
-        setStationsStatus("unavailable");
+        fail();
         return;
       }
       const data = (await res.json()) as GeoJSON.FeatureCollection & { partial?: true };
@@ -412,7 +418,7 @@ export function NauticalLayer() {
       publishStationGeoJson([{ sourceId: STATION_SOURCE, data }]);
       setStationsStatus(data.partial ? "partial" : data.features.length === 0 ? "empty" : null);
     } catch {
-      if (request.isCurrent()) setStationsStatus("unavailable");
+      if (request.isCurrent()) fail();
     }
   }, [
     beginStationRequest,
@@ -438,11 +444,16 @@ export function NauticalLayer() {
     }
     harborsFetchKeyRef.current = url;
     setHarborsStatus("loading");
+    const fail = () => {
+      harborsFetchKeyRef.current = null;
+      publishHarborGeoJson([{ sourceId: HARBOR_SOURCE, data: EMPTY_FEATURE_COLLECTION }]);
+      setHarborsStatus("unavailable");
+    };
     try {
       const res = await fetch(url, { signal: request.signal });
       if (!request.isCurrent()) return;
       if (!res.ok) {
-        setHarborsStatus("unavailable");
+        fail();
         return;
       }
       const data = (await res.json()) as GeoJSON.FeatureCollection;
@@ -450,7 +461,7 @@ export function NauticalLayer() {
       publishHarborGeoJson([{ sourceId: HARBOR_SOURCE, data }]);
       setHarborsStatus(data.features.length === 0 ? "empty" : null);
     } catch {
-      if (request.isCurrent()) setHarborsStatus("unavailable");
+      if (request.isCurrent()) fail();
     }
   }, [beginHarborRequest, env.apiUrl, mapRef, publishHarborGeoJson, setHarborsStatus]);
 
@@ -621,7 +632,6 @@ export function NauticalLayer() {
           }
         } else {
           removeSlottedLayers(map, [HARBOR_LABEL_LAYER, HARBOR_ICON_LAYER], [HARBOR_SOURCE]);
-          harborsFetchKeyRef.current = null;
         }
 
         // Tide / water-level / currents station markers
@@ -677,7 +687,6 @@ export function NauticalLayer() {
           }
         } else {
           removeSlottedLayers(map, [STATION_LABEL_LAYER, STATION_CIRCLE_LAYER], [STATION_SOURCE]);
-          stationsFetchKeyRef.current = null;
         }
       };
 
@@ -720,6 +729,7 @@ export function NauticalLayer() {
     map.on("moveend", onMoveEnd);
     return () => {
       map.off("moveend", onMoveEnd);
+      harborsFetchKeyRef.current = null;
     };
   }, [mapReady, mapRef, layerVisible, showHarbors, fetchHarbors]);
 

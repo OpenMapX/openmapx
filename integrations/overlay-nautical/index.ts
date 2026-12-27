@@ -1002,7 +1002,7 @@ export function setup(ctx: IntegrationContext): void {
     };
 
     const fresh = freshMergedCatalog();
-    if (fresh) {
+    if (fresh?.complete) {
       answer(fresh);
       return;
     }

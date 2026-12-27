@@ -2333,7 +2333,7 @@
     "harbors": "Häfen",
     "harborsDescription": "Marinas, Häfen, Ankerplätze",
     "tideStations": "Gezeitenstationen",
-    "tideStationsDescription": "Pegel für Gezeiten, Wasserstand und Strömung",
+    "tideStationsDescription": "Messstationen für Gezeiten, Wasserstand und Strömung",
     "stationFilterLabel": "Filter",
     "stationFilterAll": "Alle",
     "stationFilterTide": "Gezeiten",

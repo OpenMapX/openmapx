@@ -130,6 +130,33 @@ describe("nautical marker status", () => {
     });
   });
 
+  it("takes the markers of the last view off the map when a request fails, and asks again", async () => {
+    await show(Response.json({ type: "FeatureCollection", features: [station] }));
+    const drawn = () =>
+      ["harbor", "station"].map(
+        (kind) =>
+          (
+            fake.state.sources.get(`openmapx-nautical-${kind}-source`)
+              ?.data as GeoJSON.FeatureCollection
+          ).features.length,
+      );
+    expect(drawn()).toEqual([1, 1]);
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 502 }));
+    await act(async () => panTo(OSLOFJORD));
+    expect(drawn()).toEqual([0, 0]);
+    vi.mocked(fetch).mockClear();
+    await act(async () => panTo(OSLOFJORD));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("requests harbours again when they are shown again before the answer", async () => {
+    await show();
+    vi.mocked(fetch).mockClear();
+    act(() => useNauticalStore.setState({ showHarbors: false }));
+    act(() => useNauticalStore.setState({ showHarbors: true }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("says that nothing is in this area, or nothing at all beside markers", async () => {
     expect(await show(Response.json({ type: "FeatureCollection", features: [] }))).toEqual({
       harborsStatus: "empty",

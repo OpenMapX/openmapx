@@ -1,6 +1,6 @@
 {
   "name": "Seekarten",
-  "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, optional NOAA-Seekarten in US-Gewässern und Häfen/Marinas mit Einrichtungsdetails. Klick auf einen Hafen öffnet die Detailansicht.",
+  "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, amtliche Seekarten der USA und Norwegens, Gezeitenstationen und Häfen/Marinas mit Einrichtungsdetails. Ein Klick auf einen Hafen öffnet die Detailansicht.",
   "dataSources": {
     "openseamap": {
       "purpose": "Seezeichen, Tiefenlinien und Häfen von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",

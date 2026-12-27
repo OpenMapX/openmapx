@@ -378,6 +378,33 @@ describe("nautical routes", () => {
       expect(cache.ttls.get(nth(keys, 0))).toBe(7 * 24 * 60 * 60);
     });
 
+    it("prefers a complete stored answer to a catalog that misses a network", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const cache = createFencedMemoryCache();
+      const http = fakeHttpClient(() => httpStatus(503));
+      for (const network of ["ioc", "ca-iwls", "kartverket", "pegel"])
+        cache.values.set(`catalog:contributors-v3:${network}`, []);
+      ctx = createMockIntegrationContext({ cache, http });
+      setup(ctx);
+      const boston = { id: "b", name: "Boston", lat: 42, lng: -71, types: ["water-level"] };
+      loadStations.mockResolvedValueOnce(noaaCatalog([boston]));
+      const request = async (west: string) => {
+        const { reply, result } = makeReply();
+        const query = { west, south: "41", east: "-70", north: "43" };
+        await getRoute("/stations")(routeRequest({ query }), reply);
+        return result.body as { features: unknown[]; partial?: boolean };
+      };
+
+      expect((await request("-72")).features).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      loadStations.mockResolvedValue({ stations: [], unavailable: ["water-level"] });
+      expect(await request("-73")).toMatchObject({ features: [], partial: true });
+
+      const stored = await request("-72");
+      expect(stored.features).toHaveLength(1);
+      expect(stored.partial).toBeUndefined();
+    });
+
     it("reuses the warm generation-scoped catalog across distinct bboxes and clears it on shutdown and invalidation", async () => {
       const cache = createFencedMemoryCache();
       let invalidateListener: ((event: { available: boolean }) => void) | undefined;
