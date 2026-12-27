@@ -72,6 +72,7 @@ function groundPosition(ground: GroundSnapshotWire) {
     weakGps: ground.weakGps,
     coasting: ground.coasting,
     currentSpeedLimit: ground.currentSpeedLimit,
+    measuredSpeed: ground.measuredSpeed,
     activeAlert: alertOf(ground.activeAlert),
     liveDataUnavailable: ground.liveDataUnavailable,
     // Online again, the session retries by itself.

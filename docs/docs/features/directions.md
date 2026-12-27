@@ -63,7 +63,7 @@ Choose **Start** to follow the plan as a drive with the charging stops along the
 
 ## Turn-by-turn navigation
 
-The banner shows your next maneuver. Watch for exit numbers, lane guidance and posted signs. Speed limits and alerts depend on the map and a connection. Prompts can refer to a landmark or traffic light. Looking up landmarks can send turn locations to an OpenStreetMap query service.
+The banner shows your next maneuver. Watch for exit numbers, lane guidance and posted signs. While you drive or cycle, the speed that your device measures is shown above the trip details, beside the speed limit if it is known. Speed limits and alerts depend on the map and a connection. Prompts can refer to a landmark or traffic light. Looking up landmarks can send turn locations to an OpenStreetMap query service.
 
 **Speed-camera alerts** are off by default. You can turn them on in the navigation settings. OpenMapX checks the countries along your route as you approach a camera. Alerts stay off where warnings are restricted and may be skipped near a border or when the map cannot reliably identify the countries along that stretch.
 

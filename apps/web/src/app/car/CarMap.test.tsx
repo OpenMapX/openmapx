@@ -244,6 +244,7 @@ const context = vi.hoisted(() => ({
   mapReady: true,
   styleVersion: 1,
 }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => context }));
 vi.mock("@/components/map/MapCanvas", () => ({ MapCanvas: () => <div data-testid="surface" /> }));
 vi.mock("@/components/map/BaseAttributions", () => ({ BaseAttributions: () => null }));

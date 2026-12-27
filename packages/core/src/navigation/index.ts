@@ -268,6 +268,7 @@ export {
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
   groundSnapshotWireSchema,
+  type MeasuredSpeed,
   type NativeSnapshot,
   type NativeSnapshotWire,
   nativeSnapshotWireSchema,

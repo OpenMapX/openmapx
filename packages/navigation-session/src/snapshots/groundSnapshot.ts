@@ -3,6 +3,7 @@ import {
   type GroundFullSnapshot,
   type GroundMobileSession,
   type GroundProgressSnapshot,
+  type MeasuredSpeed,
 } from "@openmapx/core/navigation";
 import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
 
@@ -30,6 +31,12 @@ import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
  * the page parses with its own, more tolerant schema.
  */
 
+/** Receivers leave the speed out, or report a negative one, when they do not know it. */
+function measuredSpeedOf({ lastAcceptedFix }: GroundMobileSession): MeasuredSpeed | null {
+  const { speed, timestampMs: atMs } = lastAcceptedFix ?? {};
+  return speed != null && speed >= 0 && atMs !== undefined ? { mps: speed, atMs } : null;
+}
+
 /** What moves with every fix, in both shapes. */
 function groundProgressFields(session: GroundMobileSession) {
   const { connectivity, revision, sessionId, status, payload } = session;
@@ -46,6 +53,7 @@ function groundProgressFields(session: GroundMobileSession) {
     offRoute: payload.offRoute,
     coasting: payload.coasting,
     currentSpeedLimit: payload.currentSpeedLimit,
+    measuredSpeed: measuredSpeedOf(session),
     activeAlert: activeAlertOf(session),
     connectivity,
     liveDataUnavailable: connectivity === "offline" || unknownAhead === true,

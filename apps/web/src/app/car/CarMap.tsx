@@ -15,6 +15,7 @@ import { RouteTrafficLayer } from "@/components/map/layers/RouteTrafficLayer";
 import { routeGeometryFeatures } from "@/components/map/layers/routeGeometryFeatures";
 import { type RoutePillAnchor, routePillAnchors } from "@/components/map/layers/routePillAnchors";
 import { MapCanvas } from "@/components/map/MapCanvas";
+import { CurrentSpeedBadge } from "@/components/navigation/CurrentSpeedBadge";
 import { SpeedLimitBadge } from "@/components/navigation/SpeedLimitBadge";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -434,25 +435,12 @@ export function CarMap({
           over={isOverSpeed(speed ?? 0, limit)}
         />
         {shownSpeed !== undefined && (
-          <Box
-            sx={{
-              bgcolor: "background.paper",
-              color: active && isOverSpeed(speed ?? 0, limit) ? "error.main" : "text.primary",
-              borderRadius: "50%",
-              width: 84,
-              height: 84,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: 2,
-            }}
-          >
-            <Box sx={{ fontSize: 36, lineHeight: 1, fontWeight: 700 }}>
-              {Math.round(shownSpeed * (units === "imperial" ? 2.23694 : 3.6))}
-            </Box>
-            <Box sx={{ fontSize: 15 }}>{units === "imperial" ? "mph" : "km/h"}</Box>
-          </Box>
+          <CurrentSpeedBadge
+            size={84}
+            speedMps={shownSpeed}
+            units={units}
+            over={active && isOverSpeed(speed ?? 0, limit)}
+          />
         )}
       </Box>
       <CarCreditBand

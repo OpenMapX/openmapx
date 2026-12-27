@@ -294,6 +294,7 @@ function applyProgressOnlyFix(i: number) {
       weakGps: false,
       offRoute: false,
       currentSpeedLimit: 50,
+      measuredSpeed: { mps: 10 + (i % 5), atMs: BASE_TIME_MS + i * 1000 },
       coasting: false,
     }),
   );
