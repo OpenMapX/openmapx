@@ -488,6 +488,18 @@ describe("Photon geocoding provider", () => {
       expect(await search("berlin")).toEqual([["Berliner Ensemble"], 2]);
     });
 
+    it.each([null, 10117])("keeps the places when one has the postcode %s", async (postcode) => {
+      const odd = {
+        ...theatre,
+        properties: { ...theatre.properties, osm_id: 6, name: "Volksbühne", postcode },
+      };
+      mockFetch.mockImplementation(async (url: string) =>
+        mockOk({ features: new URL(url).searchParams.has("osm_tag") ? [area] : [odd, theatre] }),
+      );
+      const rows = await photonService.autocomplete("10117 berlin", "default", proximity);
+      expect(rows.map((row) => row.label)).toEqual(["Volksbühne", "Berliner Ensemble", "10117"]);
+    });
+
     it("keeps the places when the area cannot be had", async () => {
       mockFetch.mockImplementation(async (url: string) =>
         new URL(url).searchParams.has("osm_tag")

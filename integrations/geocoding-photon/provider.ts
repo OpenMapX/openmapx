@@ -415,8 +415,9 @@ async function typedPostcodeArea(
   endpoint: PhotonEndpoint,
 ): Promise<PhotonFeature[]> {
   const typed = ` ${normalizeSearchTerm(query)} `;
-  const isTyped = (postcode?: string) =>
-    postcode !== undefined && typed.includes(` ${normalizeSearchTerm(postcode)} `);
+  // The answer has not been checked yet, so a value may be of any type.
+  const isTyped = (value: unknown): value is string =>
+    typeof value === "string" && typed.includes(` ${normalizeSearchTerm(value)} `);
   const postcode = features.map((f) => f.properties?.postcode).find(isTyped);
   // Another number is that of a house, whose address is meant.
   if (!postcode || /\d/u.test(typed.replace(normalizeSearchTerm(postcode), ""))) return [];
