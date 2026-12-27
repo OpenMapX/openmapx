@@ -65,6 +65,8 @@ export type PlanEgressMode =
 
 export type PlanTransferMode = "BICYCLE" | "CAR" | "WALK";
 
+export type RealtimeState = "ADDED" | "CANCELED" | "MODIFIED" | "SCHEDULED" | "UPDATED";
+
 export type ReplacementRequirement = "FEATURE_IGNORED" | "FORBIDDEN" | "REQUIRED";
 
 export type RoutingErrorCode =
@@ -175,6 +177,7 @@ export type OtpPlanQuery = {
           route: { shortName: string | null; longName: string | null; color: string | null } | null;
           trip: { gtfsId: string } | null;
           tripOnServiceDate: {
+            serviceDate: string;
             realTimeTripState: { canceled: boolean; updated: boolean } | null;
           } | null;
           legGeometry: { points: string | null } | null;
@@ -182,6 +185,45 @@ export type OtpPlanQuery = {
         } | null>;
       };
     } | null> | null;
+  } | null;
+};
+
+export type OtpTripStopsQueryVariables = Exact<{
+  id: string;
+  date: string;
+  day: string;
+}>;
+
+export type OtpTripStopsQuery = {
+  trip: {
+    route: { shortName: string | null; longName: string | null };
+    onServiceDate: {
+      stopCalls: Array<{
+        schedule: {
+          time:
+            | {
+                __typename: "ArrivalDepartureTime";
+                arrival: string | null;
+                departure: string | null;
+              }
+            | { __typename: "TimeWindow" }
+            | null;
+        } | null;
+        realTime: { arrival: { time: string } | null; departure: { time: string } | null } | null;
+        stopLocation:
+          | { __typename: "Location"; gtfsId: string; areaName: string | null }
+          | { __typename: "LocationGroup"; gtfsId: string; areaName: string | null }
+          | {
+              __typename: "Stop";
+              gtfsId: string;
+              name: string;
+              lat: number | null;
+              lon: number | null;
+              platformCode: string | null;
+            };
+      }>;
+    } | null;
+    stoptimesForDate: Array<{ realtimeState: RealtimeState | null } | null> | null;
   } | null;
 };
 
@@ -459,6 +501,10 @@ export const OtpPlanDocument = {
                                       selections: [
                                         {
                                           kind: "Field",
+                                          name: { kind: "Name", value: "serviceDate" },
+                                        },
+                                        {
+                                          kind: "Field",
                                           name: { kind: "Name", value: "realTimeTripState" },
                                           selectionSet: {
                                             kind: "SelectionSet",
@@ -517,6 +563,251 @@ export const OtpPlanDocument = {
     },
   ],
 } as unknown as DocumentNode;
+export const OtpTripStopsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OtpTripStops" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "date" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "LocalDate" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "day" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "trip" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "route" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "shortName" } },
+                      { kind: "Field", name: { kind: "Name", value: "longName" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "onServiceDate" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "date" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "date" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "stopCalls" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "schedule" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "time" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "__typename" },
+                                        },
+                                        {
+                                          kind: "InlineFragment",
+                                          typeCondition: {
+                                            kind: "NamedType",
+                                            name: { kind: "Name", value: "ArrivalDepartureTime" },
+                                          },
+                                          selectionSet: {
+                                            kind: "SelectionSet",
+                                            selections: [
+                                              {
+                                                kind: "Field",
+                                                name: { kind: "Name", value: "arrival" },
+                                              },
+                                              {
+                                                kind: "Field",
+                                                name: { kind: "Name", value: "departure" },
+                                              },
+                                            ],
+                                          },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "realTime" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "arrival" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "time" } },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "departure" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "time" } },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "stopLocation" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                                  {
+                                    kind: "InlineFragment",
+                                    typeCondition: {
+                                      kind: "NamedType",
+                                      name: { kind: "Name", value: "Stop" },
+                                    },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "gtfsId" } },
+                                        { kind: "Field", name: { kind: "Name", value: "name" } },
+                                        { kind: "Field", name: { kind: "Name", value: "lat" } },
+                                        { kind: "Field", name: { kind: "Name", value: "lon" } },
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "platformCode" },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "InlineFragment",
+                                    typeCondition: {
+                                      kind: "NamedType",
+                                      name: { kind: "Name", value: "Location" },
+                                    },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "gtfsId" } },
+                                        {
+                                          kind: "Field",
+                                          alias: { kind: "Name", value: "areaName" },
+                                          name: { kind: "Name", value: "name" },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "InlineFragment",
+                                    typeCondition: {
+                                      kind: "NamedType",
+                                      name: { kind: "Name", value: "LocationGroup" },
+                                    },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "gtfsId" } },
+                                        {
+                                          kind: "Field",
+                                          alias: { kind: "Name", value: "areaName" },
+                                          name: { kind: "Name", value: "name" },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "stoptimesForDate" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "serviceDate" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "day" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "realtimeState" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode;
 export type Requester<C = {}> = <R, V>(
   doc: DocumentNode,
   vars?: V,
@@ -537,6 +828,13 @@ export function getSdk<C>(requester: Requester<C>) {
         variables,
         options,
       ) as Promise<OtpPlanQuery>;
+    },
+    OtpTripStops(variables: OtpTripStopsQueryVariables, options?: C): Promise<OtpTripStopsQuery> {
+      return requester<OtpTripStopsQuery, OtpTripStopsQueryVariables>(
+        OtpTripStopsDocument,
+        variables,
+        options,
+      ) as Promise<OtpTripStopsQuery>;
     },
   };
 }

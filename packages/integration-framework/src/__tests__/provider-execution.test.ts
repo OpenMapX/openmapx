@@ -322,6 +322,7 @@ describe("classifyProviderFailure for upstream 4xx and host retirement", () => {
     const kind = (value: string) => Object.assign(new Error(value), { kind: value });
     expect(classifyProviderFailure(kind("cancelled"))).toBe("caller_cancelled");
     expect(classifyProviderFailure(kind("timeout"))).toBe("timeout");
+    expect(classifyProviderFailure(kind("policy"))).toBe("policy");
     expect(classifyProviderFailure(kind("payload"))).toBe("connection");
   });
 });

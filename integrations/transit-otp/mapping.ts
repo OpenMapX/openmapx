@@ -1,11 +1,30 @@
+import { latLngOrNull } from "@openmapx/core/coordinates";
 import { decodePolyline } from "@openmapx/mobility-core/polyline";
-import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
-import { OtpError, type OtpPlanQuery, otpRouteColor, otpTransportMode } from "@openmapx/otp-client";
+import type {
+  TripItinerary,
+  TripLeg,
+  VehicleJourney,
+  VehicleJourneyStop,
+} from "@openmapx/mobility-core/transit";
+import {
+  legArrivalDelaySeconds,
+  legDepartureDelaySeconds,
+} from "@openmapx/mobility-core/transit-delay";
+import {
+  OtpError,
+  type OtpPlanQuery,
+  type OtpTripStopsQuery,
+  otpRouteColor,
+  otpTransportMode,
+} from "@openmapx/otp-client";
+import { z } from "zod";
 
 type Itinerary = NonNullable<
   NonNullable<NonNullable<OtpPlanQuery["planConnection"]>["edges"]>[number]
 >["node"];
 type Leg = NonNullable<Itinerary["legs"][number]>;
+type Trip = NonNullable<OtpTripStopsQuery["trip"]>;
+type StopCall = NonNullable<Trip["onServiceDate"]>["stopCalls"][number];
 /**
  * Qualify an OTP GTFS id with this provider's prefix, like every other transit
  * id, so a follow-up lookup is routed to this provider and never to one whose
@@ -13,6 +32,26 @@ type Leg = NonNullable<Itinerary["legs"][number]>;
  */
 function otpId(gtfsId: string | null | undefined): string | undefined {
   return gtfsId ? `otp:${gtfsId}` : undefined;
+}
+
+/** Navigation refuses to start a trip with a longer trip id. */
+const MAX_RIDE_ID_LENGTH = 128;
+
+/** The trip and its service day in an id from {@link rideId}; null for any other id. */
+export function parseRideId(id: string): { trip: string; date: string } | null {
+  const [, date, trip] = /^otp:([^|]+)\|([^:]+:.+)$/s.exec(id) ?? [];
+  if (!date || !trip || id.length > MAX_RIDE_ID_LENGTH || !z.iso.date().safeParse(date).success)
+    return null;
+  return { trip, date };
+}
+
+/**
+ * A GTFS trip runs on many days, so the id of a ride also names the service
+ * day, which for a night bus is the day before: `otp:2026-10-24|feed:trip`.
+ */
+function rideId(leg: Leg): string | undefined {
+  const dated = `otp:${leg.tripOnServiceDate?.serviceDate}|${leg.trip?.gtfsId}`;
+  return parseRideId(dated) ? dated : otpId(leg.trip?.gtfsId);
 }
 
 const knownModes = new Set([
@@ -101,7 +140,7 @@ function leg(value: Leg | null): TripLeg {
           color: otpRouteColor(value.route.color) ?? undefined,
         }
       : undefined,
-    tripId: otpId(value.trip?.gtfsId),
+    tripId: rideId(value),
     cancelled: state?.canceled,
     realtime:
       state?.updated === true ||
@@ -128,5 +167,49 @@ export function mapItinerary(value: Itinerary): TripItinerary {
     transfers: nonnegative(value.numberOfTransfers),
     walkDistance: Math.round(nonnegative(value.walkDistance)),
     legs: value.legs.map(leg),
+  };
+}
+
+function journeyStop(call: StopCall, canceled: boolean): VehicleJourneyStop {
+  const { schedule, stopLocation } = call;
+  const planned = schedule?.time?.__typename === "ArrivalDepartureTime" ? schedule.time : null;
+  // OTP reports a stop that is left out as punctual.
+  const live = canceled ? null : call.realTime;
+  const stop = stopLocation.__typename === "Stop" ? stopLocation : null;
+  const time = (value: string | null | undefined) => (value ? iso(value) : undefined);
+  const scheduledArrival = time(planned?.arrival);
+  const scheduledDeparture = time(planned?.departure);
+  const expectedArrival = time(live?.arrival?.time);
+  const expectedDeparture = time(live?.departure?.time);
+  return {
+    stopId: `otp:${stopLocation.gtfsId}`,
+    name: ("areaName" in stopLocation ? stopLocation.areaName : stopLocation.name) ?? "",
+    // The area of a flexible service has no single position.
+    ...latLngOrNull(stop?.lat, stop?.lon),
+    platform: stop?.platformCode || undefined,
+    scheduledArrival,
+    scheduledDeparture,
+    expectedArrival,
+    expectedDeparture,
+    delaySeconds:
+      legDepartureDelaySeconds({
+        startTime: expectedDeparture,
+        scheduledStartTime: scheduledDeparture,
+      }) ??
+      legArrivalDelaySeconds({ endTime: expectedArrival, scheduledEndTime: scheduledArrival }),
+    canceled,
+    departed: Date.parse(expectedDeparture ?? scheduledDeparture ?? "") < Date.now(),
+  };
+}
+/** The stops of a trip on its service day, or null when it does not run then. */
+export function mapJourney(id: string, trip: Trip): VehicleJourney | null {
+  const calls = trip.onServiceDate?.stopCalls;
+  if (!calls?.length) return null;
+  const states = trip.stoptimesForDate?.length === calls.length ? trip.stoptimesForDate : [];
+  return {
+    id,
+    name: trip.route.shortName || trip.route.longName || "",
+    provider: "otp",
+    stops: calls.map((call, i) => journeyStop(call, states[i]?.realtimeState === "CANCELED")),
   };
 }

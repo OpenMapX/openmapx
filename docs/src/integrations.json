@@ -5790,7 +5790,7 @@
           }
         ],
         "credit": null,
-        "sent": "Origin and destination coordinates, time, date, travel mode, number of itineraries, optional arrive-by flag",
+        "sent": "Origin and destination coordinates, time, date, travel mode, number of itineraries, optional arrive-by flag, and the trip ID and service day of a ride whose stops are shown",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": null,

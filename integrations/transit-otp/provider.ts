@@ -1,4 +1,5 @@
-import type { TripPlan } from "@openmapx/mobility-core/transit";
+import { ProviderInputError } from "@openmapx/integration-framework";
+import type { TripPlan, VehicleJourney } from "@openmapx/mobility-core/transit";
 import {
   type OtpClient,
   OtpError,
@@ -6,7 +7,7 @@ import {
   type TransitMode,
 } from "@openmapx/otp-client";
 import { z } from "zod";
-import { mapItinerary } from "./mapping";
+import { mapItinerary, mapJourney, parseRideId } from "./mapping";
 
 export interface TripPlanParams {
   from: { lat: number; lng: number };
@@ -89,6 +90,16 @@ export function createOtpProvider(client: OtpClient) {
           return mapItinerary(edge.node);
         }),
       };
+    },
+    async journey(id: string): Promise<VehicleJourney | null> {
+      const ride = parseRideId(id);
+      if (!ride) throw new ProviderInputError("Invalid OTP trip identifier");
+      const { trip } = await client.sdk.OtpTripStops({
+        id: ride.trip,
+        date: ride.date,
+        day: ride.date.replaceAll("-", ""),
+      });
+      return trip && mapJourney(id, trip);
     },
   };
 }
