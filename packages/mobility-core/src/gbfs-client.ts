@@ -324,9 +324,9 @@ export async function fetchGbfsSystem(
   }
 
   const incomplete =
-    (stationInfoUrl !== null && !stInfoRes) ||
-    (vehicleStatusUrl !== null && !vStatusRes) ||
-    (vehicleTypesUrl !== null && !vTypesRes);
+    (stationInfoUrl !== null && !stInfoRes?.data) ||
+    (vehicleStatusUrl !== null && !vStatusRes?.data) ||
+    (vehicleTypesUrl !== null && !vTypesRes?.data);
 
   return {
     systemInfo,

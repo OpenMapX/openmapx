@@ -112,4 +112,8 @@ describe("filterCatalogByBbox", () => {
     expect(countries(46.05, 14.5)).toEqual(["IT", "SI", "ZZ"]);
     expect(countries(59.9, 10.7)).toEqual(["NO", "ZZ"]);
   });
+
+  it("keeps all systems outside the known areas, such as in Hawaii", () => {
+    expect(countries(21.3, -157.9)).toEqual(["IT", "SI", "NO", "ZZ"]);
+  });
 });

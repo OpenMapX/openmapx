@@ -290,13 +290,14 @@ export function filterCatalogByBbox(
   entries: GbfsCatalogEntry[],
   bbox: BoundingBox,
 ): GbfsCatalogEntry[] {
-  // An entry of a country missing here could be anywhere.
-  const nearby = entries.filter((entry) => {
+  // Outside every known area, such as on an overseas island, all could match.
+  if (!Object.values(COUNTRY_BBOXES).some((area) => bboxOverlaps(bbox, area))) return entries;
+
+  return entries.filter((entry) => {
     const area = COUNTRY_BBOXES[entry.countryCode];
+    // A system of a country missing in the table could be anywhere.
     return !area || bboxOverlaps(bbox, area);
   });
-  // Outside every known area, such as on an overseas island, all could match.
-  return nearby.length > 0 ? nearby : entries;
 }
 
 /** Known GBFS operator keywords for scooter/moped systems. */
@@ -434,12 +435,13 @@ async function probeSystemInner(
 
   if (!hasCoords) return nowhere();
 
-  // Add small padding
+  // Stations stay where they are, vehicles may leave the area while it is remembered.
+  const padding = system.vehicles.length > 0 ? 0.1 : 0.01;
   const bbox: BoundingBox = {
-    south: minLat - 0.01,
-    west: minLon - 0.01,
-    north: maxLat + 0.01,
-    east: maxLon + 0.01,
+    south: minLat - padding,
+    west: minLon - padding,
+    north: maxLat + padding,
+    east: maxLon + padding,
   };
 
   // Collect vehicle types
