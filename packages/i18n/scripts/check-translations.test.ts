@@ -4,6 +4,7 @@ import en from "../locales/en.json";
 import {
   extractICUVariables,
   flattenKeys,
+  hasFactSeparator,
   translationHints,
   translatorNamespaces,
 } from "./check-translations";
@@ -174,4 +175,20 @@ it("recognizes dotted metadata keys without matching unrelated namespaces", () =
   expect(hints.has("traffic.panel.speed")).toBe(true);
   expect(hints.has("traffic.network.rail")).toBe(false);
   expect(hints.has("elsewhere.rail")).toBe(false);
+});
+
+describe("dots between facts", () => {
+  it.each(["Hamburg · 15 min · 4 km", "3 stops • 2 transfers", "{stops} · {time}"])(
+    "flags %s",
+    (text) => {
+      expect(hasFactSeparator(text)).toBe(true);
+    },
+  );
+
+  it.each(["col·legi", "• Hamburg\n  • Bremen", "List\n • first", "·", "A ·\nB"])(
+    "allows %s",
+    (text) => {
+      expect(hasFactSeparator(text)).toBe(false);
+    },
+  );
 });
