@@ -182,8 +182,7 @@ describe("saved result rows", () => {
         await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
         fireEvent.error(document.querySelector("img") as HTMLImageElement);
       }
-      await waitFor(() => expect(document.querySelector(".MuiSkeleton-root")).toBeNull());
-      expect(document.querySelector("img")).toBeNull();
+      await waitFor(() => expect(document.querySelector("img")).toBeNull());
       expect(screen.getByRole("button", { name: /^Landmark one/ })).toBeInTheDocument();
     },
   );
@@ -206,8 +205,8 @@ describe("saved result rows", () => {
     expect(apiClient.get).not.toHaveBeenCalled();
     show(["0", "1", "2", "3"]);
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(3));
-    // A row still loading its details already says which place it is.
-    expect(screen.getByRole("button", { name: "Landmark 0" })).toBeInTheDocument();
+    // What is saved shows before the details are there.
+    expect(screen.getByText("Landmark 0")).toBeVisible();
     const signals = getMock.mock.calls.map(
       (call) => (call[2] as { signal?: AbortSignal } | undefined)?.signal,
     );

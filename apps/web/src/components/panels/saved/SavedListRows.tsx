@@ -142,7 +142,6 @@ export function SavedListRows<T extends ReceivedPlace>({
               rowKey={row.key}
               details={details}
               openingHoursNow={openingHoursNow}
-              loading={online && nearby.has(row.key) && !settled.has(row.key)}
               distanceReference={distanceReference}
               onSelect={onSelect}
               renderNote={renderNote}
@@ -160,7 +159,6 @@ interface SavedListRowProps<T extends ReceivedPlace> {
   rowKey: string;
   details: Place | null | undefined;
   openingHoursNow: number;
-  loading: boolean;
   distanceReference: DistanceReference | null;
   onSelect: (place: T) => void;
   renderNote?: (place: T) => ReactNode;
@@ -172,7 +170,6 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
   rowKey,
   details,
   openingHoursNow,
-  loading,
   distanceReference,
   onSelect,
   renderNote,
@@ -195,7 +192,6 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
         summary={summary}
         onSelect={handleSelect}
         distanceReference={distanceReference}
-        loading={loading}
         footer={footer}
       />
     </Box>
