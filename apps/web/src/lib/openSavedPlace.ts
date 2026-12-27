@@ -62,8 +62,9 @@ export function savedPlaceToPlace(
   };
 }
 
-/** The places of a list of the caller's, or of one another account shares with them. */
-async function readableListPlaces(listId: string, options: RequestInit): Promise<ReceivedPlace[]> {
+/** The places of a list of the owner's, or of one another account shares with them. */
+async function readableListPlaces(listId: string, owner: string): Promise<ReceivedPlace[]> {
+  const options = expectedOwner(owner);
   const own = await listSavedListPlaces(listId, options);
   if (own.status !== 404) return unwrapSavedResponse(own).places;
   return unwrapSharingResponse(await listReceivedListPlaces(listId, options)).places;
@@ -89,13 +90,12 @@ export async function restoreSavedPlace(id: string, hash: string) {
   if (!listId || !rowId) return;
   // The page belongs to nobody until the account is known. It then mounts
   // again and reads the link again.
-  const userId = currentAccount()?.data?.user?.id;
-  if (!userId) return;
-  const options = expectedOwner(userId);
+  const owner = currentAccount()?.data?.user?.id;
+  if (!owner) return;
   const rows =
     listId === "label"
-      ? unwrapSavedResponse(await listSavedLabels(options)).labels
-      : await readableListPlaces(listId, options);
+      ? unwrapSavedResponse(await listSavedLabels(expectedOwner(owner))).labels
+      : await readableListPlaces(listId, owner);
   const row = rows.find((item) => item.id === rowId);
   if (!row) return;
   const place = savedPlaceToPlace(row);
