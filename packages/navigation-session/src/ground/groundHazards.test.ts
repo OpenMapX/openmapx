@@ -449,6 +449,19 @@ describe("closureAhead", () => {
     ).toBe(false);
   });
 
+  it("is none aboard a ferry, where there is no road to turn into", () => {
+    const session = near(8_900, { incidents: [closure] });
+    expect(activeAlertOf(session)).not.toBeNull();
+    session.payload.progress = { ...session.payload.progress, onFerry: true };
+    expect(closed(session)).toBe(false);
+    expect(activeAlertOf(session)).toBeNull();
+  });
+
+  it("waits for a measured position while the drive is estimated", () => {
+    const estimated = near(1_000, { incidents: [closure] }, { payload: { coasting: true } });
+    expect(closed(estimated)).toBe(false);
+  });
+
   it("is none by an answer that something may be missing from", () => {
     expect(closed(near(1_000, { incidents: [closure], incidentsComplete: false }))).toBe(false);
   });

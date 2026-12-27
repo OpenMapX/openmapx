@@ -205,11 +205,12 @@ function cameraPermitted(camera: RoadHazards["alerts"][number], along: Along): b
   );
 }
 
-/** The most important alert the traveller is approaching, or null. */
+/** The most important alert the traveller is approaching, or null. Aboard a ferry nobody drives. */
 function approachingAlert({ connectivity, payload }: GroundMobileSession) {
   const { hazards, mode, settings } = payload.startPackage;
   if (!hazards || !payload.progress || payload.offRoute) return null;
-  const { alongMeters: along, speedMps } = payload.progress as unknown as NavProgress;
+  const { alongMeters: along, speedMps, onFerry } = payload.progress as unknown as NavProgress;
+  if (onFerry) return null;
   const incidents = settings.incidentAlerts && connectivity === "online" ? hazards.incidents : [];
   const alerts = hazards.alerts.filter((alert) => {
     if (mode === "walking") return alert.type === "railway_crossing";
@@ -308,13 +309,15 @@ export function withoutIncidents(payload: Along): Along {
 
 /**
  * Whether a closure that appeared after the route was planned lies ahead and
- * the traveller wants to go around it. Only a complete answer can say so.
+ * the traveller wants to go around it. Only a complete answer can say so. Aboard
+ * a ferry it waits until a measured position is on a road to turn into.
  */
 export function closureAhead(session: GroundMobileSession, nowMs: number): boolean {
-  const { startPackage, tickState, offRoute } = session.payload;
+  const { startPackage, tickState, progress, offRoute, coasting } = session.payload;
   const { hazards, settings } = startPackage;
   const along = alongMeters(session);
-  if (!settings.avoidIncidents || along === null || offRoute) return false;
+  if (!settings.avoidIncidents || along === null || offRoute || coasting) return false;
+  if (progress?.onFerry) return false;
   if (!hazards?.incidentsComplete || !hazards.knownIncidentIds) return false;
   const known = new Set(hazards.knownIncidentIds);
   const closed = (hazards.incidents as unknown as IncidentAlert[]).some(

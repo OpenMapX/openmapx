@@ -172,6 +172,8 @@ export interface RouteStep extends ContributingRecord {
    * this step and the previous one.
    */
   motorway?: boolean;
+  /** True on a crossing by ferry, whose ship keeps to its own course. */
+  ferry?: boolean;
 }
 
 export interface RouteLeg extends ContributingRecord {

@@ -118,6 +118,8 @@ interface OsrmStep {
   intersections?: OsrmIntersection[];
   annotation?: OsrmAnnotation;
   driving_side?: "left" | "right";
+  /** How the step is travelled: that of the profile, or "ferry". */
+  mode?: string;
 }
 
 interface OsrmLeg {
@@ -375,6 +377,7 @@ export function transformOsrmStep(step: OsrmStep, t: Translate = instructionText
     drivingSide: step.driving_side,
     sign: osrmSign(step),
     motorway: step.intersections?.[0]?.classes?.includes("motorway") === true ? true : undefined,
+    ferry: step.mode === "ferry" ? true : undefined,
     bearingBefore:
       typeof step.maneuver.bearing_before === "number" ? step.maneuver.bearing_before : undefined,
     bearingAfter:

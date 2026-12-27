@@ -575,6 +575,33 @@ describe("GroundNavigationProcessor", () => {
     });
   });
 
+  it("keeps a route that was asked for aboard, beside the ferry's line on the map", () => {
+    const aside = 400 / 111_195;
+    const positions = Array.from({ length: 20 }, (_, index) =>
+      fixAt(index * 0.2, NOW + index * 1_000, { coords: [8.68 + index * 0.0002, 50.11 + aside] }),
+    );
+    const askedFrom = (origin: [number, number]) => {
+      const current = session();
+      const { route, destinationWaypoints } = current.payload.startPackage;
+      nth(route.steps, 0).ferry = true;
+      destinationWaypoints.unshift(origin);
+      const { session: next, effects = [] } = processor().processFixes(
+        current,
+        positions,
+        NOW + 20_000,
+      );
+      const { reroute, coastingAnchor } = (next as GroundMobileSession).payload;
+      // An estimate along the line would announce the landing before the ship is there.
+      expect(coastingAnchor?.speedMps).toBe(0);
+      expect(effects.some(({ kind }) => kind === "request-reroute")).toBe(
+        reroute.status === "in-flight",
+      );
+      return reroute.status;
+    };
+    expect(askedFrom([8.68, 50.11 + aside])).toBe("idle");
+    expect(askedFrom([8.68, 50.11])).toBe("in-flight");
+  });
+
   it("lets it be when the batch ends back on the route", () => {
     const away = Array.from({ length: 20 }, (_, index) =>
       fixAt(5, NOW + index * 1_000, { coords: [8.75, 50.2] }),

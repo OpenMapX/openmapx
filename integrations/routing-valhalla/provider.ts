@@ -341,6 +341,8 @@ interface ValhallaManeuver {
   sign?: ValhallaSign;
   /** Serialised only when true — absent (never false) on ramps and unflagged edges. */
   highway?: boolean;
+  /** Serialised only when true. A ferry is a maneuver of its own, also where a route starts aboard. */
+  ferry?: boolean;
   bearing_before?: number;
   bearing_after?: number;
 }
@@ -630,6 +632,7 @@ function transformLeg(
     roundaboutExitCount: m.roundabout_exit_count,
     sign: valhallaSign(m.sign),
     motorway: m.highway === true ? true : undefined,
+    ferry: m.ferry === true ? true : undefined,
     bearingBefore: typeof m.bearing_before === "number" ? m.bearing_before : undefined,
     bearingAfter: typeof m.bearing_after === "number" ? m.bearing_after : undefined,
     drivingSide: sides[i],
