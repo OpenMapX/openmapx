@@ -81,20 +81,26 @@ export function makePlace(input: ImportPlace): ImportPlace {
     note: input.note ? truncate(input.note, 2000) : undefined,
   };
 }
+/** The lists Google Maps starts with, by their names in English and German. */
+const GOOGLE_LISTS = new Map<string, ImportList["systemList"]>([
+  ["want to go", "$wantToGo"],
+  ["wunschziele", "$wantToGo"],
+  ["möchte ich hin", "$wantToGo"],
+  ["favourite places", "$favorites"],
+  ["favorite places", "$favorites"],
+  ["favoriten", "$favorites"],
+  ["starred places", "$starredPlaces"],
+  ["saved places", "$starredPlaces"],
+  ["markierte orte", "$starredPlaces"],
+  ["gespeicherte orte", "$starredPlaces"],
+]);
 export function fileList(name: string, places: ImportPlace[], source: string): ImportList {
-  const base =
+  const base = (
     name
       .split("/")
       .pop()
-      ?.replace(/\.[^.]+$/, "") || name;
-  const normalized = base.toLowerCase();
-  const systemList =
-    normalized === "want to go"
-      ? "$wantToGo"
-      : ["favourite places", "favorite places"].includes(normalized)
-        ? "$favorites"
-        : ["starred places", "saved places"].includes(normalized)
-          ? "$starredPlaces"
-          : undefined;
+      ?.replace(/\.[^.]+$/, "") || name
+  ).normalize("NFC");
+  const systemList = GOOGLE_LISTS.get(base.toLowerCase());
   return { name: truncate(base, 200), places, source, systemList };
 }
