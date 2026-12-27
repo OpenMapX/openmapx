@@ -1474,19 +1474,20 @@ export async function planTrip(
           epoch: opts?.datasetEpoch ?? "",
         },
       );
+    const far = { maxPreTransitTime: FAR_STOP_SECONDS, maxPostTransitTime: FAR_STOP_SECONDS };
     let wanted = query;
     let diversified = await search(wanted);
-    // MOTIS takes a timetable that says nothing about bikes for a "no", which is most of them.
     if (opts?.requireBikeTransport && diversified && !diversified.data.itineraries.length) {
-      wanted = { ...query, requireBikeTransport: undefined };
-      diversified = await search(wanted);
+      // A ride that takes the bike for certain is worth a longer way to its stop.
+      diversified = await search({ ...query, ...far });
+      if (diversified && !diversified.data.itineraries.length) {
+        // MOTIS takes a timetable that says nothing about bikes for a "no", which is most of them.
+        wanted = { ...query, requireBikeTransport: undefined };
+        diversified = await search(wanted);
+      }
     }
     if (diversified && !diversified.data.itineraries.length && !diversified.data.direct?.length) {
-      diversified = await search({
-        ...wanted,
-        maxPreTransitTime: FAR_STOP_SECONDS,
-        maxPostTransitTime: FAR_STOP_SECONDS,
-      });
+      diversified = await search({ ...wanted, ...far });
     }
     // A non-2xx response can resolve as an error envelope. Only a usable
     // primary timetable may stop the planner waterfall with an empty answer.

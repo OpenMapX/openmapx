@@ -110,18 +110,36 @@ describe("MOTIS planner request mapping", () => {
     expect((await search())?.itineraries[0]?.invalidRequirements).toBeUndefined();
     expect(planMock).toHaveBeenCalledTimes(1);
 
-    planMock.mockClear();
-    planMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer(ride(false)));
-    expect((await search())?.itineraries[0]?.invalidRequirements).toEqual(["bikeTransport"]);
-    expect(
+    const searches = () =>
       planMock.mock.calls.map(([{ query }]) => [
         query.requireBikeTransport,
+        query.maxPreTransitTime,
+        query.maxPostTransitTime,
         query.postTransitModes,
-      ]),
-    ).toEqual([
-      [true, ["BIKE"]],
-      [undefined, ["BIKE"]],
+      ]);
+
+    // A ride that takes the bike for certain counts more than a stop close by.
+    planMock.mockClear();
+    planMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer(ride(true)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toBeUndefined();
+    expect(searches()).toEqual([
+      [true, undefined, undefined, ["BIKE"]],
+      [true, 2700, 2700, ["BIKE"]],
     ]);
+
+    planMock.mockClear();
+    planMock
+      .mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer(ride(false)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toEqual(["bikeTransport"]);
+    expect(searches().slice(2)).toEqual([[undefined, undefined, undefined, ["BIKE"]]]);
+
+    planMock.mockClear();
+    for (let i = 0; i < 3; i++) planMock.mockResolvedValueOnce(answer());
+    planMock.mockResolvedValueOnce(answer(ride(false)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toEqual(["bikeTransport"]);
+    expect(searches()[3]).toEqual([undefined, 2700, 2700, ["BIKE"]]);
   });
 
   it("separates unusable plan rows from mixed results and unrequested direct walks", async () => {
