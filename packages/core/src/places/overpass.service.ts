@@ -473,11 +473,16 @@ export function escapeOverpassRegex(value: string): string {
 export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const name = anySpelling(escapeOverpassRegex(query.trim()));
-  const lines = TEXT_SEARCH_KEYS.map(
-    (key) => `nwr["name"~"${name}",i]["${key}"](${bboxStr});`,
-  ).join("\n  ");
-  return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  const search = (name: string) => {
+    const lines = TEXT_SEARCH_KEYS.map(
+      (key) => `nwr["name"~"${name}",i]["${key}"](${bboxStr});`,
+    ).join("\n  ");
+    return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  };
+  const literal = escapeOverpassRegex(query.trim());
+  const anySpelled = search(anySpelling(literal));
+  // The other spellings multiply the length, so a very long name is looked up as typed.
+  return anySpelled.length > OVERPASS_QUERY_MAX_LENGTH ? search(literal) : anySpelled;
 }
 
 /**
