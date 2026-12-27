@@ -171,6 +171,8 @@ Update the bucket lifecycle before shortening the limit. Before raising it, prun
 
 Set `RETENTION_BACKUP_DAYS` in `infra/docker/.env` to a whole number from 1 to 36,500. The default is 30 days. Host backup commands read this file even if your shell sets a different value. Review the [selected services](../install/managing-services.md#service-selection) first because `openmapx compose up` starts all selected services, including stopped ones.
 
+Allow more than one day if you rely on daily backups. With a one-day limit, the last backup can expire before its replacement finishes. A missed or failed run can leave you without a restorable backup even if the count allows several. Check the [host timer](#set-up-the-host-timer) and [create a backup](#creating-a-backup) before the last one expires if necessary.
+
 From the instance directory, run `openmapx compose up` and then `openmapx services recover-due` to publish the applied policy. Check **System → Backups → Schedule and retention → Maximum backup age**. If it says **Unavailable**, check the host setting and the [host timer](./monitoring.md#set-up-the-watchdog-timer) before relying on the new limit.
 
 If applying the change is interrupted, finish applying it and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.

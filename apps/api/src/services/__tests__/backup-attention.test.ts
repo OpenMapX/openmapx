@@ -80,6 +80,7 @@ const succeeded = (finishedAt = hoursAgo(1)): ScheduledRun => ({
 
 interface Overrides {
   scheduleEnabled?: boolean;
+  scheduleTime?: string;
   backups?: Entry[];
   newestInstanceAgeHours?: number;
   newestInstanceExpiresInHours?: number;
@@ -140,6 +141,7 @@ function evaluate(overrides: Overrides = {}) {
   return evaluateBackupAttention({
     now: NOW,
     scheduleEnabled: overrides.scheduleEnabled ?? true,
+    scheduleTime: overrides.scheduleTime ?? "",
     inventory: {
       instanceId: "local",
       backups,
@@ -649,6 +651,43 @@ describe("evaluateBackupAttention", () => {
         "backup-expiring",
       ),
     ).toBeDefined();
+  });
+
+  it.each<[string, Overrides]>([
+    ["disabled", { scheduleEnabled: false }],
+    ["failed", { scheduledRuns: [failed(), succeeded(hoursAgo(18))] }],
+    [
+      "parked",
+      { scheduledRuns: [{ status: "running", recoveryRequired: true, finishedAt: null }] },
+    ],
+    ["unproven", { scheduledRuns: [] }],
+    ["overdue", { scheduledRuns: [succeeded(hoursAgo(40))] }],
+    ["due too late", { scheduleTime: "18:01" }],
+  ])("warns before a one-day backup expires when its replacement is %s", (_, overrides) => {
+    const result = evaluate({
+      retentionDays: 1,
+      scheduleTime: "18:00",
+      newestInstanceAgeHours: 18,
+      newestInstanceExpiresInHours: 6,
+      scheduledRuns: [succeeded(hoursAgo(18))],
+      ...overrides,
+    });
+    expect(raised(result, "backup-expiring")).toMatchObject({
+      severity: "critical",
+      params: { date: hoursAhead(6).slice(0, 10) },
+    });
+  });
+
+  it("warns only in the final half day and respects a shorter applied limit", () => {
+    const settings = { retentionDays: 1, scheduleEnabled: false };
+    expect(evaluate({ ...settings, newestInstanceAgeHours: 11 }).resolve).toContain(
+      "backup-expiring",
+    );
+    expect(
+      raised(evaluate({ ...settings, newestInstanceAgeHours: 12 }), "backup-expiring").params,
+    ).toEqual({
+      date: hoursAhead(12).slice(0, 10),
+    });
   });
 
   it("keeps the last good timestamp and stale warning after a failed integrity check", () => {
