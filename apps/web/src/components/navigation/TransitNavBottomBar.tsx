@@ -2,7 +2,7 @@
 
 import Box from "@mui/material/Box";
 import { useNavigationStore } from "@openmapx/core";
-import { expectedArrivalMs, isTransitRide } from "@openmapx/core/navigation";
+import { tripArrival } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -43,16 +43,7 @@ export function TransitNavBottomBar({
   const { endNavigation } = useNavigationMutations();
   const now = useNow(1000);
   const captures = useNavigationStore((s) => s.transitCaptures);
-  // Not the last one with a trip ID: without live data for the last vehicle, the
-  // delay of an earlier one says nothing about the arrival.
-  const lastRideIndex = itinerary.legs.findLastIndex(isTransitRide);
-  const lastRide = itinerary.legs[lastRideIndex];
-
-  // Against the plan, not the timetable: the plan's times already hold what was
-  // late when it was made.
-  const expectedMs = expectedArrivalMs(itinerary, captures, lastRideIndex);
-  const delayMs = expectedMs === null ? 0 : expectedMs - Date.parse(lastRide?.endTime ?? "") || 0;
-  const arrivalMs = new Date(itinerary.endTime).getTime() + delayMs;
+  const { arrivalMs, delayMs } = tripArrival(itinerary, captures);
   const durationRemaining = transitRemainingSeconds(arrivalMs, now);
   const delayMinutes = delayMs >= 60_000 ? Math.round(delayMs / 60_000) : 0;
 

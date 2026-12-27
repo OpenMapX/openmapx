@@ -128,6 +128,7 @@ describe("DiagnosticRepository", () => {
     const { diagnostics, repository, close } = await harness();
     for (const [type, fields] of [
       ["typed.error", { scope: "bridge-send", type: "native.error" }],
+      ["typed.error", { scope: "share-refusal" }],
       ["typed.error", { scope: "command", type: "settings.open" }],
       ["location.batch", { failed: true }],
       ["network.transition", { from: "unknown", to: "online", confirmed: true }],

@@ -23,6 +23,7 @@ import {
   TERMINAL_SESSION_STATUSES,
 } from "./sessionStore";
 import { fullSnapshot } from "./snapshots/createSnapshotPublisher";
+import { sharingChanged } from "./tripSharing";
 
 type Command<T extends TripCommandType> = Extract<TripCommand, { type: T }>;
 
@@ -148,6 +149,8 @@ async function routeCommand(
       return answerRouteOffer(deps, ops, command, now);
     case "settings.update":
       return updateSessionSettings(deps, ops, command, now);
+    case "sharing.update":
+      return updateSharing(deps, ops, command, now);
     case "snapshot.request":
       return requestSnapshot(deps, now);
     case "session.stop":
@@ -408,11 +411,50 @@ async function handleTransitAction(
   return commitUpdate(deps, ops, current, outcome, now);
 }
 
-async function updateSessionSettings(
+/** The commit after a start asks for the first update at once if the trip has a position. */
+function updateSharing(
+  deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
+  command: Command<"sharing.update">,
+  now: number,
+): Promise<TripReply> {
+  const change = command.payload;
+  return commitPatch(deps, ops, command, now, (current) => {
+    const shown: SessionEffect = { kind: "publish-snapshot", immediate: true };
+    if (change.action === "start") {
+      if (current.status !== "active" || deps.simulated?.(current))
+        return { ok: false, code: "invalid-state" };
+      return { session: sharingChanged(current, change.sharing, now), effects: [shown] };
+    }
+    const { sharing } = current;
+    // Its share is another one or none, so what the page asks for is already so.
+    if (sharing?.token !== change.token) return null;
+    const { publishKey } = sharing;
+    return {
+      session: sharingChanged(current, undefined, now),
+      effects: change.action === "end" ? [{ kind: "end-share", publishKey }, shown] : [shown],
+    };
+  });
+}
+
+function updateSessionSettings(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
   command: Command<"settings.update">,
   now: number,
+): Promise<TripReply> {
+  return commitPatch(deps, ops, command, now, (current) =>
+    applySettingsPatch(current, command.payload, now),
+  );
+}
+
+async function commitPatch(
+  deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
+  command: Pick<TripCommand, "sessionId">,
+  now: number,
+  /** Null when the trip already is as asked. */
+  patch: (current: MobileNavigationSession) => SessionMutation | { ok: false; code: string } | null,
 ): Promise<TripReply> {
   // Only the trip is checked, not the revision: progress commits about once a
   // second, so the revision the page last saw is routinely behind, and every
@@ -422,7 +464,10 @@ async function updateSessionSettings(
     const current = await deps.repository.loadActive(now);
     if (!current) return refusal("no-session");
     if (!isAbout(current, command)) return refusal("revision-conflict");
-    committed = await ops.commit(current, applySettingsPatch(current, command.payload, now), now);
+    const mutation = patch(current);
+    if (!mutation) return reply("session.updated", current);
+    if ("ok" in mutation) return refusal(mutation.code);
+    committed = await ops.commit(current, mutation, now);
     // A writer outside this queue may have committed between the read and the
     // swap; the patch is then applied once more on top of that revision.
     if (committed.ok || committed.code !== "revision-conflict") break;

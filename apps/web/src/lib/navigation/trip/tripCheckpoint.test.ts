@@ -31,6 +31,7 @@ const kept = {
   ownerId: "me",
   session: { ...session, startedAtMs, updatedAtMs: startedAtMs, expiresAtMs },
 };
+const sharing = { publishKey: "the-key-that-writes-1", token: "link", ownerId: "me" };
 /** Lets the claim and the storage finish. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -104,6 +105,17 @@ describe("keeping a trip", () => {
     checkpoint.save({ ...ride, payload: { ...payload, tickState } }, NOW + 1_000);
     await settle();
     expect(store.kept).toMatchObject({ session: { payload: { tickState: change } } });
+  });
+
+  it("writes at once what the people who follow the trip were told, and that it is not shared any more", async () => {
+    const checkpoint = checkpointOf("me");
+    checkpoint.save({ ...session, sharing }, NOW);
+    checkpoint.save({ ...session, sharing: { ...sharing, askedAtMs: NOW } }, NOW + 1_000);
+    await settle();
+    expect(store.kept).toMatchObject({ session: { sharing: { askedAtMs: NOW } } });
+    checkpoint.save(session, NOW + 2_000);
+    await settle();
+    expect(store.kept).not.toHaveProperty("session.sharing");
   });
 
   it("forgets a trip that arrived, unless the walk from the car park is still to come", async () => {
@@ -206,6 +218,59 @@ describe("a trip that is not wanted any more", () => {
     expect(store.kept).toBeDefined();
   });
 
+  describe("and is shared", () => {
+    const told: { url: string; credentials: string; body: unknown }[] = [];
+    const { signal } = new AbortController();
+    const ended = {
+      url: "/api/shares/trips/progress",
+      credentials: "omit",
+      body: { publishKey: sharing.publishKey, revision: 0, progress: { status: "ended" } },
+    };
+
+    beforeEach(() => {
+      told.length = 0;
+      store.kept = { ...kept, session: { ...kept.session, sharing } };
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        told.push({ url: new URL(url).pathname, credentials: String(init.credentials), body });
+        throw new TypeError("no connection");
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([
+      ["the user does not go on with it", () => forgetSavedTrip(session)],
+      ["another account is signed in", () => savedTripOf("you", signal)],
+    ])("is removed and tells the people with the link once %s", async (_why, discard) => {
+      await discard();
+      await settle();
+      expect(store.kept).toBeUndefined();
+      expect(told).toEqual([ended]);
+    });
+
+    it.each([
+      ["offered", () => savedTripOf("me", signal)],
+      ["taken up", () => checkpointOf(undefined).take(session, () => true)],
+    ])(
+      "is %s without the share that another account made of it, which ends",
+      async (_how, read) => {
+        const foreign = { ...sharing, ownerId: "you" };
+        store.kept = { ...kept, session: { ...kept.session, sharing: foreign } };
+        expect(await read()).toMatchObject({ ownerId: "me" });
+        await settle();
+        expect(store.kept).toEqual(kept);
+        expect(told).toEqual([ended]);
+      },
+    );
+
+    it("tells them nothing while the trip can still go on", async () => {
+      await savedTripOf("me", signal);
+      await forgetSavedTrip({ ...session, sessionId: "before" });
+      await settle();
+      expect(told).toEqual([]);
+    });
+  });
+
   it("is offered to its own account and removed for another", async () => {
     store.kept = kept;
     const { signal } = new AbortController();
@@ -229,18 +294,20 @@ describe("reading a kept trip", () => {
     expect(store.kept).toBeUndefined();
   });
 
-  it("offers what names the trip, without its token and its last position", () => {
+  it("offers what names the trip, without its keys and its last position", () => {
     const { itinerary } = startPackage;
-    const offer = offerOf({ ownerId: "me", session: ride });
+    const offer = offerOf({ ownerId: "me", session: { ...ride, sharing } });
     expect(offer).toEqual({
       ownerId: "me",
       sessionId: ride.sessionId,
       revision: ride.revision,
       arrivedAtParking: false,
+      shared: true,
       title: (itinerary as unknown as TripItinerary).legs.at(-1)?.to.name,
       route: null,
     });
     expect(offer.title).toBeTruthy();
+    expect(offerOf({ ownerId: "me", session: ride }).shared).toBe(false);
   });
 
   it("finds nothing when none was kept", async () => {

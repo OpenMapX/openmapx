@@ -3,7 +3,7 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { create } from "zustand";
 import type { IncidentAlert } from "../navigation/incidentProjection";
 import type { TransitLegCapture } from "../navigation/mobileProtocol";
-import type { ActiveRouteAlert } from "../navigation/nativeSnapshot";
+import type { ActiveRouteAlert, SharedLink } from "../navigation/nativeSnapshot";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
 import type { RouteTiming } from "../navigation/routeTiming";
 import type { TransitProgress } from "../navigation/transitProgress";
@@ -102,6 +102,8 @@ interface TripPosition {
   liveDataUnavailable: boolean;
   /** Whether the itinerary itself is still refreshed, and not only the stops of its rides. */
   itineraryLive: boolean;
+  /** The link under which others follow the trip, or null while it is not shared. */
+  sharing: SharedLink | null;
 }
 
 /** What a trip follows, and what is known about it. */
@@ -260,6 +262,7 @@ const NO_TRIP: TripState = {
   rerouteFailedNonce: 0,
   liveDataUnavailable: false,
   itineraryLive: false,
+  sharing: null,
   cameraMode: "follow",
 };
 

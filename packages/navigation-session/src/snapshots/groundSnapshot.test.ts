@@ -252,6 +252,16 @@ describe("groundProgressSnapshot", () => {
   });
 });
 
+it("shows the link of a shared trip, never the key that writes its progress", () => {
+  const shared = session({
+    sharing: { publishKey: "publish-key", token: "link-token", ownerId: "me", askedAtMs: 1 },
+  });
+  for (const snapshot of [groundFullSnapshot(shared), groundProgressSnapshot(shared)]) {
+    expect(snapshot.sharing).toEqual({ token: "link-token", ownerId: "me" });
+    expect(JSON.stringify(snapshot)).not.toContain("publish-key");
+  }
+});
+
 describe("the shared snapshot contract", () => {
   it("produces exactly the shared shapes, with nothing extra", () => {
     const moving = session();

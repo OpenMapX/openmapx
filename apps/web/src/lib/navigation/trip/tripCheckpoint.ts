@@ -4,6 +4,7 @@ import {
   type MobileNavigationSession,
   parseMobileSession,
 } from "@openmapx/core/navigation";
+import { apiClient, endSharedTrip } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { idbDelete, idbGet, idbSet } from "../../idbStore";
 import type { RoutePosition } from "../useOfflineRouteCoverage";
@@ -26,6 +27,8 @@ export interface TripOffer extends SavedTripState {
   ownerId: string | null;
   /** The drive is done, and the walk from the car park is still to come. */
   arrivedAtParking: boolean;
+  /** Whether other people follow the trip once it goes on. */
+  shared: boolean;
   /** Where the trip leads, or by which road. */
   title?: string;
   /** The route of a road trip. */
@@ -87,10 +90,16 @@ export async function readSavedTrip(nowMs = Date.now()): Promise<SavedTrip | nul
   return { ownerId, session: parsed.session };
 }
 
+/** People who know that a trip arrived hear nothing more of it. */
+function isShared({ sharing, status }: MobileNavigationSession): boolean {
+  return sharing !== undefined && status === "active";
+}
+
 export function offerOf({ ownerId, session }: SavedTrip): TripOffer {
   const { sessionId, revision, status, kind, payload } = session;
   const arrivedAtParking = status === "arrived";
-  const offer = { ownerId, sessionId, revision, arrivedAtParking };
+  const shared = isShared(session);
+  const offer = { ownerId, sessionId, revision, arrivedAtParking, shared };
   if (kind === "transit") {
     const { legs } = payload.startPackage.itinerary as unknown as TripItinerary;
     return { ...offer, title: legs.at(-1)?.to.name, route: null };
@@ -114,10 +123,10 @@ export function savedTripOf(
   signal: AbortSignal,
 ): Promise<TripOffer | null> {
   return onceUnclaimed(signal, async () => {
-    const saved = await readSavedTrip();
+    const saved = await readOwnTrip();
     if (!saved) return null;
     if (saved.ownerId === ownerId) return offerOf(saved);
-    await clearSavedTrip();
+    await discard(saved);
     return null;
   });
 }
@@ -130,12 +139,41 @@ function isAt({ session }: SavedTrip, { sessionId, revision }: SavedTripState): 
 export async function forgetSavedTrip(offered: SavedTripState): Promise<void> {
   await onceUnclaimed(AbortSignal.timeout(5_000), async () => {
     const saved = await readSavedTrip();
-    if (saved && isAt(saved, offered)) await clearSavedTrip();
+    if (saved && isAt(saved, offered)) await discard(saved);
   }).catch(() => undefined);
 }
 
 function clearSavedTrip(): Promise<void> {
   return idbDelete(KEY);
+}
+
+/** Removes a trip that nobody goes on with. */
+async function discard({ session }: SavedTrip): Promise<void> {
+  await clearSavedTrip();
+  endShareOf(session);
+}
+
+/**
+ * The people who follow the trip are told that it is over if the server can be
+ * reached now; otherwise its share runs out there by itself.
+ */
+function endShareOf(session: MobileNavigationSession): void {
+  if (session.sharing && isShared(session))
+    void endSharedTrip(session.sharing.publishKey, apiClient).catch(() => undefined);
+}
+
+/**
+ * The saved trip as its account may go on with it: a share that somebody else
+ * made of it while signed in here ends, so the trip never tells their followers more.
+ */
+async function readOwnTrip(): Promise<SavedTrip | null> {
+  const saved = await readSavedTrip();
+  if (!saved?.session.sharing || saved.session.sharing.ownerId === saved.ownerId) return saved;
+  const { sharing: _foreign, ...session } = saved.session;
+  const own = { ...saved, session } as SavedTrip;
+  await idbSet(KEY, own);
+  endShareOf(saved.session);
+  return own;
 }
 
 /** How much of a trip may be lost with the page. */
@@ -148,11 +186,16 @@ function worthKeeping(session: MobileNavigationSession): boolean {
   return parkingLeg === true && journey !== undefined;
 }
 
-/** Whether the trip follows something else since, or has come to another part of the way. */
+/**
+ * Whether the trip follows something else since, has come to another part of the
+ * way, or has told the people who follow it something. A kept trip that is behind
+ * what they were told, or whose share has ended since, could tell them nothing.
+ */
 function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession): boolean {
   if (
     before.sessionId !== now.sessionId ||
     before.status !== now.status ||
+    before.sharing !== now.sharing ||
     before.payload.startPackage !== now.payload.startPackage
   )
     return true;
@@ -209,7 +252,7 @@ export class TripCheckpoint {
    */
   async take(offered: SavedTripState, wanted: () => boolean): Promise<SavedTrip | null> {
     if (!(await this.claim())) return null;
-    const saved = await readSavedTrip();
+    const saved = await readOwnTrip();
     if (saved && isAt(saved, offered) && wanted()) return saved;
     if (!this.saved) this.release();
     return null;

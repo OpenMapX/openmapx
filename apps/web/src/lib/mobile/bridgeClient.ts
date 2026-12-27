@@ -133,6 +133,7 @@ const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMess
   "transit.walk-route": "session.updated",
   "route.offer": "session.updated",
   "settings.update": "session.updated",
+  "sharing.update": "session.updated",
   "snapshot.request": "snapshot.update",
   "session.stop": "session.stopped",
   "session.complete": "session.stopped",

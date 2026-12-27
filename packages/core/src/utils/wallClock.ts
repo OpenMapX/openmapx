@@ -2,7 +2,7 @@ import { createBoundedIntlCache } from "./intlCache";
 
 /**
  * Wall-clock time in an IANA zone, through `Intl` alone: no zone database of
- * its own, so headless code (the navigation engine) can use it.
+ * its own, so code that knows the zone need not load one.
  */
 
 type WallClockParts = {

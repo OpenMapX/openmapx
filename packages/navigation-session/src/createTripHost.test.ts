@@ -1,9 +1,16 @@
-import type {
-  GroundNavigationSettings,
-  NativeSnapshot,
-  TransitFullSnapshot,
+import { nativeClientOperations } from "@openmapx/core/api-contracts";
+import {
+  type GroundNavigationSettings,
+  type NativeSnapshot,
+  parseMobileSession,
+  type TransitFullSnapshot,
 } from "@openmapx/core/navigation";
-import type { ApiClient, ApiRequestOptions } from "@openmapx/core/navigation/api";
+import {
+  type ApiClient,
+  ApiClientError,
+  type ApiRequestOptions,
+  type TripProgressUpdate,
+} from "@openmapx/core/navigation/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONNECTIVITY_DEBOUNCE_MS,
@@ -37,6 +44,10 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     connection: "online" as ConnectivityState,
     running: false,
     startFails: false,
+    simulated: false,
+    /** What the server answers to the progress of a shared trip. */
+    sharing: 200,
+    answered: Promise.resolve(),
     /** The server takes its time over everything that is posted. */
     slow: false,
     spoken: [] as string[],
@@ -44,6 +55,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
   };
   let reportConnection = (_state: ConnectivityState) => {};
   const asked: string[] = [];
+  const told: TripProgressUpdate[] = [];
   const signals: (AbortSignal | undefined)[] = [];
   const snapshots: NativeSnapshot[] = [];
   const ended: SessionEnded[] = [];
@@ -54,8 +66,15 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       if (!(path in answers)) throw new Error("no answer");
       return answers[path];
     },
-    post: async (path: string, _body: unknown, options?: ApiRequestOptions) => {
+    post: async (path: string, body: unknown, options?: ApiRequestOptions) => {
       asked.push(path);
+      if (path === "/api/shares/trips/progress") {
+        told.push(nativeClientOperations.recordTripProgress.request.body.parse(body));
+        signals.push(options?.signal);
+        await device.answered;
+        if (device.sharing === 200) return { ok: true };
+        throw new ApiClientError(device.sharing, null, null);
+      }
       signals.push(options?.signal);
       if (device.slow)
         await new Promise((resolve) => options?.signal?.addEventListener("abort", resolve));
@@ -108,6 +127,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     },
     keepAwake: { activate: async () => {}, deactivate: async () => {} },
     diagnostics: { record: () => {} },
+    simulated: () => device.simulated,
     clock: clock.now,
     schedule: clock.schedule,
   });
@@ -117,6 +137,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     queue,
     device,
     asked,
+    told,
     signals,
     clock,
     snapshots,
@@ -530,5 +551,334 @@ describe("the end of a trip", () => {
     expect(trip.signals[0]?.aborted).toBe(false);
     await coordinator.dispatch({ type: "session.stop", payload: {}, sessionId });
     expect(trip.signals[0]?.aborted).toBe(true);
+  });
+});
+
+describe("a shared trip", () => {
+  const SHARING = { publishKey: "K".repeat(43), token: "T".repeat(43), ownerId: "me" };
+  const { publishKey: _key, ...SHOWN } = SHARING;
+  const share = () => trip.command("sharing.update", { action: "start", sharing: SHARING });
+  const takeBack = (action: "end" | "forget", token = SHARING.token) =>
+    trip.command("sharing.update", { action, token });
+  const statuses = () => trip.told.map(({ progress }) => progress.status);
+
+  async function onTheRoad(overrides: object = {}) {
+    trip = memoryTrip();
+    const { startPackage } = drivingAt(0, { lengthMeters: LENGTH }).payload;
+    await trip.begin({ ...startPackage, ...overrides });
+    await trip.drive(10);
+  }
+  async function arrive() {
+    for (const meters of [LENGTH - 30, LENGTH - 10, LENGTH]) await trip.drive(meters, 5_000);
+  }
+  async function onTheTrain() {
+    trip = memoryTrip();
+    await trip.begin(transitStartPackageFixture());
+    await trip.drive(10);
+  }
+
+  it("tells where it is at once and then every 20 seconds", async () => {
+    await onTheRoad();
+    const reply = await share();
+    expect(reply.type).toBe("session.updated");
+    const session = await trip.store.loadActive();
+    const [longitude, latitude] = pointAt(10);
+    const destination = pointAt(LENGTH);
+    expect(trip.told).toEqual([
+      {
+        publishKey: SHARING.publishKey,
+        revision: session?.revision,
+        progress: {
+          status: "active",
+          position: { lat: latitude, lng: longitude },
+          positionAt: new Date(trip.clock.now()).toISOString(),
+          destination: { lat: destination[1], lng: destination[0] },
+          mode: "driving",
+          arrivalAt: new Date(Number(session?.payload.progress?.etaEpochMs)).toISOString(),
+        },
+      },
+    ]);
+    await trip.drive(30, 19_000);
+    expect(trip.told).toHaveLength(1);
+    await trip.drive(50, 1_000);
+    expect(trip.told).toHaveLength(2);
+    expect(trip.told[1]?.revision).toBeGreaterThan(trip.told[0]?.revision ?? 0);
+  });
+
+  it("shows the page the link and its owner, and neither the key nor the time of an update", async () => {
+    await onTheRoad();
+    const reply = await share();
+    await trip.drive(30, 20_000);
+    expect(trip.snapshots.at(-1)?.sharing).toEqual(SHOWN);
+    expect(JSON.stringify([reply, trip.snapshots])).not.toContain(SHARING.publishKey);
+    expect(parseMobileSession(JSON.stringify(await trip.store.loadActive()))).toMatchObject({
+      ok: true,
+      session: { sharing: SHARING },
+    });
+  });
+
+  it("has nothing to tell before the first position", async () => {
+    trip = memoryTrip();
+    await trip.begin(drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage);
+    await share();
+    expect(trip.told).toEqual([]);
+    await trip.drive(10);
+    expect(statuses()).toEqual(["active"]);
+  });
+
+  it("does not pass an estimated position off as a new one", async () => {
+    await onTheTrain();
+    await share();
+    const seen = trip.told[0]?.progress;
+    trip.clock.advance(60_000);
+    await trip.host.coordinator.passTime();
+    await trip.settle();
+    expect(trip.told).toHaveLength(2);
+    expect(trip.told[1]?.progress).toMatchObject({
+      position: seen?.status === "active" && seen.position,
+      positionAt: seen?.status === "active" && seen.positionAt,
+    });
+  });
+
+  it("counts the stays planned on the way in the arrival", async () => {
+    const [stopLng = 0, stopLat = 0] = pointAt(30_000);
+    const [lng = 0, lat = 0] = pointAt(LENGTH);
+    const start = pointAt(0);
+    await onTheRoad({
+      destinationWaypoints: [start, [stopLng, stopLat], [lng, lat]],
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [
+          { lng: start[0], lat: start[1] },
+          { lng: stopLng, lat: stopLat },
+          { lng, lat },
+        ],
+        schedules: [null, { dwellSeconds: 7_200 }, null],
+      },
+    });
+    await share();
+    const session = await trip.store.loadActive();
+    const driveEndsMs = Number(session?.payload.progress?.etaEpochMs);
+    expect(trip.told[0]?.progress).toMatchObject({
+      status: "active",
+      arrivalAt: new Date(driveEndsMs + 7_200_000).toISOString(),
+    });
+  });
+
+  it("tells an arrival at once, and that it was taken back", async () => {
+    trip = memoryTrip();
+    const { itinerary, ...rest } = transitStartPackageFixture();
+    await trip.begin({ ...rest, itinerary: { ...itinerary, legs: itinerary.legs.slice(0, 2) } });
+    const { lng: longitude, lat: latitude } = itinerary.legs[1]?.to ?? { lng: 0, lat: 0 };
+    await trip.host.coordinator.handleLocationBatch({
+      locations: [{ coords: { longitude, latitude, accuracy: 5 }, timestamp: trip.clock.now() }],
+    });
+    await share();
+    for (const [type, expectedPhase] of [
+      ["board", "walking"],
+      ["alight", "riding"],
+      ["undo", "arrived"],
+    ] as const) {
+      const reply = await trip.command("transit.action", {
+        actionId: type,
+        itineraryFingerprint: FIXTURE_FINGERPRINT,
+        expectedPhase,
+        type,
+        legIndex: 1,
+      });
+      expect(reply.type).toBe("session.updated");
+    }
+    expect(statuses()).toEqual(["active", "arrived", "active"]);
+    const revisions = trip.told.map(({ revision }) => revision);
+    expect(revisions).toEqual([...revisions].sort((x, y) => x - y));
+  });
+
+  it("takes back an arrival also before the trip has a position", async () => {
+    trip = memoryTrip();
+    const { itinerary, ...rest } = transitStartPackageFixture();
+    await trip.begin({ ...rest, itinerary: { ...itinerary, legs: itinerary.legs.slice(0, 2) } });
+    await share();
+    for (const [type, expectedPhase] of [
+      ["board", "walking"],
+      ["alight", "riding"],
+      ["undo", "arrived"],
+    ] as const) {
+      const action = { actionId: type, itineraryFingerprint: FIXTURE_FINGERPRINT, expectedPhase };
+      await trip.command("transit.action", { ...action, type, legIndex: 1 });
+    }
+    // Again after a while, because one update can get lost.
+    trip.clock.advance(20_000);
+    await trip.command("settings.update", { voiceEnabled: false });
+    expect(statuses()).toEqual(["arrived", "waiting", "waiting"]);
+  });
+
+  it("keeps the time of the arrival, whatever the trip does after it", async () => {
+    await onTheRoad();
+    await share();
+    await arrive();
+    const arrived = trip.told.at(-1);
+    trip.clock.advance(60_000);
+    await trip.command("settings.update", { voiceEnabled: false });
+    expect(trip.told.at(-1)?.revision).toBeGreaterThan(arrived?.revision ?? 0);
+    expect(trip.told.at(-1)?.progress).toEqual(arrived?.progress);
+  });
+
+  it("does not say that an arrived trip was ended", async () => {
+    await onTheRoad();
+    await share();
+    await arrive();
+    expect(await trip.store.loadActive()).toMatchObject({ status: "arrived" });
+    await trip.command("session.complete");
+    expect(statuses().at(-1)).toBe("arrived");
+  });
+
+  it.each(["session.stop", "session.complete"] as const)(
+    "tells once that it is over after %s, though the trip is gone",
+    async (end) => {
+      await onTheRoad();
+      await share();
+      await trip.command(end);
+      expect(await trip.store.loadActive()).toBeNull();
+      expect(trip.told.slice(1)).toMatchObject([
+        { publishKey: SHARING.publishKey, progress: { status: "ended" } },
+      ]);
+    },
+  );
+
+  it("does not give up telling the end, and lets the background task wait for it", async () => {
+    await onTheRoad();
+    await share();
+    let answer = () => {};
+    trip.device.answered = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const { sessionId } = (await trip.store.loadActive()) ?? {};
+    await trip.host.coordinator.dispatch({ type: "session.stop", payload: {}, sessionId });
+    let settled = false;
+    const work = trip.host.coordinator.settleRemoteWork().then(() => {
+      settled = true;
+    });
+    trip.host.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    // Nothing that could give it up.
+    expect(trip.signals.at(-1)).toBeUndefined();
+    answer();
+    await work;
+    expect(statuses()).toEqual(["active", "ended"]);
+  });
+
+  it("forgets a share the server no longer knows", async () => {
+    await onTheRoad();
+    await share();
+    trip.device.sharing = 404;
+    await trip.drive(30, 20_000);
+    expect((await trip.store.loadActive())?.sharing).toBeUndefined();
+    expect(trip.snapshots.at(-1)).not.toHaveProperty("sharing");
+    await trip.drive(50, 20_000);
+    expect(trip.told).toHaveLength(2);
+  });
+
+  it("asks no more once the server needs a newer app, and says so", async () => {
+    await onTheRoad();
+    trip.device.sharing = 426;
+    await share();
+    expect(trip.snapshots.at(-1)?.sharing).toEqual({ ...SHOWN, updateRequired: true });
+    expect(parseMobileSession(JSON.stringify(await trip.store.loadActive())).ok).toBe(true);
+    await trip.drive(30, 20_000);
+    expect(trip.told).toHaveLength(1);
+    // The page can still take it back, and share anew.
+    await takeBack("forget");
+    expect(trip.snapshots.at(-1)).not.toHaveProperty("sharing");
+  });
+
+  it.each([
+    [404, undefined],
+    [426, { ...SHOWN, updateRequired: true }],
+  ])(
+    "also hears from the answer to the arrival (%s) that nobody takes updates",
+    async (status, shown) => {
+      await onTheRoad();
+      await share();
+      trip.device.sharing = status;
+      await arrive();
+      expect(trip.snapshots.at(-1)?.status).toBe("arrived");
+      expect(trip.snapshots.at(-1)?.sharing).toEqual(shown);
+      trip.clock.advance(60_000);
+      await trip.command("settings.update", { voiceEnabled: false });
+      expect(statuses()).toEqual(["active", "arrived"]);
+    },
+  );
+
+  it("keeps one that the server could not take an update for", async () => {
+    await onTheRoad();
+    trip.device.sharing = 503;
+    await share();
+    await trip.drive(30, 20_000);
+    expect(trip.told).toHaveLength(2);
+    expect(trip.snapshots.at(-1)?.sharing).toEqual(SHOWN);
+  });
+
+  it("does not forget the share that took the place of the lost one", async () => {
+    await onTheRoad();
+    await share();
+    await trip.host.coordinator.applyShareRefusal({ publishKey: "an earlier key", reason: "over" });
+    expect((await trip.store.loadActive())?.sharing).toMatchObject(SHARING);
+  });
+
+  it("stays shared on a new route, and tells the new destination", async () => {
+    await onTheRoad();
+    await share();
+    const shown = trip.snapshots.at(-1);
+    const { startPackage } = drivingAt(0, { lengthMeters: 40_000 }).payload;
+    const reply = await trip.command("session.replace", {
+      startPackage,
+      replaces: shown?.kind === "ground" && shown.routeId,
+    });
+    expect(reply.type).toBe("session.replaced");
+    await trip.drive(30, 20_000);
+    const [lng, lat] = pointAt(40_000);
+    expect(trip.told.at(-1)?.progress).toMatchObject({ destination: { lat, lng } });
+  });
+
+  it.each([
+    ["end", ["active", "ended"]],
+    ["forget", ["active"]],
+  ] as const)("takes only the named share back on %s", async (action, expected) => {
+    await onTheRoad();
+    await share();
+    expect((await takeBack(action, "an-earlier-link")).type).toBe("session.updated");
+    expect(statuses()).toEqual(["active"]);
+    expect(trip.snapshots.at(-1)?.sharing).toEqual(SHOWN);
+
+    await takeBack(action);
+    expect(statuses()).toEqual(expected);
+    expect(trip.snapshots.at(-1)).not.toHaveProperty("sharing");
+    await trip.drive(30, 20_000);
+    expect(statuses()).toEqual(expected);
+  });
+
+  it("does not share a simulated trip, and stops sharing one that becomes simulated", async () => {
+    await onTheRoad();
+    trip.device.simulated = true;
+    expect(await share()).toEqual({ type: "native.error", payload: { code: "invalid-state" } });
+    trip.device.simulated = false;
+    await share();
+    trip.device.simulated = true;
+    await trip.drive(5_000, 20_000);
+    expect(statuses()).toEqual(["active", "ended"]);
+    expect((await trip.store.loadActive())?.sharing).toBeUndefined();
+  });
+
+  it("refuses to share another trip than the one in view", async () => {
+    await onTheRoad();
+    const reply = await trip.host.coordinator.dispatch({
+      type: "sharing.update",
+      payload: { action: "start", sharing: SHARING },
+      sessionId: "another-trip",
+    });
+    expect(reply).toEqual({ type: "native.error", payload: { code: "revision-conflict" } });
+    expect(trip.told).toEqual([]);
   });
 });

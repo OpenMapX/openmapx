@@ -33,7 +33,9 @@ import type {
 import { SerialExecutor } from "./serialExecutor";
 import { profileForSession } from "./sessionProfile";
 import type { CommitResult, SessionEffect, SessionMutation } from "./sessionStore";
+import type { ShareRefusal } from "./TripShareService";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
+import { endShareEffects, shareRefused, withSharing } from "./tripSharing";
 
 /**
  * The single authority over an active navigation session.
@@ -86,6 +88,7 @@ export class NavigationCoordinator {
           ...stopLocation,
           { kind: "stop-audio" },
           { kind: "cancel-session-alerts", sessionId: previous.sessionId },
+          ...endShareEffects(previous),
         ],
         "session",
       );
@@ -301,17 +304,27 @@ export class NavigationCoordinator {
     );
   }
 
+  /** Applies that the server takes no more updates of the shared trip, the one of its arrival included. */
+  applyShareRefusal(refusal: ShareRefusal): Promise<void> {
+    return this.applyAnswer(
+      "share-refusal",
+      (session, nowMs) => shareRefused(session, refusal, nowMs),
+      ["active", "arrived"],
+    );
+  }
+
   /**
    * An answer that was fetched outside the queue. It is committed only while
-   * the trip it is about is under way and still waits for it.
+   * the trip it is about still waits for it, which most answers need under way.
    */
   private applyAnswer(
     scope: string,
     apply: (session: MobileNavigationSession, nowMs: number) => SessionMutation | null,
+    statuses?: readonly MobileNavigationSession["status"][],
   ): Promise<void> {
     return this.queue.run(async () => {
       try {
-        await commitAnswer(this.deps, this.sessionOps, apply);
+        await commitAnswer(this.deps, this.sessionOps, apply, statuses);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope });
       }
@@ -364,7 +377,7 @@ export class NavigationCoordinator {
       now,
     );
     if (!ack) return null;
-    return this.finishSessionEnd(ack, effects, origin);
+    return this.finishSessionEnd(ack, [...effects, ...endShareEffects(session)], origin);
   }
 
   private async finishSessionEnd(
@@ -456,13 +469,20 @@ export class NavigationCoordinator {
    * the one existing stream, never a second one. On Android a running stream is
    * not restarted while the app is in the background; the session's cadence is
    * applied when the app is next opened. An arrival keeps the stream as it is
-   * until it is released.
+   * until it is released. The people who follow a shared trip hear of the step
+   * from here too.
    */
   private async commit(
     current: MobileNavigationSession,
-    { session, effects = [] }: SessionMutation,
+    mutation: SessionMutation,
     now: number,
   ): Promise<CommitResult> {
+    const { session, effects = [] } = withSharing(
+      current,
+      mutation,
+      now,
+      this.deps.simulated?.(current) ?? false,
+    );
     const profile = profileForSession(session, now);
     const changed =
       session.status === "active" && profile !== profileForSession(current, current.updatedAtMs);

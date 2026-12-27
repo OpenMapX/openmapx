@@ -22,6 +22,8 @@ function remoteWork(deps: Partial<RemoteWorkDeps>) {
     applyHazards: vi.fn(),
     routeCheck: unasked(),
     applyRouteCheck: vi.fn(),
+    share: { ...unasked(), end: vi.fn(async () => null) },
+    applyShareRefusal: vi.fn(),
     offline: () => false,
     visible: () => true,
     plansRoutes: () => true,

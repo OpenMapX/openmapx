@@ -271,6 +271,7 @@ export {
   type NativeSnapshot,
   type NativeSnapshotWire,
   nativeSnapshotWireSchema,
+  type SharedLink,
   type TransitFullSnapshot,
   type TransitProgressSnapshot,
   type TransitSnapshotWire,
@@ -426,7 +427,7 @@ export {
   windowGeometry,
 } from "./trafficSignals";
 export { transitAlternativeOrigin } from "./transitAlternatives";
-export { expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
+export { expectedArrivalMs, itineraryTimeMs, parseTimeMs, tripArrival } from "./transitArrival";
 export {
   type ConnectionRisk,
   type ConnectionRiskLevel,
@@ -492,6 +493,7 @@ export {
   walkStepInfo,
 } from "./transitWalk";
 export { repairTransitWalk, type WalkRoute, type WalkRouteStep } from "./transitWalkRepair";
+export { planTripStops, type TripStopArrival, tripStopsAhead } from "./tripStops";
 export type {
   CameraMode,
   CueTier,

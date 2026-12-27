@@ -4803,7 +4803,7 @@
     "title": "OpenMapX needs your location to guide you",
     "purpose": "While navigation is running, OpenMapX uses your precise location to keep guiding you — including when the screen is locked or you switch to another app.",
     "processing": "Guidance is calculated on this device. Your position is not stored as a location history.",
-    "transmission": "Coordinates may be sent to the OpenMapX server this app is configured for, to fetch a new route, recalculate after a wrong turn, or refresh transit departures.",
+    "transmission": "Coordinates may be sent to the OpenMapX server this app is configured for, to fetch a new route, recalculate after a wrong turn, refresh transit departures, or show where you are to people with the link while you share your arrival.",
     "stopping": "Tracking stops as soon as you end navigation. You can also revoke access at any time in system settings.",
     "precise": "Turn-by-turn guidance needs precise location. Approximate location cannot tell which street you are on.",
     "foregroundOnlyNote": "You can allow location only while the app is open. Guidance then pauses whenever OpenMapX leaves the foreground.",

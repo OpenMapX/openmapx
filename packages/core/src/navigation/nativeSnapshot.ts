@@ -91,6 +91,16 @@ const offerSchema = z.object({
   savedSeconds: z.number().finite().nonnegative(),
 });
 
+/** The link of a shared trip, and whose it is. The key that writes its progress stays with the session. */
+const sharedLinkSchema = z.object({
+  token: boundedId,
+  ownerId: boundedId,
+  /** The people with the link hear nothing more until the app or the server is updated. */
+  updateRequired: z.literal(true).optional(),
+});
+
+export type SharedLink = z.infer<typeof sharedLinkSchema>;
+
 const groundProgressFields = {
   kind: z.literal("ground"),
   sessionId: boundedId,
@@ -107,6 +117,7 @@ const groundProgressFields = {
   /** Incidents, traffic signals or speed limits are missing or not current. */
   liveDataUnavailable: z.boolean(),
   reroute: groundRerouteSchema,
+  sharing: sharedLinkSchema.strict().optional(),
 };
 
 export const groundProgressSnapshotSchema = z
@@ -166,6 +177,7 @@ const transitProgressFields = {
   transitProgress: recordSchema.nullable(),
   connectivity: connectivitySchema,
   liveStatus: liveStatusSchema,
+  sharing: sharedLinkSchema.strict().optional(),
 };
 
 export const transitProgressSnapshotSchema = z
@@ -201,6 +213,7 @@ const wireCommon = {
   revision: revisionSchema,
   status: openText.optional(),
   connectivity: openText.optional(),
+  sharing: sharedLinkSchema.optional(),
 };
 
 export const groundSnapshotWireSchema = z

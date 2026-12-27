@@ -19,6 +19,7 @@ const TRIP_COMMANDS = [
   "transit.walk-route",
   "route.offer",
   "settings.update",
+  "sharing.update",
   "snapshot.request",
   "session.stop",
   "session.complete",
@@ -111,6 +112,8 @@ export interface CoordinatorDeps {
    * without it a session's connectivity stays as it was committed.
    */
   connectivity?: ConnectivityPort;
+  /** Whether the trip's positions are made up. Such a trip is not shared. */
+  simulated?(session: MobileNavigationSession): boolean;
   /**
    * Told once after a session has ended and its device effects have run,
    * whoever ended it. The shell state, keep-awake and recovery follow this

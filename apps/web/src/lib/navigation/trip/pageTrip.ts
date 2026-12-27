@@ -14,6 +14,7 @@ import {
 } from "@openmapx/navigation-session";
 import { clientLog } from "../../clientLog";
 import { useNavRecordingStore } from "../navRecordingStore";
+import { useNavSimStore } from "../navSimStore";
 import { speakOnce, stopSpeaking } from "../useNavigationVoice";
 import { groundNavigationSettings, tripLocale } from "./groundPackage";
 import type { SavedTrip, TripCheckpoint } from "./tripCheckpoint";
@@ -83,6 +84,8 @@ export function createPageTrip(checkpoint: TripCheckpoint, screen: TripScreen): 
     onPublished: (session) => checkpoint.save(session),
     onSessionEnded: () => checkpoint.clear(),
     plansRoutes: () => !replaying(),
+    simulated: ({ kind }) =>
+      replaying() || (kind === "ground" && useNavSimStore.getState().enabled),
     progressIntervalMs: 0,
     diagnostics: {
       record(type, fields) {

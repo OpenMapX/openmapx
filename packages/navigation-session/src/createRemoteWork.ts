@@ -6,7 +6,9 @@ import type { RerouteOutcome, RerouteRequest } from "./ground/GroundRerouteServi
 import type { RouteCheckOutcome, RouteCheckRequest } from "./ground/GroundRouteCheckService";
 import { wantsOffers } from "./ground/groundRouteCheck";
 import type { NavigationSessionStore } from "./sessionStore";
+import type { ShareRefusal, TripShareService } from "./TripShareService";
 import type { RefreshOutcome, TransitRefreshService } from "./transit/TransitRefreshService";
+import { sharedProgress } from "./tripSharing";
 
 /**
  * Runs the network requests a session asks for, off the coordinator's queue.
@@ -38,6 +40,9 @@ export interface RemoteWorkDeps {
   /** What the router would plan now. */
   routeCheck: RemoteClient<RouteCheckRequest, RouteCheckOutcome>;
   applyRouteCheck(outcome: RouteCheckOutcome): Promise<void>;
+  /** Where a shared trip is. */
+  share: Pick<TripShareService, "request" | "end" | "abortAll">;
+  applyShareRefusal(refusal: ShareRefusal): Promise<void>;
   /** Whether the server is known to be out of reach. */
   offline(): boolean;
   /** Whether a faster route could be shown now. */
@@ -60,7 +65,8 @@ export interface RemoteWork {
    * torn down. A transit refresh is left to finish: the server may already have
    * spent the one-time token, and only the answer carries its replacement, so
    * abandoning it would cost one of the token's replay attempts. The answer
-   * re-enters through the shared queue.
+   * re-enters through the shared queue. What the people who follow a shared trip
+   * are told is left to finish too, above all that the trip has ended.
    */
   abortRouteWork(): void;
 }
@@ -175,6 +181,22 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
         (outcome) => deps.applyTransitRefresh(outcome),
         "transit-refresh",
       );
+    },
+    shareUpdate: async () => {
+      const session = await deps.repository.loadActive(deps.now());
+      if (!session?.sharing) return;
+      const { publishKey } = session.sharing;
+      const progress = sharedProgress(session);
+      if (!progress) return;
+      latest(
+        deps.share,
+        { publishKey, revision: session.revision, progress },
+        (refusal) => deps.applyShareRefusal(refusal),
+        "share-update",
+      );
+    },
+    endShare: async (publishKey) => {
+      void start(deps.share.end(publishKey), async () => {}, "share-end");
     },
   };
 

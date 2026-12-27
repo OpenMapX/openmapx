@@ -69,6 +69,7 @@ const REQUIRED_PRACTICES = [
   "background-location-active-navigation",
   "route-request-coordinates",
   "reroute-coordinates",
+  "shared-arrival",
   "transit-plan-and-refresh",
   "captured-transit-stops",
   "local-alerts",
@@ -146,20 +147,30 @@ describe("the location story specifically", () => {
     }
   });
 
-  it("lists location disclosures for search, map requests, routing and explicitly saved trips", () => {
+  it("lists location disclosures for search, map requests, routing and explicitly saved or shared trips", () => {
     const sending = practices.filter(
       (practice) => practice.leavesDevice && practice.appleLabel.category.includes("Location"),
     );
 
-    // Every location transmission is a user-initiated request, not a stream.
+    // Every location transmission is a user-initiated request. Only a shared arrival repeats it.
     expect(sending.map((practice) => practice.id).sort()).toEqual([
       "car-search-proximity",
       "map-and-media-providers",
       "reroute-coordinates",
       "route-request-coordinates",
       "saved-journeys",
+      "shared-arrival",
       "transit-plan-and-refresh",
     ]);
+  });
+
+  it("discloses that a shared arrival names the user and is not kept", () => {
+    expect(byId.get("shared-arrival")).toMatchObject({
+      linkedToAccount: true,
+      retention: { kind: "bounded", maxHours: 24 },
+      appleLabel: { collected: true, linkedToIdentity: true },
+      googleDataSafety: { collected: true, optional: true },
+    });
   });
 
   it("discloses retained trip coordinates linked to the account", () => {

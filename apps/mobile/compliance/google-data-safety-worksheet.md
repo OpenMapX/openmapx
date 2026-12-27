@@ -25,6 +25,7 @@ also be reviewed; their absence does not establish that data is not collected.
 | Approximate location | Android Auto search query and approximate location when available (coordinates rounded to two decimal places) | Collected only | Processed ephemerally | Optional | App functionality |
 | Location | Start, destination and waypoint coordinates | Collected only | Processed ephemerally | Required | App functionality |
 | Location | Current position submitted for a reroute or replan | Collected only | Processed ephemerally | Required | App functionality |
+| Location | Position, destination, means of transport and arrival time of a trip the user shares, shown with the account name | Collected only | Retained | Optional | App functionality |
 | Location | Transit origin, destination, departure time, and a rotating refresh token | Collected only | Processed ephemerally | Required | App functionality |
 | Personal info | Email address, display name, and authentication credentials | Collected only | Retained | Optional | Account management, App functionality |
 | App activity | Saved places, labels, and app preferences | Collected only | Retained | Optional | App functionality |

@@ -26,6 +26,7 @@ below remain pending review; omitted rows do not establish an exemption.
 | --- | --- | --- | --- | --- |
 | Precise Location | Start, destination and waypoint coordinates | App Functionality | No | No |
 | Precise Location | Current position submitted for a reroute or replan | App Functionality | No | No |
+| Precise Location | Position, destination, means of transport and arrival time of a trip the user shares, shown with the account name | App Functionality | Yes | No |
 | Precise Location | Transit origin, destination, departure time, and a rotating refresh token | App Functionality | No | No |
 | Contact Info | Email address, display name, and authentication credentials | App Functionality | Yes | No |
 | Other Data | Saved places, labels, and app preferences | App Functionality | Yes | No |

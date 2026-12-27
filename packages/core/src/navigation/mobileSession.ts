@@ -5,6 +5,7 @@ import {
   localeSchema,
   MAX_LEGS,
   transitStartPackageSchema,
+  tripSharingSchema,
   unitsSchema,
 } from "./mobileProtocol";
 import { countrySpanSchema, routeTimingSchema } from "./nativeSnapshot";
@@ -314,6 +315,17 @@ const baseSessionShape = {
   permissionMode: z.enum(["background", "foreground-only"]),
   cueLedger: ledgerSchema,
   lastAcceptedFix: fixSchema.optional(),
+  /** The share of the trip, which nobody but the session knows all of. */
+  sharing: tripSharingSchema
+    .extend({
+      /** When the server was last told where the trip is. */
+      askedAtMs: safeInteger.optional(),
+      arrivedAtMs: safeInteger.optional(),
+      /** The server refuses this version of the app, so it is told nothing more. */
+      updateRequired: z.literal(true).optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 const groundSessionSchema = z

@@ -39,7 +39,11 @@ export type SessionEffect =
   | { kind: "request-hazards"; routeId: string }
   /** What the router would plan now instead of the route. */
   | { kind: "request-route-check"; routeId: string }
-  | { kind: "request-transit-refresh"; requestId: string };
+  | { kind: "request-transit-refresh"; requestId: string }
+  /** Where a shared trip is now, for the people who follow it. */
+  | { kind: "request-share-update" }
+  /** A shared trip is over. */
+  | { kind: "end-share"; publishKey: string };
 
 export interface SessionMutation<S extends MobileNavigationSession = MobileNavigationSession> {
   session: S;

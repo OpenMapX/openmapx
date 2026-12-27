@@ -67,6 +67,17 @@ describe("produced snapshots", () => {
     // Nor what the session keeps for its next request.
     const reroute = { status: "in-flight", requestId: "r1" };
     expect(groundFullSnapshotSchema.safeParse({ ...groundFull, reroute }).success).toBe(false);
+    // Nor the key that writes the progress of a shared trip.
+    for (const [schema, snapshot] of [
+      [groundFullSnapshotSchema, groundFull],
+      [transitProgressSnapshotSchema, transitProgress],
+    ] as const) {
+      const sharing = { token: "link", ownerId: "me" };
+      expect(schema.safeParse({ ...snapshot, sharing }).success).toBe(true);
+      expect(
+        schema.safeParse({ ...snapshot, sharing: { ...sharing, publishKey: "key" } }).success,
+      ).toBe(false);
+    }
     // A zero speed limit is a missing value, never a limit to show.
     expect(
       groundFullSnapshotSchema.safeParse({ ...groundFull, currentSpeedLimit: 0 }).success,

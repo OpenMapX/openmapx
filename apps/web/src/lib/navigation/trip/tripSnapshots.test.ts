@@ -142,6 +142,21 @@ describe("showing a trip", () => {
   });
 });
 
+describe("a shared trip", () => {
+  it.each([
+    ["on the road", full, progress],
+    ["by public transport", transitFull, transitProgress],
+  ])("%s shows its link until the session says that there is none", (_how, whole, moved) => {
+    const sharing = { token: "link", ownerId: "me" };
+    receive(whole({ sharing }));
+    expect(shown().sharing).toEqual(sharing);
+    receive(moved({ sharing }));
+    expect(shown().sharing).toEqual(sharing);
+    receive(moved({ revision: 6 }));
+    expect(shown().sharing).toBeNull();
+  });
+});
+
 describe("what is known about the route", () => {
   it("hands over the hazards, the offer and the timing", () => {
     const offer = { offerId: "o1", route: { ...route, distance: 90 }, savedSeconds: 120 };

@@ -150,6 +150,10 @@ async function harness(
         },
         hazards: fail("remote.hazards"),
         routeCheck: fail("remote.routeCheck"),
+        shareUpdate: fail("remote.shareUpdate"),
+        endShare: async (key) => {
+          effectLog.push(`remote.endShare ${key}`);
+        },
       },
       diagnostics: { record: () => undefined },
     }),
@@ -975,6 +979,25 @@ describe("a trip started from the car", () => {
       expect((await h.repository.loadActive(NOW))?.sessionId).toBe(sessionId);
       expect(code(await startFromCar(h, { replaceSessionId: sessionId }))).toBe("session.started");
       expect(h.effectLog.filter((entry) => entry === "driver.stop")).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+  it("tells the people who followed the trip it replaces that it is over", async () => {
+    const h = await harness({ appActive: false, permission: "background" });
+    try {
+      const { sessionId } = named(await startFromCar(h));
+      const sharing = { publishKey: "key", token: "token", ownerId: "me" };
+      await h.coordinator.dispatch(
+        cmd("sharing.update", { action: "start", sharing }, { sessionId }),
+      );
+      const replaced = await startFromCar(h, { replaceSessionId: sessionId });
+      expect(h.effectLog.filter((entry) => entry.startsWith("remote.endShare"))).toEqual([
+        "remote.endShare key",
+      ]);
+      const next = await h.repository.loadActive(NOW);
+      expect(next).toMatchObject(named(replaced));
+      expect(next).not.toHaveProperty("sharing");
     } finally {
       await h.close();
     }

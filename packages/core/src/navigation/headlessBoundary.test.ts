@@ -41,6 +41,8 @@ async function bundleNavigationBarrel(
     write: false,
     metafile: true,
     platform,
+    // A plain JavaScript package may name its entry here alone, as the time zone data does.
+    mainFields: ["module", "main"],
     format: "esm",
     logLevel: "silent",
   });
