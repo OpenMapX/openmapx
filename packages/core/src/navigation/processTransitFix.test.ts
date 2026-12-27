@@ -148,6 +148,93 @@ describe("rider-owned ride boundaries", () => {
     expect(r.state.phase).toBe("riding");
     expect(r.events.some((e) => e.type === "alight")).toBe(false);
   });
+  describe("without the ride's stop list", () => {
+    /** Rides from place to place, a minute apart, and says where the prompt to get off came. */
+    const promptedAt = (trip: TripItinerary, places: [lng: number, lat: number][]) => {
+      let state = atRide();
+      return places.filter(([lng, lat], minute) => {
+        const nowMs = NOW + minute * 60_000;
+        const result = tick({ itinerary: trip, state, nowMs, fix: fix(lng, lat, nowMs) });
+        state = result.state;
+        return result.events.some((e) => e.type === "approaching-alight");
+      });
+    };
+
+    it("still prompts to get off, on the last kilometre", () => {
+      const places = [0.003, 0.01, 0.0115, 0.018].map((lng): [number, number] => [lng, 0]);
+      expect(promptedAt(itinerary(), places)).toEqual([[0.0115, 0]]);
+      const cancelled = itinerary();
+      rideOf(cancelled).cancelled = true;
+      expect(promptedAt(cancelled, places)).toEqual([]);
+    });
+
+    it("does not take a place beside the last stop for it", () => {
+      const detour = itinerary();
+      rideOf(detour).geometry.coordinates = [
+        [0.002, 0],
+        [0.018, 0.001],
+        [0.018, 0.04],
+        [0.02, 0.04],
+        [0.02, 0],
+      ];
+      const places: [number, number][] = [
+        [0.0179, 0.001],
+        [0.018, 0.02],
+        [0.02, 0.02],
+        [0.02, 0.005],
+      ];
+      expect(promptedAt(detour, places)).toEqual([[0.02, 0.005]]);
+    });
+
+    it("prompts again at the last stop but one when the stops get known after all", () => {
+      const { state, events } = tick({ state: atRide(), fix: fix(0.0115) });
+      expect(events).toMatchObject([{ type: "approaching-alight", stopsRemaining: undefined }]);
+      const stops = [0.002, 0.014, 0.02].map((lng, i) => ({
+        stopId: `${i}`,
+        name: "",
+        lat: 0,
+        lng,
+      }));
+      const captures = [
+        { legIndex: 1, tripId: "trip-1", status: "captured" as const, capturedAtMs: NOW, stops },
+      ];
+      const at = (from: TransitTickState, lng: number, seconds: number) => {
+        const nowMs = NOW + seconds * 1_000;
+        return tick({ captures, state: from, nowMs, fix: fix(lng, 0, nowMs) });
+      };
+      const counted = at(state, 0.012, 10);
+      expect(counted.state.approachingAlight).toBe(false);
+      expect(counted.events).toEqual([]);
+      expect(at(counted.state, 0.0145, 40).events).toMatchObject([
+        { type: "approaching-alight", stopsRemaining: 1 },
+      ]);
+    });
+
+    it("waits for the second half of a short ride", () => {
+      const short = itinerary();
+      const ride = rideOf(short);
+      ride.to.lng = 0.008;
+      ride.geometry.coordinates = [
+        [0.002, 0],
+        [0.008, 0],
+      ];
+      expect(
+        promptedAt(short, [
+          [0.002, 0],
+          [0.004, 0],
+          [0.006, 0],
+        ]),
+      ).toEqual([[0.006, 0]]);
+    });
+  });
+  it("stops approaching once off the ride, and starts anew after an undo", () => {
+    const { state } = tick({ state: atRide(), fix: fix(0.019) });
+    expect(state.approachingAlight).toBe(true);
+    const off = tick({ state, action: { type: "alight", legIndex: 1 } }).state;
+    expect(off.approachingAlight).toBeUndefined();
+    const undone = tick({ state: off, action: { type: "undo", legIndex: 1 } }).state;
+    expect(undone).toMatchObject({ phase: "riding", approachingAlight: undefined });
+  });
   it("keeps the final walk after alighting and emits a transfer", () => {
     const r = tick({ state: atRide(), action: { type: "alight", legIndex: 1 }, fix: fix(0.02) });
     expect(r.state).toMatchObject({ phase: "walking", currentLegIndex: 2 });

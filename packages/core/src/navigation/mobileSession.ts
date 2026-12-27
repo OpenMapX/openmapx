@@ -245,6 +245,7 @@ const transitTickStateSchema = z
     reachedStepEnd: z.boolean().optional(),
     distanceToNextStepMeters: z.number().finite().nonnegative().optional(),
     progressConfidence: z.enum(["gps", "uncertain", "stale"]).optional(),
+    approachingAlight: z.boolean().optional(),
     offPlan: z.boolean().optional(),
     lastActionId: boundedId.optional(),
     lastAction: z

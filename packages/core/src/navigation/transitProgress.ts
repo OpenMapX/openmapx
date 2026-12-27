@@ -8,6 +8,8 @@ export type TransitPhase = "walking" | "waiting-to-board" | "riding" | "transfer
 export interface TransitProgress {
   currentLegIndex: number;
   confidence?: "gps" | "uncertain" | "stale";
+  /** Whether the last position was close to where the rider gets off. */
+  approachingAlight?: boolean;
   stopCursor?: number;
   currentWalkStepIndex?: number;
   walkRevision?: number;
@@ -67,18 +69,31 @@ export function prepareTransitProgress(itinerary: TripItinerary): PreparedTransi
   return { itinerary, legs };
 }
 
+/** How close (m) to its last stop a ride counts as approaching it. */
+const APPROACH_METERS = 1_000;
+
 /** A nonstop ride can have one stop remaining for hours; counting alone is not an approach. */
 export function isApproachingTransitAlight(
   stops: readonly { lat: number; lng: number }[],
   cursor: number,
-  position: LngLat | undefined,
+  position: LngLat,
 ): boolean {
   const target = stops.at(-1);
   return (
     !!target &&
     stops.length >= 2 &&
     cursor >= stops.length - 1 &&
-    !!position &&
-    haversineDistance(position, [target.lng, target.lat]) <= 1000
+    haversineDistance(position, [target.lng, target.lat]) <= APPROACH_METERS
   );
+}
+
+/**
+ * Whether a ride is on the last stretch of its line. Without a stop list nothing else
+ * tells its end from a place where the line passes close by the last stop.
+ */
+export function isOnLastStretch(
+  { lengthMeters }: PreparedTransitLeg,
+  alongMeters: number,
+): boolean {
+  return lengthMeters - alongMeters <= Math.min(APPROACH_METERS, lengthMeters / 2);
 }

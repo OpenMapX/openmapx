@@ -19,7 +19,9 @@ function legsOf(of: ReturnType<typeof session>): TripLeg[] {
   return (of.payload.startPackage.itinerary as unknown as { legs: TripLeg[] }).legs;
 }
 
-function approaching(overrides: { id?: string } = {}): TransitNavigationEvent {
+function approaching(
+  overrides: { id?: string; stopsRemaining?: number } = {},
+): TransitNavigationEvent {
   return {
     id: "ev-1",
     type: "approaching-alight",
@@ -126,6 +128,9 @@ describe("transitCueEffect", () => {
 
     expect(cue?.effect.text).toBe("Get off at the next stop, Messe");
     expect(cue?.effect.wait).toBeUndefined();
+    // Without the ride's stops, others can come first.
+    const uncounted = transitCueEffect(session(), approaching({ stopsRemaining: undefined }));
+    expect(uncounted?.effect.text).toBe("Get off at Messe");
   });
 
   it("names both the stop and the onward line while approaching a transfer", () => {

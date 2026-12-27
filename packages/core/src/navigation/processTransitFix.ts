@@ -6,6 +6,7 @@ import { advanceStepGate } from "./stepGate";
 import { continuingRideFor } from "./transitConnection";
 import {
   isApproachingTransitAlight,
+  isOnLastStretch,
   type PreparedTransitProgress,
   prepareTransitProgress,
   type TransitPhase,
@@ -42,6 +43,8 @@ export interface TransitTickState {
   reachedStepEnd?: boolean;
   distanceToNextStepMeters?: number;
   progressConfidence?: "gps" | "uncertain" | "stale";
+  /** Whether the last position was close to where the rider gets off. */
+  approachingAlight?: boolean;
   offPlan?: boolean;
   lastActionId?: string;
   lastAction?: {
@@ -64,7 +67,8 @@ export interface TransitTickState {
 export type TransitNavigationEvent =
   | { id: string; type: "board" | "alight" | "arrival"; legIndex: number }
   | { id: string; type: "platform-change"; legIndex: number; platform: string }
-  | { id: string; type: "approaching-alight"; legIndex: number; stopsRemaining: number }
+  /** Without `stopsRemaining`, the ride's stops are not known and others can come first. */
+  | { id: string; type: "approaching-alight"; legIndex: number; stopsRemaining?: number }
   | { id: string; type: "transfer"; fromLegIndex: number; toLegIndex: number };
 export interface TransitTickOptions {
   itineraryFingerprint: string;
@@ -136,10 +140,11 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     const suffix =
       event.type === "platform-change"
         ? `:${platformHash.toString(36)}`
-        : // Staying aboard and getting off are separate prompts: a live update can turn one into the other.
-          event.type === "approaching-alight" && continuingRideFor(legs, event.legIndex)
-          ? ":stay"
-          : "";
+        : event.type !== "approaching-alight"
+          ? ""
+          : // Staying aboard, getting off soon and getting off at the next stop are separate
+            // prompts: a live update can turn one into the other.
+            `${continuingRideFor(legs, event.legIndex) ? ":stay" : ""}${event.stopsRemaining ? "" : ":soon"}`;
     const id = `${options.itineraryFingerprint}:${event.type}:${event.legIndex}${suffix}`;
     if (state.emittedEventIds.includes(id)) return;
     state.emittedEventIds = [...state.emittedEventIds, id].slice(-512);
@@ -162,6 +167,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     state.stopCursor = 1;
     state.alongMeters = 0;
     state.stopTracking = undefined;
+    state.approachingAlight = undefined;
     state.legEnteredAtMs = nowMs;
   };
   if (
@@ -209,6 +215,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         if (emittedEventIds) state.emittedEventIds = [...emittedEventIds];
         state.lastAction = undefined;
         state.stopTracking = undefined;
+        state.approachingAlight = undefined;
         state.offPlan = restored.offPlan ?? false;
         // The get-off reminder of a ride resumed starts over; waiting for one just goes on.
         if (state.phase === "riding") state.legEnteredAtMs = nowMs;
@@ -282,31 +289,32 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         const capture = input.captures.find(
           (c) => c.legIndex === index && c.tripId === leg.tripId && c.status === "captured",
         );
-        if (capture) {
-          const progress = advanceTransitStopCursor(
-            capture.stops,
-            indexed,
-            accepted,
-            state.lastAcceptedFix,
-            state.stopCursor ?? 1,
-            state.alongMeters ?? 0,
-            state.stopTracking,
-          );
-          state.stopTracking = progress.tracking;
-          state.stopCursor = progress.cursor;
-          state.alongMeters = progress.alongMeters;
-          state.progressConfidence = progress.trusted ? "gps" : "uncertain";
-          if (
-            !leg.cancelled &&
-            progress.trusted &&
-            isApproachingTransitAlight(capture.stops, state.stopCursor ?? 1, accepted.coords)
-          )
-            emit({
-              type: "approaching-alight",
-              legIndex: index,
-              stopsRemaining: Math.max(1, capture.stops.length - (state.stopCursor ?? 1)),
-            });
-        }
+        // Without its stops, a ride is followed from where it begins to where it ends.
+        const stops = capture?.stops ?? [leg.from, leg.to];
+        const progress = advanceTransitStopCursor(
+          stops,
+          indexed,
+          accepted,
+          state.lastAcceptedFix,
+          state.stopCursor ?? 1,
+          state.alongMeters ?? 0,
+          state.stopTracking,
+        );
+        state.stopTracking = progress.tracking;
+        state.stopCursor = progress.cursor;
+        state.alongMeters = progress.alongMeters;
+        state.progressConfidence = progress.trusted ? "gps" : "uncertain";
+        state.approachingAlight =
+          !leg.cancelled &&
+          progress.trusted &&
+          isApproachingTransitAlight(stops, progress.cursor, accepted.coords) &&
+          (!!capture || !indexed || isOnLastStretch(indexed, progress.alongMeters));
+        if (state.approachingAlight)
+          emit({
+            type: "approaching-alight",
+            legIndex: index,
+            stopsRemaining: capture && Math.max(1, stops.length - progress.cursor),
+          });
       } else if (!isTransitRide(leg)) {
         if (snap && indexed && snap.deviationMeters <= corridor) {
           const steps = leg.steps ?? [];
@@ -403,6 +411,7 @@ export function transitProgressFromTick(
     arrived: state.phase === "arrived",
     phase: state.phase,
     confidence: state.progressConfidence ?? "stale",
+    approachingAlight: state.approachingAlight,
     stopCursor: state.stopCursor ?? 1,
     currentWalkStepIndex: state.currentWalkStepIndex,
     walkRevision: state.walkRevision ?? 0,

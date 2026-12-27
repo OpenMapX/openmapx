@@ -188,7 +188,9 @@ export function transitCueEffect(
       return cueEffect(
         session,
         cueKey,
-        line ? { kind: "transfer", stop, line } : { kind: "alight", stop },
+        line
+          ? { kind: "transfer", stop, line }
+          : { kind: "alight", stop, next: event.stopsRemaining !== undefined },
       );
     }
 

@@ -12,7 +12,6 @@ import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
 import {
   expectedArrivalMs,
-  isApproachingTransitAlight,
   JOURNEY_OCCUPANCY_MAX_AGE_MS,
   selectLegPlatform,
 } from "@openmapx/core/navigation";
@@ -89,7 +88,7 @@ export function TransitLegBanner({
     departed &&
     transitProgress?.confidence === "gps" &&
     !leg.cancelled &&
-    isApproachingTransitAlight(legStops, cursor, transitProgress.position);
+    transitProgress.approachingAlight === true;
   const boarding = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "departure");
   const alighting = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "arrival");
   const boardingPlatform = boarding.code;
@@ -124,6 +123,10 @@ export function TransitLegBanner({
   const boardingLevel = leg.from.level != null && leg.from.level !== 0 ? leg.from.level : null;
   const alightLevel = leg.to.level != null && leg.to.level !== 0 ? leg.to.level : null;
 
+  // Other stops can come first when the ride's stops are not known, or have just
+  // become known and wait for the next position to be counted.
+  const alightTitle = t(capture && stopsRemaining <= 1 ? "alightNext" : "alightSoon");
+
   // Get-off alarm, once per ride: an attention tone, and a system notification
   // when the page is in the background or the screen locked, so the rider is
   // woken in time. The installed app has an alarm of its own.
@@ -136,7 +139,7 @@ export function TransitLegBanner({
     alarmedRide = ride;
     haptics.warn();
     playAlarmTone();
-    if (document.hidden) void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
+    if (document.hidden) void notifyGetOff(alightTitle, t("alightAt", { place: leg.to.name }));
   }, [alightNow, ride]);
 
   const leading =
@@ -306,7 +309,7 @@ export function TransitLegBanner({
           )}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {t(continuesAs ? "stayOnBoard" : "alightSoon")}
+              {continuesAs ? t("stayOnBoard") : alightTitle}
             </Typography>
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>
