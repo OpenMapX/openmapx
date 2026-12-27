@@ -23,6 +23,7 @@ vi.mock("@openmapx/core", () => ({
   },
   oauthProviders: [],
   useCapabilities: () => ({ signInProviders: [] }),
+  useSession: () => sessionState.current,
 }));
 
 beforeEach(() => {
