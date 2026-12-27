@@ -1,12 +1,13 @@
 import type { Place } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { TransitDetailsView } from "./TransitDetailsView";
+import { TransitLegTimeline } from "./TransitLegTimeline";
 
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({
@@ -358,6 +359,19 @@ it("names the place where the car stays, which the planner leaves unnamed", () =
       originLabel="A"
       destinationLabel="B"
       onBack={() => {}}
+    />,
+  );
+  expect(screen.getByText("carPark")).toBeInTheDocument();
+  cleanup();
+  // Guidance leaves out the drive once it is over.
+  render(
+    <TransitLegTimeline
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+      fromLegIndex={1}
     />,
   );
   expect(screen.getByText("carPark")).toBeInTheDocument();

@@ -4,6 +4,7 @@ import {
   departureAfter,
   fidelityFor,
   itemAt,
+  onwardAccessModes,
   planScheduledTrip,
   requiredTemporalSemantics,
   resolveScheduleConstraints,
@@ -101,11 +102,12 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
   ): Promise<ChainedTripSegment | null> => {
     const from = itemAt(args.waypoints, segmentIndex, "segment start waypoint");
     const to = itemAt(args.waypoints, segmentIndex + 1, "segment end waypoint");
-    // Whoever walks from the last stop has left their car or bike at the first one.
-    const onFoot = segmentIndex > 0 && !args.baseRequest.postTransitModes?.length;
+    const access = segmentIndex > 0 ? onwardAccessModes(args.baseRequest) : args.baseRequest;
     const request: TripPlanRequest = {
       ...args.baseRequest,
-      ...(onFoot ? { preTransitModes: undefined, directModes: undefined } : {}),
+      preTransitModes: access.preTransitModes,
+      // Two stops can be so close that walking is the only connection.
+      directModes: access.directModes ?? ["WALK"],
       from,
       to,
       ...(pinArrival

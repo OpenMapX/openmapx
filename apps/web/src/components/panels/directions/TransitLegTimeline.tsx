@@ -417,7 +417,7 @@ export function TransitLegTimeline({
                   name={
                     i === 0
                       ? tripPlaceName(leg.from, originLabel)
-                      : leg.from.name || (previous?.mode === "driving" ? t("carPark") : "")
+                      : leg.from.name || (legs[i - 1]?.mode === "driving" ? t("carPark") : "")
                   }
                   platform={!isWalk ? legPlatform(leg, i, "departure") : undefined}
                   level={!isWalk ? leg.from.level : undefined}

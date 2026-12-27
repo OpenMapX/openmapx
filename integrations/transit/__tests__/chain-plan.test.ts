@@ -146,12 +146,16 @@ describe("planTransitChain", () => {
     const car = { preTransitModes: ["CAR_PARKING"], directModes: ["CAR"] };
     expect(await accessModes(car)).toEqual([
       ["CAR_PARKING", "CAR"],
-      [undefined, undefined],
+      [undefined, "WALK"],
     ]);
     const bike = { preTransitModes: ["BIKE"], directModes: ["BIKE"] };
     expect(await accessModes({ ...bike, postTransitModes: ["BIKE"] })).toEqual([
       ["BIKE", "BIKE"],
       ["BIKE", "BIKE"],
+    ]);
+    expect(await accessModes({})).toEqual([
+      [undefined, "WALK"],
+      [undefined, "WALK"],
     ]);
   });
 

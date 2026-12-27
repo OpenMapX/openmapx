@@ -86,6 +86,17 @@ export const TRANSIT_ACCESS_MOTIS_MODES: Record<TransitAccessMode, TransitAccess
   },
 };
 
+/**
+ * The access modes for going on from a stop. An own car or bike is still at the
+ * first stop then, unless the bike came along and is there after the ride too.
+ */
+export function onwardAccessModes(modes: TransitAccessMotisModes): TransitAccessMotisModes {
+  const { preTransitModes, postTransitModes, directModes } = modes;
+  return postTransitModes?.length
+    ? { preTransitModes, postTransitModes, directModes }
+    : { preTransitModes: undefined, postTransitModes: undefined, directModes: undefined };
+}
+
 export const TRANSIT_ACCESS_RENTAL_FORM_FACTORS: Partial<Record<TransitAccessMode, string[]>> = {
   bike_share: ["BICYCLE", "CARGO_BICYCLE"],
   scooter_share: ["SCOOTER_STANDING", "SCOOTER_SEATED", "MOPED"],
