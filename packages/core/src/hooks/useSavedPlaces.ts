@@ -97,6 +97,18 @@ export function useSavedListPlaces(listId: string | null) {
   });
 }
 
+/**
+ * Whether the known places of a list miss a change made here, such as an import, that is just
+ * being read. Places that are only some time old do not count.
+ */
+export function useSavedListOutdated(listId: string | null): boolean {
+  const owner = useSavedOwner();
+  const queryClient = useQueryClient();
+  const { isFetching } = useSavedListPlaces(listId);
+  const state = queryClient.getQueryState(["savedListPlaces", owner, listId]);
+  return isFetching && state?.isInvalidated === true;
+}
+
 export function useLabeledPlaces() {
   const owner = useSavedOwner();
   return useQuery({

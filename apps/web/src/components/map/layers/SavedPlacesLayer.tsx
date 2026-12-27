@@ -8,6 +8,7 @@ import {
   usePlaceStore,
   useReceivedListPlaces,
   useReceivedLists,
+  useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSavedPlacesStore,
@@ -153,9 +154,11 @@ export function SavedPlacesLayer() {
       ) ?? [],
   });
 
-  // Show every place of a list the user opens, once they are known.
+  // Show every place of a list the user opens, once they are known. Right after an import, that
+  // is when the imported places have been read too.
+  const outdated = useSavedListOutdated(received ? null : activeListId);
   const listToFrame = useSavedPlacesStore((s) => s.listToFrame);
-  const toFrame = mapReady && activeListId === listToFrame ? places : null;
+  const toFrame = mapReady && !outdated && activeListId === listToFrame ? places : null;
   useEffect(() => {
     if (!toFrame) return;
     useSavedPlacesStore.getState().listFramed();

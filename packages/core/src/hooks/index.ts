@@ -207,6 +207,7 @@ export {
   useLabeledPlaces,
   useRemovePlace,
   useSavedJourneys,
+  useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSavedOwner,

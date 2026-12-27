@@ -45,6 +45,7 @@ const originalPlaces: [SavedPlace] = [
   },
 ];
 let places: SavedPlace[] | undefined = originalPlaces;
+let outdated = false;
 let listIcon: string | null = "heart";
 let receivedPlaces: ReceivedPlace[] | null = null;
 let fake = createFakeMap({ zoom: 16 });
@@ -55,6 +56,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedListPlaces: () => ({ data: places }),
+  useSavedListOutdated: () => outdated,
   useSavedLists: () => ({ data: [{ id: "list", icon: listIcon }] }),
   useReceivedLists: () => ({ data: [{ id: "received", icon: "flag" }] }),
   useReceivedListPlaces: (listId: string | null) => ({ data: listId ? receivedPlaces : undefined }),
@@ -62,6 +64,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 beforeEach(() => {
   listIcon = "heart";
   places = originalPlaces;
+  outdated = false;
   useSavedPlacesStore.getState().selectList("list");
   useSidebarStore.setState({ activeSidebarId: PANEL.SAVED, activeDetailId: null });
   usePlaceStore.getState().setSelectedPlace(null);
@@ -98,6 +101,17 @@ it("shows all places of an opened list once they are known, and only then", () =
   expect(fitBounds).toHaveBeenCalledOnce();
   act(() => useSavedPlacesStore.getState().selectList("list"));
   expect(fitBounds).toHaveBeenCalledTimes(2);
+});
+it.each([[], originalPlaces])("waits for places that are being read after an import", (...old) => {
+  places = old;
+  outdated = true;
+  const view = render(<SavedPlacesLayer />);
+  expect(fitBounds).not.toHaveBeenCalled();
+  places = [...old, { ...originalPlaces[0], id: "north", lat: 53, lng: 10 }];
+  outdated = false;
+  view.rerender(<SavedPlacesLayer />);
+  expect(fitBounds).toHaveBeenCalledOnce();
+  expect(fitBounds.mock.calls[0]?.[0][1]).toEqual([10, 53]);
 });
 it("leaves the map where it is for a list from a link and for an empty one", () => {
   act(() => useSavedPlacesStore.getState().selectList("list", { keepView: true }));
