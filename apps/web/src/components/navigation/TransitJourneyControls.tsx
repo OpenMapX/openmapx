@@ -17,6 +17,7 @@ import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
@@ -35,6 +36,7 @@ export function TransitJourneyControls({
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const p = useNavigationStore((s) => s.transitProgress);
+  const denied = useLocationAccessStore((s) => s.denied);
   const act = useTransitRiderAction();
   const runtime = useMobileRuntime();
   const [pending, setPending] = useState(false);
@@ -175,7 +177,7 @@ export function TransitJourneyControls({
           {t("alightPrompt")}
         </Typography>
       )}
-      {uncertain && (
+      {(denied || uncertain) && (
         <Box
           sx={{ display: "flex", gap: 0.75, alignItems: "flex-start", color: "text.secondary" }}
           role="status"
@@ -183,11 +185,13 @@ export function TransitJourneyControls({
           <GpsNotFixedIcon fontSize="small" sx={{ flexShrink: 0, mt: 0.15 }} />
           <Typography variant="caption">
             {t(
-              p?.confidence === "stale"
-                ? "transitGpsStale"
-                : walking
-                  ? "transitWalkPositionUncertain"
-                  : "transitProgressUncertain",
+              denied
+                ? "locationDenied"
+                : p?.confidence === "stale"
+                  ? "transitGpsStale"
+                  : walking
+                    ? "transitWalkPositionUncertain"
+                    : "transitProgressUncertain",
             )}
           </Typography>
         </Box>

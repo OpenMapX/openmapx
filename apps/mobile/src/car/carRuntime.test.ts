@@ -294,3 +294,35 @@ it("reconfigures a connected car and its planner when the phone selects another 
   expect(native.detach).toHaveBeenCalledTimes(2);
   unregister();
 });
+
+it("lets a start from the car ask the system whether a location stream may start", async () => {
+  const startCarTrip = jest.fn();
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+    startCarTrip,
+  } as unknown as NavigationCoordinator);
+  const startEligible = jest.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error());
+  let connected = true;
+  (nativeCar as jest.Mock).mockReturnValue({
+    startEligible,
+    destinations: jest.fn(),
+    configure: jest.fn(),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: async () => {
+      const startTrip = (CarCommands as jest.Mock).mock.calls.at(-1)?.[3];
+      await startTrip({});
+      connected = false;
+    },
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: () => ({ remove: jest.fn() }),
+  });
+  await startCarRuntime();
+  const { canStartLocation } = startCarTrip.mock.calls[0]?.[0] ?? {};
+  expect(await canStartLocation()).toBe(true);
+  // Without an answer, the stream that runs is the safer one.
+  expect(await canStartLocation()).toBe(false);
+  expect(startEligible).toHaveBeenCalledTimes(2);
+  unregister();
+});

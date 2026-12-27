@@ -5,9 +5,10 @@ import Typography from "@mui/material/Typography";
 import { useNavigationStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 
 /**
- * The coasting / weak-GPS / awaiting-first-fix notice. `awaitingFix` depends
+ * The blocked-location / coasting / weak-GPS / awaiting-first-fix notice. `awaitingFix` depends
  * on `status` and `progress`, so this subscribes to them directly rather than
  * taking them as props from a cold parent — otherwise every fix that arrives
  * (clearing `awaitingFix`, or simply refreshing an already-null `progress`)
@@ -23,8 +24,9 @@ export function NavStatusSlot() {
   const awaitingFix = useNavigationStore((s) => s.status !== "arrived" && s.progress === null);
   const coasting = useNavigationStore((s) => s.coasting);
   const weakGps = useNavigationStore((s) => s.weakGps);
+  const denied = useLocationAccessStore((s) => s.denied);
 
-  if (!(coasting || weakGps || awaitingFix)) return null;
+  if (!(denied || coasting || weakGps || awaitingFix)) return null;
 
   return (
     <Box
@@ -38,8 +40,20 @@ export function NavStatusSlot() {
         py: 0.5,
       }}
     >
-      <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {coasting ? t("estimatedPosition") : weakGps ? t("weakGps") : t("waitingForGps")}
+      {/* The one notice that asks for something, so it stands out more. */}
+      <Typography
+        variant={denied ? "body2" : "caption"}
+        sx={{ color: denied ? "text.primary" : "text.secondary" }}
+      >
+        {t(
+          denied
+            ? "locationDenied"
+            : coasting
+              ? "estimatedPosition"
+              : weakGps
+                ? "weakGps"
+                : "waitingForGps",
+        )}
       </Typography>
     </Box>
   );

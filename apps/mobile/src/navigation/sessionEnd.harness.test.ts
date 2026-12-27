@@ -389,6 +389,7 @@ describe("a trip between prepare and start", () => {
       startPackage: groundStartPackageSchema.parse(groundStartPackage()),
       allowed: () => true,
       valid: () => true,
+      canStartLocation: async () => true,
       commit: (...change) => repository.commitCarStart(...change),
       ...start,
     });

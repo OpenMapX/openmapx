@@ -38,7 +38,7 @@ export function carPlanError(error: unknown): CarPlanError {
 
 /** Starts a trip from the car, and stores it with the trips of the selected server. */
 export type StartCarTrip = (
-  start: Omit<CarTripStart, "commit" | "prepareLocation">,
+  start: Omit<CarTripStart, "commit" | "canStartLocation" | "prepareLocation">,
 ) => Promise<TripReply>;
 
 /** Network work runs outside the coordinator queue and loses authority on stop/supersede. */

@@ -129,6 +129,11 @@ export interface CarTripStart {
   /** The trip that this one takes the place of. Any other one under way refuses the start. */
   replaceSessionId?: string;
   /**
+   * Whether the system would start a location stream now. If not, the trip goes
+   * on with the one of the trip before it.
+   */
+  canStartLocation(): Promise<boolean>;
+  /**
    * Stores the trip in the place of `previous` in one step, unless the start is
    * no longer valid. Tells whether it did.
    */
@@ -158,7 +163,11 @@ export interface CoordinatorSessionOps {
     now: number,
     origin: "command" | "session",
   ): Promise<SessionEnded | null>;
-  finishCarReplacement(previous: MobileNavigationSession, now: number): Promise<void>;
+  finishCarReplacement(
+    previous: MobileNavigationSession,
+    keepsLocation: boolean,
+    now: number,
+  ): Promise<void>;
   recoverTerminalAck(sessionId: string): Promise<MobileTerminalAck | null>;
   recoverArrival(session: MobileNavigationSession, now: number): Promise<void>;
 }
