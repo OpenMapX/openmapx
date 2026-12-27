@@ -51,7 +51,7 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
       "air temperature",
     ],
     unit: "°C",
-    acceptedUnits: /^[^fk]*$/i,
+    acceptedUnits: /[c℃]|grad/i,
     range: [-60, 60],
   },
   humidity: {
@@ -71,13 +71,13 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
   pm25: {
     titles: ["pm2.5", "pm 2.5", "pm25", "feinstaub pm2.5"],
     unit: "µg/m³",
-    acceptedUnits: /g\/m/i,
+    acceptedUnits: /[µμu]g\s*\/\s*m/i,
     range: [0, 1_000],
   },
   pm10: {
     titles: ["pm10", "pm 10", "feinstaub pm10"],
     unit: "µg/m³",
-    acceptedUnits: /g\/m/i,
+    acceptedUnits: /[µμu]g\s*\/\s*m/i,
     range: [0, 1_000],
   },
   pressure: {
@@ -90,19 +90,19 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
       "barometric pressure",
     ],
     unit: "hPa",
-    acceptedUnits: /pa|bar/i,
+    acceptedUnits: /p|mb/i,
     range: [500, 1_100],
   },
   uv: {
     titles: ["uv-intensität", "uv intensity", "uv"],
     unit: "µW/cm²",
-    acceptedUnits: /^[µμu]w\/cm/i,
+    acceptedUnits: /[µμu]w\/cm/i,
     range: [0, 10_000],
   },
   noise: {
     titles: ["lautstärke", "noise", "loudness", "schallpegel"],
     unit: "dB(A)",
-    acceptedUnits: /db/i,
+    acceptedUnits: /^db ?\(?a?\)?$/i,
     range: [20, 140],
   },
 };
@@ -318,7 +318,10 @@ export function setup(ctx: IntegrationContext): void {
           ] as const;
           const [osm, sc] = await Promise.all([
             fetchOpenSenseMap(...query),
-            fetchSensorCommunity(...query),
+            fetchSensorCommunity(...query).catch((err): ProviderRead => {
+              log.warn("[overlay-environment] Sensor.Community answer unreadable: %s", err);
+              return { stations: [], outcome: "failed" };
+            }),
           ]);
 
           const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");

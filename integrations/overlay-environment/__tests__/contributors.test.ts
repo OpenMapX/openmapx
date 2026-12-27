@@ -277,6 +277,7 @@ it.each([
   ["temperature", "Temperatur", "8", "Grad", 8],
   ["humidity", "Humidity", "72.3", "%rF", 72.3],
   ["pm25", "PM2.5", "2.1", "ug/m3", 2.1],
+  ["noise", "Lautstärke", "48.5", "dB (A)", 48.5],
 ] as const)("shows %s of %s %s %s on its scale", async (sensor, title, raw, unit, value) => {
   const { body } = await readStations(
     [stationBox("station", [measuredSensor(title, raw, unit)])],
@@ -290,6 +291,8 @@ it.each([
   ["temperature", "Temperature", "54", "°F"],
   ["humidity", "Luftfeuchte", "7.2", "g/m³"],
   ["pm25", "PM2.5", "60536", "µg/m³"],
+  ["pm10", "PM10", "0.1", "mg/m³"],
+  ["noise", "Noise", "73", "dB(C)"],
   ["pressure", "Luftdruck", "0", "hPa"],
   ["uv", "UV-Intensität", "368634", "μW/cm²"],
 ] as const)("does not colour a %s of %s %s %s", async (sensor, title, raw, unit) => {
@@ -352,6 +355,15 @@ it("shows the newest of the repeated Sensor.Community reports, each quantity onc
       ],
     }),
   ]);
+});
+
+it("keeps the openSenseMap stations when a Sensor.Community report is incomplete", async () => {
+  const { body } = await readStations(
+    [stationBox("station", [measuredSensor("Temperatur", "9.5")])],
+    "temperature",
+    [{ ...sensorCommunityReport("2026-04-05 11:55:10", "8.1", "80"), timestamp: undefined }],
+  );
+  expect(body).toEqual([expect.objectContaining({ id: "station" })]);
 });
 
 it("asks for the noise sensor under the name Sensor.Community gives it", async () => {
