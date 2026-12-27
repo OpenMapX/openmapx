@@ -35,19 +35,30 @@ function findBasemapSource(map: maplibregl.Map, sourceLayer: string): string | n
   return null;
 }
 
-/** Cycle infrastructure drawn from the basemap's transportation layer. */
+/** Classes of the basemap's transportation layer that cars share with bikes. */
+const ROAD_CLASSES = ["primary", "secondary", "tertiary", "minor", "service"];
+
+/**
+ * Cycle infrastructure drawn from the basemap's transportation layer. Beside
+ * OpenStreetMap's `bicycle` tag its tiles say nothing about cycling, so lanes and
+ * bicycle streets cannot be told apart from other roads signed for bikes.
+ */
 function routeLayers(source: string): SlottedLayer[] {
   return [
-    // Dedicated cycleways (tracks)
+    // Cycleways, and paths and tracks signed for bikes, most of them shared with pedestrians
     {
-      id: CYCLING_LAYER_IDS.tracks,
+      id: CYCLING_LAYER_IDS.paths,
       type: "line",
       source,
       "source-layer": CYCLING_SOURCE_LAYER,
       minzoom: CYCLING_MIN_ZOOM,
-      filter: ["all", ["==", ["get", "class"], "path"], ["==", ["get", "subclass"], "cycleway"]],
+      filter: [
+        "all",
+        ["in", ["get", "class"], ["literal", ["path", "track"]]],
+        ["any", ["==", ["get", "subclass"], "cycleway"], ["==", ["get", "bicycle"], "designated"]],
+      ],
       paint: {
-        "line-color": CYCLING_COLORS.track,
+        "line-color": CYCLING_COLORS.path,
         "line-opacity": 0.85,
         "line-width": ["interpolate", ["linear"], ["zoom"], CYCLING_MIN_ZOOM, 1.5, 14, 3, 18, 5],
       },
@@ -58,24 +69,20 @@ function routeLayers(source: string): SlottedLayer[] {
       slot: "overlay-lines",
       order: 0,
     },
-    // Roads with bike lanes (bicycle=designated)
+    // Roads signed for bikes
     {
-      id: CYCLING_LAYER_IDS.lanes,
+      id: CYCLING_LAYER_IDS.roads,
       type: "line",
       source,
       "source-layer": CYCLING_SOURCE_LAYER,
       minzoom: 12,
       filter: [
         "all",
-        [
-          "in",
-          ["get", "class"],
-          ["literal", ["primary", "secondary", "tertiary", "minor", "service"]],
-        ],
+        ["in", ["get", "class"], ["literal", ROAD_CLASSES]],
         ["==", ["get", "bicycle"], "designated"],
       ],
       paint: {
-        "line-color": CYCLING_COLORS.lane,
+        "line-color": CYCLING_COLORS.road,
         "line-opacity": 0.8,
         "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 14, 3, 18, 4],
         "line-dasharray": [2, 1],
@@ -87,35 +94,7 @@ function routeLayers(source: string): SlottedLayer[] {
       slot: "overlay-lines",
       order: 1,
     },
-    // Bicycle-designated roads
-    {
-      id: CYCLING_LAYER_IDS.designated,
-      type: "line",
-      source,
-      "source-layer": CYCLING_SOURCE_LAYER,
-      minzoom: 14,
-      filter: [
-        "all",
-        [
-          "in",
-          ["get", "class"],
-          ["literal", ["primary", "secondary", "tertiary", "minor", "service", "track"]],
-        ],
-        ["==", ["get", "bicycle"], "yes"],
-      ],
-      paint: {
-        "line-color": CYCLING_COLORS.designated,
-        "line-opacity": 0.7,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.5, 18, 3],
-      },
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-      slot: "overlay-lines",
-      order: 2,
-    },
-    // Bicycle-permitted paths
+    // Roads and paths where cycling is explicitly allowed
     {
       id: CYCLING_LAYER_IDS.permitted,
       type: "line",
@@ -124,7 +103,7 @@ function routeLayers(source: string): SlottedLayer[] {
       minzoom: 14,
       filter: [
         "all",
-        ["==", ["get", "class"], "path"],
+        ["in", ["get", "class"], ["literal", ["path", "track", ...ROAD_CLASSES]]],
         ["!=", ["get", "subclass"], "cycleway"],
         ["==", ["get", "bicycle"], "yes"],
       ],
@@ -139,7 +118,7 @@ function routeLayers(source: string): SlottedLayer[] {
         "line-join": "round",
       },
       slot: "overlay-lines",
-      order: 3,
+      order: 2,
     },
   ];
 }
@@ -225,9 +204,8 @@ function poiLayers(source: string, dark: boolean): SlottedLayer[] {
 }
 
 const ROUTE_LAYER_IDS = [
-  CYCLING_LAYER_IDS.tracks,
-  CYCLING_LAYER_IDS.lanes,
-  CYCLING_LAYER_IDS.designated,
+  CYCLING_LAYER_IDS.paths,
+  CYCLING_LAYER_IDS.roads,
   CYCLING_LAYER_IDS.permitted,
 ];
 const POI_LAYER_IDS = [
