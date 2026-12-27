@@ -117,7 +117,10 @@ export function useTransitPlanRequest({
       rentalInstance,
       capabilityEpoch,
       preTransitModes: accessModes.preTransitModes,
-      postTransitModes: accessModes.postTransitModes,
+      // A bike taken aboard is there after the ride too.
+      postTransitModes: requireBikeTransport
+        ? accessModes.preTransitModes
+        : accessModes.postTransitModes,
       directModes: accessModes.directModes,
       deutschlandticketOnly: deutschlandticketActive,
     }),

@@ -414,7 +414,11 @@ export function TransitLegTimeline({
             >
               <StopRow onClick={onStopClick && (() => onStopClick(leg.from))}>
                 <PointName
-                  name={i === 0 ? tripPlaceName(leg.from, originLabel) : leg.from.name}
+                  name={
+                    i === 0
+                      ? tripPlaceName(leg.from, originLabel)
+                      : leg.from.name || (previous?.mode === "driving" ? t("carPark") : "")
+                  }
                   platform={!isWalk ? legPlatform(leg, i, "departure") : undefined}
                   level={!isWalk ? leg.from.level : undefined}
                 />

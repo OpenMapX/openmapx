@@ -101,8 +101,11 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
   ): Promise<ChainedTripSegment | null> => {
     const from = itemAt(args.waypoints, segmentIndex, "segment start waypoint");
     const to = itemAt(args.waypoints, segmentIndex + 1, "segment end waypoint");
+    // Whoever walks from the last stop has left their car or bike at the first one.
+    const onFoot = segmentIndex > 0 && !args.baseRequest.postTransitModes?.length;
     const request: TripPlanRequest = {
       ...args.baseRequest,
+      ...(onFoot ? { preTransitModes: undefined, directModes: undefined } : {}),
       from,
       to,
       ...(pinArrival

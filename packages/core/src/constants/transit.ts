@@ -36,9 +36,9 @@ export function routeColor(
 /**
  * Single-select "first/last mile" access mode for intermodal transit planning,
  * the "Bike + Transit" / park-and-ride options. `walk` is the
- * MOTIS default (no pre/post modes set). `bike`/`car` request access legs to and
- * from stops plus a `direct` (door-to-door) option so a pure bike/drive
- * alternative shows up next to the transit itineraries.
+ * MOTIS default (no pre/post modes set). `bike`/`car` take someone's own vehicle
+ * to the first stop, where it stays, plus a `direct` (door-to-door) option so a pure
+ * bike/drive alternative shows up next to the transit itineraries.
  */
 export const TRANSIT_ACCESS_OPTIONS = [
   "walk",
@@ -63,7 +63,6 @@ export const TRANSIT_ACCESS_MOTIS_MODES: Record<TransitAccessMode, TransitAccess
   // alongside the user's own bike (no-op where no GBFS feeds are configured).
   bike: {
     preTransitModes: ["BIKE"],
-    postTransitModes: ["BIKE"],
     directModes: ["BIKE"],
   },
   bike_share: {
@@ -83,7 +82,6 @@ export const TRANSIT_ACCESS_MOTIS_MODES: Record<TransitAccessMode, TransitAccess
   },
   car: {
     preTransitModes: ["CAR_PARKING"],
-    postTransitModes: ["CAR_PARKING"],
     directModes: ["CAR"],
   },
 };

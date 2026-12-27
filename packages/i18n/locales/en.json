@@ -1193,6 +1193,7 @@
     "walkDuration": "Walk {duration}",
     "bikeDuration": "Bike {duration}",
     "driveDuration": "Drive {duration}",
+    "carPark": "Car park",
     "rentalVehicle": "Shared vehicle",
     "book": "Book",
     "regionalLocal": "Regional/local",

@@ -346,6 +346,23 @@ it.each([
   if (instance !== "otp") expect(markup).not.toContain("wheelchairNotSupported");
 });
 
+it("names the place where the car stays, which the planner leaves unnamed", () => {
+  const itinerary = makeItinerary([undefined, undefined, undefined]);
+  const [drive, walk] = itinerary.legs;
+  if (!drive || !walk) throw new Error("Missing leg");
+  Object.assign(drive, { mode: "driving", route: undefined });
+  Object.assign(walk, { mode: "walking", route: undefined, from: { ...walk.from, name: "" } });
+  render(
+    <TransitDetailsView
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      onBack={() => {}}
+    />,
+  );
+  expect(screen.getByText("carPark")).toBeInTheDocument();
+});
+
 it("opens a journey's stop as that transit stop, so its board treats it as the main stop", () => {
   render(
     <TransitDetailsView

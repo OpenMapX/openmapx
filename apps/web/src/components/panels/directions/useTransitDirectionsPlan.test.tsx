@@ -184,6 +184,18 @@ describe("transit planning controller", () => {
     expect(lastPlan().destination).toEqual([14, 53]);
     expect(lastPlan().numItineraries).toBe(3);
   });
+  it("has a bike after the ride only when it is taken aboard", () => {
+    const accessOf = (overrides: Partial<TransitDirectionsSnapshot>) => {
+      renderHook(() => useTransitDirectionsPlan(snapshot(overrides)));
+      return [lastPlan().preTransitModes, lastPlan().postTransitModes];
+    };
+    expect(accessOf({ transitAccessMode: "bike" })).toEqual([["BIKE"], undefined]);
+    expect(accessOf({ transitAccessMode: "bike", requireBikeTransport: true })).toEqual([
+      ["BIKE"],
+      ["BIKE"],
+    ]);
+    expect(accessOf({ transitAccessMode: "car" })).toEqual([["CAR_PARKING"], undefined]);
+  });
   it.each(["intermediate", "scheduled"])(
     "uses only chained acquisition for %s waypoints",
     (kind) => {
