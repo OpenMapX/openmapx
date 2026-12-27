@@ -234,6 +234,35 @@ describe("GBFS coverage local cache", () => {
     expect((await client.probeSystem(entry(1)))?.systemData).toBeDefined();
   });
 
+  it.each([
+    ["has no list", {}],
+    ["is empty", { bikes: [] }],
+  ])("finds the vehicles that appear beside the stations when the feed %s", async (_, data) => {
+    vi.useFakeTimers();
+    let vehicles: unknown = data;
+    const client = createGbfsCatalogClient({
+      cache,
+      transport: transport(async (url) => {
+        if (url.endsWith("vehicles.json")) return { data: vehicles };
+        if (!url.endsWith("gbfs.json")) return feeds(url);
+        const document = discovery(url);
+        const vehicleFeed = { name: "free_bike_status", url: new URL("vehicles.json", url).href };
+        document.data.en.feeds.push(vehicleFeed);
+        return document;
+      }),
+    });
+    const beside = { south: 52.49, west: 13.44, north: 52.51, east: 13.46 };
+    await client.probeSystem(entry(1));
+    expect(client.mayOperateIn(entry(1), beside)).toBe(false);
+
+    vehicles = { bikes: [{ bike_id: "free", lat: 52.5, lon: 13.45 }] };
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(client.mayOperateIn(entry(1), beside)).toBe(true);
+    expect((await client.probeSystem(entry(1)))?.systemData?.vehicles).toHaveLength(1);
+    vi.advanceTimersByTime(60 * 60_000 - 1);
+    expect((await client.probeSystem(entry(1)))?.systemData).toBeUndefined();
+  });
+
   it("rules a system out elsewhere, and for five minutes after a probe without an area", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
