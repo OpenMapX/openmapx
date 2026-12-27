@@ -333,3 +333,22 @@ describe("prepareTransitStart", () => {
     expect((pkg.itinerary as Record<string, unknown>).refreshToken).toBe("rotating-secret");
   });
 });
+
+it("takes the ride's reported crowding and its own source from the same journey request", async () => {
+  const { client, fetched } = fakeClient(() => ({
+    data: { ...withStops(2).data, id: "t1", occupancy: "high" },
+    attributions: [{ sourceId: "rail", name: "Rail" }],
+    freshness: { hasRealtimeData: true, isStale: false, fetchedAt: "2026-06-01T10:00:00Z" },
+  }));
+  const result = await prepareTransitStart({
+    ...baseInput,
+    itinerary: itineraryWith(["t1"]),
+    client,
+  });
+  expect(fetched).toEqual(["t1"]);
+  expect(result.ok && result.startPackage.captures[0]?.occupancy).toEqual({
+    level: "high",
+    observedAtMs: Date.parse("2026-06-01T10:00:00Z"),
+    contributors: [{ sourceId: "rail", name: "Rail" }],
+  });
+});

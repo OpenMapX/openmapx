@@ -1,5 +1,6 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
+  captureResultContributors,
   contributorsForField,
   type FieldContributors,
   readCapturedContributors,
@@ -7,7 +8,8 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { selectStopPlatform } from "@openmapx/mobility-core/platform";
-import type { TransitPlatformEvidence } from "@openmapx/mobility-core/transit";
+import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
+import type { TransitPlatformEvidence, VehicleJourney } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { type ItineraryDates, stopsAreCurrent } from "./transitArrival";
 
@@ -40,6 +42,58 @@ export interface JourneyStopLike {
   delaySeconds?: number;
   canceled?: boolean;
   departed?: boolean;
+}
+
+export type JourneyOccupancy = NonNullable<TransitLegCapture["occupancy"]>;
+
+/** Same age bound as other live transit observations. */
+export const JOURNEY_OCCUPANCY_MAX_AGE_MS = 90_000;
+
+/** Keep only reported crowding from this trip. A forecast may be useful in the plan
+ * but fetching it again does not turn it into a measurement. */
+export function journeyOccupancy(
+  tripId: string,
+  { data, freshness, attributions }: MobilityEnvelope<VehicleJourney>,
+): JourneyOccupancy | undefined {
+  if (
+    data?.id !== tripId ||
+    !freshness?.hasRealtimeData ||
+    freshness.isStale ||
+    freshness.isPartial ||
+    /forecast/i.test(data.serviceInfo?.occupancySource ?? "")
+  )
+    return undefined;
+
+  const service = data.serviceInfo;
+  const level = data.occupancy ?? service?.occupancy;
+  if (!level || !["low", "medium", "high", "overcrowded"].includes(level)) return undefined;
+
+  const fetchedAtMs = Date.parse(freshness.fetchedAt);
+  const observedAtMs = Date.parse(
+    service?.occupancyUpdatedAt ?? freshness.dataAsOf ?? freshness.fetchedAt,
+  );
+  const lag = fetchedAtMs - observedAtMs;
+  if (!Number.isFinite(lag) || observedAtMs < 0 || lag < 0 || lag > JOURNEY_OCCUPANCY_MAX_AGE_MS)
+    return undefined;
+
+  const source =
+    service?.occupancy === level &&
+    (service.contributors !== undefined || service.fieldContributors !== undefined)
+      ? service
+      : data;
+  return {
+    level,
+    observedAtMs,
+    contributors: contributorsForField(
+      {
+        contributors: captureResultContributors(source, attributions ?? []),
+        fieldContributors: readCapturedFieldContributors(
+          "fieldContributors" in source ? source.fieldContributors : undefined,
+        ),
+      },
+      "occupancy",
+    ),
+  };
 }
 
 /** Bind indexed overrides before the ridden slice loses the original stop indices. */
@@ -187,6 +241,7 @@ export function captureTransitLegStops(
   legs: readonly CapturableLeg[],
   journeysByTripId: Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
   capturedAtMs: number,
+  occupancyByTrip?: ReadonlyMap<string, JourneyOccupancy>,
 ): TransitLegCapture[] {
   const captures: TransitLegCapture[] = [];
   legs.forEach((leg, legIndex) => {
@@ -228,6 +283,7 @@ export function captureTransitLegStops(
       tripId: leg.tripId,
       capturedAtMs,
       status: sliced.length > 0 ? "captured" : "missing",
+      occupancy: sliced.length ? occupancyByTrip?.get(leg.tripId) : undefined,
       stops: sliced.map(copyStop),
     });
   });
@@ -244,8 +300,9 @@ export function refreshTransitCaptures(
   legs: readonly CapturableLeg[],
   journeys: Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
   nowMs: number,
+  occupancyByTrip?: ReadonlyMap<string, JourneyOccupancy>,
 ): TransitLegCapture[] {
-  const updates = captureTransitLegStops(legs, journeys, nowMs);
+  const updates = captureTransitLegStops(legs, journeys, nowMs, occupancyByTrip);
   return captures.map((capture) => {
     const next = updates.find(
       (c) =>
@@ -262,6 +319,12 @@ export function refreshTransitCaptures(
     return {
       ...capture,
       capturedAtMs: nowMs,
+      occupancy:
+        next.occupancy &&
+        capture.occupancy &&
+        next.occupancy.observedAtMs < capture.occupancy.observedAtMs
+          ? capture.occupancy
+          : next.occupancy,
       stops: capture.stops.map((stop, i) => {
         const {
           expectedArrival: _arrival,

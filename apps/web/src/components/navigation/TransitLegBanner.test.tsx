@@ -28,10 +28,11 @@ const journeyStops = [
   { stopId: "s3", name: "Alight", lat: 0, lng: 0.004 },
 ];
 
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
-import { showTransitTrip } from "@/test/trips";
+import { moveTrip, showTransitTrip } from "@/test/trips";
 import { TransitLegBanner } from "./TransitLegBanner";
 
 /** A leg on a fresh geometry array, so its index is genuinely built here. */
@@ -331,4 +332,72 @@ describe("TransitLegBanner get-off alarm", () => {
     rerender(<TransitLegBanner leg={other} legIndex={0} transitProgress={approaching()} />);
     expect(playAlarmTone).toHaveBeenCalledTimes(2);
   });
+});
+
+it("shows and credits only the current ride's recent observation, then returns to planned crowding", () => {
+  vi.useFakeTimers();
+  try {
+    const leg = { ...freshLeg(), occupancy: "low" as const };
+    const progress = progressAt(0.0002);
+    const occupancy = {
+      level: "high" as const,
+      observedAtMs: Date.now(),
+      contributors: [{ sourceId: "capacity", name: "Passenger counts" }],
+    };
+    showTransitTrip(tripAlong(leg), {
+      transitCaptures: [
+        {
+          legIndex: 0,
+          tripId: "t:1",
+          status: "captured",
+          capturedAtMs: 0,
+          stops: journeyStops,
+          occupancy,
+        },
+      ],
+    });
+    const credits = () => JSON.stringify(useMapAttributionStore.getState().byLayer);
+    const { rerender } = render(
+      <TransitLegBanner leg={leg} legIndex={0} transitProgress={progress} />,
+    );
+    expect(screen.getByLabelText("highOccupancy")).toBeTruthy();
+    expect(credits()).toContain("Passenger counts");
+    rerender(
+      <TransitLegBanner
+        leg={leg}
+        legIndex={0}
+        transitProgress={{ ...progress, currentLegIndex: 2 }}
+      />,
+    );
+    expect(screen.getByLabelText("lowOccupancy")).toBeTruthy();
+    expect(credits()).not.toContain("Passenger counts");
+    const waiting = { ...progress, phase: "waiting-to-board" as const };
+    const starts = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    rerender(
+      <TransitLegBanner
+        leg={{ ...leg, startTime: starts(45) }}
+        legIndex={0}
+        transitProgress={waiting}
+      />,
+    );
+    expect(screen.getByLabelText("lowOccupancy")).toBeTruthy();
+    rerender(
+      <TransitLegBanner
+        leg={{ ...leg, startTime: starts(2) }}
+        legIndex={0}
+        transitProgress={waiting}
+      />,
+    );
+    expect(screen.getByLabelText("highOccupancy")).toBeTruthy();
+    act(() => moveTrip({ liveDataUnavailable: true }));
+    expect(screen.getByLabelText("lowOccupancy")).toBeTruthy();
+    act(() => moveTrip({ liveDataUnavailable: false }));
+    rerender(<TransitLegBanner leg={leg} legIndex={0} transitProgress={progress} />);
+    expect(screen.getByLabelText("highOccupancy")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(screen.getByLabelText("lowOccupancy")).toBeTruthy();
+    expect(credits()).not.toContain("Passenger counts");
+  } finally {
+    vi.useRealTimers();
+  }
 });

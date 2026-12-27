@@ -23,6 +23,8 @@ import {
   buildTransitNavigationPackage,
   fetchTransitStopArea,
   fetchVehicleJourney,
+  type JourneyOccupancy,
+  journeyOccupancy,
   journeyStopsWithContributors,
 } from "@openmapx/core/navigation/api";
 import type { TransitStopArea, TripItinerary } from "@openmapx/mobility-core/transit";
@@ -93,12 +95,17 @@ export async function prepareTransitStart(
   const pool = { signal, concurrency: CAPTURE_CONCURRENCY };
   // What cannot be had is a result, not an error: a leg without its journey runs on
   // the schedule, and a stop without a shape is a circle around its point.
+  const occupancyByTrip = new Map<string, JourneyOccupancy>();
   const captures = await Promise.all([
     pMap(
       tripIds,
       (tripId) =>
         fetchVehicleJourney({ tripId }, client, request)
-          .then((envelope) => journeyStopsWithContributors(envelope.data))
+          .then((envelope) => {
+            const occupancy = journeyOccupancy(tripId, envelope);
+            if (occupancy) occupancyByTrip.set(tripId, occupancy);
+            return journeyStopsWithContributors(envelope.data);
+          })
           .catch(() => undefined),
       pool,
     ),
@@ -125,6 +132,7 @@ export async function prepareTransitStart(
     journey: input.journey,
     itinerary: input.itinerary,
     journeys,
+    occupancyByTrip,
     stopAreas,
     replanOptions: input.replanOptions,
     locale: input.locale,

@@ -391,4 +391,38 @@ describe("refreshing two rides", () => {
     expect(next.payload.refreshToken).toBe(NEW_TOKEN);
     expect(transitFullSnapshot(next).liveStatus.refresh).toBe("stale");
   });
+
+  it("refreshes the matching ride's crowding and exact credit without another request", async () => {
+    const current = twoRides();
+    const { stops } = nth(current.payload.startPackage.captures, 0);
+    const contributors = [{ sourceId: "load", name: "Passenger count" }];
+    const { client, calls } = fakeClient({
+      journey: async (path) => ({
+        data: {
+          id: path.endsWith("trip-1") ? "trip-1" : "another-trip",
+          stops,
+          occupancy: "medium",
+          contributors: [{ sourceId: "plan", name: "Planner" }],
+          fieldContributors: { occupancy: contributors },
+        },
+        freshness: {
+          isStale: false,
+          hasRealtimeData: true,
+          fetchedAt: new Date(now).toISOString(),
+          dataAsOf: new Date(now - 15_000).toISOString(),
+        },
+      }),
+    });
+    const next = apply(current, await service(client).request({ ...poll, session: current }));
+    expect(calls.map((c) => c.kind)).toEqual(["get", "get"]);
+    const captures = transitFullSnapshot(next).captures;
+    expect(captures.map((c) => c.occupancy)).toEqual([
+      { level: "medium", observedAtMs: now - 15_000, contributors },
+      undefined,
+    ]);
+    const lacking = fakeClient({ journey: async () => ({ data: { stops } }) });
+    next.payload.refresh = { ...poll, status: "in-flight", attempts: 0 };
+    const again = apply(next, await service(lacking.client).request({ ...poll, session: next }));
+    expect(nth(again.payload.startPackage.captures, 0).occupancy).toBeUndefined();
+  });
 });

@@ -2,6 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 import { transitLegCaptureSchema } from "./mobileProtocol";
 import {
   captureTransitLegStops,
+  journeyOccupancy,
   journeyStopsWithContributors,
   refreshTransitCaptures,
   selectLegPlatform,
@@ -385,4 +386,64 @@ it("changes only realtime field evidence on a matching refresh", async () => {
     "stopId",
   ]);
   expect(refreshTransitCaptures(changed, legs, {}, 30)).toEqual(changed);
+});
+
+describe("journey crowding", () => {
+  const credit = [{ sourceId: "train", name: "Train" }];
+  const journey = {
+    id: "t",
+    name: "Train",
+    provider: "rail",
+    stops: [],
+    occupancy: "medium" as const,
+  };
+  const freshness = { fetchedAt: "2026-06-01T10:00:00Z", hasRealtimeData: true, isStale: false };
+  const envelope = { data: journey, freshness, attributions: credit };
+  it("prefers the source's own timestamp and the service field's receipt", () => {
+    const serviceInfo = {
+      occupancy: "low" as const,
+      occupancyUpdatedAt: "2026-06-01T09:59:30Z",
+      fieldContributors: { occupancy: [] },
+    };
+    expect(
+      journeyOccupancy("t", {
+        ...envelope,
+        data: { ...journey, occupancy: undefined, serviceInfo },
+      }),
+    ).toEqual({
+      level: "low",
+      observedAtMs: Date.parse(serviceInfo.occupancyUpdatedAt),
+      contributors: [],
+    });
+  });
+  it.each([
+    { isStale: true },
+    { isPartial: true },
+    { hasRealtimeData: false },
+    { dataAsOf: "bad" },
+    { dataAsOf: "2026-06-01T09:56:00Z" },
+    { dataAsOf: "2026-06-01T10:01:00Z" },
+  ])("ignores unusable freshness %j", (overrides) => {
+    expect(
+      journeyOccupancy("t", { ...envelope, freshness: { ...freshness, ...overrides } }),
+    ).toBeUndefined();
+  });
+  it("excludes forecasts and unsupported levels", () => {
+    const serviceInfo = { occupancySource: "opentransportdata.swiss/occupancy-forecast" };
+    expect(
+      journeyOccupancy("t", { ...envelope, data: { ...journey, serviceInfo } }),
+    ).toBeUndefined();
+    expect(
+      journeyOccupancy("t", { ...envelope, data: { ...journey, occupancy: "invalid" as never } }),
+    ).toBeUndefined();
+  });
+});
+
+it("keeps a newer crowding report through an older reply on the same ride", () => {
+  const legs = [{ tripId: "t", from: { stopId: "a" }, to: { stopId: "b" } }];
+  const stops = ["a", "b"].map((stopId) => ({ stopId, name: stopId, lat: 50, lng: 8 }));
+  const fresh = { level: "medium" as const, observedAtMs: 2000, contributors: [] };
+  const first = captureTransitLegStops(legs, { t: stops }, 0, new Map([["t", fresh]]));
+  const older = new Map([["t", { ...fresh, level: "low" as const, observedAtMs: 1000 }]]);
+  expect(refreshTransitCaptures(first, legs, { t: stops }, 0, older)[0]?.occupancy).toEqual(fresh);
 });

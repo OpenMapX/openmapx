@@ -386,6 +386,10 @@ web-to-native:session.prepare/startPackage/|1/captures?/[]/legIndex {"maximum":5
 web-to-native:session.prepare/startPackage/|1/captures?/[]/tripId {"maxLength":128,"type":"string"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/capturedAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/status {"enum":["captured","missing"],"type":"string"}
+web-to-native:session.prepare/startPackage/|1/captures?/[]/occupancy? {"type":"object"}
+web-to-native:session.prepare/startPackage/|1/captures?/[]/occupancy?/level {"enum":["low","medium","high","overcrowded"],"type":"string"}
+web-to-native:session.prepare/startPackage/|1/captures?/[]/occupancy?/observedAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
+web-to-native:session.prepare/startPackage/|1/captures?/[]/occupancy?/contributors {}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops {"maxItems":2000,"type":"array"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[] {"type":"object"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/contributors? {}
@@ -769,6 +773,10 @@ web-to-native:session.replace/startPackage/|1/captures?/[]/legIndex {"maximum":5
 web-to-native:session.replace/startPackage/|1/captures?/[]/tripId {"maxLength":128,"type":"string"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/capturedAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/status {"enum":["captured","missing"],"type":"string"}
+web-to-native:session.replace/startPackage/|1/captures?/[]/occupancy? {"type":"object"}
+web-to-native:session.replace/startPackage/|1/captures?/[]/occupancy?/level {"enum":["low","medium","high","overcrowded"],"type":"string"}
+web-to-native:session.replace/startPackage/|1/captures?/[]/occupancy?/observedAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
+web-to-native:session.replace/startPackage/|1/captures?/[]/occupancy?/contributors {}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops {"maxItems":2000,"type":"array"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[] {"type":"object"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/contributors? {}

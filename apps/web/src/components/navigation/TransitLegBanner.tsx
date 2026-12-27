@@ -13,6 +13,7 @@ import type { TransitTransfer } from "@openmapx/core/navigation";
 import {
   expectedArrivalMs,
   isApproachingTransitAlight,
+  JOURNEY_OCCUPANCY_MAX_AGE_MS,
   selectLegPlatform,
 } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
@@ -23,6 +24,7 @@ import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicat
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
 import { TransitDataStatus } from "@/components/panels/transit/TransitDataStatus";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
@@ -63,7 +65,6 @@ export function TransitLegBanner({
 }) {
   const t = useTranslations("navigation");
   const tt = useTranslations("transit");
-  const now = useNow(30_000);
   const isTransitLeg = leg.mode !== "walking" && !!leg.route;
   const endLabels = useTripEndLabels();
   const line = leg.route?.shortName || leg.route?.longName || "";
@@ -73,6 +74,7 @@ export function TransitLegBanner({
   const capture = captures.find(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
   );
+  const now = useNow(capture?.occupancy ? 5_000 : 30_000);
   const legStops = capture?.stops ?? [];
   const cursor = transitProgress?.stopCursor ?? 1;
   const nextStopName = legStops[cursor]?.name ?? null;
@@ -95,7 +97,25 @@ export function TransitLegBanner({
   // Show the vehicle's destination sign when it adds information beyond the
   // alight stop already named in the title.
   const headsign = leg.headsign && leg.headsign !== leg.to.name ? leg.headsign : undefined;
-  const { occupancy } = leg;
+  const liveUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
+  const observation = capture?.occupancy;
+  const plannedAt = leg.serviceInfo?.occupancyUpdatedAt;
+  // A vehicle can work another service before this one starts.
+  const boardingSoon =
+    transitProgress?.phase === "waiting-to-board" &&
+    Math.abs(Date.parse(leg.startTime) - now) <= 5 * 60_000;
+  const recent =
+    observation &&
+    !liveUnavailable &&
+    isTransitLeg &&
+    !leg.cancelled &&
+    transitProgress?.currentLegIndex === legIndex &&
+    (departed || boardingSoon) &&
+    (!plannedAt || observation.observedAtMs >= Date.parse(plannedAt)) &&
+    observation.observedAtMs <= now &&
+    now - observation.observedAtMs <= JOURNEY_OCCUPANCY_MAX_AGE_MS;
+  const occupancy = recent ? observation.level : leg.occupancy;
+  useMapAttributions("nav-ride-occupancy", recent ? observation.contributors : []);
   // Specific vehicle identity ("RE 10123, DB Regio") to find the right train.
   const identity = [trainLabel(leg), leg.operatorName].filter(Boolean).join(", ");
   // Bus-stop signage code, shown while boarding when there's no platform.
@@ -179,7 +199,18 @@ export function TransitLegBanner({
         trailing={
           isTransitLeg && (occupancy || leg.bikesAllowed || leg.wheelchairAccessible) ? (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-              {occupancy && <OccupancyIndicator level={occupancy} size={24} />}
+              {occupancy && (
+                <Box
+                  sx={{
+                    display: "flex",
+                    bgcolor: "background.paper",
+                    borderRadius: RADIUS.full,
+                    p: 0.5,
+                  }}
+                >
+                  <OccupancyIndicator level={occupancy} size={24} />
+                </Box>
+              )}
               {leg.bikesAllowed && (
                 <Tooltip title={t("bikesAllowed")} placement="left" arrow>
                   <DirectionsBikeIcon aria-label={t("bikesAllowed")} fontSize="small" />

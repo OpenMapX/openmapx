@@ -17,9 +17,13 @@ describe("fetchJourneyCaptures", () => {
       },
     } as unknown as ApiClient;
 
-    await expect(fetchJourneyCaptures(["trip-b", "trip-a"], client, OPTIONS)).resolves.toEqual({
-      "trip-a": [{ stopId: "stop-trip-a" }],
-      "trip-b": [{ stopId: "stop-trip-b" }],
+    await expect(
+      fetchJourneyCaptures(["trip-b", "trip-a"], client, OPTIONS),
+    ).resolves.toMatchObject({
+      journeys: {
+        "trip-a": [{ stopId: "stop-trip-a" }],
+        "trip-b": [{ stopId: "stop-trip-b" }],
+      },
     });
   });
 
@@ -34,10 +38,12 @@ describe("fetchJourneyCaptures", () => {
 
     await expect(
       fetchJourneyCaptures(["trip-a", "trip-b", "trip-c"], client, OPTIONS),
-    ).resolves.toEqual({
-      "trip-a": [{ stopId: "stop-trip-a" }],
-      "trip-b": undefined,
-      "trip-c": [{ stopId: "stop-trip-c" }],
+    ).resolves.toMatchObject({
+      journeys: {
+        "trip-a": [{ stopId: "stop-trip-a" }],
+        "trip-b": undefined,
+        "trip-c": [{ stopId: "stop-trip-c" }],
+      },
     });
   });
 
@@ -46,8 +52,10 @@ describe("fetchJourneyCaptures", () => {
       get: async () => ({ data: { stops: "invalid" } }),
     } as unknown as ApiClient;
 
-    await expect(fetchJourneyCaptures(["trip-a"], client, OPTIONS)).resolves.toEqual({
-      "trip-a": undefined,
+    await expect(fetchJourneyCaptures(["trip-a"], client, OPTIONS)).resolves.toMatchObject({
+      journeys: {
+        "trip-a": undefined,
+      },
     });
   });
 });
