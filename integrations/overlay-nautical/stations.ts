@@ -30,7 +30,6 @@ import {
   type HttpClient,
   type Logger,
   snapshotContributors,
-  withContributors,
 } from "@openmapx/integration-framework";
 import { loadIwlsStations } from "@openmapx/integration-knowledge-tides-canada/catalog";
 import { loadIocStations } from "@openmapx/integration-knowledge-tides-ioc/catalog";
@@ -119,9 +118,12 @@ async function loadNetwork(
     log.warn(`${label} station list unavailable`);
     throw error;
   }
-  const captured = stations.map((station) =>
-    withContributors({ ...station, network }, stationContributors(network)),
-  );
+  const credits = stationContributors(network);
+  const captured: MergedTideStation[] = stations.map((station) => ({
+    ...station,
+    network,
+    contributors: credits.slice(),
+  }));
   await writer.set(cacheKey, captured, CATALOG_TTL);
   return captured;
 }
@@ -322,6 +324,11 @@ export async function loadAllTideStations(
   return { stations, unavailable };
 }
 
+const EARTH_RADIUS_KM = 6371;
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+const BOUND_EPS_DEG = 1e-9;
+
 /**
  * Merge a list of stations with proximity-based dedup. When two stations from
  * different networks fall within `maxKm`, the lower-ranked one (per
@@ -335,18 +342,55 @@ export function dedupTideStations(stations: MergedTideStation[], maxKm = 0.5): M
   const seenIds = new Set<string>();
   const kept: MergedTideStation[] = [];
   // A degree of latitude spans over 110 km. Any match must be in the
-  // same or an adjacent band. Longitude stays unrestricted, even at the
-  // poles and the antimeridian. Only the exact distance decides a match.
+  // same or an adjacent band. Exact lat/lng bounds prune distant pairs before
+  // haversineKm while preserving polar and antimeridian exactness.
   const bandHeight = Math.max(maxKm / 100, 0.001);
+  const maxLatDeg =
+    maxKm >= 0 && Number.isFinite(maxKm)
+      ? (maxKm / EARTH_RADIUS_KM) * RAD_TO_DEG + BOUND_EPS_DEG
+      : -1;
+  const sinHalfMax =
+    maxKm >= 0 && maxKm < Math.PI * EARTH_RADIUS_KM ? Math.sin(maxKm / (2 * EARTH_RADIUS_KM)) : 1;
   const bands = new Map<number, MergedTideStation[]>();
   for (const s of sorted) {
     const key = `${s.network}:${s.id}`;
     if (seenIds.has(key)) continue;
     seenIds.add(key);
     const band = Math.floor(s.lat / bandHeight);
-    const overlaps = [band - 1, band, band + 1].some((index) =>
-      bands.get(index)?.some((k) => haversineKm(s.lat, s.lng, k.lat, k.lng) <= maxKm),
-    );
+
+    let lngBoundComputed = false;
+    let useLngFilter = false;
+    let maxLngDeg = 180;
+
+    let overlaps = false;
+    for (let b = band - 1; b <= band + 1; b++) {
+      const list = bands.get(b);
+      if (!list) continue;
+      for (const k of list) {
+        if (maxLatDeg >= 0 && Math.abs(s.lat - k.lat) > maxLatDeg) continue;
+        if (!lngBoundComputed) {
+          lngBoundComputed = true;
+          const maxAbsLat = Math.abs(s.lat) + maxLatDeg;
+          if (maxLatDeg >= 0 && maxAbsLat < 85 && sinHalfMax < 1 && s.lng >= -180 && s.lng <= 180) {
+            const ratio = sinHalfMax / Math.cos(maxAbsLat * DEG_TO_RAD);
+            if (ratio < 1) {
+              maxLngDeg = 2 * Math.asin(ratio) * RAD_TO_DEG + BOUND_EPS_DEG;
+              useLngFilter = maxLngDeg < 180;
+            }
+          }
+        }
+        if (useLngFilter) {
+          let dLng = Math.abs(s.lng - k.lng);
+          if (dLng > 180 && dLng <= 360) dLng = 360 - dLng;
+          if (dLng <= 180 && dLng > maxLngDeg) continue;
+        }
+        if (haversineKm(s.lat, s.lng, k.lat, k.lng) <= maxKm) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) break;
+    }
     if (overlaps) continue;
     kept.push(s);
     const nearby = bands.get(band);
