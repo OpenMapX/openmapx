@@ -391,6 +391,10 @@ export function TransitLegTimeline({
         const stops = street ? undefined : renderStops?.(leg, i);
         const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
+        // A walk starts at the platform the ride before it arrives at.
+        const startPlatform = !isWalk
+          ? legPlatform(leg, i, "departure")
+          : previous?.route && legPlatform(previous, i - 1, "arrival");
 
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: legs have no stable id
@@ -415,7 +419,7 @@ export function TransitLegTimeline({
               <StopRow onClick={onStopClick && (() => onStopClick(leg.from))}>
                 <PointName
                   name={i === 0 ? tripPlaceName(leg.from, originLabel) : leg.from.name}
-                  platform={!isWalk ? legPlatform(leg, i, "departure") : undefined}
+                  platform={startPlatform}
                   level={!isWalk ? leg.from.level : undefined}
                 />
               </StopRow>

@@ -26,6 +26,7 @@ describe("DELFI passenger platforms", () => {
     ["de:05315:11901:7:74", "87"],
     ["de:05315:19201:7:73", "81"],
     ["de:05316:21101:7:75", "80"],
+    ["de:05711:5500:92:94", "94"],
   ])("withholds the proven bad code at %s without inventing a replacement", (id, code) => {
     const place = {
       name: "Station",
@@ -48,6 +49,20 @@ describe("DELFI passenger platforms", () => {
     expect(
       normalizeStop(instance, { ...place, stopId: "de-DELFI_de:05334:1008" })?.platformCode,
     ).toBe(code);
+  });
+  it("keeps the signed codes of a region that counts others", () => {
+    const code = (stopId: string, track: string) =>
+      normalizeStop(instance, { name: "Station", lat: 50, lon: 6, stopId, track })?.platformCode;
+    expect(code("de-DELFI_de:05774:7000:94:G5", "G5")).toBe("G5");
+    expect(code("de-DELFI_de:05711:5500:92:94", "4")).toBe("4");
+    expect(code("de-DELFI_de:05711:5500:92:94", "Gl. 94")).toBeUndefined();
+    expect(code("de-DELFI_de:05334:1008:92:94", "94")).toBe("94");
+  });
+  it("reads a platform written with its word like the bare number", () => {
+    const at = (track: string, scheduledTrack: string) =>
+      motisPlaceToJourneyStop(instance, { name: "S", lat: 50, lon: 6, track, scheduledTrack });
+    expect(at("1", "Gl. 1")).toMatchObject({ platform: "1", scheduledPlatform: "1" });
+    expect(at("Gleis 12a", "Bus 2")).toMatchObject({ platform: "12a", scheduledPlatform: "Bus 2" });
   });
   it("extracts only validated DELFI station roots", () => {
     expect(delfiStationRoot("de-DELFI_de:05315:14201:7:73")).toBe("de:05315:14201");

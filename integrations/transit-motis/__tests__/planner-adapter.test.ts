@@ -205,6 +205,35 @@ describe("MOTIS planner request mapping", () => {
     ).toBeUndefined();
   });
 
+  it("takes only rides for cancelled, not the walk between two running trains", async () => {
+    const at = (name: string) => ({ name, lat: 52, lon: 8 });
+    const leg = (mode: string, routeShortName?: string, cancelled = false) => ({
+      mode,
+      routeShortName,
+      cancelled,
+      startTime: "2026-12-27T08:00:00Z",
+      endTime: "2026-12-27T08:10:00Z",
+      from: at("A"),
+      to: at("B"),
+    });
+    planMock.mockResolvedValueOnce({
+      data: {
+        itineraries: [
+          {
+            duration: 1800,
+            legs: [
+              leg("HIGHSPEED_RAIL", "ICE 654"),
+              leg("WALK", undefined, true),
+              leg("REGIONAL_RAIL", "RE82", true),
+            ],
+          },
+        ],
+      },
+    });
+    const mapped = await planTrip(instance, 1, 2, 3, 4, "2026-12-27", "08:00:00");
+    expect(mapped?.itineraries[0]?.legs.map((l) => l.cancelled)).toEqual([false, undefined, true]);
+  });
+
   it("maps transit-leg realtime metadata MOTIS otherwise drops", async () => {
     planMock.mockResolvedValue({
       data: {

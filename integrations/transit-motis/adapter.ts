@@ -39,6 +39,7 @@ import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import { appliesBetween, mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
+import { motisPlatform, motisTrack } from "@openmapx/mobility-core/motis-platform";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
 import type {
   Departure,
@@ -60,7 +61,7 @@ import type {
   VehicleJourneyStop,
 } from "@openmapx/mobility-core/transit";
 import { type AlternativeContext, alternativeReplacement } from "./alternative-itinerary.js";
-import { delfiTripIdentity, motisPlatform, quarantinedDelfiTrack } from "./delfi-platforms.js";
+import { delfiTripIdentity } from "./delfi-platforms.js";
 import { motisLegMode, uniqueModes } from "./mode-map.js";
 import { diversifyPlan, isRegional, type PlanQuery } from "./plan-diversity.js";
 import {
@@ -1141,7 +1142,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     distanceMeters: leg.distance,
     durationSeconds: leg.duration,
     realtime: leg.realTime,
-    cancelled: leg.cancelled,
+    // MOTIS marks some walks between two running trains as cancelled.
+    cancelled: isTransit ? leg.cancelled : undefined,
     interlineWithPrevious: leg.interlineWithPreviousLeg,
     bikesAllowed: leg.bikesAllowed,
     wheelchairAccessible:
@@ -1559,8 +1561,8 @@ export function motisPlaceToJourneyStop(
     lat: place.lat,
     lng: place.lon,
     ...motisPlatform(place),
-    ...((place.scheduledTrack && !motisPlatform(place).scheduledPlatform) ||
-    (place.track && quarantinedDelfiTrack(place.stopId, place.track) === undefined)
+    ...((place.scheduledTrack && !motisTrack(place.stopId, place.scheduledTrack)) ||
+    (place.track && !motisTrack(place.stopId, place.track))
       ? { platformQuarantined: true }
       : {}),
     scheduledArrival: place.scheduledArrival ?? undefined,
