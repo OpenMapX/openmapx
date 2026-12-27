@@ -90,6 +90,8 @@ Only in a source checkout, `pnpm openmapx compose release --clear` renders witho
 
 `OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
 
+`OSM_REFRESH_CRON` downloads the street extract for this region on a schedule. It is off by default. Check [which services follow and which need a build](./preparing-data.md#refresh-the-extract-on-a-schedule) before turning it on.
+
 ## Data paths
 
 All paths below are relative to the instance directory. `openmapx init` sets `OPENMAPX_HOST_DIR` to its absolute host path and `UID` and `GID` to its owner's IDs. Run stack commands as that [non-root owner](./requirements.md#host-access).
