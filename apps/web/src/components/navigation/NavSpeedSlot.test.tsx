@@ -49,8 +49,9 @@ const measure = (mps: number, atMs = Date.now()) =>
 it("shows the speed in the chosen unit, also on a road without a known limit", () => {
   measure(13.4);
   const { rerender } = render(<NavSpeedSlot isMobile sheetClearance={0} />);
-  expect(screen.getByRole("img", { name: "Your speed: 48 km/h" })).toBeVisible();
-  expect(screen.getByRole("img", { name: "Over the speed limit of 30 km/h" })).toBeVisible();
+  const speed = screen.getByRole("img", { name: "Your speed: 48 km/h" });
+  const limit = screen.getByRole("img", { name: "Over the speed limit of 30 km/h" });
+  expect([speed, limit].map((badge) => getComputedStyle(badge).width)).toEqual(["56px", "56px"]);
 
   useSettingsStore.setState({ units: "imperial" });
   useNavigationStore.setState({ currentSpeedLimit: null });

@@ -13,7 +13,7 @@ interface Props {
   size?: number;
 }
 
-export function CurrentSpeedBadge({ speedMps, units, over = false, size = 64 }: Props) {
+export function CurrentSpeedBadge({ speedMps, units, over = false, size = 56 }: Props) {
   const t = useTranslations("navigation");
   const [factor, unit] = units === "imperial" ? [2.23694, "mph"] : [3.6, "km/h"];
   const speed = Math.round(speedMps * factor);
