@@ -13,6 +13,8 @@ vi.mock("../../src/db/index", () => ({
   },
 }));
 
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime";
+import { withDataExecutionScope } from "../../src/jobs/execution/worker-scope";
 import { writeOvertureRelease } from "../../src/jobs/overture/release-state";
 import {
   recordFetchOutcome,
@@ -116,6 +118,31 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await state.db.sql`SELECT region, name FROM data_manager.feed_state`).toEqual([
         { region: "de", name: "kept" },
       ]);
+    });
+
+    it("rolls back a timed-out cleanup when a row lock clears", async () => {
+      await state.db.sql`INSERT INTO data_manager.feed_state (region, name, status)
+        VALUES ('de', 'kept', 'active'), ('de', 'new', 'active')`;
+      await state.db.sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM data_manager.feed_state WHERE name = 'new' FOR UPDATE`;
+        const run = {
+          sql: state.db.sql,
+          signal: new AbortController().signal,
+        } as DataExecutionContext;
+        await expect(
+          withDataExecutionScope(run, () =>
+            removeUnpromotedFeeds([{ region: "de", name: "kept" }]),
+          ),
+        ).rejects.toThrow();
+      });
+      // Wait for earlier writers to settle before checking that the row survived.
+      await state.db.sql.begin(async (tx) => {
+        await tx`LOCK TABLE data_manager.feed_state IN SHARE MODE`;
+        expect(await tx`SELECT name FROM data_manager.feed_state ORDER BY name`).toEqual([
+          { name: "kept" },
+          { name: "new" },
+        ]);
+      });
     });
 
     it("refuses a feed status outside the closed set", async () => {
