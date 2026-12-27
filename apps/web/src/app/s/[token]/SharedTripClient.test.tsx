@@ -58,7 +58,16 @@ const visible = (seen: boolean) => act(async () => focusManager.setFocused(seen)
 /** Opens the page, which has nothing of the trip before the server has answered. */
 async function open(trip: unknown = active, locale: "en" | "de" = "en") {
   if (trip) answering(trip);
-  const client = createTestQueryClient();
+  const { client, page } = show(locale);
+  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.getByRole("status")).toHaveAccessibleName(
+    (locale === "en" ? en : de).common.loading,
+  );
+  await pass(0);
+  return { ...page, client };
+}
+
+function show(locale: "en" | "de", client = createTestQueryClient()) {
   const page = render(
     <NextIntlClientProvider
       locale={locale}
@@ -70,12 +79,7 @@ async function open(trip: unknown = active, locale: "en" | "de" = "en") {
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
-  expect(screen.queryByRole("heading")).toBeNull();
-  expect(screen.getByRole("status")).toHaveAccessibleName(
-    (locale === "en" ? en : de).common.loading,
-  );
-  await pass(0);
-  return { ...page, client };
+  return { client, page };
 }
 
 beforeEach(() => {
@@ -210,6 +214,15 @@ describe("asking for news", () => {
   it("measures that time by its own clock, which may be ahead of the traveller's", async () => {
     await open({ ...arrived, arrivedAt: iso(-180) });
     await pass(100);
+    answering(active);
+    await pass(20);
+    expect(screen.getByRole("heading")).toHaveTextContent("Alex is on the way");
+  });
+
+  it("asks again about an arrival that it did not hear of itself", async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(["shared-trip", TOKEN], arrived);
+    show("en", client);
     answering(active);
     await pass(20);
     expect(screen.getByRole("heading")).toHaveTextContent("Alex is on the way");

@@ -33,7 +33,7 @@ export function NavigationSessionResumeDialog({ offer, coverage, onResume, onDis
         ? t("offlineRouteLineOnly")
         : t("offlineMapNotDownloaded");
 
-  const { arrivedAtParking, title, route } = offer;
+  const { arrivedAtParking, shared, title, route } = offer;
   const details = route
     ? [formatMeasurementDistance(route.distance, units, locale), coverageText]
     : [];
@@ -60,6 +60,11 @@ export function NavigationSessionResumeDialog({ offer, coverage, onResume, onDis
                     {detail}
                   </Typography>
                 ),
+            )}
+            {shared && (
+              <Typography variant="body2" sx={{ mt: 1 }}>
+                {t("shareArrival.resumes")}
+              </Typography>
             )}
             {offline && (
               <Alert severity="info" sx={{ mt: 2 }}>

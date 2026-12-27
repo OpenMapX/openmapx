@@ -28,12 +28,15 @@ vi.mock("./navMenuRows", async (importOriginal) => ({
   OverlayToggleRow: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
+vi.mock("./ShareArrival", () => ({ ShareArrivalRow: () => <li>share</li> }));
+
 import { NavMenu } from "./NavMenu";
 
 const baseProps = {
   onOpenDirections: () => {},
   onOpenStops: () => {},
   onOverview: () => {},
+  onShareArrival: () => {},
   onOpenSettings: () => {},
 };
 

@@ -263,6 +263,15 @@ describe("a trip that is not wanted any more", () => {
       },
     );
 
+    it("ends the share of another account after the arrival too", async () => {
+      const foreign = { ...sharing, ownerId: "you" };
+      const arrived = { ...kept.session, status: "arrived" as const };
+      store.kept = { ...kept, session: { ...arrived, sharing: foreign } };
+      expect(await savedTripOf("me", signal)).toMatchObject({ ownerId: "me" });
+      await settle();
+      expect(told).toEqual([ended]);
+    });
+
     it("tells them nothing while the trip can still go on", async () => {
       await savedTripOf("me", signal);
       await forgetSavedTrip({ ...session, sessionId: "before" });

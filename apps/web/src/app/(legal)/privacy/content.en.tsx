@@ -86,6 +86,15 @@ export default function PrivacyContent(props: PolicyProps) {
           last accepted position until navigation ends, with a 24-hour expiry.
         </p>
         <p>
+          <strong>Sharing your arrival.</strong> If you share your arrival during navigation, your
+          device sends your position, destination, means of transport and arrival time to this
+          server about every 20 seconds, until the trip ends or you stop sharing. Anyone with the
+          link can see and copy them, together with the name of your account. We hold only the
+          latest state, in memory and for up to one hour after the last update, and write it to no
+          database and no backup. If your device loses its connection, your last position stays
+          visible for up to one hour.
+        </p>
+        <p>
           Location and microphone access are optional (consent, Art. 6(1)(a) GDPR). Stop navigation
           or revoke permission in browser or system settings. With foreground access alone, guidance
           can pause when the screen locks.

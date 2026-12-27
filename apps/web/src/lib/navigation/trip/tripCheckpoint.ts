@@ -150,21 +150,21 @@ function clearSavedTrip(): Promise<void> {
 /** Removes a trip that nobody goes on with. */
 async function discard({ session }: SavedTrip): Promise<void> {
   await clearSavedTrip();
-  endShareOf(session);
+  if (isShared(session)) endShareOf(session);
 }
 
 /**
  * The people who follow the trip are told that it is over if the server can be
  * reached now; otherwise its share runs out there by itself.
  */
-function endShareOf(session: MobileNavigationSession): void {
-  if (session.sharing && isShared(session))
-    void endSharedTrip(session.sharing.publishKey, apiClient).catch(() => undefined);
+function endShareOf({ sharing }: MobileNavigationSession): void {
+  if (sharing) void endSharedTrip(sharing.publishKey, apiClient).catch(() => undefined);
 }
 
 /**
  * The saved trip as its account may go on with it: a share that somebody else
  * made of it while signed in here ends, so the trip never tells their followers more.
+ * Also after the arrival, of which they may not have heard.
  */
 async function readOwnTrip(): Promise<SavedTrip | null> {
   const saved = await readSavedTrip();

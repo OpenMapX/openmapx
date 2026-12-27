@@ -116,6 +116,18 @@
       "threeDView": "3D-Ansicht",
       "settings": "Einstellungen"
     },
+    "shareArrival": {
+      "title": "Ankunft teilen",
+      "sharing": "Deine Ankunft wird geteilt",
+      "explanation": "Alle mit dem Link sehen deinen Namen, wo du bist, wie und wohin du unterwegs bist und wann du ankommst. Das Teilen endet, wenn du ankommst, die Navigation beendest oder es hier stoppst. Verliert dein Gerät die Verbindung, kann dein letzter Standort noch bis zu einer Stunde sichtbar bleiben.",
+      "linkReady": "Das ist dein Link. Solange du unterwegs bist, findest du ihn hier wieder.",
+      "stop": "Teilen beenden",
+      "stopFailed": "Das Teilen konnte nicht beendet werden. Bitte versuche es erneut.",
+      "lost": "Deine Ankunft wird nicht mehr geteilt.",
+      "outdated": "Deine geteilte Ankunft wird nicht mehr aktualisiert. Um sie zu teilen, aktualisiere die App oder den Server.",
+      "resumes": "Wenn du die Route fortsetzt, wird deine Ankunft wieder geteilt.",
+      "shareAgain": "Erneut teilen"
+    },
     "rerouteFailed": "Keine neue Route gefunden. Wird erneut versucht…",
     "offlineRouteContinuation": "Die Route kann offline fortgesetzt werden.",
     "resumeRouteContinuation": "Setze die Navigation dort fort, wo du aufgehört hast.",

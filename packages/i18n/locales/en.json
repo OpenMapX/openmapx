@@ -116,6 +116,18 @@
       "threeDView": "3D view",
       "settings": "Settings"
     },
+    "shareArrival": {
+      "title": "Share arrival",
+      "sharing": "Your arrival is being shared",
+      "explanation": "Anyone with the link sees your name, where you are, how you travel, where you are going and when you will arrive. Sharing ends when you arrive, end the trip or stop it here. If your device loses its connection, your last position can stay visible for up to an hour.",
+      "linkReady": "This is your link. You can open it here again during the trip.",
+      "stop": "Stop sharing",
+      "stopFailed": "Could not stop sharing. Please try again.",
+      "lost": "Your arrival is no longer shared.",
+      "outdated": "Your shared arrival is no longer updated. To share it, update the app or the server.",
+      "resumes": "If you resume, your arrival is shared again.",
+      "shareAgain": "Share again"
+    },
     "rerouteFailed": "Couldn't find a new route. Retrying…",
     "offlineRouteContinuation": "Route continuation is available offline.",
     "resumeRouteContinuation": "Continue guidance where you left off.",

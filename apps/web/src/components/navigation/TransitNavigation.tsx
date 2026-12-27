@@ -26,6 +26,7 @@ import { useTransitWalkRepair } from "@/lib/navigation/useTransitWalkRepair";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { PageTripRuntime } from "./PageTripRuntime";
+import { ShareArrival } from "./ShareArrival";
 import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 import { TransitArrivalCard } from "./TransitArrivalCard";
@@ -59,6 +60,7 @@ export function TransitNavigation() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const bannerClearance = useMapObstructionExtent("transit-nav-banner");
   const [bannerEl, setBannerEl] = useState<HTMLDivElement | null>(null);
@@ -122,7 +124,11 @@ export function TransitNavigation() {
   );
 
   const menu = (
-    <TransitNavMenu onOverview={handleOverview} onOpenSettings={() => setSettingsOpen(true)} />
+    <TransitNavMenu
+      onOverview={handleOverview}
+      onShareArrival={() => setShareOpen(true)}
+      onOpenSettings={() => setSettingsOpen(true)}
+    />
   );
   // Desktop reveals the menu with a chevron; mobile drags the sheet up.
   const desktopMenuToggle = (
@@ -287,6 +293,11 @@ export function TransitNavigation() {
       <TransitAlternativesDialog
         open={alternativesOpen}
         onClose={() => setAlternativesOpen(false)}
+      />
+      <ShareArrival
+        open={shareOpen}
+        onOpen={() => setShareOpen(true)}
+        onClose={() => setShareOpen(false)}
       />
       <NavigationSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </Box>

@@ -79,6 +79,14 @@ When you drive, a new route starts in your direction of travel if your device re
 
 Use **Search along route** to look up to 25 km ahead. **By road** shows a detour calculated using your remaining itinerary. A straight-line estimate cannot establish road access. Check whether the entrance is known. **Add** replans from your current position and keeps your other stops in order.
 
+### Share your arrival
+
+While you follow a trip on the road or by public transport, sign in, open the navigation menu and choose **Share arrival → Create link**. Anyone with the link sees the name of your account, where you are, how you travel, where you are going and when you will arrive. They need no account.
+
+A sign next to the button that ends navigation shows that you are sharing. Open **Your arrival is being shared** in the menu to find the link again or to choose **Stop sharing**. Sharing also ends when you arrive, end the trip, sign out or share another trip. If you change accounts during a trip, sharing ends and the trip goes on. If OpenMapX offers to resume an interrupted trip that you shared, resuming shares it again and discarding it ends sharing.
+
+Your device sends its position about every 20 seconds, in the installed app also with the screen locked. If it loses its connection, people with the link see your last known position and its time for up to an hour. The server keeps only the latest position, in memory, and never writes it down. If the server restarts, sharing ends, and OpenMapX asks whether you want to share again.
+
 ## Sharing a route
 
 Sign in and choose **Share → Create share link** for a ground or transit route. Review the stop coordinates before creating the link. Anyone with the link can read those points, travel mode, times and route preferences. OpenMapX also shows place identifiers, verified names and entrances where the source allows it. Your saved trip name and personal notes stay private. Check appointments, visit durations and accessibility settings before sharing.

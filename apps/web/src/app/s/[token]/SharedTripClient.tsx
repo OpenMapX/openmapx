@@ -54,9 +54,12 @@ async function loadTrip(token: string, signal: AbortSignal): Promise<PublicTrip 
 
 /** What people with the link see of a trip while it is shared. The page itself carries none of it. */
 export function SharedTripClient({ token }: { token: string }) {
-  const t = useTranslations("share");
-  /** The last arrival, and when this page first heard of it: its clock may differ from the traveller's. */
-  const arrival = useRef({ at: "", heardAt: 0 });
+  const tShare = useTranslations("share");
+  /**
+   * The last arrival, and when this page first heard of it: its clock may differ from
+   * the traveller's. Until it has asked itself, an arrival it finds is no final one.
+   */
+  const arrival = useRef({ at: "", heardAt: Number.POSITIVE_INFINITY });
   /**
    * Whether there can be news. An arrival by public transport can be undone for a
    * moment, so it counts only once an answer from after that moment still says so.
@@ -86,8 +89,8 @@ export function SharedTripClient({ token }: { token: string }) {
   if (query.data === null) notFound();
 
   return (
-    <SharedPageFrame title={t("sharedTrip")}>
-      <QueryState query={query} errorMessage={t("unavailable")}>
+    <SharedPageFrame title={tShare("sharedTrip")}>
+      <QueryState query={query} errorMessage={tShare("unavailable")}>
         {(trip) =>
           trip && (
             <>

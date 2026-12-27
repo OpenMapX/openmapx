@@ -36,6 +36,7 @@ import { NavSpeedLimitSlot } from "./NavSpeedLimitSlot";
 import { NavStatusSlot } from "./NavStatusSlot";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { RouteSearchControl } from "./RouteSearchControl";
+import { ShareArrival } from "./ShareArrival";
 import { TripStopsDialog } from "./TripStopsDialog";
 
 interface Props {
@@ -72,7 +73,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
   // A reloaded page gets the last failure of a session that went on without it.
   const [knownRerouteFailure] = useState(rerouteFailedNonce);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<"directions" | "stops" | "settings" | null>(null);
+  const [dialog, setDialog] = useState<"directions" | "stops" | "share" | "settings" | null>(null);
   const closeDialog = () => setDialog(null);
   // The picker of the search along the route lies over the banners at the top.
   const covered = useRouteSearchStore((s) => s.open) || dialog !== null;
@@ -115,11 +116,12 @@ export function GroundNavigationChrome({ coverage }: Props) {
 
   const navMenu = (
     <NavMenu
-      // Directions, Stops and Settings open a dialog over the sheet; leave the
+      // Directions, Stops, Share arrival and Settings open a dialog over the sheet; leave the
       // sheet expanded (don't collapse) so returning shows the menu correctly.
       // Collapsing while the dialog mounts corrupts the sheet's measured height.
       onOpenDirections={() => setDialog("directions")}
       onOpenStops={() => setDialog("stops")}
+      onShareArrival={() => setDialog("share")}
       onOpenSettings={() => setDialog("settings")}
       // Overview reveals the map, so collapse the sheet (no dialog to interfere).
       onOverview={() => {
@@ -293,6 +295,11 @@ export function GroundNavigationChrome({ coverage }: Props) {
         />
       )}
       <TripStopsDialog open={dialog === "stops"} onClose={closeDialog} units={units} />
+      <ShareArrival
+        open={dialog === "share"}
+        onOpen={() => setDialog("share")}
+        onClose={closeDialog}
+      />
       <NavigationSettingsDialog open={dialog === "settings"} onClose={closeDialog} />
     </Box>
   );
