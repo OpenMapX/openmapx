@@ -7,6 +7,7 @@ describe("savedFileName", () => {
     ["../../etc/passwd", "_.._etc_passwd"],
     ["C:\\temp\\a.txt", "C__temp_a.txt"],
     ["..", "openmapx"],
+    [" . trip plan.gpx . ", "trip plan.gpx"],
     ["", "openmapx"],
     [".gpx", "gpx"],
     ["a\u0000b\nc.gpx", "abc.gpx"],

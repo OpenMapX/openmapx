@@ -25,16 +25,21 @@ function isInvisible(char: string): boolean {
   );
 }
 
+/** What a name neither starts nor ends with. */
+const isEdge = (char: string | undefined) => char === "." || char?.trim() === "";
+
 /**
  * A name every phone can store: no path, nothing invisible, and short enough,
  * with its extension kept. The page and the app both apply it.
  */
 export function savedFileName(name: string): string {
-  const clean = Array.from(name)
-    .filter((char) => !isInvisible(char))
+  const chars = Array.from(name).filter((char) => !isInvisible(char));
+  while (isEdge(chars.at(-1))) chars.pop();
+  const first = chars.findIndex((char) => !isEdge(char));
+  const clean = chars
+    .slice(Math.max(first, 0))
     .join("")
-    .replace(/[\\/:*?"<>|]/g, "_")
-    .replace(/^[\s.]+|[\s.]+$/g, "");
+    .replace(/[\\/:*?"<>|]/g, "_");
   const dot = clean.lastIndexOf(".");
   const extension = dot > 0 && clean.length - dot <= MAX_EXTENSION_LENGTH ? clean.slice(dot) : "";
   let stem = "";
