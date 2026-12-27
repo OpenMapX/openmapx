@@ -361,8 +361,15 @@ it("requires a matching receipt and settled publication before releasing cancell
 });
 it("does not reserve a job for a refused request", async () => {
   const { ctx, send, resume } = interruptedSubmission();
-  send.mockImplementationOnce(async () => Response.json({ error: "busy" }, { status: 409 }));
-  await expect(resume()).rejects.toThrow("HTTP 409");
+  send.mockImplementationOnce(async () =>
+    Response.json(
+      { error: "Conflict", message: "configuration_maintenance_busy" },
+      { status: 409 },
+    ),
+  );
+  await expect(resume()).rejects.toThrow(
+    /HTTP 409\).*: another data job or a configuration change is in progress\. Try again/,
+  );
   expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
 });
 function updateFixture() {

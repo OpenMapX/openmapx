@@ -48,7 +48,7 @@ export function normalizeDiagnosticLine(line: string): string {
   return (
     line
       // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
-      .replace(/[\x80-\x9f\u200b\u200e\u200f\u2028\u2029\u2060\ufeff]+/g, "\u0000")
+      .replace(/[\x80-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, "\u0000")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
       .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, "\u0000")
       // Rejoin a disguised credential key only. Other controls must still separate tokens.
@@ -305,4 +305,27 @@ export function dataExecutionDiagnostic(value: string): { message: string; trunc
     bytes += width;
   }
   return { message, truncated: message.length < safe.length };
+}
+
+/** One line of a data job's message that is safe to show: it can quote the output of a script. */
+export function dataJobMessage(message: string): string {
+  // One line before anything is redacted: a line break can stand between a credential
+  // and its name, or within the name.
+  const lines = message.slice(0, MAX_DIAGNOSTIC_LINE_LENGTH).replace(/[\r\n]\s*/g, "\n");
+  const joined = normalizeDiagnosticLine(lines);
+  const line = dataExecutionDiagnostic(joined.replace(/\s+/g, " ")).message;
+  return scrubPersonalData(safeProcessDiagnostic(line), {}).trim().slice(0, 1024);
+}
+
+const BUSY_REASONS = new Map<string | undefined, string>([
+  ["DATA_JOB_RUNNING", "another data job is running. Try again when it has finished."],
+  [
+    "configuration_maintenance_busy",
+    "another data job or a configuration change is in progress. Try again when it has finished.",
+  ],
+]);
+
+/** Why Data Manager refused a request, from the message and the code of its answer. */
+export function dataRefusalMessage(message: string, code?: string): string {
+  return BUSY_REASONS.get(code) ?? BUSY_REASONS.get(message) ?? dataJobMessage(message);
 }
