@@ -7,6 +7,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useBackDismiss } from "@/lib/useBackDismiss";
+import { useDetailScroll } from "../panelScroll";
 import { useSearchBarClearance } from "../searchBarClearance";
 
 type PanelDetailHeaderProps =
@@ -45,7 +46,12 @@ export function PanelDetailHeader({ onBack, onClose, children }: PanelDetailHead
   const tc = useTranslations("common");
   const searchBarClearance = useSearchBarClearance();
   const backRef = useDetailFocus();
-  useBackDismiss(Boolean(onBack), () => onBack?.());
+  const leave = useDetailScroll(Boolean(onBack));
+  const back = () => {
+    leave();
+    onBack?.();
+  };
+  useBackDismiss(Boolean(onBack), back);
   return (
     <Box
       sx={{
@@ -60,7 +66,7 @@ export function PanelDetailHeader({ onBack, onClose, children }: PanelDetailHead
       }}
     >
       {onBack && (
-        <IconButton ref={backRef} size="small" onClick={onBack} aria-label={tc("back")}>
+        <IconButton ref={backRef} size="small" onClick={back} aria-label={tc("back")}>
           <ArrowBackIcon />
         </IconButton>
       )}

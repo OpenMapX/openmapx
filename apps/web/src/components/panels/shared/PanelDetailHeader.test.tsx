@@ -1,11 +1,12 @@
 import Box from "@mui/material/Box";
 import { HISTORY_STATE_KEY } from "@openmapx/core/storage-keys";
 import { en } from "@openmapx/i18n";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { useState } from "react";
 import { beforeEach, expect, it } from "vitest";
 import { settleHistory } from "@/test/history";
+import { PanelScrollContext, usePanelScroll } from "../panelScroll";
 import { PanelDetailHeader } from "./PanelDetailHeader";
 
 type View = "list" | "departures" | "trip";
@@ -37,6 +38,18 @@ function Panel() {
   );
 }
 
+function Shell() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const scroll = usePanelScroll(el);
+  return (
+    <Box ref={setEl} role="region" aria-label="Stop" tabIndex={-1}>
+      <PanelScrollContext.Provider value={scroll}>
+        <Panel />
+      </PanelScrollContext.Provider>
+    </Box>
+  );
+}
+
 const panel = () => screen.getByRole("region", { name: "Stop" });
 const pressed = (name: string) => {
   const button = screen.getByRole("button", { name });
@@ -52,9 +65,7 @@ beforeEach(() => {
   render(
     <NextIntlClientProvider locale="en" messages={en}>
       <input aria-label="Search" />
-      <Box role="region" aria-label="Stop" tabIndex={-1}>
-        <Panel />
-      </Box>
+      <Shell />
     </NextIntlClientProvider>,
   );
 });
@@ -95,6 +106,24 @@ it("moves the keyboard to the way back, and to the panel once the view is left",
   expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
   pressed("Back");
   expect(panel()).toHaveFocus();
+});
+
+it("shows each view from its top and returns to where its opener was scrolled to", async () => {
+  const scrollTo = (top: number) => fireEvent.scroll(panel(), { target: { scrollTop: top } });
+  scrollTo(430);
+  pressed("All departures");
+  expect(panel().scrollTop).toBe(0);
+  scrollTo(120);
+  pressed("M1");
+  expect(panel().scrollTop).toBe(0);
+  scrollTo(60);
+
+  pressed("Back");
+  await waitFor(() => expect(panel().scrollTop).toBe(120));
+  // A browser tells of every move, also of one a script made.
+  fireEvent.scroll(panel());
+  await systemBack();
+  await waitFor(() => expect(panel().scrollTop).toBe(430));
 });
 
 it("leaves the keyboard in a field outside the panel", () => {

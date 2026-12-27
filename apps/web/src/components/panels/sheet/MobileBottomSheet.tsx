@@ -28,6 +28,7 @@ import {
 import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useVisualViewport } from "@/lib/useVisualViewport";
+import { PanelScrollContext, usePanelScroll } from "../panelScroll";
 import { useSidebarFocus } from "../useSidebarFocus";
 import { SHEET_PART_STYLES, sheetChromeVars } from "./chrome";
 import { type Detent, type DetentConfig, detentIndex, snapSlots } from "./detents";
@@ -247,6 +248,9 @@ export function MobileBottomSheet({
   }, [host]);
 
   useMobilePanelFollowCap(id, obscured ? null : midPx);
+  const scroll = usePanelScroll(
+    (defined && host?.shadowRoot?.querySelector<HTMLElement>(".sheet-content")) || null,
+  );
 
   const snapTo = useCallback(
     (target: Detent, options?: { animate?: boolean }) => {
@@ -635,7 +639,7 @@ export function MobileBottomSheet({
               </span>
             )}
             <Box ref={setPeekEl} sx={contentSx}>
-              {children}
+              <PanelScrollContext.Provider value={scroll}>{children}</PanelScrollContext.Provider>
             </Box>
             <div slot="footer">
               {chromeFooter}

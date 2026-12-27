@@ -10,6 +10,7 @@ import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH, PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
+import { PanelScrollContext, usePanelScroll } from "./panelScroll";
 import { PLACE_DETENTS } from "./sheet/detents";
 import { DetailChromeContext } from "./sheet/mobileSheetShared";
 import { useDetailChrome } from "./useDetailChrome";
@@ -66,6 +67,7 @@ function DesktopDetail({ children }: { children: ReactNode }) {
   const navigating = useNavigationStore((s) => s.status !== "idle");
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   useMobilePanelHeightTracker("detail", el);
+  const scroll = usePanelScroll(el);
   const contextRailVisible =
     Boolean(activeSidebarId && activeSidebarId !== PANEL.PLACE) && !collapsed;
   // While navigating the card sits beside the guidance column instead; the
@@ -103,7 +105,7 @@ function DesktopDetail({ children }: { children: ReactNode }) {
         ...theme.applyStyles("dark", { bgcolor: "background.default" }),
       })}
     >
-      {children}
+      <PanelScrollContext.Provider value={scroll}>{children}</PanelScrollContext.Provider>
     </Paper>
   );
 }

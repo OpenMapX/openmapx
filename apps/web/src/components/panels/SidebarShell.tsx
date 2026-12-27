@@ -12,6 +12,7 @@ import { transitionFor } from "@/integration-api/runtime/theme";
 import { PANEL_WIDTH, SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
+import { PanelScrollContext, usePanelScroll } from "./panelScroll";
 import { type SearchBarClearance, SearchBarClearanceContext } from "./searchBarClearance";
 import { type DetentConfig, LIST_DETENTS } from "./sheet/detents";
 import { useSidebarFocus } from "./useSidebarFocus";
@@ -94,6 +95,7 @@ function DesktopSidebar({
   const [scrolled, setScrolled] = useState(false);
   const titleId = useId();
   const onKeyDown = useSidebarFocus(collapsed ? null : el, onDismiss);
+  const scroll = usePanelScroll(el);
   useMobilePanelHeightTracker("sidebar", el);
   useMapObstruction("sidebar", "left", collapsed ? null : PANEL_WIDTH);
 
@@ -137,7 +139,7 @@ function DesktopSidebar({
         <SearchBarClearanceContext.Provider
           value={searchBarClearance === "content" ? SEARCH_BAR_CLEARANCE : null}
         >
-          {children}
+          <PanelScrollContext.Provider value={scroll}>{children}</PanelScrollContext.Provider>
         </SearchBarClearanceContext.Provider>
         <span hidden id={titleId}>
           {ariaLabel}
