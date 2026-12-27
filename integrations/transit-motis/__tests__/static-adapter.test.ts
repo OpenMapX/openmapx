@@ -1108,9 +1108,10 @@ describe("MOTIS places without coordinates", () => {
   });
 
   it("offers each other ride once and never the ride itself", () => {
-    const ride = (routeShortName: string, minute: number, tripId: string) => ({
+    const ride = (displayName: string, minute: number, tripId: string) => ({
       mode: "LONG_DISTANCE",
-      routeShortName,
+      displayName,
+      routeShortName: displayName.replace(/ \(.*/, ""),
       tripId,
       from: placed,
       to: { ...placed, stopId: "c" },
@@ -1118,22 +1119,25 @@ describe("MOTIS places without coordinates", () => {
       endTime: `2026-03-10T11:${minute}:00Z`,
       duration: 3600,
     });
-    const alternatives = [
+    const offered = (alternatives: unknown[], context?: object) => {
+      const trip = { legs: [{ ...ride("ICE 210", 48, "oebb"), alternatives }] };
+      const itinerary = trip as unknown as Parameters<typeof mapItinerary>[1];
+      const leg = mapItinerary(instance, itinerary, undefined, context)?.legs[0];
+      return leg?.alternatives?.map((other) => `${other.startTime.slice(11, 16)} ${other.tripId}`);
+    };
+    const repeated = [
       [ride("ICE 210", 48, "delfi")],
       [ride("ICE 1074", 28, "delfi")],
       [ride("ICE 1074", 28, "oebb")],
       [ride("ICE 1074", 58, "delfi")],
     ];
-    const trip = { legs: [{ ...ride("ICE 210", 48, "oebb"), alternatives }] };
-    const itinerary = trip as unknown as Parameters<typeof mapItinerary>[1];
+    const once = ["10:28 motis:delfi", "10:58 motis:delfi"];
     // As planned, and as refreshed.
-    for (const context of [{}, undefined]) {
-      const leg = mapItinerary(instance, itinerary, undefined, context)?.legs[0];
-      expect(leg?.alternatives?.map((other) => other.startTime.slice(11, 16))).toEqual([
-        "10:28",
-        "10:58",
-      ]);
-    }
+    expect(offered(repeated, {})).toEqual(once);
+    expect(offered(repeated)).toEqual(once);
+    // Two trains of a line may run at the same time.
+    const numbered = [[ride("RE1 (26826)", 28, "one")], [ride("RE1 (26828)", 28, "two")]];
+    expect(offered(numbered)).toEqual(["10:28 motis:one", "10:28 motis:two"]);
   });
 });
 

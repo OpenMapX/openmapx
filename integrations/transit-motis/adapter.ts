@@ -987,8 +987,10 @@ function rideOf(chain: Leg[]): Leg | undefined {
  * as an alternative to itself, or twice.
  */
 function distinctAlternatives(leg: Leg): Leg[][] {
-  const key = (ride: Leg) =>
-    `${motisLineName(ride).name} ${Date.parse(ride.startTime)} ${Date.parse(ride.endTime)}`;
+  const key = (ride: Leg) => {
+    const { name, trainNumber } = motisLineName(ride);
+    return [name, trainNumber, Date.parse(ride.startTime), Date.parse(ride.endTime)].join("|");
+  };
   const seen = new Set([key(leg)]);
   return (leg.alternatives ?? []).filter((chain) => {
     const ride = rideOf(chain);
