@@ -71,7 +71,6 @@ export function SidebarShell({
     <DesktopSidebar
       searchBarClearance={searchBarClearance}
       ariaLabel={ariaLabel ?? t("resultsPanelAriaLabel")}
-      onDismiss={onDismiss}
     >
       {children}
     </DesktopSidebar>
@@ -82,10 +81,8 @@ function DesktopSidebar({
   children,
   searchBarClearance,
   ariaLabel,
-  onDismiss,
 }: {
   ariaLabel: string;
-  onDismiss?: () => void;
   children: ReactNode;
   searchBarClearance: SearchBarClearance;
 }) {
@@ -94,7 +91,7 @@ function DesktopSidebar({
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const titleId = useId();
-  const onKeyDown = useSidebarFocus(collapsed ? null : el, onDismiss);
+  useSidebarFocus(collapsed ? null : el);
   const scroll = usePanelScroll(el);
   useMobilePanelHeightTracker("sidebar", el);
   useMapObstruction("sidebar", "left", collapsed ? null : PANEL_WIDTH);
@@ -108,7 +105,6 @@ function DesktopSidebar({
         aria-labelledby={titleId}
         tabIndex={-1}
         inert={collapsed}
-        onKeyDown={onKeyDown}
         elevation={0}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
         sx={(theme) => ({

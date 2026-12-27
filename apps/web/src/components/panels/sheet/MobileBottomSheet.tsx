@@ -147,12 +147,7 @@ export function MobileBottomSheet({
   const [host, setHost] = useState<BottomSheetElement | null>(null);
   const sidebar = id === "sidebar";
   const titleId = useId();
-  const onSidebarKeyDown = useSidebarFocus(
-    sidebar || id === "detail" ? host : null,
-    onDismiss,
-    obscured,
-    id === "detail",
-  );
+  useSidebarFocus(sidebar || id === "detail" ? host : null, obscured, id === "detail");
   const [footerOutlet, setFooterOutlet] = useState<HTMLDivElement | null>(null);
   const [peekEl, setPeekEl] = useState<HTMLElement | null>(null);
   const [peekPx, setPeekPx] = useState<number | null>(null);
@@ -611,7 +606,6 @@ export function MobileBottomSheet({
             ]}
             {...(floating ? { "floating-handle": "" } : {})}
             onKeyDown={(event: ReactKeyboardEvent) => {
-              onSidebarKeyDown(event);
               if (!isHostKeyDown(event)) return;
               const next = keyboardDetent(event.key, state.detent, detents);
               if (!next) return;

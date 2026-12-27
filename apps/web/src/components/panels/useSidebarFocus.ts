@@ -1,12 +1,8 @@
 import { useSidebarStore } from "@openmapx/core";
-import { type KeyboardEvent, useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 
-export function useSidebarFocus(
-  panel: HTMLElement | null,
-  onDismiss?: () => void,
-  obscured = false,
-  detail = false,
-) {
+/** Moves the focus into a panel that opens and back to its opener when it closes. */
+export function useSidebarFocus(panel: HTMLElement | null, obscured = false, detail = false): void {
   const panelId = useSidebarStore((s) => (detail ? s.activeDetailId : s.activeSidebarId));
   useLayoutEffect(() => {
     if (!panel) return;
@@ -29,11 +25,4 @@ export function useSidebarFocus(
       panel.focus({ preventScroll: true });
     }
   }, [panel, panelId, obscured]);
-
-  return (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !onDismiss || !panel) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onDismiss();
-  };
 }

@@ -548,7 +548,7 @@ export function TravelTimeLayer() {
       if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
         return;
 
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented) {
         e.preventDefault();
         useTravelTimeStore.getState().deactivate();
       }
