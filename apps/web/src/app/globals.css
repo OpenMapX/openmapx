@@ -364,7 +364,8 @@ main {
   /* Popup credits (buildPopupCreditsHtml): links read like AttributionText's
    * in panels, in the surrounding colour and underlined on hover. */
   .omx-popup .maplibregl-popup-content:has(.omx-credits, .omx-overlay-popup--stack) {
-    max-height: min(60dvh, 500px);
+    /* At most half the map without the tip, so it fits above or below any point. */
+    max-height: min(50dvh - 10px, 500px);
     overflow-y: auto;
   }
   .omx-credits {

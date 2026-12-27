@@ -18,11 +18,12 @@ vi.mock("next-intl", () => ({
   useLocale: () => "en",
   useTranslations: () => (key: string) => key,
 }));
-const popups = vi.hoisted(() => ({ open: 0, html: "" }));
+const popups = vi.hoisted(() => ({ open: 0, html: "", at: [] as unknown }));
 vi.mock("maplibre-gl", () => ({
   Popup: class {
     private shown = false;
-    setLngLat() {
+    setLngLat(at: unknown) {
+      popups.at = at;
       return this;
     }
     setHTML(html: string) {
@@ -255,6 +256,33 @@ describe("WeatherAlertLayer freshness", () => {
     });
     expect(drawn()).toEqual(["storm"]);
     expect(popups.open).toBe(0);
+  });
+
+  it("opens at a point alert, and where the user clicked for one with several points", async () => {
+    popups.at = null;
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["current", "open-ended"]));
+    const click = (geometry: object) =>
+      act(() => {
+        fake.setRenderedFeatures("openmapx-weather-alerts-points", [
+          { ...feature("current", null), geometry },
+        ] as never);
+        fake.emit("click", {
+          point: { x: 0, y: 0 },
+          lngLat: { lng: 8.1, lat: 50.1 },
+          originalEvent: new MouseEvent("click"),
+        });
+      });
+    click({ type: "Point", coordinates: [8, 50] });
+    expect(popups.at).toEqual([8, 50]);
+    click({
+      type: "MultiPoint",
+      coordinates: [
+        [8, 50],
+        [9, 51],
+      ],
+    });
+    expect(popups.at).toEqual([8.1, 50.1]);
   });
 
   it("shows the service as unavailable when the route answers 503 from the start", async () => {

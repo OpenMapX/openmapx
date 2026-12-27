@@ -423,10 +423,10 @@ export function WeatherAlertLayer() {
       if (!top) return;
       const alerts = clickedAlerts(features);
 
-      // Get click coordinates — for polygons use the click point, for points use feature coords
+      // A single point has one place to open at; everything else opens where it was clicked.
       const coords: [number, number] =
-        top.properties.geometryType === "point"
-          ? ((top.geometry as { coordinates: number[] }).coordinates as [number, number])
+        top.geometry.type === "Point"
+          ? (top.geometry.coordinates as [number, number])
           : [event.lngLat.lng, event.lngLat.lat];
 
       const captured = alerts.map((p) => readCapturedContributors(p._mapAttributions));
