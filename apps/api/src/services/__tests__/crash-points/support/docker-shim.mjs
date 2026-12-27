@@ -25,10 +25,13 @@ const stdinCommands = new Set(["load", "login"]);
  * or `psql` of a script. A backup's `pg_dump` keeps its stdin open until it
  * ends, so no other `compose exec` is read. */
 function composeExecReadsStdin() {
+  if (args[0] !== "compose" || !args.includes("exec")) return false;
+  if (args.includes("pg_restore")) return true;
+  const psql = args.indexOf("psql");
+  // A command such as -Atc supplies SQL in argv and can leave stdin open.
   return (
-    args[0] === "compose" &&
-    args.includes("exec") &&
-    (args.includes("pg_restore") || (args.includes("psql") && !args.includes("-c")))
+    psql !== -1 &&
+    !args.slice(psql + 1).some((arg) => arg === "--command" || /^-[AtXq]*c$/.test(arg))
   );
 }
 
