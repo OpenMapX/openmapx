@@ -317,7 +317,7 @@ function applyMutations(reviews: Review[]): Review[] {
         createdAt: m.createdAt,
         metadata: {
           ...m.metadata,
-          osmId: m.metadata?.osmId ?? original.metadata?.osmId,
+          osmId: original.metadata?.osmId ?? m.metadata?.osmId,
           license: m.metadata?.license ?? original.metadata?.license,
         },
       });
@@ -399,12 +399,17 @@ async function readEffectiveReviews(
     return true;
   });
   const verified = await verifyWireReviews(reviews);
-  const matching = new Set(verified.filter((r) => isWireReviewWithinSubject(r, subject)));
-  // An edit or delete belongs to the place of its original, whose OSM id it may not repeat.
-  const targets = new Set([...matching].map((r) => MARESI_PREFIX + r.signature));
-  const mapped = verified
-    .filter((r) => matching.has(r) || targets.has(r.payload.sub ?? ""))
-    .map((r) => toReview(subject, r));
+  const records = new Map(verified.map((r) => [MARESI_PREFIX + r.signature, r]));
+  // An edit or delete belongs to the place of its original, whose OSM id it may
+  // leave out or change. It speaks for itself only where that says nothing.
+  const belongs = (r: MangroveWireReview): boolean => {
+    const original = records.get(r.payload.sub ?? "");
+    if (!original) return isWireReviewWithinSubject(r, subject);
+    if (original.kid !== r.kid) return false;
+    if (belongs(original)) return true;
+    return !original.payload.metadata?.osm_id && isWireReviewWithinSubject(r, subject);
+  };
+  const mapped = verified.filter(belongs).map((r) => toReview(subject, r));
   return collapseDuplicateEffectiveReviews(applyMutations(mapped));
 }
 

@@ -418,6 +418,54 @@ describe("mangroveProvider place matching", () => {
     },
   );
 
+  it.each([
+    ["leaves out the place", undefined],
+    ["names another place", "node/2"],
+  ])("keeps a review at the place of its original when an edit %s", async (_edit, osmId) => {
+    const originalSub = "geo:-21.808294,114.110371?q=Lighthouse&u=30";
+    const edit = wireReview({
+      signature: "edit-sig",
+      sub: "urn:maresi:original-sig",
+      action: "edit",
+      originalSub,
+      osmId,
+      opinion: "New text.",
+    });
+    const original = wireReview({ signature: "original-sig", sub: originalSub, osmId: "node/1" });
+    mockedGetReviews.mockImplementation(async (_sub, options) => ({
+      reviews: options?.latestEditsOnly === false ? [original, edit] : [edit],
+    }));
+    const at = (id: string) =>
+      mangroveProvider.getReviews({ lat: -21.8083, lng: 114.1104, name: "Lighthouse", osmId: id });
+
+    // Another place of the same name stands right beside it.
+    expect(await at("node/2")).toEqual([]);
+    expect(await at("node/1")).toEqual([
+      expect.objectContaining({
+        id: "original-sig",
+        opinion: "New text.",
+        metadata: expect.objectContaining({ osmId: "node/1" }),
+      }),
+    ]);
+  });
+
+  it("takes the place from an edit when its original names none", async () => {
+    const originalSub = "geo:-21.808294,114.110371?q=Old%20Lighthouse&u=30";
+    const edit = { sub: "urn:maresi:original-sig", action: "edit" as const, originalSub };
+    const original = wireReview({ signature: "original-sig", sub: originalSub });
+    const own = wireReview({ ...edit, signature: "own", osmId: "node/1", opinion: "New text." });
+    const foreign = wireReview({ ...edit, signature: "foreign", osmId: "node/2", kid: OTHER_KID });
+    mockedGetReviews.mockResolvedValue({ reviews: [original, own, foreign] });
+    const at = (id: string) =>
+      mangroveProvider.getReviews({ lat: -21.8083, lng: 114.1104, name: "Lighthouse", osmId: id });
+
+    expect(await at("node/1")).toEqual([
+      expect.objectContaining({ id: "original-sig", opinion: "New text." }),
+    ]);
+    // Only the author of a review can say where it belongs.
+    expect(await at("node/2")).toEqual([]);
+  });
+
   it("falls back to a latest edit when the original companion read is unavailable", async () => {
     const originalSub = "geo:-21.808294,114.110371?q=Vlamingh%20Head%20Lighthouse&u=30";
     mockedGetReviews
