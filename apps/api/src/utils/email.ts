@@ -3,7 +3,7 @@ import type { EmailDisclosure, TransferSafeguard } from "@openmapx/integration-f
 import { createTransport } from "nodemailer";
 import { db } from "../db";
 import { recordDataDisclosureBestEffort } from "../privacy/disclosures.js";
-import { redis } from "../redis";
+import { controlRedis as redis } from "../redis-control";
 import { appLogger } from "../services/app-logger.js";
 import {
   resolveSetting,

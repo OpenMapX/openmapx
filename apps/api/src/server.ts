@@ -10,6 +10,7 @@ import {
 } from "./process-lifecycle";
 import { processLogger } from "./process-logger";
 import { redis } from "./redis";
+import { controlRedis } from "./redis-control";
 import { cancelStartupMigrations } from "./server-wiring";
 
 const logger = processLogger;
@@ -56,7 +57,10 @@ await app.start();
 
 const stopGracefully = createGracefulStopHandler({
   stop: () => app.stop(),
-  disconnect: async () => redis?.disconnect(),
+  disconnect: async () => {
+    redis?.disconnect();
+    controlRedis?.disconnect();
+  },
   pools: [sql, integrationSql, extensionSql, ambientTileSql],
   exit: (code) => process.exit(code),
 });

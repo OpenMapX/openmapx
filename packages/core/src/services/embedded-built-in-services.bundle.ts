@@ -46,6 +46,7 @@ export function embeddedBuiltInServiceManifests(): BuiltInManifestSource | null 
     photon: new URL("../../../../services/photon/service.json", import.meta.url),
     postgis: new URL("../../../../services/postgis/service.json", import.meta.url),
     redis: new URL("../../../../services/redis/service.json", import.meta.url),
+    "redis-control": new URL("../../../../services/redis-control/service.json", import.meta.url),
     "regol-server": new URL("../../../../services/regol-server/service.json", import.meta.url),
     tachyon: new URL("../../../../services/tachyon/service.json", import.meta.url),
     tileserver: new URL("../../../../services/tileserver/service.json", import.meta.url),

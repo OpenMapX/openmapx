@@ -93,7 +93,7 @@ describe("watchdogRefusal", () => {
 
   it("excludes the control plane and the services the instance cannot run without", () => {
     expect([...WATCHDOG_EXCLUDED_SERVICE_IDS].sort()).toEqual(
-      ["api", "data-manager", "postgis", "redis", "traefik"].sort(),
+      ["api", "data-manager", "postgis", "redis", "redis-control", "traefik"].sort(),
     );
   });
 });

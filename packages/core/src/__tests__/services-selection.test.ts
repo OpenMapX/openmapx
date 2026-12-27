@@ -48,6 +48,7 @@ describe("service selection helpers", () => {
       "web",
       "postgis",
       "redis",
+      "redis-control",
       "data-manager",
     ]);
   });

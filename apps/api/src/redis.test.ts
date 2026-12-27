@@ -55,3 +55,22 @@ describe("Redis password file", () => {
     }
   });
 });
+
+describe("coordination store isolation", () => {
+  it.each(["", "redis://redis/1", "redis://redis:6379/2"])(
+    "rejects a missing or shared endpoint %s",
+    async (controlUrl) => {
+      vi.stubEnv("REDIS_URL", "redis://redis:6379");
+      vi.stubEnv("REDIS_CONTROL_URL", controlUrl);
+      vi.doMock("./redis", () => ({ createRedisClient: vi.fn() }));
+      try {
+        vi.resetModules();
+        await expect(import("./redis-control")).rejects.toThrow("REDIS_CONTROL_URL");
+      } finally {
+        vi.doUnmock("./redis");
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    },
+  );
+});

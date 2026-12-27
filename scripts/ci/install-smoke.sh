@@ -63,7 +63,7 @@ current_step="starting"
 built_services=(api web cli data-manager)
 # The default selection and its dependencies; store-extension runs also enable
 # Martin so flow-tile providers are exercised against the live tile server.
-expected_services=(traefik well-known api web postgis redis data-manager)
+expected_services=(traefik well-known api web postgis redis redis-control data-manager)
 if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
   expected_services+=(martin)
 fi
@@ -701,7 +701,7 @@ set_env_secret() {
 # count against their waits.
 pull_third_party_images() {
   step "Pull the third-party images"
-  local services=(postgis redis traefik well-known) service
+  local services=(postgis redis redis-control traefik well-known) service
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     services+=(martin)
   fi
@@ -913,7 +913,7 @@ assert_installed_code_loading() {
 
 start_infrastructure() {
   step "Start the infrastructure services"
-  logged start openmapx services start postgis redis traefik api data-manager ||
+  logged start openmapx services start postgis redis redis-control traefik api data-manager ||
     service_start_failed "services start failed"
   logged status openmapx services status || fail "services status failed"
   assert_data_manager_status
@@ -945,7 +945,7 @@ case_retry_after_failed_start() {
   docker run --detach --name "$blocker" --publish 80:80 --entrypoint tail \
     "$(manifest_image redis)" -f /dev/null >/dev/null
   step "Start while port 80 is taken"
-  if logged blocked openmapx services start postgis redis traefik api data-manager; then
+  if logged blocked openmapx services start postgis redis redis-control traefik api data-manager; then
     fail "services start succeeded although port 80 was taken"
   fi
   grep -qiE 'already allocated|address already in use' "$work/blocked.log" ||

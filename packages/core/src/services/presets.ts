@@ -25,7 +25,7 @@ export const PRESETS: Record<string, readonly string[]> = {
   "regol-server": ["regol-server"],
   tiles: ["tileserver"],
   martin: ["martin"],
-  dev: [CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.redis],
+  dev: [CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.redis, CORE_SERVICE_ID.redisControl],
 };
 
 export type PresetName = keyof typeof PRESETS;

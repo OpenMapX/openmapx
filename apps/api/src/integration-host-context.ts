@@ -44,6 +44,7 @@ import {
   registerSubjectDataHandlerFor,
 } from "./privacy/extension-handlers";
 import { redis } from "./redis";
+import { controlRedis } from "./redis-control";
 import {
   AttributionIndex,
   defaultMotisLicenseFile,
@@ -194,7 +195,7 @@ export async function initHostObservabilityIndexes(
   sorted: Array<{ manifest: Record<string, unknown> }>,
   log: FastifyInstance["log"],
 ): Promise<void> {
-  if (redis && !getProviderHealth()) {
+  if (controlRedis && !getProviderHealth()) {
     try {
       const providerHealthLog = {
         info: (m: string) => log.info(m),
@@ -202,7 +203,7 @@ export async function initHostObservabilityIndexes(
         error: (m: string) => log.error(m),
         debug: (m: string) => log.debug(m),
       };
-      const ph = await ProviderHealth.init({ redis, log: providerHealthLog });
+      const ph = await ProviderHealth.init({ redis: controlRedis, log: providerHealthLog });
       setProviderHealth(ph);
     } catch (err) {
       log.warn(err, "ProviderHealth initialization failed (continuing without it)");
@@ -591,12 +592,14 @@ export function buildIntegrationContext(args: {
     providerHealth: getProviderHealth() ?? undefined,
     metricsRecorder: getMetricsRecorder(),
     cursorCodec: cursorCodecFromEnvironment(),
-    upstreamRuntime: redis
-      ? createRedisUpstreamRuntime(redis as unknown as UpstreamRedisClient, {
-          namespace: process.env.OPENMAPX_UPSTREAM_NAMESPACE?.trim() || "default",
-          integrationId: id,
-        })
-      : undefined,
+    upstreamRuntime:
+      redis && controlRedis
+        ? createRedisUpstreamRuntime(controlRedis as unknown as UpstreamRedisClient, {
+            cache: redis as unknown as UpstreamRedisClient,
+            namespace: process.env.OPENMAPX_UPSTREAM_NAMESPACE?.trim() || "default",
+            integrationId: id,
+          })
+        : undefined,
     getRequiredService(key: string) {
       return requiresMap.get(key) ?? null;
     },

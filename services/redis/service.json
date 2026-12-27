@@ -2,7 +2,7 @@
   "id": "redis",
   "name": "Valkey (Redis-compatible)",
   "version": "1.0.0",
-  "description": "Valkey — cache and session store.",
+  "description": "Valkey — cached results and cache invalidation.",
   "license": "BSD-3-Clause",
   "quality": "built-in",
   "homepage": "https://valkey.io/",
@@ -18,8 +18,15 @@
     "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
     "expose": [6379],
     "entrypoint": ["/bin/sh", "/opt/openmapx/openmapx-entrypoint.sh"],
-    "command": ["--aclfile", "/etc/valkey/users.acl"],
-    "memory": "512m",
+    "command": [
+      "--aclfile",
+      "/etc/valkey/users.acl",
+      "--maxmemory-policy",
+      "volatile-lru",
+      "--maxmemory-samples",
+      "10"
+    ],
+    "memory": "448m",
     "restart": "unless-stopped",
     "healthcheck": {
       "type": "exec",

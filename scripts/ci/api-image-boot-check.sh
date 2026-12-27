@@ -17,11 +17,12 @@ run_id="openmapx-api-boot-$$"
 network="$run_id"
 postgis="$run_id-postgis"
 valkey="$run_id-valkey"
+control="$run_id-control"
 api="$run_id-api"
 secrets="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force "$api" "$valkey" "$postgis" >/dev/null 2>&1 || true
+  docker rm --force "$api" "$valkey" "$control" "$postgis" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -rf "$secrets"
 }
@@ -67,6 +68,9 @@ docker run --detach --name "$postgis" --network "$network" --network-alias openm
 docker run --detach --name "$valkey" --network "$network" --network-alias openmapx-redis \
   "$(pinned_image redis)" --requirepass "$redis_password" >/dev/null
 
+docker run --detach --name "$control" --network "$network" --network-alias openmapx-redis-control \
+  "$(pinned_image redis-control)" --requirepass "$redis_password" --maxmemory-policy noeviction >/dev/null
+
 # Probe over TCP: during first-run initialization the image's temporary server
 # answers only on the Unix socket and is then restarted.
 deadline=$((SECONDS + timeout_seconds))
@@ -78,6 +82,7 @@ done
 settings=(
   "DATABASE_URL=postgresql://postgres:$postgres_password@openmapx-postgis:5432/openmapx"
   "REDIS_URL=redis://openmapx-redis:6379"
+  "REDIS_CONTROL_URL=redis://openmapx-redis-control:6379"
   "REDIS_PASSWORD_FILE=/run/secrets/redis-password"
   "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
   "BETTER_AUTH_URL=https://localhost"
