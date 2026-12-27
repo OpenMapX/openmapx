@@ -3,6 +3,7 @@ import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { sentToPageTrip, showTransitTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -19,6 +20,7 @@ const controls = () => (
 );
 
 afterEach(() => {
+  useLocationAccessStore.setState({ denied: false });
   useNavigationStore.getState().clearTrip();
   sentToPageTrip.length = 0;
 });
@@ -277,3 +279,11 @@ it.each([
     expect(screen.queryByText("navigation.alightPrompt") === null).toBe(offered);
   },
 );
+
+it("says that the browser blocks the location, before the trip has any position", () => {
+  showTransitTrip({ legs: [{ mode: "walking", from: {}, to: {} }] } as unknown as TripItinerary);
+  render(controls());
+  expect(screen.queryByRole("status")).toBeNull();
+  act(() => useLocationAccessStore.setState({ denied: true }));
+  expect(screen.getByRole("status")).toHaveTextContent("navigation.locationDenied");
+});

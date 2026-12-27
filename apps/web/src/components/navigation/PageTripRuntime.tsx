@@ -3,6 +3,7 @@
 import { type FixInput, isLiveNavigationStatus, useNavigationStore } from "@openmapx/core";
 import { useCallback, useEffect } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { useNavRecordingStore } from "@/lib/navigation/navRecordingStore";
 import { useNavSimStore } from "@/lib/navigation/navSimStore";
 import type { PageTripChannel } from "@/lib/navigation/trip/pageTripChannel";
@@ -46,8 +47,13 @@ function Runtime({ pageTrip }: { pageTrip: PageTripChannel }) {
   );
 
   // One source at a time: the device, the simulator, or a recording that is replayed.
-  useWatchPosition(live && !simulated && !replaying, locate);
+  const denied = useWatchPosition(live && !simulated && !replaying, locate);
   useSimulatedPosition(live && !replaying, locate);
   useWakeLock(live && keepScreenOn);
+
+  useEffect(() => {
+    useLocationAccessStore.setState({ denied });
+    return () => useLocationAccessStore.setState({ denied: false });
+  }, [denied]);
   return null;
 }
