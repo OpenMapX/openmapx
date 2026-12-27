@@ -14,12 +14,15 @@ import {
   type ConflationPoint,
   type ConflationThresholds,
   DEFAULT_CONFLATION_THRESHOLDS,
+  type PreparedConflationPoint,
+  prepareConflationPoint,
+  preparedDistanceWithin,
+  preparedDistanceWithinSafeBox,
+  preparedNameSimilarity,
   type ScoredConflationPair,
-  scoreConflationPair,
+  scorePreparedConflationPair,
 } from "@openmapx/core/places/poiConflation";
 import {
-  haversineMeters,
-  nameSimilarity,
   osmAddressKey,
   overtureAddressKey,
   parsePhones,
@@ -90,10 +93,82 @@ export interface LinkRecord {
   release: string;
 }
 
-interface CandidatePair {
-  osm: ConflationPoint;
-  place: ConflationPoint;
+interface OsmEntry {
+  source: OsmPoiPoint;
+  point: ConflationPoint;
+  prepared: PreparedConflationPoint;
+}
+
+interface PlaceEntry {
+  source: OverturePlacePoint;
+  point: ConflationPoint;
+  prepared: PreparedConflationPoint;
+  uniqueIdx: number;
+}
+
+interface IndexedPlaceEntry {
+  entry: PlaceEntry;
+  cell: string;
+  orderInCell: number;
+}
+
+interface CandidateHit {
+  entry: PlaceEntry;
   distanceM: number;
+  ringRank: number;
+  orderInCell: number;
+}
+
+interface EmbeddingCandidate {
+  osm: OsmEntry;
+  place: PlaceEntry;
+  distanceM: number;
+}
+
+const SPATIAL_METERS_PER_DEG_LAT = 111_320;
+const SPATIAL_MIN_LAT_COS = 0.01;
+const SPATIAL_GRID_OFFSET = 10_000_000;
+const SPATIAL_GRID_STRIDE = 20_000_000;
+const SPATIAL_MAX_GRID_COORD = 9_000_000;
+const SPATIAL_MAX_SAFE_LAT = 85;
+const SPATIAL_MAX_SAFE_LNG = 179;
+const SPATIAL_MAX_GRID_RANGE = 64;
+const SPATIAL_GRID_MAX_WINDOW_M = 2_000;
+const SPATIAL_EARTH_RADIUS_M = 6_371_000;
+const SPATIAL_TO_RADIANS = Math.PI / 180;
+const SPATIAL_DEG_PER_RAD = 180 / Math.PI;
+
+function isSafeSpatialCoord(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= SPATIAL_MAX_SAFE_LAT &&
+    Math.abs(lng) <= SPATIAL_MAX_SAFE_LNG
+  );
+}
+
+function spatialLngRange(lat: number, maxDistM: number, lngCellDeg: number): number {
+  const cosLat = Math.max(Math.cos(lat * SPATIAL_TO_RADIANS), SPATIAL_MIN_LAT_COS);
+  const maxLngDiffDeg = maxDistM / (SPATIAL_METERS_PER_DEG_LAT * cosLat);
+  return Math.ceil(maxLngDiffDeg / lngCellDeg + 1e-9);
+}
+
+function hasPhoneConflict(a: ConflationPoint, b: ConflationPoint): boolean {
+  const aPhones = a.phones;
+  const bPhones = b.phones;
+  if (
+    aPhones === undefined ||
+    aPhones.length === 0 ||
+    bPhones === undefined ||
+    bPhones.length === 0
+  ) {
+    return false;
+  }
+  for (let i = 0; i < aPhones.length; i++) {
+    const phone = aPhones[i];
+    if (phone !== undefined && bPhones.includes(phone)) return false;
+  }
+  return true;
 }
 
 function ensureH3(point: { lat: number; lng: number; h3_r8?: string | null }): string {
@@ -140,72 +215,379 @@ export async function scoreLinkCandidates(
   },
 ): Promise<LinkRecord[]> {
   const { thresholds, embedFn, cosineFloor = 0.87, release } = opts;
-  const osmById = new Map<string, { source: OsmPoiPoint; point: ConflationPoint }>();
+  const osmById = new Map<string, OsmEntry>();
   for (const source of osmPois) {
     const id = `${source.osm_type}:${source.osm_id}`;
-    osmById.set(id, { source, point: { id, ...source } });
+    const point: ConflationPoint = {
+      id,
+      name: source.name,
+      lat: source.lat,
+      lng: source.lng,
+      category: source.category,
+      addressKey: source.addressKey,
+      wikidata: source.wikidata,
+      phones: source.phones,
+      website: source.website,
+    };
+    osmById.set(id, { source, point, prepared: prepareConflationPoint(point) });
   }
 
-  const placeById = new Map<string, { source: OverturePlacePoint; point: ConflationPoint }>();
-  const placesByCell = new Map<string, OverturePlacePoint[]>();
+  const placeById = new Map<string, PlaceEntry>();
   for (const source of places) {
-    placeById.set(source.gersId, { source, point: { id: source.gersId, ...source } });
-    const cell = ensureH3(source);
-    const bucket = placesByCell.get(cell);
-    if (bucket) bucket.push(source);
-    else placesByCell.set(cell, [source]);
+    const existing = placeById.get(source.gersId);
+    const uniqueIdx = existing ? existing.uniqueIdx : placeById.size;
+    const point: ConflationPoint = {
+      id: source.gersId,
+      name: source.name,
+      lat: source.lat,
+      lng: source.lng,
+      category: source.category,
+      addressKey: source.addressKey,
+      wikidata: source.wikidata,
+      phones: source.phones,
+      website: source.website,
+    };
+    placeById.set(source.gersId, {
+      source,
+      point,
+      prepared: prepareConflationPoint(point),
+      uniqueIdx,
+    });
   }
 
-  const candidates = new Map<string, CandidatePair>();
-  for (const { source: osmSource, point: osm } of osmById.values()) {
-    for (const cell of gridDisk(ensureH3(osmSource), 1)) {
-      for (const placeSource of placesByCell.get(cell) ?? []) {
-        const place = placeById.get(placeSource.gersId)?.point;
-        if (!place) continue;
-        const distanceM = haversineMeters(osm.lat, osm.lng, place.lat, place.lng);
-        if (distanceM > thresholds.softWindowM) continue;
-        candidates.set(`${osm.id}\u0000${place.id}`, { osm, place, distanceM });
-        if (candidates.size > 50_000)
-          throw new Error("Candidate page exceeds 50000 edges; investigate dense source data");
+  const uniquePlaceCount = placeById.size;
+  const maxLatRad =
+    thresholds.softWindowM >= 0 && thresholds.softWindowM < 1_000_000
+      ? thresholds.softWindowM / SPATIAL_EARTH_RADIUS_M
+      : Number.POSITIVE_INFINITY;
+  const maxLatDeg =
+    thresholds.softWindowM >= 0 && thresholds.softWindowM < 1_000_000
+      ? maxLatRad * SPATIAL_DEG_PER_RAD + 1e-9
+      : Number.POSITIVE_INFINITY;
+  const maxArc =
+    thresholds.softWindowM >= 0 && thresholds.softWindowM < 1_000_000
+      ? Math.sin(thresholds.softWindowM / (2 * SPATIAL_EARTH_RADIUS_M)) ** 2
+      : Number.POSITIVE_INFINITY;
+  const arcRejectLimit = maxArc * (1 + 1e-12) + 1e-18;
+
+  let sumSafeCosLat = 0;
+  let safePlaceCount = 0;
+  for (const entry of placeById.values()) {
+    if (isSafeSpatialCoord(entry.point.lat, entry.point.lng)) {
+      sumSafeCosLat += entry.prepared.cosLat;
+      safePlaceCount++;
+    }
+  }
+
+  const useSpatialGrid =
+    thresholds.softWindowM >= 0 &&
+    thresholds.softWindowM <= SPATIAL_GRID_MAX_WINDOW_M &&
+    places.length > 32 &&
+    safePlaceCount > 0;
+  const meanCosLat =
+    safePlaceCount > 0 ? Math.max(sumSafeCosLat / safePlaceCount, SPATIAL_MIN_LAT_COS) : 1;
+  const latCellDeg = Math.max(maxLatDeg, 1e-4);
+  const lngCellDeg = Math.max(maxLatDeg / meanCosLat, 1e-4);
+  const invLatCell = 1 / latCellDeg;
+  const invLngCell = 1 / lngCellDeg;
+
+  const diskCache = new Map<string, string[]>();
+  const ringOrderCache = new Map<string, Map<string, number>>();
+  const getDisk = (cell: string): string[] => {
+    let disk = diskCache.get(cell);
+    if (!disk) {
+      disk = gridDisk(cell, 1);
+      diskCache.set(cell, disk);
+    }
+    return disk;
+  };
+  const getRingOrder = (cell: string): Map<string, number> => {
+    let order = ringOrderCache.get(cell);
+    if (!order) {
+      const disk = getDisk(cell);
+      order = new Map<string, number>();
+      for (let i = 0; i < disk.length; i++) {
+        const diskCell = disk[i];
+        if (diskCell !== undefined && !order.has(diskCell)) {
+          order.set(diskCell, i);
+        }
+      }
+      ringOrderCache.set(cell, order);
+    }
+    return order;
+  };
+
+  let placesByCell: Map<string, PlaceEntry[]> | null = null;
+  const placeCells: string[] = new Array(places.length);
+  const gridBuckets = useSpatialGrid ? new Map<number, IndexedPlaceEntry[]>() : null;
+  const gridOverflow: IndexedPlaceEntry[] = [];
+
+  if (useSpatialGrid && gridBuckets) {
+    const cellCounts = new Map<string, number>();
+    for (let i = 0; i < places.length; i++) {
+      const source = places[i];
+      if (!source) continue;
+      const entry = placeById.get(source.gersId);
+      if (!entry) continue;
+      const cell = ensureH3(source);
+      placeCells[i] = cell;
+      const orderInCell = cellCounts.get(cell) ?? 0;
+      cellCounts.set(cell, orderInCell + 1);
+      const indexed: IndexedPlaceEntry = { entry, cell, orderInCell };
+      if (isSafeSpatialCoord(entry.point.lat, entry.point.lng)) {
+        const bx = Math.floor(entry.point.lng * invLngCell);
+        const by = Math.floor(entry.point.lat * invLatCell);
+        if (Math.abs(bx) < SPATIAL_MAX_GRID_COORD && Math.abs(by) < SPATIAL_MAX_GRID_COORD) {
+          const key = (by + SPATIAL_GRID_OFFSET) * SPATIAL_GRID_STRIDE + (bx + SPATIAL_GRID_OFFSET);
+          const bucket = gridBuckets.get(key);
+          if (bucket) bucket.push(indexed);
+          else gridBuckets.set(key, [indexed]);
+          continue;
+        }
+      }
+      gridOverflow.push(indexed);
+    }
+  }
+
+  const ensurePlacesByCell = (): Map<string, PlaceEntry[]> => {
+    if (placesByCell) return placesByCell;
+    const byCell = new Map<string, PlaceEntry[]>();
+    for (let i = 0; i < places.length; i++) {
+      const source = places[i];
+      if (!source) continue;
+      const entry = placeById.get(source.gersId);
+      if (!entry) continue;
+      const cell = placeCells[i] ?? ensureH3(source);
+      const bucket = byCell.get(cell);
+      if (bucket) bucket.push(entry);
+      else byCell.set(cell, [entry]);
+    }
+    placesByCell = byCell;
+    return byCell;
+  };
+
+  const seenStamp = new Int32Array(uniquePlaceCount);
+  const hitPosByUniqueIdx = new Int32Array(uniquePlaceCount);
+  let osmIter = 0;
+  let candidateCount = 0;
+
+  const links: LinkRecord[] = [];
+  const embeddingCandidates: EmbeddingCandidate[] = [];
+
+  const scoreHit = (osmEntry: OsmEntry, placeEntry: PlaceEntry, distanceM: number) => {
+    const score = scorePreparedConflationPair(
+      osmEntry.prepared,
+      placeEntry.prepared,
+      thresholds,
+      distanceM,
+    );
+    if (score) {
+      links.push({
+        osm_type: osmEntry.source.osm_type,
+        osm_id: osmEntry.source.osm_id,
+        gers_id: placeEntry.source.gersId,
+        source_confidence: placeEntry.source.confidence ?? null,
+        match_confidence: score.matchConfidence,
+        distance_m: score.distanceM,
+        method: score.method,
+        evidence: {
+          nameSimilarity: score.nameSimilarity,
+          categoryCompatible: score.categoryCompatible,
+          signals: score.evidence,
+        },
+        release,
+      });
+      return;
+    }
+    if (!embedFn) return;
+    const osmPoint = osmEntry.point;
+    const placePoint = placeEntry.point;
+    const addressConflict =
+      osmPoint.addressKey !== undefined &&
+      placePoint.addressKey !== undefined &&
+      osmPoint.addressKey !== placePoint.addressKey;
+    if (addressConflict) return;
+    const wikidataConflict =
+      osmPoint.wikidata !== undefined &&
+      placePoint.wikidata !== undefined &&
+      osmPoint.wikidata !== placePoint.wikidata;
+    if (wikidataConflict) return;
+    const categoryConflict =
+      osmPoint.category !== undefined &&
+      placePoint.category !== undefined &&
+      osmPoint.category !== placePoint.category;
+    if (categoryConflict) return;
+    if (hasPhoneConflict(osmPoint, placePoint)) return;
+    embeddingCandidates.push({ osm: osmEntry, place: placeEntry, distanceM });
+  };
+
+  const latRange = useSpatialGrid ? Math.max(1, Math.ceil(maxLatDeg * invLatCell + 1e-9)) : 1;
+  const hits: CandidateHit[] = [];
+
+  for (const osmEntry of osmById.values()) {
+    osmIter++;
+    const osmSource = osmEntry.source;
+    const osm = osmEntry.point;
+    const osmCell = ensureH3(osmSource);
+
+    const safeOsm = useSpatialGrid && gridBuckets !== null && isSafeSpatialCoord(osm.lat, osm.lng);
+    const lngRange = safeOsm ? spatialLngRange(osm.lat, thresholds.softWindowM, lngCellDeg) : 0;
+    const bx = safeOsm ? Math.floor(osm.lng * invLngCell) : 0;
+    const by = safeOsm ? Math.floor(osm.lat * invLatCell) : 0;
+    const canProbeGrid =
+      safeOsm &&
+      lngRange <= SPATIAL_MAX_GRID_RANGE &&
+      latRange <= SPATIAL_MAX_GRID_RANGE &&
+      Math.abs(bx) + lngRange < SPATIAL_MAX_GRID_COORD &&
+      Math.abs(by) + latRange < SPATIAL_MAX_GRID_COORD;
+
+    if (canProbeGrid && gridBuckets) {
+      const ringOrder = getRingOrder(osmCell);
+      const minCosLat = Math.max(osmEntry.prepared.cosLat - maxLatRad, SPATIAL_MIN_LAT_COS);
+      const maxLngDegForOsm =
+        (thresholds.softWindowM / (SPATIAL_EARTH_RADIUS_M * minCosLat)) * SPATIAL_DEG_PER_RAD +
+        1e-6;
+      const baseKey = (by + SPATIAL_GRID_OFFSET) * SPATIAL_GRID_STRIDE + (bx + SPATIAL_GRID_OFFSET);
+      hits.length = 0;
+
+      const probeSafeBucket = (bucket: readonly IndexedPlaceEntry[]) => {
+        for (let k = 0; k < bucket.length; k++) {
+          const item = bucket[k];
+          if (!item) continue;
+          const placeEntry = item.entry;
+          const distanceM = preparedDistanceWithinSafeBox(
+            osmEntry.prepared,
+            placeEntry.prepared,
+            thresholds.softWindowM,
+            maxLatDeg,
+            maxLngDegForOsm,
+            arcRejectLimit,
+          );
+          if (distanceM === null) continue;
+          const ringRank = ringOrder.get(item.cell);
+          if (ringRank === undefined) continue;
+          const uIdx = placeEntry.uniqueIdx;
+          if (seenStamp[uIdx] === osmIter) {
+            const pos = hitPosByUniqueIdx[uIdx] ?? -1;
+            const prevHit = hits[pos];
+            if (
+              prevHit &&
+              (ringRank < prevHit.ringRank ||
+                (ringRank === prevHit.ringRank && item.orderInCell < prevHit.orderInCell))
+            ) {
+              prevHit.ringRank = ringRank;
+              prevHit.orderInCell = item.orderInCell;
+            }
+            continue;
+          }
+          seenStamp[uIdx] = osmIter;
+          hitPosByUniqueIdx[uIdx] = hits.length;
+          hits.push({
+            entry: placeEntry,
+            distanceM,
+            ringRank,
+            orderInCell: item.orderInCell,
+          });
+        }
+      };
+
+      for (let dy = -latRange; dy <= latRange; dy++) {
+        const rowKey = baseKey + dy * SPATIAL_GRID_STRIDE;
+        for (let dx = -lngRange; dx <= lngRange; dx++) {
+          const bucket = gridBuckets.get(rowKey + dx);
+          if (bucket) probeSafeBucket(bucket);
+        }
+      }
+      if (gridOverflow.length > 0) {
+        for (let k = 0; k < gridOverflow.length; k++) {
+          const item = gridOverflow[k];
+          if (!item) continue;
+          const ringRank = ringOrder.get(item.cell);
+          if (ringRank === undefined) continue;
+          const placeEntry = item.entry;
+          const uIdx = placeEntry.uniqueIdx;
+          if (seenStamp[uIdx] === osmIter) {
+            const pos = hitPosByUniqueIdx[uIdx] ?? -1;
+            const prevHit = hits[pos];
+            if (
+              prevHit &&
+              (ringRank < prevHit.ringRank ||
+                (ringRank === prevHit.ringRank && item.orderInCell < prevHit.orderInCell))
+            ) {
+              prevHit.ringRank = ringRank;
+              prevHit.orderInCell = item.orderInCell;
+            }
+            continue;
+          }
+          const distanceM = preparedDistanceWithin(
+            osmEntry.prepared,
+            placeEntry.prepared,
+            thresholds.softWindowM,
+            maxLatDeg,
+            maxArc,
+          );
+          if (distanceM === null) continue;
+          seenStamp[uIdx] = osmIter;
+          hitPosByUniqueIdx[uIdx] = hits.length;
+          hits.push({
+            entry: placeEntry,
+            distanceM,
+            ringRank,
+            orderInCell: item.orderInCell,
+          });
+        }
+      }
+
+      if (hits.length === 0) continue;
+      candidateCount += hits.length;
+      if (candidateCount > 50_000)
+        throw new Error("Candidate page exceeds 50000 edges; investigate dense source data");
+
+      if (hits.length > 1) {
+        hits.sort((a, b) => a.ringRank - b.ringRank || a.orderInCell - b.orderInCell);
+      }
+      for (let h = 0; h < hits.length; h++) {
+        const hit = hits[h];
+        if (!hit) continue;
+        scoreHit(osmEntry, hit.entry, hit.distanceM);
+      }
+    } else {
+      const byCell = ensurePlacesByCell();
+      const disk = getDisk(osmCell);
+      for (let dIdx = 0; dIdx < disk.length; dIdx++) {
+        const cell = disk[dIdx];
+        if (cell === undefined) continue;
+        const bucket = byCell.get(cell);
+        if (!bucket) continue;
+        for (let pIdx = 0; pIdx < bucket.length; pIdx++) {
+          const placeEntry = bucket[pIdx];
+          if (!placeEntry) continue;
+          const uIdx = placeEntry.uniqueIdx;
+          if (seenStamp[uIdx] === osmIter) continue;
+          const distanceM = preparedDistanceWithin(
+            osmEntry.prepared,
+            placeEntry.prepared,
+            thresholds.softWindowM,
+            maxLatDeg,
+            maxArc,
+          );
+          if (distanceM === null) continue;
+          seenStamp[uIdx] = osmIter;
+          candidateCount++;
+          if (candidateCount > 50_000)
+            throw new Error("Candidate page exceeds 50000 edges; investigate dense source data");
+          scoreHit(osmEntry, placeEntry, distanceM);
+        }
       }
     }
   }
 
-  const edges: ScoredConflationPair[] = [];
-  const embeddingCandidates: CandidatePair[] = [];
-  for (const candidate of candidates.values()) {
-    const score = scoreConflationPair(candidate.osm, candidate.place, thresholds);
-    if (score) {
-      edges.push({ a: candidate.osm, b: candidate.place, score });
-      continue;
-    }
-    const osmPhones = candidate.osm.phones ?? [];
-    const placePhones = candidate.place.phones ?? [];
-    const phoneConflict =
-      osmPhones.length > 0 &&
-      placePhones.length > 0 &&
-      !osmPhones.some((phone) => placePhones.includes(phone));
-    const addressConflict =
-      candidate.osm.addressKey !== undefined &&
-      candidate.place.addressKey !== undefined &&
-      candidate.osm.addressKey !== candidate.place.addressKey;
-    const wikidataConflict =
-      candidate.osm.wikidata !== undefined &&
-      candidate.place.wikidata !== undefined &&
-      candidate.osm.wikidata !== candidate.place.wikidata;
-    const categoryConflict =
-      candidate.osm.category !== undefined &&
-      candidate.place.category !== undefined &&
-      candidate.osm.category !== candidate.place.category;
-    if (!phoneConflict && !addressConflict && !wikidataConflict && !categoryConflict) {
-      embeddingCandidates.push(candidate);
-    }
-  }
-
   if (embedFn && embeddingCandidates.length > 0) {
-    const osmIds = [...new Set(embeddingCandidates.map((candidate) => candidate.osm.id))].sort();
+    const osmIds = [
+      ...new Set(embeddingCandidates.map((candidate) => candidate.osm.point.id)),
+    ].sort();
     const placeIds = [
-      ...new Set(embeddingCandidates.map((candidate) => candidate.place.id)),
+      ...new Set(embeddingCandidates.map((candidate) => candidate.place.point.id)),
     ].sort();
     const osmVectors = await embedFn(osmIds.map((id) => osmById.get(id)?.source.name ?? ""));
     const placeVectors = await embedFn(
@@ -217,47 +599,31 @@ export async function scoreLinkCandidates(
     const osmVectorById = new Map(osmIds.map((id, index) => [id, osmVectors[index]]));
     const placeVectorById = new Map(placeIds.map((id, index) => [id, placeVectors[index]]));
     for (const candidate of embeddingCandidates) {
-      const osmVector = osmVectorById.get(candidate.osm.id);
-      const placeVector = placeVectorById.get(candidate.place.id);
+      const osmVector = osmVectorById.get(candidate.osm.point.id);
+      const placeVector = placeVectorById.get(candidate.place.point.id);
       if (!osmVector || !placeVector) continue;
       const cosine = cosineSimilarity(osmVector, placeVector);
       if (cosine <= cosineFloor) continue;
       const proximity = 1 - candidate.distanceM / thresholds.softWindowM;
-      edges.push({
-        a: candidate.osm,
-        b: candidate.place,
-        score: {
-          method: "embedding",
-          matchConfidence: Math.min(1, cosine * (0.95 + 0.05 * proximity)),
-          distanceM: candidate.distanceM,
-          nameSimilarity: nameSimilarity(candidate.osm.name, candidate.place.name),
+      links.push({
+        osm_type: candidate.osm.source.osm_type,
+        osm_id: candidate.osm.source.osm_id,
+        gers_id: candidate.place.source.gersId,
+        source_confidence: candidate.place.source.confidence ?? null,
+        match_confidence: Math.min(1, cosine * (0.95 + 0.05 * proximity)),
+        distance_m: candidate.distanceM,
+        method: "embedding",
+        evidence: {
+          nameSimilarity: preparedNameSimilarity(candidate.osm.prepared, candidate.place.prepared),
           categoryCompatible: true,
-          evidence: [`embedding-cosine:${cosine.toFixed(6)}`, "no-structured-conflict"],
+          signals: [`embedding-cosine:${cosine.toFixed(6)}`, "no-structured-conflict"],
         },
+        release,
       });
     }
   }
 
-  return edges.map((edge) => {
-    const osm = osmById.get(edge.a.id)?.source;
-    const place = placeById.get(edge.b.id)?.source;
-    if (!osm || !place) throw new Error("Assigned conflation edge lost its source record");
-    return {
-      osm_type: osm.osm_type,
-      osm_id: osm.osm_id,
-      gers_id: place.gersId,
-      source_confidence: place.confidence ?? null,
-      match_confidence: edge.score.matchConfidence,
-      distance_m: edge.score.distanceM,
-      method: edge.score.method,
-      evidence: {
-        nameSimilarity: edge.score.nameSimilarity,
-        categoryCompatible: edge.score.categoryCompatible,
-        signals: edge.score.evidence,
-      },
-      release,
-    };
-  });
+  return links;
 }
 
 /** Applies the exact cardinality-first global assignment to scored links. */
