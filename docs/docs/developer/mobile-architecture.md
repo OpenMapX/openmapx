@@ -153,7 +153,7 @@ The module writes only to a document that belongs to another app, and never dele
 
 A file can have up to 50 MiB (`MAX_SAVED_FILE_BYTES`). The page stops loading a larger data export. It waits for the handshake before it says that an app without the capability needs an update. Never put a file name, its contents or a system error message in a log or a bridge error.
 
-A file that the server sends as an attachment, such as an administrator's backup, does not pass through the page or `downloadFile`.
+A link to a file that the server sends as an attachment does not pass through the page or `downloadFile`. The iPhone app would take the file for a new page and stay on its loading screen. Where `useOpensAttachments` returns `false`, load a small file and give it to `downloadFile`, as the audit log export does. Turn the button off for a large one, as for backups.
 
 ## Voice input
 

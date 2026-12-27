@@ -3,6 +3,14 @@ import { isInstalledShell } from "./mobile/mobileShellEnvironment";
 import { saveInApp } from "./mobile/saveInApp";
 import { scheduleObjectUrlRevoke } from "./timers";
 
+/** The name the server gave an attachment. */
+export function attachmentName(headers: Headers, fallback: string): string {
+  const match = /filename="([A-Za-z0-9][A-Za-z0-9._ -]*)"/.exec(
+    headers.get("content-disposition") ?? "",
+  );
+  return match?.[1] ?? fallback;
+}
+
 /**
  * Saves a finished file under `filename`. A browser takes it as a download. The
  * phone app's web view has none, so there the system asks where to save it.

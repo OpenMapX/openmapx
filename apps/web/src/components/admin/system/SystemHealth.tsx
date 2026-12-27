@@ -7,9 +7,11 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import {
+  downloadAdminDiagnosticsReport,
   getDownloadAdminDiagnosticsReportUrl,
   listAdminActivityJobs,
   runAdminSystemDiagnostics,
+  unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
 import { adminJobEvidenceSchema } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +28,9 @@ import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
 import { SERVICE_READ_TIMEOUT_MS, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { attachmentName, downloadFile } from "@/lib/downloadFile";
+import { useOpensAttachments } from "@/lib/mobile/useOpensAttachments";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { HostCommand } from "../shared/HostCommand";
 import { StorageCard } from "./StorageCard";
 import { useDiagnosticsJobCompletion } from "./useDiagnosticsJobCompletion";
@@ -147,6 +152,29 @@ function HealthContent() {
       }
     },
   });
+  const opensAttachments = useOpensAttachments();
+  const saveReport = useMutation({
+    retry: false,
+    mutationFn: async (jobId: string) => {
+      const signal = fileSaveSignal();
+      const chunks: Uint8Array<ArrayBuffer>[] = [];
+      const response = await downloadAdminDiagnosticsReport(jobId, {
+        client,
+        signal,
+        timeoutMs: 60_000,
+        onByteChunk: (chunk) => {
+          chunks.push(chunk.slice());
+        },
+      });
+      unwrapAdminResponse(response);
+      const file = new Blob(chunks, { type: "application/json" });
+      await downloadFile(
+        file,
+        attachmentName(response.headers, "openmapx-diagnostics.json"),
+        signal,
+      );
+    },
+  });
   const disabled = busy || create.isPending || !active.data || active.isError;
   const reportLoading = reportSearch.isPending;
   const downloadHref = latestReport
@@ -264,6 +292,9 @@ function HealthContent() {
             ) : (
               <Typography variant="body2">{t("noLogs")}</Typography>
             )}
+            {saveReport.isError && (
+              <ErrorState message={adminErrorText(saveReport.error, t("downloadFailed"))} />
+            )}
             {/* A new tab keeps a refused download (429, or 404 after pruning)
                 from replacing this page; a served report saves as an attachment. */}
             <Button
@@ -272,6 +303,12 @@ function HealthContent() {
               target="_blank"
               rel="noopener"
               download
+              disabled={saveReport.isPending}
+              onClick={(event) => {
+                if (opensAttachments) return;
+                event.preventDefault();
+                saveReport.mutate(latestReport.job.id);
+              }}
               variant="outlined"
               sx={{ alignSelf: "start" }}
             >

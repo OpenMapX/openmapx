@@ -14,7 +14,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTimeout } from "@/hooks/useTimers";
-import { downloadFile } from "@/lib/downloadFile";
+import { attachmentName, downloadFile } from "@/lib/downloadFile";
 import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
 import { stopsLoadingInApp } from "@/lib/mobile/saveInApp";
 import { useSettledSessionAuthority } from "@/providers/SessionAuthorityBoundary";
@@ -58,13 +58,6 @@ function claimPendingExport(userId: string): boolean {
   return true;
 }
 
-function filenameFrom(response: Response): string {
-  const match = /filename="([A-Za-z0-9][A-Za-z0-9._ -]*)"/.exec(
-    response.headers.get("content-disposition") ?? "",
-  );
-  return match?.[1] ?? "openmapx-data-export.zip";
-}
-
 /** Null when the app stops loading the file, because it cannot save it there. */
 async function readFile(response: Response, signal: AbortSignal): Promise<Blob | null> {
   if (!isInstalledShell() || !response.body) return response.blob();
@@ -84,7 +77,8 @@ async function readFile(response: Response, signal: AbortSignal): Promise<Blob |
 
 async function saveResponse(response: Response, signal: AbortSignal): Promise<void> {
   const file = await readFile(response, signal);
-  if (file) await downloadFile(file, filenameFrom(response), signal);
+  if (!file) return;
+  await downloadFile(file, attachmentName(response.headers, "openmapx-data-export.zip"), signal);
 }
 
 /**
