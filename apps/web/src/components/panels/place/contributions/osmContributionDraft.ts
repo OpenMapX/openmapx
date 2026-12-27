@@ -101,7 +101,8 @@ export type OsmContributionState =
       step: "conflict";
       previous: OsmContributionContext;
       latest: OsmContributionContext;
-      draft: CompleteOsmDraft;
+      draft: OsmDraft;
+      confirmingDiscard: boolean;
     }
   | { step: "note"; context: OsmContributionContext; note: OsmNoteDraft }
   | { step: "success"; result: OsmContributionPublishResult | OsmNoteResult };
@@ -481,16 +482,6 @@ export function osmContributionReducer(
       case "setReviewRequested":
         return { ...state, draft: { ...draft, reviewRequested: event.value } };
 
-      case "requestClose":
-        if (state.step !== "edit") return { step: "closed" };
-        return isDraftDirty(draft) ? { ...state, confirmingDiscard: true } : { step: "closed" };
-
-      case "cancelDiscard":
-        return state.step === "edit" ? { ...state, confirmingDiscard: false } : state;
-
-      case "confirmDiscard":
-        return { step: "closed" };
-
       default:
         break;
     }
@@ -571,12 +562,13 @@ export function osmContributionReducer(
       return { step: "success", result: event.result };
 
     case "conflict": {
-      if (state.step !== "publishing") return state;
+      if (state.step !== "reviewing" && state.step !== "publishing") return state;
       return {
         step: "conflict",
         previous: state.context,
         latest: event.latest,
         draft: state.draft,
+        confirmingDiscard: false,
       };
     }
 
@@ -595,6 +587,14 @@ export function osmContributionReducer(
     }
 
     case "requestClose":
+      return (state.step === "edit" || state.step === "conflict") && isDraftDirty(state.draft)
+        ? { ...state, confirmingDiscard: true }
+        : { step: "closed" };
+
+    case "cancelDiscard":
+      return "confirmingDiscard" in state ? { ...state, confirmingDiscard: false } : state;
+
+    case "confirmDiscard":
       return { step: "closed" };
 
     default:
