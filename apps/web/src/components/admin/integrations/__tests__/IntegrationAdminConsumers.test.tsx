@@ -268,7 +268,7 @@ describe("integration administration browser behavior", () => {
       if (url.pathname === "/api/admin/overview")
         return Response.json({
           systemHealth: { status: "pass", unhealthyCount: 0 },
-          users: { total: 1, active24h: 1, banned: 0 },
+          users: { total: 1, activeSessions: 1, banned: 0 },
           integrations: { total: 1, enabled: 1, unhealthy: 0, unconfigured: 0 },
           services: null,
           attention: [],
@@ -705,7 +705,7 @@ describe("integration administration browser behavior", () => {
         case "/api/admin/overview":
           return Response.json({
             systemHealth: { status: "pass", unhealthyCount: 0 },
-            users: { total: 1, active24h: 1, banned: 0 },
+            users: { total: 1, activeSessions: 1, banned: 0 },
             integrations: { total: 1, enabled: 1, unhealthy: 0, unconfigured: 1 },
             services: null,
             attention: [],
@@ -767,7 +767,7 @@ describe("integration administration browser behavior", () => {
         case "/api/admin/overview":
           return Response.json({
             systemHealth: { status: "down", unhealthyCount: 2 },
-            users: { total: 1, active24h: 1, banned: 0 },
+            users: { total: 1, activeSessions: 1, banned: 0 },
             integrations: { total: 1, enabled: 1, unhealthy: 0, unconfigured: 0 },
             services: null,
             attention: [

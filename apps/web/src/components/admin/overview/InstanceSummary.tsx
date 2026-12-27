@@ -161,7 +161,7 @@ export function InstanceSummary({
         href="/admin/users"
         label={`${t("users")} (${format.number(users.total)})`}
         details={[
-          t("activeCount", { count: users.active24h }),
+          t("activeCount", { count: users.activeSessions }),
           users.banned ? t("bannedCount", { count: users.banned }) : "",
         ]}
       />

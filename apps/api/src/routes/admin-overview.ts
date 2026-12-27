@@ -20,8 +20,6 @@ const SERVICE_UNHEALTHY_PREFIX = "service-unhealthy:";
 export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
   registerIntegrationAdminRoute(app, "getAdminOverview", async () => {
     const selfHosted = isSelfHostedDeployment();
-    const now = new Date();
-    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const [
       [userRow],
@@ -35,7 +33,7 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
     ] = await Promise.all([
       db.select({ total: count() }).from(user),
       db.select({ total: count() }).from(user).where(eq(user.banned, true)),
-      db.select({ total: count() }).from(session).where(gt(session.updatedAt, twentyFourHoursAgo)),
+      db.select({ total: count() }).from(session).where(gt(session.expiresAt, new Date())),
       Promise.resolve(getAllIntegrations()),
       db.select().from(adminAuditLog).orderBy(desc(adminAuditLog.createdAt)).limit(10),
       listActivityJobs({ limit: 10, offset: 0 }),
@@ -45,7 +43,7 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
 
     const totalUsers = userRow?.total ?? 0;
     const bannedUsers = bannedRow?.total ?? 0;
-    const activeSessions24h = activeSessionRow?.total ?? 0;
+    const activeSessions = activeSessionRow?.total ?? 0;
 
     // The host clears `enabled` for every integration it does not run, but the
     // operator's switch stays on. Count as the integration list does: one
@@ -81,7 +79,7 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
       systemHealth: attentionHealth(attention),
       users: {
         total: totalUsers,
-        active24h: activeSessions24h,
+        activeSessions,
         banned: bannedUsers,
       },
       integrations: {

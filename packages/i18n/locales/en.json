@@ -6921,7 +6921,7 @@
     "systemHealth": "System health",
     "unhealthyCount": "{count, number} unhealthy",
     "users": "Users",
-    "activeCount": "{count, plural, one {# active session (24h)} other {# active sessions (24h)}}",
+    "activeCount": "{count, plural, one {# active session} other {# active sessions}}",
     "bannedCount": "{count, number} banned",
     "integrations": "Integrations",
     "enabledCount": "{count, number} enabled",

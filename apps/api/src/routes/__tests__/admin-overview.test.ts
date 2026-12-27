@@ -1,13 +1,25 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { session } from "../../db/schema";
 import { installAdminRouteMocks } from "./admin-test-helpers";
 
 installAdminRouteMocks();
 
+const conditions = new Map<unknown, SQL>();
+
 function rows(result: unknown[]) {
+  let table: unknown;
   const query = {
-    from: () => query,
-    where: () => query,
+    from: (source: unknown) => {
+      table = source;
+      return query;
+    },
+    where: (condition: SQL) => {
+      conditions.set(table, condition);
+      return query;
+    },
     orderBy: () => query,
     limit: () => query,
     // biome-ignore lint/suspicious/noThenProperty: stands in for a Drizzle query, which is awaited
@@ -76,5 +88,20 @@ describe("admin overview integration counts", () => {
     // Health follows the stored items, which the operations sweep raises after
     // sustained readings; none is stored here.
     expect(body.systemHealth).toEqual({ status: "pass", unhealthyCount: 0 });
+  });
+});
+
+describe("admin overview session count", () => {
+  it("counts every session that has not expired, however long ago it started", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-20T12:00:00Z") });
+    try {
+      await app.inject({ method: "GET", url: "/api/admin/overview" });
+      expect(new PgDialect().sqlToQuery(conditions.get(session) as SQL)).toMatchObject({
+        sql: '"session"."expires_at" > $1',
+        params: ["2026-10-20T12:00:00.000Z"],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

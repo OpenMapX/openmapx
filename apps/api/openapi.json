@@ -93250,7 +93250,7 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
-                        "active24h": {
+                        "activeSessions": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -93263,7 +93263,7 @@
                       },
                       "required": [
                         "total",
-                        "active24h",
+                        "activeSessions",
                         "banned"
                       ],
                       "additionalProperties": false
