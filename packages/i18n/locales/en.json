@@ -81,6 +81,7 @@
     "tightTransfer": "Tight transfer",
     "connectionTight": "Tight connection: {minutes} min",
     "connectionMissed": "Connection may no longer work",
+    "connectionMissedAnnounce": "You may miss your connection to {line}.",
     "connectionAlternative": "Next option {time}",
     "walkOnStreet": "{action} onto {street}",
     "walkToLevel": "{action} to level {level}",

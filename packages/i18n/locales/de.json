@@ -81,6 +81,7 @@
     "tightTransfer": "Knapper Umstieg",
     "connectionTight": "Knapper Umstieg: {minutes} Min.",
     "connectionMissed": "Anschluss möglicherweise nicht erreichbar",
+    "connectionMissedAnnounce": "Du verpasst möglicherweise deinen Anschluss an {line}.",
     "connectionAlternative": "Nächste Option {time}",
     "walkOnStreet": "{action} auf {street}",
     "walkToLevel": "{action} zu Ebene {level}",

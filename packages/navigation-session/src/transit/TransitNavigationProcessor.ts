@@ -33,7 +33,7 @@ import {
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
-import { transitBoardCueEffect } from "./transitCue";
+import { transitBoardCueEffect, transitConnectionCueEffect } from "./transitCue";
 import {
   createTransitPreparingSession,
   refreshTokenOf,
@@ -238,18 +238,27 @@ export class TransitNavigationProcessor implements TransitProcessor {
     if (payload.refresh.status === "broken" && !payload.refresh.updateRequired)
       payload.refreshToken = null;
     const next = { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload };
-    // A cancelled ride may run after all, and someone who stands still at its stop may get no fix.
-    const cue = transitBoardCueEffect(next, payload.tickState);
-    const prompt = cue && !session.cueLedger.spoken.includes(cue.cueId) ? cue : null;
-    if (prompt)
+    // Someone who stands still at the stop, or rides underground, may get no fix that speaks:
+    // of a cancelled ride that runs after all, or of a delay that costs the connection.
+    const { spoken } = session.cueLedger;
+    const cues = [
+      transitBoardCueEffect(next, payload.tickState),
+      transitConnectionCueEffect(next, payload.tickState),
+    ]
+      .filter((cue) => cue !== null)
+      .filter(({ cueId }) => !spoken.includes(cueId));
+    if (cues.length)
       next.cueLedger = {
         ...session.cueLedger,
-        spoken: appendToLedger(session.cueLedger.spoken, [prompt.cueId]),
+        spoken: appendToLedger(
+          spoken,
+          cues.map(({ cueId }) => cueId),
+        ),
       };
     return {
       session: next,
       effects: [
-        ...(prompt && payload.startPackage.settings.voiceEnabled ? [prompt.effect] : []),
+        ...(payload.startPackage.settings.voiceEnabled ? cues.map(({ effect }) => effect) : []),
         { kind: "reconcile-alerts", sessionId: session.sessionId },
         { kind: "publish-snapshot", immediate: true },
       ],

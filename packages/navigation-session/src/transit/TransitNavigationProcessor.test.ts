@@ -126,6 +126,36 @@ it.each([true, false])(
   },
 );
 
+it("tells of a missed connection as soon as an update brings the delay, and only then", () => {
+  const riding = session();
+  const { itinerary } = transitStartPackageFixture();
+  const [walk, ride, last] = itinerary.legs;
+  if (!walk || !ride || !last) throw new Error("no legs");
+  const next = {
+    ...ride,
+    tripId: "trip-2",
+    route: { shortName: "U4" },
+    startTime: "2026-08-09T08:50:00Z",
+  };
+  const delayed = { ...ride, endTime: "2026-08-09T08:46:00Z" };
+  riding.payload.startPackage.itinerary = { ...itinerary, legs: [walk, ride, last, next] };
+  riding.payload.tickState = { ...riding.payload.tickState, currentLegIndex: 1, phase: "riding" };
+  riding.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
+  const answer = { ok: true as const, generation: 4, requestId: "r1", journeys: {} };
+  const speech = (mutation: SessionMutation | null) =>
+    (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+
+  const updated = processor().applyRefresh(
+    riding,
+    { ...answer, itinerary: { ...itinerary, legs: [walk, delayed, last, next] } },
+    NOW,
+  );
+  expect(speech(updated)).toEqual(["You may miss your connection to U4."]);
+  expect(
+    speech(processor().processFixes(updated?.session as TransitMobileSession, [], NOW)),
+  ).toEqual([]);
+});
+
 it("prompts again when the ride just announced is cancelled and then runs after all", () => {
   const { itinerary } = transitStartPackageFixture();
   const cancelled = {
