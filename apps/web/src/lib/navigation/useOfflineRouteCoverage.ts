@@ -1,6 +1,6 @@
 "use client";
 
-import { type LngLat, useNavigationStore } from "@openmapx/core";
+import { type LngLat, travellerPosition, useNavigationStore } from "@openmapx/core";
 import { useEffect, useState } from "react";
 import { OFFLINE_PACKAGE_CHANGED_EVENT } from "../offlineAreas/packageDownload";
 import type { OfflinePackageResolver } from "../offlineAreas/packageResolver";
@@ -72,7 +72,11 @@ export function useOfflineRouteCoverage(saved: RoutePosition | null): OfflineRou
       return;
     }
     const follow = ({ route, progress }: ReturnType<typeof useNavigationStore.getState>) => {
-      if (route) update({ geometry: route.geometry, position: progress?.snapped });
+      if (route)
+        update({
+          geometry: route.geometry,
+          position: progress ? travellerPosition(progress) : undefined,
+        });
     };
     follow(useNavigationStore.getState());
     return useNavigationStore.subscribe(follow);

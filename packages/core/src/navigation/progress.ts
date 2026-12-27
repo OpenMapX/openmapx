@@ -1,6 +1,6 @@
 import type { Route } from "../types/routing";
 import { prepareManeuverPositions } from "./maneuverPosition";
-import type { ProgressResult } from "./types";
+import type { NavProgress, ProgressResult } from "./types";
 
 /**
  * Map a distance traveled along the route to the current step, the distance to
@@ -85,4 +85,9 @@ export function computeProgress(
 export function upcomingManeuverIndex(currentStepIndex: number, stepCount: number): number {
   if (stepCount <= 0) return 0;
   return Math.min(currentStepIndex + 1, stepCount - 1);
+}
+
+/** Where the traveller is: on the route, or beside it after leaving it. */
+export function travellerPosition({ snapped, strayed }: Pick<NavProgress, "snapped" | "strayed">) {
+  return strayed?.coords ?? snapped;
 }

@@ -41,6 +41,11 @@ export interface NavProgress extends ProgressResult {
   laterPasses?: { alongMeters: number; visitedMeters: number }[];
   deviationMeters: number;
   /**
+   * Only while off the route: where the traveller really is, and the direction
+   * of travel, null while standing or unknown.
+   */
+  strayed?: { coords: LngLat; heading: number | null };
+  /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
    * up to `geometry.length - 2`). Lets consumers read per-segment route data —
    * e.g. `route.segmentSpeedLimits[segmentIndex]` — for the user's exact spot.
