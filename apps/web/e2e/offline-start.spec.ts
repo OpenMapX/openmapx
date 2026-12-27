@@ -110,6 +110,7 @@ async function storeArea(page: Page, { record, archive }: DownloadedArea): Promi
 function answerAsAndroidApp({ record, archive }: DownloadedArea): void {
   const nonce = "fixture";
   const bytes = atob(archive);
+  const entry = { record, readyBytes: bytes.length, partialBytes: null };
   const answers: Record<string, (request: never) => [type: string, payload: object]> = {
     "web.hello": ({ maxProtocolVersion }: { maxProtocolVersion: number }) => [
       "native.hello",
@@ -133,10 +134,8 @@ function answerAsAndroidApp({ record, archive }: DownloadedArea): void {
         activeSession: null,
       },
     ],
-    "archive.list": () => [
-      "archive.listed",
-      { records: [{ record, readyBytes: bytes.length, partialBytes: null }] },
-    ],
+    "archive.list": () => ["archive.listed", { records: [entry] }],
+    "archive.get": () => ["archive.record", entry],
     "archive.verify": () => ["archive.verified", { ok: true, byteLength: bytes.length }],
     "archive.stat": () => ["archive.status", { exists: true, byteLength: bytes.length }],
     "archive.read": ({ offset, length }: { offset: number; length: number }) => {

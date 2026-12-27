@@ -5,6 +5,7 @@ jest.mock("expo-speech-recognition", () => ({
 import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { notificationIdFor } from "@openmapx/navigation-session";
 import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StrictMode } from "react";
 import {
@@ -463,6 +464,75 @@ describe("App bridge channel", () => {
       },
     });
     expect(decodedMessages().some((m) => m.type === "deep-link.open")).toBe(false);
+  });
+
+  describe("a page that does not connect", () => {
+    const hosted = { uri: "https://openmapx.com/" };
+    let setConnected: (isConnected: boolean) => void;
+    const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
+    /** Loads the page and says hello with the nonce of its document, if a version is given. */
+    async function load(connected: boolean, helloAfterMs = 0, protocolVersion?: number) {
+      jest.spyOn(NetInfo, "addEventListener").mockImplementation((listener) => {
+        setConnected = (isConnected) => listener({ isConnected } as NetInfoState);
+        setConnected(connected);
+        return () => undefined;
+      });
+      await renderApp();
+      const nonce = nonceIn(bootstrap());
+      jest.useFakeTimers();
+      await emitAsync(mockWebViewProps.onLoadStart);
+      await emitAsync(mockWebViewProps.onLoadEnd);
+      await wait(helloAfterMs);
+      if (protocolVersion === undefined) return;
+      await post(nonce, {
+        type: "web.hello",
+        payload: {
+          webBuildId: "copy",
+          minProtocolVersion: protocolVersion,
+          maxProtocolVersion: protocolVersion,
+        },
+      });
+    }
+
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ["never says hello", undefined],
+      ["is of another version", MOBILE_PROTOCOL_MAX + 1],
+    ])("gives way to the built-in map when a stored copy %s", async (_reason, version) => {
+      await load(false, 0, version);
+      expect(mockWebViewProps.source).toEqual(hosted);
+      await wait(20_000);
+      const builtIn = mockWebViewProps.source;
+      expect(builtIn).toHaveProperty("html");
+      await wait(60_000);
+      expect(mockWebViewProps.source).toBe(builtIn);
+    });
+
+    it("stays when a stored copy says hello late", async () => {
+      await load(false, 15_000, MOBILE_PROTOCOL_MAX);
+      await wait(60_000);
+      expect(mockWebViewProps.source).toEqual(hosted);
+    });
+
+    it("loads again when the network returns to a stored copy", async () => {
+      await load(false);
+      await act(async () => setConnected(true));
+      const copy = bootstrap();
+      await wait(20_000);
+      expect(mockWebViewProps.source).toEqual(hosted);
+      expect(bootstrap()).not.toBe(copy);
+    });
+
+    it("stays when the network goes after it came from the server", async () => {
+      await load(true);
+      await act(async () => setConnected(false));
+      const page = bootstrap();
+      await wait(60_000);
+      expect(mockWebViewProps.source).toEqual(hosted);
+      expect(bootstrap()).toBe(page);
+    });
   });
 
   it("publishes a channel nonce to the main frame only", async () => {

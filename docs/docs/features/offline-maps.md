@@ -28,11 +28,13 @@ If the app cannot read a download’s details, **Offline maps** lists the area b
 
 ### Open the phone app offline
 
-Once you have downloaded an area, the Android app also opens the full map without a connection, [as a browser does](#browser-storage). Before you lose reception, check that **Offline maps** says that you can also search your areas then.
+Once you have downloaded an area, the Android app also opens the full map without a connection. Like [a browser](#browser-storage), it saves a copy of OpenMapX for this, about 15 MB for each server with a downloaded area. Before you lose reception, check that **Offline maps** says that you can also search your areas then.
 
-On an iPhone, or if the copy could not be saved, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+On an iPhone, or if there is no copy that works, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
 
-During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+
+During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again.
 
 ### Browser storage
 

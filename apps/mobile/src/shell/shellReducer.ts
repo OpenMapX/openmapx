@@ -42,6 +42,8 @@ export interface ShellContext {
   navigating: boolean;
   page: PageState;
   hostedReady: boolean;
+  /** The document came without a network, so it can only be a stored copy. */
+  loadedOffline: boolean;
   online: boolean;
 }
 
@@ -52,7 +54,13 @@ export interface ShellSnapshot {
 
 export const INITIAL_SHELL: ShellSnapshot = {
   state: { kind: "loading" },
-  context: { navigating: false, page: "initial", hostedReady: false, online: true },
+  context: {
+    navigating: false,
+    page: "initial",
+    hostedReady: false,
+    loadedOffline: false,
+    online: true,
+  },
 };
 
 /** States a routine page or connectivity event must not overwrite. */
@@ -88,7 +96,12 @@ export function shellReducer(snapshot: ShellSnapshot, event: ShellEvent): ShellS
 
   switch (event.type) {
     case "document-load-started": {
-      const next: ShellContext = { ...context, page: "loading", hostedReady: false };
+      const next: ShellContext = {
+        ...context,
+        page: "loading",
+        hostedReady: false,
+        loadedOffline: false,
+      };
       if (STICKY.has(state.kind)) return { state, context: next };
       return { state: settle(next, { kind: "loading" }), context: next };
     }
@@ -103,12 +116,17 @@ export function shellReducer(snapshot: ShellSnapshot, event: ShellEvent): ShellS
       // so a success cannot clear a failure the shell has already observed.
       // Only a new load attempt does that.
       if (context.page === "failed") return snapshot;
-      const next: ShellContext = { ...context, page: "loaded" };
+      const next: ShellContext = { ...context, page: "loaded", loadedOffline: !context.online };
       return { state: settle(next, state), context: next };
     }
 
     case "document-load-failed": {
-      const next: ShellContext = { ...context, page: "failed", online: !event.offline };
+      const next: ShellContext = {
+        ...context,
+        page: "failed",
+        loadedOffline: false,
+        online: !event.offline,
+      };
       return { state: settle(next, state), context: next };
     }
 
