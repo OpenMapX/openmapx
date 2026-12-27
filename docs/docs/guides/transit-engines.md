@@ -17,7 +17,7 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 ## Hosted transit
 
-Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Requests can contain stops, origin, destination, times and preferences.
+Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Transitous can receive search text, locations, times and travel preferences, including wheelchair access, bicycle transport and transport modes. To reopen a specific connection, OpenMapX sends its legs in order with trip and stop IDs, stop coordinates and scheduled times.
 
 For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
 
