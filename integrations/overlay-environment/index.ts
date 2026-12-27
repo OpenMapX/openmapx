@@ -299,6 +299,7 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     const cell = snapBboxOutward(s, w, n, e);
+    // v2: entries now hold the whole snapped cell; v1 entries held one caller's exact bbox.
     // v3: entries hold only checked readings; v2 entries held every value and unit as reported.
     const cacheKey = `env:contributors-v3:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
     const cached = await ctx.cache.get<Station[]>(cacheKey);
