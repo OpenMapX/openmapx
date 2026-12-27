@@ -27,7 +27,7 @@ import {
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { harborFacilities, harborType } from "./harbors";
 import { setup } from "./index.js";
-import { buildHarborFacilitiesQuery } from "./query";
+import { buildHarborFacilitiesQuery, buildHarborsQuery } from "./query";
 
 const noaaCatalog = (stations: unknown[]) => ({ stations, unavailable: [] });
 
@@ -82,8 +82,11 @@ describe("harborFacilities", () => {
 describe("buildHarborFacilitiesQuery", () => {
   it("asks for the harbour itself, however it is mapped, and what is around it", () => {
     const query = buildHarborFacilitiesQuery(54.4, 10.2);
-    expect(query).toContain('["seamark:type"~"^(harbour|small_craft_facility|bunker_station)$"]');
-    expect(query).toContain('["leisure"~"^(marina|slipway)$"](around:500,54.4,10.2);');
+    const area = { south: 54, west: 10, north: 55, east: 11 };
+    const harbours = [...buildHarborsQuery(area).matchAll(/nwr(\[.*\])\(/g)].map(([, tag]) => tag);
+    expect(harbours).toHaveLength(4);
+    for (const tag of harbours) expect(query).toContain(`nwr${tag}(around:500,54.4,10.2);`);
+    expect(query).toContain('["seamark:type"~"^(small_craft_facility|bunker_station)$"]');
     // These may be one of several values.
     expect(query).toContain('["craft"~"boatbuilder|sailmaker"]');
   });
@@ -768,7 +771,8 @@ describe("/harbor-facilities", () => {
     const read = async (lat = "53.55") => {
       const { reply, result } = createRecordingReply();
       await route.handler(routeRequest({ query: { lat, lng: "9.95" } }), reply);
-      return result.body as { facilities: unknown[]; contributors: unknown[] };
+      const body = result.body as { facilities: unknown[]; contributors: unknown[] };
+      return { ...body, cacheControl: result.headers["cache-control"] };
     };
     return { cache, read };
   }
@@ -810,6 +814,20 @@ describe("/harbor-facilities", () => {
     expect(second.facilities).toEqual(["fuel"]);
     expect(overpassQuery).toHaveBeenCalledTimes(2);
     expect(cache.ttls.get(facilitiesKey)).toBe(24 * 60 * 60);
+  });
+
+  it.each([
+    [0, []],
+    [1, [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { waterway: "fuel" } }]],
+  ])("does not keep an answer for half of the area with %i facilities", async (count, elements) => {
+    overpassQuery.mockResolvedValue({ elements, partial: "area" });
+    const { cache, read } = harborReader();
+
+    const answer = await read();
+
+    expect(answer.facilities).toHaveLength(count);
+    expect(answer.cacheControl).toBe("no-store");
+    expect(cache.values.size).toBe(0);
   });
 
   it("treats an Overpass remark as a failed lookup", async () => {

@@ -439,22 +439,21 @@ async function queryLocalOsm(
   return answer;
 }
 
-/** What boats find around a position, or `null` when the lookup failed. */
+/** What boats find around a position. Only a complete answer is worth keeping for a day. */
 async function fetchHarborFacilities(
   lat: number,
   lng: number,
   signal?: AbortSignal,
-): Promise<HarborFacility[] | null> {
+): Promise<{ facilities: HarborFacility[]; complete: boolean }> {
   const { engines, selectionVerified } = getOsmQueryEngineState();
-  // Only confirmed absence is a complete answer worth caching for a day.
-  if (engines.length === 0) return selectionVerified ? [] : null;
+  if (engines.length === 0) return { facilities: [], complete: selectionVerified };
   try {
     const area = bboxAroundPoint([lng, lat], HARBOR_FACILITIES_RADIUS_METRES);
-    return harborFacilities(
-      await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), area, signal),
-    );
+    const answer = await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), area, signal);
+    // The engine's data may end within the area.
+    return { facilities: harborFacilities(answer), complete: !answer.partial };
   } catch {
-    return null;
+    return { facilities: [], complete: false };
   }
 }
 
@@ -628,10 +627,8 @@ export function setup(ctx: IntegrationContext): void {
     let complete = true;
     if (!facilities) {
       const writer = await captureCacheWriter(ctx.cache);
-      const found = await fetchHarborFacilities(queryLat, queryLng, req.signal);
-      facilities = found ?? [];
-      complete = found !== null;
-      // A failed lookup would hide the facilities for the whole TTL.
+      ({ facilities, complete } = await fetchHarborFacilities(queryLat, queryLng, req.signal));
+      // A failed or partial lookup would hide the facilities for the whole TTL.
       if (complete) await writer.set(cacheKey, facilities, HARBOR_FACILITIES_CACHE_TTL);
     }
 
