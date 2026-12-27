@@ -14,6 +14,8 @@
  * instance still works. An edit never depends on it: OSM's exact element
  * version remains the cross-instance data-safety boundary. A note has no version,
  * so only its idempotency record keeps a repeated submission from posting it twice.
+ * That record is therefore written before the note is sent, and no note is sent
+ * while a configured Redis does not answer.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import type { OsmContributionPublishResult, OsmElementRef, OsmNoteResult } from "@openmapx/core";
@@ -26,6 +28,9 @@ export const SUCCESS_TTL_SECONDS = 24 * 60 * 60;
 export const AMBIGUOUS_OUTCOME_TTL_SECONDS = 120;
 /** Bound on in-memory entries; oldest expiring entries are evicted first. */
 const MAX_MEMORY_ENTRIES = 20_000;
+
+/** Starts the record of a note that is being sent. No stored outcome starts like this. */
+const PENDING_PREFIX = "pending:";
 
 export type SubmissionOperation = "publish" | "note";
 
@@ -44,9 +49,13 @@ export interface SubmissionIdentity {
   operation: SubmissionOperation;
 }
 
+type Submission = SubmissionIdentity & { idempotencyKey: string };
+
 export type BeginResult =
   | { status: "acquired"; lease: string }
   | { status: "in_progress" }
+  /** Whether the note is public already cannot be told, so it must not be sent. */
+  | { status: "unavailable" }
   | { status: "replay"; outcome: StoredOutcome };
 
 /** The minimal ioredis surface this guard uses. */
@@ -63,11 +72,9 @@ export interface SubmissionGuardRedis {
 }
 
 export interface SubmissionGuard {
-  begin(input: SubmissionIdentity & { idempotencyKey: string }): Promise<BeginResult>;
-  storeOutcome(
-    input: SubmissionIdentity & { idempotencyKey: string; outcome: StoredOutcome },
-  ): Promise<void>;
-  release(input: SubmissionIdentity & { idempotencyKey: string; lease: string }): Promise<void>;
+  begin(input: Submission): Promise<BeginResult>;
+  storeOutcome(input: Submission & { outcome: StoredOutcome }): Promise<void>;
+  release(input: Submission & { lease: string }): Promise<void>;
 }
 
 /**
@@ -138,37 +145,50 @@ function createMemoryStore(now: () => number): Store {
   };
 }
 
-function createRedisStore(redis: SubmissionGuardRedis, fallback: Store): Store {
+/**
+ * What all instances share. Without an answer from Redis this instance's own
+ * memory stands in, or, where the others have to know (`required`), the call fails.
+ */
+function createRedisStore(redis: SubmissionGuardRedis, memory: Store, required: boolean): Store {
+  async function ask<T>(shared: () => Promise<T>, own: () => Promise<T>): Promise<T> {
+    try {
+      return await shared();
+    } catch (error) {
+      if (required) throw error;
+      return own();
+    }
+  }
+
   return {
-    async setIfAbsent(key, value, ttlSeconds) {
-      try {
-        return (await redis.set(key, value, "EX", ttlSeconds, "NX")) === "OK";
-      } catch {
-        return fallback.setIfAbsent(key, value, ttlSeconds);
-      }
-    },
+    setIfAbsent: (key, value, ttlSeconds) =>
+      ask(
+        async () => (await redis.set(key, value, "EX", ttlSeconds, "NX")) === "OK",
+        () => memory.setIfAbsent(key, value, ttlSeconds),
+      ),
     async get(key) {
-      try {
-        // While Redis was away, the record went to memory.
-        return (await redis.get(key)) ?? (await fallback.get(key));
-      } catch {
-        return fallback.get(key);
-      }
+      // What went to memory while Redis was away is newer than what Redis has.
+      return (
+        (await memory.get(key)) ??
+        (await ask(
+          () => redis.get(key),
+          async () => null,
+        ))
+      );
     },
-    async set(key, value, ttlSeconds) {
-      try {
-        await redis.set(key, value, "EX", ttlSeconds);
-      } catch {
-        await fallback.set(key, value, ttlSeconds);
-      }
-    },
-    async deleteIfMatches(key, value) {
-      try {
-        await redis.eval(COMPARE_AND_DELETE, 1, key, value);
-      } catch {
-        await fallback.deleteIfMatches(key, value);
-      }
-    },
+    set: (key, value, ttlSeconds) =>
+      ask(
+        async () => {
+          await redis.set(key, value, "EX", ttlSeconds);
+        },
+        () => memory.set(key, value, ttlSeconds),
+      ),
+    deleteIfMatches: (key, value) =>
+      ask(
+        async () => {
+          await redis.eval(COMPARE_AND_DELETE, 1, key, value);
+        },
+        () => memory.deleteIfMatches(key, value),
+      ),
   };
 }
 
@@ -181,7 +201,8 @@ export interface SubmissionGuardDeps {
 export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuard {
   const now = deps.now ?? (() => Date.now());
   const memory = createMemoryStore(now);
-  const store = deps.redis ? createRedisStore(deps.redis, memory) : memory;
+  const store = deps.redis ? createRedisStore(deps.redis, memory, false) : memory;
+  const sharedStore = deps.redis ? createRedisStore(deps.redis, memory, true) : memory;
 
   function digest(kind: string, parts: readonly string[]): string {
     const hmac = createHmac("sha256", deps.secret);
@@ -214,9 +235,23 @@ export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuar
       : AMBIGUOUS_OUTCOME_TTL_SECONDS;
   }
 
-  async function readOutcome(key: string): Promise<StoredOutcome | null> {
-    const stored = await store.get(key);
+  /** Stands for a note that was about to be sent, until its outcome is stored. */
+  const pendingRecord = (lease: string) => `${PENDING_PREFIX}${lease}`;
+
+  async function readOutcome(
+    source: Store,
+    key: string,
+    holdsLock = false,
+  ): Promise<StoredOutcome | null> {
+    const stored = await source.get(key);
     if (stored === null) return null;
+    if (stored.startsWith(PENDING_PREFIX)) {
+      // Whoever sends it holds the lock. Without one, that request is over and
+      // could not say how, so the note may be public.
+      return holdsLock
+        ? { kind: "terminal", at: new Date(now()).toISOString(), code: "AMBIGUOUS_RESULT" }
+        : null;
+    }
     try {
       return JSON.parse(stored) as StoredOutcome;
     } catch {
@@ -226,20 +261,46 @@ export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuar
     }
   }
 
+  async function acquire(input: Submission, source: Store): Promise<BeginResult> {
+    const outcomeKey = idempotencyKey(input, input.idempotencyKey);
+    const stored = await readOutcome(source, outcomeKey);
+    // First request wins: the original outcome is replayed verbatim.
+    if (stored) return { status: "replay", outcome: stored };
+    const lease = randomUUID();
+    const acquired = await source.setIfAbsent(lockKey(input), lease, LOCK_TTL_SECONDS);
+    if (!acquired) return { status: "in_progress" };
+    try {
+      // The first request may have stored its outcome and released the lock since that read.
+      const late = await readOutcome(source, outcomeKey, true);
+      if (late) {
+        await source.deleteIfMatches(lockKey(input), lease);
+        return { status: "replay", outcome: late };
+      }
+      if (input.operation === "note")
+        await source.set(outcomeKey, pendingRecord(lease), SUCCESS_TTL_SECONDS);
+      return { status: "acquired", lease };
+    } catch (error) {
+      await release(input, lease);
+      throw error;
+    }
+  }
+
+  async function release(input: Submission, lease: string): Promise<void> {
+    const outcomeKey = idempotencyKey(input, input.idempotencyKey);
+    // Nothing was sent, unless the outcome could be stored only here.
+    if (input.operation === "note" && !(await readOutcome(memory, outcomeKey)))
+      await store.deleteIfMatches(outcomeKey, pendingRecord(lease));
+    await store.deleteIfMatches(lockKey(input), lease);
+  }
+
   return {
     async begin(input) {
-      const outcomeKey = idempotencyKey(input, input.idempotencyKey);
-      const stored = await readOutcome(outcomeKey);
-      // First request wins: the original outcome is replayed verbatim.
-      if (stored) return { status: "replay", outcome: stored };
-      const lease = randomUUID();
-      const acquired = await store.setIfAbsent(lockKey(input), lease, LOCK_TTL_SECONDS);
-      if (!acquired) return { status: "in_progress" };
-      // The first request may have stored its outcome and released the lock since that read.
-      const late = await readOutcome(outcomeKey);
-      if (!late) return { status: "acquired", lease };
-      await store.deleteIfMatches(lockKey(input), lease);
-      return { status: "replay", outcome: late };
+      if (input.operation !== "note") return acquire(input, store);
+      try {
+        return await acquire(input, sharedStore);
+      } catch {
+        return { status: "unavailable" };
+      }
     },
 
     async storeOutcome(input) {
@@ -250,8 +311,6 @@ export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuar
       );
     },
 
-    async release(input) {
-      await store.deleteIfMatches(lockKey(input), input.lease);
-    },
+    release: (input) => release(input, input.lease),
   };
 }

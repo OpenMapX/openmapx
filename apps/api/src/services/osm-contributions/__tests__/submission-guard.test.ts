@@ -307,6 +307,96 @@ describe("Redis-backed guard", () => {
     });
   });
 
+  describe("a note, which only its record keeps from being public twice", () => {
+    const note = { ...publish, operation: "note" as const, idempotencyKey: KEY_A };
+    const away = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+
+    /** Two instances of the server with one Redis, which can go away and come back. */
+    function instances() {
+      const { redis, store } = fakeRedis();
+      const { set, get, eval: evaluate } = { ...redis };
+      return {
+        store,
+        one: guard(redis),
+        other: guard(redis),
+        disconnect: () => Object.assign(redis, { set: away, get: away, eval: away }),
+        reconnect: () => Object.assign(redis, { set, get, eval: evaluate }),
+      };
+    }
+
+    async function acquire(g: ReturnType<typeof guard>, input = note) {
+      const begun = await g.begin(input);
+      if (begun.status !== "acquired") throw new Error(`expected acquired, got ${begun.status}`);
+      return begun.lease;
+    }
+
+    it("is not posted again when Redis, which knows of it, goes away", async () => {
+      const { one, other, disconnect, reconnect } = instances();
+      const lease = await acquire(one);
+      disconnect();
+      // The first request is still on its way.
+      expect(await one.begin(note)).toEqual({ status: "unavailable" });
+      reconnect();
+      await one.storeOutcome({ ...note, outcome: SUCCESS });
+      await one.release({ ...note, lease });
+      disconnect();
+      expect(await one.begin(note)).toEqual({ status: "unavailable" });
+      expect(await other.begin(note)).toEqual({ status: "unavailable" });
+      reconnect();
+      expect(await other.begin(note)).toEqual({ status: "replay", outcome: SUCCESS });
+    });
+
+    it("waits for Redis when it is away at first", async () => {
+      const { one, other, disconnect, reconnect } = instances();
+      disconnect();
+      expect(await one.begin(note)).toEqual({ status: "unavailable" });
+      reconnect();
+      await acquire(other);
+      expect(await one.begin(note)).toEqual({ status: "in_progress" });
+    });
+
+    it.each([
+      ["away until later", true],
+      ["back at once", false],
+    ])(
+      "is not posted by another instance when its outcome could not be shared, Redis %s",
+      async (_name, staysAway) => {
+        const { one, other, store, disconnect, reconnect } = instances();
+        const lease = await acquire(one);
+        disconnect();
+        await one.storeOutcome({ ...note, outcome: SUCCESS });
+        if (!staysAway) reconnect();
+        await one.release({ ...note, lease });
+        reconnect();
+        expect(await one.begin(note)).toEqual({ status: "replay", outcome: SUCCESS });
+        // The lock of the first request runs out.
+        for (const [key] of store) if (key.startsWith("osmc:lock:")) store.delete(key);
+        expect(await other.begin(note)).toMatchObject({
+          status: "replay",
+          outcome: { kind: "terminal", code: "AMBIGUOUS_RESULT" },
+        });
+        // Another note is not held up.
+        await acquire(other, { ...note, idempotencyKey: KEY_B });
+      },
+    );
+
+    it("is not held up by a break of Redis before it was sent", async () => {
+      const { redis } = fakeRedis();
+      vi.mocked(redis.get).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("timeout"));
+      expect(await guard(redis).begin(note)).toEqual({ status: "unavailable" });
+      await acquire(guard(redis));
+    });
+
+    it("can be sent again after a refusal, which published nothing", async () => {
+      const { one, other } = instances();
+      const lease = await acquire(one);
+      await one.release({ ...note, lease });
+      await acquire(other);
+    });
+  });
+
   it("ignores an unparsable stored record rather than trusting it", async () => {
     const { redis, store } = fakeRedis();
     const g = guard(redis);

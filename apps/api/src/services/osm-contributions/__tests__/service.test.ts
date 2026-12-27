@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadOsmConfig, type OsmConfig } from "../../../utils/osm-config.js";
 import type { OsmAccountService, OsmAccountState } from "../account.js";
 import { createOsmContributionService } from "../service.js";
-import { createSubmissionGuard } from "../submission-guard.js";
+import { createSubmissionGuard, type SubmissionGuardRedis } from "../submission-guard.js";
 import {
   isOsmContributionError,
   type OsmApiClient,
@@ -91,6 +91,7 @@ function makeService(
     state?: OsmAccountState;
     config?: OsmConfig;
     logger?: TestLogger;
+    redis?: SubmissionGuardRedis;
   } = {},
 ) {
   const client = options.client ?? makeClient();
@@ -100,7 +101,7 @@ function makeService(
     config: options.config ?? loadOsmConfig(ENABLED),
     account,
     client,
-    guard: createSubmissionGuard({ secret: "test-secret" }),
+    guard: createSubmissionGuard({ secret: "test-secret", redis: options.redis }),
     now: () => new Date("2026-08-10T09:00:00.000Z"),
     logger,
   });
@@ -717,6 +718,19 @@ describe("notes", () => {
     // The server decided and nothing was created, so the same key may try again.
     expect((await caught(service.createNote(ctx, request))).code).toBe(code);
     expect(client.createNote).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends an edit but no note while the shared record of notes cannot be reached", async () => {
+    const away = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    const { service, client } = makeService({ redis: { set: away, get: away, eval: away } });
+    const error = await caught(
+      service.createNote(ctx, { ref: REF, text: NOTE_TEXT, idempotencyKey: UUID }),
+    );
+    expect(error).toMatchObject({ code: "OSM_UNAVAILABLE", status: 503 });
+    expect(client.createNote).not.toHaveBeenCalled();
+    expect(await service.publish(ctx, publishRequest())).toMatchObject({ version: 5 });
   });
 
   it("never creates a note as a fallback from a failed publish", async () => {
