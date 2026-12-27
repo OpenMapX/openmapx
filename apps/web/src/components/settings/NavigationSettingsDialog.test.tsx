@@ -141,6 +141,22 @@ describe("what routes avoid", () => {
     expect(saved()).toEqual({ ...nothing, avoidTolls: true });
   });
 
+  it("starts from where the traveller is after leaving the route", async () => {
+    drive();
+    const strayed = { coords: [0.02, 0.003] as Point, heading: 10 };
+    moveTrip({
+      progress: { snapped: [0.02, 0], alongMeters: 2224, bearing: 90, strayed } as never,
+    });
+    directions.mockResolvedValue(answer(routeThrough("driving", strayed.coords, hotel)));
+    show({});
+    fireEvent.click(choice("avoidTolls"));
+    await waitFor(() => expect(replaceRoute).toHaveBeenCalled());
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [strayed.coords, hotel],
+      heading: 10,
+    });
+  });
+
   it.each([
     ["has visited a stop", { progress: { snapped: [0.012, 0], alongMeters: 1334 } as never }],
     ["has left the route", { status: "rerouting" as const, offRoute: true }],

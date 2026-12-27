@@ -4,6 +4,7 @@ import {
   honoursRoadAvoidance,
   remainingRouteStopWaypoints,
   routeStopWaypointPositions,
+  travellerPosition,
   useDirectionsStore,
   useNavigationStore,
   useSettingsStore,
@@ -27,7 +28,7 @@ function tripAvoiding(option: Avoidance, avoid: boolean): TripStopsChange | null
   const trip = useNavigationStore.getState();
   const { journey, progress, route } = trip;
   const plan = groundTripPlan(trip, useSettingsStore.getState().avoidIncidents);
-  const from = progress?.snapped ?? plan?.waypoints[0];
+  const from = progress ? travellerPosition(progress) : plan?.waypoints[0];
   if (!journey || !route || !plan || !from) return null;
   return {
     waypoints: remainingRouteStopWaypoints(
