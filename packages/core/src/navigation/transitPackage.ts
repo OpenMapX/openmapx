@@ -1,7 +1,11 @@
 import type { TransitStopArea, TripItinerary } from "@openmapx/mobility-core/transit";
 import type { JourneyIntent } from "../routing/journeyIntent";
 import { type TransitNavigationStartPackage, transitStartPackageSchema } from "./mobileProtocol";
-import { captureTransitLegStops, type JourneyStopLike } from "./transitStops";
+import {
+  captureTransitLegStops,
+  type JourneyOccupancy,
+  type JourneyStopLike,
+} from "./transitStops";
 
 /**
  * Turning a planned itinerary into something the shell can follow with no
@@ -29,6 +33,7 @@ export interface BuildTransitPackageInput {
   itinerary: TripItinerary;
   /** Ridden stop lists by trip id, as fetched while the connection worked. */
   journeys: Readonly<Record<string, readonly JourneyStopLike[] | undefined>>;
+  occupancyByTrip?: ReadonlyMap<string, JourneyOccupancy>;
   /** Stop shapes by stop id, as fetched alongside the journeys; any may be missing. */
   stopAreas?: Readonly<Record<string, TransitStopArea>>;
   journey?: JourneyIntent;
@@ -90,7 +95,12 @@ export function buildTransitNavigationPackage(
   const destination = legs[legs.length - 1]?.to;
   if (!destination) return { ok: false, code: "no-destination" };
 
-  const captures = captureTransitLegStops(legs as never, input.journeys, input.capturedAtMs);
+  const captures = captureTransitLegStops(
+    legs,
+    input.journeys,
+    input.capturedAtMs,
+    input.occupancyByTrip,
+  );
 
   const candidate = {
     kind: "transit" as const,

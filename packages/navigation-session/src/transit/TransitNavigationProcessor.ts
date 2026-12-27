@@ -377,6 +377,7 @@ function adoptRefresh(
     // Each stop is read defensively: one without a usable id and position is skipped.
     outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
     itineraryTimeMs(refreshed.itinerary),
+    outcome.occupancyByTrip,
   );
   const captured = transitStartPackageSchema.safeParse({ ...refreshed, captures });
   // Parsing clones the stops. Compare the original objects to count only
