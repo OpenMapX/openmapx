@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { getSystemErrorMap } from "node:util";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
 import {
@@ -8,6 +9,7 @@ import {
 import { z } from "zod";
 import { AdminSessionError, type AdminSessionOptions, adminSessionRequest } from "./admin-session";
 import { log } from "./output";
+import { launcherReach, resolveInvocationPath } from "./paths";
 
 export const EXTENSION_READ_TIMEOUT_MS = 30_000;
 
@@ -189,28 +191,41 @@ export async function readSettingFromStandardInput(collected: CollectedSettings)
 
 /**
  * Checks and reads the file through one descriptor, so the checks hold for
- * the bytes read even when the path is replaced in between.
+ * the bytes read even when the path is replaced in between. No message names
+ * the path: a secret given in its place by mistake would show.
  */
 function readSettingFile(key: string, path: string): string {
-  const unreadable = () => new SettingsInputError(`The file for --set-file ${key} cannot be read`);
+  const unreadable = (error: unknown) => {
+    const { errno, code } = error as NodeJS.ErrnoException;
+    const reason = getSystemErrorMap().get(errno ?? 0)?.[1] ?? code ?? "unknown error";
+    return new SettingsInputError(`The file for --set-file ${key} cannot be read: ${reason}`);
+  };
   const tooLarge = () =>
     new SettingsInputError(
       `The file for --set-file ${key} is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
     );
+  let file: string;
+  try {
+    file = resolveInvocationPath(path);
+  } catch {
+    throw new SettingsInputError(
+      `The launcher cannot reach the file for --set-file ${key}. ${launcherReach()}`,
+    );
+  }
   let descriptor: number;
   try {
     // Non-blocking, so that opening a FIFO does not wait for a writer before
     // the check below refuses it.
-    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  } catch {
-    throw unreadable();
+    descriptor = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    throw unreadable(error);
   }
   try {
     let stats: ReturnType<typeof fstatSync>;
     try {
       stats = fstatSync(descriptor);
-    } catch {
-      throw unreadable();
+    } catch (error) {
+      throw unreadable(error);
     }
     if (!stats.isFile())
       throw new SettingsInputError(`The file for --set-file ${key} is not a regular file`);
@@ -225,8 +240,8 @@ function readSettingFile(key: string, path: string): string {
         if (read === 0) break;
         length += read;
       }
-    } catch {
-      throw unreadable();
+    } catch (error) {
+      throw unreadable(error);
     }
     if (length > SETTING_FILE_MAX_BYTES) throw tooLarge();
     return buffer.toString("utf8", 0, length);
