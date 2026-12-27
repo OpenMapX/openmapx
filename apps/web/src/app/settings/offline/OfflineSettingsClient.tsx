@@ -29,7 +29,6 @@ import type {
 } from "@openmapx/core";
 import {
   createPlace,
-  geoJsonBBox,
   idsFromPrimaryOrCoords,
   useAutocomplete,
   useDebounce,
@@ -63,6 +62,7 @@ import {
 import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
 import { deleteStoredNames, prepareOfflineNames } from "@/lib/offlineSearch";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
+import { boundaryDisplayBounds } from "@/lib/placeDisplayBounds";
 import {
   isRecentMapDataCacheEnabled,
   setRecentMapDataCacheEnabled,
@@ -614,16 +614,10 @@ function DownloadAreaDialog({
   );
   const regionBoundary = regionDetails?.boundary ?? null;
   const fitBbox = useMemo<OfflinePackageBbox | null>(() => {
-    if (regionDetails?.boundingBox) {
-      const [west, south, east, north] = regionDetails.boundingBox;
+    const box = boundaryDisplayBounds(regionBoundary, regionDetails?.boundingBox);
+    if (box) {
+      const [west, south, east, north] = box;
       return { west, south, east, north };
-    }
-    if (regionBoundary) {
-      const box = geoJsonBBox(regionBoundary);
-      if (box) {
-        const [west, south, east, north] = box;
-        return { west, south, east, north };
-      }
     }
     if (selectedRegion?.coordinates) {
       const [longitude, latitude] = selectedRegion.coordinates;
@@ -635,7 +629,7 @@ function DownloadAreaDialog({
       };
     }
     return null;
-  }, [regionDetails, regionBoundary, selectedRegion]);
+  }, [regionDetails?.boundingBox, regionBoundary, selectedRegion]);
   const maxZoomLimit = Math.min(MAX_ZOOM_LIMIT, capability?.sourceMaxZoom ?? MAX_ZOOM_LIMIT);
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import type { BBox } from "@openmapx/core";
 import { describe, expect, it } from "vitest";
-import { boundaryExtent } from "../boundary-extent";
+import { boundaryDisplayBounds } from "./placeDisplayBounds";
 
 const square = ([west, south, east, north]: BBox) => [
   [
@@ -12,9 +12,9 @@ const square = ([west, south, east, north]: BBox) => [
   ],
 ];
 const extentOf = (...parts: BBox[]) =>
-  boundaryExtent({ type: "MultiPolygon", coordinates: parts.map(square) });
+  boundaryDisplayBounds({ type: "MultiPolygon", coordinates: parts.map(square) });
 
-describe("boundaryExtent", () => {
+describe("boundaryDisplayBounds", () => {
   it("leaves out islands on the other side of the world", () => {
     const mainland: BBox = [-5, 42, 8, 51];
     const corsica: BBox = [8.5, 41, 9.5, 43];
@@ -36,9 +36,9 @@ describe("boundaryExtent", () => {
   });
 
   it("takes a single polygon as it is and answers nothing for an empty one", () => {
-    expect(boundaryExtent({ type: "Polygon", coordinates: square([6, 50, 7, 51]) })).toEqual([
-      6, 50, 7, 51,
-    ]);
-    expect(boundaryExtent({ type: "Polygon", coordinates: [[]] })).toBeUndefined();
+    expect(boundaryDisplayBounds({ type: "Polygon", coordinates: square([6, 50, 7, 51]) })).toEqual(
+      [6, 50, 7, 51],
+    );
+    expect(boundaryDisplayBounds({ type: "Polygon", coordinates: [[]] })).toBeUndefined();
   });
 });

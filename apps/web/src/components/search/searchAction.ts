@@ -1,6 +1,5 @@
 import type {
   AutocompleteResult,
-  BBox,
   BrandSummary,
   CategoryId,
   LabeledPlace,
@@ -13,8 +12,6 @@ import type {
 import {
   API_ENDPOINTS,
   apiClient,
-  areaRadius,
-  bboxAroundPoint,
   createPlace,
   idsFromPrimaryOrCoords,
   isTransitRawCategory,
@@ -44,7 +41,7 @@ export type SearchTarget =
   | {
       kind: "place";
       place: PlaceSelection;
-      /** Where the map goes, unless the place has a `boundingBox` to show instead. */
+      /** Where the map goes, unless the search has an area to show. */
       flyTo?: LngLat;
       /** A transit place whose stop is looked up near it, under this name. */
       transitLookup?: { coordinates: LngLat; name: string };
@@ -120,29 +117,6 @@ function searchSelectionContributors(
 
 /** Whether nothing can look up the outline of a result, because only its position is known. */
 const hasNoOutline = ({ id }: Pick<AutocompleteResult, "id">) => id.startsWith("coordinate:");
-
-/**
- * The area to show for a result, always with the result itself in it. A village
- * mapped as a point is shown with its usual size. A country is not, since
- * islands far away stretch its extent.
- */
-function extentOf(
-  row: Pick<AutocompleteResult, "id" | "type" | "rawCategory" | "boundingBox">,
-  coordinates: LngLat,
-): BBox | undefined {
-  if (row.type === "region" && row.rawCategory?.endsWith("country")) return undefined;
-  if (row.boundingBox) {
-    // The extent can come from another provider's record of the place than its position.
-    const [lng, lat] = coordinates;
-    const [west, south, east, north] = row.boundingBox;
-    return [Math.min(west, lng), Math.min(south, lat), Math.max(east, lng), Math.max(north, lat)];
-  }
-  const isPoint = row.id.startsWith("osm:node/") || hasNoOutline(row);
-  const radius = isPoint ? areaRadius(row) : undefined;
-  if (radius === undefined) return undefined;
-  const { west, south, east, north } = bboxAroundPoint(coordinates, radius);
-  return [west, south, east, north];
-}
 
 /**
  * An area of unknown extent is framed by its outline, once the details bring it;
@@ -269,7 +243,7 @@ export function resolveSearchAction(
       addressEvidence: row.addressEvidence,
       directOsmReference: row.directOsmReference,
       coordinates,
-      boundingBox: extentOf(row, coordinates),
+      boundingBox: row.boundingBox,
       category: row.type,
       rawCategory: row.rawCategory,
     }),
@@ -295,7 +269,7 @@ export function resolveGeocodeAction(
     addressEvidence: result.addressEvidence,
     directOsmReference: result.directOsmReference,
     coordinates: result.coordinates,
-    boundingBox: extentOf(result, result.coordinates),
+    boundingBox: result.boundingBox,
     category: result.type,
     rawCategory: result.rawCategory,
   });

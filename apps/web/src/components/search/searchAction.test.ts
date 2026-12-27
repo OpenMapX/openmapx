@@ -8,6 +8,7 @@ import type {
 import { encodeJourneyIntent, writeJourneyParams } from "@openmapx/core";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
+import { searchDisplayBounds } from "@/lib/placeDisplayBounds";
 import { savedSuggestion } from "./localSuggestions";
 import {
   resolveGeocodeAction,
@@ -188,7 +189,8 @@ describe("resolveSearchAction", () => {
     const row = { label: "Altona", type: "region", coordinates: HAMBURG, ...extra };
     const action = resolveSearchAction(row as AutocompleteResult, context);
     if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
-    const { boundingBox } = action.target.place;
+    expect(action.target.place.boundingBox).toEqual(extra.boundingBox);
+    const boundingBox = searchDisplayBounds(action.target.place);
     expect(boundingBox?.map((edge) => Math.round(edge * 1000) / 1000)).toEqual(expected);
   });
 
