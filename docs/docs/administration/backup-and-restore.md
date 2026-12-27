@@ -251,7 +251,7 @@ The scheduled copy selects the newest eligible instance backup without a recorde
 
 ### Download, export and import
 
-**Download backup** requires an administrator sign-in within ten minutes and refuses impersonated sessions. For an independent encrypted copy, after configuring recipients, run the following outside the scheduled backup window. A CLI export holds the store lock until it finishes.
+**Download backup** requires an administrator sign-in within ten minutes and refuses impersonated sessions. The iPhone app cannot save backups, so use a browser there. For an independent encrypted copy, after configuring recipients, run the following outside the scheduled backup window. A CLI export holds the store lock until it finishes.
 
 ```bash
 openmapx backup export weekly --out weekly.omxbackup.age

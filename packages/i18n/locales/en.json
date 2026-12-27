@@ -7238,6 +7238,7 @@
         "corrupt": "Corrupt backup — cannot be downloaded",
         "started": "The download of {name} was handed to your browser.",
         "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
+        "inApp": "The iPhone app can’t save backups. Open the admin pages in a browser, or export the backup on the host with openmapx backup export.",
         "failed": "The download could not be started."
       },
       "table": {
