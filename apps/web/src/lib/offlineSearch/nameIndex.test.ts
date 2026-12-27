@@ -151,7 +151,10 @@ describe("OfflineNameIndex", () => {
     const index = new OfflineNameIndex(resolver, isStored);
 
     expect(await index.prepare(null)).toBe(false);
-    expect(read).toHaveBeenCalledTimes(1);
+    // Only the first concurrent wave of block 0 is attempted before stopping the pass.
+    expect(read.mock.calls.length).toBeGreaterThan(0);
+    expect(read.mock.calls.length).toBeLessThanOrEqual(16);
+    expect(read.mock.calls.every(([, x]) => x < 16)).toBe(true);
     expect(header).toHaveBeenCalledTimes(1);
 
     read.mockRestore();
@@ -290,6 +293,62 @@ describe("OfflineNameIndex", () => {
     expect(block && (await index.names(block))).toContain("Torstraße");
     get.mockRestore();
   });
+
+  it("reads block tiles concurrently in bounded waves while preserving row-major output order", async () => {
+    const area: DownloadedArea = {
+      id: "grid",
+      bbox: { west: 13.36, south: 52.49, east: 13.45, north: 52.56 },
+      layers: {
+        place: [
+          { id: 11, tags: { name: "NorthWest", class: "suburb" }, at: [13.37, 52.55] },
+          { id: 21, tags: { name: "NorthEast", class: "suburb" }, at: [13.44, 52.55] },
+          { id: 31, tags: { name: "SouthWest", class: "suburb" }, at: [13.37, 52.5] },
+          { id: 41, tags: { name: "SouthEast", class: "suburb" }, at: [13.44, 52.5] },
+        ],
+      },
+    };
+    const { resolver, isStored } = downloadedAreas([area]);
+    const baseReader = await resolver.openReader("grid");
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let callIndex = 0;
+    resolver.openReader = async () =>
+      ({
+        tile: async (z: number, x: number, y: number) => {
+          const order = callIndex++;
+          inFlight++;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          // Resolve earlier tiles slower than later tiles to verify deterministic row-major output.
+          const delayMs = (16 - (order % 16)) * 2;
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          inFlight--;
+          return baseReader.tile(z, x, y);
+        },
+      }) as Awaited<ReturnType<typeof resolver.openReader>>;
+
+    const index = new OfflineNameIndex(resolver, isStored);
+    expect(await index.prepare(null)).toBe(true);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(16);
+    expect(await placeNames(index)).toEqual(["NorthWest", "NorthEast", "SouthWest", "SouthEast"]);
+  });
+});
+
+it("deletes more than one concurrency batch of stored and orphaned names", async () => {
+  for (let i = 0; i < 35; i++) {
+    await idbSet(`${PREFIX}pkg-del/10/${i}/0`, "names");
+    await idbSet(`${PREFIX}pkg-orphan/10/${i}/0`, "names");
+  }
+  await idbSet(`${PREFIX}pkg-keep/10/0/0`, "keep");
+  await idbSet("openmapx:other", "keep");
+
+  await deleteStoredNames("pkg-del");
+  expect(await idbKeys(`${PREFIX}pkg-del/`)).toEqual([]);
+
+  await deleteOrphanedNames(["pkg-keep"]);
+  expect((await idbKeys("openmapx:")).sort()).toEqual(
+    [`${PREFIX}pkg-keep/10/0/0`, "openmapx:other"].sort(),
+  );
 });
 
 it("deletes the stored names of one area", async () => {

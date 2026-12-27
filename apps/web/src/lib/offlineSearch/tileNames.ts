@@ -54,14 +54,14 @@ const PLACE_LAYERS: Readonly<
   water_name: { type: "poi", category: () => "natural/water" },
   park: { type: "poi", category: () => "leisure/nature_reserve" },
 };
+const PLACE_LAYER_ENTRIES = Object.entries(PLACE_LAYERS);
 /** Named after the station or the subject they stand at, which has a name of its own. */
 const SIGNPOSTS: ReadonlySet<unknown> = new Set(["subway_entrance", "board"]);
 /** What a label on the map can show in any of the app's languages, the local name first. */
-const NAME_KEYS: ReadonlySet<string> = new Set([
-  "name",
-  ...locales.flatMap(labelNameKeys),
-  LOCAL_SCRIPT_NAME_KEY,
-]);
+const NAME_KEY_PAIRS: ReadonlyArray<readonly [string, string]> = Array.from(
+  new Set(["name", ...locales.flatMap(labelNameKeys), LOCAL_SCRIPT_NAME_KEY]),
+  (key) => [key, key.replace("_", ":")] as const,
+);
 const STREET_LAYER = "transportation_name";
 const HOUSE_LAYER = "housenumber";
 
@@ -106,38 +106,75 @@ function linesOf(feature: VectorTileFeature): Point[][] {
 function pointInside(feature: VectorTileFeature): Point | undefined {
   const { extent } = feature;
   const middle = extent / 2;
-  let best: Point | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  const consider = (point: Point) => {
-    const [x, y] = point;
-    if (x < 0 || y < 0 || x >= extent || y >= extent) return;
-    const distance = Math.hypot(x - middle, y - middle);
-    if (distance < bestDistance) [best, bestDistance] = [point, distance];
-  };
-  for (const line of linesOf(feature)) {
-    let previous: Point | undefined;
-    for (const point of line) {
-      consider(point);
-      if (previous) consider([(previous[0] + point[0]) / 2, (previous[1] + point[1]) / 2]);
-      previous = point;
+  let found = false;
+  let bestX = 0;
+  let bestY = 0;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+  for (const line of feature.loadGeometry()) {
+    let prevX = 0;
+    let prevY = 0;
+    for (let p = 0; p < line.length; p++) {
+      const point = line[p];
+      if (!point) continue;
+      const { x, y } = point;
+      if (x >= 0 && y >= 0 && x < extent && y < extent) {
+        const dx = x - middle;
+        const dy = y - middle;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestX = x;
+          bestY = y;
+          found = true;
+        }
+      }
+      if (p > 0) {
+        const mx = (prevX + x) / 2;
+        const my = (prevY + y) / 2;
+        if (mx >= 0 && my >= 0 && mx < extent && my < extent) {
+          const dx = mx - middle;
+          const dy = my - middle;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestX = mx;
+            bestY = my;
+            found = true;
+          }
+        }
+      }
+      prevX = x;
+      prevY = y;
     }
   }
-  return best;
+  return found ? [bestX, bestY] : undefined;
 }
 
 function namesOf(properties: Properties): Pick<TileName, "names" | "fame"> | undefined {
   const names: Record<string, string> = {};
-  for (const key of NAME_KEYS) {
+  let hasNames = false;
+  for (const [key, colonKey] of NAME_KEY_PAIRS) {
     const value = properties[key];
     if (typeof value !== "string" || !value) continue;
     // Tiles repeat the local name as `name_de`, and `name:de` in both spellings of the key.
-    if (value !== names.name && value !== names[key.replace("_", ":")]) names[key] = value;
+    if (value !== names.name && value !== names[colonKey]) {
+      names[key] = value;
+      hasNames = true;
+    }
   }
-  if (Object.keys(names).length === 0) return undefined;
-  const languages = Object.entries(properties).filter(
-    ([key, value]) =>
-      key.startsWith("name:") && key !== "name:latin" && key !== LOCAL_SCRIPT_NAME_KEY && value,
-  ).length;
+  if (!hasNames) return undefined;
+  let languages = 0;
+  for (const key in properties) {
+    if (
+      Object.hasOwn(properties, key) &&
+      key.startsWith("name:") &&
+      key !== "name:latin" &&
+      key !== LOCAL_SCRIPT_NAME_KEY &&
+      properties[key]
+    ) {
+      languages++;
+    }
+  }
   return { names, fame: Math.round(fameFromLanguages(languages) * 100) / 100 };
 }
 
@@ -145,7 +182,7 @@ function namesOf(properties: Properties): Pick<TileName, "names" | "fame"> | und
 export function readTileNames(bytes: Uint8Array, tile: TileAddress): TileName[] {
   const { layers } = new VectorTile(new PbfReader(bytes));
   const found: TileName[] = [];
-  for (const [layerName, { type, category }] of Object.entries(PLACE_LAYERS)) {
+  for (const [layerName, { type, category }] of PLACE_LAYER_ENTRIES) {
     const layer = layers[layerName];
     for (let i = 0; layer && i < layer.length; i++) {
       const feature = layer.feature(i);
@@ -169,8 +206,13 @@ export function readTileNames(bytes: Uint8Array, tile: TileAddress): TileName[] 
   for (let i = 0; streets && i < streets.length; i++) {
     const feature = streets.feature(i);
     const named = namesOf(feature.properties);
-    const [name] = Object.values(named?.names ?? {});
-    if (!named || !name || seen.has(name)) continue;
+    if (!named) continue;
+    let name: string | undefined;
+    for (const key in named.names) {
+      name = named.names[key];
+      break;
+    }
+    if (!name || seen.has(name)) continue;
     const point = pointInside(feature);
     if (!point) continue;
     seen.add(name);
