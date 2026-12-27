@@ -9,25 +9,29 @@ import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { importedTracks, turnedRound } from "@/lib/importedTracks";
 
 const SOURCE = "imported-geometry-source";
+const TRACK_SOURCE = "imported-geometry-track-source";
 const FILL = "imported-geometry-fill";
 const LINE = "imported-geometry-line";
 const POINT = "imported-geometry-point";
 const LABEL = "imported-geometry-label";
+const ARROW = "imported-geometry-arrow";
 const LAYERS = [FILL, LINE, POINT, LABEL];
 // Purple — distinct from the route (blue) and admin-boundary (red) overlays.
 const COLOR = "#7c3aed";
 
 /**
  * Draws the user-imported GPX/GeoJSON/KML overlay: polygons (filled), lines, and
- * points with their names, in a distinct purple. Fits the map to the import once
- * per file.
+ * points with their names, in a distinct purple, with arrows along the tracks.
+ * Fits the map to the import once per file.
  */
 export function ImportedGeometryLayer() {
   const { mapReady, fitBounds } = useMap();
   const dark = useDarkMap();
   const imported = useImportedGeometryStore((s) => s.imported);
+  const reversed = useImportedGeometryStore((s) => s.reversed);
   // The import this layer has already framed the camera to, so a style reload
   // never yanks the camera back and discards the user's pan.
   const fittedRef = useRef<ImportedGeometry | null>(null);
@@ -102,6 +106,42 @@ export function ImportedGeometryLayer() {
     [imported, dark],
   );
   useMapLayerGroup(group);
+
+  const arrows = useMemo<MapLayerGroup | null>(() => {
+    if (!imported) return null;
+    const features = importedTracks(imported).map((track): GeoJSON.Feature => {
+      const { lines } = reversed.has(track.feature) ? turnedRound(track) : track;
+      const geometry = { type: "MultiLineString" as const, coordinates: lines };
+      return { type: "Feature", properties: {}, geometry };
+    });
+    return {
+      sources: {
+        [TRACK_SOURCE]: { type: "geojson", data: { type: "FeatureCollection", features } },
+      },
+      layers: [
+        {
+          id: ARROW,
+          type: "symbol",
+          source: TRACK_SOURCE,
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 80,
+            "text-field": "›",
+            "text-size": 26,
+            // Its tip is a little below the middle of a line of text.
+            "text-offset": [0, -0.1],
+            "text-keep-upright": false,
+            // Says which way the line under it runs, and leaves the names around it alone.
+            "text-ignore-placement": true,
+          },
+          paint: { ...labelPaint(dark), "text-color": COLOR },
+          slot: "overlay-lines",
+          order: 15.5,
+        },
+      ],
+    };
+  }, [imported, reversed, dark]);
+  useMapLayerGroup(arrows);
 
   // Frame each imported file once.
   useEffect(() => {

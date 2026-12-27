@@ -2,8 +2,11 @@
 
 import ClearIcon from "@mui/icons-material/Clear";
 import DirectionsIcon from "@mui/icons-material/Directions";
+import SwapVertIcon from "@mui/icons-material/SwapVert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import {
   type ElevationProfile,
@@ -24,7 +27,7 @@ import { ElevationStats } from "@/components/elevation/ElevationStats";
 import { useSyncElevationHoverPoints } from "@/components/elevation/useSyncElevationHoverPoints";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { useMap } from "@/integration-api/map/MapContext";
-import { type ImportedTrack, importedTracks } from "@/lib/importedTracks";
+import { type ImportedTrack, importedTracks, turnedRound } from "@/lib/importedTracks";
 import type { StartFailure } from "@/lib/navigation/trip/useStartNavigation";
 import { RouteStartError } from "../directions/routeCardChrome";
 import { LocationCardAction } from "../locationCard";
@@ -44,6 +47,8 @@ export function ImportedFileContent() {
   const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const imported = useImportedGeometryStore((s) => s.imported);
+  const reversed = useImportedGeometryStore((s) => s.reversed);
+  const reverse = useImportedGeometryStore((s) => s.reverse);
   const { fitBounds } = useMap();
   const all = useMemo(() => (imported ? importedTracks(imported) : []), [imported]);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -51,9 +56,18 @@ export function ImportedFileContent() {
     () => all.slice(0, visibleCount).map((track) => ({ track, ...measureTrack(track.lines) })),
     [all, visibleCount],
   );
-  const [chosen, setChosen] = useState<ImportedTrack | null>(null);
+  const [chosen, setChosen] = useState<GeoJSON.Feature | null>(null);
+  const [starting, setStarting] = useState(false);
   const [startFailure, setStartFailure] = useState<StartFailure | null>(null);
-  const current = tracks.find(({ track }) => track === chosen) ?? tracks[0];
+  const listed = tracks.find(({ track }) => track.feature === chosen) ?? tracks[0];
+  const isReversed = listed !== undefined && reversed.has(listed.track.feature);
+  const current = useMemo(
+    () =>
+      listed && isReversed
+        ? { track: turnedRound(listed.track), ...measureTrack(listed.track.lines, true) }
+        : listed,
+    [listed, isReversed],
+  );
 
   if (!imported || !current) return null;
 
@@ -62,7 +76,7 @@ export function ImportedFileContent() {
     track.name || (several ? t("track", { number: index + 1 }) : imported.name);
 
   const handleChoose = (track: ImportedTrack) => {
-    setChosen(track);
+    setChosen(track.feature);
     const box = geoJsonBBox({ type: "MultiLineString", coordinates: track.lines });
     if (box) {
       fitBounds(
@@ -78,7 +92,10 @@ export function ImportedFileContent() {
   const handleDirections = () => {
     const [lng, lat] = current.track.lines[0]?.[0] ?? [];
     if (lng === undefined || lat === undefined) return;
-    const name = nameOf(current.track, tracks.indexOf(current));
+    const name = nameOf(
+      current.track,
+      tracks.findIndex(({ track }) => track.feature === current.track.feature),
+    );
     useDirectionsStore.getState().openJourney({
       mode: useDirectionsStore.getState().mode,
       waypoints: [
@@ -111,6 +128,8 @@ export function ImportedFileContent() {
         <FollowTrackAction
           track={current.track}
           heights={current.profile?.stats}
+          starting={starting}
+          onStarting={setStarting}
           onResult={setStartFailure}
         />
         <LocationCardAction icon={<ClearIcon />} label={t("remove")} onClick={handleRemove} />
@@ -118,8 +137,8 @@ export function ImportedFileContent() {
       <RouteStartError error={startFailure} />
 
       <Box>
-        {tracks.map(({ track, distance, profile }, i) => {
-          const isCurrent = track === current.track;
+        {tracks.map(({ track, distance }, i) => {
+          const isCurrent = track.feature === current.track.feature;
           const heading = (
             <>
               <Typography
@@ -139,18 +158,38 @@ export function ImportedFileContent() {
               key={i}
               sx={{ "&:not(:last-child)": { borderBottom: 1, borderColor: "divider" } }}
             >
-              {several ? (
-                <ClickableRow
-                  aria-expanded={isCurrent}
-                  onClick={() => handleChoose(track)}
-                  sx={{ py: 1.5 }}
-                >
-                  {heading}
-                </ClickableRow>
-              ) : (
-                <Box sx={{ display: "flex", py: 1 }}>{heading}</Box>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                {several ? (
+                  <ClickableRow
+                    aria-expanded={isCurrent}
+                    onClick={() => handleChoose(track)}
+                    sx={{ py: 1.5 }}
+                  >
+                    {heading}
+                  </ClickableRow>
+                ) : (
+                  <Box sx={{ display: "flex", flex: 1, minWidth: 0, py: 1 }}>{heading}</Box>
+                )}
+                {isCurrent && (
+                  <Tooltip title={t("reverse")}>
+                    <span>
+                      <IconButton
+                        size="small"
+                        aria-label={t("reverse")}
+                        aria-pressed={isReversed}
+                        // Guidance starts along the track as it was when it was asked for.
+                        disabled={starting}
+                        onClick={() => reverse(track.feature)}
+                      >
+                        <SwapVertIcon />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                )}
+              </Box>
+              {isCurrent && current.profile && (
+                <TrackHeights profile={current.profile} units={units} />
               )}
-              {isCurrent && profile && <TrackHeights profile={profile} units={units} />}
             </Box>
           );
         })}

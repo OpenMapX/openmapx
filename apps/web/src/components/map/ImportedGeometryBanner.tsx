@@ -9,9 +9,8 @@ import {
   useNavigationStore,
   useSidebarStore,
 } from "@openmapx/core";
-import { useMemo } from "react";
 import { floatingChipSx } from "@/components/search/floatingChipSx";
-import { importedTracks } from "@/lib/importedTracks";
+import { hasTracks } from "@/lib/importedTracks";
 
 /**
  * Floating chip shown while an imported GPX/GeoJSON/KML overlay is on the map —
@@ -22,7 +21,6 @@ export function ImportedGeometryBanner() {
   const clearImported = useImportedGeometryStore((s) => s.clearImported);
 
   const panelOpen = useSidebarStore((s) => s.activeSidebarId === PANEL.IMPORTED);
-  const hasTracks = useMemo(() => !!imported && importedTracks(imported).length > 0, [imported]);
 
   // Its panel would close the directions the guidance returns to.
   const navigating = useNavigationStore((s) => s.status !== "idle");
@@ -35,7 +33,7 @@ export function ImportedGeometryBanner() {
     <Chip
       icon={<LayersIcon />}
       label={imported.name}
-      onClick={hasTracks && !navigating ? openTracks : undefined}
+      onClick={!navigating && hasTracks(imported) ? openTracks : undefined}
       onDelete={clearImported}
       deleteIcon={<CloseIcon />}
       variant="outlined"

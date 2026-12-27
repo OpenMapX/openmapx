@@ -4432,6 +4432,7 @@
     "remove": "Remove",
     "start": "Start of {name}",
     "end": "End of the track",
+    "reverse": "Reverse direction",
     "track": "Track {number}",
     "more": "{count, plural, one {Show # more track} other {Show # more tracks}}",
     "length": "Length"

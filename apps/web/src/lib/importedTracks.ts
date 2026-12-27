@@ -7,6 +7,8 @@ import {
 
 /** The lines of one track, route or line in an imported file. */
 export interface ImportedTrack {
+  /** What the file holds, whichever way the lines run here. */
+  feature: GeoJSON.Feature;
   /** "" when the file does not name it. */
   name: string;
   lines: GeoJSON.Position[][];
@@ -25,12 +27,21 @@ function linesOf(geometry: GeoJSON.Geometry): GeoJSON.Position[][] {
   }
 }
 
+export const hasTracks = ({ geojson }: ImportedGeometry): boolean =>
+  geojson.features.some(({ geometry }) => linesOf(geometry).length > 0);
+
 export function importedTracks({ geojson }: ImportedGeometry): ImportedTrack[] {
-  return geojson.features.flatMap(({ geometry, properties }) => {
-    const lines = linesOf(geometry);
-    return lines.length > 0 ? [{ name: properties?.name ?? "", lines }] : [];
+  return geojson.features.flatMap((feature) => {
+    const lines = linesOf(feature.geometry);
+    return lines.length > 0 ? [{ feature, name: feature.properties?.name ?? "", lines }] : [];
   });
 }
+
+/** The track from its end to its start. */
+export const turnedRound = (track: ImportedTrack): ImportedTrack => ({
+  ...track,
+  lines: track.lines.map((line) => line.toReversed()).reverse(),
+});
 
 /**
  * Draws an imported file and opens the panel with its tracks. A panel that is
@@ -39,7 +50,6 @@ export function importedTracks({ geojson }: ImportedGeometry): ImportedTrack[] {
 export function showImportedGeometry(imported: ImportedGeometry): void {
   useImportedGeometryStore.getState().setImported(imported);
   const { activeSidebarId, openSidebar, closeSidebar } = useSidebarStore.getState();
-  const hasTracks = importedTracks(imported).length > 0;
-  if (activeSidebarId === null && hasTracks) openSidebar(PANEL.IMPORTED);
-  if (activeSidebarId === PANEL.IMPORTED && !hasTracks) closeSidebar();
+  if (activeSidebarId === null && hasTracks(imported)) openSidebar(PANEL.IMPORTED);
+  if (activeSidebarId === PANEL.IMPORTED && !hasTracks(imported)) closeSidebar();
 }
