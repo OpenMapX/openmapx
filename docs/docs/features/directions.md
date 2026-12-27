@@ -53,11 +53,15 @@ Search covers the first 1,000 km. A partial result can omit places. Check the de
 
 ## EV route and charge planning
 
-Choose the electric vehicle option for driving. Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve.
+Choose the electric vehicle option for driving. Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve. Enter the **Outside temperature** when it is cold or hot. Without it, the plan assumes 20 °C and can promise too much range in winter.
 
 Use one start and one destination. The planner selects charging stops. It needs Valhalla and a charging-site provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions). If no charger data appears, check coverage with the operator before changing your reserve.
 
-Review the arrival charge and driving and charging times. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
+The plan leaves out chargers that are private or need a permit, and those with parking kept for others, such as employees or taxis. It also leaves out chargers that by their stated hours are closed at any time while you would charge. A stop marked **Customers only** belongs to a place such as a shop or hotel. Check that you may charge there before you rely on it. The way through the stops can take longer than first planned. A stop marked **May be closed while you charge** may then no longer be open.
+
+When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
+
+Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
 Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
 

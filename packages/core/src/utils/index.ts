@@ -101,6 +101,7 @@ export {
 export { numberAt } from "./numberAt";
 export { validObservedAt } from "./observationTime";
 export { parseCoordinateInput } from "./parseCoordinates";
+export { placeTimeZone } from "./placeTimeZone";
 export {
   ENDPOINT_URL_TEMPLATE,
   getOsmQueryEngineState,

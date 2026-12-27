@@ -1,8 +1,8 @@
-import { useSettingsStore } from "@openmapx/core";
+import { useDirectionsStore, useSettingsStore } from "@openmapx/core";
 import { listVehicles } from "@openmapx/ev-charge-planner";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { nth, render, screen } from "@/test";
+import { act, nth, render, screen } from "@/test";
 
 const garage = vi.hoisted(() => ({ vehicles: [] as unknown[], loading: false }));
 
@@ -51,7 +51,8 @@ async function pickVehicle(label: string) {
 describe("EvVehiclePanel", () => {
   beforeEach(() => {
     garage.vehicles = [];
-    useSettingsStore.setState({ evVehicleId: null });
+    useSettingsStore.setState({ evVehicleId: null, units: "metric" });
+    useDirectionsStore.setState({ evAmbientTempC: null });
   });
 
   it("asks for a vehicle and picks one of the dataset by its display name", async () => {
@@ -87,6 +88,23 @@ describe("EvVehiclePanel", () => {
     await user.click(screen.getByLabelText("directions.ev.vehicle"));
     await screen.findAllByRole("option");
     expect(screen.queryByRole("option", { name: "Blue Golf" })).toBeNull();
+  });
+
+  it("takes the outside temperature in the reader's unit, below zero too", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<EvVehiclePanel />);
+    const field = screen.getByLabelText("directions.ev.outsideTemperature");
+    expect(field).toHaveValue(null);
+    await user.type(field, "-10");
+    expect(useDirectionsStore.getState().evAmbientTempC).toBe(-10);
+
+    act(() => useSettingsStore.setState({ units: "imperial" }));
+    rerender(<EvVehiclePanel />);
+    expect(field).toHaveValue(14);
+    await user.clear(field);
+    expect(useDirectionsStore.getState().evAmbientTempC).toBeNull();
+    await user.type(field, "32");
+    expect(useDirectionsStore.getState().evAmbientTempC).toBe(0);
   });
 
   it("opens the garage from the picker", async () => {

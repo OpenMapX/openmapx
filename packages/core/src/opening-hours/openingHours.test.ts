@@ -1,7 +1,13 @@
 import tzLookup from "@photostructure/tz-lookup";
 import opening_hours from "opening_hours";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildOpeningHoursInfo, isAlwaysOpen, isOpenNow, parseOpeningHours } from "./openingHours";
+import {
+  buildOpeningHoursInfo,
+  isAlwaysOpen,
+  isOpenNow,
+  isOpenThroughout,
+  parseOpeningHours,
+} from "./openingHours";
 import { isOpenAtBitmap } from "./openingHoursClient";
 
 vi.mock("@photostructure/tz-lookup", { spy: true });
@@ -507,6 +513,65 @@ describe("isOpenNow", () => {
     expect(isOpenNow("Mo-Su unknown", BERLIN)).toBeUndefined();
     expect(isOpenNow('"by appointment"', BERLIN)).toBeUndefined();
     expect(isOpenNow("off", BERLIN)).toBe(false);
+  });
+});
+
+describe("isOpenThroughout", () => {
+  const during = (raw: string | undefined, from: string, until: string, place = BERLIN) =>
+    isOpenThroughout(raw, new Date(from), new Date(until), place);
+
+  it("finds a closure at either end of the time and in between", () => {
+    // Thursday noon to 13:00 in Berlin.
+    const noon = (raw: string) => during(raw, "2026-05-28T10:00:00Z", "2026-05-28T11:00:00Z");
+    expect(noon("24/7")).toBe(true);
+    expect(noon("Mo-Fr 12:00-13:00")).toBe(true);
+    expect(noon("Mo-Fr 08:00-12:30,12:30-18:00")).toBe(true);
+    expect(noon("Mo-Fr 12:01-18:00")).toBe(false);
+    expect(noon("Mo-Fr 08:00-12:59")).toBe(false);
+    expect(noon("Mo-Fr 08:00-12:20,12:25-18:00")).toBe(false);
+    expect(noon("Sa,Su 08:00-18:00")).toBe(false);
+  });
+
+  it("follows the hours past midnight", () => {
+    const night = (raw: string) => during(raw, "2026-05-28T21:42:00Z", "2026-05-28T22:12:00Z");
+    expect(night("Mo-Su 18:00-02:00")).toBe(true);
+    expect(night("Th 08:00-24:00; Fr 00:00-20:00")).toBe(true);
+    expect(night("Th 08:00-23:50; Fr 00:05-20:00")).toBe(false);
+  });
+
+  it("follows the place's clock when it is changed in between", () => {
+    // 02:50 until the clock goes back from 03:00 to 02:00, then until 02:10.
+    const autumn = (raw: string) => during(raw, "2026-10-25T00:50:00Z", "2026-10-25T01:10:00Z");
+    expect(autumn("Mo-Su 00:00-04:00")).toBe(true);
+    expect(autumn("Mo-Su 02:00-03:00")).toBe(true);
+    expect(autumn("Mo-Su 02:20-03:00")).toBe(false);
+    expect(autumn("Mo-Su 08:00-20:00")).toBe(false);
+    // 01:50 until the clock goes forward from 02:00 to 03:00, then until 03:10.
+    const spring = (raw: string) => during(raw, "2026-03-29T00:50:00Z", "2026-03-29T01:10:00Z");
+    expect(spring("Mo-Su 00:00-02:00,03:00-05:00")).toBe(true);
+    expect(spring("Mo-Su 00:00-02:00,03:05-05:00")).toBe(false);
+    expect(spring("Mo-Su 03:00-05:00")).toBe(false);
+  });
+
+  it("states no verdict without hours or for hours it cannot evaluate then", () => {
+    const noon = ["2026-05-28T10:00:00Z", "2026-05-28T11:00:00Z"] as const;
+    expect(during(undefined, ...noon)).toBeUndefined();
+    expect(during("not a schedule", ...noon)).toBeUndefined();
+    expect(during('"by appointment"', ...noon)).toBeUndefined();
+    expect(during('Mo-Fr 08:00-12:30, Mo-Fr 12:30-18:00 "on request"', ...noon)).toBeUndefined();
+  });
+
+  it("goes by the zone the place states, if there is such a zone", () => {
+    // Badajoz lies in Spain; the lookup by coordinates takes it for Portugal, an hour behind.
+    const badajoz = { lat: 38.88, lon: -7.16, countryCode: "es" };
+    const evening = (timeZone?: string) =>
+      during("Mo-Fr 08:00-18:00", "2026-10-05T16:15:00Z", "2026-10-05T16:45:00Z", {
+        ...badajoz,
+        ...(timeZone ? { timeZone } : {}),
+      });
+    expect(evening("Europe/Madrid")).toBe(false);
+    expect(evening()).toBe(true);
+    expect(evening("Not/AZone")).toBe(true);
   });
 });
 

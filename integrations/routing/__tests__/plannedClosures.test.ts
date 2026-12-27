@@ -1,5 +1,5 @@
 import type { LngLat, RoadConditionEvent, Route, RoutingOptions } from "@openmapx/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TRIP_CLOSURE_PLANS } from "../planned-closures.js";
 import { dataManagerTokenFile } from "./support/data-manager-token.js";
 import { boundEvent, effect } from "./support/road-condition.js";
@@ -612,7 +612,7 @@ describe("trips with several parts or with charging", () => {
     const body = await plan(env, "/directions/ev", LONG_TRIP);
 
     expect(body.stops).toHaveLength(1);
-    const charging = body.stops.map((stop) => Math.round(stop.chargeSeconds));
+    const charging = body.stops[0]?.chargeSeconds as number;
     // The way to the charger is on the road already asked about at departure.
     const [, second] = askedAt(httpGet).map((at) => Date.parse(at));
     expect((second as number) - (arrival as number)).toBeCloseTo(
@@ -620,15 +620,90 @@ describe("trips with several parts or with charging", () => {
       -4,
     );
     expect(getRoute.mock.calls.map(([waypoints]) => waypoints.length)).toEqual([2, 3, 3]);
-    expect(getRoute.mock.calls.map(([, , options]) => options.dwellSeconds)).toEqual([
-      undefined,
-      [0, ...charging, 0],
-      [0, ...charging, 0],
-    ]);
+    const [direct, ...dwells] = getRoute.mock.calls.map(([, , options]) => options.dwellSeconds);
+    expect(direct).toBeUndefined();
+    // The engine is told what the session takes as far as it is known by then.
+    for (const dwell of dwells) {
+      expect(dwell).toEqual([0, expect.any(Number), 0]);
+      expect(dwell?.[1]).toBeCloseTo(charging, -2);
+    }
     expect(body.routes[0]?.geometry).toContainEqual(detour);
     // Two legs of driving; the charging is counted apart.
     expect(body.routes[0]?.duration).toBe(12_000);
     expect(body.roadConditionImpact.reasons).toContain("planned_closures_avoided");
+  });
+
+  /** The way through the charger as the engine answers it, with these places added to its legs. */
+  function withDetours(
+    { getRoute }: ReturnType<typeof chargingEnvironment>,
+    detours: [LngLat[], LngLat[]],
+  ) {
+    const straight = getRoute.getMockImplementation();
+    assert.isDefined(straight, "the engine has no answer");
+    getRoute.mockImplementation(async (waypoints, mode, options) => {
+      const answer = await straight(waypoints, mode, options);
+      if (waypoints.length === 2) return answer;
+      const routes = answer.routes.map((route) => {
+        const legs = route.legs.map((leg, i) => {
+          const [from, ...rest] = leg.geometry;
+          return { ...leg, geometry: [from as LngLat, ...(detours[i] ?? []), ...rest] };
+        });
+        return { ...route, legs, geometry: legs.flatMap((leg) => leg.geometry) };
+      });
+      return { ...answer, routes };
+    });
+  }
+
+  it.each([
+    ["closes", true],
+    ["opens", false],
+  ])("goes by when the charging really ends for a road that %s meanwhile", async (_, closes) => {
+    // The way to the charger is longer than estimated, so the car charges for longer.
+    const detours: [LngLat[], LngLat[]] = [[[0, 50.3]], []];
+    let changesAtMs = Number.POSITIVE_INFINITY;
+    const run = async () => {
+      const setup = chargingEnvironment(
+        "active",
+        (at) => Date.parse(at) >= changesAtMs === closes && Number.isFinite(changesAtMs),
+      );
+      withDetours(setup, detours);
+      const body = await plan(setup.env, "/directions/ev", LONG_TRIP);
+      const estimate = setup.getRoute.mock.calls[1]?.[2].dwellSeconds?.[1] ?? 0;
+      return { ...setup, body, estimate, actual: body.stops[0]?.chargeSeconds ?? 0 };
+    };
+    const open = await run();
+    expect(open.actual - open.estimate).toBeGreaterThan(60);
+
+    const arrivalMs = Date.parse(askedAt(open.httpGet)[0] ?? "") + 6_000_000;
+    changesAtMs = arrivalMs + ((open.estimate + open.actual) / 2) * 1_000;
+    const { body, detour } = await run();
+    const { reasons } = body.roadConditionImpact;
+    if (closes) {
+      expect(body.routes[0]?.geometry).toContainEqual(detour);
+      expect(reasons).toContain("planned_closures_avoided");
+    } else {
+      expect(body.routes[0]?.geometry).not.toContainEqual(detour);
+      expect(reasons).not.toContain("planned_closure_on_route");
+    }
+  });
+
+  it("reports the closures of the direct route when the way through the charger is given up", async () => {
+    // Direct, the car arrives with less than its reserve. By the charger it runs empty before.
+    const direct = { ...LONG_TRIP, socStartPct: 45 };
+    const setup = chargingEnvironment("active", () => true);
+    withDetours(setup, [[[0, 51.5]], [[2, 49.9]]]);
+    setup.httpGet.mockImplementation(async () => {
+      const { closures, ...evidence } = planned("active");
+      // On the way behind the charger, where no detour leads around it.
+      const samples = [{ lon: 1.675, lat: 49.95, heading: 103 }];
+      return { ...evidence, closures: closures.map((closure) => ({ ...closure, samples })) };
+    });
+    const body = await plan(setup.env, "/directions/ev", direct);
+    expect(setup.getRoute.mock.calls.map(([waypoints]) => waypoints.length)).toContain(3);
+    expect(body.stops).toEqual([]);
+    expect(body.routes[0]?.legs).toHaveLength(1);
+    expect(body.roadConditionImpact.reasons).not.toContain("planned_closure_on_route");
+    expect(body.roadConditionImpact.availability).not.toBe("limited");
   });
 
   it("opens a local-access road to the start of an EV trip now, on the way to the charger too", async () => {
