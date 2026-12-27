@@ -1,5 +1,5 @@
 import { Writable } from "node:stream";
-import { and, asc, count, desc, eq, gte, ilike, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
 import { db } from "../db/index";
 import { appLog } from "../db/schema";
 import { sanitizeLogMetadata, sanitizeLogString } from "../utils/safe-log-fields.js";
@@ -221,7 +221,10 @@ export class AppLogger {
     if (opts.search) {
       const q = opts.search.toLowerCase();
       filtered = filtered.filter(
-        (e) => e.message.toLowerCase().includes(q) || e.source.toLowerCase().includes(q),
+        (e) =>
+          e.message.toLowerCase().includes(q) ||
+          e.source.toLowerCase().includes(q) ||
+          (e.metadata !== undefined && JSON.stringify(e.metadata).toLowerCase().includes(q)),
       );
     }
 
@@ -313,9 +316,14 @@ export async function listStoredAppLogs(
     query.level?.toLowerCase() as (typeof STORED_LEVELS)[number],
   );
   const levels = STORED_LEVELS.slice(Math.max(0, minimum));
-  const conditions: SQL[] = [inArray(appLog.level, [...levels])];
+  const conditions: (SQL | undefined)[] = [inArray(appLog.level, [...levels])];
   if (query.source && query.source !== "all") conditions.push(eq(appLog.source, query.source));
-  if (query.search) conditions.push(ilike(appLog.message, literalLikePattern(query.search)));
+  if (query.search) {
+    const pattern = literalLikePattern(query.search);
+    conditions.push(
+      or(ilike(appLog.message, pattern), ilike(sql`${appLog.metadata}::text`, pattern)),
+    );
+  }
   if (query.since !== undefined && Number.isFinite(query.since)) {
     // PostgreSQL parses a leading plus on an extended ISO year as a time zone.
     const since = new Date(query.since).toISOString().replace(/^\+/, "");

@@ -133,6 +133,24 @@ describe("AppLogger sanitization boundary", () => {
     for (const marker of PRIVATE_MARKERS) expect(output).not.toContain(marker);
   });
 
+  it("finds text in the metadata as well as in the message and source", () => {
+    const logger = new AppLogger({ persist: async () => {} });
+    logger.add({
+      level: "error",
+      source: "jobs",
+      message: "Build failed",
+      time: 1,
+      metadata: { region: "Bavaria" },
+    });
+    logger.add({ level: "info", source: "platform", message: "Started", time: 2 });
+
+    const found = (search: string) =>
+      logger.getEntries({ search }).entries.map(({ message }) => message);
+    expect(found("bavaria")).toEqual(["Build failed"]);
+    expect(found("start")).toEqual(["Started"]);
+    expect(found("undefined")).toEqual([]);
+  });
+
   it("sanitizes a warning before the persistence adapter observes it", async () => {
     const persisted: AppLogEntry[] = [];
     const persist = vi.fn(async (entry: AppLogEntry) => {
