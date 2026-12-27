@@ -26,32 +26,58 @@ function turnInstruction(turn: number): string {
 }
 
 /**
- * The turn into each step in degrees, right is positive. A corner that several
- * steps meet at counts once, where it is sharpest.
+ * The turn into each step in degrees, right is positive. Turns to the same side
+ * within a few metres are one corner: it counts where it is sharpest, with the
+ * whole change of heading from before the first to after the last.
  */
 function turnsInto(lines: [number, number][][]): number[] {
   const path = lines.flat();
   const along = cumulativeDistances(path);
   const length = along.at(-1) ?? 0;
   const point = (metres: number) => positionAt(path, along, metres).point;
+  const headingBefore = (at: number) => bearingBetween(point(at - HEADING_SPAN_M), point(at));
+  const headingAfter = (at: number) => bearingBetween(point(at), point(at + HEADING_SPAN_M));
+  const turns = lines.map(() => 0);
   let vertex = 0;
-  const joints = lines.map((line) => {
+  let corner: { before: number; at: number; sharpest: number; index: number } | undefined;
+  for (const [index, line] of lines.entries()) {
     const at = along[vertex] ?? length;
     vertex += line.length;
-    if (at < 1 || length - at < 1) return { at, turn: 0 };
-    const before = bearingBetween(point(at - HEADING_SPAN_M), point(at));
-    const after = bearingBetween(point(at), point(at + HEADING_SPAN_M));
-    return { at, turn: turnBetween(before, after) };
-  });
-  return joints.map(({ at, turn }, index) => {
-    const sharperNearby = joints.some(
-      (other, otherIndex) =>
-        Math.abs(other.at - at) < HEADING_SPAN_M &&
-        other.turn * turn > 0 &&
-        (Math.abs(other.turn) > Math.abs(turn) || (other.turn === turn && otherIndex < index)),
-    );
-    return sharperNearby ? 0 : turn;
-  });
+    if (at < 1 || length - at < 1) continue;
+    const turn = turnBetween(headingBefore(at), headingAfter(at));
+    if (Math.abs(turn) < MIN_TURN_DEG) continue;
+    if (!corner || at - corner.at >= HEADING_SPAN_M || corner.sharpest * turn < 0) {
+      corner = { before: headingBefore(at), at, sharpest: turn, index };
+      turns[index] = turn;
+      continue;
+    }
+    turns[corner.index] = 0;
+    corner.at = at;
+    if (Math.abs(turn) > Math.abs(corner.sharpest) + 1) {
+      corner.sharpest = turn;
+      corner.index = index;
+    }
+    const whole = turnBetween(corner.before, headingAfter(at));
+    // More than half a circle reads as a turn to the other side.
+    turns[corner.index] = whole * turn > 0 ? whole : 180 * Math.sign(turn);
+  }
+  return turns;
+}
+
+const climb = (step: TransitStep) => Math.sign((step.toLevel ?? 0) - (step.fromLevel ?? 0));
+
+/** Whether a step on the same stairs, lift or street goes on from the previous one. */
+function sameWay(previous: TransitStep, step: TransitStep): boolean {
+  if (
+    previous.stairs !== step.stairs ||
+    previous.elevator !== step.elevator ||
+    previous.accessRestriction !== step.accessRestriction
+  ) {
+    return false;
+  }
+  return step.stairs || step.elevator
+    ? climb(previous) === climb(step)
+    : step.instruction === "CONTINUE";
 }
 
 function joinSteps(
@@ -63,27 +89,19 @@ function joinSteps(
     const previous = joined.at(-1);
     if (
       !previous ||
-      previous.stairs !== step.stairs ||
-      previous.elevator !== step.elevator ||
-      previous.accessRestriction !== step.accessRestriction ||
-      !(
-        step.stairs ||
-        step.elevator ||
-        (step.instruction === "CONTINUE" && carriesOn(previous, step))
-      )
+      !sameWay(previous, step) ||
+      !(step.stairs || step.elevator || carriesOn(previous, step))
     ) {
-      joined.push(step);
+      joined.push({ ...step, coordinates: step.coordinates && [...step.coordinates] });
       continue;
     }
-    joined[joined.length - 1] = {
-      ...previous,
-      streetName: previous.streetName ?? step.streetName,
-      coordinates: [...(previous.coordinates ?? []), ...(step.coordinates ?? [])],
-      toLevel: step.toLevel,
-      distanceMeters: previous.distanceMeters + step.distanceMeters,
-      ascentMeters: (previous.ascentMeters ?? 0) + (step.ascentMeters ?? 0),
-      descentMeters: (previous.descentMeters ?? 0) + (step.descentMeters ?? 0),
-    };
+    previous.streetName ??= step.streetName;
+    if (step.coordinates) previous.coordinates?.push(...step.coordinates);
+    else previous.coordinates = undefined;
+    previous.toLevel = step.toLevel;
+    previous.distanceMeters += step.distanceMeters;
+    previous.ascentMeters = (previous.ascentMeters ?? 0) + (step.ascentMeters ?? 0);
+    previous.descentMeters = (previous.descentMeters ?? 0) + (step.descentMeters ?? 0);
   }
   return joined;
 }

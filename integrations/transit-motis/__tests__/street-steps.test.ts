@@ -50,6 +50,11 @@ describe("streetSteps", () => {
   it("says one turn for a corner made of several pieces and none for a kerb", () => {
     expect(directions(way([0, 50], [2, 3], [3, 2], [50, 0]))).toEqual(["DEPART 54", "RIGHT 54"]);
     expect(directions(way([0, 50], [3, 0], [0, 50]))).toEqual(["DEPART 103"]);
+    expect(directions(way([0, 50], [6, 0], [0, -50]))).toEqual(["DEPART 50", "UTURN_RIGHT 56"]);
+    expect(directions(way([0, 50], [6, 0], [0, -6], [-60, 0]))).toEqual([
+      "DEPART 56",
+      "UTURN_RIGHT 66",
+    ]);
   });
 
   it("tells of a new street straight ahead, but not of one that is only crossed", () => {
@@ -87,13 +92,25 @@ describe("streetSteps", () => {
     expect(streetSteps({ mode: "WALK", steps })?.[1]).toMatchObject({ fromLevel: 0, toLevel: 2 });
   });
 
+  it("tells of stairs that lead up and then down again", () => {
+    const bridge = way(
+      [0, 5, { relativeDirection: "STAIRS", fromLevel: 0, toLevel: 1 }],
+      [0, 5, { relativeDirection: "STAIRS", fromLevel: 1, toLevel: 0 }],
+    );
+    expect(streetSteps({ mode: "WALK", steps: bridge })?.map((step) => step.toLevel)).toEqual([
+      1, 0,
+    ]);
+  });
+
   it("keeps a direction the planner knows and a step without a line", () => {
     const known = way([0, 40], [0, 40, { relativeDirection: "CIRCLE_CLOCKWISE" }]);
     expect(directions(known, "CAR")).toEqual(["CONTINUE 40", "CIRCLE_CLOCKWISE 40"]);
     const [first, second] = way([0, 40], [40, 0]);
     if (!first || !second) throw new Error("Missing step");
     second.polyline.points = "";
-    expect(directions([first, second])).toEqual(["DEPART 80"]);
+    const joined = streetSteps({ mode: "WALK", steps: [first, second] });
+    expect(joined).toHaveLength(1);
+    expect(joined?.[0]).toMatchObject({ distanceMeters: 80, coordinates: undefined });
     expect(streetSteps({ mode: "WALK" })).toBeUndefined();
   });
 });
