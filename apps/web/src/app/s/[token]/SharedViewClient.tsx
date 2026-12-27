@@ -17,7 +17,6 @@ import {
   decodeJourneyIntent,
   formatDuration,
   formatOverviewDistance,
-  isSystemSavedList,
   makeId,
   PANEL,
   useDirections,
@@ -31,6 +30,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { drivingWallClocks } from "@/components/panels/directions/directionsRequests";
+import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import {
   type SharedMapPoint,
   SharedMapView,
@@ -43,6 +43,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { buildLocationShareUrl } from "@/lib/deepLink";
 import { resolveListIcon } from "@/lib/listIcon";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { SaveListCopyButton } from "./SaveListCopyButton";
 
 /**
  * The deep-link builders return absolute URLs, but this component also renders
@@ -79,7 +80,7 @@ export function SharedViewClient({
   token: string;
 }) {
   const t = useTranslations("share");
-  const tSaved = useTranslations("saved");
+  const resolveListName = useSavedListName();
   const locale = useLocale();
 
   const routeShare = share?.type === "route" ? share : null;
@@ -109,6 +110,13 @@ export function SharedViewClient({
     rows.current?.children[index]?.scrollIntoView?.({ block: "nearest" });
   };
   const activeRoute = directions.data?.routes[directions.data.activeRouteIndex ?? 0] ?? null;
+  const router = useRouter();
+  const openRoute = ({ route }: PublicRouteShare) => {
+    // The full snapshot can carry more appointments than fit in a map URL.
+    useDirectionsStore.getState().openJourney(decodeJourneyIntent(route));
+    useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
+    router.push("/");
+  };
 
   // The root <body> is h-dvh overflow-hidden; the details own their scroll, so the map stays in view.
   return (
@@ -137,9 +145,14 @@ export function SharedViewClient({
         <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }} noWrap>
           {share ? (share.type === "list" ? t("sharedList") : t("sharedRoute")) : ""}
         </Typography>
-        <Button variant="contained" size="small" href="/">
-          {t("openInApp")}
-        </Button>
+        {share?.type === "list" && share.places.length > 0 && (
+          <SaveListCopyButton share={share} token={token} />
+        )}
+        {routeShare && (
+          <Button variant="contained" size="small" onClick={() => openRoute(routeShare)}>
+            {t("openInApp")}
+          </Button>
+        )}
       </Box>
       <Divider />
       {share === null ? (
@@ -177,7 +190,7 @@ export function SharedViewClient({
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   {resolveListIcon(share.icon, 24)}
                   <Typography component="h1" variant="h5">
-                    {isSystemSavedList(share.name) ? tSaved(share.name.slice(1)) : share.name}
+                    {resolveListName(share.name)}
                   </Typography>
                 </Box>
                 <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
@@ -275,13 +288,6 @@ function SharedRouteContent({
     () => routeAttributions(registry, provider, activeRoute),
     [registry, provider, activeRoute],
   );
-  const router = useRouter();
-  const openRoute = () => {
-    // The full snapshot can carry more appointments than fit in a map URL.
-    useDirectionsStore.getState().openJourney(decodeJourneyIntent(share.route));
-    useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
-    router.push("/");
-  };
   return (
     <Box>
       {share.route.waypoints.map((waypoint) => (
@@ -303,9 +309,6 @@ function SharedRouteContent({
           {t("routeUnavailable")}
         </Typography>
       )}
-      <Button variant="outlined" size="small" onClick={openRoute} sx={{ mt: 1 }}>
-        {t("openRouteInApp")}
-      </Button>
       {routingAttributions.length > 0 && (
         <Box sx={{ mt: 1 }}>
           <AttributionStrip attributions={routingAttributions} variant="inline" />
