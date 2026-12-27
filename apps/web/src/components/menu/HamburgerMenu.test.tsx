@@ -115,7 +115,8 @@ describe("HamburgerMenu dialogs load on first open", () => {
       expect(useMenuStore.getState().isOpen).toBe(false);
       expect(await screen.findByTestId(testId)).toBeInTheDocument();
 
-      await user.click(screen.getByRole("button", { name: closeLabel }));
+      // The closing menu hides the rest of the page from roles until it is gone.
+      await user.click(await screen.findByRole("button", { name: closeLabel }));
       expect(screen.queryByTestId(testId)).toBeNull();
 
       act(() => useMenuStore.getState().open());
