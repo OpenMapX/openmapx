@@ -1,9 +1,5 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import {
-  contributorsForRecords,
-  parseContributors,
-  snapshotContributors,
-} from "@openmapx/mobility-core/contributors";
+import { parseContributors, snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { PlaceProvenance } from "../types/place";
 
 /**
@@ -28,6 +24,25 @@ export const OVERTURE_PLACE_DATASET_SOURCE_IDS = {
 
 export type OverturePlaceDataset = keyof typeof OVERTURE_PLACE_DATASET_SOURCE_IDS;
 
+const DATASET_SOURCE_ID_NORMALIZED = new Map<string, string>(
+  Object.entries(OVERTURE_PLACE_DATASET_SOURCE_IDS),
+);
+
+const DATASET_SOURCE_ID_FAST_LOOKUP = new Map<string, string>([
+  ...Object.entries(OVERTURE_PLACE_DATASET_SOURCE_IDS),
+  ["AllThePlaces", "alltheplaces"],
+  ["All The Places", "alltheplaces"],
+  ["BrightQuery", "brightquery"],
+  ["DAC", "dac"],
+  ["Foursquare", "foursquare"],
+  ["Krick", "krick"],
+  ["Meta", "meta-places"],
+  ["Microsoft", "microsoft-places"],
+  ["Overture", "overture"],
+  ["PinMeTo", "pinmeto"],
+  ["RenderSEO", "renderseo"],
+]);
+
 function normalizeDatasetName(dataset: string): string {
   return dataset
     .trim()
@@ -45,11 +60,13 @@ export interface OvertureSourceItem {
 
 /** Maps a current upstream dataset name to its manifest source id. */
 export function overtureDatasetSourceId(dataset: string): string {
-  const normalized = normalizeDatasetName(dataset) as OverturePlaceDataset;
-  const sourceId = Object.hasOwn(OVERTURE_PLACE_DATASET_SOURCE_IDS, normalized)
-    ? OVERTURE_PLACE_DATASET_SOURCE_IDS[normalized]
-    : undefined;
-  if (!sourceId) {
+  const direct = DATASET_SOURCE_ID_FAST_LOOKUP.get(dataset);
+  if (direct !== undefined) return direct;
+  const fromLower = DATASET_SOURCE_ID_NORMALIZED.get(dataset.toLowerCase());
+  if (fromLower !== undefined) return fromLower;
+  const normalized = normalizeDatasetName(dataset);
+  const sourceId = DATASET_SOURCE_ID_NORMALIZED.get(normalized);
+  if (sourceId === undefined) {
     throw new Error(
       `Unsupported Overture Places contributor "${dataset}". ` +
         "Add its required attribution before activating this release.",
@@ -120,6 +137,232 @@ export function normalizeOvertureProvenance(
   return normalized;
 }
 
+function matchesOvertureProperty(pointer: string, property: string): boolean {
+  const propLen = property.length;
+  if (propLen === 0) return true;
+  if (pointer.length === propLen) return pointer === property;
+  return (
+    pointer.length > propLen && pointer.charCodeAt(propLen) === 47 && pointer.startsWith(property)
+  );
+}
+
+function hasNonWhitespace(value: string | null | undefined): value is string {
+  if (typeof value !== "string" || value.length === 0) return false;
+  const first = value.charCodeAt(0);
+  if (first > 32 && first < 127) return true;
+  return value.trim().length > 0;
+}
+
+function hasDuplicateSourceId(receipts: readonly Attribution[]): boolean {
+  const len = receipts.length;
+  if (len <= 1) return false;
+  if (len <= 16) {
+    for (let i = 1; i < len; i++) {
+      const sid = receipts[i]?.sourceId;
+      for (let j = 0; j < i; j++) {
+        if (receipts[j]?.sourceId === sid) return true;
+      }
+    }
+    return false;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < len; i++) {
+    const sid = receipts[i]?.sourceId;
+    if (sid === undefined) continue;
+    if (seen.has(sid)) return true;
+    seen.add(sid);
+  }
+  return false;
+}
+
+function matchPointersForContributors(
+  validProps: readonly string[],
+  validDatasets: readonly (string | null | undefined)[],
+  resolvedIds: (string | undefined)[],
+  propertyPointers: Iterable<string>,
+  dedupedCatalogue: readonly Attribution[] | undefined,
+  rawCatalogue: readonly Attribution[],
+  rawValidatedCache?: (Attribution | null | undefined)[],
+): Attribution[] {
+  const sourceCount = validProps.length;
+  let supplied = false;
+  let id1: string | undefined;
+  let id2: string | undefined;
+  let extraIds: Set<string> | undefined;
+
+  const isArray = Array.isArray(propertyPointers);
+  const ptrCount = isArray ? propertyPointers.length : 0;
+  if (isArray) {
+    if (ptrCount === 0) return [];
+    supplied = true;
+  }
+
+  if (sourceCount > 0) {
+    if (isArray) {
+      for (let p = 0; p < ptrCount; p++) {
+        const pointer = propertyPointers[p] as string;
+        let specificity = -1;
+        let winnerIndex = -1;
+        let multipleWinners = false;
+        for (let i = 0; i < sourceCount; i++) {
+          const prop = validProps[i];
+          if (prop === undefined) continue;
+          const propLen = prop.length;
+          if (propLen < specificity) continue;
+          if (!matchesOvertureProperty(pointer, prop)) continue;
+          if (propLen > specificity) {
+            specificity = propLen;
+            winnerIndex = i;
+            multipleWinners = false;
+          } else {
+            multipleWinners = true;
+          }
+        }
+        if (specificity < 0) continue;
+        const startIdx = winnerIndex;
+        const endIdx = multipleWinners ? sourceCount : winnerIndex + 1;
+        for (let i = startIdx; i < endIdx; i++) {
+          if (multipleWinners) {
+            const prop = validProps[i];
+            if (
+              prop === undefined ||
+              prop.length !== specificity ||
+              !matchesOvertureProperty(pointer, prop)
+            ) {
+              continue;
+            }
+          }
+          const dataset = validDatasets[i];
+          if (!hasNonWhitespace(dataset)) continue;
+          let sourceId = resolvedIds[i];
+          if (sourceId === undefined) {
+            sourceId = overtureDatasetSourceId(dataset);
+            resolvedIds[i] = sourceId;
+          }
+          if (sourceId === "overture" || sourceId === id1 || sourceId === id2) continue;
+          if (extraIds !== undefined) {
+            extraIds.add(sourceId);
+          } else if (id1 === undefined) {
+            id1 = sourceId;
+          } else if (id2 === undefined) {
+            id2 = sourceId;
+          } else {
+            extraIds = new Set<string>(["overture", id1, id2, sourceId]);
+          }
+        }
+      }
+    } else {
+      for (const pointer of propertyPointers) {
+        supplied = true;
+        let specificity = -1;
+        let winnerIndex = -1;
+        let multipleWinners = false;
+        for (let i = 0; i < sourceCount; i++) {
+          const prop = validProps[i];
+          if (prop === undefined) continue;
+          const propLen = prop.length;
+          if (propLen < specificity) continue;
+          if (!matchesOvertureProperty(pointer, prop)) continue;
+          if (propLen > specificity) {
+            specificity = propLen;
+            winnerIndex = i;
+            multipleWinners = false;
+          } else {
+            multipleWinners = true;
+          }
+        }
+        if (specificity < 0) continue;
+        const startIdx = winnerIndex;
+        const endIdx = multipleWinners ? sourceCount : winnerIndex + 1;
+        for (let i = startIdx; i < endIdx; i++) {
+          if (multipleWinners) {
+            const prop = validProps[i];
+            if (
+              prop === undefined ||
+              prop.length !== specificity ||
+              !matchesOvertureProperty(pointer, prop)
+            ) {
+              continue;
+            }
+          }
+          const dataset = validDatasets[i];
+          if (!hasNonWhitespace(dataset)) continue;
+          let sourceId = resolvedIds[i];
+          if (sourceId === undefined) {
+            sourceId = overtureDatasetSourceId(dataset);
+            resolvedIds[i] = sourceId;
+          }
+          if (sourceId === "overture" || sourceId === id1 || sourceId === id2) continue;
+          if (extraIds !== undefined) {
+            extraIds.add(sourceId);
+          } else if (id1 === undefined) {
+            id1 = sourceId;
+          } else if (id2 === undefined) {
+            id2 = sourceId;
+          } else {
+            extraIds = new Set<string>(["overture", id1, id2, sourceId]);
+          }
+        }
+      }
+    }
+  } else if (!isArray) {
+    for (const _ of propertyPointers) {
+      supplied = true;
+    }
+  }
+
+  if (!supplied) return [];
+
+  if (dedupedCatalogue !== undefined) {
+    const out: Attribution[] = [];
+    for (let i = 0; i < dedupedCatalogue.length; i++) {
+      const receipt = dedupedCatalogue[i];
+      if (receipt === undefined) continue;
+      const sid = receipt.sourceId;
+      if (typeof sid !== "string") continue;
+      if (
+        extraIds !== undefined
+          ? extraIds.has(sid)
+          : sid === "overture" ||
+            (id1 !== undefined && sid === id1) ||
+            (id2 !== undefined && sid === id2)
+      ) {
+        out.push(receipt);
+      }
+    }
+    return out;
+  }
+
+  const matched: Attribution[] = [];
+  for (let i = 0; i < rawCatalogue.length; i++) {
+    const receipt = rawCatalogue[i];
+    if (receipt === undefined) continue;
+    const sid = receipt.sourceId;
+    if (typeof sid !== "string") continue;
+    if (
+      extraIds !== undefined
+        ? extraIds.has(sid)
+        : sid === "overture" ||
+          (id1 !== undefined && sid === id1) ||
+          (id2 !== undefined && sid === id2)
+    ) {
+      if (rawValidatedCache !== undefined) {
+        let cached = rawValidatedCache[i];
+        if (cached === undefined) {
+          const parsed = parseContributors([receipt]);
+          cached = parsed?.[0] ?? null;
+          rawValidatedCache[i] = cached;
+        }
+        if (cached === null) return [];
+        matched.push(cached);
+      } else {
+        matched.push(receipt);
+      }
+    }
+  }
+  return snapshotContributors(matched);
+}
+
 /** Overture JSON Pointer inheritance: a dedicated property source overrides
  * ancestors, including the whole-feature root. Catalogue snapshots are captured
  * by the trusted acquisition adapter; they are never a list of display credits.
@@ -130,26 +373,25 @@ export function overturePropertyContributors(
   catalogue: readonly Attribution[],
   propertyPointers: Iterable<string>,
 ): Attribution[] {
-  const ids = new Set<string>();
-  let supplied = false;
-  for (const pointer of propertyPointers) {
-    supplied = true;
-    const matching = (sources ?? []).filter(
-      (source) =>
-        typeof source.property === "string" &&
-        (source.property === "" ||
-          pointer === source.property ||
-          pointer.startsWith(`${source.property}/`)),
-    );
-    const specificity = Math.max(-1, ...matching.map((source) => source.property?.length ?? -1));
-    for (const source of matching) {
-      if (source.property?.length !== specificity || !source.dataset?.trim()) continue;
-      ids.add(overtureDatasetSourceId(source.dataset));
+  const validProps: string[] = [];
+  const validDatasets: (string | null | undefined)[] = [];
+  if (sources) {
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      if (source !== undefined && typeof source.property === "string") {
+        validProps.push(source.property);
+        validDatasets.push(source.dataset);
+      }
     }
   }
-  if (!supplied) return [];
-  ids.add("overture");
-  return snapshotContributors(catalogue.filter((receipt) => ids.has(receipt.sourceId)));
+  return matchPointersForContributors(
+    validProps,
+    validDatasets,
+    new Array<string | undefined>(validProps.length),
+    propertyPointers,
+    undefined,
+    catalogue,
+  );
 }
 
 /** Normalize producer property receipts onto the fields actually retained. */
@@ -159,18 +401,136 @@ export function captureOvertureFieldContributors<T extends object>(
   catalogue: readonly Attribution[],
   fieldPointers: Readonly<Record<string, readonly string[]>>,
 ): T & { contributors: Attribution[]; fieldContributors: Record<string, Attribution[]> } {
-  const fieldContributors = Object.fromEntries(
-    Object.entries(fieldPointers).map(([field, pointers]) => [
-      field,
-      overturePropertyContributors(sources, catalogue, pointers),
-    ]),
-  );
+  const fieldNames = Object.keys(fieldPointers);
+  const fieldCount = fieldNames.length;
+  const fieldContributors: Record<string, Attribution[]> = {};
+  if (fieldCount === 0) {
+    return { ...record, fieldContributors, contributors: [] };
+  }
+
+  const validProps: string[] = [];
+  const validDatasets: (string | null | undefined)[] = [];
+  if (sources) {
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      if (source !== undefined && typeof source.property === "string") {
+        validProps.push(source.property);
+        validDatasets.push(source.dataset);
+      }
+    }
+  }
+  const resolvedIds = new Array<string | undefined>(validProps.length);
+  const parsedCatalogue = parseContributors(catalogue);
+  const dedupedCatalogue =
+    parsedCatalogue === undefined
+      ? undefined
+      : hasDuplicateSourceId(parsedCatalogue)
+        ? snapshotContributors(parsedCatalogue)
+        : parsedCatalogue;
+
+  if (dedupedCatalogue !== undefined) {
+    let topR0: Attribution | undefined;
+    let topR1: Attribution | undefined;
+    let topSeen: Set<Attribution> | undefined;
+    let topResult: Attribution[] | undefined;
+
+    for (let f = 0; f < fieldCount; f++) {
+      const field = fieldNames[f];
+      if (field === undefined) continue;
+      const pointers = fieldPointers[field];
+      if (pointers === undefined) continue;
+      const fieldReceipts = matchPointersForContributors(
+        validProps,
+        validDatasets,
+        resolvedIds,
+        pointers,
+        dedupedCatalogue,
+        catalogue,
+      );
+      if (field === "__proto__") {
+        Object.defineProperty(fieldContributors, field, {
+          value: fieldReceipts,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      } else {
+        fieldContributors[field] = fieldReceipts;
+      }
+
+      for (let i = 0; i < fieldReceipts.length; i++) {
+        const receipt = fieldReceipts[i];
+        if (receipt === undefined) continue;
+        if (topSeen !== undefined) {
+          if (!topSeen.has(receipt)) {
+            topSeen.add(receipt);
+            topResult?.push(receipt);
+          }
+          continue;
+        }
+        if (topR0 === undefined) {
+          topR0 = receipt;
+          continue;
+        }
+        if (receipt === topR0 || receipt === topR1) continue;
+        if (topR1 === undefined) {
+          topR1 = receipt;
+          continue;
+        }
+        topSeen = new Set<Attribution>([topR0, topR1, receipt]);
+        topResult = [topR0, topR1, receipt];
+      }
+    }
+
+    const contributors =
+      topResult !== undefined
+        ? topResult
+        : topR0 === undefined
+          ? []
+          : topR1 === undefined
+            ? [topR0]
+            : [topR0, topR1];
+
+    return {
+      ...record,
+      fieldContributors,
+      contributors,
+    };
+  }
+
+  const rawValidatedCache = new Array<Attribution | null | undefined>(catalogue.length);
+  const fieldGroups: Attribution[][] = [];
+  for (let f = 0; f < fieldCount; f++) {
+    const field = fieldNames[f];
+    if (field === undefined) continue;
+    const pointers = fieldPointers[field];
+    if (pointers === undefined) continue;
+    const fieldReceipts = matchPointersForContributors(
+      validProps,
+      validDatasets,
+      resolvedIds,
+      pointers,
+      undefined,
+      catalogue,
+      rawValidatedCache,
+    );
+    if (field === "__proto__") {
+      Object.defineProperty(fieldContributors, field, {
+        value: fieldReceipts,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    } else {
+      fieldContributors[field] = fieldReceipts;
+    }
+    fieldGroups.push(fieldReceipts);
+  }
+
   return {
     ...record,
     fieldContributors,
-    contributors: contributorsForRecords(
-      Object.values(fieldContributors).map((contributors) => ({ contributors })),
-    ),
+    contributors: snapshotContributors(...fieldGroups),
   };
 }
 
@@ -182,15 +542,27 @@ export interface OvertureAddressItem {
   country?: string | null;
 }
 
-function isDroppedControlOrBidi(codePoint: number): boolean {
+function isDroppedBidi(c: number): boolean {
   return (
-    codePoint <= 0x1f ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    codePoint === 0x061c ||
-    codePoint === 0x200e ||
-    codePoint === 0x200f ||
-    (codePoint >= 0x202a && codePoint <= 0x202e) ||
-    (codePoint >= 0x2066 && codePoint <= 0x2069)
+    c === 0x061c ||
+    c === 0x200e ||
+    c === 0x200f ||
+    (c >= 0x202a && c <= 0x202e) ||
+    (c >= 0x2066 && c <= 0x2069)
+  );
+}
+
+function isNonAsciiWhitespace(c: number): boolean {
+  return (
+    c === 0xa0 ||
+    c === 0x1680 ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    c === 0x2028 ||
+    c === 0x2029 ||
+    c === 0x202f ||
+    c === 0x205f ||
+    c === 0x3000 ||
+    c === 0xfeff
   );
 }
 
@@ -201,19 +573,80 @@ function isDroppedControlOrBidi(codePoint: number): boolean {
  */
 export function cleanOvertureString(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") return undefined;
-  let cleaned = "";
-  for (const ch of value) {
-    const cp = ch.codePointAt(0);
-    if (cp === undefined) continue;
-    if (cp === 0x09 || cp === 0x0a || cp === 0x0d || cp === 0x2028 || cp === 0x2029) {
-      cleaned += " ";
+  const len = value.length;
+  if (len === 0) return undefined;
+
+  // Fast path: clean ASCII with no leading, trailing, or consecutive spaces.
+  let fastClean = value.charCodeAt(0) !== 0x20 && value.charCodeAt(len - 1) !== 0x20;
+  if (fastClean) {
+    let prevSpace = false;
+    for (let i = 0; i < len; i++) {
+      const c = value.charCodeAt(i);
+      if (c < 0x20 || c > 0x7e) {
+        fastClean = false;
+        break;
+      }
+      if (c === 0x20) {
+        if (prevSpace) {
+          fastClean = false;
+          break;
+        }
+        prevSpace = true;
+      } else {
+        prevSpace = false;
+      }
+    }
+    if (fastClean) return value;
+  }
+
+  let out = "";
+  let runStart = -1;
+  let pendingSpace = false;
+  let hasContent = false;
+
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c >= 0x21 && c <= 0x7e) {
+      if (runStart === -1) runStart = i;
+      hasContent = true;
       continue;
     }
-    if (isDroppedControlOrBidi(cp)) continue;
-    cleaned += ch;
+    if (
+      c === 0x20 ||
+      c === 0x09 ||
+      c === 0x0a ||
+      c === 0x0d ||
+      (c >= 0xa0 && isNonAsciiWhitespace(c))
+    ) {
+      if (runStart !== -1) {
+        if (pendingSpace) out += " ";
+        out += value.slice(runStart, i);
+        runStart = -1;
+      }
+      if (hasContent) pendingSpace = true;
+      continue;
+    }
+    if (c <= 0x1f || (c >= 0x7f && c <= 0x9f) || (c >= 0x061c && isDroppedBidi(c))) {
+      if (runStart !== -1) {
+        if (pendingSpace) {
+          out += " ";
+          pendingSpace = false;
+        }
+        out += value.slice(runStart, i);
+        runStart = -1;
+      }
+      continue;
+    }
+    if (runStart === -1) runStart = i;
+    hasContent = true;
   }
-  const normalized = cleaned.replace(/\s+/g, " ").trim();
-  return normalized.length > 0 ? normalized : undefined;
+
+  if (runStart !== -1) {
+    if (out.length === 0 && runStart === 0) return value;
+    if (pendingSpace) out += " ";
+    out += value.slice(runStart);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** Picks the first non-empty cleaned string alongside its original JSON Pointer. */
