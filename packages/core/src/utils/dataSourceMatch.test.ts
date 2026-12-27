@@ -82,4 +82,157 @@ describe("matchDataSourceResults", () => {
     );
     expect(matches.get("osm")?.id).toBe("unbranded");
   });
+
+  it("handles empty inputs, negative or NaN maxMeters, and coincident maxMeters=0", () => {
+    const c = [{ id: "a", coordinates: north(0) }];
+    const r = [result("r0", north(0)), result("r1", north(1))];
+    expect(matchDataSourceResults([], r).size).toBe(0);
+    expect(matchDataSourceResults(c, []).size).toBe(0);
+    expect(matchDataSourceResults(c, r, -1).size).toBe(0);
+    // NaN maxMeters does not fail `meters > maxMeters`, preserving baseline direct-scan behavior.
+    expect(matchDataSourceResults(c, r, Number.NaN).get("a")?.id).toBe("r0");
+
+    // Exercise the spatial-grid path (> 256 pairs) with maxMeters = 0.
+    const manyCandidates = Array.from({ length: 20 }, (_, i) => ({
+      id: `c-${i}`,
+      coordinates: [9 + i * 0.01, 48] as LngLat,
+    }));
+    const manyResults = Array.from({ length: 20 }, (_, i) =>
+      result(`r-${i}`, [9 + i * 0.01, 48 + (i % 2 === 0 ? 0 : 1e-6)]),
+    );
+    const exactZero = matchDataSourceResults(manyCandidates, manyResults, 0);
+    expect(exactZero.size).toBe(10);
+    expect(exactZero.get("c-0")?.id).toBe("r-0");
+    expect(exactZero.has("c-1")).toBe(false);
+  });
+
+  it("matches polar, antimeridian, duplicate candidate ids, and exact distance ties on the grid path", () => {
+    const padCandidates = Array.from({ length: 20 }, (_, i) => ({
+      id: `pad-c-${i}`,
+      coordinates: [10 + i * 0.1, 48] as LngLat,
+    }));
+    const padResults = Array.from({ length: 20 }, (_, i) =>
+      result(`pad-r-${i}`, [10 + i * 0.1 + 0.05, 48]),
+    );
+
+    const matches = matchDataSourceResults(
+      [
+        { id: "polar", coordinates: [10, 89], brand: "Shell" },
+        { id: "antimeridian", coordinates: [179.9998, 0] },
+        { id: "dup", coordinates: [9.0, 48.0], brand: "Shell" },
+        { id: "dup", coordinates: [9.0, 48.0], brand: "Aral" },
+        { id: "tie-first", coordinates: [9.1, 48.1] },
+        { id: "tie-second", coordinates: [9.1, 48.1] },
+        ...padCandidates,
+      ],
+      [
+        result("polar-match", [10.01, 89], "Shell Arctic"),
+        result("antimeridian-match", [-179.9999, 0]),
+        result("dup-aral", [9.0, 48.0], "ARAL AG"),
+        result("dup-shell", [9.0, 48.0], "Shell Deutschland"),
+        result("tie-r0", [9.1, 48.1]),
+        result("tie-r1", [9.1, 48.1]),
+        ...padResults,
+      ],
+      100,
+    );
+
+    expect(matches.get("polar")?.id).toBe("polar-match");
+    expect(matches.get("antimeridian")?.id).toBe("antimeridian-match");
+    // Candidate index 2 ("dup", Shell) beats candidate index 3 ("dup", Aral) on exact 0m tie.
+    expect(matches.get("dup")?.id).toBe("dup-shell");
+    expect(matches.get("tie-first")?.id).toBe("tie-r0");
+    expect(matches.get("tie-second")?.id).toBe("tie-r1");
+  });
+
+  it("matches exact brute-force baseline across randomized dense and wide-radius inputs", async () => {
+    const { haversineDistance } = await import("./coordinates");
+    const { normalizeName } = await import("./geo-server");
+
+    const bruteForce = <T extends { id: string; coordinates: LngLat; operator?: string }>(
+      candidates: readonly { id: string; coordinates: LngLat; brand?: string }[],
+      results: readonly T[],
+      maxMeters: number,
+    ): [string, string][] => {
+      const key = (v: string) => normalizeName(v).replaceAll(" ", "");
+      const agree = (a?: string, b?: string) => {
+        if (!a || !b) return true;
+        const l = key(a);
+        const r = key(b);
+        return !l || !r || l.startsWith(r) || r.startsWith(l);
+      };
+      const pairs: { candidate: number; result: number; meters: number }[] = [];
+      for (const [ci, c] of candidates.entries()) {
+        for (const [ri, r] of results.entries()) {
+          const meters = haversineDistance(c.coordinates, r.coordinates);
+          if (meters > maxMeters || !agree(c.brand, r.operator)) continue;
+          pairs.push({ candidate: ci, result: ri, meters });
+        }
+      }
+      pairs.sort((a, b) => a.meters - b.meters || a.candidate - b.candidate || a.result - b.result);
+      const out = new Map<string, T>();
+      const taken = new Set<number>();
+      for (const p of pairs) {
+        const c = candidates[p.candidate];
+        const r = results[p.result];
+        if (!c || !r || out.has(c.id) || taken.has(p.result)) continue;
+        out.set(c.id, r);
+        taken.add(p.result);
+      }
+      return [...out.entries()].map(([id, target]) => [id, target.id]);
+    };
+
+    const brands = ["Shell", "ARAL", "Total", "Total Energies", "Jet", "---", undefined];
+    let seed = 42;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    for (const radius of [0, 50, 100, 1500, 50_000, 75_000, Number.POSITIVE_INFINITY]) {
+      const candidates = Array.from({ length: 35 }, (_, i) => ({
+        id: i % 11 === 0 ? `dup-${i % 3}` : `c-${i}`,
+        coordinates: [9.0 + rand() * 0.03, 48.0 + rand() * 0.03] as LngLat,
+        brand: brands[Math.floor(rand() * brands.length)],
+      }));
+      const results = Array.from({ length: 45 }, (_, i) =>
+        result(
+          `r-${i}`,
+          [9.0 + rand() * 0.03, 48.0 + rand() * 0.03],
+          brands[Math.floor(rand() * brands.length)],
+        ),
+      );
+      const actual = [...matchDataSourceResults(candidates, results, radius).entries()].map(
+        ([id, target]) => [id, target.id],
+      );
+      expect(actual).toEqual(bruteForce(candidates, results, radius));
+    }
+
+    // Grid-sized inputs with NaN maxMeters and non-finite coordinates preserve exact direct-scan parity.
+    const padCandidates = Array.from({ length: 20 }, (_, i) => ({
+      id: `pad-c-${i}`,
+      coordinates: [20 + i * 0.1, 48] as LngLat,
+    }));
+    const padResults = Array.from({ length: 20 }, (_, i) =>
+      result(`pad-r-${i}`, [20 + i * 0.1 + 0.05, 48]),
+    );
+    const nanCoordCandidates = [{ id: "origin", coordinates: [0, 0] as LngLat }, ...padCandidates];
+    const nanCoordResults = [
+      result("r-pos", [0.0008, 0]),
+      result("r-nan", [Number.NaN, 0]),
+      result("r-neg", [-0.0001, 0]),
+      ...padResults,
+    ];
+    expect(
+      [...matchDataSourceResults(nanCoordCandidates, nanCoordResults, 100).entries()].map(
+        ([id, target]) => [id, target.id],
+      ),
+    ).toEqual(bruteForce(nanCoordCandidates, nanCoordResults, 100));
+
+    expect(
+      [...matchDataSourceResults(padCandidates, padResults, Number.NaN).entries()].map(
+        ([id, target]) => [id, target.id],
+      ),
+    ).toEqual(bruteForce(padCandidates, padResults, Number.NaN));
+  });
 });

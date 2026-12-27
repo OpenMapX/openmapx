@@ -187,4 +187,59 @@ describe("winter sports overpass", () => {
     await fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8, onIncomplete);
     expect(onIncomplete).not.toHaveBeenCalled();
   });
+
+  it("places shared-boundary holes and nested islands accurately inside large (>64v) outer shells", async () => {
+    const circle = (cx: number, cy: number, r: number, vertices: number) => {
+      const pts: Array<{ lon: number; lat: number }> = [];
+      for (let i = 0; i < vertices; i++) {
+        const angle = (i / vertices) * Math.PI * 2;
+        pts.push({ lon: cx + Math.cos(angle) * r, lat: cy + Math.sin(angle) * r });
+      }
+      const first = pts[0];
+      if (first) pts.push(first);
+      return pts;
+    };
+
+    const giantOuter = circle(11.0, 47.0, 0.2, 240);
+    const islandOuter = circle(11.0, 47.0, 0.05, 80);
+    const disjointOuter = circle(12.0, 47.0, 0.05, 80);
+
+    // Hole sharing 10 consecutive vertices with giantOuter and dipping inside it.
+    const sharedHole = [
+      ...giantOuter.slice(10, 20),
+      { lon: 11.12, lat: 47.05 },
+      giantOuter[10] ?? { lon: 11.2, lat: 47.0 },
+    ];
+    // Hole strictly inside islandOuter (must attach to islandOuter, not giantOuter).
+    const islandHole = circle(11.0, 47.0, 0.01, 12);
+    // Hole strictly outside all shells (must be ignored).
+    const outsideHole = circle(13.0, 47.0, 0.01, 8);
+    // Hole touching giantOuter at a vertex while extending outside (must be rejected).
+    const externalTouch = [
+      giantOuter[0] ?? { lon: 11.2, lat: 47.0 },
+      { lon: 11.25, lat: 47.01 },
+      { lon: 11.25, lat: 46.99 },
+      giantOuter[0] ?? { lon: 11.2, lat: 47.0 },
+    ];
+
+    const result = await polygons([
+      // Split giantOuter across two reversed ways to exercise assembleRings caching too.
+      member(1, giantOuter.slice(0, 121).reverse()),
+      member(2, giantOuter.slice(120)),
+      member(3, islandOuter),
+      member(4, disjointOuter),
+      member(5, sharedHole, "inner"),
+      member(6, islandHole, "inner"),
+      member(7, outsideHole, "inner"),
+      member(8, externalTouch, "inner"),
+    ]);
+
+    expect(result).toHaveLength(3);
+    // giantOuter gets only sharedHole (islandOuter gets islandHole, disjointOuter gets none).
+    expect(result?.[0]).toHaveLength(2);
+    expect(result?.[0]?.[1]).toEqual(coordinates(sharedHole));
+    expect(result?.[1]).toHaveLength(2);
+    expect(result?.[1]?.[1]).toEqual(coordinates(islandHole));
+    expect(result?.[2]).toHaveLength(1);
+  });
 });
