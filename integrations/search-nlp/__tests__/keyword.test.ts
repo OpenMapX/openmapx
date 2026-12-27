@@ -132,10 +132,20 @@ describe("keywordProvider", () => {
     expect(filter.require).toBeUndefined();
   });
 
-  it("does not take a dish out of the name of a place", async () => {
-    const { filter, spatial_constraint } = await parse("cafés near Sandwich Station");
-    expect(tagsOf(filter.selectors)).toEqual(["amenity=cafe"]);
-    expect(spatial_constraint).toEqual({ type: "near_place", place_name: "Sandwich Station" });
+  it.each([
+    ["cafés near Sandwich Station", "amenity=cafe", "Sandwich Station", undefined],
+    ["restaurants near Burger King", "amenity=restaurant", "Burger King", undefined],
+    ["near Burger King restaurants", "amenity=restaurant", "Burger King", undefined],
+    ["cheap restaurants near Burger King", "amenity=restaurant", "Burger King", undefined],
+    ["Restaurants in der Nähe von Pizza Hut", "amenity=restaurant", "Pizza Hut", undefined],
+    ["Italian restaurants near Burger King", "amenity=restaurant", "Burger King", "italian"],
+    ["cheap Italian restaurants near Burger King", "amenity=restaurant", "Burger King", "italian"],
+    ["pizza near Burger King", "amenity=restaurant", "Burger King", "pizza"],
+  ])("does not take a dish out of the name of the place in %j", async (query, tag, name, dish) => {
+    const { filter, spatial_constraint } = await parse(query);
+    expect(tagsOf(filter.selectors)).toContain(tag);
+    expect(filter.require?.map(({ value }) => value)).toEqual(dish ? [dish] : undefined);
+    expect(spatial_constraint).toEqual({ type: "near_place", place_name: name });
   });
 
   it("lists every kind asked for, once", async () => {
