@@ -207,6 +207,26 @@ describe("mangroveProvider place matching", () => {
     expect(unrelated).toEqual([]);
   });
 
+  it.each([
+    ["かぎ", "かき"],
+    ["ข้าว", "ขาว"],
+    ["Кафе Уют", "Аптека"],
+  ])("shows the reviews of %s without those of its neighbour %s", async (name, neighbour) => {
+    const at = { lat: 50.7750682, lng: 6.0877905 };
+    mockedGetReviews.mockResolvedValue({
+      reviews: [name, neighbour].map((place, i) =>
+        wireReview({
+          kid: `author-${i}`,
+          signature: place,
+          sub: `geo:${at.lat},${at.lng}?q=${encodeURIComponent(place)}&u=50`,
+        }),
+      ),
+    });
+
+    const reviews = await mangroveProvider.getReviews({ ...at, name });
+    expect(reviews.map((review) => review.id)).toEqual([name]);
+  });
+
   it("only accepts nameless geo subjects at a very tight distance", async () => {
     mockedGetReviews.mockResolvedValue({
       reviews: [

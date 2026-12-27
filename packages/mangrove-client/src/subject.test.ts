@@ -75,7 +75,31 @@ describe("normalizeMangrovePlaceName", () => {
     expect(normalizeMangrovePlaceName("McDonald's")).toBe("mcdonalds");
   });
 
+  it("keeps the letters of every script and ignores their case and accents", () => {
+    expect(normalizeMangrovePlaceName("КАФЕ «Ёлка» №24")).toBe("кафе елка no24");
+    expect(normalizeMangrovePlaceName("Καφές")).toBe(normalizeMangrovePlaceName("ΚΑΦΈΣ"));
+    expect(normalizeMangrovePlaceName("مَطعم الشام")).toBe("مطعم الشام");
+    expect(normalizeMangrovePlaceName("שָׁלוֹם")).toBe("שלום");
+    expect(normalizeMangrovePlaceName("हिंदी भवन")).toBe("हिंदी भवन");
+    expect(normalizeMangrovePlaceName("雨栖凤翔公园")).toBe("雨栖凤翔公园");
+    expect(normalizeMangrovePlaceName("Møller")).toBe("møller");
+    expect(normalizeMangrovePlaceName("ʻIolani")).toBe("iolani");
+  });
+
+  it.each([
+    ["かぎ", "かき"],
+    ["ビール", "ヒル"],
+    ["सड़क", "सडक"],
+    ["क्या", "कया"],
+    ["ข้าว", "ขาว"],
+    ["Чай", "Чаи"],
+    ["Їжа", "Іжа"],
+  ])("tells %s from %s, which differ only by a mark", (one, other) => {
+    expect(normalizeMangrovePlaceName(one)).not.toBe(normalizeMangrovePlaceName(other));
+  });
+
   it("keeps different nearby POI names distinct", () => {
+    expect(normalizeMangrovePlaceName("Кафе 24")).not.toBe(normalizeMangrovePlaceName("Аптека 24"));
     expect(normalizeMangrovePlaceName("Zahnärzte am Klenkes")).not.toBe(
       normalizeMangrovePlaceName("Frittenwerk"),
     );
