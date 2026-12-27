@@ -185,12 +185,16 @@ function stopContributorFields(stop: PlannedStop, route: Route, vehicle: EvVehic
     const counted = evsesLike(site, stop.evse, vehicle);
     fields.availability = snapshotContributors(
       ...site.evses.flatMap((evse, index) => {
-        const selected = counted.includes(evse) && freshEvseStatusSelection(evse);
+        const used = counted.find(({ key }) => key === evse.key);
+        const selected = used && freshEvseStatusSelection(used);
         if (!selected) return [];
-        const prefix =
+        const connector =
           selected.connectorIndex === undefined
-            ? `evses.${index}`
-            : `evses.${index}.connectors.${selected.connectorIndex}`;
+            ? undefined
+            : used.connectors[selected.connectorIndex];
+        const prefix = connector
+          ? `evses.${index}.connectors.${evse.connectors.indexOf(connector)}`
+          : `evses.${index}`;
         return [
           contributorsForRecordFields(site, [
             `${prefix}.status`,
