@@ -13,6 +13,7 @@ import type { AccountProvisioningResult, AdminReauthProofRef } from "@openmapx/c
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { reachableEmail, useEmailText } from "@/lib/accountEmail";
 import {
   type AccountRecoveryAction,
   useAccountAction,
@@ -41,6 +42,7 @@ function focusRecoverySection(element: HTMLElement | null) {
 function RecoveryForm({ user }: { user: User }) {
   const t = useTranslations("adminUsers");
   const tCommon = useTranslations("common");
+  const emailText = useEmailText();
   const errorText = useAccountErrorText();
   const labels: Record<AccountRecoveryAction, string> = {
     invitation: t("recoveryInvitation"),
@@ -163,7 +165,7 @@ function RecoveryForm({ user }: { user: User }) {
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
             <Typography>
-              {user.name} — {user.email}
+              {user.name} — {emailText(user.email, user.id)}
             </Typography>
             {action === "verify" && (
               <Alert severity="warning">{t("thisBypassesEmailLinkVerification")}</Alert>
@@ -207,7 +209,11 @@ function RecoveryForm({ user }: { user: User }) {
                   disabled={mutation.isPending}
                 />
               }
-              label={t("iConfirmThisActionFor", { email: user.email })}
+              label={t("iConfirmThisActionFor", {
+                email:
+                  reachableEmail(user.email) ??
+                  t("nameEmail", { name: user.name, email: emailText(user.email, user.id) }),
+              })}
             />
             {mutation.error && <Alert severity="error">{errorText(mutation.error)}</Alert>}
           </Stack>

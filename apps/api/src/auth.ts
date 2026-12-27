@@ -26,6 +26,7 @@ import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database"
 import { createAuthRuntime } from "./account/auth-runtime";
 import {
   type EmailChangeNoticeCtx,
+  isReservedInvalidAddress,
   mailLocale,
   notifyPreviousAddressOfEmailChange,
   refuseSecondProviderIdentity,
@@ -262,7 +263,10 @@ function createPolicyAuth(
           ...mail,
           disclosure: { userId: user.id, operationCode: "auth.verify-email.email" },
         };
-        if (!(await enqueueCapturedAccountMail(message))) await sendAuthMail(message);
+        if (await enqueueCapturedAccountMail(message)) return;
+        // Better Auth asks for this mail after every sign-up, also after one
+        // through a provider that hands out no address.
+        if (!isReservedInvalidAddress(user.email)) await sendAuthMail(message);
       },
     },
     account: {

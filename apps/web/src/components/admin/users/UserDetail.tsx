@@ -28,6 +28,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useEmailText } from "@/lib/accountEmail";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -68,6 +69,7 @@ function ProfileTab({
   impersonate: { mutate: () => void; isPending: boolean; error: Error | null };
 }) {
   const t = useTranslations("adminUsers");
+  const emailText = useEmailText();
   const format = useAdminFormat();
   const errorText = useAccountErrorText();
   const router = useRouter();
@@ -116,7 +118,7 @@ function ProfileTab({
         />
         <TextField
           label={t("email")}
-          value={email}
+          value={emailText(email, user.id)}
           onChange={(e) => setEmail(e.target.value)}
           size="small"
           disabled
@@ -264,7 +266,7 @@ function ProfileTab({
       <ConfirmDialog
         open={deleteOpen}
         title={t("deleteUserAccount")}
-        message={t("areYouSureYouWant", { name: user.name })}
+        message={t("deleteUserConfirm", { name: user.name, email: emailText(user.email, user.id) })}
         confirmLabel={t("delete")}
         confirmColor="error"
         loading={deleteUser.isPending}
@@ -415,6 +417,7 @@ function AccountsTab() {
 
 export function UserDetail({ userId }: { userId: string }) {
   const t = useTranslations("adminUsers");
+  const emailText = useEmailText();
   const requestExit = useAdminDraftExit();
   const [tab, setTab] = useAdminTab(["profile", "sessions", "accounts"]);
   const account = useAccountAdmin();
@@ -469,8 +472,8 @@ export function UserDetail({ userId }: { userId: string }) {
     >
       {readError && <Alert severity="error">{t("accountLoadFailedShowingLast")}</Alert>}
       <AdminPageHeader
-        title={userData.name || userData.email}
-        subtitle={userData.name ? userData.email : undefined}
+        title={userData.name || emailText(userData.email, userData.id)}
+        subtitle={userData.name ? emailText(userData.email, userData.id) : undefined}
         badges={
           userData.banned ? (
             <Chip size="small" variant="outlined" color="error" label={t("banned")} />

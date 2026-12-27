@@ -99,9 +99,11 @@ function PasswordConfirmField({
 
 /** Regenerating backup codes and turning two-factor sign-in off, once it is on. */
 function TwoFactorEnabledPanel({
+  disabled,
   onDisabled,
   setMessage,
 }: {
+  disabled: boolean;
   onDisabled: () => void;
   setMessage: SetAccountMessage;
 }) {
@@ -167,11 +169,17 @@ function TwoFactorEnabledPanel({
             size="small"
             variant="outlined"
             startIcon={<KeyIcon />}
+            disabled={disabled}
             onClick={() => showPanel("backup-codes")}
           >
             {t("backupCodes")}
           </Button>
-          <Button size="small" color="error" onClick={() => showPanel("disable")}>
+          <Button
+            size="small"
+            color="error"
+            disabled={disabled}
+            onClick={() => showPanel("disable")}
+          >
             {t("disable2FA")}
           </Button>
         </Box>
@@ -246,9 +254,11 @@ function TwoFactorEnabledPanel({
 
 /** Setting up two-factor sign-in: password, then the authenticator QR code and a first code. */
 function TwoFactorSetup({
+  disabled,
   onEnabled,
   setMessage,
 }: {
+  disabled: boolean;
   onEnabled: () => void;
   setMessage: SetAccountMessage;
 }) {
@@ -322,7 +332,12 @@ function TwoFactorSetup({
         <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
           {t("twoFADescription")}
         </Typography>
-        <Button size="small" startIcon={<SecurityIcon />} onClick={() => setSettingUp(true)}>
+        <Button
+          size="small"
+          startIcon={<SecurityIcon />}
+          disabled={disabled}
+          onClick={() => setSettingUp(true)}
+        >
           {t("setUp2FA")}
         </Button>
       </Box>
@@ -416,9 +431,12 @@ function TwoFactorSetup({
 
 export function TwoFactorSection({
   initiallyEnabled,
+  hasPassword,
   setMessage,
 }: {
   initiallyEnabled: boolean;
+  /** Null while it is not known. */
+  hasPassword: boolean | null;
   setMessage: SetAccountMessage;
 }) {
   const t = useTranslations("account");
@@ -427,9 +445,21 @@ export function TwoFactorSection({
     <>
       <AccountSectionTitle>{t("twoFactorAuth")}</AccountSectionTitle>
       {enabled ? (
-        <TwoFactorEnabledPanel onDisabled={() => setEnabled(false)} setMessage={setMessage} />
+        <TwoFactorEnabledPanel
+          disabled={!hasPassword}
+          onDisabled={() => setEnabled(false)}
+          setMessage={setMessage}
+        />
+      ) : hasPassword === false ? (
+        <Typography variant="body2" sx={{ color: "text.secondary", mb: 3 }}>
+          {t("twoFANeedsPassword")}
+        </Typography>
       ) : (
-        <TwoFactorSetup onEnabled={() => setEnabled(true)} setMessage={setMessage} />
+        <TwoFactorSetup
+          disabled={!hasPassword}
+          onEnabled={() => setEnabled(true)}
+          setMessage={setMessage}
+        />
       )}
     </>
   );
