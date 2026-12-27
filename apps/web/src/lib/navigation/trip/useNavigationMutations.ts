@@ -6,6 +6,7 @@ import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { CommandError } from "./tripCommands";
 import { type TripEndFailureKind, useTripEndFailure } from "./tripEndFailure";
 import { endTrip } from "./tripSnapshots";
+import { useWalkOffer, walkLeft } from "./walkOffer";
 
 /**
  * Ending a trip.
@@ -37,9 +38,14 @@ export function useNavigationMutations() {
     async (arrived: boolean): Promise<boolean> => {
       if (!commands) return false;
       const { tripSessionId } = useNavigationStore.getState();
+      const offer = arrived ? null : walkLeft();
+      const offered = useWalkOffer.getState();
       try {
         await commands.stop(arrived);
         if (tripSessionId !== null) endTrip(tripSessionId);
+        // Another trip may be shown by now, or a change of the account have cleared the offers.
+        const { tripSessionId: shown } = useNavigationStore.getState();
+        if (shown === null && useWalkOffer.getState() === offered) useWalkOffer.setState({ offer });
         return true;
       } catch (error) {
         // The session may well still be guiding. Ask what is actually true

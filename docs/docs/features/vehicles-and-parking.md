@@ -19,6 +19,8 @@ The arrival card can suggest up to four nearby car parks within 500 m. Choose **
 
 At the car park, choose **Save parking** if you want directions back later. Choose **Start walking** to continue to your original destination. If you reload the browser before starting the walk, choose **Resume route** to reopen the arrival card. You need a connection to plan the walk.
 
+If you park before you get there, end navigation. Within 1 km of the destination, a card offers **Save parking** and **Start walking** from where you stopped. It does not appear while you are still closer to your starting point.
+
 Check restrictions and the time of any available space count. A fallback result from the map can lack live occupancy. Follow posted access rules and prices.
 
 ## Vehicles
