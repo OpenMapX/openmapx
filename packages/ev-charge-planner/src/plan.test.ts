@@ -815,6 +815,37 @@ describe("planCharges", () => {
     expect(await choose(1e-300)).toEqual(["customers", true]);
   });
 
+  it.each([
+    ["one such site", 1],
+    ["more such sites than it asks distances for", 101],
+  ])(
+    "compares a site by its public charge point where that one does, with %s",
+    async (_, count) => {
+      const dc = (key: string, maxPowerKw: number, over: Partial<Evse> = {}) =>
+        evse(key, { connectors: [connector(`${key}/1`, { maxPowerKw })], ...over });
+      const mixed = Array.from({ length: count }, (_, i) =>
+        site(`mixed${i}`, lngAt(240 + i / 100), {
+          openingHours: "24/7",
+          evses: [dc("public", 11), dc("customers", 150, { parkingRestrictions: ["customers"] })],
+        }),
+      );
+      const publicOnly = site("public-only", lngAt(239), { evses: [dc("p", 50)] });
+      const choose = async (publicIsOpen: boolean) => {
+        const cb = {
+          ...onRoad([...mixed, publicOnly]),
+          // A session at the public 11 kW takes hours, one at the 150 kW for customers does not.
+          isOpenThroughout: async (_: ChargingSite, from: Date, until: Date) =>
+            publicIsOpen || until.getTime() - from.getTime() < 2 * 3_600_000,
+        };
+        const [stop] = (await planCharges(trip(500, 80), cb)).stops;
+        return [stop?.site.id.replace(/\d+$/, ""), stop?.evse.key];
+      };
+      expect(await choose(true)).toEqual(["public-only", "p"]);
+      // Without its public charge point, the one for customers is worth it again.
+      expect(await choose(false)).toEqual(["mixed", "customers"]);
+    },
+  );
+
   it("asks for the opening hours of exactly the session it plans", async () => {
     // The rest of the trip needs more than the preferred 80 %, so the session is longer.
     const cb = onRoad([atKm(200, { openingHours: "Mo-Fr 08:00-18:00" })]);

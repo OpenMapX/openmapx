@@ -897,6 +897,19 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     return mayChargeThroughout(candidate.site, fromMs, untilMs, cb.isOpenThroughout);
   };
 
+  /**
+   * Whether a visit is open and the one its site stands for among `visits`: its
+   * charge point for customers stands back for its public one, which comes first,
+   * unless that one is closed.
+   */
+  const isChoice = async (visit: Visit, visits: readonly Visit[]) => {
+    for (const other of visits) {
+      if (other.candidate.site === visit.candidate.site && (await isOpenFor(other)))
+        return other === visit;
+    }
+    return false;
+  };
+
   for (let searches = 0; destination && searches < MAX_SEARCHES; searches++) {
     if (arrivesWith(input.socArrivalMinKwh) || stops.length === MAX_STOPS) break;
     const centreM = points[misses.length];
@@ -964,14 +977,14 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         const onward = straightLine(coordinates, destination);
         return visitTo(candidate, fromM, approach, onward.seconds) ?? [];
       });
-      // Sites that look closed come last: by road the car may get there at another time.
-      const open: Candidate[] = [];
-      const closed: Candidate[] = [];
+      // The others come last: by road the car may get there at another time.
+      const choices: Candidate[] = [];
+      const others: Candidate[] = [];
       for (const visit of bestFirst(visits)) {
-        if (open.length === MAX_ROUTED_SITES) break;
-        ((await isOpenFor(visit)) ? open : closed).push(visit.candidate);
+        if (choices.length === MAX_ROUTED_SITES) break;
+        ((await isChoice(visit, visits)) ? choices : others).push(visit.candidate);
       }
-      candidates = [...open, ...closed].slice(0, MAX_ROUTED_SITES);
+      candidates = [...choices, ...others].slice(0, MAX_ROUTED_SITES);
     }
     if (candidates.length === 0) {
       misses.push("unreachable");
@@ -997,12 +1010,10 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       return toSite && fromSite ? (visitTo(candidate, fromM, toSite, fromSite.seconds) ?? []) : [];
     });
     let best: Visit | undefined;
-    for (const { candidate } of bestFirst(visits)) {
-      // A site's charge point for customers stands back for its public one.
-      for (const visit of visits)
-        if (!best && visit.candidate.site === candidate.site && (await isOpenFor(visit)))
-          best = visit;
-      if (best) break;
+    for (const visit of bestFirst(visits)) {
+      if (!(await isChoice(visit, visits))) continue;
+      best = visit;
+      break;
     }
     if (!best) {
       misses.push("unreachable");
