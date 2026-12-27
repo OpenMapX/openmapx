@@ -205,7 +205,7 @@ function transitItineraryGroup(
 
 export function TransitItineraryLayer() {
   const { mapReady, fitBounds } = useMap();
-  const preview = selectTransitMapPreview(useDirectionsStore());
+  const preview = useDirectionsStore(selectTransitMapPreview);
   const navActive = useNavigationStore(
     (s) => s.status !== "idle" && s.status !== "arrived" && s.kind === "transit",
   );

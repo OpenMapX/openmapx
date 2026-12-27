@@ -63,10 +63,13 @@ vi.mock("@openmapx/integration-framework/react", () => {
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDataSources: () => ({ data: { sources: [] } }),
-  useDirectionsStore: () => ({
-    waypoints: [{ coords: [8, 50] }],
-    setActiveRouteIndex: activateRoute,
-  }),
+  useDirectionsStore: (selector?: (s: unknown) => unknown) => {
+    const storeState = {
+      waypoints: [{ coords: [8, 50] }],
+      setActiveRouteIndex: activateRoute,
+    };
+    return selector ? selector(storeState) : storeState;
+  },
 }));
 
 import { RouteLayer } from "./RouteLayer";

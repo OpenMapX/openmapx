@@ -103,7 +103,7 @@ interface HoveredPoi {
 export function MapStylePoiClickHandler() {
   const mapContext = useMap();
   const { mapRef } = mapContext;
-  const { setSelectedPlace } = usePlaceStore();
+  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const locale = useLocale();
   const poiLayerIdsRef = useRef<string[]>([]);
   const finePointer = useFinePointer();

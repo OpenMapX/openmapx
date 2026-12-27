@@ -33,6 +33,7 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import Popover from "@/components/ui/Popover";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
@@ -275,7 +276,15 @@ export function CategoryFilterBar() {
   const mode = useCategorySearchStore((s) => s.mode);
   const textQuery = useCategorySearchStore((s) => s.textQuery);
   const { openingHoursFilter, openAtDay, openAtHour, setOpeningHoursFilter, setOpenAtFilter } =
-    useOpeningHoursStore();
+    useOpeningHoursStore(
+      useShallow((s) => ({
+        openingHoursFilter: s.openingHoursFilter,
+        openAtDay: s.openAtDay,
+        openAtHour: s.openAtHour,
+        setOpeningHoursFilter: s.setOpeningHoursFilter,
+        setOpenAtFilter: s.setOpenAtFilter,
+      })),
+    );
   const facetSelections = useCategoryFacetStore((s) => s.selections);
   const toggleFacet = useCategoryFacetStore((s) => s.toggleFacet);
   const setMultiFacet = useCategoryFacetStore((s) => s.setMultiFacet);

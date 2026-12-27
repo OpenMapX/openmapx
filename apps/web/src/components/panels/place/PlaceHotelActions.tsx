@@ -16,6 +16,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { HotelCompareList } from "./HotelCompareList";
@@ -63,7 +64,16 @@ export function PlaceHotelActions({
 
   const { data: config } = useHotelConfig(lodging);
   const liveEnabled = config?.liveEnabled ?? false;
-  const { checkIn, checkOut, adults, rooms, currency, guestNationality } = useHotelSearchStore();
+  const { checkIn, checkOut, adults, rooms, currency, guestNationality } = useHotelSearchStore(
+    useShallow((s) => ({
+      checkIn: s.checkIn,
+      checkOut: s.checkOut,
+      adults: s.adults,
+      rooms: s.rooms,
+      currency: s.currency,
+      guestNationality: s.guestNationality,
+    })),
+  );
   // Only fetch the live rate once the compare dialog is open: the badge lives
   // inside it, so an unopened panel shouldn't spend a (paid) LiteAPI lookup. The
   // Prices tab fetches eagerly via its own hook; the sticky store shares the cache.

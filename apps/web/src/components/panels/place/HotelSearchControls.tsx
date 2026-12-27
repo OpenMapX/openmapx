@@ -3,6 +3,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { earliestCheckOut, useHotelSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useShallow } from "zustand/react/shallow";
 import { Stepper } from "@/components/ui/Stepper";
 import { useDateInput } from "@/components/ui/useDateInput";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
@@ -30,7 +31,18 @@ const inputSx = {
 export function HotelSearchControls() {
   const t = useTranslations("place");
   const { checkIn, checkOut, adults, rooms, setCheckIn, setCheckOut, setAdults, setRooms } =
-    useHotelSearchStore();
+    useHotelSearchStore(
+      useShallow((s) => ({
+        checkIn: s.checkIn,
+        checkOut: s.checkOut,
+        adults: s.adults,
+        rooms: s.rooms,
+        setCheckIn: s.setCheckIn,
+        setCheckOut: s.setCheckOut,
+        setAdults: s.setAdults,
+        setRooms: s.setRooms,
+      })),
+    );
 
   useEnsureHotelSearchDefaults();
 

@@ -15,6 +15,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { BrandMark } from "../shared/BrandMark";
@@ -76,7 +77,14 @@ export function HotelCompareList({
   countryCode?: string;
 }) {
   const t = useTranslations("place");
-  const { checkIn, checkOut, adults, rooms } = useHotelSearchStore();
+  const { checkIn, checkOut, adults, rooms } = useHotelSearchStore(
+    useShallow((s) => ({
+      checkIn: s.checkIn,
+      checkOut: s.checkOut,
+      adults: s.adults,
+      rooms: s.rooms,
+    })),
+  );
 
   const { data: officialUrl } = useOfficialBookingUrl(
     { name: place.name, website: place.website, checkIn, checkOut, adults, rooms },

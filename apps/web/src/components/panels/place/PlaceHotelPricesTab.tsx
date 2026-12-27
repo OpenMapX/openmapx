@@ -11,6 +11,7 @@ import {
   useResolvedHotelProviders,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useShallow } from "zustand/react/shallow";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { HotelCompareList } from "./HotelCompareList";
 import { HotelPriceBadge } from "./HotelPriceBadge";
@@ -42,7 +43,16 @@ export function PlaceHotelPricesTab({ place }: { place: Place }) {
 
   const { data: config } = useHotelConfig();
   const liveEnabled = config?.liveEnabled ?? false;
-  const { checkIn, checkOut, adults, rooms, currency, guestNationality } = useHotelSearchStore();
+  const { checkIn, checkOut, adults, rooms, currency, guestNationality } = useHotelSearchStore(
+    useShallow((s) => ({
+      checkIn: s.checkIn,
+      checkOut: s.checkOut,
+      adults: s.adults,
+      rooms: s.rooms,
+      currency: s.currency,
+      guestNationality: s.guestNationality,
+    })),
+  );
   const { data: offers } = useHotelOffers(
     {
       name: place.name,
