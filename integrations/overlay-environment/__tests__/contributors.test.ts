@@ -276,7 +276,12 @@ it.each([
   ["pressure", "Luftdruck", "100696", "hPa", 1006.96],
   ["temperature", "Temperatur", "8", "Grad", 8],
   ["humidity", "Humidity", "72.3", "%rF", 72.3],
+  ["temperature", "Temperatur", "8", "° Celsius", 8],
+  ["temperature", "Temperatur", "8", "\ufffdC", 8],
   ["pm25", "PM2.5", "2.1", "ug/m3", 2.1],
+  ["pm25", "PM2.5", "2.1", "\u03bcg / m^3", 2.1],
+  ["pressure", "Luftdruck", "1006.96", "mBar", 1006.96],
+  ["uv", "UV-Intensität", "12", "\u00b5W/cm^2", 12],
   ["noise", "Lautstärke", "48.5", "dB (A)", 48.5],
 ] as const)("shows %s of %s %s %s on its scale", async (sensor, title, raw, unit, value) => {
   const { body } = await readStations(
@@ -289,12 +294,20 @@ it.each([
 it.each([
   ["temperature", "Temperatur", "-143", "°C"],
   ["temperature", "Temperature", "54", "°F"],
+  ["temperature", "Temperatur", "54", "Grad Fahrenheit"],
+  ["temperature", "Temperatur", "12", "CO2"],
   ["humidity", "Luftfeuchte", "7.2", "g/m³"],
   ["pm25", "PM2.5", "60536", "µg/m³"],
   ["pm10", "PM10", "0.1", "mg/m³"],
+  ["pm10", "PM10", "8", "µg/mL"],
+  ["pm10", "PM10", "8", "µg/m²"],
+  ["pm10", "PM10", "8", "µg/cm³"],
   ["noise", "Noise", "73", "dB(C)"],
   ["pressure", "Luftdruck", "0", "hPa"],
+  ["pressure", "Luftdruck", "800", "ppm"],
+  ["pressure", "Luftdruck", "760", "mmHg"],
   ["uv", "UV-Intensität", "368634", "μW/cm²"],
+  ["uv", "UV-Intensität", "12", "mW/cm²"],
 ] as const)("does not colour a %s of %s %s %s", async (sensor, title, raw, unit) => {
   const { body } = await readStations(
     [stationBox("station", [measuredSensor(title, raw, unit)])],

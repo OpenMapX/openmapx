@@ -34,7 +34,7 @@ interface SensorTypeInfo {
   titles: string[];
   /** The unit of the colour scale. */
   unit: string;
-  /** Matches the spellings of that unit, which station owners type themselves. */
+  /** Matches the spellings of that unit, as {@link plainUnit} writes them. */
   acceptedUnits: RegExp;
   /** Values outside this range come from a broken or wrongly configured sensor. */
   range: [min: number, max: number];
@@ -51,7 +51,8 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
       "air temperature",
     ],
     unit: "°C",
-    acceptedUnits: /[c℃]|grad/i,
+    // "�C" is a degree sign that lost its encoding.
+    acceptedUnits: /^(?:[°o*\ufffd]|deg|grad)?c(?:elsius|elcius)?$|^c°$|^grad$/,
     range: [-60, 60],
   },
   humidity: {
@@ -65,19 +66,19 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
       "relative humidity",
     ],
     unit: "%",
-    acceptedUnits: /%/,
+    acceptedUnits: /^[a-z.()]*%[a-z.()]*$/,
     range: [1, 100],
   },
   pm25: {
     titles: ["pm2.5", "pm 2.5", "pm25", "feinstaub pm2.5"],
     unit: "µg/m³",
-    acceptedUnits: /[µμu]g\s*\/\s*m/i,
+    acceptedUnits: /^m?ug\/m3$/,
     range: [0, 1_000],
   },
   pm10: {
     titles: ["pm10", "pm 10", "feinstaub pm10"],
     unit: "µg/m³",
-    acceptedUnits: /[µμu]g\s*\/\s*m/i,
+    acceptedUnits: /^m?ug\/m3$/,
     range: [0, 1_000],
   },
   pressure: {
@@ -90,19 +91,19 @@ const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
       "barometric pressure",
     ],
     unit: "hPa",
-    acceptedUnits: /p|mb/i,
+    acceptedUnits: /^(?:h?pa|pascal|hektopascal|mb|m(?:illi)?bar)$/,
     range: [500, 1_100],
   },
   uv: {
     titles: ["uv-intensität", "uv intensity", "uv"],
     unit: "µW/cm²",
-    acceptedUnits: /[µμu]w\/cm/i,
+    acceptedUnits: /^uw\/cm2$/,
     range: [0, 10_000],
   },
   noise: {
     titles: ["lautstärke", "noise", "loudness", "schallpegel"],
     unit: "dB(A)",
-    acceptedUnits: /^db ?\(?a?\)?$/i,
+    acceptedUnits: /^db(?:a|\(a\))?$/,
     range: [20, 140],
   },
 };
@@ -114,6 +115,11 @@ const SENSOR_TYPE_BY_TITLE = new Map(
     SENSOR_TYPES[type].titles.map((title) => [title, type] as const),
   ),
 );
+
+/** Station owners type units themselves: "µg/m³", "ug/m^3" and "μg / m3" are the same one. */
+function plainUnit(unit: string): string {
+  return unit.normalize("NFKC").toLowerCase().replace(/[\s^]/g, "").replaceAll("μ", "u");
+}
 
 /** The reading in the unit of its colour scale, or null when no working sensor reports it. */
 function readingOnScale(type: SensorType, raw: string): number | null {
@@ -293,8 +299,8 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     const cell = snapBboxOutward(s, w, n, e);
-    // v2: entries now hold the whole snapped cell; v1 entries held one caller's exact bbox.
-    const cacheKey = `env:contributors-v2:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
+    // v3: entries hold only checked readings; v2 entries held every value and unit as reported.
+    const cacheKey = `env:contributors-v3:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
     const cached = await ctx.cache.get<Station[]>(cacheKey);
     if (cached) {
       reply.send(inBbox(cached, s, w, n, e));
@@ -400,7 +406,9 @@ async function fetchOpenSenseMap(
 
         const named = SENSOR_TYPE_BY_TITLE.get(sensor.title?.trim().toLowerCase());
         const type =
-          named && SENSOR_TYPES[named].acceptedUnits.test(sensor.unit ?? "") ? named : undefined;
+          named && SENSOR_TYPES[named].acceptedUnits.test(plainUnit(sensor.unit ?? ""))
+            ? named
+            : undefined;
         const value = type ? readingOnScale(type, last.value) : Number.parseFloat(last.value);
         if (value === null || Number.isNaN(value)) continue;
 

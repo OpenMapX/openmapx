@@ -121,6 +121,17 @@ it("serves each viewport sharing a cache key the stations inside its own bbox", 
   expect(String(calls[0]?.[0])).toContain("bbox=6.4,50.4,6.5,50.5");
 });
 
+it("does not serve readings that an earlier version stored unchecked", async () => {
+  const fetch = honoringUpstream([box("checked", 6, 51)]);
+  const { route, cache } = stationsRoute();
+  await cache.set("env:contributors-v2:temperature:outdoor:50.0,5.0,52.0,7.0", [
+    { id: "unchecked", lat: 51, lng: 6, value: -143, unit: "°C" },
+  ]);
+  const { body } = await request(route, wideArea);
+  expect(ids(body)).toEqual(["checked"]);
+  expect(openSenseMapCalls(fetch)).toHaveLength(1);
+});
+
 it("does not cache a failed upstream read, so the next request retries and returns data", async () => {
   vi.stubGlobal(
     "fetch",
