@@ -1,6 +1,6 @@
 import { apiClient, type JourneyIntent, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { moveTrip, sentToPageTrip, showTransitTrip } from "@/test/trips";
@@ -125,6 +125,24 @@ it("offers only connections with something to ride, however late they come in th
   openDialog();
   await screen.findByRole("button", { name: "navigation.useTransitJourney" });
   expect(screen.getAllByRole("button", { name: "navigation.useTransitJourney" })).toHaveLength(1);
+});
+it("asks for a drive only while the traveller is still in the car", async () => {
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { itineraries: [trip()] } });
+  const drive = { ...trip().legs[0], mode: "driving", route: undefined, tripId: undefined };
+  const ask = async (currentLegIndex: number) => {
+    const itinerary = { ...trip(), legs: [drive, ...trip().legs] } as TripItinerary;
+    showTransitTrip(itinerary, {
+      transitReplanOptions: { preTransitModes: ["CAR_PARKING"], directModes: ["CAR"] },
+      transitProgress: { ...waiting(), currentLegIndex },
+    });
+    get.mockClear();
+    openDialog();
+    await screen.findByRole("button", { name: "navigation.useTransitJourney" });
+    cleanup();
+    return JSON.stringify(get.mock.calls[0]);
+  };
+  expect(await ask(0)).toContain("CAR_PARKING");
+  expect(await ask(1)).not.toContain("CAR");
 });
 it("does not adopt a captured alternative after the actual location becomes stale", async () => {
   start();

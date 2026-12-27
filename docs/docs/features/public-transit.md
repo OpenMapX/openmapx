@@ -22,6 +22,8 @@ To keep a journey for later, open its **Details** and choose **Add to calendar**
 
 Select vehicle categories to restrict modes or leave the selection empty to allow all. **Fewer transfers** and **Less walking** reorder the available journeys. Wheelchair routing requests accessible paths where the planner supports them. Confirm any missing accessibility information before traveling.
 
+With **Own bicycle**, select **Take bicycle aboard transit** to look for rides that allow bicycles. Most timetables do not say whether they do. If no ride allows them for certain, the journeys found are marked **Bicycle transport not confirmed**. Ask the operator before you travel.
+
 **Regional/local** and the **Deutschlandticket** filter use service categories. Check ticket validity with the operator. Switching to an alternative connection can change the walk, transfers and fare information.
 
 For a trip with intermediate stops, set each stop's time or stay duration. Check each segment. If no journey appears, try nearby stops, another departure time or fewer optional restrictions. Keep any accessibility requirements you need.

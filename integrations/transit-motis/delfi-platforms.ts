@@ -1,30 +1,7 @@
-/** Exact upstream defects captured 2026-11-06; never infer a passenger track from an ID. */
-const BAD_CODES: Readonly<Record<string, string>> = {
-  "de:05362:87303:2:23": "37",
-  "de:05315:14201:7:73": "78",
-  "de:05315:11901:7:74": "87",
-  "de:05315:19201:7:73": "81",
-  "de:05316:21101:7:75": "80",
-};
 const DELFI_STOP = /^(?:de-DELFI|de_DELFI)_(de:\d{5}:\d+)(?::[A-Za-z0-9]+){0,2}$/;
 
 export function delfiStationRoot(rawStopId: string): string | undefined {
   return DELFI_STOP.exec(rawStopId)?.[1];
-}
-
-export function quarantinedDelfiTrack(
-  rawStopId: string | undefined,
-  code: string | undefined,
-): string | undefined {
-  if (!rawStopId || !DELFI_STOP.test(rawStopId)) return code;
-  const dhid = rawStopId.replace(/^(?:de-DELFI|de_DELFI)_/, "");
-  return BAD_CODES[dhid] === code ? undefined : code;
-}
-
-export function motisPlatform(place: { stopId?: string; track?: string; scheduledTrack?: string }) {
-  const scheduledPlatform = quarantinedDelfiTrack(place.stopId, place.scheduledTrack);
-  const current = quarantinedDelfiTrack(place.stopId, place.track);
-  return { platform: current ?? scheduledPlatform, scheduledPlatform };
 }
 
 export function delfiTripIdentity(
