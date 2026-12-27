@@ -308,16 +308,19 @@ export function registerDataCommands(program: Command): void {
     .description("Check for new releases of CLI-managed Tachyon indexes from a host timer")
     .action(async () => {
       try {
-        await withHostTargets(
-          { kind: "data.tachyon.refresh", targets: ["tachyon"], budgetMs: 24 * 3600_000 },
-          () => changeTachyon(repoPaths().infraDir, "refresh", []),
+        const { infraDir } = repoPaths();
+        await withTachyonWriter(infraDir, "refresh", (cancel) =>
+          changeTachyon(infraDir, "refresh", [], false, undefined, cancel),
         );
       } catch (error) {
-        if (error instanceof HostTargetsBusyError) {
+        const holder = error instanceof HostTargetsBusyError ? error.holder : undefined;
+        if (holder && holder.owner.deadlineAt > Date.now()) {
           log.info("Tachyon refresh deferred during host maintenance.");
           return;
         }
         log.err((error as Error).message);
+        if (holder)
+          log.err("Its deadline has passed. Tachyon stays without updates until you resolve it.");
         completeCliCommand(1);
       }
     });
@@ -335,9 +338,11 @@ export function registerDataCommands(program: Command): void {
             .description("Restore previous files for the given codes");
     command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
       try {
-        const run = () => changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+        const { infraDir } = repoPaths();
+        const run = (cancel?: AbortSignal) =>
+          changeTachyon(infraDir, action, indexes, options.dryRun, undefined, cancel);
         if (options.dryRun) await run();
-        else await withTachyonWriter(repoPaths().infraDir, action, run);
+        else await withTachyonWriter(infraDir, action, run);
       } catch (error) {
         log.err((error as Error).message);
         completeCliCommand(1);

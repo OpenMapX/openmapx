@@ -1,14 +1,17 @@
 import {
   chmodSync,
   closeSync,
+  existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   renameSync,
   rmSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +21,7 @@ import { z } from "zod";
 import { hostLeases } from "./backup-schedule";
 import { assertCliExecutionAvailable } from "./execution-deadline";
 import { currentHostLease, withHostTargets } from "./host-effect";
+import { withInstalledCommandSignals } from "./installed-command-container";
 import { openUpdateRefusal } from "./open-update-guard";
 import { availableBytes } from "./openfreemap-download";
 import { log } from "./output";
@@ -142,6 +146,9 @@ export function tachyonCoverageProblem(infraDir: string, loaded: Map<string, str
   }
 }
 
+const stageDirectory = ".update";
+const readyFile = "ready.json";
+
 export function tachyonStatus(infraDir: string) {
   const dir = join(infraDir, "data", "tachyon");
   const files = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
@@ -164,6 +171,10 @@ export function tachyonStatus(infraDir: string) {
       failed = true;
     }
   }
+  if (existsSync(join(dir, stageDirectory, readyFile)))
+    log.warn(
+      "An interrupted update is waiting. The next Tachyon command that changes files completes it.",
+    );
   return !failed;
 }
 
@@ -203,6 +214,7 @@ async function planDownload(
   requested: string[],
   refresh: boolean,
   reviewed?: Catalog,
+  cancel?: AbortSignal,
 ) {
   const managed = new Map<string, string>();
   let known: Set<string> | undefined;
@@ -240,7 +252,7 @@ async function planDownload(
       reviewed.some(({ code }, i) => code !== requested[i]))
   )
     throw Error("Tachyon selection changed after preview");
-  const indexes = reviewed ?? (await tachyonCatalog(selection));
+  const indexes = reviewed ?? (await tachyonCatalog(selection, cancel));
   const changes = [];
   const markers = new Map<string, string>();
   let bytes = 0;
@@ -260,7 +272,7 @@ async function planDownload(
       const expected = managed.get(index.code);
       if (!expected || expected === index.sha256) continue;
       if (
-        (await sha256File(active)) !== expected ||
+        (await sha256File(active, cancel)) !== expected ||
         inspect(active, index.code).data_date > index.date
       ) {
         log.info(`Skipping modified or newer ${index.name}`);
@@ -268,7 +280,11 @@ async function planDownload(
       }
     }
     markers.set(`${index.name}.sha256`, index.sha256);
-    if (!refresh && current?.size === index.bytes && (await sha256File(active)) === index.sha256)
+    if (
+      !refresh &&
+      current?.size === index.bytes &&
+      (await sha256File(active, cancel)) === index.sha256
+    )
       continue;
     changes.push({ index, active, current });
     bytes += index.bytes;
@@ -283,12 +299,87 @@ async function planDownload(
   return { changes, markers, bytes };
 }
 
+const stagedBackup = "previous";
+const stagedName =
+  /^(?:previous|ready\.json(?:\.new)?|\.planet\.json|(?:[a-z]{2}|world)\.idx(?:\.sha256)?)$/;
+
+/** Tells whether somebody replaced or removed an index since it was checked. */
+function identity(file: Stats | undefined) {
+  return file ? `${file.ino} ${file.mtimeMs}` : "none";
+}
+
+/**
+ * Moves a ready stage into place. Every step can be repeated and the stage goes
+ * last, so the next command continues where a killed or failed one stopped.
+ */
+function publishStage(dir: string, stage: string) {
+  const checked = z
+    .record(z.string(), z.string())
+    .parse(JSON.parse(readFileSync(join(stage, readyFile), "utf8")));
+  for (const name of readdirSync(stage).filter((file) => file.endsWith(".idx"))) {
+    const live = join(dir, name);
+    const staged = join(stage, name);
+    const current = regular(live);
+    if (identity(current) !== checked[name]) {
+      rmSync(`${staged}.sha256`, { force: true });
+      rmSync(staged);
+      log.info(`Left ${name} alone because it changed after the download`);
+      continue;
+    }
+    // Replace files by renaming, never by writing through a live mmap.
+    if (current) {
+      const backup = join(stage, stagedBackup);
+      rmSync(backup, { force: true });
+      linkSync(live, backup);
+      renameSync(backup, `${live}.previous`);
+    }
+    renameSync(staged, live);
+    log.ok(`Installed ${name}`);
+  }
+  for (const name of readdirSync(stage))
+    if (name === planetFile || name.endsWith(".sha256"))
+      renameSync(join(stage, name), join(dir, name));
+  rmSync(stage, { recursive: true });
+}
+
+/** Finishes an update that was ready when its command ended, or removes an unfinished one. Tells whether it finished one. */
+function finishInterrupted(dir: string, stage: string) {
+  const stat = lstatSync(stage, { throwIfNoEntry: false });
+  if (!stat) return false;
+  const names = stat.isDirectory() ? readdirSync(stage) : [];
+  if (
+    !stat.isDirectory() ||
+    names.some((name) => !stagedName.test(name) || !lstatSync(join(stage, name)).isFile())
+  )
+    throw Error(
+      `${stage} is not what an interrupted Tachyon command leaves. Nothing was changed. Move it out of ${dir} and try again.`,
+    );
+  if (!names.includes(readyFile)) {
+    rmSync(stage, { recursive: true });
+    return false;
+  }
+  log.info("Finishing the interrupted Tachyon update.");
+  publishStage(dir, stage);
+  return true;
+}
+
+function installedDate(dir: string, code: string) {
+  const name = `${code}.idx`;
+  try {
+    return `${name} ${inspect(join(dir, name), code).data_date || "undated"}`;
+  } catch (error) {
+    return `${name} (${(error as Error).message})`;
+  }
+}
+
+/** Run every change except a dry run through {@link withTachyonWriter}. */
 export async function changeTachyon(
   infraDir: string,
   action: "download" | "rollback" | "refresh",
   requested: string[],
   dryRun = false,
   reviewed?: Catalog,
+  cancel?: AbortSignal,
 ) {
   const refresh = action === "refresh";
   if (refresh && requested.length) throw Error("Tachyon refresh accepts no selection");
@@ -311,16 +402,22 @@ export async function changeTachyon(
     await planDownload(dir, codes, refresh);
     return;
   }
-  // An exclusive, same-filesystem staging directory serializes host writers.
-  const stage = join(dir, ".update");
+  // Staging on the same filesystem makes every replacement an atomic rename.
+  // The host lease admits one writer, so nobody else still uses this directory.
+  const stage = join(dir, stageDirectory);
+  // The update replaced the previous files that a rollback was meant to restore.
+  if (finishInterrupted(dir, stage) && action === "rollback")
+    throw Error(
+      `Nothing was rolled back. An interrupted update had to be completed first. Installed now: ${codes.map((code) => installedDate(dir, code)).join(", ")}. Check openmapx data tachyon status and repeat the command if you still want to roll back.`,
+    );
   mkdirSync(stage, { mode: 0o700 });
-  let keepStage = false;
+  const stageFile = (name: string, content: string) =>
+    writeFileSync(join(stage, name), content, { flag: "wx", mode: 0o600, flush: true });
   try {
-    const pending: string[] = [];
-    const managedNames: string[] = [];
+    const checked: Record<string, string> = {};
     if (action !== "rollback") {
-      const plan = await planDownload(dir, codes, refresh, reviewed);
-      if (!plan) return;
+      const plan = await planDownload(dir, codes, refresh, reviewed, cancel);
+      if (!plan || (!plan.changes.length && !plan.markers.size)) return;
       const { changes, markers, bytes } = plan;
       // All changed files coexist in staging. Existing copies already occupy
       // space and hard-linking the live files allocates no second copy.
@@ -328,14 +425,10 @@ export async function changeTachyon(
         throw Error(
           `Not enough space for ${downloadSize(bytes)} of Tachyon indexes plus 5 GiB reserve`,
         );
-      for (const [name, content] of markers) {
-        writeFileSync(join(stage, name), content, { flag: "wx", mode: 0o600 });
-        managedNames.push(name);
-      }
       for (const { index } of changes) {
         const path = join(stage, index.name);
         log.info(`Downloading ${index.name} (${downloadSize(index.bytes)}, ${index.date})`);
-        await downloadTachyonIndex(index, path);
+        await downloadTachyonIndex(index, path, cancel);
         const meta = inspect(path, index.code);
         if (meta.version !== 4 || meta.rev !== 2 || meta.data_date !== index.date)
           throw Error(`Unexpected format or date for ${index.name}`);
@@ -352,66 +445,70 @@ export async function changeTachyon(
       // A local build may have been published while the downloads ran. Check
       // all live paths again before installing any part of the batch.
       for (const { index, active, current } of changes) {
-        const latest = regular(active);
-        if (latest?.ino !== current?.ino || latest?.mtimeMs !== current?.mtimeMs)
+        checked[index.name] = identity(current);
+        if (identity(regular(active)) !== checked[index.name])
           throw Error(`Tachyon index changed during download: ${index.name}`);
-        if (current) linkSync(active, join(stage, `${index.name}.previous`));
         regular(`${active}.previous`);
-        pending.push(index.name);
       }
+      // A repeat download can enroll an existing prebuilt index without
+      // touching its mmap or previous copy.
+      for (const [name, content] of markers) stageFile(name, content);
     } else {
       for (const code of codes) {
         const name = `${code}.idx`;
         regular(join(dir, name));
         inspect(join(dir, `${name}.previous`), code);
-        pending.push(name);
       }
     }
-    if (!pending.length && !managedNames.length) return;
     assertCliExecutionAvailable();
+    cancel?.throwIfAborted();
     if (refresh && !refreshAllowed(infraDir)) return;
     const refusal = openUpdateRefusal(infraDir, `data tachyon ${action}`);
     if (refusal) throw Error(refusal);
-    // Atomically replace existing files without writing through a live mmap.
-    // For new countries a hard link also refuses a concurrent local build.
-    for (const name of pending) {
-      const live = join(dir, name);
-      const backup = `${live}.previous`;
-      const staged = join(stage, name);
-      if (action === "rollback") {
+    if (action === "rollback") {
+      for (const code of codes) {
+        const live = join(dir, `${code}.idx`);
         rmSync(`${live}.sha256`, { force: true });
-        renameSync(backup, live);
-      } else {
-        const replacing = regular(`${staged}.previous`);
-        if (refresh && !replacing) linkSync(staged, live);
-        else renameSync(staged, live);
-        // Keep both generations recoverable if saving the backup fails.
-        if (replacing) {
-          keepStage = true;
-          renameSync(`${staged}.previous`, backup);
-          keepStage = false;
-        }
+        renameSync(`${live}.previous`, live);
+        log.ok(`Installed ${code}.idx`);
       }
-      log.ok(`Installed ${name}`);
+    } else {
+      stageFile(`${readyFile}.new`, JSON.stringify(checked));
+      renameSync(join(stage, `${readyFile}.new`), join(stage, readyFile));
+      publishStage(dir, stage);
     }
-    // A repeat download can enroll an existing prebuilt index without
-    // touching its mmap or previous copy. An interrupted update fails closed.
-    for (const name of managedNames) renameSync(join(stage, name), join(dir, name));
-    if (pending.length)
+    if (action === "rollback" || Object.keys(checked).length)
       log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");
   } finally {
-    if (!keepStage) rmSync(stage, { recursive: true, force: true });
+    // Once the update is ready, the next command finishes it.
+    if (!existsSync(join(stage, readyFile))) rmSync(stage, { recursive: true, force: true });
   }
 }
 
-/** Setup and manual changes use the same host lease and staging checks. */
+/** Setup, manual changes and the host timer share one host lease, and a signal stops them cleanly. */
 export function withTachyonWriter(
   infraDir: string,
-  action: "download" | "rollback",
-  run: () => Promise<void>,
+  action: "download" | "rollback" | "refresh",
+  run: (cancel: AbortSignal) => Promise<void>,
 ) {
-  return withHostTargets(
-    { kind: `data.tachyon.${action}`, targets: ["tachyon"], budgetMs: 24 * 3600_000, infraDir },
-    run,
+  return withInstalledCommandSignals(undefined, (cancel) =>
+    withHostTargets(
+      {
+        kind: `data.tachyon.${action}`,
+        targets: ["tachyon"],
+        budgetMs: 24 * 3600_000,
+        infraDir,
+        // The change only moves files, so its error tells how it ended, whatever Docker says.
+        contained: () => true,
+      },
+      async () => {
+        try {
+          await run(cancel);
+        } catch (error) {
+          if (!cancel.aborted) throw error;
+          throw Error("Interrupted. The requested Tachyon change was not made.");
+        }
+      },
+    ),
   );
 }

@@ -229,9 +229,9 @@ If you use cron instead, add this line to the deployment account's crontab, adju
 17 3 * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx data tachyon refresh
 ```
 
-Check the first run and monitor failures. If host maintenance defers a refresh, run it again after maintenance or wait for the next daily check. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause the job. The next check reads that file directly.
+Check the first run and monitor failures. If host maintenance defers a refresh, run it again after maintenance or wait for the next daily check. A refresh fails if a stopped operation still holds Tachyon past its deadline. Later refreshes fail too until you [resolve that operation](../install/upgrading.md#operations-whose-outcome-is-unknown). Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause the job. The next check reads that file directly.
 
-For **manual updates**, use `download` for prebuilt files or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
+For **manual updates**, use `download` for prebuilt files or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. You can stop a download with Ctrl+C. The installed files stay as they were. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
 Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
 
@@ -242,7 +242,15 @@ openmapx data tachyon status
 openmapx data tachyon rollback de
 ```
 
-Rollback consumes the saved copy and pauses automatic updates for that file until you run `download` for it again. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
+Rollback consumes the saved copy and pauses automatic updates for that file until you run `download` for it again. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks.
+
+If a download or rollback was killed, it still holds Tachyon. Confirm that it no longer runs, [resolve the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) and repeat the command. Repeating a `download` fetches the current prebuilt index, which also replaces one that you built locally in the meantime, so check the dates and sources in `status` first.
+
+If all new files were already downloaded and checked, `status` says that an interrupted update is waiting. The next command that changes files first finishes installing them. It leaves an index alone that you replaced or removed in the meantime. A rollback then stops and names the index that is installed now, because the update also replaced the previous copy. Check `status` again and repeat the rollback if you still want it.
+
+If the files were not complete, the next command only removes them from `infra/docker/data/tachyon/.update`. If that directory contains anything else, the command stops and changes nothing. Move the directory out of `infra/docker/data/tachyon` and repeat the command.
+
+If a rollback of several countries was killed, name only those that `openmapx data tachyon status` still lists with an `.idx.previous` file.
 
 **Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. The current version reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
 
