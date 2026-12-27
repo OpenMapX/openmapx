@@ -1276,6 +1276,27 @@ export function mapItinerary(
   return result;
 }
 
+/** Notes the required options that MOTIS does not confirm for a trip. */
+function markUnmetRequirements(
+  trip: TripItinerary,
+  required?: { wheelchair?: boolean; requireBikeTransport?: boolean; maxTransfers?: number },
+): void {
+  const unmet: string[] = [];
+  if (required?.wheelchair && trip.legs.some((leg) => leg.wheelchairAccessible === false)) {
+    unmet.push("wheelchairRequired");
+  }
+  if (
+    required?.requireBikeTransport &&
+    trip.legs.some((leg) => leg.route && leg.bikesAllowed === false)
+  ) {
+    unmet.push("bikeTransport");
+  }
+  if (required?.maxTransfers !== undefined && trip.transfers > required.maxTransfers) {
+    unmet.push("maxTransfers");
+  }
+  if (unmet.length > 0) trip.invalidRequirements = unmet;
+}
+
 export async function refreshTrip(
   instance: MotisInstance,
   itineraryId: string,
@@ -1310,6 +1331,7 @@ export async function refreshTrip(
     if (!mapped) return null;
     mapped.datasetEpoch = opts?.datasetEpoch;
     mapped.refreshedAt = new Date().toISOString();
+    markUnmetRequirements(mapped, opts);
     return mapped;
   } catch {
     throw new Error("MOTIS itinerary refresh unavailable");
@@ -1496,20 +1518,7 @@ export async function planTrip(
       if (!mapped) return [];
       mapped.datasetEpoch = opts?.datasetEpoch;
       if (diversified?.supplemented && isRegional(it)) mapped.regionalOnly = true;
-      const invalidRequirements: string[] = [];
-      if (opts?.wheelchair && mapped.legs.some((leg) => leg.wheelchairAccessible === false)) {
-        invalidRequirements.push("wheelchairRequired");
-      }
-      if (
-        opts?.requireBikeTransport &&
-        mapped.legs.some((leg) => leg.route && leg.bikesAllowed === false)
-      ) {
-        invalidRequirements.push("bikeTransport");
-      }
-      if (opts?.maxTransfers !== undefined && mapped.transfers > opts.maxTransfers) {
-        invalidRequirements.push("maxTransfers");
-      }
-      if (invalidRequirements.length > 0) mapped.invalidRequirements = invalidRequirements;
+      markUnmetRequirements(mapped, opts);
       return [mapped];
     };
     const transitItins = (data?.itineraries ?? []).flatMap(normalizeItinerary);
