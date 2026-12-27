@@ -1452,10 +1452,16 @@ export async function planTrip(
           epoch: opts?.datasetEpoch ?? "",
         },
       );
-    let diversified = await search(query);
+    let wanted = query;
+    let diversified = await search(wanted);
+    // MOTIS takes a timetable that says nothing about bikes for a "no", which is most of them.
+    if (opts?.requireBikeTransport && diversified && !diversified.data.itineraries.length) {
+      wanted = { ...query, requireBikeTransport: undefined };
+      diversified = await search(wanted);
+    }
     if (diversified && !diversified.data.itineraries.length && !diversified.data.direct?.length) {
       diversified = await search({
-        ...query,
+        ...wanted,
         maxPreTransitTime: FAR_STOP_SECONDS,
         maxPostTransitTime: FAR_STOP_SECONDS,
       });

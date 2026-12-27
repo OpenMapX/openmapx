@@ -56,6 +56,7 @@ import {
 import { TimetableAge } from "./TimetableAge";
 import { TransitAccessibilityIndicator } from "./TransitAccessibilityIndicator";
 import { TransitLegChain } from "./TransitLegChain";
+import { unconfirmedBikeRides } from "./transitAccessibility";
 import { arrivalClock } from "./useTripTimeZones";
 
 const OCCUPANCY_RANK: Record<OccupancyLevel, number> = {
@@ -337,6 +338,9 @@ export function TransitItineraryCard({
       }),
     );
   }
+
+  const unconfirmedBikes = unconfirmedBikeRides(itinerary);
+  if (unconfirmedBikes > 0) metaBits.push(t("bikesUnconfirmedLegs", { count: unconfirmedBikes }));
 
   const duration = formatDuration(itinerary.duration, locale);
   const selectionLabel = [`${startTime} – ${endTime}`, startDay, duration, ...metaBits]

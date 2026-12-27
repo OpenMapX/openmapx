@@ -346,6 +346,28 @@ it.each([
   if (instance !== "otp") expect(markup).not.toContain("wheelchairNotSupported");
 });
 
+it("tells which rides may refuse the bike that comes along, and nothing without one", () => {
+  const itinerary = makeItinerary([undefined]);
+  itinerary.instance = "mo";
+  nth(itinerary.legs, 0).bikesAllowed = false;
+  const markup = () =>
+    renderToStaticMarkup(
+      <TransitDetailsView
+        itinerary={itinerary}
+        originLabel="A"
+        destinationLabel="B"
+        onBack={() => {}}
+      />,
+    );
+  expect(markup()).not.toContain("bikes");
+  itinerary.invalidRequirements = ["bikeTransport"];
+  expect(markup()).toContain("bikesUnconfirmed");
+  expect(markup()).not.toContain("requirementsContradicted");
+  itinerary.instance = "otp";
+  expect(markup()).toContain("bikesNotSupported");
+  expect(markup()).toContain("requirementsContradicted");
+});
+
 it("opens a journey's stop as that transit stop, so its board treats it as the main stop", () => {
   render(
     <TransitDetailsView

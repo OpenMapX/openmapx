@@ -63,7 +63,7 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { trainLabel } from "@/lib/trainLabel";
 import { legTransitTime } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
-import { getWheelchairStatus } from "./transitAccessibility";
+import { getBikeStatus, getWheelchairStatus, unconfirmedBikeRides } from "./transitAccessibility";
 
 /**
  * Per-mode rendering for non-transit street legs (walk + intermodal bike/car
@@ -99,8 +99,13 @@ function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripIti
   const statuses: string[] = [];
   if (leg.cancelled) statuses.push(t("journeyCancelled"));
   if (leg.realtime === true) statuses.push(t("realtimeSupported"));
-  if (leg.bikesAllowed === true) statuses.push(t("bikesSupported"));
-  if (leg.bikesAllowed === false) statuses.push(t("bikesNotSupported"));
+  const bikeStatus = getBikeStatus(leg, itinerary);
+  if (bikeStatus === "allowed") statuses.push(t("bikesSupported"));
+  if (bikeStatus === "refused") statuses.push(t("bikesNotSupported"));
+  // Without a bike to take along, a rule nobody knows is no news.
+  if (bikeStatus === "unconfirmed" && unconfirmedBikeRides(itinerary) > 0) {
+    statuses.push(t("bikesUnconfirmed"));
+  }
   const wheelchairStatus = getWheelchairStatus(leg, itinerary);
   if (wheelchairStatus === "accessible") statuses.push(t("wheelchairSupported"));
   if (wheelchairStatus === "inaccessible") statuses.push(t("wheelchairNotSupported"));
