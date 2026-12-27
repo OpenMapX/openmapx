@@ -83,9 +83,8 @@ it("lists every integration and core route module importing a query helper", () 
 });
 
 it("keeps nautical on local engines only", () => {
-  expect(read(`integrations/${LOCAL_ONLY}/index.ts`)).toMatch(
-    /overpassQuery\(query,\s*\{\s*localOnly:\s*true(?:,\s*area:\s*\[[^\]]*\])?\s*\}\)/,
-  );
+  const calls = read(`integrations/${LOCAL_ONLY}/index.ts`).match(/overpassQuery\([^)]*\)/g);
+  expect(calls).toEqual(["overpassQuery(query, { localOnly: true, area, signal })"]);
 });
 
 interface Manifest {

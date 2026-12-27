@@ -154532,25 +154532,15 @@
         "x-openmapx-source": "integrations/overlay-nautical/index.ts"
       }
     },
-    "/api/integrations/overlay-nautical/harbor/{id}": {
+    "/api/integrations/overlay-nautical/harbor-facilities": {
       "get": {
-        "operationId": "getApiIntegrationsOverlayNauticalHarborId",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "getApiIntegrationsOverlayNauticalHarborFacilities",
         "responses": {
           "default": {
             "description": "Integration response"
           }
         },
-        "summary": "GET /harbor/:id (overlay-nautical)",
+        "summary": "GET /harbor-facilities (overlay-nautical)",
         "tags": [
           "integrations"
         ],

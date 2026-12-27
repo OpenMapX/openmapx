@@ -5,12 +5,6 @@ import {
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, expect, it, vi } from "vitest";
-
-vi.mock("@openmapx/noaa-coops-data", () => ({
-  loadStations: async () => ({ stations: [{ id: "far", lat: 0, lng: 0 }], unavailable: [] }),
-  findNearestStation: () => null,
-}));
-
 import { clearOsmQueryEngineCooldowns } from "../../packages/core/src/places/overpass/fallback";
 import { setup } from "./index";
 
@@ -46,10 +40,10 @@ it.each([
   });
   const ctx = createMockIntegrationContext();
   setup(ctx);
-  const handler = ctx.registered.routes.find((r) => r.path === "/harbor/:id")?.handler;
+  const handler = ctx.registered.routes.find((r) => r.path === "/harbor-facilities")?.handler;
   if (!handler) throw new Error("Missing harbour route");
   const { reply, result } = createRecordingReply();
-  await handler(routeRequest({ params: { id: "1" }, query: { lat: "53.55", lng: "9.95" } }), reply);
+  await handler(routeRequest({ query: { lat: "53.55", lng: "9.95" } }), reply);
   expect(result.body).toMatchObject({ facilities });
   expect(urls).toEqual(local.map(({ url }) => `${url}/api/interpreter`));
 });

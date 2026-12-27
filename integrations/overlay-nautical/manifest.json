@@ -67,12 +67,6 @@
         "type": "string",
         "default": "all",
         "title": "Kartverket Sjøkart layer name"
-      },
-      "harbourApiUrl": {
-        "x-openmapx-private-endpoint": true,
-        "type": "string",
-        "default": "https://harbour.openseamap.org/getHarbours.php",
-        "title": "OpenSeaMap harbour list API URL"
       }
     }
   },
@@ -102,11 +96,6 @@
       "name": "NOAA Maritime Chart Service",
       "type": "http",
       "url": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer?f=json"
-    },
-    {
-      "name": "OpenSeaMap harbour API",
-      "type": "http",
-      "url": "https://harbour.openseamap.org/getHarbours.php"
     },
     {
       "name": "NOAA CO-OPS MDAPI",

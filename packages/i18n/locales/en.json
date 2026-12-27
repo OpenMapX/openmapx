@@ -2344,8 +2344,6 @@
     "stationType_waterLevel": "Real-time water level",
     "stationType_currents": "Currents",
     "harborMarina": "Marina",
-    "harborPort": "Port",
-    "harborYachtHarbour": "Yacht harbour",
     "harborAnchorage": "Anchorage",
     "harborFishing": "Fishing harbour",
     "harborGeneric": "Harbour",
@@ -2361,8 +2359,7 @@
     "facilityRepair": "Repair",
     "facilityShower": "Showers",
     "facilityLaundry": "Laundry",
-    "facilityToilets": "Toilets",
-    "facilityNone": "No facilities mapped yet"
+    "facilityToilets": "Toilets"
   },
   "tides": {
     "section": "Tides",

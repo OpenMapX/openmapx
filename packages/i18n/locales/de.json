@@ -2344,8 +2344,6 @@
     "stationType_waterLevel": "Echtzeit-Wasserstand",
     "stationType_currents": "Strömungen",
     "harborMarina": "Marina",
-    "harborPort": "Hafen",
-    "harborYachtHarbour": "Yachthafen",
     "harborAnchorage": "Ankerplatz",
     "harborFishing": "Fischereihafen",
     "harborGeneric": "Hafen",
@@ -2361,8 +2359,7 @@
     "facilityRepair": "Reparatur",
     "facilityShower": "Duschen",
     "facilityLaundry": "Wäscherei",
-    "facilityToilets": "Toiletten",
-    "facilityNone": "Noch keine Einrichtungen erfasst"
+    "facilityToilets": "Toiletten"
   },
   "tides": {
     "section": "Gezeiten",

@@ -1,3 +1,18 @@
+import type { BoundingBox } from "@openmapx/core";
+
+/** Harbours, marinas and anchorages of an area. */
+export function buildHarborsQuery({ south, west, north, east }: BoundingBox): string {
+  const bbox = `(${south},${west},${north},${east})`;
+  return `[out:json][timeout:15];
+(
+  nwr["leisure"="marina"]${bbox};
+  nwr["harbour"="yes"]${bbox};
+  nwr["industrial"="port"]${bbox};
+  nwr["seamark:type"~"^(harbour|anchorage)$"]${bbox};
+);
+out center;`;
+}
+
 export function buildHarborFacilitiesQuery(lat: number, lng: number): string {
   return `[out:json][timeout:15];
 (

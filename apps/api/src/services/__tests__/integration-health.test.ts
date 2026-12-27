@@ -2001,13 +2001,6 @@ describe("built-in integration manifest health-check hygiene", () => {
       "use https://api.opensensemap.org/",
     ],
     [
-      (_, parsed) =>
-        parsed?.hostname === "harbour.openseamap.org" &&
-        parsed.pathname === "/getHarbours.php" &&
-        parsed.search.length > 0,
-      "use queryless probe on getHarbours.php",
-    ],
-    [
       (target) => target.includes("tide_request=stationlist"),
       "use https://vannstand.kartverket.no/",
     ],

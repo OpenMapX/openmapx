@@ -27,36 +27,8 @@ interface HarborFacility {
   tags: Record<string, string>;
 }
 
-interface HarborDetail extends ContributingRecord {
-  harbor: {
-    id: number;
-    name: string;
-    lng: number;
-    lat: number;
-    category: number;
-    type: string;
-    wikiUrl?: string;
-  };
+interface HarborSurroundings extends ContributingRecord {
   facilities: HarborFacility[];
-  /**
-   * NOAA tide-prediction station within ~5 km, if any. The PlaceTides row
-   * (driven by `useTides`) already covers stations within 2 km; this field
-   * lets harbors slightly outside that radius surface a soft hint.
-   */
-  nearestTideStation?: {
-    id: string;
-    name: string;
-    distanceKm: number;
-  };
-}
-
-interface Props {
-  harbourId: string;
-  lat: number;
-  lng: number;
-  name: string;
-  /** OpenSeaMap category number for display + cache key parity. */
-  category?: number;
 }
 
 /**
@@ -109,45 +81,20 @@ function summarizeFacilityTags(
   return null;
 }
 
-export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: Props) {
+/** What boats find around a harbour. Shows nothing where nothing is mapped. */
+export function PlaceHarborFacilities({ lat, lng }: { lat: number; lng: number }) {
   const t = useTranslations("nautical");
   const env = useEnv();
-  const { data = null, isPending: loading } = useQuery<HarborDetail>({
-    queryKey: ["harbor-facilities", env.apiUrl, harbourId, lat, lng, name, category],
+  const { data } = useQuery<HarborSurroundings>({
+    queryKey: ["harbor-facilities", env.apiUrl, lat, lng],
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({
-        lat: String(lat),
-        lng: String(lng),
-        name,
-      });
-      if (typeof category === "number") {
-        params.set("category", String(category));
-      }
-      const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor/${encodeURIComponent(harbourId)}?${params.toString()}`;
+      const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor-facilities?lat=${lat}&lng=${lng}`;
       const r = await fetch(url, { signal });
       if (!r.ok) throw new Error("harbor fetch failed");
-      return (await r.json()) as HarborDetail;
+      return (await r.json()) as HarborSurroundings;
     },
     retry: false,
   });
-
-  const typeLabel = (() => {
-    const type = data?.harbor.type ?? "harbour";
-    switch (type) {
-      case "marina":
-        return t("harborMarina");
-      case "yacht_harbour":
-        return t("harborYachtHarbour");
-      case "port":
-        return t("harborPort");
-      case "anchorage":
-        return t("harborAnchorage");
-      case "fishing":
-        return t("harborFishing");
-      default:
-        return t("harborGeneric");
-    }
-  })();
 
   const facilityRows = (() => {
     if (!data) return [] as Array<{ key: string; icon: ReactElement; label: string }>;
@@ -172,6 +119,8 @@ export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: P
     }));
   })();
 
+  if (facilityRows.length === 0) return null;
+
   return (
     <Box>
       <Divider sx={{ mx: 2, my: 1 }} />
@@ -179,49 +128,27 @@ export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: P
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
           <AnchorIcon fontSize="small" sx={{ color: "primary.main" }} />
           <Typography component="p" variant="subtitle2">
-            {typeLabel}
+            {t("harborFacilitiesTitle")}
           </Typography>
         </Box>
 
-        <Typography component="p" variant="caption" sx={{ color: "text.secondary", mb: 1 }}>
-          {t("harborFacilitiesTitle")}
-        </Typography>
-
-        {loading && (
-          <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-            {/* Loading state — facilities lookup runs against Overpass and may take a moment. */}…
-          </Typography>
-        )}
-
-        {!loading && facilityRows.length === 0 && (
-          <Typography
-            component="p"
-            variant="caption"
-            sx={{ color: "text.secondary", fontStyle: "italic" }}
-          >
-            {t("facilityNone")}
-          </Typography>
-        )}
-
-        {!loading && facilityRows.length > 0 && (
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
-              rowGap: 0.75,
-              columnGap: 1,
-            }}
-          >
-            {facilityRows.map((row) => (
-              <Box key={row.key} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                <Box sx={{ color: "text.secondary", display: "flex" }}>{row.icon}</Box>
-                <Typography component="p" variant="caption" sx={{ color: "text.primary" }}>
-                  {row.label}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
+            rowGap: 0.75,
+            columnGap: 1,
+          }}
+        >
+          {facilityRows.map((row) => (
+            <Box key={row.key} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+              <Box sx={{ color: "text.secondary", display: "flex" }}>{row.icon}</Box>
+              <Typography component="p" variant="caption" sx={{ color: "text.primary" }}>
+                {row.label}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
 
         <SectionAttribution attributions={data?.contributors ?? []} />
       </Box>
