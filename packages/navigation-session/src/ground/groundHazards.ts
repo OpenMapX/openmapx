@@ -161,7 +161,7 @@ export function cameraStretch(camera: { alongMeters: number }, along: Along) {
   const approachMeters = Math.max(0, camera.alongMeters - MAX_ALERT_APPROACH_METERS);
   return {
     approachMeters,
-    fromMeters: approachMeters - BORDER_MARGIN_METERS,
+    fromMeters: Math.max(0, approachMeters - BORDER_MARGIN_METERS),
     toMeters: Math.min(camera.alongMeters + BORDER_MARGIN_METERS, lengthMeters),
   };
 }
@@ -181,7 +181,8 @@ function knownCountries(
   spans: readonly RouteCountrySpan[] | undefined,
   { fromMeters, toMeters }: { fromMeters: number; toMeters: number },
 ): (string | null)[] | null {
-  if (!spans || (spans.at(-1)?.toMeters ?? 0) < toMeters) return null;
+  if (!spans?.[0] || spans[0].fromMeters > fromMeters || (spans.at(-1)?.toMeters ?? 0) < toMeters)
+    return null;
   return countriesBetweenMeters([...spans], fromMeters, toMeters);
 }
 
@@ -193,9 +194,11 @@ function knownCountries(
 function cameraPermitted(camera: RoadHazards["alerts"][number], along: Along): boolean {
   const known = knownCountries(along.startPackage.routeCountries, cameraStretch(camera, along));
   if (!known) return false;
-  const countries = known.includes(null)
-    ? [...known.filter((code) => code !== null), ...(camera.countries ?? [null])]
-    : known;
+  let countries = known;
+  if (known.includes(null)) {
+    if (camera.countries?.length !== 2) return false;
+    countries = [...known.filter((code) => code !== null), ...camera.countries];
+  }
   return (
     countries.length > 0 &&
     countries.every((code) => code !== null && !CAMERA_RESTRICTED_COUNTRIES.has(code.toLowerCase()))

@@ -328,10 +328,23 @@ describe("followHazards", () => {
       ).toBeNull();
     });
 
+    it("checks both sides of the approach, including a border already passed", () => {
+      const afterBorder = (border: number) => {
+        const routeCountries = [
+          { fromMeters: 0, toMeters: border, countryCode: "CH" },
+          { fromMeters: border, toMeters: 100_000, countryCode: "AT" },
+        ];
+        return shown(near(1_800, { alerts: [camera(2_000)] }, { guided: { routeCountries } }));
+      };
+      expect(afterBorder(500)).toBeNull();
+      expect(afterBorder(499)?.id).toBe("camera-2000");
+    });
+
     it("waits until the countries on the way to it are known", () => {
       for (const routeCountries of [
         undefined,
         [{ fromMeters: 0, toMeters: 2_500, countryCode: "AT" }],
+        [{ fromMeters: 1_700, toMeters: 100_000, countryCode: "AT" }],
       ]) {
         expect(
           shown(near(1_800, { alerts: [camera(2_000)] }, { guided: { routeCountries } })),
@@ -342,6 +355,7 @@ describe("followHazards", () => {
     it("trusts what was looked up where the route's countries have a gap", () => {
       expect(at(null)).toBeNull();
       expect(at(null, { countries: ["at", "at"] })).not.toBeNull();
+      expect(at(null, { countries: ["at"] })).toBeNull();
       expect(at(null, { countries: ["at", null] })).toBeNull();
       expect(at(null, { countries: ["at", "de"] })).toBeNull();
     });

@@ -194,6 +194,17 @@ describe("GroundHazardService", () => {
       const again = await ask(answers, { guided: { ...spans(null).guided, hazards: known } });
       expect(again.to(COUNTRY)).toEqual([]);
       expect(answered(again.outcome).alerts.items[0]?.countries).toEqual(["at", "at"]);
+
+      const partial = {
+        ...known,
+        alerts: known.alerts.map((alert) => ({ ...alert, countries: ["at"] })),
+      };
+      const retried = await ask(
+        { ...answers, [COUNTRY]: { countryCode: "at" } },
+        { guided: { ...spans(null).guided, hazards: partial } },
+      );
+      expect(retried.to(COUNTRY)).toHaveLength(2);
+      expect(answered(retried.outcome).alerts.items[0]?.countries).toEqual(["at", "at"]);
     });
 
     it("is of no interest to someone who wants no camera warnings", async () => {
