@@ -31,7 +31,7 @@ const currentUser = { id: "owner", authorityId: "session", nickname: "  Alex Sam
 const photo = "https://files.mangrove.reviews/new";
 const oldPhoto = "https://files.mangrove.reviews/old";
 
-async function openComposer(onClose = vi.fn()) {
+async function openComposer(onClose = vi.fn(), lostAnswers = 0) {
   const keys = await generateKeypair();
   const pem = await publicKeyToPem(keys.publicKey);
   const { publicJwk, privateJwk } = await keypairToJwk(keys);
@@ -57,6 +57,7 @@ async function openComposer(onClose = vi.fn()) {
     fetchPlaceReviewAggregate: async () => ({}),
     uploadReviewImage: async (payload) => {
       uploads.push(payload);
+      if (uploads.length <= lostAnswers) throw new Error("Connection lost");
       return { src: photo, previewSrc: `${photo}#omx=private` };
     },
     submitReview: async ({ jwt }) => {
@@ -82,6 +83,21 @@ async function openComposer(onClose = vi.fn()) {
   return { uploads, reviews };
 }
 
+function stubCanvas() {
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1 }));
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      getContext() {
+        return { drawImage() {} };
+      }
+      async convertToBlob() {
+        return new Blob(["pixels"], { type: "image/png" });
+      }
+    },
+  );
+}
+
 afterEach(() => {
   cleanup();
   useKeypairStore.getState().clear();
@@ -103,18 +119,7 @@ describe("public review contributions", () => {
   });
 
   it("keeps each selection local until confirmed and uses a generic name for the re-encoded photo", async () => {
-    vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1 }));
-    vi.stubGlobal(
-      "OffscreenCanvas",
-      class {
-        getContext() {
-          return { drawImage() {} };
-        }
-        async convertToBlob() {
-          return new Blob(["pixels"], { type: "image/png" });
-        }
-      },
-    );
+    stubCanvas();
     const { uploads, reviews } = await openComposer();
     const file = new File(["pixels and EXIF"], "Alex-on-holiday.png", { type: "image/png" });
     const picker = screen.getByLabelText(/Add photos/i);
@@ -152,6 +157,23 @@ describe("public review contributions", () => {
       nickname: "Alex Sample",
       license: "CC-BY-SA-4.0",
     });
+  });
+
+  it("adds the other photos when some fail and says that a sent one may be public", async () => {
+    stubCanvas();
+    const { uploads } = await openComposer(undefined, 1);
+    const large = new File(["pixels"], "panorama.png", { type: "image/png" });
+    Object.defineProperty(large, "size", { value: 6 * 1024 * 1024 });
+    const sent = new File(["pixels"], "door.png", { type: "image/png" });
+    const added = new File(["pixels"], "menu.png", { type: "image/png" });
+    await userEvent.upload(screen.getByLabelText(/Add photos/i), [large, sent, added]);
+    await userEvent.click(screen.getByRole("button", { name: /upload publicly/i }));
+
+    await screen.findByRole("button", { name: /remove photo/i });
+    expect(uploads).toHaveLength(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn’t add these photos to your review: panorama.png, door.png. If a photo was already being sent, it may be public.",
+    );
   });
 
   it("never republishes a filename from a restored draft", async () => {

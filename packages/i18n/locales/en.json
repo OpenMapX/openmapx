@@ -1602,6 +1602,7 @@
     "reviewPhotoNotice": "Once you confirm, Mangrove makes the photos public immediately, before you publish your review. Removing a photo here or cancelling the review does not delete the upload.",
     "reviewPhotoConfirm": "Upload {count, plural, one {# photo} other {# photos}} to Mangrove?",
     "uploadReviewPhotos": "Upload publicly",
+    "reviewPhotosFailed": "{count, plural, one {Couldn’t add this photo to your review: {names}.} other {Couldn’t add these photos to your review: {names}.}} If a photo was already being sent, it may be public. Photos can be up to 5 MB each.",
     "experience": "Experience",
     "experienceBusiness": "Business",
     "experienceFamily": "Family",

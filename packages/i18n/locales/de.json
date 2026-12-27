@@ -1602,6 +1602,7 @@
     "reviewPhotoNotice": "Nach Ihrer Bestätigung macht Mangrove die Fotos sofort öffentlich zugänglich, schon vor Veröffentlichung der Bewertung. Wenn Sie ein Foto hier entfernen oder die Bewertung abbrechen, bleibt die hochgeladene Datei bei Mangrove.",
     "reviewPhotoConfirm": "{count, plural, one {# Foto} other {# Fotos}} zu Mangrove hochladen?",
     "uploadReviewPhotos": "Öffentlich hochladen",
+    "reviewPhotosFailed": "{count, plural, one {Dieses Foto konnte deiner Bewertung nicht hinzugefügt werden: {names}.} other {Diese Fotos konnten deiner Bewertung nicht hinzugefügt werden: {names}.}} Wenn ein Foto schon gesendet wurde, ist es vielleicht öffentlich. Ein Foto darf bis zu 5 MB groß sein.",
     "experience": "Erlebnis",
     "experienceBusiness": "Geschäftlich",
     "experienceFamily": "Familie",

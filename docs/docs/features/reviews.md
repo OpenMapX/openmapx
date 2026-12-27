@@ -20,7 +20,7 @@ Reviews are public contributions to Mangrove. Deleting your OpenMapX account doe
 6. Choose the review license. Read and accept the Mangrove terms and privacy policy, then separately confirm publication of this review and choose **Publish review**. The signed review includes the place, your public key, your display name if available, your rating or text, photo links and any extra details you provide.
 7. Use the controls on your review to edit or delete it later with the same key. Under [Mangrove’s deletion rules](https://mangrove.reviews/terms), deleting a published review also removes its hosted photos unless another review uses them. Other people may have saved copies.
 
-The image relay accepts JPEG, PNG, WebP and GIF files up to 5 MiB each. Before upload, the browser re-encodes each image to remove embedded metadata and replaces the original filename. Anything visible in the photo stays visible.
+The image relay accepts JPEG, PNG, WebP and GIF files up to 5 MiB each. Before upload, the browser re-encodes each image to remove embedded metadata and replaces the original filename. Anything visible in the photo stays visible. If a photo cannot be added to the review, the others still are, and a message names it. If that photo was already being sent, it may be public: an upload can reach Mangrove even when the answer is lost.
 
 ## Connect to Mangrove
 
