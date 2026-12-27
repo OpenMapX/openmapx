@@ -11,9 +11,8 @@ vi.mock("@openmapx/core", async (original) => ({
   useSession: () => sessionState.current,
 }));
 
-const { SessionAuthorityBoundary, useSettledSessionAuthority } = await import(
-  "./SessionAuthorityBoundary"
-);
+const { SessionAuthorityBoundary, useMarkMirrorAvailable, useSettledSessionAuthority } =
+  await import("./SessionAuthorityBoundary");
 
 function signedInSession(userId: string, sessionId: string) {
   return {
@@ -193,18 +192,12 @@ describe("the open map and search", () => {
 
   it.each([
     ["the first lookup finds nobody signed in", [pending, signedOut]],
+    ["the first lookup names an account", [pending, signedIn]],
+    ["it names an account after a failed lookup", [pending, unanswered, pending, signedIn]],
     ["a later lookup gets no answer", [signedOut, pending, unanswered, pending, signedOut]],
     ["the page starts without a connection", [pending, unanswered, pending, signedOut]],
   ])("stay as they are when %s", (_when, states) => {
     expect(pass(...states)).toEqual({ mounts: 1, query: "Bahnhof", zoom: 14 });
-  });
-
-  it("stay when the first answer names an account, after a failed lookup too", () => {
-    expect(pass(pending, unanswered, pending, signedIn)).toEqual({
-      mounts: 2,
-      query: "Bahnhof",
-      zoom: 14,
-    });
   });
 
   it("stay with an account whose lookup got no answer", () => {
@@ -215,7 +208,35 @@ describe("the open map and search", () => {
     });
   });
 
-  it("go with an account that is no longer known", () => {
-    expect(pass(signedIn, unanswered)).toMatchObject({ mounts: 2, query: "" });
+  it.each([
+    ["an account that is no longer known", [signedIn, unanswered]],
+    ["the visit before a sign-in", [signedOut, signedIn]],
+  ])("go with %s", (_what, states) => {
+    expect(pass(...states)).toMatchObject({ mounts: 2, query: "" });
+  });
+
+  it.each([
+    ["stay when that account is confirmed", ["user-a", "user-a"], 1],
+    ["go when another account is confirmed", ["user-b"], 2],
+    ["go when copies of several accounts were shown", ["user-b", "user-a"], 2],
+  ])("shown with offline copies, %s", (_what, owners, mounts) => {
+    let mounted = 0;
+    let mark: ReturnType<typeof useMarkMirrorAvailable>;
+    function Page() {
+      useState(() => ++mounted);
+      mark = useMarkMirrorAvailable();
+      return null;
+    }
+    const tree = () => (
+      <SessionAuthorityBoundary>
+        <Page />
+      </SessionAuthorityBoundary>
+    );
+    sessionState.current = pending;
+    const view = render(tree());
+    for (const owner of owners) act(() => mark?.(owner));
+    sessionState.current = signedIn;
+    view.rerender(tree());
+    expect(mounted).toBe(mounts);
   });
 });

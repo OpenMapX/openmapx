@@ -22,6 +22,7 @@ import {
   registerOverlayEntry,
   runOverlayTransaction,
   STORAGE_KEYS,
+  sessionOwner,
   setOverlayLayerVisible,
   toggleOverlay,
   useCategorySearchStore,
@@ -52,8 +53,10 @@ import {
 } from "@/providers/SessionAuthorityBoundary";
 import { nth } from "@/test";
 
+// The map provider hands out the same ref all the time.
+const mapRef = vi.hoisted(() => ({ current: null }));
 vi.mock("@/integration-api/map/MapContext", () => ({
-  useMap: () => ({ mapRef: { current: null }, mapReady: true }),
+  useMap: () => ({ mapRef, mapReady: true }),
   useMapOptional: () => null,
 }));
 
@@ -79,6 +82,10 @@ vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
 vi.mock("@/lib/navigation/trip/tripOwner", async (original) => ({
   ...(await original<typeof import("@/lib/navigation/trip/tripOwner")>()),
   currentAccount: () => session,
+  knownOwner: async () => {
+    await vi.waitUntil(() => sessionOwner(session as never) !== undefined);
+    return sessionOwner(session as never);
+  },
 }));
 
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";

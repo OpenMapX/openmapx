@@ -24,7 +24,7 @@ import {
   SHARE_TOKEN_PATTERN,
   unwrapSharingResponse,
 } from "@openmapx/core/sharing-sdk";
-import { currentAccount } from "@/lib/navigation/trip/tripOwner";
+import { knownOwner } from "@/lib/navigation/trip/tripOwner";
 
 /** A saved label belongs to search, never to a destination that can be shared. */
 export function savedPlaceName(place: Pick<SavedPlace, "name" | "lng" | "lat">): string {
@@ -88,9 +88,8 @@ export async function restoreSavedPlace(id: string, hash: string) {
   if (!locator || !/^(?:label|[a-f0-9-]{36}):[a-f0-9-]{36}$/i.test(locator)) return;
   const [listId, rowId] = locator.split(":");
   if (!listId || !rowId) return;
-  // The page belongs to nobody until the account is known. It then mounts
-  // again and reads the link again.
-  const owner = currentAccount()?.data?.user?.id;
+  // A link can open the page before the account is known.
+  const owner = await knownOwner();
   if (!owner) return;
   const rows =
     listId === "label"

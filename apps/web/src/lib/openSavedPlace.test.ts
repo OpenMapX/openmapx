@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { restoreSavedPlace, savedPlaceToPlace } from "./openSavedPlace";
 
 vi.mock("@/lib/navigation/trip/tripOwner", () => ({
-  currentAccount: () => ({ data: { user: { id: "a" } } }),
+  knownOwner: async () => "a",
 }));
 
 afterEach(() => vi.unstubAllGlobals());

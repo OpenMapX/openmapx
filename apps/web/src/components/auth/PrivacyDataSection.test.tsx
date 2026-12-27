@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-const { getPrivacyDataRequests, requestPrivacyExport, translate } = vi.hoisted(() => ({
+const { authority, getPrivacyDataRequests, requestPrivacyExport, translate } = vi.hoisted(() => ({
+  authority: { authorityKey: null as string | null },
   getPrivacyDataRequests: vi.fn(),
   requestPrivacyExport: vi.fn(),
   translate: (key: string) => key,
@@ -16,12 +17,30 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   requestPrivacyExport,
 }));
 
+vi.mock("@/providers/SessionAuthorityBoundary", () => ({
+  useSettledSessionAuthority: () => ({ ...authority }),
+}));
+
 import { PENDING_EXPORT_KEY, PrivacyDataSection } from "./PrivacyDataSection";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   sessionStorage.clear();
+  authority.authorityKey = null;
+});
+
+it("shows no requests of another account that was signed in before", async () => {
+  const request = { id: "a", kind: "portability", status: "in_progress", version: 1 };
+  getPrivacyDataRequests.mockResolvedValueOnce({ requests: [request] });
+  const view = render(<PrivacyDataSection />);
+  expect(await screen.findByText("privacyData.portability")).toBeVisible();
+
+  getPrivacyDataRequests.mockResolvedValueOnce({ requests: [] });
+  authority.authorityKey = "b";
+  view.rerender(<PrivacyDataSection />);
+  expect(screen.queryByText("privacyData.portability")).not.toBeInTheDocument();
+  expect(await screen.findByText("privacyData.noRequests")).toBeVisible();
 });
 
 it("does not fetch request details when the list arrives after unmount", async () => {
