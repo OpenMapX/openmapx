@@ -55,7 +55,7 @@ export function OsmContributionEntry({ osmId }: Props) {
       setPendingRef(refKey);
       const callback = new URL(callbackUrlFor(window.location.href));
       callback.searchParams.set(MAP_LINK_PARAMS.place, `osm:${ref.type}:${ref.id}`);
-      setCallbackPath(`${callback.pathname}${callback.search}${callback.hash}`);
+      setCallbackPath(`${callback.pathname}${callback.search}`);
       setAuthOpen(true);
       return;
     }

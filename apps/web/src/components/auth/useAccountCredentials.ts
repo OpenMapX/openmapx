@@ -3,6 +3,7 @@
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { providerErrorUrl } from "@/lib/authReturn";
 import { ACCOUNT_CHANGE_OUTCOME_TEXT } from "@/lib/mobile/systemAuth";
 import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 import { type AccountMessage, useCredentialRefusalMessage } from "./freshSignIn";
@@ -38,7 +39,7 @@ type CredentialState = ReturnType<typeof initialState>;
 export function useAccountCredentials(
   ownerId: string | null,
   onMessage: (message: CredentialMessage | null) => void,
-  /** The same-origin page a provider returns to, also after a refusal. Defaults to the map. */
+  /** The same-origin page a provider returns to, also after a refusal. Defaults to the map, or after a refusal to this page. */
   callbackPath?: string,
 ) {
   const t = useTranslations("account");
@@ -254,7 +255,7 @@ export function useAccountCredentials(
       const { data, error } = await authClient.linkSocial({
         provider: providerId,
         callbackURL: callback ?? window.location.origin,
-        errorCallbackURL: callback,
+        errorCallbackURL: providerErrorUrl("connect", providerId, callback),
         scopes,
         disableRedirect: true,
       });

@@ -75,12 +75,7 @@ export default async function MobileAuthPage({
 
   return (
     <PageFrame card>
-      <MobileAuthClient
-        purpose={purpose}
-        state={state}
-        codeChallenge={codeChallenge}
-        providerFailed={single("error") !== undefined}
-      />
+      <MobileAuthClient purpose={purpose} state={state} codeChallenge={codeChallenge} />
     </PageFrame>
   );
 }

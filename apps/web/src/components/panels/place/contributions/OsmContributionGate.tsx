@@ -17,6 +17,7 @@ import {
   useCredentialRefusalMessage,
 } from "@/components/auth/freshSignIn";
 import { useMountedOwner } from "@/components/auth/useMountedOwner";
+import { providerErrorUrl } from "@/lib/authReturn";
 import { ACCOUNT_CHANGE_OUTCOME_TEXT } from "@/lib/mobile/systemAuth";
 import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 
@@ -58,6 +59,8 @@ export function isPermitted(
 /** Same-origin return URL carrying only a boolean reopen marker. */
 export function callbackUrlFor(href: string): string {
   const url = new URL(href);
+  // The server stores this address, and a fragment names a saved or shared place.
+  url.hash = "";
   url.searchParams.set(OSM_CONTRIBUTE_CALLBACK_PARAM, "1");
   return url.toString();
 }
@@ -89,6 +92,7 @@ export function OsmContributionGate({
 }: Props) {
   const t = useTranslations("osmContributions");
   const tMobile = useTranslations("mobileAuth");
+  const tAccount = useTranslations("account");
   const systemAuth = useSystemAuth();
   const route = systemAuth.routeFor("link-provider");
   const refusalMessage = useCredentialRefusalMessage();
@@ -135,6 +139,11 @@ export function OsmContributionGate({
     });
   };
 
+  const linkFailed: AccountMessage = {
+    type: "error",
+    text: tAccount("failedLink", { provider: "OpenStreetMap" }),
+  };
+
   const authorizeInPage = async () => {
     const isMounted = captureMounted();
     // The new token replaces the old one, so it has to name what is allowed by now.
@@ -144,9 +153,11 @@ export function OsmContributionGate({
     const { error } = await authClient.linkSocial({
       provider: "openstreetmap",
       callbackURL: callbackUrlFor(window.location.href),
+      // The editor would cover the notice, so only a connection reopens it.
+      errorCallbackURL: providerErrorUrl("connect", "openstreetmap"),
       scopes: linkScopesFor(intent, granted),
     });
-    if (error) setRefusal(refusalMessage(error));
+    if (error) setRefusal(refusalMessage(error) ?? linkFailed);
   };
 
   const authorize = async () => {
@@ -158,6 +169,8 @@ export function OsmContributionGate({
     setBusy(true);
     try {
       await (route === "in-page" ? authorizeInPage() : authorizeInBrowser());
+    } catch {
+      setRefusal(linkFailed);
     } finally {
       setBusy(false);
     }

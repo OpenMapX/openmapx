@@ -77,7 +77,10 @@ describe("linkScopesFor", () => {
 
 describe("callbackUrlFor", () => {
   it("adds only a boolean marker to the same-origin URL", () => {
-    const url = new URL(callbackUrlFor("https://maps.example/place/node%2F12?tab=overview"));
+    const url = new URL(
+      callbackUrlFor("https://maps.example/place/node%2F12?tab=overview#savedRow=example"),
+    );
+    expect(url.hash).toBe("");
     expect(url.origin).toBe("https://maps.example");
     expect(url.searchParams.get("osmContribution")).toBe("1");
     expect(url.searchParams.get("tab")).toBe("overview");
@@ -122,6 +125,28 @@ describe("gate states", () => {
       `/auth/confirm?return=${encodeURIComponent("/place/node%2F12?tab=overview")}`,
     );
     expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "is refused",
+      async () => ({ data: null, error: { code: "PROVIDER_NOT_FOUND", status: 404 } }),
+    ],
+    ["gets no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("says that a connection did not start when it %s", async (_label, answer) => {
+    link.mockImplementation(answer);
+    renderGate({ ...BASE, linked: false, canWriteApi: false, canWriteNotes: false });
+    await userEvent.click(screen.getByText("osmContributions.gateLinkAction"));
+    expect(await screen.findByText("account.failedLink")).not.toBeNull();
+  });
+
+  it("reopens the editor only after the account was connected, not over the notice of a refusal", async () => {
+    renderGate({ ...BASE, linked: false, canWriteApi: false, canWriteNotes: false });
+    await userEvent.click(screen.getByText("osmContributions.gateLinkAction"));
+
+    const { callbackURL, errorCallbackURL } = link.mock.calls[0]?.[0] as Record<string, string>;
+    expect(new URL(callbackURL ?? "").searchParams.has("osmContribution")).toBe(true);
+    expect(new URL(errorCallbackURL ?? "").searchParams.has("osmContribution")).toBe(false);
   });
 
   it("asks for the missing action scope and keeps the other one", async () => {

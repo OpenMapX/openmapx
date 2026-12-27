@@ -3,6 +3,7 @@ import { en } from "@openmapx/i18n";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthNoticeStore } from "@/stores/authNoticeStore";
 import { nth } from "@/test";
 
 const sessionState: { data: unknown; isPending: boolean } = { data: null, isPending: false };
@@ -52,6 +53,8 @@ vi.mock("next-intl/server", async () =>
 );
 
 const { ACCOUNT_CHANGE_CODE } = await import("@/lib/mobile/systemAuth");
+const { providerErrorUrl } = await import("@/lib/authReturn");
+const { AuthNotice } = await import("@/components/auth/AuthNotice");
 const { MobileAuthClient } = await import("./MobileAuthClient");
 const MobileAuthPage = (await import("./page")).default;
 const MobileAuthCallbackPage = (await import("./callback/page")).default;
@@ -269,7 +272,7 @@ describe("MobileAuthClient changes to an account", () => {
     expect(api.linkSocial).toHaveBeenCalledWith({
       provider: "openstreetmap",
       callbackURL: handoffUrl("link-provider"),
-      errorCallbackURL: handoffUrl("link-provider"),
+      errorCallbackURL: `${handoffUrl("link-provider")}&auth-step=connect%3Aopenstreetmap`,
       disableRedirect: true,
     });
   });
@@ -345,7 +348,7 @@ describe("MobileAuthClient changes to an account", () => {
       expect(api.linkSocial).toHaveBeenCalledWith({
         provider: "openstreetmap",
         callbackURL: handoffUrl("link-provider"),
-        errorCallbackURL: handoffUrl("link-provider"),
+        errorCallbackURL: `${handoffUrl("link-provider")}&auth-step=connect%3Aopenstreetmap`,
         scopes: ["openid", "read_prefs", scope],
         disableRedirect: true,
       });
@@ -456,6 +459,7 @@ describe("MobileAuthPage query validation", () => {
   const renderPage = async (params: Record<string, string>) =>
     render(
       <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
+        <AuthNotice />
         {await MobileAuthPage({ searchParams: Promise.resolve(params) })}
       </NextIntlClientProvider>,
     );
@@ -503,9 +507,19 @@ describe("MobileAuthPage query validation", () => {
       code_challenge: CHALLENGE,
       code_challenge_method: "S256",
     };
-    const view = await renderPage({ ...params, error: "access_denied" });
-    expect(view.getByText(en.mobileAuth.changeFailed)).toBeInTheDocument();
+    const returned = `${providerErrorUrl("connect", "openstreetmap")}&error=access_denied`;
+    window.location.href = returned;
+    const view = await renderPage({
+      ...params,
+      ...Object.fromEntries(new URL(returned).searchParams),
+    });
+    expect(
+      view.getByText("Connecting your OpenStreetMap account was cancelled."),
+    ).toBeInTheDocument();
+    expect(view.getByText(en.mobileAuth.purposeLinkProvider)).toBeInTheDocument();
     cleanup();
+    useAuthNoticeStore.getState().clear();
+    window.location.href = "https://openmapx.test/mobile-auth";
 
     const fresh = await renderPage(params);
     expect(fresh.getByText(en.mobileAuth.purposeLinkProvider)).toBeInTheDocument();
