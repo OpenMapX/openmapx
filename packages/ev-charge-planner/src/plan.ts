@@ -182,9 +182,7 @@ function liveStatus(status: EvseStatus | undefined, stale: boolean): EvseStatus 
 function outOfService(evse: Evse): boolean {
   if (evse.lifecycle && NOT_IN_SERVICE.has(evse.lifecycle)) return true;
   const own = liveStatus(evse.status, evse.stale);
-  if (own && UNUSABLE.has(own)) return true;
-  const fresh = freshEvseStatus(evse)?.status;
-  return fresh !== undefined && UNUSABLE.has(fresh);
+  return own !== undefined && UNUSABLE.has(own);
 }
 
 /** Whether only customers of the place may charge there, as its site or its parking space says. */
@@ -209,19 +207,25 @@ function connectorsFor(evse: Evse, vehicle: EvVehicleSpec): EvsePick[] {
   });
 }
 
+/** A charge point with only the connectors the vehicle would use: the state of another says nothing about them. */
+const asUsedBy = (evse: Evse, vehicle: EvVehicleSpec): Evse => ({
+  ...evse,
+  connectors: connectorsFor(evse, vehicle).map(({ connector }) => connector),
+});
+
 /**
- * The charge points of a site the vehicle could use like the one picked there:
- * for the same drivers and with a connector for it. A free one that is kept
- * for customers or has another plug says nothing about the one picked.
+ * The charge points of a site the vehicle could use like the one picked there,
+ * each with only the connectors for it: in service and for the same drivers. A
+ * free one that is kept for customers says nothing about the one picked.
  */
 export function evsesLike(site: ChargingSite, picked: Evse, vehicle: EvVehicleSpec): Evse[] {
   const customers = forCustomers(site, picked);
-  return site.evses.filter(
-    (evse) =>
-      forVisitors(evse) &&
-      forCustomers(site, evse) === customers &&
-      connectorsFor(evse, vehicle).length > 0,
-  );
+  return site.evses
+    .filter(
+      (evse) => !outOfService(evse) && forVisitors(evse) && forCustomers(site, evse) === customers,
+    )
+    .map((evse) => asUsedBy(evse, vehicle))
+    .filter(({ connectors }) => connectors.length > 0);
 }
 
 /**
@@ -237,7 +241,7 @@ export function pickEvses(site: ChargingSite, vehicle: EvVehicleSpec): EvsePick[
     .filter((evse) => !outOfService(evse) && forVisitors(evse))
     .flatMap((evse) => connectorsFor(evse, vehicle))
     .map((pick) => {
-      const free = freshEvseStatus(pick.evse)?.status === "available";
+      const free = freshEvseStatus(asUsedBy(pick.evse, vehicle))?.status === "available";
       return { pick, chargesAtKw: chargingKw(pick, vehicle), free };
     })
     .sort((a, b) => b.chargesAtKw - a.chargesAtKw || Number(b.free) - Number(a.free));
