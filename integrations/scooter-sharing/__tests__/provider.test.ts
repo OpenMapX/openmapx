@@ -86,13 +86,13 @@ describe("scooterSharingProvider.search", () => {
     vi.mocked(mapStationToResult).mockImplementation((s) => makeResult(s.id));
     vi.mocked(mapVehicleToResult).mockImplementation((v) => makeResult(v.id));
     const gbfsStation = makeStation("gbfs-s1", "gbfs");
-    const gbfsVehicle = makeVehicle("gbfs-v1", "gbfs");
+    const nrwVehicle = makeVehicle("nrw-v1", "de-nw-mobidrom-scooter");
 
-    vi.mocked(fetchGbfsData).mockResolvedValue({
-      stations: [gbfsStation],
-      vehicles: [gbfsVehicle],
+    vi.mocked(fetchGbfsData).mockResolvedValue({ stations: [gbfsStation], vehicles: [] });
+    vi.mocked(searchDeNwMobidromScooter).mockResolvedValue({
+      stations: [],
+      vehicles: [nrwVehicle],
     });
-    vi.mocked(searchDeNwMobidromScooter).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(fetchMotisRentals).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(dedupStations).mockReturnValue([gbfsStation]);
 
