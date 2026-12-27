@@ -1812,6 +1812,8 @@ api:recordTripProgress/body/progress/|1/status {"const":"arrived","type":"string
 api:recordTripProgress/body/progress/|1/arrivedAt {"format":"date-time","type":"string"}
 api:recordTripProgress/body/progress/|2 {"strict":true,"type":"object"}
 api:recordTripProgress/body/progress/|2/status {"const":"ended","type":"string"}
+api:recordTripProgress/body/progress/|3 {"strict":true,"type":"object"}
+api:recordTripProgress/body/progress/|3/status {"const":"waiting","type":"string"}
 api:recordTripProgress/200 {"type":"object"}
 api:recordTripProgress/200/ok {"const":true,"type":"boolean"}
 api:recordTripProgress/400 {"type":"object"}

@@ -21,6 +21,8 @@ const PASS_THROUGH = new Set([
   "apps/web/src/app/car/useCarPositionMarker.ts",
   // Standalone preview map with no click handling of its own.
   "apps/web/src/integration-api/components/LocationMinimap.tsx",
+  // Standalone map of a shared page: the pin of a shared trip's destination does nothing.
+  "apps/web/src/components/share/SharedMapView.tsx",
   // The phone's bundled offline page: a standalone map with a position marker
   // and no click handling of its own.
   "apps/web/src/lib/mobile/offlineEntry.ts",

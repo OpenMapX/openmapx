@@ -32,6 +32,7 @@ vi.mock("../lib/mobile/CarDestinationsPublisher", () => ({ CarDestinationsPublis
 vi.mock("../lib/mobile/MobileRuntimeProvider", () => ({
   MobileRuntimeProvider: passThrough("mobile-runtime"),
 }));
+vi.mock("../lib/navigation/trip/ArrivalShareGuard", () => ({ ArrivalShareGuard: empty }));
 vi.mock("../lib/navigation/trip/TripSettingsSync", () => ({ TripSettingsSync: empty }));
 vi.mock("../lib/queryPersister", () => ({ createIdbPersister: () => null }));
 vi.mock("../lib/recentMapDataCache", () => ({
