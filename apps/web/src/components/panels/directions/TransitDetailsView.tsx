@@ -45,7 +45,15 @@ import { otherDayText } from "@/lib/transitTime";
 import { JourneyCalendarButton } from "./JourneyCalendarButton";
 import { legToMergedDeparture } from "./legDeparture";
 import { TimetableAge } from "./TimetableAge";
+import { brokenRequirements } from "./transitAccessibility";
 import { arrivalClock } from "./useTripTimeZones";
+
+/** The route option behind each requirement a planner reports. */
+const REQUIREMENT_LABELS: Record<string, string | undefined> = {
+  wheelchairRequired: "wheelchairRequired",
+  bikeTransport: "takeBikeAboard",
+  maxTransfers: "maximumTransfers",
+};
 
 export function TransitDetailsView({
   itinerary,
@@ -137,6 +145,7 @@ export function TransitDetailsView({
     destinationTimeZone,
   });
   const endTime = fmt.time(itinerary.endTime, options);
+  const broken = brokenRequirements(itinerary);
   const summaryBits: string[] = [];
   if (itinerary.transfers > 0) summaryBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
@@ -219,10 +228,15 @@ export function TransitDetailsView({
             {summaryBits.join(", ")}
           </Typography>
         )}
-        {itinerary.invalidRequirements && itinerary.invalidRequirements.length > 0 && (
+        {broken.length > 0 && (
           <Typography role="alert" variant="body2" sx={{ color: "error.main", mt: 1 }}>
             {t("requirementsContradicted", {
-              requirements: itinerary.invalidRequirements.join(", "),
+              requirements: broken
+                .map((requirement) => {
+                  const label = REQUIREMENT_LABELS[requirement];
+                  return label ? t(label) : requirement;
+                })
+                .join(", "),
             })}
           </Typography>
         )}

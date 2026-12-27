@@ -1278,6 +1278,27 @@ export function mapItinerary(
   return result;
 }
 
+/** Notes the required options that MOTIS does not confirm for a trip. */
+function markUnmetRequirements(
+  trip: TripItinerary,
+  required?: { wheelchair?: boolean; requireBikeTransport?: boolean; maxTransfers?: number },
+): void {
+  const unmet: string[] = [];
+  if (required?.wheelchair && trip.legs.some((leg) => leg.wheelchairAccessible === false)) {
+    unmet.push("wheelchairRequired");
+  }
+  if (
+    required?.requireBikeTransport &&
+    trip.legs.some((leg) => leg.route && leg.bikesAllowed === false)
+  ) {
+    unmet.push("bikeTransport");
+  }
+  if (required?.maxTransfers !== undefined && trip.transfers > required.maxTransfers) {
+    unmet.push("maxTransfers");
+  }
+  if (unmet.length > 0) trip.invalidRequirements = unmet;
+}
+
 export async function refreshTrip(
   instance: MotisInstance,
   itineraryId: string,
@@ -1312,11 +1333,18 @@ export async function refreshTrip(
     if (!mapped) return null;
     mapped.datasetEpoch = opts?.datasetEpoch;
     mapped.refreshedAt = new Date().toISOString();
+    markUnmetRequirements(mapped, opts);
     return mapped;
   } catch {
     throw new Error("MOTIS itinerary refresh unavailable");
   }
 }
+
+/**
+ * How long the way to and from the stops may take when MOTIS finds no trip within its 15 minutes.
+ * Not the limit of every trip, where a long walk would replace a ride that leaves a little later.
+ */
+const FAR_STOP_SECONDS = 45 * 60;
 
 /** Plan a trip between two coordinates. */
 export async function planTrip(
@@ -1438,15 +1466,31 @@ export async function planTrip(
       ...(opts?.wheelchair ? { pedestrianProfile: "WHEELCHAIR" as const } : {}),
       withFares: true,
     };
-    const diversified = await diversifyPlan(
-      query,
-      (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
-      {
-        enabled: opts?.regionalAlternatives,
-        instance: instance.provider,
-        epoch: opts?.datasetEpoch ?? "",
-      },
-    );
+    const search = (query: PlanQuery) =>
+      diversifyPlan(
+        query,
+        (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
+        {
+          enabled: opts?.regionalAlternatives,
+          instance: instance.provider,
+          epoch: opts?.datasetEpoch ?? "",
+        },
+      );
+    const far = { maxPreTransitTime: FAR_STOP_SECONDS, maxPostTransitTime: FAR_STOP_SECONDS };
+    let wanted = query;
+    let diversified = await search(wanted);
+    if (opts?.requireBikeTransport && diversified && !diversified.data.itineraries.length) {
+      // A ride that takes the bike for certain is worth a longer way to its stop.
+      diversified = await search({ ...query, ...far });
+      if (diversified && !diversified.data.itineraries.length) {
+        // MOTIS takes a timetable that says nothing about bikes for a "no", which is most of them.
+        wanted = { ...query, requireBikeTransport: undefined };
+        diversified = await search(wanted);
+      }
+    }
+    if (diversified && !diversified.data.itineraries.length && !diversified.data.direct?.length) {
+      diversified = await search({ ...wanted, ...far });
+    }
     // A non-2xx response can resolve as an error envelope. Only a usable
     // primary timetable may stop the planner waterfall with an empty answer.
     if (!diversified && opts?.throwOnError) throw new Error("MOTIS plan unavailable");
@@ -1477,20 +1521,7 @@ export async function planTrip(
       if (!mapped) return [];
       mapped.datasetEpoch = opts?.datasetEpoch;
       if (diversified?.supplemented && isRegional(it)) mapped.regionalOnly = true;
-      const invalidRequirements: string[] = [];
-      if (opts?.wheelchair && mapped.legs.some((leg) => leg.wheelchairAccessible === false)) {
-        invalidRequirements.push("wheelchairRequired");
-      }
-      if (
-        opts?.requireBikeTransport &&
-        mapped.legs.some((leg) => leg.route && leg.bikesAllowed === false)
-      ) {
-        invalidRequirements.push("bikeTransport");
-      }
-      if (opts?.maxTransfers !== undefined && mapped.transfers > opts.maxTransfers) {
-        invalidRequirements.push("maxTransfers");
-      }
-      if (invalidRequirements.length > 0) mapped.invalidRequirements = invalidRequirements;
+      markUnmetRequirements(mapped, opts);
       return [mapped];
     };
     const transitItins = (data?.itineraries ?? []).flatMap(normalizeItinerary);
