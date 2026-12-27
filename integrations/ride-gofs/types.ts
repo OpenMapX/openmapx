@@ -24,6 +24,8 @@ export interface GofsFeedConfig {
   url: string;
   /** Present only when a credential has been stored for this feed. */
   auth?: GofsAuth;
+  /** The feed's place in the catalogue, lowest first. */
+  priority?: number;
 }
 
 /** Everything static a feed publishes, resolved through discovery. */
