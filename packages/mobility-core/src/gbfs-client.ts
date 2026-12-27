@@ -145,6 +145,8 @@ export interface GbfsSystemData {
   vehicles: GbfsVehicleStatus[];
   vehicleTypes: Map<string, GbfsVehicleType>;
   pricingPlans: Map<string, GbfsPricingPlan>;
+  /** A feed that tells where the vehicles are, or of which type, did not answer. */
+  incomplete?: boolean;
 }
 
 /**
@@ -321,5 +323,18 @@ export async function fetchGbfsSystem(
     });
   }
 
-  return { systemInfo, stations, stationStatuses, vehicles, vehicleTypes, pricingPlans };
+  const incomplete =
+    (stationInfoUrl !== null && !stInfoRes) ||
+    (vehicleStatusUrl !== null && !vStatusRes) ||
+    (vehicleTypesUrl !== null && !vTypesRes);
+
+  return {
+    systemInfo,
+    stations,
+    stationStatuses,
+    vehicles,
+    vehicleTypes,
+    pricingPlans,
+    incomplete,
+  };
 }

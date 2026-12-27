@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CacheClient } from "../src/cache.js";
+import { filterCatalogByBbox } from "../src/gbfs-catalog.js";
 import type { MobilityHttpTransport } from "../src/json-transport.js";
 
 const cache: CacheClient = {
@@ -90,5 +91,25 @@ describe("loadCatalog", () => {
       ]),
     );
     expect(entries.filter((entry) => entry.systemId === "voioslo")).toHaveLength(1);
+  });
+});
+
+describe("filterCatalogByBbox", () => {
+  const entries = ["IT", "SI", "NO", "ZZ"].map((countryCode) => ({
+    countryCode,
+    name: countryCode,
+    location: "",
+    systemId: countryCode,
+    url: "",
+    autoDiscoveryUrl: `https://example.test/${countryCode}/gbfs.json`,
+  }));
+  const countries = (south: number, west: number) =>
+    filterCatalogByBbox(entries, { south, west, north: south + 0.1, east: west + 0.1 }).map(
+      ({ countryCode }) => countryCode,
+    );
+
+  it("keeps the countries around a place, and those whose area is not known", () => {
+    expect(countries(46.05, 14.5)).toEqual(["IT", "SI", "ZZ"]);
+    expect(countries(59.9, 10.7)).toEqual(["NO", "ZZ"]);
   });
 });

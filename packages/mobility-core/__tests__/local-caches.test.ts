@@ -159,7 +159,7 @@ describe("GBFS coverage local cache", () => {
     expect((await client.probeSystem(entry(1)))?.systemData).toBeDefined();
   });
 
-  it("expires coverage exactly five minutes after completion without refreshing on hits", async () => {
+  it("expires coverage exactly one hour after completion without refreshing on hits", async () => {
     vi.useFakeTimers();
     const old = deferred<unknown>();
     let calls = 0;
@@ -171,7 +171,24 @@ describe("GBFS coverage local cache", () => {
     vi.advanceTimersByTime(60_000);
     old.resolve(discovery(entry(1).autoDiscoveryUrl));
     await pending;
-    vi.advanceTimersByTime(299_999);
+    vi.advanceTimersByTime(60 * 60_000 - 1);
+    expect((await client.probeSystem(entry(1)))?.systemData).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect((await client.probeSystem(entry(1)))?.systemData).toBeDefined();
+  });
+
+  it("asks a system again after five minutes when one of its feeds failed", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const client = createGbfsCatalogClient({
+      cache,
+      transport: transport(async (url) => {
+        if (url.endsWith("types.json")) throw new Error("offline");
+        return feeds(url);
+      }),
+    });
+    await client.probeSystem(entry(1));
+    vi.advanceTimersByTime(5 * 60_000 - 1);
     expect((await client.probeSystem(entry(1)))?.systemData).toBeUndefined();
     vi.advanceTimersByTime(1);
     expect((await client.probeSystem(entry(1)))?.systemData).toBeDefined();
@@ -215,6 +232,33 @@ describe("GBFS coverage local cache", () => {
     });
     expect(await client.probeSystem(entry(1))).toBeNull();
     expect((await client.probeSystem(entry(1)))?.systemData).toBeDefined();
+  });
+
+  it("rules a system out elsewhere, and for five minutes after a probe without an area", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let offline = false;
+    const client = createGbfsCatalogClient({
+      cache,
+      transport: transport(async (url) => {
+        if (offline) throw new Error("offline");
+        return feeds(url);
+      }),
+    });
+    const near = { south: 52.4, west: 13.3, north: 52.6, east: 13.5 };
+    const far = { south: 48, west: 9, north: 49, east: 10 };
+    expect(client.mayOperateIn(entry(1), far)).toBe(true);
+    await client.probeSystem(entry(1));
+    expect(client.mayOperateIn(entry(1), near)).toBe(true);
+    expect(client.mayOperateIn(entry(1), far)).toBe(false);
+
+    offline = true;
+    await client.probeSystem(entry(2));
+    expect(client.mayOperateIn(entry(2), near)).toBe(false);
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(client.mayOperateIn(entry(2), near)).toBe(true);
+    client.clearCache();
+    expect(client.mayOperateIn(entry(1), far)).toBe(true);
   });
 });
 
