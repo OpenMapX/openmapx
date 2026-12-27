@@ -1,5 +1,6 @@
 import { feedState } from "@openmapx/db-schema";
 import { type SQL, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { db } from "../../db/index.js";
 import { scrubSecretsOptional } from "../../utils/scrub-secrets.js";
 import type { DataExecutionContext } from "../execution/runtime.js";
@@ -20,32 +21,44 @@ import type { FeedDownloadFailure } from "./types.js";
 const FEED_STATE_WRITE_TIMEOUT_MS = 800;
 const openCircuits = new WeakSet<DataExecutionContext>();
 
+type FeedStateWriter = Pick<typeof db, "insert" | "delete">;
+
 /**
- * Run feed_state work under the breaker and timeout. Callers pass a lazy
- * factory so an open breaker rejects before any query starts; a timed-out
- * operation is not cancelled and may still complete in the background, also
- * after its job ended. That does no harm: it is one upsert of a feed's status,
- * which is displayed and read by the staleness alert.
+ * Bound the caller's wait even while the pool has no connection. PostgreSQL's
+ * statement timeout only starts on the server, so also check the deadline at
+ * admission and before commit. Throwing inside the transaction rolls back a
+ * late upsert or cleanup instead of changing the next sync's evidence.
  */
-async function withTimeout<T>(work: () => Promise<T>): Promise<T> {
+async function withTimeout(work: (tx: FeedStateWriter) => Promise<void>): Promise<void> {
   const run = dataExecutionWorkerContext();
   if (run && openCircuits.has(run)) {
     throw new Error("feed_state writes disabled (previous write failed)");
   }
+  const deadline = performance.now() + FEED_STATE_WRITE_TIMEOUT_MS;
+  const timeout = new Error(`feed_state write timed out after ${FEED_STATE_WRITE_TIMEOUT_MS}ms`);
+  let expired = false;
+  const assertActive = () => {
+    if (expired || performance.now() >= deadline) throw timeout;
+    run?.signal?.throwIfAborted();
+  };
   let timer: NodeJS.Timeout | undefined;
   try {
-    const promise = work();
-    // Attach a passive catch handler so a delayed connection failure after the
-    // timeout has fired does not surface as an unhandled rejection.
-    promise.catch(() => {});
-    return await Promise.race([
-      promise,
-      new Promise<T>((_resolve, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(new Error(`feed_state write timed out after ${FEED_STATE_WRITE_TIMEOUT_MS}ms`)),
-          FEED_STATE_WRITE_TIMEOUT_MS,
+    const database = run?.sql ? drizzle(run.sql) : db;
+    await Promise.race([
+      database.transaction(async (tx) => {
+        assertActive();
+        await tx.execute(
+          sql`SELECT set_config('statement_timeout', ${String(FEED_STATE_WRITE_TIMEOUT_MS)}, true)`,
         );
+        assertActive();
+        await work(tx);
+        assertActive();
+      }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          reject(timeout);
+        }, FEED_STATE_WRITE_TIMEOUT_MS);
       }),
     ]);
   } catch (err) {
@@ -121,8 +134,8 @@ function chunkItems<T>(items: readonly T[], chunkSize: number): T[][] {
 export async function recordFetchOutcome(outcome: FetchOutcome): Promise<void> {
   const now = new Date();
   if (outcome.ok) {
-    await withTimeout(() =>
-      upsertFeedState({
+    await withTimeout((tx) =>
+      upsertFeedState(tx, {
         region: outcome.region,
         name: outcome.name,
         values: {
@@ -135,8 +148,8 @@ export async function recordFetchOutcome(outcome: FetchOutcome): Promise<void> {
   } else {
     // Failed fetch: leave `lastFetchedAt` alone so the 48h staleness check
     // still fires. Mark status as `failed` for the admin UI.
-    await withTimeout(() =>
-      upsertFeedState({
+    await withTimeout((tx) =>
+      upsertFeedState(tx, {
         region: outcome.region,
         name: outcome.name,
         values: { status: "failed" },
@@ -175,8 +188,8 @@ export async function recordFetchOutcomes(outcomes: readonly FetchOutcome[]): Pr
     }
   }
   for (const chunk of chunkItems(succeeded, FEED_STATE_BATCH_SIZE)) {
-    await withTimeout(() =>
-      upsertFeedStateBatch(chunk, {
+    await withTimeout((tx) =>
+      upsertFeedStateBatch(tx, chunk, {
         lastFetchedAt: sql`excluded.last_fetched_at`,
         hash: sql`excluded.hash`,
         status: sql`excluded.status`,
@@ -184,8 +197,8 @@ export async function recordFetchOutcomes(outcomes: readonly FetchOutcome[]): Pr
     );
   }
   for (const chunk of chunkItems(failed, FEED_STATE_BATCH_SIZE)) {
-    await withTimeout(() =>
-      upsertFeedStateBatch(chunk, {
+    await withTimeout((tx) =>
+      upsertFeedStateBatch(tx, chunk, {
         status: sql`excluded.status`,
       }),
     );
@@ -200,8 +213,8 @@ export async function recordFetchOutcomes(outcomes: readonly FetchOutcome[]): Pr
 export async function recordValidateOutcome(outcome: ValidateOutcome): Promise<void> {
   const validationMessage = scrubSecretsOptional(outcome.message) ?? null;
   if (outcome.ok) {
-    await withTimeout(() =>
-      upsertFeedState({
+    await withTimeout((tx) =>
+      upsertFeedState(tx, {
         region: outcome.region,
         name: outcome.name,
         values: {
@@ -214,8 +227,8 @@ export async function recordValidateOutcome(outcome: ValidateOutcome): Promise<v
     );
     return;
   }
-  await withTimeout(() =>
-    upsertFeedState({
+  await withTimeout((tx) =>
+    upsertFeedState(tx, {
       region: outcome.region,
       name: outcome.name,
       values: {
@@ -263,8 +276,8 @@ export async function recordValidateOutcomes(outcomes: readonly ValidateOutcome[
     }
   }
   for (const chunk of chunkItems(succeeded, FEED_STATE_BATCH_SIZE)) {
-    await withTimeout(() =>
-      upsertFeedStateBatch(chunk, {
+    await withTimeout((tx) =>
+      upsertFeedStateBatch(tx, chunk, {
         validationStatus: sql`excluded.validation_status`,
         validationMessage: sql`excluded.validation_message`,
         consecutiveFailures: sql`excluded.consecutive_failures`,
@@ -273,8 +286,8 @@ export async function recordValidateOutcomes(outcomes: readonly ValidateOutcome[
     );
   }
   for (const chunk of chunkItems(failed, FEED_STATE_BATCH_SIZE)) {
-    await withTimeout(() =>
-      upsertFeedStateBatch(chunk, {
+    await withTimeout((tx) =>
+      upsertFeedStateBatch(tx, chunk, {
         validationStatus: sql`excluded.validation_status`,
         validationMessage: sql`excluded.validation_message`,
         status: sql`excluded.status`,
@@ -303,8 +316,8 @@ interface UpsertArgs {
 }
 
 /** One statement keyed on `(region, name)`: inserts the row or updates the given columns. */
-async function upsertFeedState(args: UpsertArgs): Promise<void> {
-  await db
+async function upsertFeedState(tx: FeedStateWriter, args: UpsertArgs): Promise<void> {
+  await tx
     .insert(feedState)
     .values({ region: args.region, name: args.name, ...args.values })
     .onConflictDoUpdate({
@@ -315,10 +328,11 @@ async function upsertFeedState(args: UpsertArgs): Promise<void> {
 
 /** One multi-row statement keyed on `(region, name)` for a deduplicated chunk. */
 async function upsertFeedStateBatch(
+  tx: FeedStateWriter,
   rows: Array<FeedStateKey & FeedStateValues>,
   set: Partial<Record<keyof FeedStateValues, SQL>>,
 ): Promise<void> {
-  await db
+  await tx
     .insert(feedState)
     .values(rows)
     .onConflictDoUpdate({
@@ -361,8 +375,8 @@ export async function recordPromotedSource(source: {
   region: string;
   name: string;
 }): Promise<void> {
-  await withTimeout(() =>
-    upsertFeedState({
+  await withTimeout((tx) =>
+    upsertFeedState(tx, {
       region: source.region.toLowerCase(),
       name: source.name.toLowerCase(),
       values: { lastImportedAt: new Date(), status: "active" },
@@ -380,8 +394,8 @@ export async function removeUnpromotedFeeds(
 ): Promise<void> {
   if (promoted.length === 0) return;
   const keys = promoted.map(({ region, name }) => [region.toLowerCase(), name.toLowerCase()]);
-  await withTimeout(async () => {
-    await db.delete(feedState).where(sql`(${feedState.region}, ${feedState.name}) NOT IN ${keys}`);
+  await withTimeout(async (tx) => {
+    await tx.delete(feedState).where(sql`(${feedState.region}, ${feedState.name}) NOT IN ${keys}`);
   });
 }
 
@@ -405,8 +419,8 @@ export async function recordPromotedSources(sources: readonly FeedStateKey[]): P
     status: "active",
   }));
   for (const chunk of chunkItems(rows, FEED_STATE_BATCH_SIZE)) {
-    await withTimeout(() =>
-      upsertFeedStateBatch(chunk, {
+    await withTimeout((tx) =>
+      upsertFeedStateBatch(tx, chunk, {
         lastImportedAt: sql`excluded.last_imported_at`,
         status: sql`excluded.status`,
       }),

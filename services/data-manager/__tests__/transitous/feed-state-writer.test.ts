@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => {
   const state = {
+    acquire: (): Promise<void> => Promise.resolve(),
+    commits: 0,
     deletes: [] as unknown[],
     upserts: [] as Array<{
       values: Record<string, unknown> | Array<Record<string, unknown>>;
@@ -35,8 +37,9 @@ const mocks = vi.hoisted(() => {
   return { state, lazy };
 });
 
-vi.mock("../../src/db/index.js", () => ({
-  db: {
+vi.mock("../../src/db/index.js", () => {
+  const tx = {
+    execute: async () => {},
     delete: () => ({
       where: (condition: unknown) =>
         mocks.lazy(() => {
@@ -60,8 +63,17 @@ vi.mock("../../src/db/index.js", () => ({
         }),
       };
     },
-  },
-}));
+  };
+  return {
+    db: {
+      async transaction(work: (transaction: typeof tx) => Promise<void>) {
+        await mocks.state.acquire();
+        await work(tx);
+        mocks.state.commits++;
+      },
+    },
+  };
+});
 
 import { feedState } from "@openmapx/db-schema";
 import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
@@ -82,10 +94,20 @@ const CIRCUIT_OPEN = "feed_state writes disabled (previous write failed)";
 const state = mocks.state;
 
 function resetState(): void {
+  state.acquire = () => Promise.resolve();
+  state.commits = 0;
   state.upserts.length = 0;
   state.deletes.length = 0;
   state.gate = () => Promise.resolve();
   state.insertThrows = undefined;
+}
+
+function pendingQuery() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function queryCount(): number {
@@ -281,6 +303,39 @@ describe("circuit breaker admission", () => {
     expect(queryCount()).toBe(0);
   });
 
+  it("never issues a stale delete when a connection arrives after timeout", async () => {
+    vi.useFakeTimers();
+    const connection = pendingQuery();
+    state.acquire = () => connection.promise;
+    const removal = expect(
+      inRun(() => removeUnpromotedFeeds([{ region: "de", name: "old" }])),
+    ).rejects.toThrow("timed out");
+    await Promise.all([removal, vi.advanceTimersByTimeAsync(800)]);
+    state.acquire = () => Promise.resolve();
+    run = {} as DataExecutionContext;
+    await inRun(() => recordPromotedSources([{ region: "de", name: "new" }]));
+    connection.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.deletes).toEqual([]);
+    expect(state.commits).toBe(1);
+  });
+
+  it.each(branches)("rolls back a late %s even after a new run succeeds", async (_label, call) => {
+    vi.useFakeTimers();
+    const pending = pendingQuery();
+    state.gate = () => pending.promise;
+    const timeout = expect(inRun(call)).rejects.toThrow("timed out");
+    await Promise.all([timeout, vi.advanceTimersByTimeAsync(800)]);
+    expect(queryCount()).toBe(1);
+
+    state.gate = () => Promise.resolve();
+    run = {} as DataExecutionContext;
+    await inRun(() => recordPromotedSources([{ region: "de", name: "new" }]));
+    pending.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.commits).toBe(1);
+  });
+
   it("times out after 800ms, admits nothing later, and absorbs the late rejection", async () => {
     vi.useFakeTimers();
     let rejectFirst: (reason: Error) => void = () => {};
@@ -309,7 +364,7 @@ describe("circuit breaker admission", () => {
     );
     expect(queryCount()).toBe(1);
 
-    // The timed-out operation is not cancelled; its eventual failure must stay handled.
+    // The transaction can still reject after the caller has timed out.
     rejectFirst(new Error("late connection failure"));
     await vi.advanceTimersByTimeAsync(0);
     expect(queryCount()).toBe(1);
