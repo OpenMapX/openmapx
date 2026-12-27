@@ -336,6 +336,29 @@ describe("saved-place membership intent", () => {
       });
     },
   );
+  it.each(["cancel", "remove", "leave"])("asks before a note is lost: %s", async (choice) => {
+    const fixture = setup(true);
+    fixture.rows[0] = { ...row, note: "Table by the window" };
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    await userEvent.click(screen.getByText("Trip"));
+
+    const question = await screen.findByText("saved.removePlaceNoteConfirm");
+    expect(screen.getByText("saved.removePlaceTitle")).toBeInTheDocument();
+    expect(fixture.remove).not.toHaveBeenCalled();
+    if (choice === "remove") {
+      await userEvent.click(screen.getByRole("button", { name: "saved.removePlaceAction" }));
+      await waitFor(() => expect(fixture.rows).toHaveLength(0));
+      await waitFor(() => expect(question).not.toBeInTheDocument());
+      expect(screen.getByRole("checkbox")).not.toBeChecked();
+      return;
+    }
+    if (choice === "cancel")
+      await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    else await reopen(fixture);
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
   it("saves again when the user reselects a list during a pending delete", async () => {
     const fixture = setup(true);
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());

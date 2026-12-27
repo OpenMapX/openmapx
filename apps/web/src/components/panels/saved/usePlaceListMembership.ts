@@ -5,6 +5,7 @@ import {
   expectedOwner,
   matchesSavedPlace,
   type Place,
+  type SavedPlace,
   savedCheckKey,
   savedPlaceIds,
   savedPlaceKey,
@@ -29,9 +30,16 @@ interface PendingMembershipOp {
   running: boolean;
 }
 
+interface NoteQuestion {
+  /** The saved entry whose note would be lost. */
+  entry: SavedPlace;
+  answer: (remove: boolean) => void;
+}
+
 /**
  * Serializes per-list save/remove mutations for a place while reconciling
- * optimistic checkbox state with server membership queries.
+ * optimistic checkbox state with server membership queries. Leaving a list deletes
+ * the note written there, so the caller asks `noteQuestion` first.
  */
 export function usePlaceListMembership(
   open: boolean,
@@ -49,6 +57,8 @@ export function usePlaceListMembership(
   const [checkedLists, setCheckedLists] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
   const operations = useRef(new Map<string, PendingMembershipOp>());
+  const [noteQuestions, setNoteQuestions] = useState<NoteQuestion[]>([]);
+  const openQuestions = useRef<NoteQuestion[]>([]);
   const displayedPlace = useRef(placeKey);
   displayedPlace.current = placeKey;
   const mounted = useRef(true);
@@ -59,6 +69,31 @@ export function usePlaceListMembership(
       mounted.current = false;
     };
   }, []);
+
+  const mayLoseNote = useCallback(
+    (entry: SavedPlace) =>
+      new Promise<boolean>((resolve) => {
+        const question: NoteQuestion = {
+          entry,
+          answer: (remove) => {
+            openQuestions.current = openQuestions.current.filter((other) => other !== question);
+            if (mounted.current) setNoteQuestions(openQuestions.current);
+            resolve(remove);
+          },
+        };
+        openQuestions.current = [...openQuestions.current, question];
+        setNoteQuestions(openQuestions.current);
+      }),
+    [],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a question ends with the dialog and place it was asked for
+  useEffect(
+    () => () => {
+      for (const question of openQuestions.current) question.answer(false);
+    },
+    [open, placeKey],
+  );
 
   useEffect(() => {
     const checked = new Set(savedInListIds ?? []);
@@ -130,13 +165,19 @@ export function usePlaceListMembership(
                   const exact = matches.filter((p) => p.placeId === capturedKey);
                   const candidates = exact.length ? exact : matches;
                   if (candidates.length > 1) throw new Error("Ambiguous saved place");
-                  current.savedId = candidates[0]?.id ?? null;
-                  if (!current.savedId) {
+                  const entry = candidates[0];
+                  if (!entry) {
                     current.present = false;
                     continue;
                   }
                   // A reselect while resolving an existing row needs no deletion.
                   if (current.desired) continue;
+                  if (entry.note && !(await mayLoseNote(entry))) {
+                    current.desired = true;
+                    updateCheckbox(true);
+                    continue;
+                  }
+                  current.savedId = entry.id;
                 }
                 await removePlaceMutation.mutateAsync(current.savedId);
                 current.savedId = null;
@@ -186,6 +227,7 @@ export function usePlaceListMembership(
       savePlaceMutation,
       removePlaceMutation,
       onWriteError,
+      mayLoseNote,
     ],
   );
 
@@ -200,5 +242,5 @@ export function usePlaceListMembership(
     [placeKey, checkedLists, setMembership, onWriteError],
   );
 
-  return { checkedLists, setMembership, handleToggle };
+  return { checkedLists, setMembership, handleToggle, noteQuestion: noteQuestions[0] ?? null };
 }
