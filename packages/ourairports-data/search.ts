@@ -42,16 +42,93 @@ const RANK_NAME_PREFIX = 1;
 const RANK_NAME_WORD = 2;
 const RANK_KEYWORD_MATCH = 3;
 
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+
+// Lookup table for ASCII word characters (0-9, A-Z, a-z), matching `/[\p{L}\p{N}]/u` for code < 128.
+const ASCII_WORD_CHAR = new Uint8Array(128);
+for (let c = 48; c <= 57; c++) ASCII_WORD_CHAR[c] = 1;
+for (let c = 65; c <= 90; c++) ASCII_WORD_CHAR[c] = 1;
+for (let c = 97; c <= 122; c++) ASCII_WORD_CHAR[c] = 1;
+
+function isWordCharAt(text: string, idx: number): boolean {
+  const code = text.charCodeAt(idx);
+  if (code < 128) return ASCII_WORD_CHAR[code] === 1;
+  // Fall back to Unicode regex on the exact UTF-16 code unit `text.charAt(idx)` so
+  // non-ASCII letters/digits and lone surrogates behave identically to `/[\p{L}\p{N}]/u`.
+  return WORD_CHAR_RE.test(text.charAt(idx));
+}
+
+function startsAWordFrom(text: string, query: string, firstAt: number): boolean {
+  for (let at = firstAt; at !== -1; at = text.indexOf(query, at + 1)) {
+    if (at === 0 || !isWordCharAt(text, at - 1)) return true;
+  }
+  return false;
+}
+
 /**
  * True when `query` begins a word of `text` (both lowercase). A query in the
  * middle of a word ("coffee" in "Coffeen") is a spelling coincidence, not a
  * reference to the airport.
  */
 function startsAWord(text: string, query: string): boolean {
-  for (let at = text.indexOf(query); at !== -1; at = text.indexOf(query, at + 1)) {
-    if (at === 0 || !/[\p{L}\p{N}]/u.test(text.charAt(at - 1))) return true;
+  const firstAt = text.indexOf(query);
+  return firstAt !== -1 && startsAWordFrom(text, query, firstAt);
+}
+
+function prefix2Key(c0: number, c1: number): number {
+  return (c0 << 16) | c1;
+}
+
+const ASCII_PREFIX3_SPACE = 1 << 21; // 2^21 = 2,097,152 (disjoint from 21-bit ASCII SMI keys)
+
+function prefix3Key(c0: number, c1: number, c2: number): number {
+  if ((c0 | c1 | c2) < 128) {
+    return (c0 << 14) | (c1 << 7) | c2;
   }
-  return false;
+  return c0 * 4294967296 + c1 * 65536 + c2 + ASCII_PREFIX3_SPACE;
+}
+
+/**
+ * Index every word-start position in `text` (matching `startsAWord`'s boundary condition)
+ * into 2-char and 3-char prefix posting lists. Entries are indexed in strictly ascending
+ * index order, so checking the tail of each posting list deduplicates in O(1).
+ */
+function indexWordStartPrefixes(
+  text: string,
+  entryIdx: number,
+  byPrefix2: Map<number, number[]>,
+  byPrefix3: Map<number, number[]>,
+): void {
+  const len = text.length;
+  if (len < 2) return;
+  const limit2 = len - 1;
+  const limit3 = len - 2;
+  let prevIsWord = false;
+  for (let pos = 0; pos < limit2; pos++) {
+    const c0 = text.charCodeAt(pos);
+    const isWord = c0 < 128 ? ASCII_WORD_CHAR[c0] === 1 : WORD_CHAR_RE.test(text.charAt(pos));
+    // `queryMatches` trims leading whitespace, so a query can never begin with ASCII whitespace.
+    if (!prevIsWord && c0 !== 32 && (c0 > 13 || c0 < 9)) {
+      const c1 = text.charCodeAt(pos + 1);
+      const k2 = prefix2Key(c0, c1);
+      const list2 = byPrefix2.get(k2);
+      if (list2 === undefined) {
+        byPrefix2.set(k2, [entryIdx]);
+      } else if (list2[list2.length - 1] !== entryIdx) {
+        list2.push(entryIdx);
+      }
+      if (pos < limit3) {
+        const k3 = prefix3Key(c0, c1, text.charCodeAt(pos + 2));
+        const list3 = byPrefix3.get(k3);
+        if (list3 === undefined) {
+          byPrefix3.set(k3, [entryIdx]);
+        } else if (list3[list3.length - 1] !== entryIdx) {
+          list3.push(entryIdx);
+        }
+      }
+    }
+    prevIsWord = isWord;
+  }
 }
 
 interface IndexEntry {
@@ -67,21 +144,32 @@ export function buildSearchIndex(records: AirportRecord[]): SearchIndex {
   // Codes someone types to mean an airport. GPS and local codes are filing
   // identifiers of small fields, and many are ordinary words ("BANK", "HBF").
   const byTypedCodeMap = new Map<string, AirportRecord>();
+  const byPrefix2 = new Map<number, number[]>();
+  const byPrefix3 = new Map<number, number[]>();
   const entries: IndexEntry[] = [];
-  for (const r of records) {
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    if (!r) continue;
     if (r.iata) byCodeMap.set(r.iata, r);
     if (r.icao) byCodeMap.set(r.icao, r);
     if (r.ident && !byCodeMap.has(r.ident)) byCodeMap.set(r.ident, r);
-    for (const code of [r.iata, r.icao, r.ident]) {
-      if (code && !byTypedCodeMap.has(code)) byTypedCodeMap.set(code, r);
-    }
+    if (r.iata && !byTypedCodeMap.has(r.iata)) byTypedCodeMap.set(r.iata, r);
+    if (r.icao && !byTypedCodeMap.has(r.icao)) byTypedCodeMap.set(r.icao, r);
+    if (r.ident && !byTypedCodeMap.has(r.ident)) byTypedCodeMap.set(r.ident, r);
     if (r.gpsCode && !byCodeMap.has(r.gpsCode)) byCodeMap.set(r.gpsCode, r);
     if (r.localCode && !byCodeMap.has(r.localCode)) byCodeMap.set(r.localCode, r);
+    const nameLower = r.name.toLowerCase();
+    const keywordsLower = r.keywords?.toLowerCase() ?? "";
+    const entryIdx = entries.length;
     entries.push({
       record: r,
-      nameLower: r.name.toLowerCase(),
-      keywordsLower: r.keywords?.toLowerCase() ?? "",
+      nameLower,
+      keywordsLower,
     });
+    indexWordStartPrefixes(nameLower, entryIdx, byPrefix2, byPrefix3);
+    if (keywordsLower.length >= 2) {
+      indexWordStartPrefixes(keywordsLower, entryIdx, byPrefix2, byPrefix3);
+    }
   }
 
   function queryMatches(q: string, limit = 10): AirportSearchMatch[] {
@@ -117,15 +205,21 @@ export function buildSearchIndex(records: AirportRecord[]): SearchIndex {
       seen.add(exact.id);
     }
 
-    for (const entry of entries) {
-      if (seen.has(entry.record.id)) continue;
+    const matchLimit = limit * 20;
+    const queryLen = queryLower.length;
+    const visitEntry = (entry: IndexEntry): boolean => {
+      if (seen.size > 0 && seen.has(entry.record.id)) return false;
       let rank: number | null = null;
       let matchedValue = entry.record.name;
-      if (entry.nameLower.startsWith(queryLower)) {
+      const nameAt = entry.nameLower.length >= queryLen ? entry.nameLower.indexOf(queryLower) : -1;
+      if (nameAt === 0) {
         rank = RANK_NAME_PREFIX;
-      } else if (startsAWord(entry.nameLower, queryLower)) {
+      } else if (nameAt !== -1 && startsAWordFrom(entry.nameLower, queryLower, nameAt)) {
         rank = RANK_NAME_WORD;
-      } else if (startsAWord(entry.keywordsLower, queryLower)) {
+      } else if (
+        entry.keywordsLower.length >= queryLen &&
+        startsAWord(entry.keywordsLower, queryLower)
+      ) {
         const keyword = entry.record.keywords
           ?.split(",")
           .map((value) => value.trim())
@@ -150,14 +244,47 @@ export function buildSearchIndex(records: AirportRecord[]): SearchIndex {
         });
         seen.add(entry.record.id);
       }
-      if (ranked.length >= limit * 20) break;
+      return ranked.length >= matchLimit;
+    };
+
+    if (queryLower.length >= 3) {
+      const candidates = byPrefix3.get(
+        prefix3Key(queryLower.charCodeAt(0), queryLower.charCodeAt(1), queryLower.charCodeAt(2)),
+      );
+      if (candidates) {
+        for (let i = 0; i < candidates.length; i++) {
+          const entryIdx = candidates[i];
+          if (entryIdx === undefined) continue;
+          const entry = entries[entryIdx];
+          if (entry && visitEntry(entry)) break;
+        }
+      }
+    } else if (queryLower.length === 2) {
+      const candidates = byPrefix2.get(
+        prefix2Key(queryLower.charCodeAt(0), queryLower.charCodeAt(1)),
+      );
+      if (candidates) {
+        for (let i = 0; i < candidates.length; i++) {
+          const entryIdx = candidates[i];
+          if (entryIdx === undefined) continue;
+          const entry = entries[entryIdx];
+          if (entry && visitEntry(entry)) break;
+        }
+      }
+    } else {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (entry && visitEntry(entry)) break;
+      }
     }
 
-    ranked.sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank;
-      if (a.typeRank !== b.typeRank) return a.typeRank - b.typeRank;
-      return a.match.record.name.localeCompare(b.match.record.name);
-    });
+    if (ranked.length > 1) {
+      ranked.sort((a, b) => {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        if (a.typeRank !== b.typeRank) return a.typeRank - b.typeRank;
+        return a.match.record.name.localeCompare(b.match.record.name);
+      });
+    }
     return ranked.slice(0, limit).map(({ match }) => match);
   }
 
