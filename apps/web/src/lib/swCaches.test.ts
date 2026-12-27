@@ -226,6 +226,7 @@ describe("navigation cache policy", () => {
       networkOnly: async () => {
         throw new TypeError("offline");
       },
+      matchOfflineApp: async () => new Response("kept map"),
       matchOffline: async (url, options) => {
         matches.push({ url, ignoreSearch: options.ignoreSearch });
         return offline;

@@ -34,7 +34,11 @@ During a trip, the phone keeps guiding you. If tracking has stopped, choose **Re
 
 ### Browser storage
 
-A browser needs a connection to open OpenMapX, also when you installed it as an app. Open it before you lose reception and keep the tab open: downloaded areas and the route you planned stay available there.
+Once you have downloaded an area, the browser also opens OpenMapX without a connection, whether you installed it as an app or not. Right after the download it saves a copy of the app, about 15 MB, and renews it when you open OpenMapX with a connection. Before you lose reception, check that **Offline maps** says **OpenMapX opens in this browser without a connection**. If the copy could not be saved, free some space and choose **Try again**. An instance that asks for a sign-in before it shows the map cannot be saved. Removing the last area removes the copy.
+
+Without a connection the map opens on a downloaded area, and you can search your areas. You appear signed out until you are back online, and settings and shared links do not open. A route you planned stays only in the tab where you planned it, so keep that tab open.
+
+Without a downloaded area, a browser cannot open OpenMapX offline. Open it before you lose reception and keep the tab open.
 
 If you cannot remove an area, check whether another tab is downloading it. Wait for the download to finish or choose **Pause** in that tab, then try removing the area again.
 

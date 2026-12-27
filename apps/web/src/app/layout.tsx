@@ -14,6 +14,7 @@ import "./globals.css";
 import { headers } from "next/headers";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { FileOpenHandler } from "@/components/pwa/FileOpenHandler";
+import { OfflineAppRequest } from "@/components/pwa/OfflineAppRequest";
 import { PersistentStorageRequest } from "@/components/pwa/PersistentStorageRequest";
 import { SwUpdateNotice } from "@/components/pwa/SwUpdateNotice";
 import { InstallPromptCapture } from "@/components/pwa/useInstallPrompt";
@@ -89,6 +90,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                   <SwUpdateNotice />
                   <InstallPromptCapture />
                   <PersistentStorageRequest />
+                  <OfflineAppRequest />
                   <FileOpenHandler />
                   <NativeIntakeHandler />
                 </PhoneOnly>

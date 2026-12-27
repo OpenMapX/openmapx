@@ -3,6 +3,7 @@ import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import { IDBFactory } from "fake-indexeddb";
 import { CacheExpiration } from "serwist";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { KEEP_OFFLINE_APP_MESSAGE, keepOfflineApp as storeCopy } from "./offlineApp";
 import { LEGACY_DEFAULT_CACHES } from "./swCaches";
 
 type Listener = (event: unknown) => void;
@@ -37,10 +38,12 @@ beforeEach(async () => {
   vi.stubGlobal("clients", { claim: vi.fn() });
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("__SW_BUILD_ID__", "test");
+  vi.stubGlobal("__SW_BUILD_FILES__", ["/_next/static/chunks/app.js", "/_next/static/panel.js"]);
   vi.stubGlobal("__MAPLIBRE_VERSION__", "1.0.0");
   vi.stubGlobal("skipWaiting", vi.fn());
   vi.stubGlobal("registration", { scope: `${location.origin}/` });
-  const urlOf = (key: Request | string) => (typeof key === "string" ? key : key.url);
+  const urlOf = (key: Request | string) =>
+    typeof key === "string" ? new URL(key, location.origin).href : key.url;
   vi.stubGlobal("caches", {
     keys: async () => [...stored.keys()],
     delete: async (name: string) => stored.delete(name),
@@ -121,6 +124,21 @@ it.each([
   expect(await cachesHolding(path)).toEqual({ handled: true, names: [name] });
 });
 
+it("neither keeps nor uses a page that a proxy gave for a file", async () => {
+  const signIn = () => new Response("sign in", { headers: { "Content-Type": "text/html" } });
+  const path = "/_next/static/panel.js";
+  const url = `${location.origin}${path}`;
+  const files = CACHE_STORAGE_NAMES.staticAssets;
+  serve({ [path]: signIn });
+  await dispatch(new WorkerEvent("fetch", new Request(url)));
+  expect(stored.get(files)?.has(url)).toBeFalsy();
+
+  serve({ "/": () => mapPage("map"), ...buildFiles });
+  await keepOfflineApp(true);
+  stored.set(files, new Map([[url, signIn()]]));
+  expect(await openOffline(path)).toBe("panel");
+});
+
 it("asks for any other API answer without storing it", async () => {
   const path = "/api/integrations/overlay-sun-time/other";
   expect(await cachesHolding(path)).toEqual({ handled: true, names: [] });
@@ -171,4 +189,152 @@ it("removes what earlier workers stored through the default rules", async () => 
   for (const name of LEGACY_DEFAULT_CACHES) expect(stored.has(name), name).toBe(false);
   expect(stored.has(CACHE_STORAGE_NAMES.staticAssets)).toBe(true);
   expect(await expiration.isURLExpired(url)).toBe(true);
+});
+
+/** The network as the worker sees it: the server's answers, or none without a connection. */
+function serve(answers: Record<string, () => Response> | null) {
+  const network = vi.fn(async (input: Request | string, _init?: RequestInit) => {
+    const { pathname } = new URL(typeof input === "string" ? input : input.url, location.origin);
+    const answer = answers?.[pathname];
+    if (!answer) throw new TypeError("Failed to fetch");
+    return answer();
+  });
+  vi.stubGlobal("fetch", network);
+  return network;
+}
+
+const mapPage = (text: string, date = new Date()) => {
+  const html = `${text}<script src="/_next/static/chunks/app.js"></script>`;
+  return new Response(html, { headers: { "Cache-Control": "no-store", Date: date.toUTCString() } });
+};
+const buildFiles = {
+  "/_next/static/chunks/app.js": () => new Response("app"),
+  "/_next/static/panel.js": () => new Response("panel"),
+};
+
+/** Asks for the copy as a page does and returns what the worker answers. */
+async function keepOfflineApp(keep: boolean, language = "en") {
+  const data = { type: KEEP_OFFLINE_APP_MESSAGE, keep, language };
+  const port = { postMessage: vi.fn() };
+  await dispatch(Object.assign(new WorkerEvent("message"), { data, ports: [port] }));
+  return port.postMessage.mock.lastCall?.[0];
+}
+
+/** What a request gets without a connection. */
+async function openOffline(path: string, mode?: RequestMode) {
+  serve(null);
+  const request = new Request(new URL(path, location.origin));
+  if (mode) Object.defineProperty(request, "mode", { value: mode });
+  const event = new WorkerEvent("fetch", request);
+  let answer: Promise<Response> | undefined;
+  event.respondWith = (response) => {
+    answer = response;
+  };
+  await dispatch(event);
+  return answer?.then((response) => response.text());
+}
+
+function rememberOfflinePage() {
+  stored.set(
+    "openmapx:app-shell-test",
+    new Map([[`${location.origin}/offline`, new Response("offline page")]]),
+  );
+}
+
+it("opens the map without a connection from a copy that holds nothing of the account", async () => {
+  rememberOfflinePage();
+  const network = serve({ "/": () => mapPage("map"), ...buildFiles });
+  expect(await keepOfflineApp(true, "de")).toEqual({ kept: true });
+
+  expect(network).toHaveBeenCalledWith(
+    "/",
+    expect.objectContaining({ credentials: "omit", headers: { "Accept-Language": "de" } }),
+  );
+  expect(await openOffline("/?q=Berlin", "navigate")).toContain("map");
+  // The panel's code was never loaded by a page.
+  expect(await openOffline("/_next/static/panel.js")).toBe("panel");
+  // Every other address needs content the copy does not have.
+  expect(await openOffline("/s/secret-token", "navigate")).toBe("offline page");
+
+  expect(await keepOfflineApp(false)).toEqual({ kept: false });
+  expect(await openOffline("/", "navigate")).toBe("offline page");
+});
+
+it("renews the copy once a day and for another language", async () => {
+  const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  serve({ "/": () => mapPage("yesterday", dayAgo), ...buildFiles });
+  await keepOfflineApp(true);
+  serve({ "/": () => mapPage("today") });
+  await keepOfflineApp(true);
+  expect(await openOffline("/", "navigate")).toContain("today");
+
+  const network = serve({});
+  await keepOfflineApp(true);
+  expect(network).not.toHaveBeenCalled();
+
+  serve({ "/": () => mapPage("heute"), ...buildFiles });
+  await keepOfflineApp(true, "de");
+  expect(await openOffline("/", "navigate")).toContain("heute");
+  expect([...stored.keys()].filter((name) => name.includes("offline-app"))).toHaveLength(1);
+});
+
+it.each([
+  [
+    "a file is missing",
+    {
+      "/": () => mapPage("new"),
+      ...buildFiles,
+      "/_next/static/panel.js": () => new Response("", { status: 404 }),
+    },
+  ],
+  [
+    "a proxy answers for a file with a page of its own",
+    {
+      "/": () => mapPage("new"),
+      ...buildFiles,
+      "/_next/static/panel.js": () =>
+        new Response("sign in", { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+    },
+  ],
+  [
+    "the server runs another build",
+    {
+      "/": () => mapPage('new<script src="/_next/static/chunks/other.js"></script>'),
+      ...buildFiles,
+    },
+  ],
+  ["the page asks for a sign-in", { "/": () => new Response("sign in") }],
+  ["the server fails", { "/": () => new Response("", { status: 502 }) }],
+] as [string, Record<string, () => Response>][])(
+  "keeps the previous copy while %s",
+  async (_name, answers) => {
+    rememberOfflinePage();
+    stored.set(
+      `${CACHE_STORAGE_NAMES.offlineAppPrefix}previous-en`,
+      new Map([[`${location.origin}/__openmapx/map`, new Response("previous")]]),
+    );
+    serve(answers);
+    expect(await keepOfflineApp(true)).toEqual({ kept: true });
+    expect(await openOffline("/", "navigate")).toBe("previous");
+  },
+);
+
+it("stops downloading once a file fails, and clears away what an earlier build left unfinished", async () => {
+  const unfinished = `${CACHE_STORAGE_NAMES.offlineAppPrefix}earlier-en`;
+  stored.set(unfinished, new Map([[`${location.origin}/_next/static/old.js`, new Response("")]]));
+  const network = serve({ "/": () => mapPage("new"), ...buildFiles });
+  const files = Array.from({ length: 40 }, (_, at) => `/_next/static/missing-${at}.js`);
+  const copy = storeCopy({
+    buildId: "test",
+    files: [...files, "/_next/static/chunks/app.js"],
+    language: "en",
+  });
+  await expect(copy).rejects.toThrow("Failed to fetch");
+
+  const asked = network.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(network).toHaveBeenCalledTimes(asked);
+  expect(asked).toBeLessThan(10);
+  expect(stored.has(unfinished)).toBe(false);
+  expect(await keepOfflineApp(true)).toEqual({ kept: true });
 });

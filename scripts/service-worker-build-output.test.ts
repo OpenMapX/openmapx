@@ -45,6 +45,7 @@ it("stamps two deployment identities into built public and standalone service wo
       execFileSync("sh", ["-c", copy], { cwd: temp, stdio: "pipe" });
       const built = readFileSync(join(temp, "public/sw.js"), "utf8");
       expect(built).toContain(id);
+      expect(built).toContain('"/_next/static/probe.js"');
       expect(readFileSync(join(temp, ".next/standalone/apps/web/public/sw.js"), "utf8")).toBe(
         built,
       );

@@ -3493,6 +3493,10 @@
     "offlineArchiveLimit": "Diese App kann bis zu 256 heruntergeladene Gebiete anzeigen. Aktualisiere die App, um die Dateien auf diesem Gerät zu verwalten.",
     "offlineListFailed": "Die heruntergeladenen Gebiete konnten nicht angezeigt werden. Prüfe den Speicherzugriff und versuche es erneut.",
     "noAreas": "Noch keine Offline-Bereiche.",
+    "offlineAppSaving": "OpenMapX wird in diesem Browser gespeichert, damit es sich ohne Verbindung öffnen lässt. Lass es so lange offen.",
+    "offlineAppSaved": "OpenMapX lässt sich in diesem Browser ohne Verbindung öffnen.",
+    "offlineAppFailed": "OpenMapX konnte in diesem Browser nicht gespeichert werden. Ohne Verbindung kannst du deine Gebiete nur in einem Tab nutzen, der schon offen ist.",
+    "offlineAppRetry": "Erneut versuchen",
     "downloading": "Lädt herunter…",
     "downloadSpeed": "{speed}/s",
     "removing": "Wird entfernt …",
@@ -3579,6 +3583,8 @@
     "backOnline": "Wieder online",
     "pageTitle": "Du bist offline",
     "pageDescription": "OpenMapX braucht zum Öffnen eine Verbindung. Ist es noch in einem anderen Tab offen, funktionieren deine heruntergeladenen Bereiche und die geplante Route dort weiter.",
+    "pageDescriptionWithMap": "Diese Seite braucht eine Verbindung. Die Karte mit deinen heruntergeladenen Bereichen öffnet sich auch ohne.",
+    "openMap": "Karte öffnen",
     "retry": "Erneut versuchen"
   },
   "updateMaintenance": {

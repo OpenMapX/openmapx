@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Privacy Policy
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Last updated: December 24, 2026
+        Last updated: December 27, 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="en" />
@@ -230,7 +230,8 @@ export default function PrivacyContent(props: PolicyProps) {
           </li>
           <li>
             <strong>Service Worker cache.</strong> Public app assets, fonts and local tiles can
-            remain. Local tiles expire after 30 days and extension files (
+            remain. While you have downloaded areas, the browser also keeps a copy of the app
+            without account data. Local tiles expire after 30 days and extension files (
             <code>openmapx:integration-files</code>) after 30 days without use. Downloads can
             survive sign-out. Remove areas separately on each device and for each server in the app.
             Browser cleanup after account deletion can fail and cannot clear other devices.
