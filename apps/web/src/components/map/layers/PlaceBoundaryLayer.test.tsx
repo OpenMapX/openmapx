@@ -1,3 +1,4 @@
+import type { AreaGeometry } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFakeMap, nth } from "@/test";
@@ -18,13 +19,14 @@ const selectedPlace = {
   id: "area:1",
   name: "Neuss",
   category: "region",
+  rawCategory: undefined as string | undefined,
   coordinates: [6.6879, 51.198] as [number, number],
   primaryScheme: "osm",
   address: "Neuss",
   boundingBox: undefined as number[] | undefined,
 };
 
-let boundary: { type: "Polygon"; coordinates: number[][][] };
+let boundary: AreaGeometry;
 const squareBoundary = {
   type: "Polygon" as const,
   coordinates: [
@@ -75,6 +77,7 @@ beforeEach(() => {
   boundary = squareBoundary;
   boundingBox = [6.6, 51.1, 6.8, 51.3];
   selectedPlace.boundingBox = undefined;
+  selectedPlace.rawCategory = undefined;
   unanswered = undefined;
   fitBounds.mockReset();
   flyTo.mockReset();
@@ -92,6 +95,37 @@ it("fits the boundary's own extent when the place carries no bounding box", () =
     ],
     60,
   );
+});
+
+it("draws every island but fits only the main group after a country search", () => {
+  selectedPlace.rawCategory = "place/country";
+  boundingBox = [-68, 12, 6.8, 51.3];
+  selectedPlace.boundingBox = boundingBox;
+  boundary = {
+    type: "MultiPolygon",
+    coordinates: [
+      squareBoundary.coordinates,
+      [
+        [
+          [-68, 12],
+          [-67.9, 12],
+          [-68, 12.1],
+          [-68, 12],
+        ],
+      ],
+    ],
+  };
+  const view = render(<PlaceBoundaryLayer />);
+  const data = fake.state.sources.get("place-boundary-source")?.data as GeoJSON.FeatureCollection;
+  expect(nth(data.features, 0).geometry).toEqual(boundary);
+  expect(fitBounds).toHaveBeenCalledExactlyOnceWith(
+    [
+      [6.6, 51.1],
+      [6.8, 51.3],
+    ],
+    60,
+  );
+  view.unmount();
 });
 
 it("leaves the camera alone when the search has shown the place", () => {

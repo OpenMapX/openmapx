@@ -19,6 +19,7 @@ import {
   launchExploreTextSearch,
   launchTextSearch,
 } from "@/lib/launchExplore";
+import { searchDisplayBounds } from "@/lib/placeDisplayBounds";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import type { StopSearchRequest } from "@/stores/stopSearchStore";
 import { findTransitStopPlace, type SearchAction } from "./searchAction";
@@ -86,9 +87,10 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
       break;
   }
   switch (target.kind) {
-    case "place":
-      if (target.place.boundingBox) {
-        const [west, south, east, north] = target.place.boundingBox;
+    case "place": {
+      const bounds = searchDisplayBounds(target.place);
+      if (bounds) {
+        const [west, south, east, north] = bounds;
         effects.fitBounds(
           [
             [west, south],
@@ -108,6 +110,7 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
       }
       openSidebar(PANEL.PLACE);
       return;
+    }
     case "stop": {
       const { stop } = target;
       if (target.flyTo) effects.flyTo(target.flyTo, PLACE_ZOOM);

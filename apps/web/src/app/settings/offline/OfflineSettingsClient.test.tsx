@@ -27,6 +27,7 @@ const mocks = (
     estimate: vi.fn(),
   };
   return {
+    place: vi.fn(),
     api,
     storage,
     downloadOfflinePackage: vi.fn(),
@@ -38,13 +39,11 @@ const mocks = (
   };
 });
 
-vi.mock("@openmapx/core", () => ({
-  createPlace: vi.fn(),
-  geoJsonBBox: vi.fn(),
-  idsFromPrimaryOrCoords: vi.fn(),
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
   useAutocomplete: () => ({ data: [], isFetching: false }),
   useDebounce: (value: string) => value,
-  usePlaceDetails: () => ({ data: undefined }),
+  usePlaceDetails: () => ({ data: mocks.place() }),
   useSession: () => mocks.session,
 }));
 
@@ -88,10 +87,16 @@ vi.mock("@/lib/offlineSearch", () => ({
 vi.mock("./AreaPickerMap", () => ({
   AreaPickerMap: ({
     onChange,
+    fitBbox,
   }: {
+    fitBbox: unknown;
     onChange: (bbox: { west: number; south: number; east: number; north: number }) => void;
   }) => (
-    <button type="button" onClick={() => onChange({ west: 13, south: 52, east: 14, north: 53 })}>
+    <button
+      type="button"
+      data-bounds={JSON.stringify(fitBbox)}
+      onClick={() => onChange({ west: 13, south: 52, east: 14, north: 53 })}
+    >
       Choose fixture area
     </button>
   ),
@@ -112,6 +117,7 @@ function renderSettings() {
 describe("OfflineSettingsClient download dialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.place.mockReset();
     mocks.session.data = { user: { id: "user-a" } };
     mocks.session.isPending = false;
     mocks.storage.list.mockResolvedValue([]);
@@ -131,6 +137,40 @@ describe("OfflineSettingsClient download dialog", () => {
             { once: true },
           );
         }),
+    );
+  });
+
+  it("frames the main group of islands in the offline area picker", async () => {
+    mocks.place.mockReturnValue({
+      boundingBox: [-68, 12, 7, 51],
+      boundary: {
+        type: "MultiPolygon",
+        coordinates: [
+          [
+            [
+              [6, 50],
+              [7, 50],
+              [7, 51],
+              [6, 50],
+            ],
+          ],
+          [
+            [
+              [-68, 12],
+              [-67.9, 12],
+              [-68, 12.1],
+              [-68, 12],
+            ],
+          ],
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: "Download a new area" }));
+    expect(await screen.findByRole("button", { name: "Choose fixture area" })).toHaveAttribute(
+      "data-bounds",
+      JSON.stringify({ west: 6, south: 50, east: 7, north: 51 }),
     );
   });
 
