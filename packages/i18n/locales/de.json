@@ -2327,14 +2327,13 @@
     "seamarks": "Seezeichen",
     "seamarksDescription": "Tonnen, Baken, Leuchtfeuer, Fahrrinnen",
     "depth": "Tiefen",
-    "depthDescription": "Bathymetrie & Höhenlinien",
-    "noaaCharts": "NOAA-Seekarten",
-    "noaaChartsDescription": "Offizielles US-Kartenraster",
-    "noaaChartsRegion": "Nur US-Gewässer",
+    "depthDescription": "Bathymetrie & Tiefenlinien",
+    "charts": "Amtliche Seekarten",
+    "chartsDescription": "USA und Norwegen",
     "harbors": "Häfen",
     "harborsDescription": "Marinas, Häfen, Ankerplätze",
     "tideStations": "Gezeitenstationen",
-    "tideStationsDescription": "NOAA-Pegel- und Gezeitenmarker",
+    "tideStationsDescription": "Pegel für Gezeiten, Wasserstand und Strömung",
     "stationFilterLabel": "Filter",
     "stationFilterAll": "Alle",
     "stationFilterTide": "Gezeiten",
@@ -2363,8 +2362,7 @@
     "facilityShower": "Duschen",
     "facilityLaundry": "Wäscherei",
     "facilityToilets": "Toiletten",
-    "facilityNone": "Noch keine Einrichtungen erfasst",
-    "outsideUsWaters": "Overlay aktivieren, um in US-Gewässern zu nutzen."
+    "facilityNone": "Noch keine Einrichtungen erfasst"
   },
   "tides": {
     "section": "Gezeiten",

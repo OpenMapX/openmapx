@@ -2328,13 +2328,12 @@
     "seamarksDescription": "Buoys, beacons, lights, fairways",
     "depth": "Depth",
     "depthDescription": "Bathymetry & contour lines",
-    "noaaCharts": "NOAA charts",
-    "noaaChartsDescription": "Official US chart raster",
-    "noaaChartsRegion": "US waters only",
+    "charts": "Official charts",
+    "chartsDescription": "USA and Norway",
     "harbors": "Harbours",
     "harborsDescription": "Marinas, ports, anchorages",
     "tideStations": "Tide stations",
-    "tideStationsDescription": "NOAA water-level & tide markers",
+    "tideStationsDescription": "Gauges for tide, water level and currents",
     "stationFilterLabel": "Filter",
     "stationFilterAll": "All",
     "stationFilterTide": "Tide",
@@ -2363,8 +2362,7 @@
     "facilityShower": "Showers",
     "facilityLaundry": "Laundry",
     "facilityToilets": "Toilets",
-    "facilityNone": "No facilities mapped yet",
-    "outsideUsWaters": "Toggle the overlay to enable in US waters."
+    "facilityNone": "No facilities mapped yet"
   },
   "tides": {
     "section": "Tides",

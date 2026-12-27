@@ -22,7 +22,7 @@ import { useContributorResolver } from "@/integration-api/overlay/useContributor
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { type HarborFeatureCollection, useNauticalStore } from "./store";
+import { useNauticalStore } from "./store";
 
 const SEAMARK_SOURCE = "openmapx-nautical-seamark-source";
 const SEAMARK_LAYER = "openmapx-nautical-seamark-layer";
@@ -45,6 +45,8 @@ const HARBOR_LABEL_LAYER = "openmapx-nautical-harbor-labels";
 const STATION_SOURCE = "openmapx-nautical-station-source";
 const STATION_CIRCLE_LAYER = "openmapx-nautical-station-circles";
 const STATION_LABEL_LAYER = "openmapx-nautical-station-labels";
+/** Harbours and stations are neither drawn nor requested below this zoom. */
+const MARKER_MIN_ZOOM = 6;
 /** Every layer this overlay adds, top-most first, and the sources they read. */
 const OWNED_LAYERS = [
   STATION_LABEL_LAYER,
@@ -351,9 +353,8 @@ export function NauticalLayer() {
   const showHarbors = useNauticalStore((s) => s.showHarbors);
   const showTideStations = useNauticalStore((s) => s.showTideStations);
   const tideStationFilter = useNauticalStore((s) => s.tideStationFilter);
-  const setHarbors = useNauticalStore((s) => s.setHarbors);
-  const setHarborsError = useNauticalStore((s) => s.setHarborsError);
-  const setLoading = useNauticalStore((s) => s.setLoading);
+  const setHarborsStatus = useNauticalStore((s) => s.setHarborsStatus);
+  const setStationsStatus = useNauticalStore((s) => s.setStationsStatus);
 
   useOverlayExclusion("nautical", layerVisible);
 
@@ -391,59 +392,67 @@ export function NauticalLayer() {
     }
     const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/stations?${params.toString()}`;
     if (stationsFetchKeyRef.current === url) return;
-    stationsFetchKeyRef.current = url;
     const request = beginStationRequest();
+    if (map.getZoom() < MARKER_MIN_ZOOM) {
+      stationsFetchKeyRef.current = null;
+      setStationsStatus("zoom");
+      return;
+    }
+    stationsFetchKeyRef.current = url;
+    setStationsStatus("loading");
     try {
       const res = await fetch(url, { signal: request.signal });
-      if (!request.isCurrent() || !res.ok) return;
-      const data = (await res.json()) as GeoJSON.FeatureCollection;
+      if (!request.isCurrent()) return;
+      if (!res.ok) {
+        setStationsStatus("unavailable");
+        return;
+      }
+      const data = (await res.json()) as GeoJSON.FeatureCollection & { partial?: true };
       if (!request.isCurrent()) return;
       publishStationGeoJson([{ sourceId: STATION_SOURCE, data }]);
+      setStationsStatus(data.partial ? "partial" : data.features.length === 0 ? "empty" : null);
     } catch {
-      // Silent: stations are decorative, never fatal.
+      if (request.isCurrent()) setStationsStatus("unavailable");
     }
-  }, [beginStationRequest, env.apiUrl, mapRef, publishStationGeoJson, tideStationFilter]);
+  }, [
+    beginStationRequest,
+    env.apiUrl,
+    mapRef,
+    publishStationGeoJson,
+    setStationsStatus,
+    tideStationFilter,
+  ]);
 
   const fetchHarbors = useCallback(async () => {
     const map = mapRef.current;
     if (!map) return;
     const b = map.getBounds();
     const zoom = Math.round(map.getZoom());
-    if (zoom < 6) {
-      setHarbors({ type: "FeatureCollection", features: [] });
-      return;
-    }
     const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbors?south=${b.getSouth()}&north=${b.getNorth()}&west=${b.getWest()}&east=${b.getEast()}&zoom=${zoom}`;
     if (harborsFetchKeyRef.current === url) return;
-    harborsFetchKeyRef.current = url;
     const request = beginHarborRequest();
-    setLoading(true);
+    if (map.getZoom() < MARKER_MIN_ZOOM) {
+      harborsFetchKeyRef.current = null;
+      setHarborsStatus("zoom");
+      return;
+    }
+    harborsFetchKeyRef.current = url;
+    setHarborsStatus("loading");
     try {
       const res = await fetch(url, { signal: request.signal });
       if (!request.isCurrent()) return;
       if (!res.ok) {
-        setHarborsError(true);
+        setHarborsStatus("unavailable");
         return;
       }
-      const data = (await res.json()) as HarborFeatureCollection;
+      const data = (await res.json()) as GeoJSON.FeatureCollection;
       if (!request.isCurrent()) return;
-      setHarbors(data);
-      setHarborsError(false);
       publishHarborGeoJson([{ sourceId: HARBOR_SOURCE, data }]);
+      setHarborsStatus(data.features.length === 0 ? "empty" : null);
     } catch {
-      if (request.isCurrent()) setHarborsError(true);
-    } finally {
-      if (request.isLatest()) setLoading(false);
+      if (request.isCurrent()) setHarborsStatus("unavailable");
     }
-  }, [
-    beginHarborRequest,
-    env.apiUrl,
-    mapRef,
-    publishHarborGeoJson,
-    setHarbors,
-    setHarborsError,
-    setLoading,
-  ]);
+  }, [beginHarborRequest, env.apiUrl, mapRef, publishHarborGeoJson, setHarborsStatus]);
 
   useMapStyleEffect(
     mapContext,
@@ -575,7 +584,7 @@ export function NauticalLayer() {
                 id: HARBOR_ICON_LAYER,
                 type: "symbol",
                 source: HARBOR_SOURCE,
-                minzoom: 6,
+                minzoom: MARKER_MIN_ZOOM,
                 layout: {
                   "icon-image": HARBOR_ICON_IMAGE_EXPR,
                   "icon-size": HARBOR_ICON_SIZE_EXPR,
@@ -630,7 +639,7 @@ export function NauticalLayer() {
                 id: STATION_CIRCLE_LAYER,
                 type: "circle",
                 source: STATION_SOURCE,
-                minzoom: 6,
+                minzoom: MARKER_MIN_ZOOM,
                 paint: {
                   "circle-radius": STATION_RADIUS_EXPR,
                   "circle-color": STATION_COLOR_BY_RANK,
@@ -797,8 +806,6 @@ export function NauticalLayer() {
             return "kartverket";
           case "pegel":
             return "pegel";
-          case "emodnet":
-            return "emodnet-sl";
           case "ioc":
             return "ioc";
           default:

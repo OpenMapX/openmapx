@@ -3209,21 +3209,6 @@
         "commercial": "conditional",
         "privacy": "https://www.unesco.org/en/legal-affairs/privacy-policy",
         "terms": "https://www.ioc-sealevelmonitoring.org/disclaimer.php"
-      },
-      {
-        "name": "EMODnet Physics",
-        "licenses": [
-          {
-            "text": "CC-BY-4.0",
-            "url": "https://creativecommons.org/licenses/by/4.0/"
-          }
-        ],
-        "credit": null,
-        "sent": "A request for the near-real-time sea-level station layer; no location or query parameters derived from the user are sent.",
-        "exposure": "server-only",
-        "commercial": "yes",
-        "privacy": "https://emodnet.ec.europa.eu/en/privacy-statement",
-        "terms": null
       }
     ]
   },

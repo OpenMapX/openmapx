@@ -103,3 +103,56 @@ describe("nautical chart coverage", () => {
     view.unmount();
   });
 });
+
+describe("nautical marker status", () => {
+  const station = {
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [3, 53] },
+    properties: { id: "a" },
+  };
+  const show = async (answer?: Response) => {
+    if (answer) vi.mocked(fetch).mockImplementation(async () => answer.clone());
+    useNauticalStore.setState({ showHarbors: true, showTideStations: true });
+    render(<NauticalLayer />, { wrapper: createQueryWrapper() });
+    await act(async () => {});
+    const { harborsStatus, stationsStatus } = useNauticalStore.getState();
+    return { harborsStatus, stationsStatus };
+  };
+
+  it("says that it is loading", async () => {
+    expect(await show()).toEqual({ harborsStatus: "loading", stationsStatus: "loading" });
+  });
+
+  it("says that the markers are not available", async () => {
+    expect(await show(new Response(null, { status: 502 }))).toEqual({
+      harborsStatus: "unavailable",
+      stationsStatus: "unavailable",
+    });
+  });
+
+  it("says that nothing is in this area, or nothing at all beside markers", async () => {
+    expect(await show(Response.json({ type: "FeatureCollection", features: [] }))).toEqual({
+      harborsStatus: "empty",
+      stationsStatus: "empty",
+    });
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ type: "FeatureCollection", features: [station] }),
+    );
+    await act(async () => panTo(OSLOFJORD));
+    expect(useNauticalStore.getState()).toMatchObject({
+      harborsStatus: null,
+      stationsStatus: null,
+    });
+  });
+
+  it("says that a gauge network did not answer", async () => {
+    const answer = { type: "FeatureCollection", features: [station], partial: true };
+    expect((await show(Response.json(answer))).stationsStatus).toBe("partial");
+  });
+
+  it("asks to zoom in instead of requesting markers that are not drawn", async () => {
+    fake.state.zoom = 5.9;
+    expect(await show()).toEqual({ harborsStatus: "zoom", stationsStatus: "zoom" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

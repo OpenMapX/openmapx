@@ -53,6 +53,8 @@ const NOAA_WMS_LAYER = "0"; // Default NOAAChartDisplay MapServer layer.
 
 const STATIONS_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — matches the catalog refresh window
 const MERGED_CATALOG_MEM_TTL_MS = 15 * 60 * 1000; // 15m generation-scoped in-memory freshness
+/** A network that is down is asked again after a minute, not on every move of the map. */
+const INCOMPLETE_CATALOG_MEM_TTL_MS = 60 * 1000;
 const MAX_STATION_FEATURES = 3000;
 const GRID_CELL_DEG = 4;
 const GRID_LAT_CELLS = 45; // 180 / 4
@@ -78,7 +80,7 @@ const _STATION_TYPE_RANK: Record<NoaaStationType, number> = {
  * GeoJSON properties shape for the merged multi-network station feed.
  *
  * `network` lets the click handler pick the right place scheme
- * (`coops`, `ca-iwls`, `kartverket`, `pegel`, `emodnet`, `ioc`) and lets the
+ * (`coops`, `ca-iwls`, `kartverket`, `pegel`, `ioc`) and lets the
  * legend color markers by network.
  */
 interface StationFeatureProperties {
@@ -106,6 +108,8 @@ type StationFeature = {
 interface StationFeatureCollection {
   type: "FeatureCollection";
   features: StationFeature[];
+  /** Set when a network did not answer, so its stations are missing. */
+  partial?: true;
 }
 
 const CAPABILITY_RANK: Record<TideStationCapability, number> = {
@@ -125,8 +129,7 @@ const NETWORK_BIT: Record<TideNetwork, number> = {
   "ca-iwls": 1 << 1,
   kartverket: 1 << 2,
   pegel: 1 << 3,
-  emodnet: 1 << 4,
-  ioc: 1 << 5,
+  ioc: 1 << 4,
 };
 
 type ContributorList = NonNullable<ContributingRecord["contributors"]>;
@@ -836,15 +839,23 @@ export function setup(ctx: IntegrationContext): void {
   });
 
   // Generation-scoped in-memory merged station catalog with singleflight
-  // coalescing. Only complete merges (zero unavailable networks) are cached;
-  // incomplete merges stay uncached so recovery is observed on the next request.
+  // coalescing. A merge missing a network is kept only briefly, so recovery is
+  // observed soon.
+  interface MergedCatalog {
+    index: StationSpatialIndex;
+    complete: boolean;
+  }
   let localCatalogCacheAvailable = !ctx.cache.onInvalidate;
   let catalogEpoch = 0;
-  let cachedMergedCatalog: { index: StationSpatialIndex; expiresAt: number } | null = null;
-  let inFlightMergedCatalog: {
-    epoch: number;
-    promise: Promise<{ index: StationSpatialIndex; complete: boolean }>;
-  } | null = null;
+  let cachedMergedCatalog: (MergedCatalog & { expiresAt: number }) | null = null;
+  let inFlightMergedCatalog: { epoch: number; promise: Promise<MergedCatalog> } | null = null;
+
+  const freshMergedCatalog = (): MergedCatalog | null =>
+    localCatalogCacheAvailable &&
+    cachedMergedCatalog !== null &&
+    Date.now() < cachedMergedCatalog.expiresAt
+      ? cachedMergedCatalog
+      : null;
 
   const clearMergedCatalog = () => {
     catalogEpoch += 1;
@@ -863,17 +874,9 @@ export function setup(ctx: IntegrationContext): void {
     unsubscribeCatalogInvalidation?.();
   });
 
-  const loadMergedCatalog = async (): Promise<{
-    index: StationSpatialIndex;
-    complete: boolean;
-  }> => {
-    if (
-      localCatalogCacheAvailable &&
-      cachedMergedCatalog !== null &&
-      Date.now() < cachedMergedCatalog.expiresAt
-    ) {
-      return { index: cachedMergedCatalog.index, complete: true };
-    }
+  const loadMergedCatalog = async (): Promise<MergedCatalog> => {
+    const fresh = freshMergedCatalog();
+    if (fresh) return fresh;
 
     if (inFlightMergedCatalog !== null && inFlightMergedCatalog.epoch === catalogEpoch) {
       return inFlightMergedCatalog.promise;
@@ -896,15 +899,13 @@ export function setup(ctx: IntegrationContext): void {
             unavailable: ["tide-predictions", "water-level", "currents-predictions"],
           }),
         ),
-        loadAllTideStations(ctx.http, ctx.cache, ctx.log, USER_AGENT).catch(
+        loadAllTideStations(ctx.http, ctx.cache, ctx.log).catch(
           (): { stations: MergedTideStation[]; unavailable: TideNetwork[] } => ({
             stations: [],
-            unavailable: ["ioc", "emodnet", "ca-iwls", "kartverket", "pegel"],
+            unavailable: ["ioc", "ca-iwls", "kartverket", "pegel"],
           }),
         ),
       ]);
-      // A merge missing a network that failed would hide its stations for the
-      // whole TTL; serve it, but cache only a complete one.
       const complete = noaa.unavailable.length === 0 && extra.unavailable.length === 0;
       const memo = createContributorMemoizer();
 
@@ -931,10 +932,12 @@ export function setup(ctx: IntegrationContext): void {
       const merged = dedupTideStations([...noaaMerged, ...extra.stations]);
       const index = buildStationSpatialIndex(merged, memo);
 
-      if (complete && localCatalogCacheAvailable && loadEpoch === catalogEpoch) {
+      if (localCatalogCacheAvailable && loadEpoch === catalogEpoch) {
         cachedMergedCatalog = {
           index,
-          expiresAt: Date.now() + MERGED_CATALOG_MEM_TTL_MS,
+          complete,
+          expiresAt:
+            Date.now() + (complete ? MERGED_CATALOG_MEM_TTL_MS : INCOMPLETE_CATALOG_MEM_TTL_MS),
         };
       }
       return { index, complete };
@@ -950,9 +953,9 @@ export function setup(ctx: IntegrationContext): void {
 
   // Tide / water-level / currents stations (viewport GeoJSON)
   //
-  // Merges six networks server-side: NOAA CO-OPS (US), DFO IWLS (Canada),
+  // Merges five networks server-side: NOAA CO-OPS (US), DFO IWLS (Canada),
   // Kartverket Sehavnivå (Norway), WSV Pegelonline (Germany coastal),
-  // EMODnet Physics (pan-Europe), IOC Sea Level Monitoring (global).
+  // IOC Sea Level Monitoring (global).
   // Stations within 500 m are deduped, keeping the higher-ranked network so
   // we don't double-render Halifax (NOAA + IWLS overlap) or Helgoland
   // (Pegel + IOC overlap). Each marker carries its `network` so the click
@@ -986,25 +989,27 @@ export function setup(ctx: IntegrationContext): void {
     const typeMask = computeTypeFilterMask(typeFilter);
     const networkMask = computeNetworkFilterMask(networkFilter);
 
-    if (
-      localCatalogCacheAvailable &&
-      cachedMergedCatalog !== null &&
-      Date.now() < cachedMergedCatalog.expiresAt
-    ) {
+    const answer = ({ index, complete }: MergedCatalog): StationFeatureCollection => {
       const collection = queryStationSpatialIndex(
-        cachedMergedCatalog.index,
+        index,
         { west, south, east, north },
         typeMask,
         networkMask,
       );
-      reply.header("Cache-Control", "public, max-age=3600");
-      reply.send(collection);
+      reply.header("Cache-Control", complete ? "public, max-age=3600" : "no-store");
+      reply.send(complete ? collection : { ...collection, partial: true });
+      return collection;
+    };
+
+    const fresh = freshMergedCatalog();
+    if (fresh) {
+      answer(fresh);
       return;
     }
 
     const k4 = (n: number) => Math.round(n * 10000) / 10000;
     const cacheKey = [
-      "stations:bbox-merged-contributors-v2",
+      "stations:bbox-merged-contributors-v3",
       k4(west),
       k4(south),
       k4(east),
@@ -1021,17 +1026,10 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     const writer = await captureCacheWriter(ctx.cache);
-    const { index, complete } = await loadMergedCatalog();
-    const collection = queryStationSpatialIndex(
-      index,
-      { west, south, east, north },
-      typeMask,
-      networkMask,
-    );
-
-    if (complete) await writer.set(cacheKey, collection, STATIONS_CACHE_TTL);
-    reply.header("Cache-Control", complete ? "public, max-age=3600" : "no-store");
-    reply.send(collection);
+    const catalog = await loadMergedCatalog();
+    const collection = answer(catalog);
+    // An answer missing a network would hide its stations for the whole TTL.
+    if (catalog.complete) await writer.set(cacheKey, collection, STATIONS_CACHE_TTL);
   });
 
   // (Helpers for the route handler above)
@@ -1063,7 +1061,7 @@ export function setup(ctx: IntegrationContext): void {
 
   function parseNetworks(raw: string | undefined): TideNetwork[] | undefined {
     if (!raw) return undefined;
-    const allowed: TideNetwork[] = ["noaa", "ca-iwls", "kartverket", "pegel", "emodnet", "ioc"];
+    const allowed: TideNetwork[] = ["noaa", "ca-iwls", "kartverket", "pegel", "ioc"];
     const out = raw
       .split(",")
       .map((s) => s.trim() as TideNetwork)

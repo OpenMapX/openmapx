@@ -1,8 +1,7 @@
 import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchJson, overpassQuery, loadStations, findNearestStation } = vi.hoisted(() => ({
-  fetchJson: vi.fn(),
+const { overpassQuery, loadStations, findNearestStation } = vi.hoisted(() => ({
   overpassQuery: vi.fn(),
   loadStations: vi.fn(),
   findNearestStation: vi.fn(),
@@ -10,7 +9,7 @@ const { fetchJson, overpassQuery, loadStations, findNearestStation } = vi.hoiste
 
 vi.mock("@openmapx/core", async (importActual) => {
   const actual = await importActual<typeof import("@openmapx/core")>();
-  return { ...actual, fetchJson, overpassQuery };
+  return { ...actual, overpassQuery };
 });
 
 vi.mock("@openmapx/noaa-coops-data", () => ({
@@ -85,7 +84,6 @@ describe("nautical routes", () => {
   const makeReply = createRecordingReply;
 
   beforeEach(() => {
-    fetchJson.mockReset();
     loadStations.mockReset();
     findNearestStation.mockReset();
     mockFetch = vi.fn();
@@ -95,6 +93,7 @@ describe("nautical routes", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -164,7 +163,6 @@ describe("nautical routes", () => {
           },
         ]),
       );
-      fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
       const { reply, result } = makeReply();
       await getRoute("/stations")(
@@ -196,8 +194,6 @@ describe("nautical routes", () => {
           },
         ]),
       );
-      // Non-NOAA networks all return empty (fetchJson) — kartverket uses raw fetch (stub 503).
-      fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
 
       const { reply, result } = makeReply();
@@ -259,7 +255,6 @@ describe("nautical routes", () => {
           { id: "wl-only", name: "W", lat: 42.1, lng: -71.1, types: ["water-level"] },
         ]),
       );
-      fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
 
       const { reply, result } = makeReply();
@@ -290,7 +285,6 @@ describe("nautical routes", () => {
       ctx = createMockIntegrationContext({ cache });
       setup(ctx);
       loadStations.mockResolvedValue(noaaCatalog([]));
-      fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
 
       const { reply, result } = makeReply();
@@ -303,7 +297,8 @@ describe("nautical routes", () => {
       expect(body.features.map((f) => f.properties.id)).toEqual(["with-types"]);
     });
 
-    it("serves but does not cache a merge while a network is unavailable, then caches the recovered one", async () => {
+    it("keeps a merge missing a network for a minute only, then caches the recovered one", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
       const cache = createFencedMemoryCache();
       let iwls: unknown = httpStatus(503);
       const http = fakeHttpClient(({ method, url }) => {
@@ -334,30 +329,31 @@ describe("nautical routes", () => {
           { id: "8443970", name: "Boston", lat: 42.3539, lng: -71.0503, types: ["water-level"] },
         ]),
       );
-      fetchJson.mockImplementation(async () => ({
-        features: [
-          {
-            geometry: { coordinates: [10, 54] },
-            properties: { platformcode: "EMO1", last_date_observation: "2020-01-01T00:00:00Z" },
-          },
-        ],
-      }));
       const query = { west: "-72", south: "41", east: "-70", north: "43" };
       const request = async () => {
         const { reply, result } = makeReply();
         await getRoute("/stations")(routeRequest({ query }), reply);
         return result as {
           status: number;
-          body: { features: Array<{ properties: { id: string } }> };
+          headers: Record<string, string>;
+          body: { features: Array<{ properties: { id: string } }>; partial?: boolean };
         };
       };
+      const iwlsRequests = () => http.calls.filter(({ url }) => url.includes("api-iwls.dfo"));
       const stationKeys = () => [...cache.values.keys()].filter((k) => k.startsWith("stations:"));
 
       const first = await request();
 
       expect(first.status).toBe(200);
       expect(first.body.features.map((f) => f.properties.id)).toContain("8443970");
+      expect(first.body.partial).toBe(true);
+      expect(first.headers["cache-control"]).toBe("no-store");
       expect(stationKeys()).toEqual([]);
+
+      const again = await request();
+      expect(again.body.partial).toBe(true);
+      expect(again.headers["cache-control"]).toBe("no-store");
+      expect(iwlsRequests()).toHaveLength(1);
 
       iwls = [
         {
@@ -371,12 +367,14 @@ describe("nautical routes", () => {
         },
       ];
 
+      vi.setSystemTime(Date.now() + 60_000);
       const second = await request();
 
       expect(second.body.features.map((f) => f.properties.id)).toContain("ca-1");
+      expect(second.body.partial).toBeUndefined();
       const keys = stationKeys();
       expect(keys).toHaveLength(1);
-      expect(keys[0]).toMatch(/^stations:bbox-merged-contributors-v2/);
+      expect(keys[0]).toMatch(/^stations:bbox-merged-contributors-v3/);
       expect(cache.ttls.get(nth(keys, 0))).toBe(7 * 24 * 60 * 60);
     });
 
@@ -428,15 +426,6 @@ describe("nautical routes", () => {
           },
         ];
       });
-      const recent = new Date().toISOString();
-      fetchJson.mockResolvedValue({
-        features: [
-          {
-            geometry: { coordinates: [12.0, 55.0] },
-            properties: { platformcode: "EMO1", last_date_observation: recent },
-          },
-        ],
-      });
       loadStations.mockResolvedValue(
         noaaCatalog([
           { id: "n-1", name: "Boston", lat: 42.35, lng: -71.05, types: ["tide-predictions"] },
@@ -460,7 +449,7 @@ describe("nautical routes", () => {
         };
       };
 
-      // Pan 1 (cold): loads all 6 catalogs once and caches the merged index.
+      // Pan 1 (cold): loads all 5 catalogs once and caches the merged index.
       const pan1 = await queryStations({ west: "-72", south: "41", east: "-70", north: "43" });
       expect(pan1.body.features.map((f) => f.properties.id)).toEqual(["n-1"]);
       expect(loadStations).toHaveBeenCalledTimes(1);
@@ -544,15 +533,6 @@ describe("nautical routes", () => {
           },
         ];
       });
-      const recent = new Date().toISOString();
-      fetchJson.mockResolvedValue({
-        features: [
-          {
-            geometry: { coordinates: [12.0, 55.0] },
-            properties: { platformcode: "EMO1", last_date_observation: recent },
-          },
-        ],
-      });
 
       ctx = createMockIntegrationContext({ cache, http });
       setup(ctx);
@@ -581,7 +561,6 @@ describe("nautical routes", () => {
         ["p-1"],
       ]);
       expect(loadStations).toHaveBeenCalledTimes(1);
-      expect(fetchJson).toHaveBeenCalledTimes(1);
       expect(http.calls).toHaveLength(4);
     });
 
@@ -611,19 +590,18 @@ describe("nautical routes", () => {
         contributors: [{ sourceId: "ioc-sealevel", name: "IOC" }],
       }));
       cache.values.set("catalog:contributors-v3:ioc", iocList);
-      cache.values.set("catalog:contributors-v3:emodnet", [
+      cache.values.set("catalog:contributors-v3:ca-iwls", []);
+      cache.values.set("catalog:contributors-v3:kartverket", [
         {
-          network: "emodnet",
+          network: "kartverket",
           id: "polar",
           name: "Svalbard",
           lat: 89.9,
           lng: 15.0,
           types: ["water-level"],
-          contributors: [{ sourceId: "emodnet-physics", name: "EMODnet" }],
+          contributors: [{ sourceId: "kartverket-sehavniva", name: "Kartverket" }],
         },
       ]);
-      cache.values.set("catalog:contributors-v3:ca-iwls", []);
-      cache.values.set("catalog:contributors-v3:kartverket", []);
       cache.values.set("catalog:contributors-v3:pegel", []);
 
       loadStations.mockResolvedValue(noaaCatalog(noaaList));
@@ -641,7 +619,7 @@ describe("nautical routes", () => {
       };
 
       // Global bbox hits MAX_FEATURES = 3000 with exact NETWORK_RANK order:
-      // all 1,600 NOAA first, then 1 EMODnet, then first 1,399 IOC.
+      // all 1,600 NOAA first, then 1 Kartverket, then first 1,399 IOC.
       const global = await query({ west: "-180", south: "-90", east: "180", north: "90" });
       expect(global.features).toHaveLength(3000);
       expect(nth(global.features, 0).properties.id).toBe("n-0");

@@ -51,11 +51,6 @@
       "purpose": "Provide observed sea-level data from the global IOC tide-gauge monitoring network. Published data and products are available for non-commercial use; commercial use requires permission from the relevant data originators. Permission for this operator is unverified.",
       "dataSent": "A station code and a time period in days for observations.",
       "dataReceived": "Station catalog (code, location, coordinates) and per-station sea-level observations."
-    },
-    "emodnet-physics": {
-      "purpose": "Surface near-real-time sea-level monitoring stations across Europe as map markers.",
-      "dataSent": "A request for the near-real-time sea-level station layer; no location or query parameters derived from the user are sent.",
-      "dataReceived": "Sea-level station locations (platform code, coordinates) with last-observation timestamps."
     }
   }
 }

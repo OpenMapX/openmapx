@@ -475,11 +475,6 @@ it.each([
   ],
   [
     "overlay-nautical",
-    "emodnet-physics",
-    "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=EMODnet:ERD_EP_SLEV_NRT_60m&outputFormat=application/json&count=5000",
-  ],
-  [
-    "overlay-nautical",
     "dfo-iwls",
     "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",
   ],
