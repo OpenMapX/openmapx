@@ -251,8 +251,11 @@ export function useUpdatePlace(options: MutationHookOptions = {}) {
     ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
       sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: () => {
+    onSuccess: (_data, { listId }) => {
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
+      if (listId === undefined) return;
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }

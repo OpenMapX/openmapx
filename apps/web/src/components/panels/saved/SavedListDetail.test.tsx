@@ -1,11 +1,12 @@
 import {
+  ApiClientError,
   type SavedList,
   type SavedPlace,
   usePlaceStore,
   useSavedPlacesStore,
 } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import * as savedPlaceActions from "@/lib/openSavedPlace";
@@ -19,6 +20,7 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   updatePlace: vi.fn(),
+  removePlace: vi.fn(),
   resultRowRenders: 0,
 }));
 vi.mock("@emoji-mart/react", () => ({ default: () => null }));
@@ -57,7 +59,9 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   }),
   useUpdateList: () => ({ mutate: state.update }),
   useDeleteList: () => ({ mutate: state.remove }),
+  useCreateList: () => ({ mutateAsync: vi.fn() }),
   useUpdatePlace: () => ({ mutate: state.updatePlace }),
+  useRemovePlace: () => ({ mutate: state.removePlace }),
   useShares: () => ({ data: [] }),
   useListGrants: () => ({ data: [] }),
 }));
@@ -79,6 +83,7 @@ beforeEach(() => {
   state.update.mockClear();
   state.remove.mockClear();
   state.updatePlace.mockClear();
+  state.removePlace.mockClear();
   useSavedPlacesStore.getState().selectList("list-1");
 });
 
@@ -110,7 +115,6 @@ describe("saved list name ownership", () => {
   });
 
   it("explains a rename that repeats another list's name", async () => {
-    const { ApiClientError } = await import("@openmapx/core");
     renderDetail();
     const input = screen.getByRole("textbox");
     fireEvent.focus(input);
@@ -306,6 +310,64 @@ it("ends a note edit with Escape, but not while an input method composes text", 
   expect(passedOn).toBe(false);
   expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+});
+
+describe("tidying a list", () => {
+  const cafe: SavedPlace = {
+    id: "cafe",
+    listId: "list-1",
+    name: "Café",
+    address: null,
+    placeId: null,
+    note: "By the window",
+    sortOrder: 0,
+    lat: 51,
+    lng: 8,
+    createdAt: "2026-10-20T00:00:00Z",
+  };
+  const choose = (action: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Options for Café" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: action }));
+  };
+
+  it("moves a place to another list and says so", async () => {
+    state.places = [cafe];
+    renderDetail();
+    choose("Move to another list…");
+    const dialog = within(screen.getByRole("dialog", { name: "Move “Café” to" }));
+    // The list it is in is not on offer.
+    expect(dialog.queryByRole("button", { name: LEGACY_CUSTOM_LIST })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Second list" }));
+    expect(state.updatePlace).toHaveBeenCalledExactlyOnceWith(
+      { id: "cafe", listId: "list-2" },
+      expect.anything(),
+    );
+    const options = nth(state.updatePlace.mock.calls, 0)[1] as Record<
+      "onSuccess" | "onError",
+      (error?: unknown) => void
+    >;
+    act(() =>
+      options.onError(
+        new ApiClientError(409, { error: "there", code: "SAVED_PLACE_DUPLICATE" }, null),
+      ),
+    );
+    expect(dialog.getByText(en.saved.placeAlreadyInList)).toBeInTheDocument();
+    act(() => options.onSuccess());
+    expect(await screen.findByText("Moved to “Second list”")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("asks before it removes a place, and mentions the note", () => {
+    state.places = [cafe];
+    renderDetail();
+    choose("Remove from list");
+    expect(screen.getByRole("dialog", { name: "Remove “Café” from “$trip”?" })).toHaveTextContent(
+      en.saved.removePlaceNoteConfirm,
+    );
+    expect(state.removePlace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(state.removePlace).toHaveBeenCalledExactlyOnceWith("cafe", expect.anything());
+  });
 });
 
 describe("saved note editor ownership", () => {

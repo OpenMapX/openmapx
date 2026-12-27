@@ -175,6 +175,7 @@ import type {
   UpdateSavedPlace401,
   UpdateSavedPlace403,
   UpdateSavedPlace404,
+  UpdateSavedPlace409,
   UpdateSavedPlace413,
   UpdateSavedPlace415,
   UpdateSavedPlace429,
@@ -1823,6 +1824,11 @@ export type updateSavedPlaceResponse404 = {
   status: 404;
 };
 
+export type updateSavedPlaceResponse409 = {
+  data: UpdateSavedPlace409;
+  status: 409;
+};
+
 export type updateSavedPlaceResponse413 = {
   data: UpdateSavedPlace413;
   status: 413;
@@ -1851,6 +1857,7 @@ export type updateSavedPlaceResponseError = (
   | updateSavedPlaceResponse401
   | updateSavedPlaceResponse403
   | updateSavedPlaceResponse404
+  | updateSavedPlaceResponse409
   | updateSavedPlaceResponse413
   | updateSavedPlaceResponse415
   | updateSavedPlaceResponse429

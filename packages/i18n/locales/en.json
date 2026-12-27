@@ -4361,7 +4361,17 @@
     "importPlaceLimit": "Import stopped at the limit of {count, number} saved places. Places already imported have been kept.",
     "itemOptions": "Options for {name}",
     "changeIcon": "Change list icon",
-    "addNote": "Add note"
+    "addNote": "Add note",
+    "movePlace": "Move to another list…",
+    "movePlaceTitle": "Move “{name}” to",
+    "placeMoved": "Moved to “{list}”",
+    "placeAlreadyInList": "This place is already in that list.",
+    "removePlace": "Remove from list",
+    "removePlaceTitle": "Remove “{name}” from “{list}”?",
+    "removePlaceConfirm": "Your other lists stay as they are.",
+    "removePlaceNoteConfirm": "This also deletes your note. Your other lists stay as they are.",
+    "removePlaceAction": "Remove",
+    "createListAction": "Create"
   },
   "share": {
     "sharedList": "Shared list",

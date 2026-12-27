@@ -617,6 +617,56 @@ describe("PATCH /api/saved/places/:id", () => {
   });
 });
 
+describe("PATCH /api/saved/places/:id to another list", () => {
+  const PLACE = "0193e4a0-0000-7000-8000-000000000101";
+  const TARGET = "0193e4a0-0000-7000-8000-000000000002";
+  const row = {
+    listId: "0193e4a0-0000-7000-8000-000000000001",
+    placeId: "osm:node/1",
+    ids: null,
+    lat: 52,
+    lng: 13,
+  };
+  const move = () =>
+    app.inject({
+      method: "PATCH",
+      url: `/api/saved/places/${PLACE}`,
+      payload: { listId: TARGET },
+    });
+
+  it("moves the row after the places of a list the caller owns", async () => {
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]); // account lock
+    dbMock.queueSelect([{ id: TARGET }]);
+    dbMock.queueSelect([row]);
+    dbMock.queueSelect([]); // the place is not in the target list
+
+    expect((await move()).json()).toEqual({ ok: true });
+    const target = whereArgs(dbMock, "select", 2);
+    expect(target).toContain("saved_list.user_id");
+    expect(target).toContain(USER_ID);
+    expect(dbMock.db.update).toHaveBeenCalledTimes(1);
+    expect(whereArgs(dbMock, "update")).toContain(USER_ID);
+  });
+
+  it("404s for a list of another account and 409s when the list has the place", async () => {
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]);
+    dbMock.queueSelect([]); // no such list of the caller
+    expect((await move()).statusCode).toBe(404);
+
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]);
+    dbMock.queueSelect([{ id: TARGET }]);
+    dbMock.queueSelect([row]);
+    dbMock.queueSelect([{ listId: TARGET }]);
+    const refused = await move();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("SAVED_PLACE_DUPLICATE");
+    expect(dbMock.db.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("DELETE /api/saved/places/:id", () => {
   it("deletes a place whose list belongs to the caller", async () => {
     dbMock.queueSelect([{ placeId: "0193e4a0-0000-7000-8000-000000000101", listUserId: USER_ID }]);

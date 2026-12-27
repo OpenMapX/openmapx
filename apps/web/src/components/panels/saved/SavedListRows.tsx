@@ -66,12 +66,12 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
 export function SavedListRows<T extends ReceivedPlace>({
   places,
   onSelect,
-  renderNote,
+  renderFooter,
 }: {
   places: T[];
   onSelect: (place: T) => void;
-  /** Notes belong to the owner of the list; a list shared by someone else has none. */
-  renderNote?: (place: T) => ReactNode;
+  /** The note and the menu of a row, for the owner of the list only. */
+  renderFooter?: (place: T) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<Map<string, Place | null | undefined>>(() => new Map());
@@ -145,7 +145,7 @@ export function SavedListRows<T extends ReceivedPlace>({
               loading={online && nearby.has(row.key) && !settled.has(row.key)}
               distanceReference={distanceReference}
               onSelect={onSelect}
-              renderNote={renderNote}
+              renderFooter={renderFooter}
             />
           );
         }}
@@ -163,7 +163,7 @@ interface SavedListRowProps<T extends ReceivedPlace> {
   loading: boolean;
   distanceReference: DistanceReference | null;
   onSelect: (place: T) => void;
-  renderNote?: (place: T) => ReactNode;
+  renderFooter?: (place: T) => ReactNode;
 }
 
 const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
@@ -175,7 +175,7 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
   loading,
   distanceReference,
   onSelect,
-  renderNote,
+  renderFooter,
 }: SavedListRowProps<T>) {
   const place = useMemo(
     () => rowPlace(basePlace, details, openingHoursNow),
@@ -186,7 +186,7 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
     [details, place.id],
   );
   const handleSelect = useCallback(() => onSelect(saved), [onSelect, saved]);
-  const footer = useMemo(() => renderNote?.(saved), [renderNote, saved]);
+  const footer = useMemo(() => renderFooter?.(saved), [renderFooter, saved]);
 
   return (
     <Box data-saved-place-id={saved.id} data-saved-place-key={rowKey}>

@@ -521,6 +521,23 @@ describe("saved-place failure and creation reconciliation", () => {
       });
     },
   );
+  it("saves into a new list even if the dialog is closed while the list is created", async () => {
+    const fixture = setup();
+    await screen.findByRole("checkbox");
+    await userEvent.click(screen.getByRole("button", { name: "saved.createNewList" }));
+    expect(screen.getByRole("button", { name: "saved.createListAction" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox"), "New list");
+    // Leaving the field creates nothing; the button does.
+    await userEvent.tab({ shift: true });
+    expect(fixture.post).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "saved.createListAction" }));
+    show(fixture, false);
+    await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+    await act(async () => fixture.finishCreate());
+    await waitFor(() => expect(fixture.post).toHaveBeenCalledTimes(2));
+    await act(async () => fixture.finishPost());
+    expect(fixture.rows).toHaveLength(1);
+  });
   it("discards a stale membership read captured before the final save", async () => {
     const fixture = setup();
     await waitFor(() =>

@@ -800,20 +800,63 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (body.note !== undefined) updates.note = body.note;
     if (body.sortOrder !== undefined) updates.sortOrder = body.sortOrder;
 
-    if (Object.keys(updates).length === 0) {
-      return reply.status(400).send({ error: "No fields to update" });
+    const write = (connection: typeof db | SavedTransaction) =>
+      connection
+        .update(savedPlace)
+        .set(updates)
+        .where(
+          and(
+            eq(savedPlace.id, id),
+            sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
+          ),
+        );
+
+    const { listId } = body;
+    if (listId === undefined) {
+      if (Object.keys(updates).length === 0) {
+        return reply.status(400).send({ error: "No fields to update" });
+      }
+      await write(db);
+      return { ok: true };
     }
 
-    await db
-      .update(savedPlace)
-      .set(updates)
-      .where(
-        and(
-          eq(savedPlace.id, id),
-          sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
-        ),
-      );
-
+    const outcome = await db.transaction(async (tx) => {
+      await lockSavedQuota(tx, userId);
+      const [list] = await tx
+        .select({ id: savedList.id })
+        .from(savedList)
+        .where(and(eq(savedList.id, listId), eq(savedList.userId, userId)))
+        .limit(1);
+      if (!list) return "missing" as const;
+      const [place] = await tx
+        .select({
+          listId: savedPlace.listId,
+          placeId: savedPlace.placeId,
+          ids: savedPlace.ids,
+          lat: savedPlace.lat,
+          lng: savedPlace.lng,
+        })
+        .from(savedPlace)
+        .where(eq(savedPlace.id, id))
+        .limit(1);
+      if (!place) return "missing" as const;
+      if (place.listId !== listId) {
+        const key = savedRowKey({
+          placeId: place.placeId,
+          lat: body.lat ?? place.lat,
+          lng: body.lng ?? place.lng,
+        });
+        const matches = await savedMembership(tx, userId, key, place.ids ?? undefined, listId);
+        if (matches.length) return "duplicate" as const;
+        updates.listId = listId;
+        updates.sortOrder ??= nextPlacePosition(listId);
+      }
+      if (Object.keys(updates).length > 0) await write(tx);
+      return "saved" as const;
+    });
+    if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
+    if (outcome === "duplicate")
+      return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     return { ok: true };
   });
 

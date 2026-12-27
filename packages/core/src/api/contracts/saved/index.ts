@@ -144,7 +144,7 @@ export const savedOperations = {
     path: "/api/saved/places/:id",
     auth: "session",
     request: { params: s.savedIdParamsSchema, body: s.savedUpdatePlaceSchema },
-    responses: ok,
+    responses: { ...ok, ...conflict },
   },
   deleteSavedPlace: {
     method: "DELETE",

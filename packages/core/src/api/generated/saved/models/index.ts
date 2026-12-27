@@ -709,6 +709,8 @@ export * from "./updateSavedPlace400";
 export * from "./updateSavedPlace401";
 export * from "./updateSavedPlace403";
 export * from "./updateSavedPlace404";
+export * from "./updateSavedPlace409";
+export * from "./updateSavedPlace409Code";
 export * from "./updateSavedPlace413";
 export * from "./updateSavedPlace415";
 export * from "./updateSavedPlace429";

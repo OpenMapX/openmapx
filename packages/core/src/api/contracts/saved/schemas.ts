@@ -185,7 +185,12 @@ export const savedCreatePlaceSchema = z.object({
 export const savedUpdatePlaceSchema = savedCreatePlaceSchema
   .omit({ placeId: true, ids: true, fieldContributors: true })
   .partial()
-  .extend({ name: z.string().max(500).optional(), sortOrder: integer.optional() });
+  .extend({
+    name: z.string().max(500).optional(),
+    sortOrder: integer.optional(),
+    /** Another of the caller's lists to move the place to, after the places already there. */
+    listId: id.optional(),
+  });
 export const savedWriteLabelSchema = z.object({
   ...placeInput,
   icon: z.string().max(50).optional(),

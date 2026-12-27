@@ -428,6 +428,56 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(refused.statusCode).toBe(400);
     });
 
+    it("moves a place to the end of another list with its note, id and credits", async () => {
+      const from = (await send({ name: "Move from" })).json().listId as string;
+      const target = { name: "Move to" };
+      const pins = [1, 2].map((lat) => ({ name: `Pin ${lat}`, lat, lng: 13 }));
+      const to = (await send(target, pins)).json().listId as string;
+      const rows = (listId: string) =>
+        fixture.db
+          .select()
+          .from(savedPlace)
+          .where(eq(savedPlace.listId, listId))
+          .orderBy(savedPlace.sortOrder);
+      const move = (id: string, payload: object) =>
+        app.inject({ method: "PATCH", url: `/api/saved/places/${id}`, payload });
+      const [place] = await rows(from);
+      if (!place) throw new Error("The place was not imported");
+      expect((await move(place.id, { note: "By the window" })).statusCode).toBe(200);
+
+      expect((await move(place.id, { listId: to })).json()).toEqual({ ok: true });
+      expect(await rows(from)).toEqual([]);
+      const moved = await rows(to);
+      expect(moved.map((row) => row.name)).toEqual(["Pin 1", "Pin 2", "Cafe"]);
+      expect(moved[2]).toEqual({
+        ...place,
+        listId: to,
+        note: "By the window",
+        sortOrder: moved[2]?.sortOrder,
+      });
+
+      // Moving it to the list it is in changes nothing, not even its position.
+      expect((await move(place.id, { listId: to })).statusCode).toBe(200);
+      expect(await rows(to)).toEqual(moved);
+
+      // The other list has the same place again: both stay as they are.
+      expect((await send({ listId: from })).statusCode).toBe(200);
+      const refused = await move(place.id, { listId: from, note: "Lost" });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ code: "SAVED_PLACE_DUPLICATE" });
+      expect(await rows(to)).toEqual(moved);
+
+      await fixture.db
+        .insert(user)
+        .values({ id: "move-stranger", name: "Stranger", email: "stranger@example.test" });
+      const [foreign] = await fixture.db
+        .insert(savedList)
+        .values({ userId: "move-stranger", name: "Not mine" })
+        .returning({ id: savedList.id });
+      expect((await move(place.id, { listId: foreign?.id })).statusCode).toBe(404);
+      expect(await rows(to)).toEqual(moved);
+    });
+
     it("answers 409 for duplicate list names on create and rename", async () => {
       const create = (name: string) =>
         app.inject({ method: "POST", url: "/api/saved/lists", payload: { name } });
