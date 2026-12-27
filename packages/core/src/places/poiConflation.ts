@@ -282,6 +282,16 @@ function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/**
+ * How good a pair is: its confidence, less a billionth per metre, so that the
+ * nearer of equally confident candidates wins. A pair is at most `softWindowM`
+ * apart, 120 m by default, so distance can outweigh a difference in confidence
+ * of up to 1.2e-7 per pair. Differences that small are noise.
+ */
+function pairWeight({ score }: ScoredConflationPair): number {
+  return score.matchConfidence - score.distanceM * 1e-9;
+}
+
 function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflationPair[] {
   if (edges.length === 0) return [];
   if (edges.length === 1) {
@@ -300,16 +310,16 @@ function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflatio
   const nA = aIds.length;
   const nB = bIds.length;
 
-  // Fast path for star components (1-to-N or N-to-1): pick the single highest-
-  // confidence edge, breaking ties deterministically by (a.id, b.id).
+  // Fast path for star components (1-to-N or N-to-1): pick the single best
+  // edge, breaking ties deterministically by (a.id, b.id).
   if (nA === 1 || nB === 1) {
     let best = edges[0];
     for (let index = 1; index < edges.length; index++) {
       const candidate = edges[index];
       if (!candidate || !best) continue;
       if (
-        candidate.score.matchConfidence > best.score.matchConfidence ||
-        (candidate.score.matchConfidence === best.score.matchConfidence &&
+        pairWeight(candidate) > pairWeight(best) ||
+        (pairWeight(candidate) === pairWeight(best) &&
           (compareCodeUnits(candidate.a.id, best.a.id) ||
             compareCodeUnits(candidate.b.id, best.b.id)) < 0)
       ) {
@@ -346,7 +356,7 @@ function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflatio
     const right = swapped ? ai : bi;
     const key = left * rightCount + right;
     const existing = deduped.get(key);
-    if (!existing || edge.score.matchConfidence > existing.score.matchConfidence) {
+    if (!existing || pairWeight(edge) > pairWeight(existing)) {
       deduped.set(key, edge);
       if (edge.score.matchConfidence > maxConfidence) {
         maxConfidence = edge.score.matchConfidence;
@@ -360,7 +370,7 @@ function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflatio
     const right = key - left * rightCount;
     adj[left]?.push({
       to: right,
-      cost: maxConfidence - edge.score.matchConfidence,
+      cost: maxConfidence - pairWeight(edge),
       edge,
     });
   }
@@ -500,12 +510,7 @@ function solveComponent(edges: readonly ScoredConflationPair[]): ScoredConflatio
         const nr = edge.to;
         if (seenStamp[nr] === iter) continue;
         const nd = d + Math.max(0, edge.cost + nextPi - (piR[nr] ?? 0));
-        const prevDist = distR[nr] ?? 0;
-        if (
-          distStamp[nr] !== iter ||
-          nd < prevDist ||
-          (nd === prevDist && matchedLeft < (prevL[nr] ?? 0))
-        ) {
+        if (distStamp[nr] !== iter || nd < (distR[nr] ?? 0)) {
           distStamp[nr] = iter;
           distR[nr] = nd;
           prevL[nr] = matchedLeft;

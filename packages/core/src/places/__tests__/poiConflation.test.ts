@@ -445,6 +445,48 @@ describe("conflate — scored global assignment", () => {
     expect(selected.map((edge) => `${edge.a.id}:${edge.b.id}`)).toEqual(["a0:b1", "a2:b0"]);
   });
 
+  it("pairs equally confident candidates with the nearest one", () => {
+    const shop = (id: string, lat: number) => ({
+      ...pt(id, "Coffee Shop", lat, 13.4),
+      phones: ["4930555000"],
+    });
+    const pairs = (a: ConflationPoint[], b: ConflationPoint[]) =>
+      conflate(a, b, T).matched.map((edge) => `${edge.a.id}:${edge.b.id}`);
+    const near = 52.52;
+    const far = 52.5205; // ~55 m north
+    const a = [shop("a1", near), shop("a2", far)];
+
+    expect(pairs(a, [shop("b1", near), shop("b2", far)])).toEqual(["a1:b1", "a2:b2"]);
+    expect(pairs(a, [shop("b1", far), shop("b2", near)])).toEqual(["a1:b2", "a2:b1"]);
+    expect(pairs([shop("a1", near)], [shop("b1", far), shop("b2", near)])).toEqual(["a1:b2"]);
+  });
+
+  it("uses the nearest position of a place that is listed twice, in either order", () => {
+    const shop = (id: string, metresNorth: number) => ({
+      ...pt(id, "Coffee Shop", 52.52 + metresNorth / 111_195, 13.4),
+      phones: ["4930555000"],
+    });
+    const a = [shop("a1", 100), shop("a1", 0), shop("a2", 20)];
+    const b = [shop("b1", 0), shop("b2", 45)];
+    for (const listed of [a, a.toReversed()]) {
+      expect(conflate(listed, b, T).matched.map((edge) => `${edge.a.id}:${edge.b.id}`)).toEqual([
+        "a1:b1",
+        "a2:b2",
+      ]);
+    }
+  });
+
+  it("pairs candidates equal in confidence and distance the same way in either order", () => {
+    const a = [pt("a1", "Same", 0, 0), pt("a2", "Same", 0, 0)];
+    const b = [pt("b1", "Same", 0, 0), pt("b2", "Same", 0, 0)];
+    for (const listed of [a, a.toReversed()]) {
+      expect(conflate(listed, b, T).matched.map((edge) => `${edge.a.id}:${edge.b.id}`)).toEqual([
+        "a1:b1",
+        "a2:b2",
+      ]);
+    }
+  });
+
   it("matches exact brute-force / dense-Hungarian oracle across randomized graphs, ties, and asymmetric sides", () => {
     // Reference dense Hungarian oracle (cardinality-first, confidence-second)
     const denseOracle = (
