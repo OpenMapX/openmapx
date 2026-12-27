@@ -607,7 +607,7 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
     });
 
     it("publishes a release while another build holds an uncommitted cache write", async () => {
-      await new SqlEmbeddingCache(reader).get("0".repeat(64));
+      await new SqlEmbeddingCache(reader).getMany(["0".repeat(64)]);
       let release!: () => void;
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -640,9 +640,10 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
     it("lets two builds create the cache and store the same text at once", async () => {
       await pg.sql.unsafe("DROP SCHEMA IF EXISTS overture_embeddings CASCADE");
       const hash = "2".repeat(64);
+      const entry = { hash, model: "mxbai-embed-large" };
       await Promise.all([
-        new SqlEmbeddingCache(reader).set(hash, "mxbai-embed-large", [0.5]),
-        new SqlEmbeddingCache(probe).set(hash, "mxbai-embed-large", [0.75]),
+        new SqlEmbeddingCache(reader).setMany([{ ...entry, embedding: [0.5] }]),
+        new SqlEmbeddingCache(probe).setMany([{ ...entry, embedding: [0.75] }]),
       ]);
       const rows = await pg.sql<{ count: number }[]>`
         SELECT COUNT(*)::INTEGER AS count FROM overture_embeddings.embedding_cache
@@ -651,7 +652,7 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
     });
 
     it("stores the vectors as real[] in its own schema with conventional names", async () => {
-      await new SqlEmbeddingCache(pg.sql).get("3".repeat(64));
+      await new SqlEmbeddingCache(pg.sql).getMany(["3".repeat(64)]);
       const columns = await pg.sql<{ column: string; type: string; notNull: boolean }[]>`
         SELECT a.attname AS column, format_type(a.atttypid, a.atttypmod) AS type,
                a.attnotnull AS "notNull"
@@ -680,19 +681,18 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
       const others = [0.1, 0.4, 1, 3].map((weight, index) => fixtureVector(weight, index + 1));
       const cache = new SqlEmbeddingCache(pg.sql);
       const vectors = [anchor, ...others];
-      const hashes = vectors.map((_, index) => String(index + 4).repeat(64));
-      for (const [index, vector] of vectors.entries()) {
-        const hash = hashes[index];
-        if (hash === undefined) throw new Error("fixture hash missing");
-        await cache.set(hash, "mxbai-embed-large", vector);
-      }
-      const cached = await Promise.all(
-        hashes.map(async (hash) => {
-          const vector = await cache.get(hash);
-          if (!vector) throw new Error(`cached vector ${hash} missing`);
-          return vector;
-        }),
-      );
+      const entries = vectors.map((embedding, index) => ({
+        hash: String(index + 4).repeat(64),
+        model: "mxbai-embed-large",
+        embedding,
+      }));
+      await cache.setMany(entries);
+      const byHash = await cache.getMany(entries.map(({ hash }) => hash));
+      const cached = entries.map(({ hash }) => {
+        const vector = byHash.get(hash);
+        if (!vector) throw new Error(`cached vector ${hash} missing`);
+        return vector;
+      });
       const [cachedAnchor, ...cachedOthers] = cached;
       if (!cachedAnchor) throw new Error("cached anchor missing");
 
