@@ -11,6 +11,11 @@ mobile, API, and background tasks. Add a language in four steps:
 Keep the same keys and ICU placeholders in every language; run
 `pnpm check-translations` from the repository root to validate them.
 
+German texts address people with "du", also in the admin area and in emails, and
+give instructions in the matching form ("Wähle einen Ort"). Only the legal pages
+say "Sie", and so do the `dataSources` texts of the integrations, which the privacy
+page shows.
+
 Browser code imports `@openmapx/i18n/locale` (locales, `resolveLocale`) and
 `@openmapx/i18n/navigationCuesCompact` (what navigation says), not the barrel, so
 client bundles do not carry every catalogue; a Biome rule enforces this in the

@@ -87,7 +87,7 @@
     "voicePlatformChange": "Gleiswechsel: Gleis {platform}",
     "voiceOffRoute": "Du bist von der Route abgekommen",
     "weakGps": "Schwaches GPS-Signal",
-    "arrived": "Sie haben Ihr Ziel erreicht",
+    "arrived": "Du hast dein Ziel erreicht",
     "walkDir": {
       "depart": "Losgehen",
       "continue": "Geradeaus",

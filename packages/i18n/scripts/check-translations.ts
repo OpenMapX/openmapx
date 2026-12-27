@@ -10,6 +10,7 @@
  *  5. Empty values     — keys whose value is an empty string
  *  6. Placeholder consistency — ICU variable names that differ between locales
  *  7. Dots between facts — "a · b", in every catalog above
+ *  8. Form of address — German texts say "du", in every catalog above
  *
  * Usage:
  *   pnpm check-translations
@@ -65,6 +66,8 @@ const EXTRA_SRC_FILES = [
   join(PKG_ROOT, "navigationCues.ts"),
   join(PKG_ROOT, "navigationCueFormatter.ts"),
 ];
+/** The legal pages, and the disclosures of the integrations they show, say "Sie". */
+const FORMAL_GERMAN_KEYS = /^(?:legal|dataSources)\./;
 const FIX_MISSING = process.argv.includes("--fix-missing");
 
 // Helpers
@@ -182,6 +185,14 @@ export function extractICUVariables(value: string): string[] {
 // Match a spaced separator inside a line. Leave words and list markers alone.
 export function hasFactSeparator(value: string): boolean {
   return /\S[^\S\r\n]+[·•][^\S\r\n]+\S/u.test(value);
+}
+
+/**
+ * Whether a German text addresses the reader formally. A capital "Sie" or "Ihr"
+ * within a sentence always does; at its start it can also mean "they".
+ */
+export function hasFormalAddress(value: string): boolean {
+  return /[\p{L}\d}>] (?:Sie|Ihnen|Ihr(?:e[mnrs]?)?)\b/u.test(value);
 }
 
 function main() {
@@ -557,6 +568,21 @@ function main() {
     }
   }
   if (dotCount === 0) console.log("  No dots between facts.");
+
+  // 8. Form of address
+
+  console.log("\n\x1b[1m8. Form of address in German\x1b[0m\n");
+
+  let formalCount = 0;
+  for (const [file, keys] of allCatalogs) {
+    if (!file.endsWith("de.json")) continue;
+    for (const [key, value] of keys) {
+      if (FORMAL_GERMAN_KEYS.test(key) || !hasFormalAddress(value)) continue;
+      error("ADDRESS", `${file} "${key}": address people with "du"`);
+      formalCount++;
+    }
+  }
+  if (formalCount === 0) console.log("  All texts say du.");
 
   // Fix mode
 
