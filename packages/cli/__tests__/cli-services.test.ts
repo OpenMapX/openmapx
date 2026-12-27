@@ -205,6 +205,7 @@ describe("service selection persistence", () => {
     writeManifest("web", { ...baseManifest, id: "web" });
     writeManifest("postgis", { ...baseManifest, id: "postgis" });
     writeManifest("redis", { ...baseManifest, id: "redis" });
+    writeManifest("redis-control", { ...baseManifest, id: "redis-control" });
     writeManifest("data-manager", { ...baseManifest, id: "data-manager" });
     writeManifest("valhalla", { ...baseManifest, id: "valhalla" });
 
