@@ -52,10 +52,9 @@ describe("profileFor", () => {
 
   it("returns a frozen profile so a caller cannot mutate the shared table", () => {
     const profile = profileFor("driving");
-    expect(Object.isFrozen(profile)).toBe(true);
-    // Asserted by outcome rather than by a thrown error: Babel's CommonJS output
-    // is not strict mode, so a write to a frozen object fails silently here.
-    (profile as { timeIntervalMs: number }).timeIntervalMs = 60_000;
+    expect(() => {
+      (profile as { timeIntervalMs: number }).timeIntervalMs = 60_000;
+    }).toThrow(TypeError);
     expect(profileFor("driving").timeIntervalMs).toBe(1_000);
   });
 
