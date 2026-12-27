@@ -88,7 +88,9 @@ Only in a source checkout, `pnpm openmapx compose release --clear` renders witho
 
 ### Regional defaults
 
-`OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
+`OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. It is also the region that data jobs in Admin may use. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
+
+To let administrators use other regions, list all of them in `OPENMAPX_ALLOWED_REGIONS`, separated by commas. Without this setting and without `OPENMAPX_REGION`, only `europe/germany` is allowed. **Refresh source data** also needs each timetable country in `OPENMAPX_ALLOWED_COUNTRIES`, for example `AT,CH`. This list does not follow the region. Without it, only `DE` is allowed. The timetable selection of [regional MOTIS](../guides/transit-engines.md#self-hosting-motis) must include the country too. An empty list allows nothing. [Guided setup](./getting-started.md#2-configure-the-instance) writes both lists. They do not limit commands on the host. After a change, run the [deployment commands](#deployment-settings).
 
 ## Data paths
 
