@@ -4382,7 +4382,7 @@
     "modeSnapshot": "Momentaufnahme",
     "modeSnapshotHint": "Betrachter sehen die Liste so, wie sie jetzt ist.",
     "modeInvite": "Einladung",
-    "modeInviteHint": "Eine Person mit einem Konto auf diesem Server nimmt die Liste in ihre Listen auf. Sie sieht immer den aktuellen Stand ohne deine Notizen, bis du ihr den Zugriff entziehst.",
+    "modeInviteHint": "Wer den Link und ein Konto auf diesem Server hat, kann die Einladung annehmen. Wer sie zuerst annimmt, sieht die aktuelle Liste ohne deine Notizen. Wer schon Zugriff hat, verbraucht den Link nicht. Der Zugriff bleibt nach Ablauf der Einladung bestehen.",
     "expiry": "Läuft ab",
     "expiryNever": "Nie",
     "expiryDay": "Nach 1 Tag",

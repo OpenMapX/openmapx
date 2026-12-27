@@ -4382,7 +4382,7 @@
     "modeSnapshot": "Snapshot",
     "modeSnapshotHint": "Viewers see the list as it is right now.",
     "modeInvite": "Invitation",
-    "modeInviteHint": "One person with an account here adds the list to their own lists. They always see the current list without your notes, until you remove their access.",
+    "modeInviteHint": "Anyone with the link and an account here can accept. The first to accept gets the live list without your notes. Existing viewers don’t use up the link. Access continues after the invitation expires.",
     "expiry": "Expires",
     "expiryNever": "Never",
     "expiryDay": "After 1 day",

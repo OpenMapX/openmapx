@@ -66,7 +66,7 @@ Open a list, press **Share** and choose the link type. **Live** and **Snapshot**
 - **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
 - **Invitation**: one person with an account on the same instance adds the list to their own. See [Share a list with another account](#share-a-list-with-another-account).
 
-Links can be given an optional expiry (Never, 1, 7, or 30 days), **reset** (the old URL stops working immediately and a new one is issued), or **deleted** at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
+Invitations expire after 7 days by default. Live and snapshot links default to **Never**. Before creating a link, you can choose **Never** or an expiry of 1, 7 or 30 days. You can **reset** a link to replace its URL immediately or **delete** it at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
@@ -78,7 +78,7 @@ Manage every link you've created under **Account settings → Shared links**.
 
 ### Share a list with another account
 
-1. Create an **Invitation** and send its link to the person. Each invitation works for one account, so create another one for the next person. An expiry ends an open invitation, not the access of someone who accepted it.
+1. Create an **Invitation** and send the link privately. The first person with an account on this instance who accepts the link and does not already have access gets the list. This includes anyone the link is forwarded to. Create a separate invitation for each person. Expiry closes an unused invitation. Anyone who accepted keeps their access.
 2. They open the link, sign in and choose **Add to my lists**. Anyone with the link sees the list's name and your account name.
 3. The list appears for them in **Saved → Lists** under **Shared with me**. They see its places and your later edits, but not your notes, and they cannot change it. Source restrictions apply as in a share link.
 

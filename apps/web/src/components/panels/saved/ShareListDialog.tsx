@@ -52,7 +52,9 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
   const tCommon = useTranslations("common");
   const dates = useDateTimeFormat();
   const [mode, setMode] = useState<OwnerShare["mode"]>("live");
-  const [expiresInDays, setExpiresInDays] = useState(0);
+  const publicExpiry = useState(0);
+  const invitationExpiry = useState(7);
+  const [expiresInDays, setExpiresInDays] = mode === "invite" ? invitationExpiry : publicExpiry;
   /** The link just made; its address is shown only once, below the type that describes it. */
   const [minted, setMinted] = useState<{ id: string; token: string } | null>(null);
   const [error, setError] = useState(false);

@@ -126,7 +126,7 @@ it("creates an invitation and asks before it ends someone's access", () => {
   fireEvent.click(screen.getByRole("button", { name: "share.modeInvite" }));
   fireEvent.click(screen.getByRole("button", { name: "share.createLink" }));
   expect(writes.create).toHaveBeenLastCalledWith(
-    { targetType: "list", targetId: "a", mode: "invite" },
+    { targetType: "list", targetId: "a", mode: "invite", expiresInDays: 7 },
     expect.anything(),
   );
   expect(screen.getByText("Alex")).toBeVisible();
@@ -136,4 +136,31 @@ it("creates an invitation and asks before it ends someone's access", () => {
   const question = screen.getByRole("dialog", { name: "share.removeAccessTitle" });
   fireEvent.click(within(question).getByRole("button", { name: "share.removeAccess" }));
   expect(writes.removeAccess).toHaveBeenCalledWith("grant", expect.anything());
+});
+
+it("keeps invitation expiry separate from public links and allows Never", () => {
+  Object.assign(query, answered, { data: [] });
+  render(<ShareListDialog open listId="a" listName="Trip" onClose={vi.fn()} />);
+  const expiry = () => screen.getByRole("combobox");
+  const select = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  expect(expiry()).toHaveTextContent("share.expiryNever");
+  select("share.modeInvite");
+  expect(expiry()).toHaveTextContent("share.expiryWeek");
+  select("share.modeSnapshot");
+  expect(expiry()).toHaveTextContent("share.expiryNever");
+  fireEvent.mouseDown(expiry());
+  fireEvent.click(screen.getByRole("option", { name: "share.expiryDay" }));
+
+  select("share.modeInvite");
+  expect(expiry()).toHaveTextContent("share.expiryWeek");
+  fireEvent.mouseDown(expiry());
+  fireEvent.click(screen.getByRole("option", { name: "share.expiryNever" }));
+  select("share.createLink");
+  expect(writes.create).toHaveBeenLastCalledWith(
+    { targetType: "list", targetId: "a", mode: "invite" },
+    expect.anything(),
+  );
+  select("share.modeSnapshot");
+  expect(expiry()).toHaveTextContent("share.expiryDay");
 });
