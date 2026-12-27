@@ -84,7 +84,7 @@ export function tripArrival(
   itinerary: Pick<TripItinerary, "legs" | "endTime"> & ItineraryDates,
   captures: readonly TransitLegCapture[],
 ): { arrivalMs: number; delayMs: number } {
-  const lastRideIndex = itinerary.legs.findLastIndex(isTransitRide);
+  const lastRideIndex = itinerary.legs.map(isTransitRide).lastIndexOf(true);
   const lastRide = itinerary.legs[lastRideIndex];
   // Against the plan, not the timetable: the plan's times already hold what was
   // late when it was made.
