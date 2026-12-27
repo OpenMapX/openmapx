@@ -72,6 +72,7 @@ import {
   endsRoutingChain,
   isRoutingOutage,
   routingChainError,
+  sendRouteDeclined,
   sendRoutingAdmissionDenied,
 } from "./provider-admission.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
@@ -618,6 +619,7 @@ export function setup(ctx: HostIntegrationContext): void {
           startedAt: requestStartedAt,
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
+        if (sendRouteDeclined(reply, err)) return;
         ctx.log.error("All routing providers failed");
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
           code: "ROUTING_UNAVAILABLE",
@@ -774,6 +776,7 @@ export function setup(ctx: HostIntegrationContext): void {
           startedAt: requestStartedAt,
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
+        if (sendRouteDeclined(reply, err)) return;
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
           code: "ROUTING_UNAVAILABLE",
           error: isUnsupportedExclusionsError(err)
@@ -1226,6 +1229,7 @@ export function setup(ctx: HostIntegrationContext): void {
           return;
         }
         if (sendRoutingAdmissionDenied(reply, error)) return;
+        if (sendRouteDeclined(reply, error)) return;
         ctx.log.error("Scheduled routing failed", error as Error);
         reply.status(502).send({ error: "Routing unavailable" });
       }
@@ -1366,6 +1370,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(partial ? { ...result, partial: "area" } : result);
       } catch (e) {
         if (sendRoutingAdmissionDenied(reply, e)) return;
+        if (sendRouteDeclined(reply, e)) return;
         const status = (e as { status?: number }).status ?? 502;
         reply.status(status).send({ error: (e as Error).message });
       }

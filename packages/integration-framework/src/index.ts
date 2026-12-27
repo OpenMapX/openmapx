@@ -300,7 +300,7 @@ export { assertProviderShape, PROVIDER_SHAPES } from "./contracts/provider-shape
 // through `./contracts/index` would also pull every contract module into the
 // browser bundle for one error class. `tsc` accepts either form, so only the
 // build catches this.
-export { RoutingProviderError } from "./contracts/routing-provider";
+export { RouteTooFarError, RoutingProviderError } from "./contracts/routing-provider";
 export { isPlausibleNlSearch, NL_CONFIDENCE_FLOOR } from "./contracts/search-nlp-provider";
 export {
   isTransitModeRestriction,

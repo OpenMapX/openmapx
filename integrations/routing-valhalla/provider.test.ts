@@ -1,4 +1,5 @@
 import type { RoutingOptions } from "@openmapx/core";
+import { RouteTooFarError } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import borderFixture from "./__fixtures__/nong-khai-vientiane-border.json";
@@ -1018,7 +1019,7 @@ describe("getRoute near a road closed to all but local access", () => {
     expect(answer).toHaveBeenCalledTimes(1);
   });
 
-  it("reads disconnected regions as no route but passes on other engine errors", async () => {
+  it("reads disconnected regions as no route but declines a trip that is too far", async () => {
     valhalla.answer = vi.fn(
       async () => new Response('{"error_code":170,"error":"disconnected"}', { status: 400 }),
     );
@@ -1027,7 +1028,7 @@ describe("getRoute near a road closed to all but local access", () => {
       async () =>
         new Response('{"error_code":154,"error":"Path distance exceeds"}', { status: 400 }),
     );
-    await expect(valhalla.service.getRoute(WPS, "driving", {})).rejects.toThrow();
+    await expect(valhalla.service.getRoute(WPS, "driving", {})).rejects.toThrow(RouteTooFarError);
   });
 
   it("answers no routes when no attempt finds a path, instead of failing", async () => {

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { postEvDirections } from "../api/directions";
 import type { EvDirectionsRequest } from "../types/routing";
+import { retryDirections } from "./useDirections";
 import { useRoadConditionLease } from "./useRoadConditionLease";
 
 /**
@@ -21,6 +22,7 @@ export function useEvDirections(req: EvDirectionsRequest | null) {
     queryKey: evDirectionsQueryKey(req),
     queryFn: ({ signal }) => postEvDirections(req as EvDirectionsRequest, undefined, { signal }),
     enabled: req != null && req.waypoints.length >= 2,
+    retry: retryDirections,
   });
   const data = useRoadConditionLease(query.data);
   return { ...query, data };

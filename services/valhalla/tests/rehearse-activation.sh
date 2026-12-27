@@ -94,3 +94,6 @@ activate "$(preview)"
 test ! -e "$root/graph/traffic.tar"
 test ! -e "$root/graph/traffic-generations.json"
 probe Beta current
+# A release that changes the configuration must not need a new graph.
+cp config/valhalla.json "$root/graph/"
+probe Beta current

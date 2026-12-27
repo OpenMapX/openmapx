@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isApiClientError } from "../api/client";
 import { type FetchDirectionsParams, fetchDirections } from "../api/directions";
 import { type BikeRoutingOptions, bicycleOptions } from "../routing/bicycleOptions";
 import type { LngLat } from "../types/geometry";
@@ -124,6 +125,11 @@ export function directionsRequestFor(params: DirectionsQueryParams): FetchDirect
   };
 }
 
+/** One more try for a request that failed, none for a trip the server refused. */
+export function retryDirections(failures: number, error: unknown): boolean {
+  return failures < 1 && !(isApiClientError(error) && error.status === 422);
+}
+
 export function useDirections(params: DirectionsQueryParams) {
   const { waypoints, mode = "driving", avoidClosures = false } = params;
 
@@ -131,6 +137,7 @@ export function useDirections(params: DirectionsQueryParams) {
     queryKey: directionsQueryKey(params),
     queryFn: ({ signal }) => fetchDirections(directionsRequestFor(params), undefined, { signal }),
     enabled: waypoints.length >= 2,
+    retry: retryDirections,
     staleTime: mode === "driving" || mode === "motorcycle" || avoidClosures ? 0 : 120_000,
     gcTime: 600_000,
   });

@@ -203,7 +203,7 @@ export type {
   RoadWeatherStation,
   RoadWeatherValue,
 } from "./road-weather-provider.js";
-export { RoutingProviderError } from "./routing-provider";
+export { RouteTooFarError, RoutingProviderError } from "./routing-provider";
 export type {
   DirectionsResult,
   IsochroneContour,

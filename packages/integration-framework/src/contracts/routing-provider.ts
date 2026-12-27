@@ -12,6 +12,7 @@ import type {
 } from "@openmapx/core";
 import type { CoveragePolygon } from "@openmapx/core/coverage";
 import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
+import { ProviderDeclinedError } from "../provider-execution";
 
 export type {
   DirectionsResult,
@@ -155,5 +156,13 @@ export class RoutingProviderError extends Error {
   ) {
     super(message);
     this.name = "RoutingProviderError";
+  }
+}
+
+/** The trip is longer than the engine plans for its mode; another engine may still plan it. */
+export class RouteTooFarError extends ProviderDeclinedError {
+  constructor() {
+    super("unsupported", "The trip is too far for this mode");
+    this.name = "RouteTooFarError";
   }
 }

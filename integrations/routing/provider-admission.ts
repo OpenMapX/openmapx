@@ -1,7 +1,9 @@
 import {
   createLocalQuotaMeter,
   type HostIntegrationContext,
+  ProviderDeclinedError,
   type QuotaDecision,
+  RouteTooFarError,
 } from "@openmapx/integration-framework";
 import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
 import type { RoutingProvider } from "@openmapx/provider-kit/routing";
@@ -22,15 +24,28 @@ export class RoutingAdmissionDeniedError extends Error {
   }
 }
 
+/** Whether an engine turned down this request, rather than being unable to answer any. */
+function isDeclined(error: unknown): error is ProviderDeclinedError {
+  return error instanceof ProviderDeclinedError && error.reason !== "unavailable";
+}
+
+/** Whether an engine turned down how the trip was asked for: its options or its length. */
+function isUnsupported(error: unknown): error is ProviderDeclinedError {
+  return isDeclined(error) && error.reason === "unsupported";
+}
+
 /**
  * The error a chain of engine attempts should report. A refusal by the
- * budget says nothing about the route, so once any engine has failed
- * upstream that failure wins: a preferred engine's 5xx followed by a
- * fallback engine's refusal answers 502, not 429.
+ * budget or by the engine says nothing about the engines before it, so once
+ * any engine has failed upstream that failure wins: a preferred engine's 5xx
+ * followed by a fallback engine's refusal answers 502, not 429 or 422. An
+ * engine without coverage or data for the place never replaces the reason of
+ * one before it.
  */
 export function routingChainError(previous: unknown, next: unknown): unknown {
-  if (previous !== undefined && next instanceof RoutingAdmissionDeniedError) return previous;
-  return next;
+  if (previous === undefined) return next;
+  if (isDeclined(previous) && (isUnsupported(next) || !isDeclined(next))) return next;
+  return next instanceof RoutingAdmissionDeniedError || isDeclined(next) ? previous : next;
 }
 
 /** Answers a denied engine call; returns false for any other error. */
@@ -45,6 +60,25 @@ export function sendRoutingAdmissionDenied(
   reply.header("Retry-After", String(error.retryAfterSeconds));
   reply.header("Cache-Control", "no-store");
   reply.status(error.status).send({ error: error.message });
+  return true;
+}
+
+/**
+ * Answers a trip no engine plans as asked, which asking again cannot change;
+ * returns false for any other error, also for a place without coverage or data.
+ */
+export function sendRouteDeclined(
+  reply: { status: (code: number) => { send: (data: unknown) => void } },
+  error: unknown,
+): boolean {
+  if (!isUnsupported(error)) return false;
+  reply
+    .status(422)
+    .send(
+      error instanceof RouteTooFarError
+        ? { code: "ROUTE_TOO_FAR", error: "The trip is too far for this mode" }
+        : { code: "ROUTE_OPTIONS_UNSUPPORTED", error: "No routing engine supports these options" },
+    );
   return true;
 }
 

@@ -9,6 +9,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { shallow } from "zustand/shallow";
+import { planErrorText } from "./RouteResultStates";
 
 /** Whether two itineraries hold the same stops, at the same places, in the same order. */
 function sameStops(a: readonly Waypoint[], b: readonly Waypoint[]): boolean {
@@ -70,8 +71,8 @@ export function useOptimizeStops(routeWaypoints: LngLat[], onNotify: (message: s
               : t("scheduleOptimizeBlocked"),
           );
         },
-        onError: () => {
-          if (isCurrent()) onNotify(t("noRoutesFound"));
+        onError: (error) => {
+          if (isCurrent()) onNotify(t(planErrorText(error)));
         },
       },
     );

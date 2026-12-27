@@ -1,6 +1,7 @@
 import { roundaboutTurnAt } from "@openmapx/core";
 
 import { createTranslator, locales } from "@openmapx/i18n";
+import { ProviderDeclinedError } from "@openmapx/integration-framework";
 import { fetchFixtureHttpClient, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import roundabouts from "./__fixtures__/roundabouts.json";
@@ -595,6 +596,22 @@ describe("osrmService trips without a route", () => {
       "OSRM trip error 503",
     );
   });
+
+  it.each(["getRoute", "optimizeRoute"] as const)(
+    "%s declines road types its graph cannot avoid together",
+    async (method) => {
+      vi.stubGlobal("fetch", async () =>
+        Response.json(
+          { code: "InvalidValue", message: "Exclude flag combination is not supported." },
+          { status: 400 },
+        ),
+      );
+      await expect(
+        osrmService[method]?.(waypoints, "driving", { avoidHighways: true, avoidTolls: true }),
+      ).rejects.toThrow(ProviderDeclinedError);
+      await expect(osrmService[method]?.(waypoints, "driving")).rejects.toThrow(/error 400/);
+    },
+  );
 
   it("fails on any other OSRM error", async () => {
     vi.stubGlobal("fetch", async () =>
