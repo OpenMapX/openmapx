@@ -25,6 +25,7 @@ const ConnectedTimelineEntryRow = memo(function ConnectedTimelineEntryRow({
   before,
   after,
   divider,
+  date,
   timeZone,
   onRegisterElement,
   onSelectEntry,
@@ -33,6 +34,7 @@ const ConnectedTimelineEntryRow = memo(function ConnectedTimelineEntryRow({
   before?: TimelineEntry;
   after?: TimelineEntry;
   divider: boolean;
+  date: string;
   timeZone: string;
   onRegisterElement: (id: string, element: HTMLButtonElement | null) => void;
   onSelectEntry: (id: string) => void;
@@ -50,6 +52,7 @@ const ConnectedTimelineEntryRow = memo(function ConnectedTimelineEntryRow({
       before={before}
       after={after}
       divider={divider}
+      date={date}
       timeZone={timeZone}
       selected={selected}
       elementRef={elementRef}
@@ -95,6 +98,7 @@ export function TimelineEntryList({ day }: { day: PersonalTimelineDayV1 }) {
             after={entries[index + 1]}
             // A rule above each place, as between the stops of a trip.
             divider={index > 0 && entry.type === "visit"}
+            date={day.date}
             timeZone={day.timeZone}
             onRegisterElement={handleRegisterElement}
             onSelectEntry={handleSelectEntry}
