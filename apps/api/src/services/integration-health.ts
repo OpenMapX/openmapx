@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+import { isDeepStrictEqual } from "node:util";
 import {
   ENDPOINT_URL_TEMPLATE,
   isPlatformEndpointId,
@@ -877,6 +878,7 @@ export async function executeAllIntegrationHealthChecks(
     if (!raw) continue;
     const checks = Array.isArray(raw) ? raw : [raw];
     const allSubIds = checkIds(integration);
+    latestCheckIds.set(integration.id, allSubIds);
     let generationMap = options.scheduled ? scheduledChecks.get(integration) : undefined;
     if (options.scheduled && !generationMap) {
       generationMap = new Map();
@@ -927,6 +929,9 @@ export async function executeAllIntegrationHealthChecks(
 
   const results = await Promise.all(
     workItems.map(async ({ integration, checks, allSubIds }) => {
+      // Whether the integration still had these checks when its latest run started.
+      const isCurrent = () => isDeepStrictEqual(latestCheckIds.get(integration.id), allSubIds);
+      const claim = (id: string) => (id !== integration.id || isCurrent()) && claimCheck(id, run);
       const ran = await Promise.all(
         checks.map(async ({ hc, suffix, state }) => {
           let execution: HealthCheckExecution | null = null;
@@ -973,7 +978,7 @@ export async function executeAllIntegrationHealthChecks(
                   healthCacheIntervalMs.get(check.id) ??
                   LOCAL_HEALTH_CHECK_INTERVAL_MS,
               };
-            if (claimCheck(check.id, run)) markUnprobed(check.id);
+            if (claim(check.id)) markUnprobed(check.id);
             return null;
           }
           const normalIntervalMs =
@@ -988,7 +993,7 @@ export async function executeAllIntegrationHealthChecks(
       );
       const checkedAt = Date.now();
       for (const entry of completed) {
-        if (!claimCheck(entry.status.id, run)) continue;
+        if (!claim(entry.status.id)) continue;
         persistHealthResult(entry.status, checkedAt, entry.intervalMs);
       }
 
@@ -998,8 +1003,9 @@ export async function executeAllIntegrationHealthChecks(
       // entries under composite ids `<integration>:<sub>`, never under the
       // bare id. Synthesize an aggregate from all cached sub-checks so callers
       // reading the bare id see the combined state even when only a subset of
-      // sub-checks was due on this tick.
-      if (allSubIds.length > 1) {
+      // sub-checks was due on this tick. It goes by the latest of each, so
+      // also an older run may write it, but not for checks from before a reload.
+      if (allSubIds.length > 1 && isCurrent()) {
         const allSubResults: ServiceStatus[] = [];
         let oldestCheckedAt = checkedAt;
         let largestIntervalMs = LOCAL_HEALTH_CHECK_INTERVAL_MS;
@@ -1088,6 +1094,8 @@ const unprobed = new Set<string>();
 /** The run each check's state comes from, counted in the order the runs started. */
 const latestRunById = new Map<string, number>();
 let lastRun = 0;
+/** The checks each integration had when its latest run started. Its own ID stands for all of them. */
+const latestCheckIds = new Map<string, string[]>();
 
 export function getCachedHealthStatus(id: string): ServiceStatus | undefined {
   return healthCache.get(id);
