@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   save: vi.fn(async () => ({ id: "p1" })),
   local: [] as { id: string; kind: string; isDefault: boolean }[],
-  vehicles: [] as { id: string; kind: string; isDefault: boolean }[],
+  vehicles: [] as { id: string; kind: string; isDefault: boolean }[] | undefined,
   fix: { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } } as unknown,
   reverse: vi.fn(async () => ({ address: "Unter den Linden 37" }) as { address: string } | null),
 }));
@@ -66,9 +66,7 @@ describe("useSaveParking", () => {
     await result.current.saveAt([6.6, 51.55], {});
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: "car" }));
     // Its new spot replaces the previous one.
-    expect(state.save).toHaveBeenCalledWith(
-      expect.not.objectContaining({ onlyIfFree: expect.anything() }),
-    );
+    expect(state.save).toHaveBeenCalledWith(expect.not.objectContaining({ replacing: null }));
   });
 
   it("assigns a vehicle of the kind that was driven", async () => {
@@ -96,7 +94,7 @@ describe("useSaveParking", () => {
     const { result } = renderHook(() => useSaveParking());
     await result.current.saveHere({ source: "arrival", mode: "driving" });
     expect(state.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ vehicleId: "car", onlyIfFree: true }),
+      expect.objectContaining({ vehicleId: "car", replacing: null }),
     );
   });
 
@@ -108,7 +106,7 @@ describe("useSaveParking", () => {
     expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ vehicleId: null }));
     await result.current.saveHere({ source: "arrival", mode: "driving" });
     expect(state.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ vehicleId: "car", onlyIfFree: true }),
+      expect.objectContaining({ vehicleId: "car", replacing: null }),
     );
   });
 
@@ -125,6 +123,15 @@ describe("useSaveParking", () => {
     fix.resolve({ status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } });
     await expect(saving).resolves.toBe("saved");
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: null }));
+  });
+
+  it("deletes no pin while the account's vehicles are not known", async () => {
+    state.vehicles = undefined;
+    const { result } = renderHook(() => useSaveParking());
+    await result.current.saveAt([6.6, 51.55], {});
+    expect(state.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vehicleId: null, replacing: null }),
+    );
   });
 
   it("reports an unavailable fix without calling the mutation", async () => {

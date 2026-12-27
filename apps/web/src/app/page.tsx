@@ -61,6 +61,7 @@ import { NavigationViewLoadersProvider } from "@/components/navigation/navigatio
 import { TransitNavigationView } from "@/components/navigation/TransitNavigationView";
 import { MapClickFloatingCard } from "@/components/panels/MapClickFloatingCard";
 import { PanelHost } from "@/components/panels/PanelHost";
+import { ParkedVehicleChoice } from "@/components/panels/parking/ParkedVehicleChoice";
 import { ShareIntentHandler } from "@/components/pwa/ShareIntentHandler";
 import { CategoryChips } from "@/components/search/CategoryChips";
 import { CategoryFilterBar } from "@/components/search/CategoryFilterBar";
@@ -116,6 +117,7 @@ export default function HomePage() {
           <UserLocationMarker />
           <SelectedPlaceMarker />
           <ParkedVehicleMarkers />
+          <ParkedVehicleChoice />
           <ExploreAnchorMarker />
           <SelectedStopInfrastructureLayer />
           <WaypointMarkers />

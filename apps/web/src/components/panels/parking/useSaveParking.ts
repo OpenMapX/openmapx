@@ -17,8 +17,9 @@ import {
 } from "@openmapx/core";
 import { useCallback } from "react";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
+import { askForVehicle, type VehicleChoice } from "./vehicleChoice";
 
-export type SaveParkingResult = "saved" | "unavailable" | "failed";
+export type SaveParkingResult = "saved" | "cancelled" | "unavailable" | "failed";
 
 interface SaveAtOptions {
   address?: string | null;
@@ -34,20 +35,22 @@ const DRIVEN_KIND: Partial<Record<TravelMode, VehicleKind>> = {
 };
 
 /**
- * The vehicle a new pin belongs to: the only one it can be for. A pin replaces
- * the vehicle's previous one, so among several of the kind that was driven the
- * default takes it only while it has none, and a pin saved by hand names no
- * vehicle until one is chosen in the parking panel.
+ * The vehicle a new pin belongs to: the only one it can be for, whose previous
+ * pin it replaces. Otherwise it may replace none: among several of the kind
+ * that was driven the default takes it while it has none, and a pin saved by
+ * hand, or while the garage cannot be read, names no vehicle.
  */
 function vehicleToPark(
-  vehicles: PersonalVehicle[],
+  vehicles: PersonalVehicle[] | undefined,
   mode?: TravelMode,
-): Pick<ParkedDraft, "vehicleId"> & { onlyIfFree?: boolean } {
+): Pick<VehicleChoice, "vehicleId"> & Partial<VehicleChoice> {
+  if (!vehicles) return { vehicleId: null, replacing: null };
   const kind = mode && DRIVEN_KIND[mode];
   const candidates = kind ? vehicles.filter((vehicle) => vehicle.kind === kind) : vehicles;
-  if (candidates.length < 2) return { vehicleId: candidates[0]?.id ?? null };
+  if (candidates.length === 1 || vehicles.length < 2)
+    return { vehicleId: candidates[0]?.id ?? null };
   const preferred = kind && candidates.find((vehicle) => vehicle.isDefault);
-  return { vehicleId: preferred?.id ?? null, onlyIfFree: true };
+  return { vehicleId: preferred?.id ?? null, replacing: null };
 }
 
 /**
@@ -58,6 +61,9 @@ function vehicleToPark(
  * `saveHere` takes a fresh fix rather than reading the last published user
  * location: the marker in the store can be minutes old, and a pin that points
  * at where the user was when the map last updated is worse than no pin.
+ *
+ * When only a pin that may belong to another vehicle could make room, the
+ * person is asked which vehicle is parked.
  */
 export function useSaveParking() {
   const save = useSaveParkedLocation(CALLER_SHOWS_ERRORS);
@@ -71,9 +77,8 @@ export function useSaveParking() {
       const [lng, lat] = coords;
       try {
         // Another tab, or a sign-in during the GPS fix, can have changed the local garage.
-        const garage = local ? readLocalVehicles() : (vehicles ?? []);
-        await saveAsync({
-          ...vehicleToPark(garage, options.mode),
+        const garage = local ? readLocalVehicles() : vehicles;
+        const draft: Omit<ParkedDraft, "vehicleId"> = {
           lat,
           lng,
           address: options.address ?? null,
@@ -81,7 +86,14 @@ export function useSaveParking() {
           expiresAt: null,
           source: options.source ?? "manual",
           accuracyMeters: options.accuracyMeters ?? null,
-        });
+        };
+        let saved = await saveAsync({ ...draft, ...vehicleToPark(garage, options.mode) });
+        while (!saved) {
+          const choice = await askForVehicle();
+          if (!choice) return "cancelled";
+          // Asks again when another tab changed the pin this would replace.
+          saved = await saveAsync({ ...draft, ...choice });
+        }
         return "saved";
       } catch {
         return "failed";

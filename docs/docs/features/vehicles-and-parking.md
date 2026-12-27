@@ -13,7 +13,7 @@ Select the pin or open **Parking** in the main menu. Choose **Return to vehicle*
 
 Saving again replaces the previous spot for that vehicle. Clear the pin when you leave. Deleting a vehicle also removes its pin in this browser.
 
-With several vehicles, each keeps its own spot. The arrival card saves the spot for your car after driving and for your motorcycle after a motorcycle ride. If you have several of that kind, your default vehicle gets the spot unless it already has one. Any other pin has no vehicle yet, and the next such pin replaces it. Select the pin and choose its **Vehicle**. OpenMapX asks first when that vehicle already has a spot.
+With several vehicles, each keeps its own spot. The arrival card saves the spot for your car after driving and for your motorcycle after a motorcycle ride. If you have several of that kind, your default vehicle gets the spot unless it already has one. Any other pin has no vehicle yet. Select the pin and choose its **Vehicle**. If you save another such pin before that, OpenMapX asks which vehicle is parked there, so the first pin stays. OpenMapX asks first when that vehicle already has a spot.
 
 ## Parking near your destination
 

@@ -272,7 +272,7 @@ describe("useSaveParkedLocation", () => {
 
   it("leaves a vehicle's pin when two arrivals are saved for it at once", async () => {
     const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
-    const arrival = { ...DRAFT, vehicleId: "car", onlyIfFree: true };
+    const arrival = { ...DRAFT, vehicleId: "car", replacing: null };
     await Promise.all([
       result.current.mutateAsync(arrival),
       result.current.mutateAsync({ ...arrival, lat: 52 }),
@@ -286,6 +286,39 @@ describe("useSaveParkedLocation", () => {
         [null, 52],
       ]),
     );
+  });
+
+  it("deletes no other pin without the person's agreement to lose just that one", async () => {
+    const { result } = renderHook(
+      () => ({ save: useSaveParkedLocation(), edit: useUpdateParkedLocation() }),
+      { wrapper: wrapper(client()) },
+    );
+    const save = (pin: Partial<Parameters<typeof result.current.save.mutateAsync>[0]>) =>
+      result.current.save.mutateAsync({ ...DRAFT, ...pin });
+    const stored = () => storage.map.get("openmapx:garage:parked") ?? "";
+    const spots = () =>
+      Object.fromEntries(
+        JSON.parse(stored()).rows.map((pin: ParkedLocation) => [String(pin.vehicleId), pin.lat]),
+      );
+
+    const unassigned = await save({ lat: 50, replacing: null });
+    const before = stored();
+    expect(await save({ lat: 51, replacing: null })).toBeNull();
+    expect(stored()).toBe(before);
+    await save({ lat: 51, vehicleId: "car", replacing: null });
+    expect(spots()).toEqual({ null: 50, car: 51 });
+    // Both places are taken now, as after an arrival with several cars.
+    expect(await save({ lat: 52, vehicleId: "car", replacing: null })).toBeNull();
+    expect(spots()).toEqual({ null: 50, car: 51 });
+
+    // Another tab moved the pin that the person agreed to lose.
+    await result.current.edit.mutateAsync({ id: unassigned?.id ?? "", lat: 50.5 });
+    expect(await save({ lat: 52, replacing: unassigned })).toBeNull();
+    expect(spots()).toEqual({ null: 50.5, car: 51 });
+    const { rows } = JSON.parse(stored());
+    const seen = rows.find((pin: ParkedLocation) => pin.vehicleId === null);
+    await save({ lat: 52, replacing: seen });
+    expect(spots()).toEqual({ null: 52, car: 51 });
   });
 
   it("moves a pin to a vehicle in the place of the pin the person agreed to lose", async () => {

@@ -37,6 +37,7 @@ import {
   mapLocationPlace,
 } from "@/components/map/mapLocation";
 import { findStylePoiAtPoint, getStylePoiLayerIds } from "@/components/map/mapStylePoiTarget";
+import { SAVE_PARKING_NOTICE } from "@/components/panels/parking/saveParkingNotice";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BottomNotice } from "@/components/ui/BottomNotice";
@@ -157,7 +158,8 @@ export function MapClickFloatingCard() {
 
   const handleSaveParking = async () => {
     const outcome = await saveAt(clickedLngLat, { address: reverseGeo?.address ?? null });
-    setFeedback(outcome === "saved" ? tParking("savedToast") : tParking("locationUnavailable"));
+    const notice = SAVE_PARKING_NOTICE[outcome];
+    setFeedback(notice && tParking(notice));
     if (outcome === "saved") setClickedLngLat(null);
   };
 

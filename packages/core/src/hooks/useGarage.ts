@@ -211,12 +211,17 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
   return useMutation({
     ...options,
     networkMode: "always",
+    /** The saved pin, or null when it had no place left without deleting another one. */
     mutationFn: async ({
-      onlyIfFree,
+      replacing,
       ...draft
     }: ParkedDraft & {
-      /** Leave the vehicle out when it already has a pin, instead of replacing that one. */
-      onlyIfFree?: boolean;
+      /**
+       * The only pin this one may replace, as it was when the person chose
+       * that, or null for none. A vehicle with another pin is left out then.
+       * Without it, the vehicle's pin is replaced.
+       */
+      replacing?: ParkedLocation | null;
     }) => {
       const at = nowIso();
       const saved: ParkedLocation = {
@@ -227,8 +232,17 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
       };
       // Read, decided and written in one step, so two saves cannot both find the vehicle free.
       const parked = readLocalParked();
-      if (onlyIfFree && parked.some((record) => record.vehicleId === saved.vehicleId))
+      const pinOf = (vehicleId: string | null) =>
+        parked.find((record) => record.vehicleId === vehicleId) ?? null;
+      const replaced = pinOf(saved.vehicleId);
+      if (
+        replacing !== undefined &&
+        replaced &&
+        JSON.stringify(replaced) !== JSON.stringify(replacing)
+      ) {
+        if (pinOf(null)) return null;
         saved.vehicleId = null;
+      }
       writeLocalParked([...parked, saved]);
       return saved;
     },

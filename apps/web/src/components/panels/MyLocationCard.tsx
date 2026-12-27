@@ -18,6 +18,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { routeFromOrTo, shareLocationLink } from "@/lib/locationActions";
 import { LocationCard, LocationCardAction } from "./locationCard";
+import { SAVE_PARKING_NOTICE } from "./parking/saveParkingNotice";
 import { useSaveParking } from "./parking/useSaveParking";
 
 /**
@@ -38,11 +39,12 @@ export function MyLocationCard({ coords, onClose }: { coords: LngLat; onClose: (
 
   const handleSave = async () => {
     const outcome = await saveHere();
-    if (outcome !== "saved") {
-      setToast(t("locationUnavailable"));
+    if (outcome === "saved") {
+      onClose();
       return;
     }
-    onClose();
+    const notice = SAVE_PARKING_NOTICE[outcome];
+    setToast(notice && t(notice));
   };
 
   const handleShare = async () => {
