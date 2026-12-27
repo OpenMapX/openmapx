@@ -32,6 +32,24 @@ describe("signed transit paging tokens", () => {
     });
   });
 
+  it("still loads more trips when the list has been open for hours", () => {
+    const token = signTransitPageToken(
+      {
+        cursor: "cursor",
+        source: "local",
+        instance: "ms",
+        datasetEpoch: "epoch",
+        fingerprint,
+        direction: "next",
+      },
+      SECRET,
+      100,
+    );
+    expect(verifyTransitPageToken(token, SECRET, fingerprint, 100 + 8 * 3600).cursor).toBe(
+      "cursor",
+    );
+  });
+
   it("rejects tampering, changed options, and expiry", () => {
     const token = signTransitPageToken(
       {
@@ -47,7 +65,7 @@ describe("signed transit paging tokens", () => {
     );
     expect(() => verifyTransitPageToken(`${token}x`, SECRET, fingerprint, 101)).toThrow();
     expect(() => verifyTransitPageToken(token, SECRET, "different", 101)).toThrow();
-    expect(() => verifyTransitPageToken(token, SECRET, fingerprint, 100 + 901)).toThrow();
+    expect(() => verifyTransitPageToken(token, SECRET, fingerprint, 101 + 24 * 3600)).toThrow();
   });
 
   it("excludes only the page token from a request fingerprint", () => {
