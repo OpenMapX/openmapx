@@ -246,6 +246,8 @@ export function LegendScale({
   testIdPrefix,
 }: LegendScaleProps & { testIdPrefix?: string }) {
   const bar = { height: 8, borderRadius: RADIUS.small } as const;
+  // A gradient has its colours in one bar, so a stop without a label adds nothing here.
+  const ticks = shape === "gradient" ? stops.filter((stop) => stop.label) : stops;
   return (
     <Box sx={{ mt: 1.25 }}>
       {label && <LegendLabel>{label}</LegendLabel>}
@@ -269,7 +271,7 @@ export function LegendScale({
           listStyle: "none",
         }}
       >
-        {stops.map((stop) => (
+        {ticks.map((stop) => (
           <Box
             component="li"
             key={`${stop.color}:${stop.label}`}

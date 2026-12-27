@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store.js";
 
 describe("effectiveWeatherSubLayer", () => {
@@ -40,5 +40,39 @@ describe("effectiveWeatherSubLayer", () => {
       "pressure",
       "precipitation",
     ]);
+  });
+});
+
+describe("the radar image shown", () => {
+  const frames = (...times: number[]) => times.map((time) => ({ time, path: `/${time}` }));
+  const { setRadarMeta, setRadarFrameIndex } = useWeatherStore.getState();
+  const shown = () => {
+    const { radarPastFrames, radarNowcastFrames, radarFrameIndex } = useWeatherStore.getState();
+    return [...radarPastFrames, ...radarNowcastFrames][radarFrameIndex]?.time;
+  };
+
+  beforeEach(() => {
+    setRadarMeta("", [], []);
+    setRadarMeta("host", frames(10, 20, 30), frames(40, 50));
+  });
+
+  it("is the current one when the layer opens", () => {
+    expect(shown()).toBe(30);
+  });
+
+  it("stays the current one when newer images arrive", () => {
+    setRadarMeta("host", frames(20, 30, 40), frames(50, 60));
+    expect(shown()).toBe(40);
+  });
+
+  it("stays the one that was picked, or the closest once that is gone", () => {
+    setRadarFrameIndex(1);
+    setRadarMeta("host", frames(20, 30, 40), frames(50, 60));
+    expect(shown()).toBe(20);
+    setRadarMeta("host", frames(30, 40, 50), frames(60, 70));
+    expect(shown()).toBe(30);
+    setRadarFrameIndex(4);
+    setRadarMeta("host", frames(40, 50, 60), []);
+    expect(shown()).toBe(60);
   });
 });

@@ -34,6 +34,28 @@ export function effectiveWeatherSubLayer(state: {
   return needsOwm && !state.owmAvailable ? "radar" : state.activeSubLayer;
 }
 
+/**
+ * The frame to show when the list of radar images changes: "now", the newest
+ * measured one, for whoever looks at that or has just opened the layer, and
+ * otherwise the same image or, once it is gone, the closest one.
+ */
+function nextRadarFrameIndex(
+  shown: {
+    radarPastFrames: RadarFrame[];
+    radarNowcastFrames: RadarFrame[];
+    radarFrameIndex: number;
+  },
+  past: RadarFrame[],
+  nowcast: RadarFrame[],
+): number {
+  const frame = [...shown.radarPastFrames, ...shown.radarNowcastFrames][shown.radarFrameIndex];
+  if (!frame || shown.radarFrameIndex === shown.radarPastFrames.length - 1)
+    return Math.max(past.length - 1, 0);
+  const frames = [...past, ...nowcast];
+  const index = frames.findIndex(({ time }) => time >= frame.time);
+  return index < 0 ? Math.max(frames.length - 1, 0) : index;
+}
+
 export const useWeatherStore = createOverlayStore({
   overlayId: "weather",
   extra: {
@@ -68,12 +90,13 @@ export const useWeatherStore = createOverlayStore({
     setRadarPlaying: (playing: boolean) => set({ radarPlaying: playing }),
     setRadarFrameIndex: (index: number) => set({ radarFrameIndex: index }),
     setRadarMeta: (host: string, past: RadarFrame[], nowcast: RadarFrame[]) =>
-      set({
+      set((state) => ({
         radarHost: host,
         radarPastFrames: past,
         radarNowcastFrames: nowcast,
+        radarFrameIndex: nextRadarFrameIndex(state, past, nowcast),
         radarUpdatedAt: host ? Date.now() : null,
-      }),
+      })),
     setCurrentWeather: (
       weather: CurrentWeather | null,
       contributors: NonNullable<ContributingRecord["contributors"]> = [],

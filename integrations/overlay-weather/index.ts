@@ -49,7 +49,8 @@ export function buildRainViewerTileUrl(
 
   const tileUrl = new URL(host);
   const path = framePath.startsWith("/") ? framePath : `/${framePath}`;
-  tileUrl.pathname = `${path}/256/${z}/${x}/${y}/1/1_1.png`;
+  // Colour scheme 2, "Universal Blue", the only one left, which the legend explains.
+  tileUrl.pathname = `${path}/256/${z}/${x}/${y}/2/1_1.png`;
   return tileUrl.toString();
 }
 

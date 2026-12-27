@@ -3923,6 +3923,10 @@
     "radarBy": "Radar by",
     "tilesBy": "Tiles by",
     "now": "Now",
+    "rain": "Rain",
+    "snow": "Snow",
+    "light": "light",
+    "heavy": "heavy",
     "radarUnavailable": "Radar data currently unavailable",
     "owmNotConfigured": "Configure OWM_API_KEY for additional layers",
     "conditions": {

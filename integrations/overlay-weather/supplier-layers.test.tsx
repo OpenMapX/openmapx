@@ -172,7 +172,7 @@ it("pauses radar playback and metadata while another layer or tab is visible", (
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    expect(useWeatherStore.getState().radarFrameIndex).toBe(1);
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(0);
     expect(useWeatherStore.getState().radarLoading).toBe(false);
   } finally {
     view.unmount();
