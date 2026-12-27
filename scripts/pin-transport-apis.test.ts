@@ -104,19 +104,30 @@ export const TRANSPORT_APIS_LOCKED_AT = "old-time";
               {
                 name: "data",
                 type: "directory",
-                files: [{ name: "example-otp.json", type: "file" }],
+                files: [
+                  {
+                    name: "de",
+                    type: "directory",
+                    files: [
+                      { name: "hvv-hafas-mgate.json", type: "file" },
+                      { name: "vrn-hafas-mgate.json", type: "file" },
+                    ],
+                  },
+                ],
               },
             ],
           }),
         );
       }
       if (url.includes("cdn.jsdelivr.net")) {
+        if (url.endsWith("vrn-hafas-mgate.json"))
+          return Response.json({ options: { endpoint: 4 } });
         return new Response(
           JSON.stringify({
             name: "Example OTP",
             type: { otpGraphQl: {} },
             coverage: { realtimeCoverage: { region: ["DE"] } },
-            options: { endpoint: "https://otp.example/graphql" },
+            options: { endpoint: "https://otp.example/graphql?token=private" },
           }),
         );
       }
@@ -137,6 +148,12 @@ export const TRANSPORT_APIS_LOCKED_AT = "old-time";
       lockedBy: "tester",
     });
     expect(result.protocolCounts).toEqual(new Map([["otpGraphQl", 1]]));
-    expect(result.rejectedIds).toEqual([]);
+    expect(result.rejectedIds).toEqual(["de/vrn-hafas-mgate"]);
+    expect(result.exclusionReview).toMatchObject({
+      "de/hvv-hafas-mgate": "otp.example",
+      "de/vrn-hafas-mgate": "endpoint rejected",
+      "us/dart-hafas-mgate": "absent",
+    });
+    expect(result.lock).not.toHaveProperty("exclusionReview");
   });
 });
