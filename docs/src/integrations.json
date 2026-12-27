@@ -5529,7 +5529,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see Transitous sources)",
-        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID, application version and operator contact",
+        "sent": "Search text, stop and trip IDs, map area, origin and destination coordinates, times and selected travel options such as wheelchair access, bicycle transport and transport modes. To look up an exact trip, OpenMapX sends its legs in order with stop coordinates and scheduled times. Hosted requests also include the application version and operator contact.",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -5544,7 +5544,7 @@
           }
         ],
         "credit": null,
-        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID",
+        "sent": "Search text, stop and trip IDs, map area, origin and destination coordinates, times and selected travel options such as wheelchair access, bicycle transport and transport modes. To look up an exact trip, OpenMapX sends its legs in order with stop coordinates and scheduled times.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": null,

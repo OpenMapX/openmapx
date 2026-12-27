@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Datenschutzerklärung
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Zuletzt aktualisiert: 24. Dezember 2026
+        Zuletzt aktualisiert: 27. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="de" />
