@@ -1,8 +1,8 @@
 import {
   inspectDataFile,
+  isRecordedDataFile,
   osmArtifactId,
   osmSourceEvidenceSchema,
-  sameDataFile,
   withDataDirectory,
 } from "@openmapx/core/build-artifacts";
 import type { DataInventory } from "@openmapx/core/data-manager-contracts";
@@ -66,13 +66,7 @@ export function inspectOsmInventory(
           if (
             evidence.artifactId === osmArtifactId(filename) &&
             filename === `${evidence.region.replaceAll("/", "-")}.osm.pbf` &&
-            sameDataFile(metadata, {
-              device: evidence.device,
-              inode: evidence.inode,
-              sizeBytes: evidence.sizeBytes,
-              modifiedAtMs: evidence.modifiedAtMs,
-              changedAtMs: evidence.changedAtMs,
-            })
+            isRecordedDataFile(metadata, evidence)
           ) {
             fingerprintState = "verified";
             sourceFingerprint = evidence.sha256;

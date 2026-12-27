@@ -41,6 +41,13 @@ export function sameDataFile(left: DataFileIdentity, right: DataFileIdentity) {
     (key) => left[key as keyof DataFileIdentity] === right[key as keyof DataFileIdentity],
   );
 }
+/**
+ * Whether a file is still the recorded one. Data reaches its consumers as hard
+ * links, and each new link changes the ctime of the file, so it does not count.
+ */
+export function isRecordedDataFile(current: DataFileIdentity, recorded: DataFileIdentity) {
+  return sameDataFile(current, { ...recorded, changedAtMs: current.changedAtMs });
+}
 export async function hashDataFile(path: string, signal?: AbortSignal) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {

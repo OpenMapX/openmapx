@@ -5,11 +5,11 @@ import {
   buildRecordSchema,
   incompletePreparedLayout,
   inspectDataFile,
+  isRecordedDataFile,
   osmArtifactId,
   PREPARED_EVIDENCE_BYTES,
   preparedArtifactPath,
   preparedBuildEvidenceSchema,
-  sameDataFile,
   withDataDirectory,
 } from "@openmapx/core/build-artifacts";
 import type { DataInventory } from "@openmapx/core/data-manager-contracts";
@@ -124,15 +124,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
         throw Error("Unexpected prepared evidence layout");
       for (const file of evidence.files) {
         const now = inspectDataFile(dataRoot, preparedArtifactPath(file.path));
-        if (
-          !sameDataFile(now, {
-            device: file.device,
-            inode: file.inode,
-            sizeBytes: file.sizeBytes,
-            modifiedAtMs: file.modifiedAtMs,
-            changedAtMs: file.changedAtMs,
-          })
-        ) {
+        if (!isRecordedDataFile(now, file)) {
           row.readiness = "stale";
           row.reason = "Prepared output or its source changed since the build or import.";
           return row;
@@ -140,15 +132,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       }
       for (const input of evidence.inputs) {
         try {
-          if (
-            !sameDataFile(inspectDataFile(dataRoot, input.path), {
-              device: input.device,
-              inode: input.inode,
-              sizeBytes: input.sizeBytes,
-              modifiedAtMs: input.modifiedAtMs,
-              changedAtMs: input.changedAtMs,
-            })
-          ) {
+          if (!isRecordedDataFile(inspectDataFile(dataRoot, input.path), input)) {
             row.readiness = "stale";
             row.reason = "The source extract changed since this build.";
             return row;
