@@ -43,6 +43,7 @@ export const surfaceCopy = {
     confirm: "End this navigation session?",
     cancel: "Cancel",
     ended: "This trip has already ended",
+    endFailed: "The trip could not be ended. Please try again.",
     unavailable: "Navigation unavailable — reopen OpenMapX to manage this trip",
   },
   de: {
@@ -69,6 +70,7 @@ export const surfaceCopy = {
     confirm: "Diese Navigation beenden?",
     cancel: "Abbrechen",
     ended: "Diese Fahrt ist bereits beendet",
+    endFailed: "Die Fahrt konnte nicht beendet werden. Bitte versuche es erneut.",
     unavailable: "Navigation nicht verfügbar — OpenMapX erneut öffnen, um die Fahrt zu verwalten",
   },
 } as const;

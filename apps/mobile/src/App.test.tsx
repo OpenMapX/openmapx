@@ -1474,6 +1474,20 @@ describe("App navigation recovery composition", () => {
     expect(mockRecoveryController.end).toHaveBeenCalledTimes(1);
     expect(view.queryByTestId("shell-state-permission-lost")).toBeNull();
   });
+
+  it("says so when the recovery screen cannot end the trip, and keeps the screen", async () => {
+    const alert = jest.spyOn(Alert, "alert");
+    mockRecoveryController.reconcile.mockResolvedValue("permission-lost");
+    mockRecoveryController.end.mockRejectedValueOnce(new Error("disk full"));
+    const view = await renderApp();
+    await act(async () => undefined);
+    await act(async () => {
+      await fireEvent.press(view.getByTestId("shell-action-end"));
+    });
+
+    expect(alert.mock.calls.at(-1)?.[0]).toContain("could not be ended");
+    expect(view.getByTestId("shell-state-permission-lost")).toBeTruthy();
+  });
 });
 
 describe("App feasibility surface", () => {
@@ -1521,6 +1535,24 @@ it("requires native confirmation before ending the exact cold-launch surface own
   const buttons = alert.mock.calls.at(-1)?.[2];
   await act(async () => buttons?.find((b) => b.style === "destructive")?.onPress?.());
   expect(mockNavigation.coordinator.stopNatively).toHaveBeenCalledWith("session-1");
+  expect(alert).toHaveBeenCalledTimes(1);
+});
+it("says so when a confirmed surface End could not end the trip", async () => {
+  const alert = jest.spyOn(Alert, "alert");
+  mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+  mockNavigation.activeSession.mockResolvedValue({
+    sessionId: "session-1",
+    revision: 1,
+    kind: "ground",
+  });
+  mockNavigation.coordinator.stopNatively.mockRejectedValueOnce(new Error("disk full"));
+  jest
+    .spyOn(Linking, "getInitialURL")
+    .mockResolvedValue("openmapx:///navigation/end?sessionId=session-1");
+  await renderApp();
+  const buttons = alert.mock.calls.at(-1)?.[2];
+  await act(async () => buttons?.find((b) => b.style === "destructive")?.onPress?.());
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("could not be ended");
 });
 it("does not offer an old End action against a newer session", async () => {
   const alert = jest.spyOn(Alert, "alert");
