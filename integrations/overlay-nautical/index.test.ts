@@ -379,6 +379,291 @@ describe("nautical routes", () => {
       expect(keys[0]).toMatch(/^stations:bbox-merged-contributors-v2/);
       expect(cache.ttls.get(nth(keys, 0))).toBe(7 * 24 * 60 * 60);
     });
+
+    it("reuses the warm generation-scoped catalog across distinct bboxes and clears it on shutdown and invalidation", async () => {
+      const cache = createFencedMemoryCache();
+      let invalidateListener: ((event: { available: boolean }) => void) | undefined;
+      const cacheWithInvalidate = {
+        ...cache,
+        onInvalidate(listener: (event: { available: boolean }) => void) {
+          invalidateListener = listener;
+          listener({ available: true });
+          return () => {
+            invalidateListener = undefined;
+          };
+        },
+      };
+      const shutdownCallbacks: Array<() => Promise<void>> = [];
+      const http = fakeHttpClient(({ method, url }) => {
+        if (method === "getText") {
+          return {
+            status: 200,
+            headers: {},
+            body: '<location name="Bergen" code="BGO" latitude="60.4" longitude="5.3" type="PERM"/>',
+          };
+        }
+        if (url.includes("api-iwls.dfo")) {
+          return [
+            {
+              id: "ca-1",
+              code: "00001",
+              officialName: "Halifax",
+              latitude: 44.65,
+              longitude: -63.57,
+              operating: true,
+              timeSeries: [{ code: "wlo" }],
+            },
+          ];
+        }
+        if (url.includes("ioc-sealevelmonitoring")) {
+          return [{ Code: "bres", Location: "Brest", Lat: 48.4, Lon: -4.5, status: 1 }];
+        }
+        return [
+          {
+            uuid: "p-1",
+            shortname: "Kiel",
+            latitude: 54.4,
+            longitude: 10.2,
+            water: { shortname: "OSTSEE" },
+          },
+        ];
+      });
+      const recent = new Date().toISOString();
+      fetchJson.mockResolvedValue({
+        features: [
+          {
+            geometry: { coordinates: [12.0, 55.0] },
+            properties: { platformcode: "EMO1", last_date_observation: recent },
+          },
+        ],
+      });
+      loadStations.mockResolvedValue(
+        noaaCatalog([
+          { id: "n-1", name: "Boston", lat: 42.35, lng: -71.05, types: ["tide-predictions"] },
+          { id: "n-2", name: "Seattle", lat: 47.6, lng: -122.33, types: ["water-level"] },
+        ]),
+      );
+
+      ctx = createMockIntegrationContext({ cache: cacheWithInvalidate, http });
+      ctx.onShutdown = (cb) => {
+        shutdownCallbacks.push(cb);
+      };
+      setup(ctx);
+
+      const queryStations = async (query: Record<string, string>) => {
+        const { reply, result } = makeReply();
+        await getRoute("/stations")(routeRequest({ query }), reply);
+        return result as {
+          status: number;
+          headers: Record<string, string>;
+          body: { features: Array<{ properties: { id: string; network: string } }> };
+        };
+      };
+
+      // Pan 1 (cold): loads all 6 catalogs once and caches the merged index.
+      const pan1 = await queryStations({ west: "-72", south: "41", east: "-70", north: "43" });
+      expect(pan1.body.features.map((f) => f.properties.id)).toEqual(["n-1"]);
+      expect(loadStations).toHaveBeenCalledTimes(1);
+
+      // Pan 2 & Pan 3 (warm, distinct bboxes): zero additional catalog loads.
+      const pan2 = await queryStations({ west: "-123", south: "47", east: "-121", north: "48" });
+      expect(pan2.body.features.map((f) => f.properties.id)).toEqual(["n-2"]);
+      const pan3 = await queryStations({ west: "4", south: "59", east: "6", north: "61" });
+      expect(pan3.body.features.map((f) => f.properties.id)).toEqual(["BGO"]);
+      expect(pan3.headers["cache-control"]).toBe("public, max-age=3600");
+      expect(loadStations).toHaveBeenCalledTimes(1);
+
+      // Admin invalidation clears the in-memory catalog; next pan reloads.
+      invalidateListener?.({ available: true });
+      const afterInvalidate = await queryStations({
+        west: "9",
+        south: "54",
+        east: "11",
+        north: "55",
+      });
+      expect(afterInvalidate.body.features.map((f) => f.properties.id)).toEqual(["p-1"]);
+      expect(loadStations).toHaveBeenCalledTimes(2);
+
+      // Shutdown clears the in-memory catalog and unsubscribes.
+      for (const cb of shutdownCallbacks) await cb();
+      expect(invalidateListener).toBeUndefined();
+      const afterShutdown = await queryStations({
+        west: "-5",
+        south: "48",
+        east: "-4",
+        north: "49",
+      });
+      expect(afterShutdown.body.features.map((f) => f.properties.id)).toEqual(["bres"]);
+      expect(loadStations).toHaveBeenCalledTimes(3);
+    });
+
+    it("coalesces concurrent cold /stations requests via singleflight", async () => {
+      const cache = createFencedMemoryCache();
+      let releaseNoaa!: () => void;
+      const noaaGate = new Promise<void>((resolve) => {
+        releaseNoaa = resolve;
+      });
+      loadStations.mockImplementation(async () => {
+        await noaaGate;
+        return noaaCatalog([
+          { id: "east", name: "Boston", lat: 42.35, lng: -71.05, types: ["tide-predictions"] },
+          { id: "west", name: "Seattle", lat: 47.6, lng: -122.33, types: ["water-level"] },
+        ]);
+      });
+      const http = fakeHttpClient(({ method, url }) => {
+        if (method === "getText") {
+          return {
+            status: 200,
+            headers: {},
+            body: '<location name="Bergen" code="BGO" latitude="60.4" longitude="5.3" type="PERM"/>',
+          };
+        }
+        if (url.includes("api-iwls.dfo")) {
+          return [
+            {
+              id: "ca-1",
+              code: "00001",
+              officialName: "Halifax",
+              latitude: 44.65,
+              longitude: -63.57,
+              operating: true,
+              timeSeries: [{ code: "wlo" }],
+            },
+          ];
+        }
+        if (url.includes("ioc-sealevelmonitoring")) {
+          return [{ Code: "bres", Location: "Brest", Lat: 48.4, Lon: -4.5, status: 1 }];
+        }
+        return [
+          {
+            uuid: "p-1",
+            shortname: "Kiel",
+            latitude: 54.4,
+            longitude: 10.2,
+            water: { shortname: "OSTSEE" },
+          },
+        ];
+      });
+      const recent = new Date().toISOString();
+      fetchJson.mockResolvedValue({
+        features: [
+          {
+            geometry: { coordinates: [12.0, 55.0] },
+            properties: { platformcode: "EMO1", last_date_observation: recent },
+          },
+        ],
+      });
+
+      ctx = createMockIntegrationContext({ cache, http });
+      setup(ctx);
+
+      const call = async (query: Record<string, string>) => {
+        const { reply, result } = makeReply();
+        await getRoute("/stations")(routeRequest({ query }), reply);
+        return result.body as { features: Array<{ properties: { id: string } }> };
+      };
+
+      const pending = Promise.all([
+        call({ west: "-72", south: "41", east: "-70", north: "43" }),
+        call({ west: "-123", south: "47", east: "-121", north: "48" }),
+        call({ west: "4", south: "59", east: "6", north: "61" }),
+        call({ west: "-64", south: "44", east: "-63", north: "45" }),
+        call({ west: "9", south: "54", east: "11", north: "55" }),
+      ]);
+      releaseNoaa();
+      const results = await pending;
+
+      expect(results.map((r) => r.features.map((f) => f.properties.id))).toEqual([
+        ["east"],
+        ["west"],
+        ["BGO"],
+        ["ca-1"],
+        ["p-1"],
+      ]);
+      expect(loadStations).toHaveBeenCalledTimes(1);
+      expect(fetchJson).toHaveBeenCalledTimes(1);
+      expect(http.calls).toHaveLength(4);
+    });
+
+    it("preserves exact NETWORK_RANK ordering, 3000-feature cap, custom receipts, and antimeridian/polar behavior", async () => {
+      const cache = createFencedMemoryCache();
+      // Build 3,100 stations across networks with custom receipts on selected stations.
+      const noaaList = Array.from({ length: 1600 }, (_, i) => ({
+        id: `n-${i}`,
+        name: `NOAA ${i}`,
+        lat: 10 + (i % 40) * 0.5,
+        lng: -100 + Math.floor(i / 40) * 0.5,
+        types: ["tide-predictions" as const],
+        contributors:
+          i === 0
+            ? []
+            : i === 1
+              ? [{ sourceId: "noaa-co-ops", name: "Custom NOAA Notice" }]
+              : [{ sourceId: "noaa-co-ops", name: "Standard NOAA" }],
+      }));
+      const iocList = Array.from({ length: 1600 }, (_, i) => ({
+        network: "ioc" as const,
+        id: `ioc-${i}`,
+        name: `IOC ${i}`,
+        lat: 10.25 + (i % 40) * 0.5,
+        lng: -99.75 + Math.floor(i / 40) * 0.5,
+        types: ["water-level" as const],
+        contributors: [{ sourceId: "ioc-sealevel", name: "IOC" }],
+      }));
+      cache.values.set("catalog:contributors-v3:ioc", iocList);
+      cache.values.set("catalog:contributors-v3:emodnet", [
+        {
+          network: "emodnet",
+          id: "polar",
+          name: "Svalbard",
+          lat: 89.9,
+          lng: 15.0,
+          types: ["water-level"],
+          contributors: [{ sourceId: "emodnet-physics", name: "EMODnet" }],
+        },
+      ]);
+      cache.values.set("catalog:contributors-v3:ca-iwls", []);
+      cache.values.set("catalog:contributors-v3:kartverket", []);
+      cache.values.set("catalog:contributors-v3:pegel", []);
+
+      loadStations.mockResolvedValue(noaaCatalog(noaaList));
+      ctx = createMockIntegrationContext({ cache });
+      setup(ctx);
+
+      const query = async (q: Record<string, string>) => {
+        const { reply, result } = makeReply();
+        await getRoute("/stations")(routeRequest({ query: q }), reply);
+        return result.body as {
+          features: Array<{
+            properties: { id: string; network: string; _mapAttributions: string };
+          }>;
+        };
+      };
+
+      // Global bbox hits MAX_FEATURES = 3000 with exact NETWORK_RANK order:
+      // all 1,600 NOAA first, then 1 EMODnet, then first 1,399 IOC.
+      const global = await query({ west: "-180", south: "-90", east: "180", north: "90" });
+      expect(global.features).toHaveLength(3000);
+      expect(nth(global.features, 0).properties.id).toBe("n-0");
+      expect(JSON.parse(nth(global.features, 0).properties._mapAttributions)).toEqual([]);
+      expect(nth(global.features, 1).properties.id).toBe("n-1");
+      expect(JSON.parse(nth(global.features, 1).properties._mapAttributions)).toEqual([
+        { sourceId: "noaa-co-ops", name: "Custom NOAA Notice" },
+      ]);
+      expect(global.features[1599]?.properties.id).toBe("n-1599");
+      expect(global.features[1600]?.properties.id).toBe("polar");
+      expect(global.features[1601]?.properties.id).toBe("ioc-0");
+      expect(global.features[2999]?.properties.id).toBe("ioc-1398");
+
+      // Polar bbox finds the polar station from the warm spatial index.
+      const polar = await query({ west: "10", south: "89", east: "20", north: "90" });
+      expect(polar.features.map((f) => f.properties.id)).toEqual(["polar"]);
+
+      // Antimeridian-inverted bbox (west > east) matches stationsInBbox behavior (empty).
+      const inverted = await query({ west: "170", south: "-90", east: "-170", north: "90" });
+      expect(inverted.features).toEqual([]);
+      expect(loadStations).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

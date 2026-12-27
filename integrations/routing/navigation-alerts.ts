@@ -156,6 +156,10 @@ interface Way {
   nodes: number[];
   /** Aligned with `nodes`; absent for ways fetched only for their topology. */
   coords?: LngLat[];
+  /** Cached cumulative distances along `coords`, computed lazily. */
+  cum?: number[];
+  /** Cached 3× unrolled geometry and cumulative distances for closed ways, computed lazily. */
+  unrolled?: { coords: LngLat[]; cum: number[]; perimeter: number };
 }
 
 /**
@@ -431,7 +435,7 @@ function resolveOnRoad(
     } else {
       flags = flagsFor(allWay ? "both" : explicit);
     }
-    const cum = cumulative(way.coords);
+    const cum = wayCumulative(way);
     placements.push({
       way,
       index,
@@ -441,6 +445,63 @@ function resolveOnRoad(
     });
   }
   return placements;
+}
+
+const OFF_ROAD_GRID_CELL_DEG = 0.001;
+const OFF_ROAD_GRID_OFFSET = 200_000;
+const OFF_ROAD_GRID_STRIDE = 500_000;
+const OFF_ROAD_GRID_MAX_CELLS_PER_ROAD = 64;
+const OFF_ROAD_GRID_MAX_LAT = 85;
+const OFF_ROAD_GRID_MAX_LNG = 179.9;
+const OFF_ROAD_GRID_THRESHOLD = 16;
+
+interface OffRoadSpatialIndex {
+  cells: Map<number, number[]>;
+  overflow: number[];
+  seen: Int32Array;
+  stamp: number;
+}
+
+function offRoadGridKey(cx: number, cy: number): number {
+  return (cy + OFF_ROAD_GRID_OFFSET) * OFF_ROAD_GRID_STRIDE + (cx + OFF_ROAD_GRID_OFFSET);
+}
+
+function buildOffRoadIndex(roads: readonly BoundedRoad[]): OffRoadSpatialIndex {
+  const cells = new Map<number, number[]>();
+  const overflow: number[] = [];
+  for (let i = 0; i < roads.length; i++) {
+    const road = itemAt(roads, i, "bounded road");
+    if (
+      !Number.isFinite(road.minLng) ||
+      !Number.isFinite(road.maxLng) ||
+      !Number.isFinite(road.minLat) ||
+      !Number.isFinite(road.maxLat) ||
+      Math.abs(road.minLat) > OFF_ROAD_GRID_MAX_LAT ||
+      Math.abs(road.maxLat) > OFF_ROAD_GRID_MAX_LAT ||
+      Math.abs(road.minLng) > OFF_ROAD_GRID_MAX_LNG ||
+      Math.abs(road.maxLng) > OFF_ROAD_GRID_MAX_LNG
+    ) {
+      overflow.push(i);
+      continue;
+    }
+    const minCx = Math.floor(road.minLng / OFF_ROAD_GRID_CELL_DEG);
+    const maxCx = Math.floor(road.maxLng / OFF_ROAD_GRID_CELL_DEG);
+    const minCy = Math.floor(road.minLat / OFF_ROAD_GRID_CELL_DEG);
+    const maxCy = Math.floor(road.maxLat / OFF_ROAD_GRID_CELL_DEG);
+    if ((maxCx - minCx + 1) * (maxCy - minCy + 1) > OFF_ROAD_GRID_MAX_CELLS_PER_ROAD) {
+      overflow.push(i);
+      continue;
+    }
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const key = offRoadGridKey(cx, cy);
+        const bucket = cells.get(key);
+        if (bucket) bucket.push(i);
+        else cells.set(key, [i]);
+      }
+    }
+  }
+  return { cells, overflow, seen: new Int32Array(roads.length), stamp: 0 };
 }
 
 /**
@@ -455,15 +516,64 @@ function resolveOffRoad(
   tags: Record<string, string>,
   position: LngLat,
   roads: readonly BoundedRoad[],
+  index: OffRoadSpatialIndex | undefined,
 ): Placement[] {
-  const kx = Math.cos((position[1] * Math.PI) / 180) * METERS_PER_DEGREE_LNG_EQUATOR;
-  const near: { way: Way & { coords: LngLat[] }; projection: LineProjection }[] = [];
-  for (const road of roads) {
-    if (beyondSnapReach(road, position, kx)) continue;
+  const [lng, lat] = position;
+  const kx = Math.cos((lat * Math.PI) / 180) * METERS_PER_DEGREE_LNG_EQUATOR;
+  const near: { roadIndex: number; way: Way & { coords: LngLat[] }; projection: LineProjection }[] =
+    [];
+  const consider = (roadIndex: number) => {
+    const road = itemAt(roads, roadIndex, "bounded road");
+    if (beyondSnapReach(road, position, kx)) return;
     const projection = nearestOnLine(road.way.coords, position, kx);
-    if (projection.distance <= OFF_ROAD_SNAP_M) near.push({ way: road.way, projection });
+    if (projection.distance <= OFF_ROAD_SNAP_M) {
+      near.push({ roadIndex, way: road.way, projection });
+    }
+  };
+
+  if (
+    !index ||
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    Math.abs(lat) > OFF_ROAD_GRID_MAX_LAT ||
+    Math.abs(lng) > OFF_ROAD_GRID_MAX_LNG
+  ) {
+    for (let i = 0; i < roads.length; i++) consider(i);
+  } else {
+    if (index.stamp === 0x7fffffff) {
+      index.seen.fill(0);
+      index.stamp = 1;
+    } else {
+      index.stamp++;
+    }
+    const stamp = index.stamp;
+    const seen = index.seen;
+    const reach = OFF_ROAD_SNAP_M + 2;
+    const dLng = reach / kx;
+    const dLat = reach / METERS_PER_DEGREE_LAT;
+    const minCx = Math.floor((lng - dLng) / OFF_ROAD_GRID_CELL_DEG);
+    const maxCx = Math.floor((lng + dLng) / OFF_ROAD_GRID_CELL_DEG);
+    const minCy = Math.floor((lat - dLat) / OFF_ROAD_GRID_CELL_DEG);
+    const maxCy = Math.floor((lat + dLat) / OFF_ROAD_GRID_CELL_DEG);
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const bucket = index.cells.get(offRoadGridKey(cx, cy));
+        if (!bucket) continue;
+        for (const roadIndex of bucket) {
+          if (seen[roadIndex] === stamp) continue;
+          seen[roadIndex] = stamp;
+          consider(roadIndex);
+        }
+      }
+    }
+    for (const roadIndex of index.overflow) {
+      if (seen[roadIndex] === stamp) continue;
+      seen[roadIndex] = stamp;
+      consider(roadIndex);
+    }
   }
-  near.sort((a, b) => a.projection.distance - b.projection.distance);
+
+  near.sort((a, b) => a.projection.distance - b.projection.distance || a.roadIndex - b.roadIndex);
   const nearest = near[0]?.projection.distance;
   if (nearest === undefined) return [];
   const candidates = near.filter(
@@ -474,7 +584,7 @@ function resolveOffRoad(
   return candidates.map(({ way, projection }) => ({
     way,
     flags: { forward: true, backward: true },
-    anchorAlong: alongLine(way.coords, projection),
+    anchorAlong: alongLine(way, projection),
     anchor: projection.point,
   }));
 }
@@ -544,17 +654,26 @@ export function mapAlertElements(elements: readonly AlertOverpassElement[]): Raw
 
   const waysByNode = new Map<number, Way[]>();
   for (const way of ways.values()) {
-    for (const nodeId of new Set(way.nodes)) {
+    for (const nodeId of way.nodes) {
       const list = waysByNode.get(nodeId);
-      if (list) list.push(way);
-      else waysByNode.set(nodeId, [way]);
+      if (!list) waysByNode.set(nodeId, [way]);
+      else if (list[list.length - 1] !== way) list.push(way);
     }
   }
   const roadsWithGeometry = [...ways.values()].filter(carriesTraffic);
   let boundedRoads: BoundedRoad[] | undefined;
-  const offRoadCandidates = (): BoundedRoad[] => {
-    boundedRoads ??= roadsWithGeometry.map(withBounds);
-    return boundedRoads;
+  let offRoadIndex: OffRoadSpatialIndex | undefined;
+  const offRoadLookup = (): {
+    roads: BoundedRoad[];
+    index: OffRoadSpatialIndex | undefined;
+  } => {
+    if (!boundedRoads) {
+      boundedRoads = roadsWithGeometry.map(withBounds);
+      if (boundedRoads.length > OFF_ROAD_GRID_THRESHOLD) {
+        offRoadIndex = buildOffRoadIndex(boundedRoads);
+      }
+    }
+    return { roads: boundedRoads, index: offRoadIndex };
   };
 
   const out: RawRoadAlert[] = [];
@@ -578,7 +697,10 @@ export function mapAlertElements(elements: readonly AlertOverpassElement[]): Raw
     const placements =
       parents.length > 0
         ? resolveOnRoad(type, tags, node.id, parents, waysByNode)
-        : resolveOffRoad(type, tags, [node.lon, node.lat], offRoadCandidates());
+        : (() => {
+            const { roads: offRoadRoads, index } = offRoadLookup();
+            return resolveOffRoad(type, tags, [node.lon, node.lat], offRoadRoads, index);
+          })();
 
     const roads: RoadAlertRoad[] = [];
     for (const placement of placements) {
@@ -617,15 +739,58 @@ function toCoords(element: AlertOverpassElement): LngLat[] | undefined {
 }
 
 function cumulative(coords: LngLat[]): number[] {
-  const cum = [0];
+  const n = coords.length;
+  const cum = new Array<number>(n);
+  cum[0] = 0;
   let total = 0;
-  for (const [i, point] of coords.entries()) {
-    const previous = coords[i - 1];
-    if (!previous) continue;
-    total += haversineDistance(previous, point);
-    cum.push(total);
+  for (let i = 1; i < n; i++) {
+    total += haversineDistance(
+      itemAt(coords, i - 1, "way vertex"),
+      itemAt(coords, i, "way vertex"),
+    );
+    cum[i] = total;
   }
   return cum;
+}
+
+function wayCumulative(way: Way & { coords: LngLat[] }): number[] {
+  way.cum ??= cumulative(way.coords);
+  return way.cum;
+}
+
+function wayUnrolled(way: Way & { coords: LngLat[] }): {
+  coords: LngLat[];
+  cum: number[];
+  perimeter: number;
+} {
+  if (!way.unrolled) {
+    const baseCum = wayCumulative(way);
+    const n = way.coords.length;
+    const perimeter = numberAt(baseCum, n - 1);
+    const tail = way.coords.slice(1);
+    const coords = [...way.coords, ...tail, ...tail];
+    const loopSteps = n - 1;
+    const cum = new Array<number>(n + 2 * loopSteps);
+    for (let i = 0; i < n; i++) cum[i] = numberAt(baseCum, i);
+    const segLens = new Array<number>(loopSteps);
+    let total = perimeter;
+    for (let j = 0; j < loopSteps; j++) {
+      const idx = n + j;
+      const dist = haversineDistance(
+        itemAt(coords, idx - 1, "way vertex"),
+        itemAt(coords, idx, "way vertex"),
+      );
+      segLens[j] = dist;
+      total += dist;
+      cum[idx] = total;
+    }
+    for (let j = 0; j < loopSteps; j++) {
+      total += numberAt(segLens, j);
+      cum[n + loopSteps + j] = total;
+    }
+    way.unrolled = { coords, cum, perimeter };
+  }
+  return way.unrolled;
 }
 
 const METERS_PER_DEGREE_LAT = 110_574;
@@ -639,25 +804,40 @@ interface LineProjection {
   point: LngLat;
 }
 
+const OFF_ROAD_SNAP_LIMIT_SQ = (OFF_ROAD_SNAP_M + 1e-6) * (OFF_ROAD_SNAP_M + 1e-6);
+
 /**
  * Nearest point of a polyline to `position`, in a local equirectangular frame
  * centred on `position` whose metres per degree of longitude are `kx`.
+ * Segments farther than {@link OFF_ROAD_SNAP_M} on either axis cannot win a
+ * snap and are skipped before projection.
  */
 function nearestOnLine(coords: LngLat[], position: LngLat, kx: number): LineProjection {
   const ky = METERS_PER_DEGREE_LAT;
-  let best: LineProjection = {
-    distance: Number.POSITIVE_INFINITY,
-    segment: 0,
-    t: 0,
-    point: itemAt(coords, 0, "way vertex"),
-  };
+  const posLng = position[0];
+  const posLat = position[1];
+  const reach = OFF_ROAD_SNAP_M + 1;
+  const first = itemAt(coords, 0, "way vertex");
+  let ax = (first[0] - posLng) * kx;
+  let ay = (first[1] - posLat) * ky;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestDistSq = OFF_ROAD_SNAP_LIMIT_SQ;
+  let bestSegment = 0;
+  let bestT = 0;
   for (let i = 0; i < coords.length - 1; i++) {
-    const a = itemAt(coords, i, "way vertex");
     const b = itemAt(coords, i + 1, "way vertex");
-    const ax = (a[0] - position[0]) * kx;
-    const ay = (a[1] - position[1]) * ky;
-    const bx = (b[0] - position[0]) * kx;
-    const by = (b[1] - position[1]) * ky;
+    const bx = (b[0] - posLng) * kx;
+    const by = (b[1] - posLat) * ky;
+    if (
+      (ax > reach && bx > reach) ||
+      (ax < -reach && bx < -reach) ||
+      (ay > reach && by > reach) ||
+      (ay < -reach && by < -reach)
+    ) {
+      ax = bx;
+      ay = by;
+      continue;
+    }
     const dx = bx - ax;
     const dy = by - ay;
     const lengthSquared = dx * dx + dy * dy;
@@ -665,27 +845,50 @@ function nearestOnLine(coords: LngLat[], position: LngLat, kx: number): LineProj
       lengthSquared > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / lengthSquared)) : 0;
     const px = ax + t * dx;
     const py = ay + t * dy;
-    const distance = Math.hypot(px, py);
-    if (distance < best.distance) {
-      best = {
-        distance,
-        segment: i,
-        t,
-        point: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])],
-      };
+    const distSq = px * px + py * py;
+    if (!(distSq > bestDistSq * (1 + 1e-12))) {
+      const distance = Math.hypot(px, py);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestDistSq = distance * distance;
+        bestSegment = i;
+        bestT = t;
+      }
     }
+    ax = bx;
+    ay = by;
   }
-  return best;
+  const point: LngLat =
+    bestDistance < Number.POSITIVE_INFINITY
+      ? (() => {
+          const a = itemAt(coords, bestSegment, "way vertex");
+          const b = itemAt(coords, bestSegment + 1, "way vertex");
+          return [a[0] + bestT * (b[0] - a[0]), a[1] + bestT * (b[1] - a[1])];
+        })()
+      : first;
+  return { distance: bestDistance, segment: bestSegment, t: bestT, point };
 }
 
 /** Distance along the polyline, from its start, to a projection onto it. */
-function alongLine(coords: LngLat[], { segment, t }: LineProjection): number {
-  const cum = cumulative(coords);
+function alongLine(way: Way & { coords: LngLat[] }, { segment, t }: LineProjection): number {
+  const cum = wayCumulative(way);
   const start = numberAt(cum, segment);
   return start + t * (numberAt(cum, segment + 1) - start);
 }
 
 const round7 = (value: number): number => Math.round(value * 1e7) / 1e7;
+
+/** Smallest index `i` in `[0, cum.length]` with `cum[i] > value` (for monotonic `cum`). */
+function upperBound(cum: readonly number[], value: number): number {
+  let lo = 0;
+  let hi = cum.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (numberAt(cum, mid) <= value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 /**
  * The part of a way within {@link ROAD_CONTEXT_REACH_M} of `anchorAlong`,
@@ -699,18 +902,38 @@ function sliceAround(
   anchor: LngLat,
 ): { line: LngLat[]; anchorIndex: number } {
   const closed = isClosed(way);
-  const coords = closed
-    ? [...way.coords, ...way.coords.slice(1), ...way.coords.slice(1)]
-    : way.coords;
-  const perimeter = closed ? numberAt(cumulative(way.coords), way.coords.length - 1) : 0;
+  let coords: LngLat[];
+  let cum: number[];
+  let perimeter: number;
+  if (closed) {
+    const unrolled = wayUnrolled(way);
+    coords = unrolled.coords;
+    cum = unrolled.cum;
+    perimeter = unrolled.perimeter;
+  } else {
+    coords = way.coords;
+    cum = wayCumulative(way);
+    perimeter = 0;
+  }
   const anchorAlong = wayAnchorAlong + perimeter;
-  const cum = cumulative(coords);
   const total = numberAt(cum, cum.length - 1);
   const start = Math.max(0, anchorAlong - ROAD_CONTEXT_REACH_M);
   const end = Math.min(total, anchorAlong + ROAD_CONTEXT_REACH_M);
+  const monotonic = Number.isFinite(total) && anchorAlong >= 0 && anchorAlong <= total;
   const pointAt = (along: number): LngLat => {
     let i = 0;
-    while (i < cum.length - 2 && numberAt(cum, i + 1) < along) i++;
+    if (monotonic) {
+      let lo = 0;
+      let hi = cum.length - 2;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (numberAt(cum, mid + 1) < along) lo = mid + 1;
+        else hi = mid;
+      }
+      i = lo;
+    } else {
+      while (i < cum.length - 2 && numberAt(cum, i + 1) < along) i++;
+    }
     const from = numberAt(cum, i);
     const span = numberAt(cum, i + 1) - from;
     const t = span > 0 ? (along - from) / span : 0;
@@ -721,10 +944,20 @@ function sliceAround(
 
   const before: LngLat[] = [pointAt(start)];
   const after: LngLat[] = [];
-  for (const [i, point] of coords.entries()) {
-    const along = numberAt(cum, i);
-    if (along > start && along < anchorAlong) before.push(point);
-    else if (along > anchorAlong && along < end) after.push(point);
+  if (monotonic) {
+    const first = upperBound(cum, start);
+    for (let i = first; i < cum.length; i++) {
+      const along = numberAt(cum, i);
+      if (along >= end) break;
+      if (along < anchorAlong) before.push(itemAt(coords, i, "way vertex"));
+      else if (along > anchorAlong) after.push(itemAt(coords, i, "way vertex"));
+    }
+  } else {
+    for (const [i, point] of coords.entries()) {
+      const along = numberAt(cum, i);
+      if (along > start && along < anchorAlong) before.push(point);
+      else if (along > anchorAlong && along < end) after.push(point);
+    }
   }
   after.push(pointAt(end));
 

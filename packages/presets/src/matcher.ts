@@ -18,6 +18,25 @@ function normalize(input: string): string {
 
 /** Canonical, deterministic representation of a tag set for equality comparison. */
 export function canonicalTagSet(tags: Record<string, string>): string {
+  let firstKey: string | undefined;
+  let count = 0;
+  for (const key in tags) {
+    if (!Object.hasOwn(tags, key)) continue;
+    if (count === 0) {
+      firstKey = key;
+      count = 1;
+    } else {
+      count = 2;
+      break;
+    }
+  }
+  if (count === 0) return "[]";
+  if (count === 1 && firstKey !== undefined) {
+    const value = tags[firstKey];
+    if (typeof value === "string") {
+      return `[[${JSON.stringify(firstKey)},${JSON.stringify(value)}]]`;
+    }
+  }
   const pairs = Object.entries(tags).sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify(pairs);
 }
@@ -30,23 +49,16 @@ interface ScoredHit {
 }
 
 function scoreEntry(entry: PresetIndexEntry, qn: string): ScoredHit | undefined {
-  if (entry.normalizedName === qn) {
-    return {
-      entry,
-      score: 1000 * entry.matchScore,
-      matchedOn: "name",
-      matchedValue: entry.displayName,
-    };
-  }
-  if (entry.normalizedName.startsWith(qn)) {
-    return {
-      entry,
-      score: 500 * entry.matchScore,
-      matchedOn: "name",
-      matchedValue: entry.displayName,
-    };
-  }
-  if (entry.normalizedName.includes(qn)) {
+  const nameIdx = entry.normalizedName.indexOf(qn);
+  if (nameIdx !== -1) {
+    if (nameIdx === 0) {
+      return {
+        entry,
+        score: (entry.normalizedName.length === qn.length ? 1000 : 500) * entry.matchScore,
+        matchedOn: "name",
+        matchedValue: entry.displayName,
+      };
+    }
     return {
       entry,
       score: 250 * entry.matchScore,
@@ -54,22 +66,59 @@ function scoreEntry(entry: PresetIndexEntry, qn: string): ScoredHit | undefined 
       matchedValue: entry.displayName,
     };
   }
-  const exactAlias = entry.normalizedAliases.find((alias) => alias === qn);
-  if (exactAlias) {
-    return { entry, score: 200 * entry.matchScore, matchedOn: "alias", matchedValue: exactAlias };
+
+  const aliases = entry.normalizedAliases;
+  if (aliases.length > 0) {
+    let prefixAlias: string | undefined;
+    for (const alias of aliases) {
+      if (alias === qn) {
+        return {
+          entry,
+          score: 200 * entry.matchScore,
+          matchedOn: "alias",
+          matchedValue: alias,
+        };
+      }
+      if (prefixAlias === undefined && alias.startsWith(qn)) {
+        prefixAlias = alias;
+      }
+    }
+    if (prefixAlias !== undefined) {
+      return {
+        entry,
+        score: 150 * entry.matchScore,
+        matchedOn: "alias",
+        matchedValue: prefixAlias,
+      };
+    }
   }
-  const prefixAlias = entry.normalizedAliases.find((alias) => alias.startsWith(qn));
-  if (prefixAlias) {
-    return { entry, score: 150 * entry.matchScore, matchedOn: "alias", matchedValue: prefixAlias };
+
+  const terms = entry.normalizedTerms;
+  if (terms.length > 0) {
+    let partialTerm: string | undefined;
+    for (const term of terms) {
+      if (term === qn) {
+        return {
+          entry,
+          score: 100 * entry.matchScore,
+          matchedOn: "term",
+          matchedValue: term,
+        };
+      }
+      if (partialTerm === undefined && term.includes(qn)) {
+        partialTerm = term;
+      }
+    }
+    if (partialTerm !== undefined) {
+      return {
+        entry,
+        score: 50 * entry.matchScore,
+        matchedOn: "term",
+        matchedValue: partialTerm,
+      };
+    }
   }
-  const exactTerm = entry.normalizedTerms.find((term) => term === qn);
-  if (exactTerm) {
-    return { entry, score: 100 * entry.matchScore, matchedOn: "term", matchedValue: exactTerm };
-  }
-  const partialTerm = entry.normalizedTerms.find((term) => term.includes(qn));
-  if (partialTerm) {
-    return { entry, score: 50 * entry.matchScore, matchedOn: "term", matchedValue: partialTerm };
-  }
+
   return undefined;
 }
 
@@ -81,12 +130,14 @@ export function searchPresets(
   if (qn.length === 0) return [];
 
   const slice = index.get(opts.lang) ?? index.get("en") ?? [];
+  const checkSuppression = opts.suppressTagSets.size > 0;
 
   const hits: ScoredHit[] = [];
   for (const entry of slice) {
-    if (opts.suppressTagSets.has(canonicalTagSet(entry.tags))) continue;
     const hit = scoreEntry(entry, qn);
-    if (hit) hits.push(hit);
+    if (!hit) continue;
+    if (checkSuppression && opts.suppressTagSets.has(canonicalTagSet(entry.tags))) continue;
+    hits.push(hit);
   }
 
   hits.sort((a, b) => b.score - a.score);

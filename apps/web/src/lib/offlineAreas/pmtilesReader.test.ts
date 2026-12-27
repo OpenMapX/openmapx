@@ -268,4 +268,193 @@ describe("LocalPmtilesReader", () => {
 
     expect(error.message.toLowerCase()).toContain("maximum zoom");
   });
+
+  it("resolves runs, gaps, and multi-leaf directories identically to a linear scan", async () => {
+    // Zoom 4 has 16x16 = 256 tiles starting at tileId = (4^4 - 1)/3 = 85.
+    const z = 4;
+    const base = (4 ** z - 1) / 3;
+    const payloads = Array.from({ length: 8 }, (_, i) => new Uint8Array([0x10 + i, 0xaa, i]));
+    const tileData = new Uint8Array(payloads.reduce((sum, p) => sum + p.byteLength, 0));
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (const p of payloads) {
+      offsets.push(cursor);
+      tileData.set(p, cursor);
+      cursor += p.byteLength;
+    }
+
+    // Leaf 1 covers tileIds [base + 2 .. base + 20) with runs and gaps.
+    const leaf1Entries: Entry[] = [
+      { tileId: base + 2, offset: offsets[0] as number, length: 3, runLength: 1 },
+      { tileId: base + 5, offset: offsets[1] as number, length: 3, runLength: 3 }, // covers +5, +6, +7
+      { tileId: base + 12, offset: offsets[2] as number, length: 3, runLength: 2 }, // covers +12, +13
+    ];
+    // Leaf 2 covers tileIds [base + 40 .. ) as the last root entry.
+    const leaf2Entries: Entry[] = [
+      { tileId: base + 40, offset: offsets[4] as number, length: 3, runLength: 4 }, // covers +40..+43
+      { tileId: base + 60, offset: offsets[5] as number, length: 3, runLength: 1 },
+    ];
+    const leaf1Bytes = encodeDirectory(leaf1Entries);
+    const leaf2Bytes = encodeDirectory(leaf2Entries);
+    const leafBytes = new Uint8Array(leaf1Bytes.byteLength + leaf2Bytes.byteLength);
+    leafBytes.set(leaf1Bytes, 0);
+    leafBytes.set(leaf2Bytes, leaf1Bytes.byteLength);
+
+    // Root mixes leaf pointers (first & last) and a direct run entry in the middle.
+    const rootDirectEntry: Entry = {
+      tileId: base + 25,
+      offset: offsets[3] as number,
+      length: 3,
+      runLength: 2,
+    };
+    const rootEntries: Entry[] = [
+      { tileId: base + 2, offset: 0, length: leaf1Bytes.byteLength, runLength: 0 },
+      rootDirectEntry, // covers +25, +26
+      {
+        tileId: base + 40,
+        offset: leaf1Bytes.byteLength,
+        length: leaf2Bytes.byteLength,
+        runLength: 0,
+      },
+    ];
+
+    const allTileEntries = [...leaf1Entries, rootDirectEntry, ...leaf2Entries];
+    const reader = new LocalPmtilesReader(
+      fixture({
+        minZoom: z,
+        maxZoom: z,
+        tileCompression: 1,
+        tileData,
+        rootEntries,
+        leafBytes,
+        counts: {
+          addressedTiles: allTileEntries.reduce((s, e) => s + e.runLength, 0),
+          tileEntries: allTileEntries.length,
+          tileContents: allTileEntries.length,
+        },
+      }),
+    );
+
+    // Map Hilbert tileId -> expected payload byte[0] via a simple linear scan oracle.
+    const expectedFirstByte = (tileId: number): number | undefined => {
+      for (const e of allTileEntries) {
+        if (tileId >= e.tileId && tileId < e.tileId + e.runLength) {
+          return tileData[e.offset];
+        }
+      }
+      return undefined;
+    };
+
+    // Hilbert curve zxy -> tileId helper (matches PMTiles spec).
+    const zxyToId = (x: number, y: number): number => {
+      let cx = x;
+      let cy = y;
+      let d = 0;
+      for (let s = 8; s > 0; s >>= 1) {
+        const rx = (cx & s) > 0 ? 1 : 0;
+        const ry = (cy & s) > 0 ? 1 : 0;
+        d += s * s * ((3 * rx) ^ ry);
+        if (ry === 0) {
+          if (rx === 1) {
+            cx = s - 1 - cx;
+            cy = s - 1 - cy;
+          }
+          [cx, cy] = [cy, cx];
+        }
+      }
+      return base + d;
+    };
+
+    // Exhaustively verify all 256 tiles at zoom 4: hits, run starts/middles/ends, gaps, below-first, above-last.
+    let hits = 0;
+    let misses = 0;
+    for (let x = 0; x < 16; x++) {
+      for (let y = 0; y < 16; y++) {
+        const tileId = zxyToId(x, y);
+        const expectedByte = expectedFirstByte(tileId);
+        const actual = await reader.tile(z, x, y);
+        if (expectedByte === undefined) {
+          expect(actual).toBeUndefined();
+          misses++;
+        } else {
+          expect(actual?.[0]).toBe(expectedByte);
+          hits++;
+        }
+      }
+    }
+    expect(hits).toBe(13);
+    expect(misses).toBe(256 - 13);
+  });
+
+  it("binary-searches a large 512-entry leaf directory accurately at every boundary", async () => {
+    // Zoom 6 has 64x64 = 4096 tiles starting at tileId = (4^6 - 1)/3 = 1365.
+    const z = 6;
+    const base = (4 ** z - 1) / 3;
+    const entryCount = 512;
+    const tileData = new Uint8Array(entryCount * 2);
+    const leafEntries: Entry[] = [];
+    let tileId = base + 3; // leave gap before first entry
+    for (let i = 0; i < entryCount; i++) {
+      tileData[i * 2] = i & 0xff;
+      tileData[i * 2 + 1] = (i >> 8) & 0xff;
+      const runLength = i % 4 === 0 ? 3 : 1;
+      leafEntries.push({ tileId, offset: i * 2, length: 2, runLength });
+      tileId += runLength + (i % 2 === 0 ? 2 : 0);
+    }
+    const leafBytes = encodeDirectory(leafEntries);
+    const firstLeafTileId = (leafEntries[0] as Entry).tileId;
+    const reader = new LocalPmtilesReader(
+      fixture({
+        minZoom: z,
+        maxZoom: z,
+        tileCompression: 1,
+        tileData,
+        rootEntries: [
+          { tileId: firstLeafTileId, offset: 0, length: leafBytes.byteLength, runLength: 0 },
+        ],
+        leafEntries,
+        leafBytes,
+      }),
+    );
+
+    const zxyToId = (x: number, y: number): number => {
+      let cx = x;
+      let cy = y;
+      let d = 0;
+      for (let s = 32; s > 0; s >>= 1) {
+        const rx = (cx & s) > 0 ? 1 : 0;
+        const ry = (cy & s) > 0 ? 1 : 0;
+        d += s * s * ((3 * rx) ^ ry);
+        if (ry === 0) {
+          if (rx === 1) {
+            cx = s - 1 - cx;
+            cy = s - 1 - cy;
+          }
+          [cx, cy] = [cy, cx];
+        }
+      }
+      return base + d;
+    };
+
+    const idToEntry = new Map<number, number>();
+    for (let i = 0; i < leafEntries.length; i++) {
+      const e = leafEntries[i] as Entry;
+      for (let k = 0; k < e.runLength; k++) idToEntry.set(e.tileId + k, i);
+    }
+
+    // Verify a dense sweep covering before-first, every entry start/interior/end, gaps, and after-last.
+    for (let x = 0; x < 64; x += 2) {
+      for (let y = 0; y < 64; y += 2) {
+        const id = zxyToId(x, y);
+        const expectedIdx = idToEntry.get(id);
+        const actual = await reader.tile(z, x, y);
+        if (expectedIdx === undefined) {
+          expect(actual).toBeUndefined();
+        } else {
+          expect(actual?.[0]).toBe(expectedIdx & 0xff);
+          expect(actual?.[1]).toBe((expectedIdx >> 8) & 0xff);
+        }
+      }
+    }
+  });
 });

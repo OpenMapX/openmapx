@@ -11,9 +11,9 @@ import {
 } from "../places/poiConflation";
 import type { AutocompleteResult, SearchResult } from "../types/geocoding";
 import type { LngLat } from "../types/geometry";
-import type { SearchMatchKind } from "../types/searchSuggestion";
+import type { SearchMatchKind, SearchSuggestionMatch } from "../types/searchSuggestion";
 import { haversineDistance } from "../utils/coordinates";
-import { parsePhones } from "../utils/geo-server";
+import { haversineMeters, parsePhones } from "../utils/geo-server";
 
 const AIRPORT_RAW_CATEGORY = "aeroway/aerodrome";
 
@@ -110,9 +110,15 @@ const STATION_RAW_CATEGORIES = new Set([
   "train/station",
 ]);
 
+const RAILWAY_SEP_RE = /[ _]+/g;
+
 /** Recognize railway categories from both OSM-style and MapTiler spellings. */
 export function isRailwayStationCategory(category: string | undefined): boolean {
-  return STATION_RAW_CATEGORIES.has(category?.trim().toLowerCase().replace(/[ _]+/g, "/") ?? "");
+  if (!category) return false;
+  const trimmed = category.trim().toLowerCase();
+  const normalized =
+    trimmed.includes(" ") || trimmed.includes("_") ? trimmed.replace(RAILWAY_SEP_RE, "/") : trimmed;
+  return STATION_RAW_CATEGORIES.has(normalized);
 }
 
 /** What OpenStreetMap maps with its `highway` key although nobody would call it a street. */
@@ -185,6 +191,20 @@ const BRAND_PRESENCE_LOCALITY: Record<NonNullable<AutocompleteResult["brandPrese
   elsewhere: 0.1,
 };
 
+const UNICODE_MARKS_RE = /\p{M}+/gu;
+const NON_ALNUM_RE = /[^\p{L}\p{N}]+/gu;
+const UPPERCASE_LETTER_RE = /\p{Lu}/u;
+const UPPERCASE_OR_DIGIT_RE = /^[\p{Lu}\p{N}]+$/u;
+const ASCII_DIGIT_RE = /\d/u;
+const SPACE_RUN_RE = / +/g;
+const LANDMARK_PREFIX_RE = /^(historic|natural|place|boundary)\//u;
+const LANDMARK_EXACT_RE =
+  /^(aeroway\/aerodrome|man_made\/tower|tourism\/(museum|attraction|artwork))$/u;
+const HOUSE_NUMBER_TOKEN_RE = /^\d{1,4}\p{L}?$/u;
+const STREET_SUFFIX_RE =
+  /(?:strasse|street|road|avenue|lane|drive|boulevard|allee|platz|gasse|weg)$/u;
+const STREET_PREFIX_RE = /^(?:rue|route|via|calle)$/u;
+
 /** Apostrophes join a word ("King's") rather than split it, so they are dropped before matching. */
 const APOSTROPHES = /['’ʼ`]/gu;
 
@@ -193,12 +213,19 @@ const APOSTROPHES = /['’ʼ`]/gu;
  * "friedrichstraße" are the same street and "aachen hbf" names Aachen
  * Hauptbahnhof. A trailing "str" is the German abbreviation for Straße.
  */
-const WORD_FORMS: ReadonlyArray<[RegExp, string]> = [
-  [/ß/gu, "ss"],
-  [/str(?= |$)/gu, "strasse"],
-  [/(^| )hbf(?= |$)/gu, "$1hauptbahnhof"],
-  [/(^| )bhf(?= |$)/gu, "$1bahnhof"],
-];
+const WORD_FORM_SS = /ß/gu;
+const WORD_FORM_STR = /str(?= |$)/gu;
+const WORD_FORM_HBF = /(^| )hbf(?= |$)/gu;
+const WORD_FORM_BHF = /(^| )bhf(?= |$)/gu;
+
+function applyWordForms(key: string, checkEszett: boolean): string {
+  let result = key;
+  if (checkEszett && result.includes("ß")) result = result.replace(WORD_FORM_SS, "ss");
+  if (result.includes("str")) result = result.replace(WORD_FORM_STR, "strasse");
+  if (result.includes("hbf")) result = result.replace(WORD_FORM_HBF, "$1hauptbahnhof");
+  if (result.includes("bhf")) result = result.replace(WORD_FORM_BHF, "$1bahnhof");
+  return result;
+}
 
 /** A provider's own order for a row, set where the rows are gathered (`mergeAutocompleteSuggestions`). */
 export type RankedSuggestion = AutocompleteResult & { providerRank?: number };
@@ -210,13 +237,77 @@ export interface SuggestionScoreContext {
   zoom?: number;
 }
 
+/** Precomputed query normalization and tokens shared across rows of one batch. */
+export interface PreparedQuery {
+  readonly raw: string;
+  readonly normalized: string;
+  normalizedPlusS?: string;
+  uppercaseAcronym?: boolean;
+  key?: string;
+  keyPlusS?: string;
+  tokens?: string[];
+  tokenHasDigit?: boolean[];
+  nearEdits?: number;
+}
+
+/** Precomputed query and zoom constants shared across one ranking/merge pass. */
+export interface PreparedScoreContext {
+  readonly query: PreparedQuery;
+  readonly proximity?: LngLat;
+  readonly halfCreditKm: number;
+}
+
+interface LabelKeyCache {
+  labelKey?: string;
+  sublabelKey?: string;
+}
+
 export function normalizeSearchTerm(raw: string): string {
-  return raw
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLocaleLowerCase("und")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
+  const len = raw.length;
+  if (len === 0) return "";
+  let out = "";
+  let segStart = -1;
+  let needsSpace = false;
+  for (let i = 0; i < len; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 128) {
+      return raw
+        .normalize("NFKD")
+        .replace(UNICODE_MARKS_RE, "")
+        .toLocaleLowerCase("und")
+        .replace(NON_ALNUM_RE, " ")
+        .trim();
+    }
+    if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) {
+      if (segStart === -1) {
+        if (needsSpace) {
+          out += " ";
+          needsSpace = false;
+        }
+        segStart = i;
+      }
+    } else if (code >= 65 && code <= 90) {
+      if (segStart !== -1) {
+        out += raw.slice(segStart, i);
+        segStart = -1;
+      } else if (needsSpace) {
+        out += " ";
+        needsSpace = false;
+      }
+      out += String.fromCharCode(code + 32);
+    } else if (segStart !== -1) {
+      out += raw.slice(segStart, i);
+      segStart = -1;
+      needsSpace = true;
+    } else if (out.length > 0) {
+      needsSpace = true;
+    }
+  }
+  if (segStart !== -1) {
+    if (segStart === 0 && out.length === 0) return raw;
+    out += raw.slice(segStart);
+  }
+  return out;
 }
 
 /** Whether a name is the phrase, which is normalized already, in singular or plural. */
@@ -246,13 +337,27 @@ export function hasSpecialistSearchPrefix(raw: string): boolean {
 
 export function isUppercaseAcronymIntent(raw: string): boolean {
   const compact = raw.trim();
-  const characters = Array.from(compact);
-  return (
-    characters.length >= 2 &&
-    characters.length <= 8 &&
-    /\p{Lu}/u.test(compact) &&
-    /^[\p{Lu}\p{N}]+$/u.test(compact)
-  );
+  const len = compact.length;
+  if (len < 2) return false;
+  let hasUpper = false;
+  for (let i = 0; i < len; i++) {
+    const code = compact.charCodeAt(i);
+    if (code >= 128) {
+      const characters = Array.from(compact);
+      return (
+        characters.length >= 2 &&
+        characters.length <= 8 &&
+        UPPERCASE_LETTER_RE.test(compact) &&
+        UPPERCASE_OR_DIGIT_RE.test(compact)
+      );
+    }
+    if (code >= 65 && code <= 90) {
+      hasUpper = true;
+    } else if (code < 48 || code > 57) {
+      return false;
+    }
+  }
+  return len <= 8 && hasUpper;
 }
 
 /**
@@ -262,17 +367,166 @@ export function isUppercaseAcronymIntent(raw: string): boolean {
  * which also keys stored search indexes.
  */
 export function matchKey(raw: string): string {
-  let key = normalizeSearchTerm(raw.replace(APOSTROPHES, ""));
-  for (const [pattern, replacement] of WORD_FORMS) key = key.replace(pattern, replacement);
-  return key;
+  const len = raw.length;
+  if (len === 0) return "";
+  let out = "";
+  let segStart = -1;
+  let needsSpace = false;
+  for (let i = 0; i < len; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 128) {
+      return applyWordForms(normalizeSearchTerm(raw.replace(APOSTROPHES, "")), true);
+    }
+    if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) {
+      if (segStart === -1) {
+        if (needsSpace) {
+          out += " ";
+          needsSpace = false;
+        }
+        segStart = i;
+      }
+    } else if (code >= 65 && code <= 90) {
+      if (segStart !== -1) {
+        out += raw.slice(segStart, i);
+        segStart = -1;
+      } else if (needsSpace) {
+        out += " ";
+        needsSpace = false;
+      }
+      out += String.fromCharCode(code + 32);
+    } else if (code === 39 || code === 96) {
+      if (segStart !== -1) {
+        out += raw.slice(segStart, i);
+        segStart = -1;
+      }
+    } else if (segStart !== -1) {
+      out += raw.slice(segStart, i);
+      segStart = -1;
+      needsSpace = true;
+    } else if (out.length > 0) {
+      needsSpace = true;
+    }
+  }
+  let key: string;
+  if (segStart !== -1) {
+    key = segStart === 0 && out.length === 0 ? raw : out + raw.slice(segStart);
+  } else {
+    key = out;
+  }
+  return applyWordForms(key, false);
+}
+
+export function prepareQuery(query: string): PreparedQuery {
+  return { raw: query, normalized: normalizeSearchTerm(query) };
+}
+
+function queryNormalizedPlusS(pq: PreparedQuery): string {
+  if (pq.normalizedPlusS === undefined) pq.normalizedPlusS = `${pq.normalized}s`;
+  return pq.normalizedPlusS;
+}
+
+function queryUppercaseAcronym(pq: PreparedQuery): boolean {
+  if (pq.uppercaseAcronym === undefined) pq.uppercaseAcronym = isUppercaseAcronymIntent(pq.raw);
+  return pq.uppercaseAcronym;
+}
+
+function queryKey(pq: PreparedQuery): string {
+  if (pq.key === undefined) pq.key = matchKey(pq.raw);
+  return pq.key;
+}
+
+function queryKeyPlusS(pq: PreparedQuery): string {
+  if (pq.keyPlusS === undefined) pq.keyPlusS = `${queryKey(pq)}s`;
+  return pq.keyPlusS;
+}
+
+function queryTokens(pq: PreparedQuery): string[] {
+  if (pq.tokens === undefined) pq.tokens = words(queryKey(pq));
+  return pq.tokens;
+}
+
+function queryTokenHasDigit(pq: PreparedQuery): boolean[] {
+  if (pq.tokenHasDigit === undefined) {
+    const tokens = queryTokens(pq);
+    const flags = new Array<boolean>(tokens.length);
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      flags[i] = token !== undefined && ASCII_DIGIT_RE.test(token);
+    }
+    pq.tokenHasDigit = flags;
+  }
+  return pq.tokenHasDigit;
+}
+
+function queryNearEdits(pq: PreparedQuery): number {
+  if (pq.nearEdits === undefined) pq.nearEdits = nearSpellingEdits(pq.normalized);
+  return pq.nearEdits;
+}
+
+function halfCreditKmForZoom(zoom?: number): number {
+  return Math.min(
+    MAX_HALF_CREDIT_KM,
+    Math.max(MIN_HALF_CREDIT_KM, HALF_CREDIT_KM_AT_Z14 * 2 ** (14 - (zoom ?? DEFAULT_ZOOM))),
+  );
+}
+
+export function prepareScoreContext(context: SuggestionScoreContext): PreparedScoreContext {
+  return {
+    query: prepareQuery(context.query),
+    proximity: context.proximity,
+    halfCreditKm: halfCreditKmForZoom(context.zoom),
+  };
 }
 
 function words(normalized: string): string[] {
-  return normalized.split(" ").filter(Boolean);
+  return normalized.length === 0 ? [] : normalized.split(" ");
 }
 
-function everyTokenStartsAWord(tokens: string[], candidates: string[]): boolean {
-  return tokens.every((token) => candidates.some((word) => word.startsWith(token)));
+function everyTokenStartsAWord(tokens: readonly string[], candidates: readonly string[]): boolean {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === undefined) continue;
+    let matched = false;
+    for (let j = 0; j < candidates.length; j++) {
+      const word = candidates[j];
+      if (word?.startsWith(token)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return false;
+  }
+  return true;
+}
+
+function everyTokenStartsAWordAcross(
+  tokens: readonly string[],
+  first: readonly string[],
+  second: readonly string[],
+): boolean {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === undefined) continue;
+    let matched = false;
+    for (let j = 0; j < first.length; j++) {
+      const word = first[j];
+      if (word?.startsWith(token)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      for (let j = 0; j < second.length; j++) {
+        const word = second[j];
+        if (word?.startsWith(token)) {
+          matched = true;
+          break;
+        }
+      }
+    }
+    if (!matched) return false;
+  }
+  return true;
 }
 
 /** Whether `a` becomes `b` by one insertion, deletion, substitution or swap of neighbours. */
@@ -345,19 +599,45 @@ export function editDistance(a: string, b: string, limit: number): number {
  * Whether `token` starts `word`, allowing one slip. Short words are left
  * exact: one letter changes "bank" into "band" or "bark".
  */
-function startsWordLoosely(token: string, word: string, alone: boolean): boolean {
+function startsWordLoosely(
+  token: string,
+  hasDigit: boolean,
+  word: string,
+  alone: boolean,
+): boolean {
   if (word.startsWith(token)) return true;
   // One digit off is another house, not a slip.
-  if (token.length < (alone ? 5 : 4) || /\d/u.test(token)) return false;
-  return [token.length - 1, token.length, token.length + 1].some(
-    (length) => length <= word.length && withinOneEdit(token, word.slice(0, length)),
-  );
+  const tokenLen = token.length;
+  if (tokenLen < (alone ? 5 : 4) || hasDigit) return false;
+  const wordLen = word.length;
+  if (tokenLen - 1 <= wordLen && withinOneEdit(token, word.slice(0, tokenLen - 1))) return true;
+  if (tokenLen <= wordLen && withinOneEdit(token, word.slice(0, tokenLen))) return true;
+  if (tokenLen + 1 <= wordLen && withinOneEdit(token, word.slice(0, tokenLen + 1))) return true;
+  return false;
 }
 
 /** Every token starts a word of `candidates`, at least one only with a slip of one letter. */
-function everyTokenStartsAWordLoosely(tokens: string[], candidates: string[]): boolean {
+function everyTokenStartsAWordLoosely(
+  tokens: readonly string[],
+  tokenHasDigit: readonly boolean[],
+  candidates: readonly string[],
+): boolean {
   const alone = tokens.length === 1;
-  return tokens.every((token) => candidates.some((word) => startsWordLoosely(token, word, alone)));
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === undefined) continue;
+    const hasDigit = tokenHasDigit[i] ?? false;
+    let matched = false;
+    for (let j = 0; j < candidates.length; j++) {
+      const word = candidates[j];
+      if (word !== undefined && startsWordLoosely(token, hasDigit, word, alone)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return false;
+  }
+  return true;
 }
 
 /**
@@ -365,17 +645,20 @@ function everyTokenStartsAWordLoosely(tokens: string[], candidates: string[]): b
  * gives: "Aachen Hauptbahnhof" in Aachen is "hauptbahnhof", which "hbf" there
  * means. Undefined for a name that does not start with its town.
  */
-function nameWithoutItsTown(item: AutocompleteResult): string | undefined {
-  const labelWords = words(matchKey(item.label));
-  if (labelWords.length < 2 || !item.sublabel) return undefined;
-  // The address often repeats the name first; the town is in what follows.
-  const rawAddress = item.sublabel.startsWith(item.label)
-    ? item.sublabel.slice(item.label.length)
-    : item.sublabel;
+function nameWithoutItsTown(
+  itemLabel: string,
+  itemSublabel: string | undefined,
+  labelWords: readonly string[],
+  getSublabelKey: () => string,
+): string | undefined {
+  if (labelWords.length < 2 || !itemSublabel) return undefined;
   const [firstWord] = labelWords;
-  return firstWord !== undefined && words(matchKey(rawAddress)).includes(firstWord)
-    ? labelWords.slice(1).join(" ")
-    : undefined;
+  if (firstWord === undefined) return undefined;
+  // The address often repeats the name first; the town is in what follows.
+  const rawAddressKey = itemSublabel.startsWith(itemLabel)
+    ? matchKey(itemSublabel.slice(itemLabel.length))
+    : getSublabelKey();
+  return words(rawAddressKey).includes(firstWord) ? labelWords.slice(1).join(" ") : undefined;
 }
 
 /**
@@ -405,24 +688,54 @@ function isNameWithItsPlace(key: string, label: string, address: string): boolea
  * most, and everything else has to be complete words of the address.
  */
 function isMisspeltNameWithItsPlace(
-  tokens: string[],
-  labelWords: string[],
-  addressWords: string[],
+  tokens: readonly string[],
+  tokenHasDigit: readonly boolean[],
+  labelWords: readonly string[],
+  getAddressWords: () => string[],
 ): boolean {
   // As in `startsWordLoosely`: a short name of one word has to be exact.
   const minLength = labelWords.length === 1 ? 5 : 4;
-  const means = (token: string, word: string) =>
-    token === word ||
-    (token.length >= minLength && !/\d/u.test(token) && withinOneEdit(token, word));
-  const [firstToken, firstWord] = [tokens[0], labelWords[0]];
-  if (firstToken === undefined || firstWord === undefined || !means(firstToken, firstWord))
+  const means = (token: string, hasDigit: boolean, word: string) =>
+    token === word || (token.length >= minLength && !hasDigit && withinOneEdit(token, word));
+  const firstToken = tokens[0];
+  const firstWord = labelWords[0];
+  if (
+    firstToken === undefined ||
+    firstWord === undefined ||
+    !means(firstToken, tokenHasDigit[0] ?? false, firstWord)
+  ) {
     return false;
-  return (
-    labelWords.every((word) => tokens.some((token) => means(token, word))) &&
-    tokens.every(
-      (token) => addressWords.includes(token) || labelWords.some((word) => means(token, word)),
-    )
-  );
+  }
+  for (let w = 0; w < labelWords.length; w++) {
+    const word = labelWords[w];
+    if (word === undefined) continue;
+    let found = false;
+    for (let t = 0; t < tokens.length; t++) {
+      const token = tokens[t];
+      if (token !== undefined && means(token, tokenHasDigit[t] ?? false, word)) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) return false;
+  }
+  const addressWords = getAddressWords();
+  for (let t = 0; t < tokens.length; t++) {
+    const token = tokens[t];
+    if (token === undefined) continue;
+    if (addressWords.includes(token)) continue;
+    const hasDigit = tokenHasDigit[t] ?? false;
+    let matchedLabel = false;
+    for (let w = 0; w < labelWords.length; w++) {
+      const word = labelWords[w];
+      if (word !== undefined && means(token, hasDigit, word)) {
+        matchedLabel = true;
+        break;
+      }
+    }
+    if (!matchedLabel) return false;
+  }
+  return true;
 }
 
 function exactMatchScore(kind: SearchMatchKind): number {
@@ -432,16 +745,96 @@ function exactMatchScore(kind: SearchMatchKind): number {
   return TEXT_SCORE.exact;
 }
 
-/**
- * How well `item` matches the typed `query`, from 0.15 (the provider returned
- * it but no query word appears in it) up to 1.4 (an exact official code).
- * Provider match evidence counts first, compared the way the provider
- * normalized it; the label, then label plus sublabel, are the fallbacks.
- */
-export function textMatchScore(item: AutocompleteResult, query: string): number {
-  const normalizedQuery = normalizeSearchTerm(query);
+export function textMatchScoreForLabel(
+  type: AutocompleteResult["type"],
+  itemLabel: string,
+  itemSublabel: string | undefined,
+  pq: PreparedQuery,
+  cache?: LabelKeyCache,
+): number {
+  if (!pq.normalized) return 0;
+  const key = queryKey(pq);
+  let label: string;
+  if (cache) {
+    if (cache.labelKey === undefined) cache.labelKey = matchKey(itemLabel);
+    label = cache.labelKey;
+  } else {
+    label = matchKey(itemLabel);
+  }
+  let sublabelKeyCached = cache?.sublabelKey;
+  let sublabelWordsCached: string[] | undefined;
+  const getSublabelKey = (): string => {
+    if (sublabelKeyCached === undefined) {
+      sublabelKeyCached = itemSublabel ? matchKey(itemSublabel) : "";
+      if (cache) cache.sublabelKey = sublabelKeyCached;
+    }
+    return sublabelKeyCached;
+  };
+  const getSublabelWords = (): string[] => {
+    if (sublabelWordsCached === undefined) sublabelWordsCached = words(getSublabelKey());
+    return sublabelWordsCached;
+  };
+
+  if (
+    label === key ||
+    (label.length > 0 &&
+      key.startsWith(`${label} `) &&
+      isNameWithItsPlace(key, label, getSublabelKey()))
+  ) {
+    return TEXT_SCORE.exact;
+  }
+  // A category's name in the singular names it as fully: "museum" for Museums.
+  if (type === "category" && label === queryKeyPlusS(pq)) return TEXT_SCORE.exact;
+  if (label.startsWith(key)) return TEXT_SCORE.prefix;
+  const labelWords = words(label);
+  const local = nameWithoutItsTown(itemLabel, itemSublabel, labelWords, getSublabelKey);
+  if (local === key) return TEXT_SCORE.exact;
+  if (local?.startsWith(key)) return TEXT_SCORE.prefix;
+  const tokens = queryTokens(pq);
+  const tokenHasDigit = queryTokenHasDigit(pq);
+  // A slip of one letter in a name typed from its start ("potsdamer plaz").
+  const [firstLabelWord] = labelWords;
+  if (
+    firstLabelWord !== undefined &&
+    startsWordLoosely(
+      tokens[0] ?? "",
+      tokenHasDigit[0] ?? false,
+      firstLabelWord,
+      tokens.length === 1,
+    ) &&
+    everyTokenStartsAWordLoosely(tokens, tokenHasDigit, labelWords)
+  ) {
+    return TEXT_SCORE.fuzzy;
+  }
+  if (isMisspeltNameWithItsPlace(tokens, tokenHasDigit, labelWords, getSublabelWords))
+    return TEXT_SCORE.fuzzy;
+  if (everyTokenStartsAWord(tokens, labelWords)) return TEXT_SCORE.wordPrefix;
+  if (everyTokenStartsAWordAcross(tokens, labelWords, getSublabelWords())) {
+    return TEXT_SCORE.contextWordPrefix;
+  }
+  const sublabelKey = getSublabelKey();
+  let allContained = true;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token !== undefined && !label.includes(token) && !sublabelKey.includes(token)) {
+      allContained = false;
+      break;
+    }
+  }
+  if (allContained) return TEXT_SCORE.contains;
+  return TEXT_SCORE.other;
+}
+
+export function textMatchScorePrepared(
+  item: AutocompleteResult,
+  pq: PreparedQuery,
+  searchMatchOverride?: SearchSuggestionMatch | null,
+  cache?: LabelKeyCache,
+): number {
+  const normalizedQuery = pq.normalized;
   if (!normalizedQuery) return 0;
-  const match = item.searchMatch;
+  const match =
+    searchMatchOverride === undefined ? item.searchMatch : (searchMatchOverride ?? undefined);
   if (match?.kind === "keyword") {
     // A tag is evidence of relevance, not the name: worth what a word of the
     // name would be, and no more than the name itself earns.
@@ -453,28 +846,31 @@ export function textMatchScore(item: AutocompleteResult, query: string): number 
           : item.type === "category" && match.normalized.includes(normalizedQuery)
             ? TEXT_SCORE.contains
             : 0;
-    return Math.max(tagged, textMatchScore({ ...item, searchMatch: undefined }, query));
+    return Math.max(
+      tagged,
+      textMatchScoreForLabel(item.type, item.label, item.sublabel, pq, cache),
+    );
   }
   if (match?.kind === "near_name") {
     // A typo of the name, as the provider found it; checked again here, so
     // only the slips a typo may have count.
-    const edits = nearSpellingEdits(normalizedQuery);
+    const edits = queryNearEdits(pq);
     const near = editDistance(normalizedQuery, match.normalized, edits) <= edits;
     return Math.max(
       near ? TEXT_SCORE.fuzzy : 0,
-      textMatchScore({ ...item, searchMatch: undefined }, query),
+      textMatchScoreForLabel(item.type, item.label, item.sublabel, pq, cache),
     );
   }
   if (match?.normalized === normalizedQuery) {
     // "bar", "art" and "spa" are words before they are airport codes; a code
     // counts as one when typed like one, "BAR".
-    if (match.kind === "authoritative_code" && !isUppercaseAcronymIntent(query)) {
+    if (match.kind === "authoritative_code" && !queryUppercaseAcronym(pq)) {
       return TEXT_SCORE.codeAsWord;
     }
     return exactMatchScore(match.kind);
   }
   // A category's name in the singular names it as fully: "museum" for Museums.
-  if (item.type === "category" && match?.normalized === `${normalizedQuery}s`) {
+  if (item.type === "category" && match?.normalized === queryNormalizedPlusS(pq)) {
     return exactMatchScore(match.kind);
   }
   if (match?.normalized.startsWith(normalizedQuery) && match.kind !== "generated_acronym") {
@@ -486,47 +882,32 @@ export function textMatchScore(item: AutocompleteResult, query: string): number 
     (match?.kind === "name" || match?.kind === "explicit_alias")
   ) {
     return Math.max(
-      textMatchScore(
-        { ...item, label: match.value, sublabel: undefined, searchMatch: undefined },
-        query,
-      ),
-      textMatchScore({ ...item, searchMatch: undefined }, query),
+      textMatchScoreForLabel(item.type, match.value, undefined, pq),
+      textMatchScoreForLabel(item.type, item.label, item.sublabel, pq, cache),
     );
   }
 
-  const key = matchKey(query);
-  const label = matchKey(item.label);
-  const context = matchKey(`${item.label} ${item.sublabel ?? ""}`);
-  if (label === key || isNameWithItsPlace(key, label, matchKey(item.sublabel ?? "")))
-    return TEXT_SCORE.exact;
-  // A category's name in the singular names it as fully: "museum" for Museums.
-  if (item.type === "category" && label === `${key}s`) return TEXT_SCORE.exact;
-  if (label.startsWith(key)) return TEXT_SCORE.prefix;
-  const local = nameWithoutItsTown(item);
-  if (local === key) return TEXT_SCORE.exact;
-  if (local?.startsWith(key)) return TEXT_SCORE.prefix;
-  const tokens = words(key);
-  const labelWords = words(label);
-  // A slip of one letter in a name typed from its start ("potsdamer plaz").
-  const [firstLabelWord] = labelWords;
-  if (
-    firstLabelWord !== undefined &&
-    startsWordLoosely(tokens[0] ?? "", firstLabelWord, tokens.length === 1) &&
-    everyTokenStartsAWordLoosely(tokens, labelWords)
-  ) {
-    return TEXT_SCORE.fuzzy;
-  }
-  if (isMisspeltNameWithItsPlace(tokens, labelWords, words(matchKey(item.sublabel ?? ""))))
-    return TEXT_SCORE.fuzzy;
-  if (everyTokenStartsAWord(tokens, labelWords)) return TEXT_SCORE.wordPrefix;
-  if (everyTokenStartsAWord(tokens, words(context))) return TEXT_SCORE.contextWordPrefix;
-  if (tokens.every((token) => context.includes(token))) return TEXT_SCORE.contains;
-  return TEXT_SCORE.other;
+  return textMatchScoreForLabel(item.type, item.label, item.sublabel, pq, cache);
 }
 
-function proximityDistance(item: AutocompleteResult, proximity?: LngLat): number {
+/**
+ * How well `item` matches the typed `query`, from 0.15 (the provider returned
+ * it but no query word appears in it) up to 1.4 (an exact official code).
+ * Provider match evidence counts first, compared the way the provider
+ * normalized it; the label, then label plus sublabel, are the fallbacks.
+ */
+export function textMatchScore(item: AutocompleteResult, query: string): number {
+  return textMatchScorePrepared(item, prepareQuery(query));
+}
+
+export function proximityDistancePrepared(item: AutocompleteResult, proximity?: LngLat): number {
   if (!proximity || !item.coordinates) return UNKNOWN_PROXIMITY_METERS;
   return haversineDistance(item.coordinates, proximity);
+}
+
+function distanceFactorFromMetres(metres: number, halfCreditKm: number, reach = 1): number {
+  if (metres === UNKNOWN_PROXIMITY_METERS) return 0;
+  return 1 / (1 + metres / 1000 / (halfCreditKm * reach));
 }
 
 /**
@@ -540,13 +921,9 @@ function distanceFactor(
   zoom?: number,
   reach = 1,
 ): number {
-  const metres = proximityDistance(item, proximity);
+  const metres = proximityDistancePrepared(item, proximity);
   if (metres === UNKNOWN_PROXIMITY_METERS) return 0;
-  const halfCreditKm = Math.min(
-    MAX_HALF_CREDIT_KM,
-    Math.max(MIN_HALF_CREDIT_KM, HALF_CREDIT_KM_AT_Z14 * 2 ** (14 - (zoom ?? DEFAULT_ZOOM))),
-  );
-  return 1 / (1 + metres / 1000 / (halfCreditKm * reach));
+  return distanceFactorFromMetres(metres, halfCreditKmForZoom(zoom), reach);
 }
 
 /**
@@ -571,6 +948,15 @@ export function destinationPlausibility(
 /** 1 on the map's centre, ½ at a trip's reach (see `TRIP_REACH`), 0 without a position. */
 export function tripReach(item: AutocompleteResult, context: SuggestionScoreContext): number {
   return distanceFactor(item, context.proximity, context.zoom, TRIP_REACH);
+}
+
+export function tripReachPrepared(
+  item: AutocompleteResult,
+  ctx: PreparedScoreContext,
+  precomputedProximity?: number,
+): number {
+  const metres = precomputedProximity ?? proximityDistancePrepared(item, ctx.proximity);
+  return distanceFactorFromMetres(metres, ctx.halfCreditKm, TRIP_REACH);
 }
 
 /**
@@ -645,6 +1031,29 @@ export function isPlaceRow(item: AutocompleteResult): boolean {
   );
 }
 
+function localityScorePrepared(
+  item: AutocompleteResult,
+  ctx: PreparedScoreContext,
+  precomputedProximity?: number,
+): number {
+  switch (item.type) {
+    case "category":
+      return CATEGORY_LOCALITY;
+    case "recent_search":
+      return RECENT_LOCALITY;
+    case "brand":
+      return BRAND_PRESENCE_LOCALITY[item.brandPresence ?? "unknown"];
+    case "labeled_place":
+    case "nlp_search":
+    case "text_search":
+      return 1;
+    default: {
+      const metres = precomputedProximity ?? proximityDistancePrepared(item, ctx.proximity);
+      return distanceFactorFromMetres(metres, ctx.halfCreditKm);
+    }
+  }
+}
+
 /**
  * How much the row belongs to the area being searched, 0–1. A place earns it
  * by being close (fading faster the further the map is zoomed in); categories
@@ -666,6 +1075,20 @@ export function localityScore(item: AutocompleteResult, context: SuggestionScore
     default:
       return distanceFactor(item, context.proximity, context.zoom);
   }
+}
+
+export function suggestionScorePrepared(
+  item: RankedSuggestion,
+  ctx: PreparedScoreContext,
+  precomputedTextScore?: number,
+  precomputedProximity?: number,
+): number {
+  const text = precomputedTextScore ?? textMatchScorePrepared(item, ctx.query);
+  const locality = localityScorePrepared(item, ctx, precomputedProximity);
+  if (!isPlaceRow(item)) return text + DISTANCE_WEIGHT * locality;
+  const order =
+    item.providerRank === undefined ? 0 : PROVIDER_ORDER_WEIGHT / (1 + item.providerRank);
+  return text + DISTANCE_WEIGHT * locality + PROMINENCE_WEIGHT * fame(item, text) + order;
 }
 
 /** One comparable score for any dropdown row: text match, plus nearness, plus fame. */
@@ -695,22 +1118,38 @@ function fame(item: AutocompleteResult, text: number): number {
     : own;
 }
 
+export function comparePreparedScores(
+  aScore: number,
+  aProximity: number,
+  a: RankedSuggestion,
+  bScore: number,
+  bProximity: number,
+  b: RankedSuggestion,
+  query: PreparedQuery,
+): number {
+  const scoreDifference = bScore - aScore;
+  if (scoreDifference !== 0) return scoreDifference;
+
+  const proximityDifference = aProximity - bProximity;
+  if (proximityDifference !== 0) return proximityDifference;
+
+  const kindDifference = kindOrder(a, query) - kindOrder(b, query);
+  if (kindDifference !== 0) return kindDifference;
+
+  return a.id.localeCompare(b.id);
+}
+
 export function compareSearchSuggestions(
   a: AutocompleteResult,
   b: AutocompleteResult,
   context: SuggestionScoreContext,
 ): number {
-  const scoreDifference = suggestionScore(b, context) - suggestionScore(a, context);
-  if (scoreDifference !== 0) return scoreDifference;
-
-  const proximityDifference =
-    proximityDistance(a, context.proximity) - proximityDistance(b, context.proximity);
-  if (proximityDifference !== 0) return proximityDifference;
-
-  const kindDifference = kindOrder(a, context.query) - kindOrder(b, context.query);
-  if (kindDifference !== 0) return kindDifference;
-
-  return a.id.localeCompare(b.id);
+  const ctx = prepareScoreContext(context);
+  const aProx = proximityDistancePrepared(a, ctx.proximity);
+  const bProx = proximityDistancePrepared(b, ctx.proximity);
+  const aScore = suggestionScorePrepared(a, ctx, undefined, aProx);
+  const bScore = suggestionScorePrepared(b, ctx, undefined, bProx);
+  return comparePreparedScores(aScore, aProx, a, bScore, bProx, b, ctx.query);
 }
 
 /**
@@ -718,8 +1157,8 @@ export function compareSearchSuggestions(
  * name of ("theater" is also a term of cinemas), then the app's own
  * categories, then those of the tagging schema as its search ranked them.
  */
-function kindOrder(item: RankedSuggestion, query: string): number {
-  if (item.type !== "category" || isNameOf(normalizeSearchTerm(query), item.label)) return 0;
+function kindOrder(item: RankedSuggestion, query: PreparedQuery): number {
+  if (item.type !== "category" || isNameOf(query.normalized, item.label)) return 0;
   return item.id.startsWith("category-preset:") ? 2 + (item.providerRank ?? 0) : 1;
 }
 
@@ -738,26 +1177,39 @@ function hasSharedPoiIdentity(a: AutocompleteResult, b: AutocompleteResult): boo
  * that reports no category). Airports count as something else: they are
  * conflated with the catalog's airport records by name and position.
  */
-function transitKind(item: AutocompleteResult): "transit" | "other" | "unknown" {
+function transitKind(
+  item: AutocompleteResult,
+  transitRawCache?: Map<string, boolean>,
+): "transit" | "other" | "unknown" {
   if (item.type === "transit_stop") return "transit";
   if (item.rawCategory) {
-    return item.rawCategory !== AIRPORT_RAW_CATEGORY && isTransitRawCategory(item.rawCategory)
-      ? "transit"
-      : "other";
+    if (item.rawCategory === AIRPORT_RAW_CATEGORY) return "other";
+    if (transitRawCache) {
+      let cached = transitRawCache.get(item.rawCategory);
+      if (cached === undefined) {
+        cached = isTransitRawCategory(item.rawCategory);
+        transitRawCache.set(item.rawCategory, cached);
+      }
+      return cached ? "transit" : "other";
+    }
+    return isTransitRawCategory(item.rawCategory) ? "transit" : "other";
   }
   return item.type === "poi" ? "unknown" : "other";
 }
 
+function categoryKeyFromRaw(rawCategory: string | undefined): string {
+  if (!rawCategory) return "";
+  const trimmed = rawCategory.trim().toLowerCase();
+  return trimmed.includes(" ") ? trimmed.replace(SPACE_RUN_RE, "/") : trimmed;
+}
+
 function categoryKey(item: AutocompleteResult): string {
-  return item.rawCategory?.trim().toLowerCase().replace(/ +/g, "/") ?? "";
+  return categoryKeyFromRaw(item.rawCategory);
 }
 
 /** Named geographic features and landmark catalogs retain their spatial reconciliation. */
 function isLandmarkCategory(category: string): boolean {
-  return (
-    /^(historic|natural|place|boundary)\//u.test(category) ||
-    /^(aeroway\/aerodrome|man_made\/tower|tourism\/(museum|attraction|artwork))$/u.test(category)
-  );
+  return LANDMARK_PREFIX_RE.test(category) || LANDMARK_EXACT_RE.test(category);
 }
 
 function needsEntityEvidence(a: AutocompleteResult, b: AutocompleteResult): boolean {
@@ -792,31 +1244,48 @@ function sourceDomain(item: AutocompleteResult): string | undefined {
 function concreteAddressKey(
   item: AutocompleteResult,
   text = item.sublabel ?? "",
+  precomputedLabelKey?: string,
+  precomputedTextKey?: string,
 ): string | undefined {
   if (!text) return undefined;
-  let address = matchKey(text);
-  const label = matchKey(item.label);
+  let address = precomputedTextKey ?? matchKey(text);
+  const label = precomputedLabelKey ?? matchKey(item.label);
   if (label && address.startsWith(`${label} `)) address = address.slice(label.length + 1);
   const tokens = words(address);
-  const parts = text.split(",").map(matchKey);
-  if (parts[0] === label) parts.shift();
-  let street = parts[0] ?? "";
+  if (tokens.length < 3) return undefined;
+  const firstComma = text.indexOf(",");
+  const firstPart = matchKey(firstComma === -1 ? text : text.slice(0, firstComma));
+  let street: string;
+  if (firstPart === label) {
+    if (firstComma === -1) {
+      street = "";
+    } else {
+      const secondComma = text.indexOf(",", firstComma + 1);
+      street = matchKey(
+        secondComma === -1 ? text.slice(firstComma + 1) : text.slice(firstComma + 1, secondComma),
+      );
+    }
+  } else {
+    street = firstPart;
+  }
   if (label && street.startsWith(`${label} `)) street = street.slice(label.length + 1);
   const streetTokens = words(street);
   // A postcode in a later locality component is not a house number.
-  if (tokens.length < 3 || !streetTokens.some((token) => /^\d{1,4}\p{L}?$/u.test(token)))
-    return undefined;
+  let hasHouseNumber = false;
+  let hasStreetTerm = false;
+  for (let i = 0; i < streetTokens.length; i++) {
+    const token = streetTokens[i];
+    if (token === undefined) continue;
+    if (!hasHouseNumber && HOUSE_NUMBER_TOKEN_RE.test(token)) hasHouseNumber = true;
+    if (!hasStreetTerm && (STREET_SUFFIX_RE.test(token) || STREET_PREFIX_RE.test(token))) {
+      hasStreetTerm = true;
+    }
+    if (hasHouseNumber && hasStreetTerm) return address;
+  }
   // A short postcode also looks like a house number. Require a recognized
   // street term rather than interpreting arbitrary locality text as a street.
   // This deliberately leaves unsupported address formats to shared identity.
-  if (
-    !streetTokens.some((token) =>
-      /(?:strasse|street|road|avenue|lane|drive|boulevard|allee|platz|gasse|weg)$/u.test(token),
-    ) &&
-    !streetTokens.some((token) => /^(rue|route|via|calle)$/u.test(token))
-  )
-    return undefined;
-  return address;
+  return undefined;
 }
 
 function hasConflictingWikidata(a: AutocompleteResult, b: AutocompleteResult): boolean {
@@ -930,11 +1399,13 @@ const DESCRIPTIVE_FIELD_GROUPS = [
   ["address", "addressEvidence"],
 ] as const satisfies readonly (readonly (keyof AutocompleteResult)[])[];
 
-function mergeDuplicate(
-  stronger: AutocompleteResult,
-  weaker: AutocompleteResult,
-  query: string,
-): AutocompleteResult {
+function mergeDuplicatePrepared(
+  stronger: RankedSuggestion,
+  weaker: RankedSuggestion,
+  pq: PreparedQuery,
+  strongerTextScore: number,
+  strongerCache?: LabelKeyCache,
+): RankedSuggestion {
   // A geocoder's row for the Louvre and the notable-places row are one place;
   // it keeps the fame either of them knew.
   const fame = Math.max(stronger.fame ?? 0, weaker.fame ?? 0);
@@ -945,8 +1416,7 @@ function mergeDuplicate(
   const searchMatch =
     !stronger.searchMatch &&
     weaker.searchMatch &&
-    textMatchScore({ ...stronger, searchMatch: weaker.searchMatch }, query) >
-      textMatchScore(stronger, query)
+    textMatchScorePrepared(stronger, pq, weaker.searchMatch, strongerCache) > strongerTextScore
       ? weaker.searchMatch
       : stronger.searchMatch;
   const ids =
@@ -1016,39 +1486,520 @@ function mergeDuplicate(
   };
 }
 
-/** Each row's position among the rows its provider returned, in the order given. */
-function withProviderRanks(rows: readonly AutocompleteResult[]): RankedSuggestion[] {
-  const seen = new Map<string, number>();
-  return rows.map((row) => {
-    if (!row.provider) return row;
-    const providerRank = seen.get(row.provider) ?? 0;
-    seen.set(row.provider, providerRank + 1);
-    return { ...row, providerRank };
-  });
+/**
+ * Spatial grid constants for non-transit POI duplicate lookup.
+ * `scoreConflationPair` always rejects pairs beyond `DEFAULT_CONFLATION_THRESHOLDS.softWindowM`
+ * (120 m, at most ~0.00108° in latitude). Cells are sized conservatively above 120 m, with
+ * latitude-scaled longitude neighborhood span and an overflow list for high-latitude,
+ * antimeridian, or non-finite coordinates.
+ */
+const POI_GRID_MAX_LAT = 85;
+const POI_GRID_MAX_LNG = 179.5;
+const POI_CELL_LAT_DEG = 0.0015;
+const POI_CELL_LNG_DEG = 0.002;
+const POI_MAX_LAT_PAD_DEG = 0.0012;
+const POI_CELL_LAT_OFFSET = 60_000;
+const POI_CELL_LNG_OFFSET = 100_000;
+const POI_CELL_STRIDE = 262_144;
+
+function isPoiGridSafe(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= POI_GRID_MAX_LAT &&
+    Math.abs(lng) <= POI_GRID_MAX_LNG
+  );
+}
+
+function poiGridCellKey(lng: number, lat: number): number {
+  const cx = Math.floor(lng / POI_CELL_LNG_DEG) + POI_CELL_LNG_OFFSET;
+  const cy = Math.floor(lat / POI_CELL_LAT_DEG) + POI_CELL_LAT_OFFSET;
+  return cx * POI_CELL_STRIDE + cy;
+}
+
+function poiGridLngNeighborRange(lat: number): number {
+  const worstLat = Math.min(89, Math.abs(lat) + POI_CELL_LAT_DEG);
+  const maxLngDeg = POI_MAX_LAT_PAD_DEG / Math.cos((worstLat * Math.PI) / 180);
+  return Math.ceil(maxLngDeg / POI_CELL_LNG_DEG);
+}
+
+interface PreparedEntry extends LabelKeyCache {
+  item: RankedSuggestion;
+  textScore: number;
+  score: number;
+  proximity: number;
+  normalizedLabel: string;
+  transitKind: "transit" | "other" | "unknown";
+  categoryKey: string;
+  isLandmark: boolean;
+  sourceDomain: string | undefined;
+  wikidata: string | undefined;
+  hasIcaoOrIata: boolean;
+  isWikidataId: boolean;
+  hasWikidataIdField: boolean;
+  hasFame: boolean;
+  idEntries: ReadonlyArray<readonly [string, string | undefined]> | undefined;
+  sublabelAddressKeyComputed: boolean;
+  sublabelAddressKey: string | undefined;
+  phonesComputed: boolean;
+  phones: string[] | undefined;
+  conflationPoint: ConflationPoint | undefined;
+}
+
+function createPreparedEntry(
+  item: RankedSuggestion,
+  ctx: PreparedScoreContext,
+  transitRawCache: Map<string, boolean>,
+): PreparedEntry {
+  const proximity = proximityDistancePrepared(item, ctx.proximity);
+  const isWikidataId = item.id.startsWith("wikidata:");
+  const catKey = categoryKeyFromRaw(item.rawCategory);
+  const entry: PreparedEntry = {
+    item,
+    textScore: 0,
+    score: 0,
+    proximity,
+    normalizedLabel: normalizeSearchTerm(item.label),
+    transitKind: transitKind(item, transitRawCache),
+    categoryKey: catKey,
+    isLandmark: catKey !== "" && isLandmarkCategory(catKey),
+    sourceDomain: sourceDomain(item),
+    wikidata: item.ids?.wikidata ?? (isWikidataId ? item.id.slice(9) : undefined),
+    hasIcaoOrIata: Boolean(item.ids?.icao || item.ids?.iata),
+    isWikidataId,
+    hasWikidataIdField: Boolean(item.ids?.wikidata),
+    hasFame: (item.fame ?? 0) > 0,
+    idEntries: item.ids ? Object.entries(item.ids) : undefined,
+    labelKey: undefined,
+    sublabelKey: undefined,
+    sublabelAddressKeyComputed: false,
+    sublabelAddressKey: undefined,
+    phonesComputed: false,
+    phones: undefined,
+    conflationPoint: undefined,
+  };
+  entry.textScore = textMatchScorePrepared(item, ctx.query, undefined, entry);
+  entry.score = suggestionScorePrepared(item, ctx, entry.textScore, proximity);
+  return entry;
+}
+
+function getEntryLabelKey(entry: PreparedEntry): string {
+  if (entry.labelKey === undefined) entry.labelKey = matchKey(entry.item.label);
+  return entry.labelKey;
+}
+
+function getEntryConcreteAddressKey(entry: PreparedEntry): string | undefined {
+  if (!entry.sublabelAddressKeyComputed) {
+    entry.sublabelAddressKeyComputed = true;
+    const text = entry.item.sublabel ?? "";
+    if (!text) {
+      entry.sublabelAddressKey = undefined;
+    } else {
+      if (entry.sublabelKey === undefined) entry.sublabelKey = matchKey(text);
+      entry.sublabelAddressKey = concreteAddressKey(
+        entry.item,
+        text,
+        getEntryLabelKey(entry),
+        entry.sublabelKey,
+      );
+    }
+  }
+  return entry.sublabelAddressKey;
+}
+
+function getEntryConflationPoint(entry: PreparedEntry, [lng, lat]: LngLat): ConflationPoint {
+  if (entry.conflationPoint === undefined) {
+    const item = entry.item;
+    if (!entry.phonesComputed) {
+      entry.phonesComputed = true;
+      entry.phones =
+        "phone" in item && typeof item.phone === "string" ? parsePhones(item.phone) : undefined;
+    }
+    const sublabelKey = getEntryConcreteAddressKey(entry);
+    const addressKey =
+      sublabelKey ??
+      (item.address ? concreteAddressKey(item, item.address, getEntryLabelKey(entry)) : undefined);
+    entry.conflationPoint = {
+      id: item.id,
+      name: item.label,
+      lat,
+      lng,
+      category: entry.categoryKey || undefined,
+      addressKey,
+      phones: entry.phones,
+    };
+  }
+  return entry.conflationPoint;
+}
+
+function hasSharedNonPoiIdentityPrepared(a: PreparedEntry, b: PreparedEntry): boolean {
+  const aEntries = a.idEntries;
+  if (!aEntries) return false;
+  const bIds = b.item.ids;
+  for (let i = 0; i < aEntries.length; i++) {
+    const pair = aEntries[i];
+    if (pair !== undefined && pair[1] !== "" && bIds?.[pair[0]] === pair[1]) return true;
+  }
+  return false;
+}
+
+function needsEntityEvidencePrepared(a: PreparedEntry, b: PreparedEntry): boolean {
+  const aHasCat = a.categoryKey !== "";
+  const bHasCat = b.categoryKey !== "";
+  if ((aHasCat && !a.isLandmark) || (bHasCat && !b.isLandmark)) return true;
+  if (aHasCat || bHasCat) return false;
+  if (a.hasIcaoOrIata || b.hasIcaoOrIata) return false;
+  const poiPair = a.item.type === "poi" && b.item.type === "poi";
+  const aCatalogued = (poiPair ? a.isWikidataId : a.hasWikidataIdField) && a.hasFame;
+  const bCatalogued = (poiPair ? b.isWikidataId : b.hasWikidataIdField) && b.hasFame;
+  return !aCatalogued && !bCatalogued;
+}
+
+function compatibleBusinessSourcesPrepared(a: PreparedEntry, b: PreparedEntry): boolean {
+  if (!a.sourceDomain || !b.sourceDomain || a.sourceDomain === b.sourceDomain) return false;
+  return !a.categoryKey || !b.categoryKey || a.categoryKey === b.categoryKey;
+}
+
+function sameSuggestionPrepared(a: PreparedEntry, b: PreparedEntry): boolean {
+  const ai = a.item;
+  const bi = b.item;
+  if (ai.id === bi.id) return true;
+  const aTransit = a.transitKind;
+  const bTransit = b.transitKind;
+  const hasTransit = aTransit === "transit" || bTransit === "transit";
+  const poiPair = ai.type === "poi" && bi.type === "poi" && !hasTransit;
+  const shared = poiPair ? hasSharedPoiIdentity(ai, bi) : hasSharedNonPoiIdentityPrepared(a, b);
+  if (shared) return true;
+  const aCoords = ai.coordinates;
+  const bCoords = bi.coordinates;
+  if (!aCoords || !bCoords) return false;
+  if (!poiPair && a.normalizedLabel !== b.normalizedLabel) return false;
+  if (hasTransit && (aTransit === "other" || bTransit === "other")) return false;
+  if (!hasTransit && (ai.type === "poi" || bi.type === "poi")) {
+    if (a.wikidata && b.wikidata && a.wikidata !== b.wikidata) return false;
+    const business = needsEntityEvidencePrepared(a, b);
+    if (business && !compatibleBusinessSourcesPrepared(a, b)) return false;
+    if (poiPair) {
+      if (
+        haversineMeters(aCoords[1], aCoords[0], bCoords[1], bCoords[0]) >
+        DEFAULT_CONFLATION_THRESHOLDS.softWindowM
+      ) {
+        return false;
+      }
+      const aPoint = getEntryConflationPoint(a, aCoords);
+      const bPoint = getEntryConflationPoint(b, bCoords);
+      // Mirror scoreConflationPair's exact phone/address gates before paying for nameSimilarity.
+      const aPhones = aPoint.phones;
+      const bPhones = bPoint.phones;
+      const phonesBoth =
+        aPhones !== undefined && aPhones.length > 0 && bPhones !== undefined && bPhones.length > 0;
+      let phonesShare = false;
+      if (phonesBoth) {
+        for (let i = 0; i < aPhones.length; i++) {
+          const phone = aPhones[i];
+          if (phone !== undefined && bPhones.includes(phone)) {
+            phonesShare = true;
+            break;
+          }
+        }
+        if (!phonesShare) return false;
+      }
+      const categoriesMatch =
+        aPoint.category === undefined ||
+        bPoint.category === undefined ||
+        aPoint.category === bPoint.category;
+      if (phonesShare && categoriesMatch) return true;
+      if (aPoint.addressKey && bPoint.addressKey) {
+        if (aPoint.addressKey !== bPoint.addressKey) return false;
+      } else if (business) {
+        // Conflation points built from suggestions never carry wikidata or website;
+        // without shared phones or matching concrete addresses, business pairs can only
+        // reach spatial-name (which is rejected for business pairs) or null.
+        return false;
+      }
+      const match = scoreConflationPair(aPoint, bPoint, DEFAULT_CONFLATION_THRESHOLDS);
+      return match !== null && (!business || match.method !== "spatial-name");
+    }
+    const left = getEntryConcreteAddressKey(a);
+    const right = getEntryConcreteAddressKey(b);
+    if (left && right && left !== right) return false;
+    if (business && (!left || left !== right)) return false;
+  }
+  const maxMeters = isCityFromTwoSources(ai, bi) ? SAME_CITY_MAX_METERS : SAME_PLACE_MAX_METERS;
+  return haversineDistance(aCoords, bCoords) < maxMeters;
+}
+
+function pushBucket<K>(map: Map<K, number[]>, key: K, value: number): void {
+  const bucket = map.get(key);
+  if (bucket) bucket.push(value);
+  else map.set(key, [value]);
 }
 
 export function mergeAutocompleteSuggestions(
   items: readonly AutocompleteResult[],
   context: SuggestionScoreContext,
 ): AutocompleteResult[] {
-  const sorted = withProviderRanks(items).sort((a, b) => compareSearchSuggestions(a, b, context));
-  const merged: AutocompleteResult[] = [];
+  const count = items.length;
+  if (count === 0) return [];
 
-  for (const item of sorted) {
+  const preparedContext = prepareScoreContext(context);
+  const transitRawCache = new Map<string, boolean>();
+  const seenProviderRank = new Map<string, number>();
+  const prepared = new Array<PreparedEntry>(count);
+
+  for (let i = 0; i < count; i++) {
+    const rawItem = items[i];
+    if (!rawItem) continue;
+    let ranked: RankedSuggestion;
+    if (rawItem.provider) {
+      const providerRank = seenProviderRank.get(rawItem.provider) ?? 0;
+      seenProviderRank.set(rawItem.provider, providerRank + 1);
+      ranked = { ...rawItem, providerRank };
+    } else {
+      ranked = rawItem;
+    }
+    prepared[i] = createPreparedEntry(ranked, preparedContext, transitRawCache);
+  }
+
+  prepared.sort((a, b) =>
+    comparePreparedScores(
+      a.score,
+      a.proximity,
+      a.item,
+      b.score,
+      b.proximity,
+      b.item,
+      preparedContext.query,
+    ),
+  );
+
+  const mergedEntries: PreparedEntry[] = [];
+  const byId = new Map<string, number[]>();
+  const bySchemeId = new Map<string, number[]>();
+  const byOvertureOrGers = new Map<string, number[]>();
+  const undefinedIdOverflow: number[] = [];
+  const byNonPoiLabel = new Map<string, number[]>();
+  const byPoiLabel = new Map<string, number[]>();
+  const poiGrid = new Map<number, number[]>();
+  const poiOverflow: number[] = [];
+  const allPoiIndices: number[] = [];
+  const seenStamp = new Int32Array(count);
+  let stamp = 0;
+
+  const indexIds = (
+    idx: number,
+    idEntries: ReadonlyArray<readonly [string, string | undefined]> | undefined,
+    prevIds?: Record<string, string | undefined>,
+  ): void => {
+    if (!idEntries) return;
+    for (let i = 0; i < idEntries.length; i++) {
+      const pair = idEntries[i];
+      if (!pair) continue;
+      const [scheme, value] = pair;
+      if (prevIds && Object.hasOwn(prevIds, scheme) && prevIds[scheme] === value) continue;
+      if (value === undefined) {
+        if (!undefinedIdOverflow.includes(idx)) undefinedIdOverflow.push(idx);
+      } else if (value !== "") {
+        pushBucket(bySchemeId, `${scheme}\0${value}`, idx);
+        if (scheme === "overture" || scheme === "gers") {
+          pushBucket(byOvertureOrGers, value, idx);
+        }
+      }
+    }
+  };
+
+  const indexNewEntry = (idx: number, entry: PreparedEntry): void => {
+    pushBucket(byId, entry.item.id, idx);
+    indexIds(idx, entry.idEntries);
+    const coords = entry.item.coordinates;
+    if (!coords) return;
+    if (entry.item.type === "poi" && entry.transitKind !== "transit") {
+      pushBucket(byPoiLabel, entry.normalizedLabel, idx);
+      allPoiIndices.push(idx);
+      const [lng, lat] = coords;
+      if (isPoiGridSafe(lat, lng)) {
+        pushBucket(poiGrid, poiGridCellKey(lng, lat), idx);
+      } else {
+        poiOverflow.push(idx);
+      }
+    } else {
+      pushBucket(byNonPoiLabel, entry.normalizedLabel, idx);
+    }
+  };
+
+  const updateEntryAfterMerge = (
+    idx: number,
+    entry: PreparedEntry,
+    updated: RankedSuggestion,
+  ): void => {
+    const prev = entry.item;
+    const prevTransit = entry.transitKind;
+    entry.item = updated;
+    if (updated.searchMatch !== prev.searchMatch) {
+      entry.textScore = textMatchScorePrepared(updated, preparedContext.query, undefined, entry);
+    }
+    entry.score = suggestionScorePrepared(
+      updated,
+      preparedContext,
+      entry.textScore,
+      entry.proximity,
+    );
+    if (updated.rawCategory !== prev.rawCategory) {
+      entry.transitKind = transitKind(updated, transitRawCache);
+      entry.categoryKey = categoryKeyFromRaw(updated.rawCategory);
+      entry.isLandmark = entry.categoryKey !== "" && isLandmarkCategory(entry.categoryKey);
+      entry.conflationPoint = undefined;
+      if (
+        prevTransit !== "transit" &&
+        entry.transitKind === "transit" &&
+        updated.type === "poi" &&
+        updated.coordinates
+      ) {
+        pushBucket(byNonPoiLabel, entry.normalizedLabel, idx);
+      }
+    }
+    if (updated.address !== prev.address) {
+      entry.conflationPoint = undefined;
+    }
+    entry.hasFame = (updated.fame ?? 0) > 0;
+    if (updated.ids !== prev.ids) {
+      entry.wikidata =
+        updated.ids?.wikidata ?? (entry.isWikidataId ? updated.id.slice(9) : undefined);
+      entry.hasIcaoOrIata = Boolean(updated.ids?.icao || updated.ids?.iata);
+      entry.hasWikidataIdField = Boolean(updated.ids?.wikidata);
+      entry.idEntries = updated.ids ? Object.entries(updated.ids) : undefined;
+      indexIds(idx, entry.idEntries, prev.ids);
+    }
+  };
+
+  for (let i = 0; i < prepared.length; i++) {
+    const entry = prepared[i];
+    if (!entry) continue;
+    const item = entry.item;
     if (item.type === "category" || item.type === "brand") {
-      if (textMatchScore(item, context.query) >= MIN_SUGGESTION_TEXT_SCORE) merged.push(item);
+      if (entry.textScore >= MIN_SUGGESTION_TEXT_SCORE) {
+        const newIdx = mergedEntries.length;
+        mergedEntries.push(entry);
+        indexNewEntry(newIdx, entry);
+      }
       continue;
     }
-    const normalizedItem = {
-      ...item,
-      contributingProviders: providerIds(item).length > 0 ? providerIds(item) : undefined,
+
+    stamp += 1;
+    let bestIndex = Number.MAX_SAFE_INTEGER;
+    const considerOrdered = (list: readonly number[] | undefined): void => {
+      if (!list) return;
+      for (let j = 0; j < list.length; j++) {
+        const idx = list[j];
+        if (idx === undefined) continue;
+        if (idx >= bestIndex) break;
+        if (seenStamp[idx] === stamp) continue;
+        seenStamp[idx] = stamp;
+        const candidate = mergedEntries[idx];
+        if (candidate && sameSuggestionPrepared(candidate, entry)) {
+          bestIndex = idx;
+          break;
+        }
+      }
     };
-    const duplicateIndex = merged.findIndex((candidate) => sameSuggestion(candidate, item));
-    const duplicate = merged[duplicateIndex];
-    if (!duplicate) merged.push(normalizedItem);
-    else merged[duplicateIndex] = mergeDuplicate(duplicate, normalizedItem, context.query);
+    const considerUnordered = (list: readonly number[] | undefined): void => {
+      if (!list) return;
+      for (let j = 0; j < list.length; j++) {
+        const idx = list[j];
+        if (idx === undefined || idx >= bestIndex || seenStamp[idx] === stamp) continue;
+        seenStamp[idx] = stamp;
+        const candidate = mergedEntries[idx];
+        if (candidate && sameSuggestionPrepared(candidate, entry)) {
+          bestIndex = idx;
+        }
+      }
+    };
+
+    considerOrdered(byId.get(item.id));
+
+    if (bestIndex > 0) {
+      const idEntries = entry.idEntries;
+      if (idEntries) {
+        for (let j = 0; j < idEntries.length; j++) {
+          const pair = idEntries[j];
+          if (!pair) continue;
+          const [scheme, value] = pair;
+          if (value !== undefined && value !== "") {
+            considerUnordered(bySchemeId.get(`${scheme}\0${value}`));
+            if (scheme === "overture" || scheme === "gers") {
+              considerUnordered(byOvertureOrGers.get(value));
+            }
+          }
+        }
+      }
+      if (undefinedIdOverflow.length > 0) {
+        considerUnordered(undefinedIdOverflow);
+      }
+    }
+
+    const coords = item.coordinates;
+    if (bestIndex > 0 && coords) {
+      const isNonTransitPoi = item.type === "poi" && entry.transitKind !== "transit";
+      considerUnordered(byNonPoiLabel.get(entry.normalizedLabel));
+      if (!isNonTransitPoi) {
+        considerOrdered(byPoiLabel.get(entry.normalizedLabel));
+      } else {
+        const [lng, lat] = coords;
+        if (!isPoiGridSafe(lat, lng)) {
+          considerOrdered(allPoiIndices);
+        } else {
+          const cx = Math.floor(lng / POI_CELL_LNG_DEG) + POI_CELL_LNG_OFFSET;
+          const cy = Math.floor(lat / POI_CELL_LAT_DEG) + POI_CELL_LAT_OFFSET;
+          const dxRange = poiGridLngNeighborRange(lat);
+          for (let dx = -dxRange; dx <= dxRange; dx++) {
+            const rowBase = (cx + dx) * POI_CELL_STRIDE;
+            for (let dy = -1; dy <= 1; dy++) {
+              considerOrdered(poiGrid.get(rowBase + (cy + dy)));
+            }
+          }
+          if (poiOverflow.length > 0) {
+            considerOrdered(poiOverflow);
+          }
+        }
+      }
+    }
+
+    const providers = providerIds(item);
+    const normalizedItem: RankedSuggestion = {
+      ...item,
+      contributingProviders: providers.length > 0 ? providers : undefined,
+    };
+    const duplicateEntry = bestIndex < mergedEntries.length ? mergedEntries[bestIndex] : undefined;
+    if (!duplicateEntry) {
+      entry.item = normalizedItem;
+      const newIdx = mergedEntries.length;
+      mergedEntries.push(entry);
+      indexNewEntry(newIdx, entry);
+    } else {
+      const updated = mergeDuplicatePrepared(
+        duplicateEntry.item,
+        normalizedItem,
+        preparedContext.query,
+        duplicateEntry.textScore,
+        duplicateEntry,
+      );
+      if (updated !== duplicateEntry.item) {
+        updateEntryAfterMerge(bestIndex, duplicateEntry, updated);
+      }
+    }
   }
 
   // A lower-ranked duplicate can supply fame or a better name match.
-  return merged.sort((a, b) => compareSearchSuggestions(a, b, context));
+  mergedEntries.sort((a, b) =>
+    comparePreparedScores(
+      a.score,
+      a.proximity,
+      a.item,
+      b.score,
+      b.proximity,
+      b.item,
+      preparedContext.query,
+    ),
+  );
+  return mergedEntries.map((entry) => entry.item);
 }

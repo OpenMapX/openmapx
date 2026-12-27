@@ -16,8 +16,12 @@ const supplierReceipt = (sourceId: string) =>
     manifest.dataSources.filter((s) => s.sourceId === sourceId).map(dataSourceToAttribution),
   );
 
+const OPENSENSEMAP_RECEIPT = Object.freeze(supplierReceipt("opensensemap"));
+const SENSOR_COMMUNITY_RECEIPT = Object.freeze(supplierReceipt("sensor-community"));
+
 const FETCH_TIMEOUT_MS = 15_000;
 const STATION_CACHE_TTL = 600;
+const MAX_IN_FLIGHT = 1_024;
 
 type SensorType = "temperature" | "humidity" | "pm25" | "pm10" | "pressure" | "uv" | "noise";
 
@@ -60,7 +64,14 @@ const SC_VALUE_TYPE_MAP: Record<
 };
 
 // Distance threshold in degrees (~50m at mid-latitudes) for cross-provider deduplication
-const DEDUP_THRESHOLD_DEG = 0.00045;
+export const DEDUP_THRESHOLD_DEG = 0.00045;
+// Spatial grid cell size (0.0005° = 1/2000° > DEDUP_THRESHOLD_DEG) guarantees any pair
+// within DEDUP_THRESHOLD_DEG lands in the same or an immediately adjacent cell even under
+// IEEE 754 rounding.
+const DEDUP_CELLS_PER_DEG = 2_000;
+const DEDUP_GRID_MAX_ABS_COORD = 360;
+const DEDUP_CELL_OFFSET = 1_048_576; // 2^20 > 360 * 2000 + 1
+const DEDUP_LNG_STRIDE = 2_097_152; // 2^21 > 2 * (360 * 2000 + 1)
 
 interface OpenSenseMapBox {
   _id: string;
@@ -163,6 +174,13 @@ function inBbox(stations: Station[], s: number, w: number, n: number, e: number)
 }
 
 export function setup(ctx: IntegrationContext): void {
+  const inFlight = new Map<string, Promise<Station[]>>();
+  let retired = false;
+  ctx.onShutdown(async () => {
+    retired = true;
+    inFlight.clear();
+  });
+
   ctx.registerRoute("GET", "/stations", async (req, reply) => {
     const {
       south = "",
@@ -199,32 +217,52 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     try {
-      const writer = await captureCacheWriter(ctx.cache);
-      const log = ctx.log;
-      const query = [
-        cell.south,
-        cell.west,
-        cell.north,
-        cell.east,
-        sensorType,
-        exposure,
-        log,
-      ] as const;
-      const [osm, sc] = await Promise.all([
-        fetchOpenSenseMap(...query),
-        fetchSensorCommunity(...query),
-      ]);
+      let pending = inFlight.get(cacheKey);
+      if (!pending) {
+        const loadStations = async (): Promise<Station[]> => {
+          const writer = await captureCacheWriter(ctx.cache);
+          const log = ctx.log;
+          const query = [
+            cell.south,
+            cell.west,
+            cell.north,
+            cell.east,
+            sensorType,
+            exposure,
+            log,
+          ] as const;
+          const [osm, sc] = await Promise.all([
+            fetchOpenSenseMap(...query),
+            fetchSensorCommunity(...query),
+          ]);
 
-      const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
-      // Nothing back from failed providers is not "no stations": caching it would blank the overlay.
-      if (attempted.every((r) => r.outcome === "failed")) {
-        throw new Error("every sensor data source failed");
+          const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
+          // Nothing back from failed providers is not "no stations": caching it would blank the overlay.
+          if (attempted.every((r) => r.outcome === "failed")) {
+            throw new Error("every sensor data source failed");
+          }
+          const stations = deduplicateStations(osm.stations, sc.stations);
+          // A partial read is served but not shared, so the next request retries the failed provider.
+          if (attempted.every((r) => r.outcome === "ok")) {
+            await writer.set(cacheKey, stations, STATION_CACHE_TTL);
+          }
+          return stations;
+        };
+
+        if (!retired && inFlight.size < MAX_IN_FLIGHT) {
+          const shared = loadStations().finally(() => {
+            if (inFlight.get(cacheKey) === shared) {
+              inFlight.delete(cacheKey);
+            }
+          });
+          inFlight.set(cacheKey, shared);
+          pending = shared;
+        } else {
+          pending = loadStations();
+        }
       }
-      const stations = deduplicateStations(osm.stations, sc.stations);
-      // A partial read is served but not shared, so the next request retries the failed provider.
-      if (attempted.every((r) => r.outcome === "ok")) {
-        await writer.set(cacheKey, stations, STATION_CACHE_TTL);
-      }
+
+      const stations = await pending;
       reply.send(inBbox(stations, s, w, n, e));
     } catch (err) {
       ctx.log.error("[overlay-environment] Error fetching stations:", err);
@@ -282,7 +320,7 @@ async function fetchOpenSenseMap(
         if (Number.isNaN(val)) continue;
 
         stations.push({
-          contributors: supplierReceipt("opensensemap"),
+          contributors: [...OPENSENSEMAP_RECEIPT],
           id: box._id,
           name: box.name,
           lat: box.currentLocation.coordinates[1],
@@ -415,7 +453,7 @@ async function fetchSensorCommunity(
     if (primaryValue === undefined) continue;
 
     stations.push({
-      contributors: supplierReceipt("sensor-community"),
+      contributors: [...SENSOR_COMMUNITY_RECEIPT],
       id: `sc-${locId}`,
       name: `Sensor.Community #${first.sensor.id}`,
       lat,
@@ -434,18 +472,113 @@ async function fetchSensorCommunity(
   return { stations, outcome };
 }
 
-function deduplicateStations(osmStations: Station[], scStations: Station[]): Station[] {
+function dedupCellKey(latCell: number, lngCell: number): number {
+  return (latCell + DEDUP_CELL_OFFSET) * DEDUP_LNG_STRIDE + (lngCell + DEDUP_CELL_OFFSET);
+}
+
+function isWithinDedupGrid(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= DEDUP_GRID_MAX_ABS_COORD &&
+    Math.abs(lng) <= DEDUP_GRID_MAX_ABS_COORD
+  );
+}
+
+export function deduplicateStations<T extends { lat: number; lng: number }>(
+  osmStations: readonly T[],
+  scStations: readonly T[],
+): T[] {
   // openSenseMap stations take priority; remove Sensor.Community stations
   // that are within ~50m of an openSenseMap station (many SC stations
   // also report to openSenseMap, so this avoids cross-provider duplicates).
-  const merged = [...osmStations];
+  if (osmStations.length === 0) return [...scStations];
+  if (scStations.length === 0) return [...osmStations];
 
-  for (const sc of scStations) {
-    const isDuplicate = osmStations.some(
-      (osm) =>
-        Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
-        Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG,
+  const grid = new Map<number, T[]>();
+  const overflow: T[] = [];
+
+  for (let i = 0; i < osmStations.length; i++) {
+    const osm = osmStations[i];
+    if (!osm) continue;
+    if (!isWithinDedupGrid(osm.lat, osm.lng)) {
+      overflow.push(osm);
+      continue;
+    }
+    const key = dedupCellKey(
+      Math.floor(osm.lat * DEDUP_CELLS_PER_DEG),
+      Math.floor(osm.lng * DEDUP_CELLS_PER_DEG),
     );
+    const bucket = grid.get(key);
+    if (bucket) {
+      bucket.push(osm);
+    } else {
+      grid.set(key, [osm]);
+    }
+  }
+
+  const merged: T[] = [...osmStations];
+
+  for (let i = 0; i < scStations.length; i++) {
+    const sc = scStations[i];
+    if (!sc) continue;
+    if (!Number.isFinite(sc.lat) || !Number.isFinite(sc.lng)) {
+      merged.push(sc);
+      continue;
+    }
+
+    let isDuplicate = false;
+    if (
+      Math.abs(sc.lat) > DEDUP_GRID_MAX_ABS_COORD ||
+      Math.abs(sc.lng) > DEDUP_GRID_MAX_ABS_COORD
+    ) {
+      for (let j = 0; j < osmStations.length; j++) {
+        const osm = osmStations[j];
+        if (
+          osm &&
+          Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+          Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+        ) {
+          isDuplicate = true;
+          break;
+        }
+      }
+    } else {
+      const baseLat = Math.floor(sc.lat * DEDUP_CELLS_PER_DEG);
+      const baseLng = Math.floor(sc.lng * DEDUP_CELLS_PER_DEG);
+      outer: for (let dLat = -1; dLat <= 1; dLat++) {
+        const rowBase = (baseLat + dLat + DEDUP_CELL_OFFSET) * DEDUP_LNG_STRIDE + DEDUP_CELL_OFFSET;
+        for (let dLng = -1; dLng <= 1; dLng++) {
+          const bucket = grid.get(rowBase + baseLng + dLng);
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const osm = bucket[j];
+            if (
+              osm &&
+              Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+              Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+            ) {
+              isDuplicate = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (!isDuplicate && overflow.length > 0) {
+        for (let j = 0; j < overflow.length; j++) {
+          const osm = overflow[j];
+          if (
+            osm &&
+            Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+            Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+          ) {
+            isDuplicate = true;
+            break;
+          }
+        }
+      }
+    }
+
     if (!isDuplicate) {
       merged.push(sc);
     }

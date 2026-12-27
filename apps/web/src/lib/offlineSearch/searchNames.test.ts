@@ -1,11 +1,30 @@
 import "fake-indexeddb/auto";
-import type { LngLat } from "@openmapx/core";
+import {
+  type AutocompleteResult,
+  haversineDistance,
+  type LngLat,
+  matchKey,
+  normalizeSearchTerm,
+  type SuggestionScoreContext,
+  sameSuggestion,
+  suggestionScore,
+} from "@openmapx/core";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { decideOfflineEnter } from "@/components/search/searchSubmission";
 import { idbClear } from "../idbStore";
+import { LOCAL_SCRIPT_NAME_KEY, resolveLabelName } from "../labelNames";
 import { type DownloadedArea, downloadedAreas, type MapLayers } from "./mapTile.fixtures";
-import { OfflineNameIndex } from "./nameIndex";
-import { type NameQuery, searchNames } from "./searchNames";
+import {
+  decodeName,
+  type IndexBlock,
+  type IndexedName,
+  OfflineNameIndex,
+  tileAt,
+} from "./nameIndex";
+import { type FoundNames, type NameQuery, searchNames } from "./searchNames";
+import { houseKey, type TileName } from "./tileNames";
 
 const MITTE: LngLat = [13.4, 52.52];
 /** A position some metres east and north of the middle of Berlin. */
@@ -439,5 +458,647 @@ describe("searchNames", () => {
 
   it("stops for a newer text", async () => {
     await expect(search("tor", { signal: AbortSignal.abort() })).rejects.toThrow(/abort/i);
+  });
+
+  it("handles surroundings tie-breaking, zero-reach places, high latitudes, and the antimeridian", async () => {
+    const makeMockIndex = (blocks: IndexBlock[], linesByBlock: Map<IndexBlock, string>) =>
+      ({
+        async readyBlocks() {
+          return blocks;
+        },
+        async packageIds() {
+          return [...new Set(blocks.map((b) => b.packageId))];
+        },
+        async names(block: IndexBlock) {
+          return linesByBlock.get(block) ?? "";
+        },
+        byPreference<T>(items: readonly T[]) {
+          return [...items];
+        },
+        async tile() {
+          return { address: { z: 14, x: 0, y: 0 }, bytes: undefined };
+        },
+      }) as unknown as OfflineNameIndex;
+
+    // 1. Exact tie-breaking across different grid cells + zero-reach places ignored.
+    const tieBlock: IndexBlock = {
+      packageId: "tie",
+      contributors: [],
+      area: { z: 10, x: 550, y: 335 },
+      nameZoom: 14,
+      center: [10.0, 52.0],
+      places: [
+        {
+          key: "| zero reach|",
+          id: "p:zero",
+          type: "region",
+          rawCategory: "place/locality",
+          coordinates: [10.0, 52.0],
+          names: { name: "Zero Reach" },
+          fame: 0.9,
+        },
+        // Two towns equidistant east and west of [10.0, 52.0], placed in separate 0.15° cells.
+        {
+          key: "| east town|",
+          id: "p:east",
+          type: "region",
+          rawCategory: "place/town",
+          coordinates: [10.03, 52.0],
+          names: { name: "East Town" },
+          fame: 0.2,
+        },
+        {
+          key: "| west town|",
+          id: "p:west",
+          type: "region",
+          rawCategory: "place/town",
+          coordinates: [9.97, 52.0],
+          names: { name: "West Town" },
+          fame: 0.2,
+        },
+        // Two equidistant districts in separate 0.05° cells.
+        {
+          key: "| north district|",
+          id: "p:north",
+          type: "region",
+          rawCategory: "place/suburb",
+          coordinates: [10.0, 52.01],
+          names: { name: "North District" },
+          fame: 0.1,
+        },
+        {
+          key: "| south district|",
+          id: "p:south",
+          type: "region",
+          rawCategory: "place/suburb",
+          coordinates: [10.0, 51.99],
+          names: { name: "South District" },
+          fame: 0.1,
+        },
+      ],
+    };
+    const tieLines = new Map<IndexBlock, string>([
+      [
+        tieBlock,
+        `| center cafe|\t${JSON.stringify(["poi:center", "poi", "amenity/cafe", [10.0, 52.0], { name: "Center Cafe" }, 0.1])}\n`,
+      ],
+    ]);
+    const tieRes = await searchNames(makeMockIndex([tieBlock], tieLines), {
+      query: "center cafe",
+      locale: "en",
+      proximity: [10.0, 52.0],
+      zoom: 13,
+    });
+    expect(tieRes.rows[0]?.sublabel).toBe("North District, East Town");
+
+    // 2. Named settlement takes precedence even when another settlement is closer.
+    const namedRes = await searchNames(makeMockIndex([tieBlock], tieLines), {
+      query: "center cafe west town",
+      locale: "en",
+      proximity: [10.0, 52.0],
+      zoom: 13,
+    });
+    expect(namedRes.rows[0]?.sublabel).toBe("North District, West Town");
+
+    // 3. High latitude (>80°): 0.8° of longitude at 82°N is only ~12.3 km (< 15 km city reach).
+    const highLatBlock: IndexBlock = {
+      packageId: "arctic",
+      contributors: [],
+      area: { z: 10, x: 540, y: 10 },
+      nameZoom: 14,
+      center: [10.4, 82.0],
+      places: [
+        {
+          key: "| arctic city|",
+          id: "p:arctic",
+          type: "region",
+          rawCategory: "place/city",
+          coordinates: [10.0, 82.0],
+          names: { name: "Arctic City" },
+          fame: 0.5,
+        },
+      ],
+    };
+    const highLatLines = new Map<IndexBlock, string>([
+      [
+        highLatBlock,
+        `| polar hut|\t${JSON.stringify(["poi:polar", "poi", "amenity/shelter", [10.8, 82.0], { name: "Polar Hut" }, 0.1])}\n`,
+      ],
+    ]);
+    const highLatRes = await searchNames(makeMockIndex([highLatBlock], highLatLines), {
+      query: "polar",
+      locale: "en",
+      proximity: [10.8, 82.0],
+      zoom: 12,
+    });
+    expect(highLatRes.rows[0]?.sublabel).toBe("Arctic City");
+
+    // 4. Antimeridian (±179.95°): settlement at -179.95° is ~10.6 km from POI at +179.95°.
+    const antiBlock: IndexBlock = {
+      packageId: "dateline",
+      contributors: [],
+      area: { z: 10, x: 1023, y: 460 },
+      nameZoom: 14,
+      center: [179.95, 16.5],
+      places: [
+        {
+          key: "| west dateline|",
+          id: "p:am-west",
+          type: "region",
+          rawCategory: "place/city",
+          coordinates: [-179.95, 16.5],
+          names: { name: "West Dateline" },
+          fame: 0.5,
+        },
+      ],
+    };
+    const antiLines = new Map<IndexBlock, string>([
+      [
+        antiBlock,
+        `| island pier|\t${JSON.stringify(["poi:pier", "poi", "man_made/pier", [179.95, 16.5], { name: "Island Pier" }, 0.1])}\n`,
+      ],
+    ]);
+    const antiRes = await searchNames(makeMockIndex([antiBlock], antiLines), {
+      query: "island",
+      locale: "en",
+      proximity: [179.95, 16.5],
+      zoom: 12,
+    });
+    expect(antiRes.rows[0]?.sublabel).toBe("West Dateline");
+  });
+
+  it("falls back cleanly on non-compact JSON lines, single-char seeds, multi-seed queries, and null proximity", async () => {
+    const block: IndexBlock = {
+      packageId: "custom",
+      contributors: [],
+      area: { z: 10, x: 550, y: 335 },
+      nameZoom: 14,
+      center: [13.4, 52.52],
+      places: [
+        {
+          key: "| berlin|",
+          id: "p:berlin",
+          type: "region",
+          rawCategory: "place/city",
+          coordinates: [13.4, 52.52],
+          names: { name: "Berlin" },
+          fame: 0.9,
+        },
+        {
+          key: "| potsdam|",
+          id: "p:potsdam",
+          type: "region",
+          rawCategory: "place/town",
+          coordinates: [13.06, 52.4],
+          names: { name: "Potsdam" },
+          fame: 0.5,
+        },
+      ],
+    };
+    // Hand-formatted JSON with spaces to exercise the `decodeName` fallback path.
+    const lines = [
+      `| a b cafe|\t[ "poi:ab", "poi", "amenity/cafe", [ 13.4, 52.52 ], { "name": "A B Cafe" }, 0.2 ]\n`,
+      `| berliner potsdam bar| berlin bar|\t[ "poi:bp", "poi", "amenity/bar", [ 13.401, 52.52 ], { "name": "Berliner Potsdam Bar", "name:en": "Berlin Bar" }, 0.3 ]\n`,
+    ].join("");
+    const mockIndex = {
+      async readyBlocks() {
+        return [block];
+      },
+      async packageIds() {
+        return ["custom"];
+      },
+      async names() {
+        return lines;
+      },
+      byPreference<T>(items: readonly T[]) {
+        return [...items];
+      },
+      async tile() {
+        return { address: { z: 14, x: 0, y: 0 }, bytes: undefined };
+      },
+    } as unknown as OfflineNameIndex;
+
+    const singleCharSeed = await searchNames(mockIndex, {
+      query: "a b",
+      locale: "en",
+      proximity: null,
+      zoom: undefined,
+    });
+    expect(singleCharSeed.rows.map((r) => r.label)).toEqual(["A B Cafe"]);
+    expect(singleCharSeed.rows[0]?.sublabel).toBe("Berlin");
+
+    // Multi-seed query where every word matches a settlement.
+    const multiSeed = await searchNames(mockIndex, {
+      query: "berlin potsdam",
+      locale: "de",
+      proximity: [13.4, 52.52],
+      zoom: 12,
+    });
+    expect(multiSeed.rows.map((r) => r.id)).toContain("poi:bp");
+  });
+
+  it("matches baseline reference output across randomized blocks, incremental warm queries, and edge cases", async () => {
+    const REACH_M: Readonly<Record<string, number>> = {
+      city: 15_000,
+      town: 5_000,
+      village: 2_500,
+      hamlet: 1_000,
+      borough: 5_000,
+      suburb: 3_000,
+      quarter: 1_500,
+      neighbourhood: 1_000,
+    };
+    const DISTRICTS: ReadonlySet<string> = new Set([
+      "borough",
+      "suburb",
+      "quarter",
+      "neighbourhood",
+    ]);
+    const HOUSE_NUMBER =
+      /(?<![\p{L}\p{N}])(\d+(?:\s?\p{L})?(?:\s*[/–-]\s*(?:\d+(?:\s?\p{L})?|\p{L}))*)(?![\p{L}\p{N}])/u;
+    const placeKind = ({ rawCategory }: TileName) => rawCategory.slice("place/".length);
+    const reachOf = (p: TileName) => REACH_M[placeKind(p)] ?? 0;
+
+    // Reference implementation mirroring the original linear algorithm verbatim.
+    async function baselineSearchNames(idx: OfflineNameIndex, q: NameQuery): Promise<FoundNames> {
+      const blocks = await idx.readyBlocks();
+      type W = { start: string; full: string; number?: string; isComplete?: boolean };
+      const words = q.query.split(HOUSE_NUMBER).flatMap((part, at, parts): W[] => {
+        if (at % 2) {
+          const number = houseKey(part);
+          const key = matchKey(number);
+          const isComplete =
+            /(?:^\s*|[\p{L}\p{M}\p{N}.][\s,]+)$/u.test(parts[at - 1] ?? "") &&
+            /^(?:\s*$|[\s,]+[\p{L}\p{N}])/u.test(parts[at + 1] ?? "");
+          return [{ start: key, full: key, number, isComplete }];
+        }
+        return (part.match(/[\p{L}\p{M}\p{N}'’ʼ`]+/gu) ?? []).flatMap((typed) => {
+          const full = matchKey(typed);
+          const start = /str$/iu.test(typed) ? full.slice(0, -"asse".length) : full;
+          return full ? [{ start, full }] : [];
+        });
+      });
+      if (words.map(({ start }) => start).join("").length < 2) return { rows: [], complete: true };
+
+      type R = { name: IndexedName; block: IndexBlock };
+      type M = { own: ReadonlySet<number>; named: R[]; score: number; alternatives: R[] } & R;
+      const places: R[] = blocks.flatMap((block) => block.places.map((name) => ({ name, block })));
+      const from = (pt: LngLat) => (q.proximity ? haversineDistance(pt, q.proximity) : 0);
+      const settlements = new Map<(typeof words)[number], R[]>();
+      if (words.length > 1) {
+        const textual = words.filter(({ number }) => !number);
+        const nameable = places
+          .filter(
+            ({ name }) =>
+              reachOf(name) > 0 && textual.some(({ start }) => name.key.includes(`| ${start}`)),
+          )
+          .sort(
+            ({ name: a }, { name: b }) =>
+              reachOf(b) - reachOf(a) || from(a.coordinates) - from(b.coordinates),
+          );
+        for (const word of textual)
+          settlements.set(
+            word,
+            nameable.filter(({ name }) => name.key.includes(` ${word.start}`)),
+          );
+      }
+
+      const matchName = (key: string, coords: () => LngLat) => {
+        const numbersOnly = words.every(({ number }) => number);
+        const own = new Set<number>();
+        for (const [at, { start, full, number }] of words.entries()) {
+          const belongs =
+            number && !numbersOnly
+              ? (key.includes(` ${full} `) || key.includes(` ${full}|`)) &&
+                words.findIndex((w) => w.number === number) === at
+              : key.includes(` ${start}`);
+          if (belongs) own.add(at);
+        }
+        if (own.size === 0) return undefined;
+        const named: R[] = [];
+        for (const [at, word] of words.entries()) {
+          if (own.has(at) || (word.number && !numbersOnly)) continue;
+          const pt = coords();
+          const s = settlements
+            .get(word)
+            ?.find(({ name }) => haversineDistance(name.coordinates, pt) <= reachOf(name) * 2);
+          if (!s) return undefined;
+          named.push(s);
+        }
+        const phrase = (form: "start" | "full") =>
+          `| ${words.flatMap((w, at) => (own.has(at) ? [w[form]] : [])).join(" ")}`;
+        const starts = key.includes(phrase("full")) || key.includes(phrase("start"));
+        return { own, named, score: key.includes(`${phrase("full")}|`) ? 2 : starts ? 1.5 : 1 };
+      };
+
+      const matches = new Map<string, M>();
+      const consider = (block: IndexBlock, key: string, read: () => IndexedName) => {
+        let loaded: IndexedName | undefined;
+        const load = () => (loaded ??= read());
+        const match = matchName(key, () => load().coordinates);
+        if (!match) return;
+        const name = load();
+        const nearness = 1 / (1 + from(name.coordinates) / 10_000);
+        const size = name.type === "region" ? reachOf(name) / 15_000 : 0;
+        const score = match.score + nearness + size + name.fame;
+        const { x, y } = tileAt(name.coordinates, block.nameZoom);
+        const id = name.type === "street" ? `${name.key}${x}/${y}` : name.id;
+        const known = matches.get(id);
+        if (known && known.score >= score) known.alternatives.push({ name, block });
+        else {
+          const alternatives = known ? [known, ...known.alternatives] : [];
+          matches.set(id, { ...match, name, block, alternatives, score });
+        }
+      };
+      const best = () => [...matches].sort(([, a], [, b]) => b.score - a.score).slice(0, 100);
+      for (const { name, block } of places) consider(block, name.key, () => name);
+
+      const required = words.filter((w) => !w.number && !settlements.get(w)?.length);
+      const seeds = required.length
+        ? [required.reduce((a, b) => (b.start.length > a.start.length ? b : a))]
+        : words;
+      const anchors = [...settlements.values()].flatMap((found) => found.slice(0, 8));
+      const distance = ({ center }: IndexBlock) =>
+        Math.min(
+          from(center),
+          ...anchors.map(({ name }) => haversineDistance(name.coordinates, center)),
+        );
+      const parts = new Set<string>();
+      const nearest = blocks
+        .map((block) => ({ block, distance: distance(block) }))
+        .sort((a, b) => a.distance - b.distance)
+        .filter(({ block }) => parts.add(block.center.join()).size <= 32);
+
+      for (const { block } of nearest) {
+        const lines = await idx.names(block, q.signal);
+        const seen = new Set<number>();
+        for (const seed of seeds.map((w) => w.start)) {
+          let at = lines.indexOf(` ${seed}`);
+          while (at !== -1) {
+            const start = lines.lastIndexOf("\n", at) + 1;
+            const tab = lines.indexOf("\t", start);
+            if (at < tab && !seen.has(start)) {
+              seen.add(start);
+              consider(block, lines.slice(start, tab), () => decodeName(lines, start));
+            }
+            const nl = lines.indexOf("\n", at);
+            if (nl === -1) break;
+            at = lines.indexOf(` ${seed}`, nl);
+          }
+        }
+        if (matches.size > 100) {
+          const kept = best();
+          matches.clear();
+          for (const [id, m] of kept) matches.set(id, m);
+        }
+      }
+
+      const surroundingsRef = (point: LngLat, named: readonly R[]) => {
+        const closest = (district: boolean) => {
+          const wanted = ({ name }: R) => DISTRICTS.has(placeKind(name)) === district;
+          let bestPlace = named.find(wanted);
+          let share = bestPlace ? 0 : 1;
+          for (const p of places) {
+            if (!wanted(p)) continue;
+            const { coordinates } = p.name;
+            if (Math.abs(coordinates[1] - point[1]) > 0.2) continue;
+            const next = haversineDistance(coordinates, point) / reachOf(p.name);
+            if (next < share) [bestPlace, share] = [p, next];
+          }
+          return bestPlace ? [bestPlace] : [];
+        };
+        return [...closest(true), ...closest(false)];
+      };
+
+      const context: SuggestionScoreContext = {
+        query: q.query,
+        proximity: q.proximity ?? undefined,
+        zoom: q.zoom,
+      };
+      const label = ({ names }: TileName) =>
+        resolveLabelName(names, q.locale) ??
+        names[LOCAL_SCRIPT_NAME_KEY] ??
+        Object.values(names)[0] ??
+        "";
+      const describe = ({ named }: M, coordinates: LngLat, own: Attribution[]) => {
+        const around = surroundingsRef(coordinates, named);
+        const sublabel = snapshotContributors(...around.map(({ block }) => block.contributors));
+        return {
+          sublabel: [...new Set(around.map(({ name }) => label(name)))].join(", ") || undefined,
+          contributors: snapshotContributors(own, sublabel),
+          fieldContributors: {
+            id: own,
+            type: own,
+            rawCategory: own,
+            coordinates: own,
+            label: own,
+            address: own,
+            sublabel,
+          },
+        };
+      };
+
+      const rows = best()
+        .map(([, m]) => m)
+        .map((match) => {
+          const { id, type, rawCategory, coordinates, names, fame } = match.name;
+          const shown = label(match.name);
+          const answers = (name: string) => {
+            const key = ` ${matchKey(name)}`;
+            return words.every(({ start }, at) => !match.own.has(at) || key.includes(` ${start}`));
+          };
+          const alias = answers(shown) ? undefined : Object.values(names).find(answers);
+          const { contributors } = match.block;
+          const row: AutocompleteResult = {
+            id,
+            type,
+            rawCategory,
+            coordinates,
+            label: shown,
+            address: "",
+            fame,
+            ...(type === "region" ? { contributors } : describe(match, coordinates, contributors)),
+            ...(alias && {
+              searchMatch: { kind: "name", value: alias, normalized: normalizeSearchTerm(alias) },
+            }),
+          };
+          return { row, score: suggestionScore(row, context) };
+        });
+
+      rows.sort((a, b) => b.score - a.score);
+      const unique: AutocompleteResult[] = [];
+      for (const { row } of rows) {
+        if (unique.length === 20) break;
+        const isSame = (other: AutocompleteResult) => {
+          if (row.type !== "street" || other.type !== "street") return sameSuggestion(row, other);
+          if (row.label !== other.label || !row.coordinates || !other.coordinates) return false;
+          return haversineDistance(row.coordinates, other.coordinates) < 3_000;
+        };
+        if (!unique.some(isSame)) unique.push(row);
+      }
+      return { rows: unique, complete: true };
+    }
+
+    // Deterministic LCG PRNG for reproducible randomized differential testing.
+    let seed = 0x10_42_cafe;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x1_0000_0000;
+    };
+    const pick = <T>(items: readonly T[]): T => {
+      const value = items[Math.floor(rand() * items.length)];
+      if (value === undefined) throw new Error("empty pool");
+      return value;
+    };
+
+    const placeKinds = [
+      "place/city",
+      "place/town",
+      "place/village",
+      "place/hamlet",
+      "place/borough",
+      "place/suburb",
+      "place/quarter",
+      "place/neighbourhood",
+      "place/locality",
+    ];
+    const placeWords = [
+      "Berlin",
+      "Potsdam",
+      "Mitte",
+      "Altona",
+      "Neustadt",
+      "Spandau",
+      "Nord",
+      "Sued",
+    ];
+    const streetWords = [
+      "Hauptstrasse",
+      "Bahnhofstrasse",
+      "Berliner Strasse",
+      "Gartenweg",
+      "Torstrasse",
+      "Cafe Central",
+      "Backerei Schmidt",
+      "A B Markt",
+      "Strasse des 17 Juni",
+    ];
+
+    const blocks: IndexBlock[] = [];
+    const blockLines = new Map<IndexBlock, string>();
+    for (let b = 0; b < 12; b++) {
+      const baseLng = b === 10 ? 179.85 : 10.0 + (b % 4) * 0.4;
+      const baseLat = b === 11 ? 81.8 : 51.0 + Math.floor(b / 4) * 0.4;
+      const places: IndexedName[] = [];
+      for (let p = 0; p < 30; p++) {
+        const lng = baseLng + (p % 6) * 0.04;
+        const lat = baseLat + Math.floor(p / 6) * 0.04;
+        const name =
+          p < 3 ? `${pick(placeWords)}` : `${pick(placeWords)} ${pick(placeWords)} ${b}_${p}`;
+        const rawCategory = pick(placeKinds);
+        const key = `| ${matchKey(name)}|`;
+        places.push({
+          key,
+          id: `p:${b}:${p}`,
+          type: "region",
+          rawCategory,
+          coordinates: [lng > 180 ? lng - 360 : lng, lat],
+          names: { name },
+          fame: Math.round(rand() * 10) / 10,
+        });
+      }
+      const block: IndexBlock = {
+        packageId: b % 2 === 0 ? "pkg-a" : "pkg-b",
+        contributors: [{ sourceId: `src-${b % 3}`, name: `Source ${b % 3}` }],
+        area: { z: 10, x: 540 + b, y: 330 + Math.floor(b / 4) },
+        nameZoom: 14,
+        center: [baseLng > 180 ? baseLng - 360 : baseLng + 0.2, baseLat + 0.2],
+        places,
+      };
+      blocks.push(block);
+      const lines: string[] = [];
+      for (let i = 0; i < 240; i++) {
+        const baseName = pick(streetWords);
+        const suffix = rand() < 0.25 ? "" : ` ${i % 40}`;
+        const label = `${baseName}${suffix}`;
+        const alias = rand() < 0.15 ? `${pick(streetWords)} Alt` : undefined;
+        const names: Record<string, string> = alias
+          ? { name: label, "name:en": alias }
+          : { name: label };
+        const keys = [...new Set(Object.values(names).map(matchKey))].filter(Boolean);
+        const key = `${keys.map((k) => `| ${k}`).join("")}|`;
+        const lngRaw = baseLng + rand() * 0.4;
+        const lng = lngRaw > 180 ? lngRaw - 360 : lngRaw;
+        const lat = baseLat + rand() * 0.4;
+        const type = i % 3 === 0 ? "street" : "poi";
+        const cat = type === "street" ? "highway/residential" : "amenity/cafe";
+        const fame = Math.round(rand() * 10) / 10;
+        const tuple = [
+          `n:${b}:${i}`,
+          type,
+          cat,
+          [Math.round(lng * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5],
+          names,
+          fame,
+        ];
+        // Mix in occasional non-compact formatting to exercise fallback path.
+        const json =
+          i % 53 === 0 ? JSON.stringify(tuple, null, 0).replace(/,/g, ", ") : JSON.stringify(tuple);
+        lines.push(`${key}\t${json}\n`);
+      }
+      blockLines.set(block, lines.join(""));
+    }
+
+    const activePackages = new Set(["pkg-a", "pkg-b"]);
+    const mockIdx = {
+      async readyBlocks() {
+        return blocks.filter((b) => activePackages.has(b.packageId));
+      },
+      async packageIds() {
+        return [...activePackages];
+      },
+      async names(b: IndexBlock) {
+        return blockLines.get(b) ?? "";
+      },
+      byPreference<T>(items: readonly T[]) {
+        return [...items];
+      },
+      async tile() {
+        return { address: { z: 14, x: 0, y: 0 }, bytes: undefined };
+      },
+    } as unknown as OfflineNameIndex;
+
+    const queries: NameQuery[] = [
+      { query: "ha", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "hau", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "hauptstrasse", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "hauptstrasse berlin", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "hauptstrasse 12", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "ba", locale: "en", proximity: [10.6, 51.4], zoom: 13 },
+      { query: "bahnhofstrasse", locale: "en", proximity: [10.6, 51.4], zoom: 13 },
+      { query: "berlin potsdam", locale: "de", proximity: [10.2, 51.2], zoom: 11 },
+      { query: "a b", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "17", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "strasse 17", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "cafe", locale: "en", proximity: null, zoom: undefined },
+      { query: "torstrasse", locale: "de", proximity: [179.95, 52.0], zoom: 12 },
+      { query: "torstrasse", locale: "de", proximity: [10.2, 82.0], zoom: 12 },
+      { query: "xyznotfound", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+      { query: "xyznotfound", locale: "de", proximity: [10.2, 51.2], zoom: 12 },
+    ];
+
+    for (const q of queries) {
+      const expected = await baselineSearchNames(mockIdx, q);
+      const actual = await searchNames(mockIdx, q);
+      expect(actual).toEqual(expected);
+    }
+
+    // Remove a package and verify warm caches do not serve stale places or lines.
+    activePackages.delete("pkg-b");
+    for (const q of queries.slice(2, 7)) {
+      const expected = await baselineSearchNames(mockIdx, q);
+      const actual = await searchNames(mockIdx, q);
+      expect(actual).toEqual(expected);
+    }
   });
 });
