@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  geoJsonBBox,
   matchesSavedPlace,
   PANEL,
   type ReceivedPlace,
@@ -90,7 +91,7 @@ function projectSavedPlaces(places: readonly ReceivedPlace[], imageId: string) {
 }
 
 export function SavedPlacesLayer() {
-  const { mapRef, flyTo } = useMap();
+  const { mapRef, mapReady, flyTo, fitBounds } = useMap();
   const dark = useDarkMap();
   const isPanelOpen = useSidebarStore((s) => s.activeSidebarId === PANEL.SAVED);
   const selectedListId = useSavedPlacesStore((s) => s.selectedListId);
@@ -151,6 +152,26 @@ export function SavedPlacesLayer() {
         ],
       ) ?? [],
   });
+
+  // Show every place of a list the user opens, once they are known.
+  const listToFrame = useSavedPlacesStore((s) => s.listToFrame);
+  const toFrame = mapReady && activeListId === listToFrame ? places : null;
+  useEffect(() => {
+    if (!toFrame) return;
+    useSavedPlacesStore.getState().listFramed();
+    const box = projected && geoJsonBBox(projected.data);
+    if (!box) return;
+    fitBounds(
+      [
+        [box[0], box[1]],
+        [box[2], box[3]],
+      ],
+      undefined,
+      // A list of one place has an extent without a size.
+      { maxZoom: 16 },
+    );
+  }, [toFrame, projected, fitBounds]);
+
   const currentImage = useRef<string | null>(null);
   currentImage.current = shown ? imageId : null;
   useEffect(() => {

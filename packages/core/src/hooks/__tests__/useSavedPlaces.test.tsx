@@ -156,6 +156,33 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
+  it("refreshes a list that is closed when places are imported into it", async () => {
+    const { id } = list();
+    let places: (typeof place)[] = [];
+    respond((url) => {
+      if (url.pathname.endsWith("/import")) {
+        places = [place];
+        return { listId: id, name: "Trip", imported: 1, skippedDuplicates: 0 };
+      }
+      return { places };
+    });
+    const client = createTestQueryClient();
+    const wrapper = createQueryWrapper(client);
+    const read = () => client.getQueryData(["savedListPlaces", "u1", id]);
+    const opened = renderHook(() => useSavedListPlaces(id), { wrapper });
+    await waitFor(() => expect(read()).toEqual([]));
+    opened.unmount();
+    const { result, unmount } = renderHook(() => useImportPlaces(), { wrapper });
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({ target: { listId: id }, places: [place] });
+      });
+      await waitFor(() => expect(read()).toMatchObject([{ name: "Cafe" }]));
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
   it("cannot accept an initial membership response captured before list deletion", async () => {
     let finishRead!: (value: unknown) => void;
     const oldRead = new Promise((resolve) => {

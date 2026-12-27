@@ -172,7 +172,11 @@ export function useImportPlaces(options: MutationHookOptions = {}) {
         .then(sdk.unwrapSavedResponse),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, result.listId] });
+      // Also while the list is closed: it opens next and shows what was imported.
+      void queryClient.invalidateQueries({
+        queryKey: ["savedListPlaces", owner, result.listId],
+        refetchType: "all",
+      });
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });

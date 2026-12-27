@@ -23,6 +23,7 @@ const { pin } = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/usePinMarker", () => ({ usePinMarker: pin }));
 const flyTo = vi.fn();
+const fitBounds = vi.fn();
 const fields = {
   name: [{ sourceId: "name", name: "Hidden name receipt" }],
   lat: [{ sourceId: "coordinate", name: "Acquired coordinate receipt" }],
@@ -43,13 +44,13 @@ const originalPlaces: [SavedPlace] = [
     fieldContributors: fields,
   },
 ];
-let places: SavedPlace[] = originalPlaces;
+let places: SavedPlace[] | undefined = originalPlaces;
 let listIcon: string | null = "heart";
 let receivedPlaces: ReceivedPlace[] | null = null;
 let fake = createFakeMap({ zoom: 16 });
 const mapRef = { current: fake.map };
 vi.mock("@/integration-api/map/MapContext", () => ({
-  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0, flyTo }),
+  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0, flyTo, fitBounds }),
 }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
@@ -68,6 +69,7 @@ beforeEach(() => {
   useMapClickStore.getState().setClickedLngLat(null);
   pin.mockClear();
   flyTo.mockClear();
+  fitBounds.mockClear();
   fake = createFakeMap({ zoom: 16 });
   mapRef.current = fake.map;
   fake.state.images.add("saved-list-marker-heart");
@@ -76,6 +78,36 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+it("shows all places of an opened list once they are known, and only then", () => {
+  places = undefined;
+  const view = render(<SavedPlacesLayer />);
+  expect(fitBounds).not.toHaveBeenCalled();
+  places = [...originalPlaces, { ...originalPlaces[0], id: "north", lat: 53, lng: 10 }];
+  view.rerender(<SavedPlacesLayer />);
+  expect(fitBounds).toHaveBeenCalledExactlyOnceWith(
+    [
+      [8, 50],
+      [10, 53],
+    ],
+    undefined,
+    { maxZoom: 16 },
+  );
+  places = originalPlaces;
+  view.rerender(<SavedPlacesLayer />);
+  expect(fitBounds).toHaveBeenCalledOnce();
+  act(() => useSavedPlacesStore.getState().selectList("list"));
+  expect(fitBounds).toHaveBeenCalledTimes(2);
+});
+it("leaves the map where it is for a list from a link and for an empty one", () => {
+  act(() => useSavedPlacesStore.getState().selectList("list", { keepView: true }));
+  const view = render(<SavedPlacesLayer />);
+  places = [];
+  act(() => useSavedPlacesStore.getState().selectList("list"));
+  // The first place saved into the open list does not move the map either.
+  places = originalPlaces;
+  view.rerender(<SavedPlacesLayer />);
+  expect(fitBounds).not.toHaveBeenCalled();
 });
 it("marks the places of a list another account shares until it no longer does", () => {
   const { note: _note, sortOrder: _order, createdAt: _at, ...place } = originalPlaces[0];

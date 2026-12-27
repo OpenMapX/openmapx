@@ -515,7 +515,8 @@ function applySaved(parsed: ParsedDeepLink["saved"]): void {
   const store = useSavedPlacesStore.getState();
   if (parsed.tab === "lists" || parsed.tab === "labeled" || parsed.tab === "trips")
     store.setActiveTab(parsed.tab);
-  if (parsed.listId) store.selectList(parsed.listId);
+  // A link brings its own view of the map, and Back leaves the map where it is.
+  if (parsed.listId) store.selectList(parsed.listId, { keepView: true });
   useSidebarStore.getState().openSidebar(PANEL.SAVED);
 }
 
