@@ -15,15 +15,17 @@ out center;`;
 
 export const HARBOR_FACILITIES_RADIUS_METRES = 500;
 
+/** What `harborFacilities` reads: the marina itself and what boats need around it. */
 export function buildHarborFacilitiesQuery(lat: number, lng: number): string {
   const around = `(around:${HARBOR_FACILITIES_RADIUS_METRES},${lat},${lng})`;
   return `[out:json][timeout:15];
 (
-  node["seamark:type"="small_craft_facility"]${around};
-  node["seamark:type"="berth"]${around};
-  node["seamark:type"="mooring"]${around};
-  node["seamark:type"="bunker_station"]${around};
-  node["amenity"="fuel"]["seamark:type"]${around};
+  nwr["seamark:type"~"^(small_craft_facility|bunker_station)$"]${around};
+  nwr["leisure"~"^(marina|slipway)$"]${around};
+  nwr["mooring"="guest"]${around};
+  nwr["waterway"~"^(fuel|boatyard|sanitary_dump_station)$"]${around};
+  nwr["shop"~"^(boat|ship_chandler)$"]${around};
+  nwr["craft"~"^(boatbuilder|sailmaker)$"]${around};
 );
-out body;`;
+out center tags;`;
 }

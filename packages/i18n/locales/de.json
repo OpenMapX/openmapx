@@ -2348,18 +2348,21 @@
     "harborFishing": "Fischereihafen",
     "harborGeneric": "Hafen",
     "harborFacilitiesTitle": "Einrichtungen",
-    "facilityFuel": "Tankstelle",
-    "facilityWater": "Wasser",
-    "facilityElectricity": "Strom",
-    "facilityBerth": "Liegeplätze",
-    "facilityMooring": "Moorings",
-    "facilitySmallCraft": "Sportboot-Anlage",
-    "facilityBunker": "Bunkerstation",
-    "facilityCrane": "Kran",
-    "facilityRepair": "Reparatur",
-    "facilityShower": "Duschen",
-    "facilityLaundry": "Wäscherei",
-    "facilityToilets": "Toiletten"
+    "facilities": {
+      "guestBerth": "Gastliegeplätze",
+      "fuel": "Tankstelle",
+      "water": "Wasser",
+      "electricity": "Strom",
+      "toilets": "Toiletten",
+      "showers": "Duschen",
+      "laundry": "Waschmaschinen",
+      "pumpOut": "Fäkalienabsaugung",
+      "slipway": "Slipanlage",
+      "crane": "Bootskran",
+      "repair": "Reparatur",
+      "sailmaker": "Segelmacher",
+      "supplies": "Bootszubehör"
+    }
   },
   "tides": {
     "section": "Gezeiten",

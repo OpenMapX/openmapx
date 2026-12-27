@@ -10,7 +10,7 @@
     "openstreetmap": {
       "purpose": "Häfen im sichtbaren Kartenausschnitt und Einrichtungen im Umkreis von 500 m um einen Hafen aus lokalen OpenStreetMap-Daten anzeigen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt beides.",
       "dataSent": "Kartenausschnitt, Hafenkoordinaten, Suchradius und Filter gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
-      "dataReceived": "Namen, Arten und Koordinaten von Häfen, Marinas und Ankerplätzen sowie Liegeplätze, Moorings, Tankstellen und weitere Einrichtungen für Sportboote in der Nähe."
+      "dataReceived": "Namen, Arten und Koordinaten von Häfen, Marinas und Ankerplätzen sowie Angebote für Boote in der Nähe, etwa Gastliegeplätze, Tankstellen, Slipanlagen oder Reparatur."
     },
     "gebco": {
       "purpose": "Schattiertes Meeresbodenrelief aus dem GEBCO-Raster anzeigen.",

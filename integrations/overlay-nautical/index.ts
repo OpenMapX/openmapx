@@ -29,7 +29,12 @@ import {
   type NoaaStationType,
 } from "@openmapx/noaa-coops-data";
 import { registerPlaceResolver } from "@openmapx/place-ids";
-import { type HarborCollection, harborCollection } from "./harbors";
+import {
+  type HarborCollection,
+  type HarborFacility,
+  harborCollection,
+  harborFacilities,
+} from "./harbors";
 import {
   buildHarborFacilitiesQuery,
   buildHarborsQuery,
@@ -400,15 +405,6 @@ function parseStationTypes(raw: string | undefined): NoaaStationType[] | undefin
   return list.length > 0 ? list : undefined;
 }
 
-interface HarborFacility {
-  osmId: string;
-  seamarkType: string;
-  name?: string;
-  lat: number;
-  lng: number;
-  tags: Record<string, string>;
-}
-
 /** WMS 1.1.1 names the projection `srs`; 1.3.0 names it `crs`. */
 function wmsTileUrl(
   base: string,
@@ -443,7 +439,7 @@ async function queryLocalOsm(
   return answer;
 }
 
-/** Seamark facilities around a position, or `null` when the Overpass lookup failed. */
+/** What boats find around a position, or `null` when the lookup failed. */
 async function fetchHarborFacilities(
   lat: number,
   lng: number,
@@ -452,28 +448,14 @@ async function fetchHarborFacilities(
   const { engines, selectionVerified } = getOsmQueryEngineState();
   // Only confirmed absence is a complete answer worth caching for a day.
   if (engines.length === 0) return selectionVerified ? [] : null;
-  let data: OverpassResponse;
   try {
     const area = bboxAroundPoint([lng, lat], HARBOR_FACILITIES_RADIUS_METRES);
-    data = await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), area, signal);
+    return harborFacilities(
+      await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), area, signal),
+    );
   } catch {
     return null;
   }
-  const facilities: HarborFacility[] = [];
-  for (const el of data.elements) {
-    if (el.type !== "node") continue;
-    const tags = el.tags ?? {};
-    const seamarkType = tags["seamark:type"] ?? "";
-    facilities.push({
-      osmId: `node/${el.id}`,
-      seamarkType,
-      name: tags.name ?? tags["seamark:name"],
-      lat: el.lat,
-      lng: el.lon,
-      tags,
-    });
-  }
-  return facilities;
 }
 
 export function setup(ctx: IntegrationContext): void {
@@ -641,7 +623,7 @@ export function setup(ctx: IntegrationContext): void {
 
     const queryLat = Math.round(lat * 10_000) / 10_000;
     const queryLng = Math.round(lng * 10_000) / 10_000;
-    const cacheKey = `harbor:facilities-v1:${queryLat},${queryLng}`;
+    const cacheKey = `harbor:facilities-v2:${queryLat},${queryLng}`;
     let facilities = await ctx.cache.get<HarborFacility[]>(cacheKey);
     let complete = true;
     if (!facilities) {
