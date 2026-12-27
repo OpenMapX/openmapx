@@ -89,7 +89,7 @@ describe("Dawarich app secret-file entrypoint", () => {
     expect(result.stdout + result.stderr).not.toContain("oidc-secret-789");
   });
 
-  it("drops the geocoder PostGIS 3.7 no longer ships and updates PostGIS before starting", () => {
+  it("updates PostGIS before starting without dropping extensions", () => {
     const result = runHarness(allSecrets);
 
     expect(result.status).toBe(0);
@@ -100,7 +100,8 @@ describe("Dawarich app secret-file entrypoint", () => {
     expect(args).not.toContain("db-secret-123");
     expect(readFileSync(join(sandbox, "psql-password"), "utf-8")).toBe("db-secret-123");
     const sql = readFileSync(join(sandbox, "psql-sql"), "utf-8");
-    expect(sql).toContain("DROP EXTENSION IF EXISTS postgis_tiger_geocoder;");
+    expect(sql).not.toMatch(/DROP\s+EXTENSION/i);
+    expect(sql).toContain("ALTER EXTENSION %I UPDATE");
     expect(sql).toContain("e.extname IN ('postgis', 'postgis_topology')");
   });
 

@@ -192,13 +192,18 @@ Redis 8.12 rewrites its data in a format Redis 8.10 cannot read. If you return t
 
 ### Restore a database backup from PostGIS 3.6
 
-PostGIS 3.7 no longer includes the TIGER geocoder, which the PostGIS 3.6 image installed into new databases. Dawarich does not use it. The app removes it from the live database at its next start, so new backups restore normally. A database backup taken before that still names the extension, and restoring it into PostGIS 3.7 fails with `extension "postgis_tiger_geocoder" is not available`. The live database stays in place when that happens. Create a new backup after the update and keep an older one only while you may return to the previous bundle.
+A dump from PostGIS 3.6 can include the TIGER geocoder, which PostGIS 3.7 no longer provides. If a restore fails with `extension "postgis_tiger_geocoder" is not available`, keep the original dump intact. Dawarich does not use this extension and leaves installed extensions in place when it starts.
 
-To load an older dump into PostGIS 3.7 anyway, leave the geocoder's entries out. Copy the decrypted dump into the database container and restore it into an empty database:
+To recover an older dump, copy the decrypted dump into an isolated database container and restore it into an empty database. List the dump contents and remove only the entries for `postgis_tiger_geocoder` from `contents.txt` before restoring.
 
 ```bash
-pg_restore --list dawarich.dump | grep -vi tiger > contents.txt
-pg_restore -U postgres -d <empty-database> --single-transaction --exit-on-error \
+pg_restore --list dawarich.dump > contents.txt
+```
+
+After reviewing the list, replace `empty_database` with the name of the empty database.
+
+```bash
+pg_restore -U postgres -d empty_database --single-transaction --exit-on-error \
   --use-list contents.txt dawarich.dump
 ```
 
