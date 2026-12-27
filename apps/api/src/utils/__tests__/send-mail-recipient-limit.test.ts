@@ -35,7 +35,7 @@ vi.mock("../../db", () => ({
 
 import { appLogger } from "../../services/app-logger.js";
 
-vi.mock("../../redis", () => ({ redis: mocks.store }));
+vi.mock("../../redis-control", () => ({ controlRedis: mocks.store }));
 vi.mock("../../privacy/disclosures.js", () => ({
   recordDataDisclosureBestEffort: mocks.disclosure,
 }));

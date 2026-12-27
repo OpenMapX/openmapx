@@ -191,7 +191,7 @@ describe("extension name claims", () => {
         const { id } = JSON.parse(readFileSync(new URL(path, root), "utf8"));
         expect(
           () => assertExtensionIdRoutable(id),
-          `${path}: New built-in ids use openmapx- so bare ids stay free for authors.`,
+          `${path}: Reserve built-in service IDs explicitly and prefix new integration IDs with openmapx-.`,
         ).toThrow(ExtensionPreflightError);
       }
     }

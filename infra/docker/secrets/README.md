@@ -133,7 +133,7 @@ than trimmed. The same render atomically replaces `redis-acl.conf`, which
 contains only Valkey ACL directives and the SHA-256 hash of the password. It
 then rereads both authoritative files and retries a bounded number of times if a
 concurrent render or rotation changed either generation. The raw value is
-mounted only into Valkey, `api`, and data-manager. It is not written into
+mounted into both Valkey services and `api`. It is not written into
 Compose environment values, URLs, labels, commands, or health-check command
 text.
 
@@ -158,9 +158,8 @@ matching ACL. Run this exact order from the repository root:
 
 1. `openmapx services stop api data-manager`
 2. `openmapx compose rotate-redis-password --confirm-clients-stopped`
-3. `openmapx services update redis` (renders the matching ACL and force-recreates Valkey)
-4. Wait until `redis` is healthy; its health check authenticates from the same
-   password file.
+3. `openmapx services update redis redis-control --no-deps` (recreates both Valkey services with the matching ACL)
+4. Wait until `redis` and `redis-control` are healthy. Both health checks authenticate from the same password file.
 5. `openmapx services start api data-manager`
 
 The command never prints or returns the password or its hash. Predictable ACL

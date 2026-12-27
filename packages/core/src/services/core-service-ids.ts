@@ -14,6 +14,7 @@ export const CORE_SERVICE_ID = {
   traefik: "traefik",
   postgis: "postgis",
   redis: "redis",
+  redisControl: "redis-control",
   wellKnown: "well-known",
 } as const;
 
@@ -43,8 +44,17 @@ export function serviceContainerName(serviceId: string): string {
   return serviceNetworkAlias(serviceId);
 }
 
-const { api, web, dataManager, transitousRunner, traefik, postgis, redis, wellKnown } =
-  CORE_SERVICE_ID;
+const {
+  api,
+  web,
+  dataManager,
+  transitousRunner,
+  traefik,
+  postgis,
+  redis,
+  redisControl,
+  wellKnown,
+} = CORE_SERVICE_ID;
 
 /** Runtime services whose images a generation pins as one release. */
 export const RELEASE_PINNED_SERVICE_IDS = [api, web, dataManager, transitousRunner] as const;
@@ -55,7 +65,14 @@ export type ReleasePinnedServiceId = (typeof RELEASE_PINNED_SERVICE_IDS)[number]
  * handoff rather than an ordinary recreate, in the order a self-update
  * replaces them: the database before its clients.
  */
-export const PROTECTED_CONFIGURATION_SERVICE_IDS = [postgis, redis, web, api, traefik] as const;
+export const PROTECTED_CONFIGURATION_SERVICE_IDS = [
+  postgis,
+  redis,
+  redisControl,
+  web,
+  api,
+  traefik,
+] as const;
 
 /**
  * The control plane: services ordinary service actions and runtime recovery
@@ -78,5 +95,6 @@ export const DEFAULT_SELECTED_SERVICE_IDS = [
   web,
   postgis,
   redis,
+  redisControl,
   dataManager,
 ] as const;

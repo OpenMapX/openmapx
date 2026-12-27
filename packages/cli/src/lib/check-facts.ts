@@ -99,6 +99,7 @@ export const DEEP_PROBES: Record<string, DeepProbe | null> = {
   // Services whose engine-level healthcheck is the most useful probe — leave to docker.
   [CORE_SERVICE_ID.postgis]: null,
   [CORE_SERVICE_ID.redis]: null,
+  [CORE_SERVICE_ID.redisControl]: null,
   elasticsearch: null,
   [CORE_SERVICE_ID.traefik]: null,
   [CORE_SERVICE_ID.web]: null,

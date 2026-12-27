@@ -1,0 +1,88 @@
+{
+  "id": "redis-control",
+  "name": "Valkey coordination",
+  "version": "1.0.0",
+  "description": "Provider quotas, cooldowns, leases and request limits.",
+  "license": "BSD-3-Clause",
+  "quality": "built-in",
+  "homepage": "https://valkey.io/",
+  "subjectData": {
+    "storesPersonalData": true,
+    "strategy": "operator_task",
+    "registrationIds": ["redis-subject-controls"],
+    "operatorInstructions": "Review exact subject-derived controls; do not export keys or values."
+  },
+  "container": {
+    "image": "valkey/valkey",
+    "tag": "9.2.2-alpine",
+    "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
+    "expose": [6379],
+    "entrypoint": ["/bin/sh", "/opt/openmapx/openmapx-entrypoint.sh"],
+    "command": ["--aclfile", "/etc/valkey/users.acl", "--maxmemory-policy", "noeviction"],
+    "memory": "64m",
+    "restart": "unless-stopped",
+    "healthcheck": {
+      "type": "exec",
+      "command": "REDISCLI_AUTH=\"$(cat /run/secrets/redis-password)\" exec redis-cli ping",
+      "interval": "10s",
+      "timeout": "3s",
+      "retries": 5
+    }
+  },
+  "provides": ["coordination"],
+  "bindMounts": [
+    {
+      "source": "@service:redis:scripts/openmapx-entrypoint.sh",
+      "target": "/opt/openmapx/openmapx-entrypoint.sh",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:secrets/redis-password",
+      "target": "/run/secrets/redis-password",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:secrets/redis-acl.conf",
+      "target": "/etc/valkey/users.acl",
+      "readOnly": true
+    }
+  ],
+  "volumes": [
+    {
+      "name": "openmapx-redis-control-data",
+      "mountAt": "/data",
+      "backup": false
+    }
+  ],
+  "exposure": {
+    "hostPorts": [
+      {
+        "container": 6379,
+        "host": 6380,
+        "bindAddress": "127.0.0.1"
+      }
+    ]
+  },
+  "ui": {
+    "category": "infrastructure"
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "OPENMAPX_MEMORY_MIB": {
+        "type": "integer",
+        "title": "Container memory limit (MiB)",
+        "minimum": 16,
+        "maximum": 1048576,
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
+      },
+      "OPENMAPX_CPU_LIMIT": {
+        "type": "number",
+        "title": "Container CPU limit",
+        "minimum": 0.125,
+        "maximum": 256,
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
+      }
+    }
+  }
+}

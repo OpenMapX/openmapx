@@ -38,7 +38,7 @@ pnpm openmapx services start --preset dev
 pnpm openmapx services status
 ```
 
-The `dev` preset starts PostGIS (`postgis` on port 5432) and Valkey (`redis` on 6379). Both bind to loopback. Wait for PostGIS to become healthy. If startup fails, check for occupied ports or credentials left in existing volumes. Inspect the database logs with `pnpm openmapx services logs postgis -f`.
+The `dev` preset starts PostGIS (`postgis` on port 5432) and two Valkey services (`redis` on 6379 for cache and `redis-control` on 6380 for coordination). All bind to loopback. Wait for all three to become healthy. If startup fails, check for occupied ports or credentials left in existing volumes. Inspect the database logs with `pnpm openmapx services logs postgis -f`.
 
 ## Run the API
 
@@ -56,6 +56,7 @@ In `apps/api/.env`, set `BETTER_AUTH_SECRET` to the same value as in `infra/dock
 DATABASE_URL=postgresql://openmapx_api@localhost:5432/openmapx
 DATABASE_PASSWORD_FILE=../../infra/docker/secrets/postgres-api-password
 REDIS_URL=redis://localhost:6379
+REDIS_CONTROL_URL=redis://localhost:6380
 REDIS_PASSWORD_FILE=../../infra/docker/secrets/redis-password
 OPENMAPX_SECRETS_KEY_FILE=../../infra/docker/secrets/secrets-key
 ```

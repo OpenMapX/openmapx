@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../db", () => ({ db: {} }));
-vi.mock("../../redis", () => ({ redis: {} }));
+vi.mock("../../redis-control", () => ({ controlRedis: {} }));
 const settings = vi.hoisted(() => ({
   values: {} as Record<string, string>,
   secrets: new Set<string>(),

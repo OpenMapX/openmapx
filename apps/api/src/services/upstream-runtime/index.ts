@@ -25,6 +25,8 @@ interface CacheRecord<T> {
 }
 
 interface RuntimeOptions {
+  /** The API host always supplies a separate evictable cache. */
+  cache?: UpstreamRedisClient;
   namespace: string;
   integrationId: string;
   now?: () => number;
@@ -69,6 +71,7 @@ export function createRedisUpstreamRuntime(
   redis: UpstreamRedisClient,
   options: RuntimeOptions,
 ): UpstreamRuntime & ReturnType<typeof createSharedAdmission> {
+  const cache = options.cache ?? redis;
   const now = options.now ?? Date.now;
   const prefix = `upstream:${options.namespace}:${options.integrationId}`;
   const keyFor = (kind: string, value: string) => `${prefix}:${kind}:${digest(value)}`;
@@ -79,7 +82,7 @@ export function createRedisUpstreamRuntime(
       const redisKey = keyFor("cache", key);
       let raw: string | null;
       try {
-        raw = await redis.get(redisKey);
+        raw = await cache.get(redisKey);
       } catch {
         return { state: "miss", diagnostic: "store_unavailable" };
       }
@@ -92,7 +95,7 @@ export function createRedisUpstreamRuntime(
       }
       if (!isCacheRecord(parsed)) {
         // The lease script atomically deletes only the value we observed.
-        await redis.eval(COMPARE_AND_DELETE_SCRIPT, 1, redisKey, raw).catch(() => 0);
+        await cache.eval(COMPARE_AND_DELETE_SCRIPT, 1, redisKey, raw).catch(() => 0);
         return { state: "miss", diagnostic: "invalid_record" };
       }
       const record = parsed as CacheRecord<T>;
@@ -126,7 +129,7 @@ export function createRedisUpstreamRuntime(
         staleIfErrorUntil: storedAt + ttl.staleIfErrorMs,
         value,
       };
-      await redis.set(
+      await cache.set(
         keyFor("cache", key),
         JSON.stringify(record),
         "PX",

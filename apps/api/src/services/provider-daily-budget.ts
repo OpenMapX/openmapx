@@ -6,7 +6,7 @@ import {
   type ProviderDailyBudget,
   type SharedAdmission,
 } from "@openmapx/integration-framework/provider-daily-budget";
-import { redis } from "../redis.js";
+import { controlRedis as redis } from "../redis-control.js";
 import type { UpstreamRedisClient } from "./upstream-runtime/index.js";
 import { createSharedAdmission } from "./upstream-runtime/shared-admission.js";
 

@@ -2,6 +2,7 @@ import { createConnection } from "node:net";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { sql } from "../db/index.js";
 import { redis } from "../redis.js";
+import { controlRedis } from "../redis-control";
 import { appLogger } from "../services/app-logger.js";
 import type { ServiceStatus } from "../services/integration-health.js";
 import {
@@ -87,7 +88,7 @@ async function checkRedis(): Promise<ServiceStatus> {
     };
   const start = Date.now();
   try {
-    await redis.ping();
+    await Promise.all([redis.ping(), controlRedis?.ping()]);
     return {
       id: "redis",
       name: "Redis",

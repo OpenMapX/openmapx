@@ -17,6 +17,7 @@ export const WATCHDOG_EXCLUDED_SERVICE_IDS = [
   "data-manager",
   "postgis",
   "redis",
+  "redis-control",
 ] as const;
 
 const EXCLUDED = new Set<string>(WATCHDOG_EXCLUDED_SERVICE_IDS);

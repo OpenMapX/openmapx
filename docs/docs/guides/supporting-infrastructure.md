@@ -29,11 +29,14 @@ Larger `POSTGIS_MAX_WAL_SIZE` and `POSTGIS_CHECKPOINT_TIMEOUT` can reduce repeat
 
 ## Valkey {/* #valkey--the-cache */}
 
-The service ID is `redis`. Valkey stores cached results, rate limits, coordination and duplicate-request protection in `openmapx-redisdata`. **Volume backups exclude it.** Avoid flushing the database during normal operation. Use **Admin → System → Cache** to inspect individual namespaces.
+OpenMapX runs two Valkey services. **Volume backups exclude both.** Keep both running and avoid flushing either database.
 
-Valkey keeps its data within three quarters of the container's memory limit, 512 MiB by default. When that is full, it drops the results that were used least recently, so a small limit causes more provider requests but no errors. To keep more results, raise `SERVICE_REDIS_OPENMAPX_MEMORY_MIB` as described under [resource limits](../install/managing-services.md) and run `openmapx services update redis --no-deps`.
+- `redis` stores cached results in `openmapx-redisdata`. It can evict expiring results when memory is tight, which increases provider requests. Inspect individual namespaces in **Admin → System → Cache**.
+- `redis-control` stores provider quotas, cooldowns, leases, request limits and duplicate-request protection in `openmapx-redis-control-data`. It refuses new writes at capacity to preserve active limits. If requests fail because this store is full, increase its memory limit. Clearing the cache will not help.
 
-`openmapx compose render` creates `infra/docker/secrets/redis-password` and `redis-acl.conf`. Even connections on `127.0.0.1:6379` require authentication. The [`openmapx cache` commands](../developer/cli-reference.md#cache) sign in with this file. Keep authentication enabled. To check for `PONG` without printing the password, run the container's health probe on the host.
+By default the containers share a 512 MiB budget, with 448 MiB for cache and 64 MiB for coordination. Each service reserves a quarter of its own limit for overhead. Set `SERVICE_REDIS_OPENMAPX_MEMORY_MIB` or `SERVICE_REDIS_CONTROL_OPENMAPX_MEMORY_MIB` as described under [resource limits](../install/managing-services.md). Apply the change with `openmapx services update redis --no-deps` or `openmapx services update redis-control --no-deps`.
+
+`openmapx compose render` creates `infra/docker/secrets/redis-password` and `redis-acl.conf`. Even loopback connections on ports 6379 and 6380 require authentication. The [`openmapx cache` commands](../developer/cli-reference.md#cache) sign in with this file. Keep authentication enabled. To check for `PONG` without printing the password, run the container's health probe on the host.
 
 ```bash
 docker compose --env-file infra/docker/.env \
@@ -52,11 +55,12 @@ openmapx compose rotate-redis-password --confirm-clients-stopped
 
 If rotation reports a failure writing the access-control file after committing the password, keep clients stopped. Repair the reported file integrity problem and run `openmapx compose render` to reconcile the files. Do not generate another password manually.
 
-Recreate Valkey, verify its health and then start the clients, including any affected extensions.
+Recreate both Valkey services, verify their health and then start the clients, including any affected extensions.
 
 ```bash
-openmapx services update redis --no-deps
+openmapx services update redis redis-control --no-deps
 openmapx services status redis
+openmapx services status redis-control
 ```
 
 ```bash

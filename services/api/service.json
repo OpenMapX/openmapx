@@ -63,6 +63,7 @@
       "DATABASE_URL": "postgresql://openmapx_api@openmapx-postgis:5432/openmapx",
       "DATABASE_PASSWORD_FILE": "/run/secrets/postgres-api-password",
       "REDIS_URL": "redis://openmapx-redis:6379",
+      "REDIS_CONTROL_URL": "redis://openmapx-redis-control:6379",
       "REDIS_PASSWORD_FILE": "/run/secrets/redis-password",
       "OFFLINE_PACKAGE_PRINCIPAL_KEY_FILE": "/run/secrets/offline-package-principal-key",
       "OFFLINE_PACKAGE_PRINCIPAL_KEY_UID": "${UID:?UID must be set, run openmapx compose render}",
@@ -214,6 +215,10 @@
     "dependsOn": [
       {
         "service": "postgis",
+        "condition": "service_healthy"
+      },
+      {
+        "service": "redis-control",
         "condition": "service_healthy"
       },
       {

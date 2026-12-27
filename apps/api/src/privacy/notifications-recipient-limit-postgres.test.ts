@@ -34,7 +34,7 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
     });
     vi.doMock("../db", () => ({ db: fixture.db, sql: fixture.sql }));
     vi.doMock("../db/index.js", () => ({ db: fixture.db, sql: fixture.sql }));
-    vi.doMock("../redis", () => ({ redis: mocks.store }));
+    vi.doMock("../redis-control", () => ({ controlRedis: mocks.store }));
     vi.doMock("nodemailer", () => ({ createTransport: () => ({ sendMail: mocks.smtp }) }));
     vi.stubEnv("EMAILLABS_APP_KEY", "");
     vi.stubEnv("LETTERMINT_API_TOKEN", "");

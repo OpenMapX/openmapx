@@ -2,7 +2,8 @@ import z from "zod/v4";
 
 // The portable package cannot import the host. A host test checks these names
 // against the admin routes and both built-in manifest directories.
-// New built-ins use openmapx- so unreserved bare ids stay free for authors.
+// Built-in integrations use openmapx-. Service IDs cannot start with that
+// network alias prefix, so reserve each built-in service explicitly.
 const reservedIds = new Set([
   "core",
   "openmapx",
@@ -112,6 +113,7 @@ const reservedIds = new Set([
   "poi-search",
   "postgis",
   "redis",
+  "redis-control",
   "regol-server",
   "restaurants",
   "reviews",

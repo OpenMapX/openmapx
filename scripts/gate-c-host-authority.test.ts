@@ -255,6 +255,12 @@ describe("Gate C — host authority", () => {
         .map((volume) => ({ id, volume })),
     );
     expect(fromStore.length).toBeGreaterThan(0);
+    // Both Valkey services share just this entrypoint from the release store.
+    const valkeyScript = fromStore.find(({ id }) => id === "redis")?.volume;
+    expect(valkeyScript).toMatch(
+      /\/redis\/[a-f0-9]{64}\/scripts\/openmapx-entrypoint\.sh:\/opt\/openmapx\/openmapx-entrypoint\.sh:ro$/,
+    );
+    expect(fromStore).toContainEqual({ id: "redis-control", volume: valkeyScript });
     for (const { id, volume } of fromStore) {
       expect(volume).toMatch(/:ro$/);
       const owner = volume.slice(store.length).split("/")[0];
@@ -263,7 +269,8 @@ describe("Gate C — host authority", () => {
       expect(
         owner === id ||
           (owner === "pelias" && id.startsWith("pelias-")) ||
-          (owner === "motis" && id === "motis-staging"),
+          (owner === "motis" && id === "motis-staging") ||
+          (id === "redis-control" && volume === valkeyScript),
       ).toBe(true);
     }
     // Nothing of a service's directory is mounted from the checkout any more.

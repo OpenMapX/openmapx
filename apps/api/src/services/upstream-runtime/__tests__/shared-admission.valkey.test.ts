@@ -31,6 +31,54 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await fixture?.stop();
     }, 30_000);
 
+    it("preserves leases, quota and cooldowns when the cache evicts live keys", async () => {
+      const cache = await createDisposableValkeyFixture();
+      try {
+        await cache.client.config("SET", "maxmemory-policy", "volatile-lru");
+        await cache.client.config("SET", "maxmemory", "4mb");
+        const subject = createRedisUpstreamRuntime(redis as unknown as UpstreamRedisClient, {
+          namespace,
+          integrationId: "pressure",
+          cache: cache.client as unknown as UpstreamRedisClient,
+          now: () => 0,
+        });
+        const target = identity();
+        const limited = identity();
+        const quota = {
+          bucket: "tiles",
+          cost: 1,
+          windows: [{ id: "minute", limit: 1, durationMs: 120_000 }],
+        };
+        expect((await subject.consumeQuota(quota)).allowed).toBe(true);
+        expect(await subject.acquireLease("build", 120_000)).toBeTruthy();
+        await subject.deferSharedRequests({ ...target, delayMs: 120_000 });
+        const request = { ...limited, policy: { ...policy, limit: 1, durationMs: 120_000 } };
+        expect((await subject.admitSharedRequest(request)).allowed).toBe(true);
+
+        const payload = "x".repeat(64 * 1024);
+        for (let index = 0; index < 96; index++) {
+          await subject.write(String(index), payload, {
+            softMs: 30_000,
+            hardMs: 60_000,
+            staleIfErrorMs: 120_000,
+          });
+        }
+        expect(await cache.client.info("stats")).toMatch(/evicted_keys:[1-9]/);
+        expect((await subject.consumeQuota(quota)).allowed).toBe(false);
+        expect(await subject.acquireLease("build", 120_000)).toBeNull();
+        expect(await subject.admitSharedRequest(target)).toMatchObject({
+          allowed: false,
+          reason: "cooldown",
+        });
+        expect(await subject.admitSharedRequest(request)).toMatchObject({
+          allowed: false,
+          reason: "quota",
+        });
+      } finally {
+        await cache.stop();
+      }
+    }, 60_000);
+
     it("shares concurrent admission across distinct integration runtimes and isolates namespace/client/family", async () => {
       const target = identity();
       const results = await Promise.all(

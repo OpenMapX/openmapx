@@ -253,7 +253,7 @@ For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exi
 
 `cache list` counts the keys of each namespace. `cache clear <target>` deletes the keys of a namespace or key pattern, and `--dry-run` only counts them. **`cache clear --all` flushes the entire database**, including keys outside OpenMapX cache prefixes. To clear only cached results, use [System → Cache](../administration/admin-panel.md#clear-stale-cached-results).
 
-The commands run in the `redis` container and sign in with the password file mounted there.
+The commands run in the `redis` container and sign in with the password file mounted there. Clearing the cache leaves provider quotas and cooldowns in `redis-control` intact.
 
 ## `check`
 
