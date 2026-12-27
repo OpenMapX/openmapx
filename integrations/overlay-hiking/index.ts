@@ -36,12 +36,12 @@ interface RefugesInfoPoint {
   id: number;
   properties: {
     nom: string;
-    type: { id: number };
-    coord: { alt: number };
+    type?: { id: number };
+    coord?: { alt: number };
     /** An empty list when the source does not know. */
-    etat: { valeur: string } | [];
+    etat?: { valeur: string } | [] | null;
     /** Places to sleep. Without a name the figure means nothing for this kind of point. */
-    places: { nom: string; valeur: number | null };
+    places?: { nom: string; valeur: number | null };
     lien: string;
   };
   geometry: { type: string; coordinates: [number, number] };
@@ -49,7 +49,7 @@ interface RefugesInfoPoint {
 
 /** What the source says about a point's condition; nothing for one in normal use. */
 function shelterStatus({ etat }: RefugesInfoPoint["properties"]): string | undefined {
-  const state = "valeur" in etat ? etat.valeur : "";
+  const state = etat && "valeur" in etat ? etat.valeur : "";
   if (/^(?:Détruit|Tari)/.test(state)) return "gone";
   if (state.startsWith("Fermé")) return "closed";
   if (state.startsWith("Clés")) return "collectKey";
@@ -226,7 +226,7 @@ export function setup(ctx: IntegrationContext): void {
       const result = {
         type: "FeatureCollection",
         features: (raw.features ?? []).flatMap(({ id, geometry, properties }) => {
-          const type = SHELTER_TYPES[properties.type.id];
+          const type = SHELTER_TYPES[properties.type?.id ?? 0];
           const status = shelterStatus(properties);
           if (!type || status === "gone") return [];
           return {
@@ -238,8 +238,8 @@ export function setup(ctx: IntegrationContext): void {
               name: properties.nom,
               type,
               status,
-              altitude: properties.coord.alt,
-              capacity: (properties.places.nom && properties.places.valeur) || null,
+              altitude: properties.coord?.alt,
+              capacity: (properties.places?.nom && properties.places.valeur) || null,
               url: properties.lien,
             },
           };

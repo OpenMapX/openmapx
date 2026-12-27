@@ -310,6 +310,26 @@ describe("/hiking/shelters route", () => {
     expect(shown?.properties.capacity).toBeNull();
   });
 
+  it("keeps the other points when one lacks what the source normally tells", async () => {
+    const without = (id: number, type: number, ...fields: string[]) => {
+      const full = point(id, `Point ${id}`, type);
+      const kept = Object.entries(full.properties).filter(([field]) => !fields.includes(field));
+      return { ...full, properties: Object.fromEntries(kept) };
+    };
+    const shown = await shelters([
+      without(1, 7, "etat"),
+      without(2, 28, "etat"),
+      without(3, 7, "type"),
+      without(4, 10, "coord", "places"),
+      point(5, "Point 5", 7, "Fermée"),
+    ]);
+    expect(shown.map(({ properties }) => [properties.id, properties.status])).toEqual([
+      [1, undefined],
+      [4, undefined],
+      [5, "closed"],
+    ]);
+  });
+
   it("shows a point whose condition the source does not know", async () => {
     const unknown = point(1, "Refuge du Ruitor", 10);
     const [shown] = await shelters([
