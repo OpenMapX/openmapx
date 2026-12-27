@@ -6,12 +6,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { isUnanswered } from "@/lib/navigation/navigationConnectivity";
+import { refreshOfflinePackageRuntime } from "@/lib/offlineAreas/runtime";
 import { onOfflineAreaVisit } from "@/lib/offlineAreas/visits";
 import {
   findCategoryPlaces,
   isOfflineCategory,
   openOfflineNames,
-  reopenOfflineNames,
   stopLabelKey,
 } from "@/lib/offlineSearch";
 import type { TileKind } from "@/lib/offlineSearch/tileNames";
@@ -49,7 +49,10 @@ const useServerGone = create(() => false);
 function useAreaIds(enabled: boolean) {
   const { data, refetch } = useQuery({
     queryKey: ["offline-areas"],
-    queryFn: async () => (await (await reopenOfflineNames())?.packageIds()) ?? [],
+    queryFn: async () => {
+      await refreshOfflinePackageRuntime();
+      return (await (await openOfflineNames())?.packageIds()) ?? [];
+    },
     enabled,
     networkMode: "always",
     staleTime: 0,

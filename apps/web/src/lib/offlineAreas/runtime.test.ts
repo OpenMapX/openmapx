@@ -13,7 +13,12 @@ const area = (id: string) =>
     status: "ready",
     manifest: {
       packageId: id,
-      dataset: { tileSchema: "openmaptiles", generatedAt: "2026-12-01" },
+      dataset: {
+        id: "openmapx",
+        tileSchema: "openmaptiles",
+        version: "1",
+        generatedAt: "2026-12-01",
+      },
       coverage: { bbox: { west: 13, south: 52, east: 14, north: 53 }, minZoom: 0, maxZoom: 14 },
       archive: { byteLength: 1 },
       glyphs: { version: "1" },

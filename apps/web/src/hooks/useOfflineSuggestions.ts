@@ -3,11 +3,12 @@
 import { type LngLat, sharesPrefix } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
+import { refreshOfflinePackageRuntime } from "@/lib/offlineAreas/runtime";
 import { onOfflineAreaVisit } from "@/lib/offlineAreas/visits";
 import {
   type FoundNames,
   type OfflineNameIndex,
-  reopenOfflineNames,
+  openOfflineNames,
   searchNames,
 } from "@/lib/offlineSearch";
 
@@ -39,7 +40,8 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     const update = (next: OfflineSearchStatus) => {
       if (!signal.aborted) setStatus(next);
     };
-    const names = await reopenOfflineNames();
+    await refreshOfflinePackageRuntime();
+    const names = await openOfflineNames();
     if (signal.aborted) return;
     if (names !== index) {
       setIndex(names);

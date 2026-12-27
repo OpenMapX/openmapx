@@ -1,5 +1,5 @@
 import { createOfflinePackageStorage } from "../offlineAreas/packageStorage";
-import { ensureOfflinePackageRuntime, refreshOfflinePackageRuntime } from "../offlineAreas/runtime";
+import { ensureOfflinePackageRuntime } from "../offlineAreas/runtime";
 import { deleteOrphanedNames, OfflineNameIndex } from "./nameIndex";
 
 export {
@@ -27,12 +27,6 @@ export async function openOfflineNames(): Promise<OfflineNameIndex | undefined> 
   const packageIds = (await opened?.index.packageIds()) ?? [];
   await deleteOrphanedNames(packageIds);
   return packageIds.length ? opened?.index : undefined;
-}
-
-/** The same after another look at the device, for a person who can come from another window. */
-export async function reopenOfflineNames(): Promise<OfflineNameIndex | undefined> {
-  await refreshOfflinePackageRuntime();
-  return openOfflineNames();
 }
 
 /** Reads the names of a new area while the device is still online, so its first offline search is ready. */
