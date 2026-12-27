@@ -80,7 +80,9 @@ vi.mock("@/components/panels/transit/TransitLegStops", () => ({
 }));
 
 vi.mock("@/components/panels/directions/TransitTransferSummary", () => ({
-  TransitTransferSummary: () => null,
+  TransitTransferSummary: ({ walkSeconds }: { walkSeconds: number }) => (
+    <div data-testid="change">{walkSeconds}</div>
+  ),
 }));
 
 vi.mock("@/components/panels/transit/TripDetailView", () => ({
@@ -417,6 +419,43 @@ it("names the place where the car stays, which the planner leaves unnamed", () =
     />,
   );
   expect(screen.getByText("carPark")).toBeInTheDocument();
+});
+
+it("shows the car park, the platforms, the change and the bike rule of one trip", () => {
+  const itinerary = makeItinerary([undefined, undefined, undefined, undefined, undefined]);
+  const [drive, toStop, first, between, second] = itinerary.legs;
+  if (!drive || !toStop || !first || !between || !second) throw new Error("Missing leg");
+  const street = { route: undefined, tripId: undefined };
+  Object.assign(drive, { ...street, mode: "driving" });
+  Object.assign(toStop, { ...street, mode: "walking", from: { ...toStop.from, name: "" } });
+  Object.assign(between, { ...street, mode: "walking" });
+  Object.assign(first.from, { platformCode: "2" });
+  Object.assign(first.to, { platformCode: "4" });
+  Object.assign(second.from, { platformCode: "11" });
+  itinerary.instance = "mo";
+  itinerary.invalidRequirements = ["bikeTransport"];
+  first.bikesAllowed = true;
+  second.bikesAllowed = false;
+  render(
+    <TransitDetailsView
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      onBack={() => {}}
+    />,
+  );
+
+  const row = (stop: string) => screen.getByText(stop).parentElement;
+  expect(row("carPark")).toHaveTextContent(/^carPark$/);
+  expect(row("From 2")).toHaveTextContent("From 2platform 2");
+  expect(row("From 3")).toHaveTextContent("From 3platform 4");
+  expect(row("From 4")).toHaveTextContent("From 4platform 11");
+  // The walk between the rides has a row of its own, so the change does not repeat it.
+  expect(screen.getByTestId("change")).toHaveTextContent(/^0$/);
+  expect(screen.getAllByText(/bikesSupported/)).toHaveLength(1);
+  expect(screen.getAllByText(/bikesUnconfirmed/)).not.toHaveLength(0);
+  expect(screen.queryByText(/bikesNotSupported/)).toBeNull();
+  expect(screen.queryByText(/requirementsContradicted/)).toBeNull();
 });
 
 it("opens a journey's stop as that transit stop, so its board treats it as the main stop", () => {
