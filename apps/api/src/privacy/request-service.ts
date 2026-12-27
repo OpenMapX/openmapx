@@ -22,6 +22,7 @@ import {
 import {
   dataSubjectRequest,
   dataSubjectRequestEvent,
+  dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
   user,
@@ -432,7 +433,7 @@ export class PrivacyRequestService {
   /**
    * The single writer of request state. It checks the transition table, bumps
    * the version only when the caller's version still matches, records the
-   * event, queues the subject notification and releases retention holds when
+   * event, replaces the subject notification and releases retention holds when
    * the request closes.
    */
   private async applyTransition(
@@ -485,6 +486,7 @@ export class PrivacyRequestService {
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       createdAt: now,
     });
+    await this.cancelStatusMails(tx, current.id, now);
     const template = STATUS_TEMPLATES[input.to];
     // A withdrawal is the subject's own act; it needs no completion email.
     if (template && updated.userId && input.reasonCode !== "withdrawn")
@@ -507,6 +509,23 @@ export class PrivacyRequestService {
           ),
         );
     return updated;
+  }
+
+  /**
+   * Drops waiting messages about a status the case has left. The dispatcher
+   * checks one that is just being sent before it repeats it.
+   */
+  private async cancelStatusMails(tx: Transaction, requestId: string, now: Date): Promise<void> {
+    await tx
+      .update(dataSubjectRequestNotification)
+      .set({ status: "canceled", lastErrorCode: "OUTDATED", updatedAt: now })
+      .where(
+        and(
+          eq(dataSubjectRequestNotification.requestId, requestId),
+          inArray(dataSubjectRequestNotification.template, Object.values(STATUS_TEMPLATES)),
+          inArray(dataSubjectRequestNotification.status, ["pending", "retryable"]),
+        ),
+      );
   }
 
   /**
@@ -937,7 +956,6 @@ export class PrivacyRequestService {
     leftOut: ReadonlyArray<{ integrationId: string; warningCode: string }>,
   ): Promise<void> {
     if (leftOut.length === 0) return;
-    const now = this.now();
     const taskIds = leftOut.map(
       ({ integrationId }) => `${EXTENSION_LOGICAL_ID_PREFIX}${integrationId}`,
     );
@@ -950,6 +968,7 @@ export class PrivacyRequestService {
           .for("update")
           .limit(1);
         if (!current) throw new PrivacyRequestError("REQUEST_NOT_FOUND", 404);
+        const now = this.now();
         const reopening = current.status === "completed";
         if (!reopening && !acceptsTaskResolution(current.status))
           throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
@@ -1007,7 +1026,7 @@ export class PrivacyRequestService {
                 eq(dataSubjectRequestPreservation.releasedAt, current.closedAt),
               ),
             );
-        if (reopening)
+        if (reopening) {
           await tx.insert(dataSubjectRequestEvent).values({
             requestId: current.id,
             eventType: "status_changed",
@@ -1021,6 +1040,8 @@ export class PrivacyRequestService {
             payloadVersion: 1,
             createdAt: now,
           });
+          await this.cancelStatusMails(tx, current.id, now);
+        }
         // The event payload holds at most 32 entries per list; the tasks
         // themselves are all recorded above.
         await tx.insert(dataSubjectRequestEvent).values({

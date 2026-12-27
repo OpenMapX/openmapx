@@ -60,7 +60,7 @@ export function PrivacyExportDownload({
   const [proof, setProof] = useState<AdminReauthProofRef | null>(null);
   const [state, setState] = useState<State>("idle");
   const [inBrowser, setInBrowser] = useState(false);
-  const filename = `openmapx-data-export-${requestId.slice(0, 8)}.zip`;
+  const filename = `openmapx-data-export-${requestId}.zip`;
 
   const save = async () => {
     if (!proof) return;

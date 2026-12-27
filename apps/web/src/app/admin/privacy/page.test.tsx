@@ -39,8 +39,9 @@ vi.mock("next-intl", () => {
 
 const PrivacyAdminPage = (await import("./page")).default;
 
-const CASE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const CASE_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+// Two cases of the same minute.
+const CASE_A = "0193b4a0-1c52-7d4e-9a11-3f6a2b7c8d90";
+const CASE_B = "0193b4a0-2f10-7a3b-8c44-91d0e5b6f7a2";
 
 const detail = privacyDetail;
 
@@ -135,6 +136,18 @@ describe("privacy admin case selection", () => {
       expect(screen.queryByText(/registration-for-case-b/)).not.toBeInTheDocument(),
     );
     expect(screen.getByText(/registration-for-case-a/)).toBeInTheDocument();
+  });
+
+  it("tells cases of the same minute apart", async () => {
+    installFetch();
+    render(<PrivacyAdminPage />, { wrapper: createQueryWrapper(createTestQueryClient()) });
+
+    for (const id of ["2b7c8d90", "e5b6f7a2"])
+      expect(
+        await screen.findByRole("button", {
+          name: new RegExp(`^account\\.privacyData\\.accessAndPortability ${id}`),
+        }),
+      ).toBeInTheDocument();
   });
 
   it("drops a typed identity reason when the selected case changes", async () => {

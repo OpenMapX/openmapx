@@ -5203,7 +5203,7 @@
       "templates": {
         "acknowledgement": {
           "subject": "Ihre Datenschutzanfrage ist eingegangen",
-          "description": "Wir haben Ihre Anfrage erhalten und prüfen sie. Den aktuellen Status finden Sie nach der Anmeldung in Ihren Kontoeinstellungen."
+          "description": "Wir haben Ihre Anfrage erhalten. Den aktuellen Status finden Sie nach der Anmeldung in Ihren Kontoeinstellungen."
         },
         "waiting_on_requester": {
           "subject": "Handlungsbedarf bei Ihrer Datenschutzanfrage",
@@ -6838,6 +6838,7 @@
       "updates": "Aktualisierungen öffnen",
       "backups": "Sicherungen öffnen",
       "extensions": "Erweiterungen öffnen",
+      "privacy": "Datenschutzanfragen öffnen",
       "safeMode": "Details zum abgesicherten Modus",
       "service": "Dienst öffnen",
       "services": "Dienste öffnen",
@@ -6875,6 +6876,7 @@
       "safe-mode": "{mode, select, automatic {Abgesicherter Modus nach wiederholten Abstürzen} other {Der abgesicherte Modus ist aktiv}}",
       "extension-withdrawn": "{name} wurde aus dem Katalog entfernt",
       "extension-advisory": "Sicherheitshinweis für {name}",
+      "privacy-mail-failed": "Eine E-Mail zu einer Datenschutzanfrage ist möglicherweise nicht angekommen",
       "integration-schema-ahead": "{name} verwendet ein neueres Datenbankschema",
       "account-deletion-blocked": "{name} verhindert das Löschen von Konten",
       "subject-erasure-pending": "Die Datenlöschung in {name} steht noch aus",

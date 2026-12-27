@@ -102,6 +102,7 @@ it("translates backup titles in German and falls back for future codes", async (
 it.each([
   ["backup-stale", "/admin/system/backups", "Open backups"],
   ["platform-update-failed", "/admin/system/updates", "Open updates"],
+  ["privacy-mail-failed", "/admin/privacy?case=0193b4a0", "Open privacy requests"],
   ["extension-incompatible", "/admin/extensions", "Open extensions"],
   ["safe-mode", "/admin/integrations", "View safe mode details"],
   [

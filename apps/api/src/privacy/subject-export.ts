@@ -209,7 +209,7 @@ export async function prepareSubjectExport(
       },
     });
     return {
-      filename: `openmapx-data-export-${request.id.slice(0, 8)}.zip`,
+      filename: `openmapx-data-export-${request.id}.zip`,
       extensionsLeftOut: leftOut,
       async write(sink) {
         await new PrivacyArchiveWriter().writeArchive({ entries, sink });

@@ -130,7 +130,9 @@ describe("assisted export download", () => {
     fireEvent.click(save);
 
     await screen.findByText("privacyAdmin.workflows.exportDownloaded");
-    expect(picker).toHaveBeenCalledTimes(1);
+    expect(picker).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ suggestedName: `openmapx-data-export-${detail.request.id}.zip` }),
+    );
     expect(screen.getByText("privacyAdmin.workflows.exportInBrowser")).toBeVisible();
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
   });

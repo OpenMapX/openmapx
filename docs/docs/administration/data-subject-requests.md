@@ -42,6 +42,8 @@ The archive includes account-owned OpenMapX data, disclosure information and the
 
 Requesters with an account receive acknowledgment and status notifications. Administrators receive alerts for new cases and reminders for approaching or overdue deadlines. Check **Events** for the recorded decisions.
 
+OpenMapX repeats a failed email for a day, as it does for [alerts](./monitoring.md#notifications). It drops a reminder or status message that no longer applies, for example because the case was closed. An email can arrive twice, for example when the server restarts right after the mail server accepted it. If an email still cannot be sent, or its delivery cannot be confirmed, **Needs attention** links to its case. Check the deadline and [the mail provider](../install/configuration.md#email), and inform the person another way. An account without an email address, as after a sign-in with OpenStreetMap or Mapillary, gets no email.
+
 ### Operator-held sources
 
 Check application logs, Redis controls, data job attribution, [retained backups](./backup-and-restore.md#manual-backup-export-for-a-privacy-request), off-host processors and pending extension erasures. The archive identifies sources you need to check independently. Review collection failures such as `limit_exceeded` before responding.
