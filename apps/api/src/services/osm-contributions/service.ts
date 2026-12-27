@@ -523,7 +523,8 @@ export function createOsmContributionService(
       throw new OsmContributionError(
         "OSM_UNAVAILABLE",
         503,
-        "Nothing was published. Try again in a moment.",
+        // An earlier attempt may have published it, so this speaks of this one only.
+        "This attempt did not send the note. Try again in a moment with the same idempotency key.",
       );
     }
     if (begun.status === "in_progress") {
