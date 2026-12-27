@@ -66,6 +66,9 @@ export const EXPORT_IN_PROGRESS = "EXPORT_IN_PROGRESS";
 /** The operator must resolve a conflict in the linked request before export. */
 export const SUBJECT_LOCATOR_CONFLICT = "SUBJECT_LOCATOR_CONFLICT";
 
+/** The operator must complete the privacy setup before anyone can export. */
+export const PRIVACY_CONFIGURATION_INCOMPLETE = "PRIVACY_CONFIGURATION_INCOMPLETE";
+
 /** The API cannot start an export right now, for example while the server is busy. */
 export const PRIVACY_SERVICE_UNAVAILABLE = "PRIVACY_SERVICE_UNAVAILABLE";
 
@@ -75,7 +78,8 @@ export const PRIVACY_SERVICE_UNAVAILABLE = "PRIVACY_SERVICE_UNAVAILABLE";
  * `FRESH_SIGN_IN_REQUIRED` means the person must sign in again first; a 409
  * with `EXPORT_IN_PROGRESS` means another export for the account is still
  * running. A 409 with `SUBJECT_LOCATOR_CONFLICT` requires operator assistance.
- * A 503 with `PRIVACY_SERVICE_UNAVAILABLE` means the export can be retried later.
+ * A 503 with `PRIVACY_SERVICE_UNAVAILABLE` means the export can be retried later,
+ * one with `PRIVACY_CONFIGURATION_INCOMPLETE` that the operator must act first.
  */
 export function requestPrivacyExport(
   kind: PrivacyRequestKind = "access_and_portability",

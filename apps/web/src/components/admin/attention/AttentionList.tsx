@@ -31,6 +31,7 @@ function actionKey(href: string, code: string) {
   if (href === "/admin/system/health") return "health";
   if (href === "/admin/system/deployment") return "deployment";
   if (href === "/admin/settings/notifications") return "settings";
+  if (href.startsWith("/admin/privacy-setup")) return "privacySetup";
   if (href === "/admin/activity?tab=jobs&source=integration-task") return "runs";
   if (href.startsWith("/admin/activity?tab=jobs")) return "job";
   if (href === "/admin/integrations" || href.startsWith("/admin/integrations/"))

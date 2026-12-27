@@ -3125,6 +3125,7 @@
       "downloadExport": "Meine Daten herunterladen",
       "exportFailed": "Das Archiv konnte nicht heruntergeladen werden. Bitte versuchen Sie es erneut.",
       "exportContactOperator": "Der Download konnte nicht vorbereitet werden. Bitte wenden Sie sich an den Betreiber dieser OpenMapX-Instanz.",
+      "exportSetupIncomplete": "Deine Anfrage ist erfasst. Der Betreiber muss zuerst die Datenschutzeinrichtung dieser OpenMapX-Instanz abschließen. Danach kannst du deine Daten hier herunterladen.",
       "exportInProgress": "Ein Download Ihrer Daten läuft bereits. Bitte warten Sie, bis er abgeschlossen ist, und versuchen Sie es dann erneut.",
       "exportUnavailable": "Downloads sind vorübergehend nicht verfügbar. Bitte versuchen Sie es in einigen Minuten erneut.",
       "secondFactorRequired": "Bitte melden Sie sich erneut mit Ihrem Passwort und dem zweiten Faktor Ihres Kontos an (Authenticator-App oder Wiederherstellungscode). Ein Passkey oder eine externe Anmeldung reicht nicht aus, solange die Zwei-Faktor-Authentifizierung aktiviert ist."
@@ -5812,6 +5813,7 @@
     "queueOption": "{id} ({stateLabel})",
     "requestState": "{state, select, open {Offen} in_progress {In Bearbeitung} waiting_on_requester {Wartet auf Antragsteller} completed {Abgeschlossen} refused {Abgelehnt} other {{state}}}",
     "case": "Fall {id}",
+    "account": "Konto {id}",
     "caseMetadata": "Antwortfrist: {date}, Identität: {identity}",
     "unknown": "Unbekannt",
     "unverified": "Nicht verifiziert",
@@ -5856,6 +5858,7 @@
       "exportHelp": "Laden Sie den Export der betroffenen Person nach einer erneuten Administrator-Anmeldung herunter. Das Archiv wird direkt an Sie übertragen und nicht auf dem Server gespeichert.",
       "downloadExport": "Export herunterladen",
       "saveExport": "Export speichern",
+      "exportSetupIncomplete": "Die Datenschutzeinrichtung ist unvollständig. Trage dort Name, Anschrift und E-Mail der verantwortlichen Stelle, den Rechtsraum und die Aufsichtsbehörde ein und versuche es dann erneut.",
       "exportInBrowser": "Die Dateiauswahl ist nicht verfügbar. Der Browser speichert das Archiv deshalb, sobald es vollständig angekommen ist; bei großen Zeitachsen braucht das mehr Speicher.",
       "exportUnavailable": "Der Export ist noch nicht verfügbar",
       "exportDownloaded": "Der Export wurde heruntergeladen.",
@@ -6841,6 +6844,7 @@
       "health": "Systemzustand öffnen",
       "deployment": "Bereitstellung öffnen",
       "settings": "Einstellungen öffnen",
+      "privacySetup": "Datenschutzeinrichtung öffnen",
       "runs": "Ausführungen öffnen",
       "job": "Auftrag öffnen",
       "integration": "Integration öffnen"
@@ -6874,6 +6878,7 @@
       "integration-schema-ahead": "{name} verwendet ein neueres Datenbankschema",
       "account-deletion-blocked": "{name} verhindert das Löschen von Konten",
       "subject-erasure-pending": "Die Datenlöschung in {name} steht noch aus",
+      "privacy-setup-incomplete": "Persönliche Daten können nicht heruntergeladen werden, weil die Datenschutzeinrichtung unvollständig ist",
       "extension-selection-dependency": "Ausgewählte Dienste benötigen Dienste deaktivierter Erweiterungen",
       "extension-selection-retired": "{variable} enthält deaktivierte oder inkompatible Dienste",
       "extension-incompatible": "{name} kann mit dieser OpenMapX-Version nicht ausgeführt werden",
@@ -8026,7 +8031,7 @@
         "supervisoryAuthority": {
           "name": {
             "label": "Datenschutz-Aufsichtsbehörde",
-            "description": "Name der zuständigen Datenschutz-Aufsichtsbehörde, angezeigt im Abschnitt zu den DSGVO-Rechten der Datenschutzerklärung. Leer lassen, um den Satz wegzulassen."
+            "description": "Name der zuständigen Datenschutz-Aufsichtsbehörde, angezeigt im Abschnitt zu den DSGVO-Rechten der Datenschutzerklärung. Ohne Angabe fehlt dort der Satz und Exporte personenbezogener Daten schlagen fehl."
           },
           "url": {
             "label": "URL der Aufsichtsbehörde",

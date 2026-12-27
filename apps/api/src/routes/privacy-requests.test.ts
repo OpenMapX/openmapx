@@ -5,9 +5,14 @@ import { PrivacyRequestError } from "../privacy/errors.js";
 import type { PrivacyRequestService } from "../privacy/request-service.js";
 
 const auth = vi.hoisted(() => ({ current: null as unknown }));
+const attention = vi.hoisted(() => ({
+  raiseAttention: vi.fn(async (_item: unknown, _database: unknown) => "inserted"),
+  resolveAttention: vi.fn(async () => {}),
+}));
 vi.mock("../db/index.js", () => ({ db: {}, sql: {} }));
 vi.mock("../auth.js", () => ({ auth: { api: { getSession: async () => auth.current } } }));
 vi.mock("../privacy/session-assurance.js", () => ({ hasFreshAssurance: async () => true }));
+vi.mock("../services/attention.js", () => attention);
 
 const { privacyRequestsRoute } = await import("./privacy-requests.js");
 
@@ -25,17 +30,20 @@ function signIn() {
   };
 }
 
-async function appWith(service: Partial<PrivacyRequestService>) {
+async function appWith(service: Partial<PrivacyRequestService>, database?: unknown) {
   const app = Fastify();
   await app.register(privacyRequestsRoute, {
     prefix: "/api",
     service: service as PrivacyRequestService,
+    ...(database ? { database: database as never } : {}),
   });
   return app;
 }
 
 afterEach(() => {
   auth.current = null;
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("privacy request ids", () => {
@@ -109,6 +117,89 @@ describe("self-service export time zone", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "Bad Request", code: "INVALID_REQUEST" });
     expect(beginSelfServiceExport).not.toHaveBeenCalled();
+    await app.close();
+  });
+});
+
+describe("self-service export with an incomplete privacy setup", () => {
+  // No setting is stored, so only the environment supplies the details.
+  const database = { select: () => ({ from: () => ({ where: async () => [] }) }) };
+  const row = { id: "case-1", userId: USER_ID };
+
+  it("opens the request and tells administrators what is missing", async () => {
+    signIn();
+    vi.stubEnv("LEGAL_CONTROLLER_NAME", "");
+    const beginSelfServiceExport = vi.fn(async () => row);
+    const recordExportFailure = vi.fn(async () => undefined);
+    const app = await appWith(
+      { beginSelfServiceExport: beginSelfServiceExport as never, recordExportFailure },
+      database,
+    );
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/privacy/export",
+      payload: { kind: "access_and_portability", locale: "en", timeZone: "UTC" },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      error: "Service Unavailable",
+      code: "PRIVACY_CONFIGURATION_INCOMPLETE",
+    });
+    expect(beginSelfServiceExport).toHaveBeenCalledOnce();
+    expect(recordExportFailure).toHaveBeenCalledExactlyOnceWith(
+      "case-1",
+      "privacy-setup-incomplete",
+    );
+    expect(attention.raiseAttention).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        key: "privacy-setup-incomplete",
+        detail: expect.stringContaining("“Controller name” is missing."),
+        action: expect.objectContaining({
+          href: "/admin/privacy-setup?field=legal.controller.name",
+        }),
+      }),
+      database,
+    );
+    await app.close();
+  });
+
+  it("clears the notice once an export finds the setup complete", async () => {
+    signIn();
+    for (const detail of [
+      "CONTROLLER_NAME",
+      "CONTROLLER_STREET",
+      "CONTROLLER_POSTAL_CODE",
+      "CONTROLLER_CITY",
+      "CONTROLLER_COUNTRY",
+      "SUPERVISORY_AUTHORITY_NAME",
+    ])
+      vi.stubEnv(`LEGAL_${detail}`, "Example");
+    vi.stubEnv("LEGAL_CONTROLLER_EMAIL", "privacy@example.org");
+    vi.stubEnv("LEGAL_DEPLOYMENT_JURISDICTION", "DE");
+    // A second look at the setup would contradict the notice just cleared.
+    attention.resolveAttention.mockImplementationOnce(async () => {
+      vi.stubEnv("LEGAL_CONTROLLER_NAME", "");
+    });
+    // The database stand-in holds no account, so the export itself fails later.
+    const recordExportFailure = vi.fn(async () => undefined);
+    const app = await appWith(
+      { beginSelfServiceExport: (async () => row) as never, recordExportFailure },
+      database,
+    );
+    await app.inject({
+      method: "POST",
+      url: "/api/privacy/export",
+      payload: { kind: "access_and_portability", locale: "en", timeZone: "UTC" },
+    });
+    expect(attention.raiseAttention).not.toHaveBeenCalled();
+    expect(attention.resolveAttention).toHaveBeenCalledExactlyOnceWith(
+      "privacy-setup-incomplete",
+      database,
+    );
+    expect(recordExportFailure).toHaveBeenCalledExactlyOnceWith(
+      "case-1",
+      "export-preparation-failed",
+    );
     await app.close();
   });
 });

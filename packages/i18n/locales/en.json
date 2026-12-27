@@ -3125,6 +3125,7 @@
       "downloadExport": "Download my data",
       "exportFailed": "The archive could not be downloaded. Please try again.",
       "exportContactOperator": "We couldn’t prepare your download. Please contact the operator of this OpenMapX instance.",
+      "exportSetupIncomplete": "Your request has been recorded. The operator has to complete the privacy setup of this OpenMapX instance first. You can download your data here after that.",
       "exportInProgress": "A download of your data is already running. Please wait for it to finish, then try again.",
       "exportUnavailable": "Downloads are temporarily unavailable. Please try again in a few minutes.",
       "secondFactorRequired": "Please sign in again with your password and your account's second factor (authenticator app or recovery code). A passkey or external sign-in is not enough to download your data while two-factor authentication is enabled."
@@ -5812,6 +5813,7 @@
     "queueOption": "{id} ({stateLabel})",
     "requestState": "{state, select, open {Open} in_progress {In progress} waiting_on_requester {Waiting on requester} completed {Completed} refused {Refused} other {{state}}}",
     "case": "Case {id}",
+    "account": "Account {id}",
     "caseMetadata": "Response deadline: {date}, identity: {identity}",
     "unknown": "Unknown",
     "unverified": "Unverified",
@@ -5856,6 +5858,7 @@
       "exportHelp": "Download the subject's export after a fresh administrator sign-in. The archive streams straight to you and is not stored on the server.",
       "downloadExport": "Download export",
       "saveExport": "Save export",
+      "exportSetupIncomplete": "The privacy setup is incomplete. Enter the controller’s name, address and email, the jurisdiction and the supervisory authority there, then try again.",
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
@@ -6841,6 +6844,7 @@
       "health": "Open health",
       "deployment": "Open deployment",
       "settings": "Open settings",
+      "privacySetup": "Open privacy setup",
       "runs": "Open runs",
       "job": "Open job",
       "integration": "Open integration"
@@ -6874,6 +6878,7 @@
       "integration-schema-ahead": "{name} runs against a newer database schema",
       "account-deletion-blocked": "{name} blocks account deletion",
       "subject-erasure-pending": "Erasure pending in {name}",
+      "privacy-setup-incomplete": "Personal data cannot be downloaded because the privacy setup is incomplete",
       "extension-selection-dependency": "Selected services require disabled extension services",
       "extension-selection-retired": "{variable} names disabled or incompatible services",
       "extension-incompatible": "{name} cannot run on this OpenMapX version",
@@ -8026,7 +8031,7 @@
         "supervisoryAuthority": {
           "name": {
             "label": "Data-protection supervisory authority",
-            "description": "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Leave blank to omit that sentence."
+            "description": "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Without it, the policy omits that sentence and exports of personal data fail."
           },
           "url": {
             "label": "Supervisory authority URL",

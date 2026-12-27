@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const sdkMocks = vi.hoisted(() => ({ exportCase: vi.fn() }));
@@ -26,7 +26,6 @@ vi.mock("../users/AdminReauthenticationDialog", async () => {
 vi.mock("@openmapx/core/api-admin-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core/api-admin-sdk")>()),
   exportPrivacyAdminCase: sdkMocks.exportCase,
-  unwrapAdminResponse: (value: unknown) => value,
 }));
 
 import { PrivacyExportDownload } from "./PrivacyExportDownload";
@@ -49,6 +48,61 @@ function exportableDetail() {
 }
 
 describe("assisted export download", () => {
+  it("stops when the administrator closes the file picker, and lets them save after all", async () => {
+    const write = vi.fn(async () => {});
+    const picker = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("The user aborted a request.", "AbortError"))
+      .mockResolvedValueOnce({
+        createWritable: async () => ({ write, close: async () => {}, abort: async () => {} }),
+      });
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = picker;
+    sdkMocks.exportCase.mockImplementation(async (...args: unknown[]) => {
+      const options = args[3] as ExportOptions;
+      await options.onByteChunk(new Uint8Array([80, 75]), new AbortController().signal);
+      return { status: 200 };
+    });
+    const detail = exportableDetail();
+    renderPrivacyComponent(detail, (client) => (
+      <PrivacyExportDownload detail={detail} client={client} />
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }));
+    const save = await screen.findByRole("button", { name: "privacyAdmin.workflows.saveExport" });
+    await act(async () => void fireEvent.click(save));
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.exportCase).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.saveExport" }));
+    await screen.findByText("privacyAdmin.workflows.exportDownloaded");
+    expect(sdkMocks.exportCase).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("names an incomplete privacy setup and links to it", async () => {
+    sdkMocks.exportCase.mockResolvedValue({
+      status: 503,
+      headers: new Headers(),
+      data: { error: "Service Unavailable", code: "PRIVACY_CONFIGURATION_INCOMPLETE" },
+    });
+    const detail = exportableDetail();
+    renderPrivacyComponent(detail, (client) => (
+      <PrivacyExportDownload detail={detail} client={client} />
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "privacyAdmin.workflows.saveExport" }),
+    );
+
+    expect(await screen.findByText("privacyAdmin.workflows.exportSetupIncomplete")).toBeVisible();
+    expect(screen.getByRole("link", { name: "privacySetup.navigationLabel" })).toHaveAttribute(
+      "href",
+      "/admin/privacy-setup",
+    );
+    expect(screen.queryByText("privacyAdmin.workflows.exportFailed")).toBeNull();
+  });
+
   it("opens the picker in its own click and falls back to a browser download when it is refused", async () => {
     const picker = vi.fn(async () => {
       throw new DOMException("No user activation", "SecurityError");

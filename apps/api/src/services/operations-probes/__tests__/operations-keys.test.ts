@@ -135,6 +135,7 @@ const siblingKeys = [
   "integration-schema-ahead:",
   "account-deletion-blocked:",
   "subject-erasure-pending:",
+  "privacy-setup-incomplete",
   "extension-selection-retired",
   "extension-selection-dependency",
   "extension-incompatible:",

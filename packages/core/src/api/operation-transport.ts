@@ -146,7 +146,8 @@ export function createOperationBinder<const Operations extends Record<string, Ap
         ),
         byteRequest = operation.requestBody?.kind === "bytes",
         binary = byteRequest || byteResponse;
-      if (byteResponse && (!onByteChunk || body !== undefined || onTextChunk || keepalive))
+      const unexpectedBody = body !== undefined && !operation.request?.body;
+      if (byteResponse && (!onByteChunk || unexpectedBody || onTextChunk || keepalive))
         throw new Error("Byte response requires an owned byte consumer");
       if (byteRequest && (!(body instanceof Blob) || onTextChunk || keepalive))
         throw new Error("Binary upload requires the original Blob body");

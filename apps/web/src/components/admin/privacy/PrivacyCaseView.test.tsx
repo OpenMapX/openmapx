@@ -54,8 +54,9 @@ describe("privacy case view", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows which status a status change reached", () => {
+  it("shows the account to contact and which status a status change reached", () => {
     const detail = privacyDetail();
+    detail.request.userId = "subject-1";
     detail.events = [
       {
         eventType: "status_changed",
@@ -86,5 +87,9 @@ describe("privacy case view", () => {
     expect(screen.getByText(/privacyAdmin\.workflows\.nextTask/)).toBeVisible();
     expect(screen.getByText(/privacyAdmin\.workflows\.completionBlocked/)).toBeInTheDocument();
     expect(screen.getByText(/status_changed in_progress → refused/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "privacyAdmin.account" })).toHaveAttribute(
+      "href",
+      "/admin/users/subject-1",
+    );
   });
 });

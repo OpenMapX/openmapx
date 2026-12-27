@@ -18,7 +18,9 @@ Before accepting users, check both language versions of `/privacy` against your 
 - Identify each transfer outside the EEA, including onward transfers. Give the destination, applicable adequacy decision or other transfer mechanism and how to obtain a copy of the safeguards. Verify the recipient and scope before relying on an adequacy decision. A provider's address, an API approval or a publication checkbox alone cannot establish a lawful transfer. See the [Commission's adequacy decisions](https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/adequacy-decisions_en) and [EDPB guidance on derogations](https://www.edpb.europa.eu/system/files/documents/files/file1/edpb_guidelines_2_2018_derogations_en.pdf).
 - Test with the features you enable and compare actual requests with the named recipients. Resolve missing notices and transfer arrangements before enabling the affected service. Adapt the policy if your legal bases, audience or practices differ. Notify affected users of material changes in advance and obtain fresh consent where needed. Publishing the page does not send notifications.
 
-Missing information can prevent exports with `PRIVACY_CONFIGURATION_INCOMPLETE`. Keep `infra/docker/secrets/secrets-key` safe. It protects the details used to identify assisted requesters.
+An export needs the controller's name, postal address and contact email, the jurisdiction and the supervisory authority. While one of them is missing or invalid, exports fail with `PRIVACY_CONFIGURATION_INCOMPLETE`. **Download my data** still opens a case and tells the person that you have to complete the setup first. **Needs attention** shows the missing detail. Correct it, then tell the person that the download works now. The case links to their account. Until they download, the case stays open and its deadline keeps running. You cannot download the data of such a case yourself. The waiting cases show `privacy-setup-incomplete` under **Events**.
+
+Keep `infra/docker/secrets/secrets-key` safe. It protects the details used to identify assisted requesters.
 
 ## Access and portability requests
 

@@ -8,6 +8,7 @@ import { readOfflinePackagePrincipalKeyFile } from "../services/offline-package-
 import { buildSubjectArchiveEntries } from "./archive-assembler.js";
 import { PrivacyArchiveWriter } from "./archive-writer.js";
 import { PrivacyRequestError } from "./errors.js";
+import { exportLegalFacts } from "./export-setup.js";
 import {
   collectExtensionSubjectData,
   type ExtensionLeftOut,
@@ -17,10 +18,6 @@ import {
   collectOpenMapxDataSnapshot,
   type OpenMapxCollectorContext,
 } from "./openmapx-collectors.js";
-import {
-  PrivacyLegalConfigurationError,
-  resolvePrivacyReportLegalFacts,
-} from "./report-settings.js";
 
 const RECIPIENT_SUMMARY_ENTRY_LIMIT = 100;
 const DISCLOSURE_ARCHIVE_PATH = "openmapx-data-export/article-15/disclosures.jsonl";
@@ -71,18 +68,6 @@ async function configuredOfflinePrincipalKey(): Promise<Buffer | undefined> {
   }
 }
 
-async function legalFacts(database: typeof defaultDb) {
-  try {
-    return await resolvePrivacyReportLegalFacts(database);
-  } catch (error) {
-    // Only missing or invalid legal facts are a configuration problem; a
-    // database failure must surface as itself.
-    if (error instanceof PrivacyLegalConfigurationError)
-      throw new PrivacyRequestError("PRIVACY_CONFIGURATION_INCOMPLETE", 503);
-    throw error;
-  }
-}
-
 /**
  * Collect everything an export needs and build every archive member before a
  * single byte is sent, so every failure that can be reported still can be.
@@ -98,7 +83,7 @@ export async function prepareSubjectExport(
   const now = options.now ?? (() => new Date());
   const { request, subjectUserId } = options;
   if (!subjectUserId) throw new PrivacyRequestError("EXACT_SUBJECT_LOCATOR_REQUIRED", 409);
-  const facts = await legalFacts(database);
+  const facts = await exportLegalFacts(database);
   const cutoffAt = request.snapshotAt ?? now();
   const disposers = new Set<() => void | Promise<void>>();
   let disposed = false;
