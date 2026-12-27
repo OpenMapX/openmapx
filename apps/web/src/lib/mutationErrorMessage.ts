@@ -15,7 +15,7 @@ export type MutationErrorMessage =
       key: "listLimitReached" | "placeLimitReached";
       values: { count: number };
     }
-  | { namespace: "saved"; key: "listNameTaken"; values?: undefined };
+  | { namespace: "saved"; key: "listNameTaken" | "placeAlreadyInList"; values?: undefined };
 
 /** A request the app cancelled on purpose; a timeout is a failure the user sees. */
 function isCancellation(error: unknown): boolean {

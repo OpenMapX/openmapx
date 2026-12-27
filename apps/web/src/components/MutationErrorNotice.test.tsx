@@ -145,6 +145,11 @@ describe("the failed-change notice", () => {
       en.saved.listNameTaken,
     ],
     [
+      "a move to a list that already has the place",
+      new ApiClientError(409, { error: "duplicate", code: "SAVED_PLACE_DUPLICATE" }, null),
+      en.saved.placeAlreadyInList,
+    ],
+    [
       "a vehicle name conflict",
       new ApiClientError(409, { error: "taken", code: "VEHICLE_NAME_TAKEN" }, null),
       en.vehicles.nameTaken,
