@@ -17,6 +17,12 @@ describe("shownDate", () => {
     expect(shownDate(null, ended)).toBe("2026-12-01");
   });
 
+  it("stays within the days of a product that has only one", () => {
+    const single = { startDate: "2026-12-01", defaultDate: "2026-12-01" };
+    expect(shownDate(null, single)).toBe("2026-12-01");
+    expect(shownDate("2026-12-20", single)).toBe("2026-12-01");
+  });
+
   it("shows the picked day where the product has it", () => {
     expect(shownDate("2026-12-27", current)).toBe("2026-12-27");
     expect(shownDate("2026-12-20", current)).toBe("2026-12-20");

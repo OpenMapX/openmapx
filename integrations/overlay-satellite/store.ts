@@ -103,7 +103,9 @@ export function dayBefore(date: string): string {
  * before the newest one, which is still being filled as the satellite passes.
  */
 export function shownDate(picked: string | null, capability: LayerCapability | undefined): string {
-  const latest = dayBefore(capability?.defaultDate ?? today());
+  const newest = capability?.defaultDate ?? today();
+  // A product with a single day has none before its newest one.
+  const latest = newest === capability?.startDate ? newest : dayBefore(newest);
   if (!picked) return latest;
   if (!capability) return picked;
   if (picked > capability.defaultDate) return latest;
