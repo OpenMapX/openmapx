@@ -144,6 +144,20 @@ describe("navCameraFraming", () => {
     expect(junctionFitZoom({ ...base, legs: behind, pitch: 68, maxZoom: 18 })).toBeLessThan(18);
   });
 
+  it("fits a place however far away it is", () => {
+    const span = mercY(-1) - mercY(0);
+    const zoom = junctionFitZoom({
+      legs: [[0, -1]],
+      center: [0, 0],
+      bearing: 0,
+      pitch: 0,
+      viewport,
+      padding: noPadding,
+      maxZoom: 17,
+    });
+    expect(zoom).toBeCloseTo(Math.log2(viewport.height / 2 / (span * 512)), 1);
+  });
+
   it("never returns more than maxZoom", () => {
     expect(
       junctionFitZoom({
