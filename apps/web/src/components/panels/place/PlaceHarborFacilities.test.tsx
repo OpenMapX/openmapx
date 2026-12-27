@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createQueryWrapper, render, screen, waitFor } from "@/test";
+import { createQueryWrapper, createTestQueryClient, render, screen, waitFor } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -35,11 +35,14 @@ it("names each kind of facility once", async () => {
 });
 
 it("takes no room where nothing is mapped", async () => {
-  const fetchMock = vi.fn(async () => Response.json(answer([])));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(answer([]))),
+  );
+  const client = createTestQueryClient();
   const { container } = render(<PlaceHarborFacilities lat={54} lng={10} />, {
-    wrapper: createQueryWrapper(),
+    wrapper: createQueryWrapper(client),
   });
-  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  await waitFor(() => expect(client.getQueryCache().getAll()[0]?.state.status).toBe("success"));
   expect(container).toBeEmptyDOMElement();
 });

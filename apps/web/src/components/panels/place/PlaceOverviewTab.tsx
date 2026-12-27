@@ -145,6 +145,7 @@ function isHarbor(place: Place): boolean {
     Boolean(place.rawCategory?.startsWith("nautical/")) ||
     tags?.leisure === "marina" ||
     tags?.harbour === "yes" ||
+    tags?.industrial === "port" ||
     ["harbour", "anchorage"].includes(tags?.["seamark:type"] ?? "")
   );
 }
@@ -308,7 +309,8 @@ export function PlaceOverviewTab({
   const { inSheet } = useMobileSheet();
   const ohText = useOpeningHoursText();
   const isCity = isCityOrSmaller(place);
-  const showGroupedConditions = !isCity && !isExplicitOutdoorPlace(place) && !isHarbor(place);
+  const harbor = isHarbor(place);
+  const showGroupedConditions = !isCity && !isExplicitOutdoorPlace(place) && !harbor;
   const promotePracticalDetails =
     !isCity && !isExplicitOutdoorPlace(place) && isVisitBusiness(place);
   const hours = place.openingHoursInfo?.status ?? null;
@@ -1076,9 +1078,7 @@ export function PlaceOverviewTab({
           attributions={contributorsForRecordFields(place, ["airport"])}
         />
       )}
-      {isHarbor(place) && (
-        <PlaceHarborFacilities lat={place.coordinates[1]} lng={place.coordinates[0]} />
-      )}
+      {harbor && <PlaceHarborFacilities lat={place.coordinates[1]} lng={place.coordinates[0]} />}
     </>
   );
 }

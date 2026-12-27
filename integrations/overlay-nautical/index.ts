@@ -1,11 +1,11 @@
 import {
   type BoundingBox,
-  bboxCacheKey,
+  bboxAroundPoint,
   createPlace,
   getOsmQueryEngineState,
-  type LngLat,
   type OverpassResponse,
   overpassQuery,
+  snapBboxOutward,
 } from "@openmapx/core";
 import {
   type BoundingBoxLimits,
@@ -30,7 +30,11 @@ import {
 } from "@openmapx/noaa-coops-data";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { type HarborCollection, harborCollection } from "./harbors";
-import { buildHarborFacilitiesQuery, buildHarborsQuery } from "./query.js";
+import {
+  buildHarborFacilitiesQuery,
+  buildHarborsQuery,
+  HARBOR_FACILITIES_RADIUS_METRES,
+} from "./query.js";
 import {
   dedupTideStations,
   loadAllTideStations,
@@ -53,6 +57,8 @@ const HARBORS_BBOX_LIMITS: BoundingBoxLimits = {
   maxLongitudeSpan: 8,
   maxArea: 24,
 };
+/** Harbours are asked for and kept in boxes of 0.1°, so a small pan finds them again. */
+const HARBORS_CELLS_PER_DEGREE = 10;
 
 const NOAA_WMS_LAYER = "0"; // Default NOAAChartDisplay MapServer layer.
 
@@ -428,7 +434,7 @@ function wmsTileUrl(
 /** Asks the local OSM query engine. An answer it had to cut short is a failure. */
 async function queryLocalOsm(
   query: string,
-  area: BoundingBox | LngLat,
+  area: BoundingBox,
   signal?: AbortSignal,
 ): Promise<OverpassResponse> {
   const answer = await overpassQuery(query, { localOnly: true, area, signal });
@@ -438,13 +444,18 @@ async function queryLocalOsm(
 }
 
 /** Seamark facilities around a position, or `null` when the Overpass lookup failed. */
-async function fetchHarborFacilities(lat: number, lng: number): Promise<HarborFacility[] | null> {
+async function fetchHarborFacilities(
+  lat: number,
+  lng: number,
+  signal?: AbortSignal,
+): Promise<HarborFacility[] | null> {
   const { engines, selectionVerified } = getOsmQueryEngineState();
   // Only confirmed absence is a complete answer worth caching for a day.
   if (engines.length === 0) return selectionVerified ? [] : null;
   let data: OverpassResponse;
   try {
-    data = await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), [lng, lat]);
+    const area = bboxAroundPoint([lng, lat], HARBOR_FACILITIES_RADIUS_METRES);
+    data = await queryLocalOsm(buildHarborFacilitiesQuery(lat, lng), area, signal);
   } catch {
     return null;
   }
@@ -594,8 +605,12 @@ export function setup(ctx: IntegrationContext): void {
       reply.status(400).send({ error: "Invalid bbox" });
       return;
     }
-    const bbox = { west: viewport[0], south: viewport[1], east: viewport[2], north: viewport[3] };
-    const cacheKey = `harbors:osm-v1:${bboxCacheKey(bbox)}`;
+    const [w, s, e, n] = viewport;
+    const area = snapBboxOutward(
+      { south: s, west: w, north: n, east: e },
+      HARBORS_CELLS_PER_DEGREE,
+    );
+    const cacheKey = `harbors:osm-v1:${area.south},${area.west},${area.north},${area.east}`;
     const cached = await ctx.cache.get<HarborCollection>(cacheKey);
     if (cached) {
       reply.header("Cache-Control", "public, max-age=1800");
@@ -606,7 +621,7 @@ export function setup(ctx: IntegrationContext): void {
     const writer = await captureCacheWriter(ctx.cache);
     let collection: HarborCollection;
     try {
-      collection = harborCollection(await queryLocalOsm(buildHarborsQuery(bbox), bbox, req.signal));
+      collection = harborCollection(await queryLocalOsm(buildHarborsQuery(area), area, req.signal));
     } catch {
       reply.status(502).send({ error: "Harbour query failed" });
       return;
@@ -631,7 +646,7 @@ export function setup(ctx: IntegrationContext): void {
     let complete = true;
     if (!facilities) {
       const writer = await captureCacheWriter(ctx.cache);
-      const found = await fetchHarborFacilities(queryLat, queryLng);
+      const found = await fetchHarborFacilities(queryLat, queryLng, req.signal);
       facilities = found ?? [];
       complete = found !== null;
       // A failed lookup would hide the facilities for the whole TTL.

@@ -138,12 +138,22 @@ describe("nautical routes", () => {
       });
       expect(overpassQuery).toHaveBeenCalledTimes(1);
       expect(overpassQuery).toHaveBeenCalledWith(
-        expect.stringContaining("(54.25,10,54.75,10.5)"),
+        expect.stringContaining("(54.2,10,54.8,10.5)"),
         expect.objectContaining({
           localOnly: true,
-          area: { west: 10, south: 54.25, east: 10.5, north: 54.75 },
+          area: { west: 10, south: 54.2, east: 10.5, north: 54.8 },
         }),
       );
+    });
+
+    it("asks for whole boxes, so a small pan finds a complete answer", async () => {
+      overpassQuery.mockResolvedValue({ elements: [] });
+      await read({ west: "10.02", south: "54.31", east: "10.38", north: "54.52" });
+      await read({ west: "10.01", south: "54.32", east: "10.37", north: "54.53" });
+      expect(overpassQuery).toHaveBeenCalledTimes(1);
+      expect(overpassQuery.mock.calls[0]?.[1]).toMatchObject({
+        area: { west: 10, south: 54.3, east: 10.4, north: 54.6 },
+      });
     });
 
     it("answers 502 to a failed or cut short query, and asks again", async () => {

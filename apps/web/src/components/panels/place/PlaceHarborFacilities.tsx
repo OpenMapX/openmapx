@@ -31,26 +31,11 @@ interface HarborSurroundings extends ContributingRecord {
   facilities: HarborFacility[];
 }
 
-/**
- * Map facility types — `seamark:type` for OSM nodes, plus a few generic
- * amenity facets the Overpass query pulls in.
- */
-const FACILITY_PRESENTATION: Record<
-  string,
-  { icon: ReactElement; labelKey: string; rank: number }
-> = {
-  bunker_station: {
-    icon: <LocalGasStationIcon fontSize="small" />,
-    labelKey: "facilityBunker",
-    rank: 0,
-  },
-  small_craft_facility: {
-    icon: <AnchorIcon fontSize="small" />,
-    labelKey: "facilitySmallCraft",
-    rank: 1,
-  },
-  berth: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityBerth", rank: 2 },
-  mooring: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityMooring", rank: 3 },
+const FACILITY_PRESENTATION: Record<string, { icon: ReactElement; labelKey: string }> = {
+  bunker_station: { icon: <LocalGasStationIcon fontSize="small" />, labelKey: "facilityBunker" },
+  small_craft_facility: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilitySmallCraft" },
+  berth: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityBerth" },
+  mooring: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityMooring" },
 };
 
 function summarizeFacilityTags(
