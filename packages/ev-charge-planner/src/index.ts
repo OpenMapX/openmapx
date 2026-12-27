@@ -1,3 +1,4 @@
+export { DEFAULT_AMBIENT_TEMP_C } from "./consumption";
 export { COMMON_EV_NETWORKS } from "./networks";
 export { evsesLike, planCharges, planOnRoute } from "./plan";
 export type { VehicleListEntry } from "./presets";

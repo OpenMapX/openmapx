@@ -54,6 +54,7 @@ export interface PlanInput {
 export type PlanWarning =
   | { kind: "unreachable"; afterStopIndex: number }
   | { kind: "tight-margin"; legIndex: number }
+  | { kind: "below-reserve" }
   | { kind: "no-charger-data" }
   | { kind: "charger-sources-unavailable" }
   | { kind: "no-allowed-network"; afterStopIndex: number }; // the exclusive filter left nothing
@@ -87,10 +88,14 @@ export interface PlannedStop {
   chargeSeconds: number;
   addedKwh: number;
   estimatedCost?: SessionCost;
+  /** Whether the charger is closed at some time of the session, which the final route can move. */
+  mayBeClosed?: boolean;
 }
 export interface ChargePlan {
   stops: PlannedStop[];
   warnings: PlanWarning[];
   totalChargeSeconds: number;
   totalEnergyKwh: number;
+  /** The charge left at the destination on the final route; absent when the plan ends before it. */
+  arrivalSocKwh?: number;
 }

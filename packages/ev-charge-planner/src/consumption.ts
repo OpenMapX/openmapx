@@ -6,6 +6,9 @@ const GRAVITY_WH_PER_M_PER_TONNE = (9.81 * 1000) / 3600; // ≈ 2.725
 const REGEN_FACTOR = 0.6;
 const NO_ELEVATION_FACTOR = 1.1; // uplift for the climbs of a route whose elevation is not known
 
+/** Outside temperature a plan assumes when the driver states none; consumption is lowest around it. */
+export const DEFAULT_AMBIENT_TEMP_C = 20;
+
 export interface ConsumptionOpts {
   ambientTempC: number;
 }

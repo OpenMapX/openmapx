@@ -92,21 +92,44 @@ describe("EvPlanCard prices", () => {
     german.getByText(exactly(`6,00${NB}€/Std.`));
   });
 
-  it("says where to charge more for a trip that ends with little charge", async () => {
-    const low = (stops: EvDirectionsResult["stops"]): EvDirectionsResult => ({
+  it.each([
+    ["en", "Charge on arrival", "17%", "Worked out for -5°C outside."],
+    ["de", "Ladestand am Ziel", `17${NB}%`, "Berechnet für -5 °C Außentemperatur."],
+  ] as const)("shows the charge on arrival and its temperature in %s", async (locale, ...texts) => {
+    const totals = { ...result.totals, arrivalSocPct: 17, ambientTempC: -5 };
+    const card = await cardIn(locale, { ...result, totals });
+    for (const text of texts) card.getByText(exactly(text));
+  });
+
+  it("says which leg ends with little charge and where to charge more", async () => {
+    const low = (stops: EvDirectionsResult["stops"], legIndex: number): EvDirectionsResult => ({
       ...result,
       stops,
-      warnings: [{ kind: "tight-margin", legIndex: stops.length }],
+      warnings: [{ kind: "tight-margin", legIndex }],
     });
     const full = result.stops.map((stop) => ({ ...stop, departSocPct: 100 }));
-    for (const [locale, stops, text] of [
-      ["en", [], "with little charge to spare. Charge more before you leave if you can."],
-      ["en", result.stops, "with little charge to spare. Charge longer at Ionity Aachen."],
-      ["en", full, "You reach your destination with little charge to spare."],
-      ["de", [], "beim Ladestand. Lade vor der Abfahrt mehr, wenn du kannst."],
-      ["de", result.stops, "beim Ladestand. Lade an der Station Ionity Aachen länger."],
+    const closed = result.stops.map((stop) => ({ ...stop, mayBeClosed: true as const }));
+    for (const [locale, stops, legIndex, text] of [
+      ["en", [], 0, "with little charge to spare. Charge more before you leave if you can."],
+      ["en", result.stops, 1, "with little charge to spare. Charge longer at Ionity Aachen."],
+      ["en", full, 1, "You reach your destination with little charge to spare."],
+      ["en", closed, 1, "You reach your destination with little charge to spare."],
+      ["de", [], 0, "beim Ladestand. Lade vor der Abfahrt mehr, wenn du kannst."],
+      ["de", result.stops, 1, "beim Ladestand. Lade an der Station Ionity Aachen länger."],
+      [
+        "en",
+        result.stops,
+        0,
+        "You reach Ionity Aachen with little charge left. Charge more before you leave if you can.",
+      ],
+      [
+        "de",
+        result.stops,
+        0,
+        "Du erreichst die Station Ionity Aachen mit wenig Restladung. Lade vor der Abfahrt mehr, wenn du kannst.",
+      ],
     ] as const) {
-      const card = await cardIn(locale, low([...stops]));
+      const card = await cardIn(locale, low([...stops], legIndex));
       expect(card.getByRole("alert").textContent?.trimEnd().endsWith(text)).toBe(true);
       card.unmount();
     }

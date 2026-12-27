@@ -167,6 +167,23 @@ describe("EvPlanCard", () => {
     expect(screen.queryByText("directions.ev.unreachable")).toBeNull();
   });
 
+  it("says when the reserve cannot be kept, and when a stop may be closed", () => {
+    const result: EvDirectionsResult = {
+      ...baseResult,
+      stops: [{ ...nth(baseResult.stops, 0), customersOnly: true, mayBeClosed: true }],
+      warnings: [{ kind: "below-reserve" }],
+    };
+    const { rerender } = render(<EvPlanCard result={result} />, { wrapper: createQueryWrapper() });
+    expect(screen.getByRole("button", { name: "Ionity Aachen" })).toHaveAccessibleDescription(
+      /customersOnly.*mayBeClosed/,
+    );
+    // No advice to charge longer where the car may not get to charge at all.
+    expect(screen.getByRole("alert")).toHaveTextContent(/^directions\.ev\.belowReserve$/);
+    const open = { ...nth(result.stops, 0), mayBeClosed: undefined };
+    rerender(<EvPlanCard result={{ ...result, stops: [open] }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/belowReserve.*chargeLongerAt/);
+  });
+
   it("warns of a low charge on arrival also when there is no charger data", () => {
     const low: EvDirectionsResult = {
       ...baseResult,

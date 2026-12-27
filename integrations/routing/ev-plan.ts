@@ -13,8 +13,10 @@ import { openThroughout } from "@openmapx/core/server";
 import {
   type ChargePlan,
   ChargerSourcesUnavailableError,
+  DEFAULT_AMBIENT_TEMP_C,
   evsesLike,
   getVehiclePreset,
+  type PlanCallbacks,
   type PlanInput,
   type PlannedStop,
   planCharges,
@@ -165,6 +167,12 @@ function stopContributorFields(stop: PlannedStop, route: Route, vehicle: EvVehic
       site,
       site.audience === "customers" ? "audience" : `evses.${evseIndex}.parkingRestrictions`,
     );
+  }
+  if (stop.mayBeClosed) {
+    fields.mayBeClosed = contributorsForRecordFields(site, [
+      "openingHours",
+      "openingHoursExceptions",
+    ]);
   }
   const connectorIndex = stop.evse.connectors.findIndex((item) => item.key === stop.connectorKey);
   const connector =
@@ -337,13 +345,19 @@ export async function runEvPlan(
       socStartKwh,
       socArrivalMinKwh,
       socTargetKwh,
-      ambientTempC: args.ambientTempC ?? 20,
+      ambientTempC: args.ambientTempC ?? DEFAULT_AMBIENT_TEMP_C,
       nowMs,
       tripStartMs: closureAt?.getTime() ?? nowMs,
       preferredNetworkKeys,
       avoidedNetworkKeys,
       exclusiveNetworkKeys,
       costWeight,
+    };
+    const isOpenThroughout: PlanCallbacks["isOpenThroughout"] = (site, from, until) => {
+      const { openingHours, coordinates, country, timeZone } = site;
+      const [lon, lat] = coordinates;
+      const place = { lat, lon, countryCode: country, timeZone };
+      return openThroughout(openingHours, from, until, place);
     };
     const estimate = await planCharges(planInput, {
       async requestCorridorChargers(centre, radiusKm) {
@@ -369,11 +383,7 @@ export async function runEvPlan(
         straightLineDistances = true;
         return greatCircleMatrix(sources, targets);
       },
-      isOpenThroughout({ openingHours, coordinates, country, timeZone }, from, until) {
-        const [lon, lat] = coordinates;
-        const place = { lat, lon, countryCode: country, timeZone };
-        return openThroughout(openingHours, from, until, place);
-      },
+      isOpenThroughout,
     });
 
     // Re-route with inserted stops (same closure/avoid opts), if any.
@@ -405,12 +415,14 @@ export async function runEvPlan(
 
     // `planCharges` estimates the way to each charger from the BASE route and
     // the matrix; the route through the chosen stops says what it really takes.
-    let plan = planOnRoute(estimate, { ...planInput, route: finalRoute });
+    let plan = await planOnRoute(estimate, { ...planInput, route: finalRoute }, isOpenThroughout);
     if (runsEmpty(plan)) {
       // A stop is no gain when the car gets to the destination only without it.
-      const direct = planOnRoute({ ...estimate, stops: [], totalChargeSeconds: 0 }, planInput);
+      const noStops = { ...estimate, stops: [], totalChargeSeconds: 0 };
+      const direct = await planOnRoute(noStops, planInput, isOpenThroughout);
       if (!runsEmpty(direct)) [plan, finalRoute] = [direct, baseRoute];
     }
+    const { arrivalSocKwh } = plan;
     // The route the sessions were worked out on: the base route when the final one lacks legs.
     const sessionRoute = plan.stops === estimate.stops ? baseRoute : finalRoute;
     const creditsOf = (stop: PlannedStop) => stopContributorFields(stop, sessionRoute, vehicle);
@@ -457,6 +469,7 @@ export async function runEvPlan(
           powerKw: s.powerKw,
           operator: s.site.operator?.name,
           ...(s.customersOnly ? { customersOnly: true as const } : {}),
+          ...(s.mayBeClosed ? { mayBeClosed: true as const } : {}),
           isPreferredNetwork: matchesAnyOperator(
             normalizeOperator(s.site.operator?.name),
             preferredNetworkKeys,
@@ -494,6 +507,14 @@ export async function runEvPlan(
             ...plan.stops.map((stop) => creditsOf(stop).chargeSeconds ?? []),
           ),
           energyKwh: energyContributors(finalRoute),
+          ...(arrivalSocKwh !== undefined
+            ? {
+                arrivalSocPct: snapshotContributors(
+                  energyContributors(finalRoute),
+                  ...plan.stops.slice(-1).map((stop) => creditsOf(stop).departSocPct ?? []),
+                ),
+              }
+            : {}),
           ...(tripCost
             ? {
                 estimatedCost: snapshotContributors(
@@ -511,6 +532,10 @@ export async function runEvPlan(
         driveSeconds: Math.round(finalRoute.duration),
         chargeSeconds: Math.round(plan.totalChargeSeconds),
         energyKwh: Math.round(plan.totalEnergyKwh * 10) / 10,
+        ...(arrivalSocKwh !== undefined
+          ? { arrivalSocPct: Math.round((arrivalSocKwh / vehicle.batteryKwh) * 100) }
+          : {}),
+        ambientTempC: planInput.ambientTempC,
         ...(tripCost ? { estimatedCost: tripCost } : {}),
       },
       warnings: [
@@ -547,7 +572,7 @@ function evPlanCacheKey(
     soc0: bucket5(args.socStartPct),
     socMin: args.socArrivalMinPct ?? 10,
     socT: args.socTargetPct ?? 80,
-    temp: Math.round((args.ambientTempC ?? 20) / 5) * 5,
+    temp: bucket5(args.ambientTempC ?? DEFAULT_AMBIENT_TEMP_C),
     departAt: args.departAt ?? null,
     avoid: [!!args.avoidTolls, !!args.avoidHighways, !!args.avoidFerries, !!args.avoidClosures],
     pref: (args.preferredNetworks ?? []).map(normalizeOperator).filter(Boolean).sort(),
