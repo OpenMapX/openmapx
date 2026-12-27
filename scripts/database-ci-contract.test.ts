@@ -446,6 +446,7 @@ describe("required database test gate", () => {
       "apps/api/src/privacy/controller-wide-export-postgres.test.ts",
       "packages/cli/__tests__/backup-restore-postgres.integration.test.ts",
       "packages/cli/__tests__/backup-cancellation-postgres.integration.test.ts",
+      "services/dawarich-app/restore-postgres.test.ts",
     ]);
   });
 
