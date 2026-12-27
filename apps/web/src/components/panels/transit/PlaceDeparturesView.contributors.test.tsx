@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@/test";
 
@@ -37,12 +38,19 @@ vi.mock("@/components/ui/AttributionStrip", () => ({
   ),
 }));
 
-import { PlaceDeparturesView } from "./PlaceDeparturesView";
+import { PlaceDeparturesView, type PlaceDeparturesViewProps } from "./PlaceDeparturesView";
+import type { BoardTab } from "./TransitBoardHeader";
+
+/** The board under an owner that holds the chosen list, as the place card does. */
+function Board(props: Omit<PlaceDeparturesViewProps, "tab" | "onTab">) {
+  const [tab, setTab] = useState<BoardTab>("departures");
+  return <PlaceDeparturesView {...props} tab={tab} onTab={setTab} />;
+}
 
 describe("displayed board provenance", () => {
   it("credits only the active tab and selected mode", () => {
     render(
-      <PlaceDeparturesView
+      <Board
         place={{ name: "Stop", coordinates: [13.4, 52.5] } as never}
         modeFilter="rail"
         onBack={() => {}}
@@ -63,7 +71,7 @@ describe("departures and arrivals toggle", () => {
 
   it("keeps the way back to departures when arrivals run out", () => {
     const renderBoard = () => (
-      <PlaceDeparturesView
+      <Board
         place={{ name: "Stop", coordinates: [13.4, 52.5] } as never}
         onBack={() => {}}
         onDepartureClick={() => {}}

@@ -3,7 +3,7 @@ import { HISTORY_STATE_KEY } from "@openmapx/core/storage-keys";
 import { en } from "@openmapx/i18n";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { beforeEach, expect, it } from "vitest";
 import { settleHistory } from "@/test/history";
 import { PanelScrollContext, usePanelScroll } from "../panelScroll";
@@ -63,10 +63,12 @@ const systemBack = async () => {
 
 beforeEach(() => {
   render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <input aria-label="Search" />
-      <Shell />
-    </NextIntlClientProvider>,
+    <StrictMode>
+      <NextIntlClientProvider locale="en" messages={en}>
+        <input aria-label="Search" />
+        <Shell />
+      </NextIntlClientProvider>
+    </StrictMode>,
   );
 });
 

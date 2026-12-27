@@ -4,6 +4,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { useSearchBarClearance } from "../searchBarClearance";
 import { PanelDetailHeader } from "../shared/PanelDetailHeader";
 
 export type BoardTab = "departures" | "arrivals";
@@ -25,27 +26,28 @@ export function TransitBoardHeader({
   onTab: (tab: BoardTab) => void;
 }) {
   const t = useTranslations("transit");
+  const searchBarClearance = useSearchBarClearance();
 
   return (
-    <>
-      <Box
-        sx={{
-          flexShrink: 0,
-          position: { xs: "sticky", sm: "static" },
-          top: { xs: 0, sm: "auto" },
-          bgcolor: "background.paper",
-          zIndex: 1,
-        }}
-      >
-        <PanelDetailHeader onBack={onBack}>
-          <Box>
-            <Typography variant="subtitle2">{title}</Typography>
-            <Typography variant="caption" color="textSecondary">
-              {caption}
-            </Typography>
-          </Box>
-        </PanelDetailHeader>
-      </Box>
+    <Box
+      sx={(theme) => ({
+        position: "sticky",
+        top: 0,
+        bgcolor: "background.paper",
+        ...theme.applyStyles("dark", { bgcolor: "background.default" }),
+        zIndex: 1,
+        // A row reached with the keyboard scrolls clear of this header.
+        "& ~ * :focus-visible": { scrollMarginTop: `calc(${searchBarClearance ?? "0px"} + 120px)` },
+      })}
+    >
+      <PanelDetailHeader onBack={onBack}>
+        <Box>
+          <Typography variant="subtitle2">{title}</Typography>
+          <Typography variant="caption" color="textSecondary">
+            {caption}
+          </Typography>
+        </Box>
+      </PanelDetailHeader>
       {/* Keep the way back once Arrivals is chosen, even if a refetch empties it. */}
       {(hasArrivals || tab === "arrivals") && (
         <Box sx={{ px: 1.5, pt: 1, pb: 1 }}>
@@ -63,6 +65,6 @@ export function TransitBoardHeader({
           </ToggleButtonGroup>
         </Box>
       )}
-    </>
+    </Box>
   );
 }

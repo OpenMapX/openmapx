@@ -12,7 +12,7 @@ import {
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { MergedDeparture, TransportMode } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useNow } from "@/lib/useNow";
 import { boardAlertSeverities } from "./AlertCard";
@@ -22,8 +22,10 @@ import { TransitQueryNotice } from "./TransitDataStatus";
 import { transportMode } from "./transportMode";
 import { useArrivalRows } from "./useArrivalRows";
 
-interface PlaceDeparturesViewProps {
+export interface PlaceDeparturesViewProps {
   place: Place;
+  tab: BoardTab;
+  onTab: (tab: BoardTab) => void;
   onBack: () => void;
   modeFilter?: TransportMode | null;
   onDepartureClick: (dep: MergedDeparture) => void;
@@ -31,6 +33,8 @@ interface PlaceDeparturesViewProps {
 
 export function PlaceDeparturesView({
   place,
+  tab,
+  onTab,
   onBack,
   modeFilter,
   onDepartureClick,
@@ -39,7 +43,6 @@ export function PlaceDeparturesView({
   const now = useNow(30_000);
   const departuresQuery = useLinkedTransitDepartures(place);
   const { data: departures, isLoading: depsLoading } = departuresQuery;
-  const [tab, setTab] = useState<BoardTab>("departures");
   const arrivalsQuery = useLinkedTransitArrivals(place);
   const { isLoading: arrivalsLoading } = arrivalsQuery;
   const arrivals = useArrivalRows(arrivalsQuery.data);
@@ -67,83 +70,71 @@ export function PlaceDeparturesView({
   ]);
 
   return (
-    <Box
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        // On desktop: match panel height so only the list area scrolls (not the Paper)
-        height: { xs: "auto", sm: "100dvh" },
-      }}
-    >
+    <Box>
       <TransitBoardHeader
         title={place.name}
         caption={modeFilter ? `${modeLabel(modeFilter)} ${t(tab)}` : t(tab)}
         tab={tab}
-        onTab={setTab}
+        onTab={onTab}
         hasArrivals={hasArrivals}
         onBack={onBack}
       />
-      <Box sx={{ flex: 1, overflowY: { xs: "visible", sm: "auto" } }}>
-        <TransitQueryNotice
-          failed={activeQuery.isError}
-          partial={activeQuery.freshness?.isPartial}
-          onRetry={() => {
-            void activeQuery.refetch();
-          }}
-          retrying={activeQuery.isFetching}
-        />
-        {isLoading && !items ? (
-          /* Loading skeletons */
-          <Box>
-            {[1, 2, 3, 4, 5].map((i) => (
-              <Box
-                key={i}
-                sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 1.25 }}
-              >
-                <Box sx={{ flex: 1 }}>
-                  <Skeleton variant="text" width="60%" height={16} />
-                  <Skeleton variant="rounded" width={36} height={20} sx={{ mt: 0.5 }} />
-                </Box>
-                <Skeleton variant="text" width={40} height={16} />
+      <TransitQueryNotice
+        failed={activeQuery.isError}
+        partial={activeQuery.freshness?.isPartial}
+        onRetry={() => {
+          void activeQuery.refetch();
+        }}
+        retrying={activeQuery.isFetching}
+      />
+      {isLoading && !items ? (
+        /* Loading skeletons */
+        <Box>
+          {[1, 2, 3, 4, 5].map((i) => (
+            <Box key={i} sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 1.25 }}>
+              <Box sx={{ flex: 1 }}>
+                <Skeleton variant="text" width="60%" height={16} />
+                <Skeleton variant="rounded" width={36} height={20} sx={{ mt: 0.5 }} />
               </Box>
-            ))}
-          </Box>
-        ) : filtered && filtered.length > 0 ? (
-          /* Transit list */
-          <Box>
-            {filtered.map((dep) => (
-              <Box key={`${dep.tripId}-${dep.scheduledAt}`}>
-                <DepartureRow
-                  departure={dep}
-                  showPlatform
-                  now={now}
-                  freshness={activeQuery.freshness}
-                  queryFailed={activeQuery.isError}
-                  onClick={(dep) => onDepartureClick(dep as MergedDeparture)}
-                  alertSeverity={alertSeverities.get(dep.route.id)}
-                  location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
-                />
-              </Box>
-            ))}
-          </Box>
-        ) : !uncertain && !isLoading ? (
-          /* Empty state */
-          <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
-            <Typography
-              variant="body2"
-              sx={{
-                color: "text.secondary",
-              }}
-            >
-              {modeFilter
-                ? t("noDeparturesMode", { mode: modeLabel(modeFilter), tab: t(tab) })
-                : t("noDeparturesGeneric", { tab: t(tab) })}
-            </Typography>
-          </Box>
-        ) : null}
-        {/* Credits follow the list, where they don't push departures down. */}
-        <SectionAttribution attributions={mergedAttributions} inset />
-      </Box>
+              <Skeleton variant="text" width={40} height={16} />
+            </Box>
+          ))}
+        </Box>
+      ) : filtered && filtered.length > 0 ? (
+        /* Transit list */
+        <Box>
+          {filtered.map((dep) => (
+            <Box key={`${dep.tripId}-${dep.scheduledAt}`}>
+              <DepartureRow
+                departure={dep}
+                showPlatform
+                now={now}
+                freshness={activeQuery.freshness}
+                queryFailed={activeQuery.isError}
+                onClick={(dep) => onDepartureClick(dep as MergedDeparture)}
+                alertSeverity={alertSeverities.get(dep.route.id)}
+                location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
+              />
+            </Box>
+          ))}
+        </Box>
+      ) : !uncertain && !isLoading ? (
+        /* Empty state */
+        <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+            }}
+          >
+            {modeFilter
+              ? t("noDeparturesMode", { mode: modeLabel(modeFilter), tab: t(tab) })
+              : t("noDeparturesGeneric", { tab: t(tab) })}
+          </Typography>
+        </Box>
+      ) : null}
+      {/* Credits follow the list, where they don't push departures down. */}
+      <SectionAttribution attributions={mergedAttributions} inset />
     </Box>
   );
 }

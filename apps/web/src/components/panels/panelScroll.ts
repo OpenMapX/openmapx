@@ -48,14 +48,17 @@ export function usePanelScroll(el: HTMLElement | null): RefObject<PanelScroll | 
  */
 export function useDetailScroll(active: boolean): () => void {
   const panel = useContext(PanelScrollContext);
+  const shown = useRef(false);
   const leaving = useRef(false);
   useLayoutEffect(() => {
     const scroll = panel?.current;
     if (!active || !scroll) return;
-    if (!scroll.returning) {
+    // Strict Mode runs the effect of one view twice.
+    if (!scroll.returning && !shown.current) {
       scroll.openers.push(scroll.top);
       scroll.el.scrollTop = 0;
     }
+    shown.current = true;
     return () => {
       if (!leaving.current) return;
       const top = scroll.openers.pop() ?? 0;
