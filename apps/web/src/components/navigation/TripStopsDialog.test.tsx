@@ -202,6 +202,24 @@ describe("TripStopsDialog", () => {
     expect(rows()[0]).toContain("Hotel");
   });
 
+  it.each([
+    ["in the direction of travel", 10],
+    ["in any direction while standing", null],
+  ])("starts beside the route after leaving it, %s", async (_direction, heading) => {
+    render(open());
+    driveTo(0.005);
+    const { progress } = useNavigationStore.getState();
+    const strayed = { coords: [0.005, 0.004] as Point, heading };
+    act(() => moveTrip({ progress: { ...progress, strayed } as NavProgress }));
+    directions.mockResolvedValue(answer(routeThrough(strayed.coords, museum, hotel)));
+
+    fireEvent.click(remove(0));
+    await waitFor(() => expect(replaceRoute).toHaveBeenCalled());
+    const asked = directions.mock.calls[0]?.[0];
+    expect(asked.waypoints).toEqual([strayed.coords, museum, hotel]);
+    expect(asked.heading).toBe(heading ?? undefined);
+  });
+
   it("keeps the stop and says so when no route comes back", async () => {
     directions.mockRejectedValue(new Error("offline"));
     render(open());

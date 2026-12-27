@@ -4,6 +4,7 @@ import {
   fetchDirections,
   type JourneyIntent,
   type LngLat,
+  travellerHeading,
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
@@ -73,7 +74,7 @@ export function useTripStopsChange() {
           {
             waypoints: change.waypoints,
             mode: store.mode,
-            heading: store.progress?.bearing,
+            heading: store.progress ? travellerHeading(store.progress) : undefined,
             provider: requestedProvider,
             ...trip.options,
             units,
