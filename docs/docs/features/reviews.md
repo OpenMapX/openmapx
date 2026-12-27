@@ -18,7 +18,7 @@ Reviews are public contributions to Mangrove. Deleting your OpenMapX account doe
 4. Add a rating or an opinion. Avoid personal or confidential information in text and photos.
 5. To include photos, choose **Add photos** and select up to five. Selecting files keeps them on your device. **Upload publicly** sends the selected photos to Mangrove immediately, before you publish the review. Anyone with a photo link can view it. Removing a photo from the draft or cancelling the review leaves the upload public.
 6. Choose the review license. Read and accept the Mangrove terms and privacy policy, then separately confirm publication of this review and choose **Publish review**. The signed review includes the place, your public key, your display name if available, your rating or text, photo links and any extra details you provide.
-7. Use the controls on your review to edit or delete it later with the same key. Under [Mangrove’s deletion rules](https://mangrove.reviews/terms), deleting a published review also removes its hosted photos unless another review uses them. Other people may have saved copies.
+7. Use the controls on your review to edit or delete it later with the same key. An edit replaces the whole review here, but Mangrove keeps the earlier version public. Under [Mangrove’s deletion rules](https://mangrove.reviews/terms), deleting a published review also removes its hosted photos unless another review uses them. Other people may have saved copies.
 
 The image relay accepts JPEG, PNG, WebP and GIF files up to 5 MiB each. Before upload, the browser re-encodes each image to remove embedded metadata and replaces the original filename. Anything visible in the photo stays visible.
 

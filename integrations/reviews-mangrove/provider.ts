@@ -219,19 +219,6 @@ function isWireReviewWithinSubject(wire: MangroveWireReview, subject: ReviewSubj
   return dist <= REVIEW_NAMELESS_MATCH_MAX_DISTANCE_METERS;
 }
 
-function mergeMetadata(
-  original: Review["metadata"],
-  update: Review["metadata"],
-): Review["metadata"] {
-  const merged: Review["metadata"] = { ...(original ?? {}) };
-  for (const [key, value] of Object.entries(update ?? {})) {
-    if (value !== undefined) {
-      (merged as Record<string, unknown>)[key] = value;
-    }
-  }
-  return merged;
-}
-
 function normalizeReviewAuthorNickname(nickname: string | undefined): string | undefined {
   const normalized = nickname?.normalize("NFKC").trim().toLowerCase();
   return normalized ? normalized : undefined;
@@ -277,18 +264,24 @@ function collapseDuplicateEffectiveReviews(reviews: Review[]): Review[] {
  * Collapse a Mangrove review chain (originals + action records) to one effective
  * record per original-id. Per Mangrove spec:
  *  - `edit` replaces the original's displayable fields (rating, opinion, images, …).
+ *    It is the complete new version, so a field it leaves out was removed.
  *  - `delete` removes the target from display entirely.
  *  - edit/delete MUST be signed by the same verified keypair as the original.
  *
  * Mangrove's geo-sub response with `latest_edits_only` (default true) returns
  * the latest edit record instead of the original. We fetch original records
- * as a companion read when actions are present so partial edits can preserve
- * original fields such as images. If that companion read fails, an edit whose
- * `original_sub` matched the place is still shown as a best-effort effective
- * review under the original review id.
+ * as a companion read when actions are present, to check who signed them and to
+ * keep the facts an author cannot remove: the author, the OSM id and the stated
+ * license. If that companion read fails, an edit whose `original_sub` matched
+ * the place is still shown as a best-effort effective review under the original
+ * review id.
  */
 function applyMutations(reviews: Review[]): Review[] {
   const effective = new Map<string, Review>();
+  // Final whatever the order, so that no edit brings a deleted review back.
+  const deleted = new Set(
+    reviews.filter((r) => r.action === "delete").map((r) => `${r.targetId}\n${r.author.kid}`),
+  );
 
   for (const r of reviews) {
     if (!r.action) effective.set(r.id, r);
@@ -296,7 +289,7 @@ function applyMutations(reviews: Review[]): Review[] {
 
   const mutations = reviews
     .filter((r) => r.action && r.targetId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    .sort((a, b) => (isNewerReview(a, b) ? 1 : -1));
 
   for (const m of mutations) {
     if (!m.targetId) continue;
@@ -314,23 +307,25 @@ function applyMutations(reviews: Review[]): Review[] {
     }
     if (original.author.kid !== m.author.kid) continue;
 
-    if (m.action === "delete") {
-      effective.delete(m.targetId);
-    } else if (m.action === "edit") {
+    if (m.action === "edit") {
       effective.set(m.targetId, {
         ...original,
-        rating: m.rating ?? original.rating,
-        stars: m.stars ?? original.stars,
-        opinion: m.opinion ?? original.opinion,
-        images: m.images ?? original.images,
+        rating: m.rating,
+        stars: m.stars,
+        opinion: m.opinion,
+        images: m.images,
         createdAt: m.createdAt,
-        metadata: mergeMetadata(original.metadata, m.metadata),
+        metadata: {
+          ...m.metadata,
+          osmId: m.metadata?.osmId ?? original.metadata?.osmId,
+          license: m.metadata?.license ?? original.metadata?.license,
+        },
       });
     }
     // "report_abuse" and "equivalence" don't change display here.
   }
 
-  return Array.from(effective.values());
+  return Array.from(effective.values()).filter((r) => !deleted.has(`${r.id}\n${r.author.kid}`));
 }
 
 /**
@@ -404,8 +399,11 @@ async function readEffectiveReviews(
     return true;
   });
   const verified = await verifyWireReviews(reviews);
+  const matching = new Set(verified.filter((r) => isWireReviewWithinSubject(r, subject)));
+  // An edit or delete belongs to the place of its original, whose OSM id it may not repeat.
+  const targets = new Set([...matching].map((r) => MARESI_PREFIX + r.signature));
   const mapped = verified
-    .filter((r) => isWireReviewWithinSubject(r, subject))
+    .filter((r) => matching.has(r) || targets.has(r.payload.sub ?? ""))
     .map((r) => toReview(subject, r));
   return collapseDuplicateEffectiveReviews(applyMutations(mapped));
 }
