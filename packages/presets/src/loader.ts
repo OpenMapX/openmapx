@@ -14,7 +14,8 @@ export function resolveLang(lang: string | undefined): EnabledLang {
 
 function readJson<T>(specifier: string): T {
   const path = require.resolve(specifier);
-  return JSON.parse(readFileSync(path, "utf8")) as T;
+  // A soft hyphen left in a translation ("The\u00ADa\u00ADter") would hide the word from the search.
+  return JSON.parse(readFileSync(path, "utf8").replaceAll("\u00AD", "")) as T;
 }
 
 function normalize(input: string): string {

@@ -195,11 +195,13 @@ const FILTERABLE_TAG_KEYS = [
   "access",
   "fee",
   "parking_space",
-  // What a car park, sports pitch, vending machine or information point is exactly.
+  // What a car park, sports pitch, vending machine, information point or
+  // recycling place is exactly.
   "parking",
   "sport",
   "vending",
   "information",
+  "recycling_type",
   "religion",
   "outdoor_seating",
   "takeaway",

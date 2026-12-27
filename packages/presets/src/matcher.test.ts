@@ -66,6 +66,20 @@ describe("searchPresets", () => {
     expect(results[0]?.id).toBe("amenity/pharmacy");
   });
 
+  it("finds theatres by a name with soft hyphens in the German schema", () => {
+    const results = searchPresets(index, {
+      q: "theater",
+      lang: "de",
+      limit: 8,
+      suppressTagSets: noSuppression,
+    });
+    expect(results[0]).toMatchObject({
+      id: "amenity/theatre",
+      name: "Theater",
+      matchedOn: "name",
+    });
+  });
+
   it("finds ice cream shop by English query and returns the display-cased name", () => {
     const results = searchPresets(index, {
       q: "ice cream",
