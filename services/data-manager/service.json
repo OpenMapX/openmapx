@@ -25,6 +25,7 @@
       "PORT": "4000",
       "HOST": "0.0.0.0",
       "LOG_LEVEL": "${LOG_LEVEL:-}",
+      "DOMAIN": "${DOMAIN:-localhost}",
       "DATA_MANAGER_API_TOKEN_FILE": "/run/secrets/data-manager-api-token",
       "DATA_MANAGER_HOST_CLI_TOKEN_FILE": "/run/secrets/data-manager-host-cli-token",
       "DATABASE_URL": "postgresql://openmapx_data_manager@openmapx-postgis:5432/openmapx",

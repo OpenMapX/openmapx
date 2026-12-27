@@ -94,11 +94,16 @@ const INTENTIONALLY_UNDECLARED = new Set([
 ]);
 
 /**
- * Runtime knobs consumed by Node rather than by our own code, and the
- * connection settings `resolveDatabaseUrl` in
- * `@openmapx/core/service-secret-files` reads for the daemon.
+ * Runtime knobs consumed by Node rather than by our own code, the connection
+ * settings `resolveDatabaseUrl` in `@openmapx/core/service-secret-files` reads
+ * for the daemon, and the domain `@openmapx/core` names as contact in requests.
  */
-const DECLARED_WITHOUT_SOURCE_READ = new Set(["HOME", "DATABASE_URL", "DATABASE_PASSWORD_FILE"]);
+const DECLARED_WITHOUT_SOURCE_READ = new Set([
+  "HOME",
+  "DATABASE_URL",
+  "DATABASE_PASSWORD_FILE",
+  "DOMAIN",
+]);
 
 const manifest = JSON.parse(
   readFileSync(join(process.cwd(), "services/data-manager/service.json"), "utf-8"),
@@ -112,6 +117,11 @@ describe("data-manager service environment contract", () => {
       manifest.container.envFile,
       "data-manager must not receive the operator's credential file",
     ).toBeUndefined();
+  });
+
+  it("names the domain of the instance as contact in its requests", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a Compose reference
+    expect(manifest.container.environment.DOMAIN).toBe("${DOMAIN:-localhost}");
   });
 
   it("keeps image and renderer-owned values out of the manifest", () => {
