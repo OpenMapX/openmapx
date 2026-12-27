@@ -6,7 +6,7 @@ import Checkbox from "@mui/material/Checkbox";
 import DialogContent from "@mui/material/DialogContent";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
-import { useSavedLists } from "@openmapx/core";
+import { CALLER_SHOWS_ERRORS, useCreateList, useSavedLists } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -31,6 +31,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const resolveListName = useSavedListName();
 
   const listsQuery = useSavedLists();
+  const createList = useCreateList(CALLER_SHOWS_ERRORS);
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
 
   const { checkedLists, setMembership, handleToggle } = usePlaceListMembership(
@@ -83,6 +84,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
               ))}
 
               <NewListField
+                createList={createList}
                 onCreated={(listId) => setMembership(listId, true)}
                 onError={setWriteError}
               />

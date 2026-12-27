@@ -8,6 +8,7 @@ import {
 import { en } from "@openmapx/i18n";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import { useState } from "react";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import * as savedPlaceActions from "@/lib/openSavedPlace";
 import { nth } from "@/test";
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   updatePlace: vi.fn(),
   removePlace: vi.fn(),
+  createList: vi.fn(),
   resultRowRenders: 0,
 }));
 vi.mock("@emoji-mart/react", () => ({ default: () => null }));
@@ -59,7 +61,14 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   }),
   useUpdateList: () => ({ mutate: state.update }),
   useDeleteList: () => ({ mutate: state.remove }),
-  useCreateList: () => ({ mutateAsync: vi.fn() }),
+  useCreateList: () => {
+    const [isPending, setPending] = useState(false);
+    const mutateAsync = (data: { name: string }) => {
+      setPending(true);
+      return state.createList(data).finally(() => setPending(false));
+    };
+    return { isPending, mutateAsync };
+  },
   useUpdatePlace: () => ({ mutate: state.updatePlace }),
   useRemovePlace: () => ({ mutate: state.removePlace }),
   useShares: () => ({ data: [] }),
@@ -355,6 +364,26 @@ describe("tidying a list", () => {
     act(() => options.onSuccess());
     expect(await screen.findByText("Moved to “Second list”")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("offers no other list while a new one for the place is being created", async () => {
+    let created!: (list: Pick<SavedList, "id" | "name">) => void;
+    state.createList.mockReturnValue(new Promise((resolve) => (created = resolve)));
+    state.places = [cafe];
+    renderDetail();
+    choose("Move to another list…");
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "New list" }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "Cafés" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+    expect(dialog.getByRole("button", { name: "Second list" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(state.updatePlace).not.toHaveBeenCalled();
+    await act(async () => created({ id: "list-3", name: "Cafés" }));
+    expect(state.updatePlace).toHaveBeenCalledExactlyOnceWith(
+      { id: "cafe", listId: "list-3" },
+      expect.anything(),
+    );
   });
 
   it("asks before it removes a place, and mentions the note", () => {

@@ -441,19 +441,22 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           .orderBy(savedPlace.sortOrder);
       const move = (id: string, payload: object) =>
         app.inject({ method: "PATCH", url: `/api/saved/places/${id}`, payload });
+      const [imported] = await rows(from);
+      if (!imported) throw new Error("The place was not imported");
+      expect((await move(imported.id, { note: "By the window" })).statusCode).toBe(200);
       const [place] = await rows(from);
-      if (!place) throw new Error("The place was not imported");
-      expect((await move(place.id, { note: "By the window" })).statusCode).toBe(200);
+      if (!place) throw new Error("The place is gone");
 
       expect((await move(place.id, { listId: to })).json()).toEqual({ ok: true });
       expect(await rows(from)).toEqual([]);
       const moved = await rows(to);
       expect(moved.map((row) => row.name)).toEqual(["Pin 1", "Pin 2", "Cafe"]);
+      expect(place.note).toBe("By the window");
       expect(moved[2]).toEqual({
         ...place,
         listId: to,
-        note: "By the window",
-        sortOrder: moved[2]?.sortOrder,
+        sortOrder: 2,
+        updatedAt: moved[2]?.updatedAt,
       });
 
       // Moving it to the list it is in changes nothing, not even its position.

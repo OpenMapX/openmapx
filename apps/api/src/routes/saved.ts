@@ -838,7 +838,9 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         })
         .from(savedPlace)
         .where(eq(savedPlace.id, id))
-        .limit(1);
+        .limit(1)
+        // Neither an edit nor a removal of the place may come between the check and the move.
+        .for("update");
       if (!place) return "missing" as const;
       if (place.listId !== listId) {
         const key = savedRowKey({

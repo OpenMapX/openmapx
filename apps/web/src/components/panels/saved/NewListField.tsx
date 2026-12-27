@@ -4,7 +4,7 @@ import AddIcon from "@mui/icons-material/Add";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
-import { CALLER_SHOWS_ERRORS, MAX_SAVED_NAME_LENGTH, useCreateList } from "@openmapx/core";
+import { MAX_SAVED_NAME_LENGTH, type useCreateList } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -13,17 +13,19 @@ import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
 
 /** The "New list" button of a dialog that asks for a list. It turns into a field for the name. */
 export function NewListField({
+  createList,
   onCreated,
   onError,
   disabled,
 }: {
+  /** The dialog's own mutation, so it knows while a list is being created. */
+  createList: ReturnType<typeof useCreateList>;
   onCreated: (listId: string, name: string) => void;
   /** Called with null when another attempt starts. */
   onError: (error: SavedWriteError | null) => void;
   disabled?: boolean;
 }) {
   const t = useTranslations("saved");
-  const createListMutation = useCreateList(CALLER_SHOWS_ERRORS);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -39,10 +41,10 @@ export function NewListField({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newName.trim();
-    if (!trimmed || createListMutation.isPending) return;
+    if (!trimmed || createList.isPending) return;
     onError(null);
     // A promise, because the callbacks of `mutate` are dropped when the dialog closes meanwhile.
-    createListMutation.mutateAsync({ name: trimmed }).then(
+    createList.mutateAsync({ name: trimmed }).then(
       (newList) => {
         setCreating(false);
         onCreated(newList.id, newList.name);
@@ -71,11 +73,7 @@ export function NewListField({
         onKeyDown={handleKeyDown}
         slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
       />
-      <Button
-        type="submit"
-        variant="contained"
-        disabled={!newName.trim() || createListMutation.isPending}
-      >
+      <Button type="submit" variant="contained" disabled={!newName.trim() || createList.isPending}>
         {t("createListAction")}
       </Button>
     </Box>

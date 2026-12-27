@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import {
   CALLER_SHOWS_ERRORS,
   type SavedPlace,
+  useCreateList,
   useSavedLists,
   useUpdatePlace,
 } from "@openmapx/core";
@@ -35,12 +36,15 @@ export function MovePlaceDialog({
   const t = useTranslations("saved");
   const resolveListName = useSavedListName();
   const listsQuery = useSavedLists();
-  const { mutate, isPending } = useUpdatePlace(CALLER_SHOWS_ERRORS);
+  const createList = useCreateList(CALLER_SHOWS_ERRORS);
+  const updatePlace = useUpdatePlace(CALLER_SHOWS_ERRORS);
+  // A new list moves the place as soon as it exists, so nothing else may be chosen until then.
+  const isPending = createList.isPending || updatePlace.isPending;
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
 
   const moveTo = (listId: string, name: string) => {
     setWriteError(null);
-    mutate(
+    updatePlace.mutate(
       { id: place.id, listId },
       {
         onSuccess: () => {
@@ -83,7 +87,12 @@ export function MovePlaceDialog({
                     </Typography>
                   </ClickableRow>
                 ))}
-              <NewListField onCreated={moveTo} onError={setWriteError} disabled={isPending} />
+              <NewListField
+                createList={createList}
+                onCreated={moveTo}
+                onError={setWriteError}
+                disabled={isPending}
+              />
               {writeError && (
                 <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setWriteError(null)}>
                   {t(writeError.key, writeError.values)}
