@@ -977,6 +977,27 @@ function mapRental(rental: Rental): TransitRentalInfo {
   };
 }
 
+/** The ride of an alternative, which comes with the walks to and from it. */
+function rideOf(chain: Leg[]): Leg | undefined {
+  return chain.find((l) => l.routeShortName || l.routeLongName || l.routeId) ?? chain[1];
+}
+
+/**
+ * A leg's alternatives, each ride once. A train that two feeds carry comes back
+ * as an alternative to itself, or twice.
+ */
+function distinctAlternatives(leg: Leg): Leg[][] {
+  const key = (ride: Leg) =>
+    `${motisLineName(ride).name} ${Date.parse(ride.startTime)} ${Date.parse(ride.endTime)}`;
+  const seen = new Set([key(leg)]);
+  return (leg.alternatives ?? []).filter((chain) => {
+    const ride = rideOf(chain);
+    if (!ride || seen.has(key(ride))) return false;
+    seen.add(key(ride));
+    return true;
+  });
+}
+
 /**
  * Map MOTIS leg alternatives (each a `[ingress, transit, egress]` leg chain) to
  * our compact alternative-departure shape by extracting the transit leg.
@@ -984,7 +1005,7 @@ function mapRental(rental: Rental): TransitRentalInfo {
 function mapAlternatives(instance: MotisInstance, alternatives: Leg[][]): TransitLegAlternative[] {
   const out: TransitLegAlternative[] = [];
   for (const chain of alternatives) {
-    const transit = chain.find((l) => l.routeShortName || l.routeLongName || l.routeId) ?? chain[1];
+    const transit = rideOf(chain);
     if (!transit?.startTime || !transit?.endTime) continue;
     out.push({
       startTime: transit.startTime,
@@ -1179,7 +1200,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     rental: leg.rental ? mapRental(leg.rental) : undefined,
     flex: mapFlex(leg) ?? undefined,
     alternatives: leg.alternatives?.length
-      ? mapAlternatives(instance, leg.alternatives)
+      ? mapAlternatives(instance, distinctAlternatives(leg))
       : undefined,
     _intermediateStopCount: Array.isArray(leg.intermediateStops)
       ? leg.intermediateStops.length
@@ -1205,35 +1226,37 @@ export function mapItinerary(
     for (const [index, raw] of it.legs.entries()) {
       const leg = legs[index];
       if (!leg || !raw.alternatives?.length) continue;
-      leg.alternatives = raw.alternatives.slice(0, 2).flatMap((chain) => {
-        const compact = mapAlternatives(instance, [chain])[0];
-        if (!compact || !chain.every(legIsPlaceable)) return [];
-        const replaces = alternativeReplacement(it, index, chain, context);
-        if (replaces) {
-          compact.replaces = replaces;
-          compact.legs = chain.map((l) => {
-            const {
-              alternatives: _a,
-              fareTransferIndex: _f,
-              effectiveFareLegIndex: _e,
-              ...retained
-            } = l;
-            return mapLeg(instance, retained, datasetEpoch);
-          });
-          if (
-            supplemented &&
-            isRegional({
-              legs: [
-                ...it.legs.slice(0, replaces.fromLegIndex),
-                ...chain,
-                ...it.legs.slice(replaces.toLegIndex + 1),
-              ],
-            })
-          )
-            compact.regionalOnly = true;
-        }
-        return [compact];
-      });
+      leg.alternatives = distinctAlternatives(raw)
+        .slice(0, 2)
+        .flatMap((chain) => {
+          const compact = mapAlternatives(instance, [chain])[0];
+          if (!compact || !chain.every(legIsPlaceable)) return [];
+          const replaces = alternativeReplacement(it, index, chain, context);
+          if (replaces) {
+            compact.replaces = replaces;
+            compact.legs = chain.map((l) => {
+              const {
+                alternatives: _a,
+                fareTransferIndex: _f,
+                effectiveFareLegIndex: _e,
+                ...retained
+              } = l;
+              return mapLeg(instance, retained, datasetEpoch);
+            });
+            if (
+              supplemented &&
+              isRegional({
+                legs: [
+                  ...it.legs.slice(0, replaces.fromLegIndex),
+                  ...chain,
+                  ...it.legs.slice(replaces.toLegIndex + 1),
+                ],
+              })
+            )
+              compact.regionalOnly = true;
+          }
+          return [compact];
+        });
     }
   }
 

@@ -1106,6 +1106,35 @@ describe("MOTIS places without coordinates", () => {
     expect(mapItinerary(instance, itinerary(unplaced))).toBeNull();
     expect(mapItinerary(instance, itinerary({ ...placed, stopId: "c" }))?.legs).toHaveLength(1);
   });
+
+  it("offers each other ride once and never the ride itself", () => {
+    const ride = (routeShortName: string, minute: number, tripId: string) => ({
+      mode: "LONG_DISTANCE",
+      routeShortName,
+      tripId,
+      from: placed,
+      to: { ...placed, stopId: "c" },
+      startTime: `2026-03-10T10:${minute}:00Z`,
+      endTime: `2026-03-10T11:${minute}:00Z`,
+      duration: 3600,
+    });
+    const alternatives = [
+      [ride("ICE 210", 48, "delfi")],
+      [ride("ICE 1074", 28, "delfi")],
+      [ride("ICE 1074", 28, "oebb")],
+      [ride("ICE 1074", 58, "delfi")],
+    ];
+    const trip = { legs: [{ ...ride("ICE 210", 48, "oebb"), alternatives }] };
+    const itinerary = trip as unknown as Parameters<typeof mapItinerary>[1];
+    // As planned, and as refreshed.
+    for (const context of [{}, undefined]) {
+      const leg = mapItinerary(instance, itinerary, undefined, context)?.legs[0];
+      expect(leg?.alternatives?.map((other) => other.startTime.slice(11, 16))).toEqual([
+        "10:28",
+        "10:58",
+      ]);
+    }
+  });
 });
 
 describe("MOTIS stop alerts", () => {
