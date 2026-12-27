@@ -36,6 +36,8 @@ type ContractRequest<R extends Registry, K extends keyof R> = {
 export interface RegistrationOptions {
   preHandler?: preHandlerHookHandler | preHandlerHookHandler[];
   beforeValidation?: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+  /** Replaces the family's. */
+  bodyLimit?: number;
 }
 
 /** Shared registration; the family selects validation phase to preserve guard ordering. */
@@ -156,6 +158,7 @@ export function createContractRouteRegistrar<const R extends Registry>(
           part === "headers" ? { ...req.headers, ...(parsed.data as object) } : parsed.data;
       }
     };
+    const bodyLimit = options.bodyLimit ?? family.bodyLimit;
     app.route<ContractRequest<R, K>>({
       method: operation.method,
       url: operation.path.slice("/api".length),
@@ -180,7 +183,7 @@ export function createContractRouteRegistrar<const R extends Registry>(
             }
           : {}),
       },
-      ...(family.bodyLimit ? { bodyLimit: family.bodyLimit } : {}),
+      ...(bodyLimit ? { bodyLimit } : {}),
       onRequest: async (_request, reply) => {
         bindAdminByteResponse(reply, responses);
       },

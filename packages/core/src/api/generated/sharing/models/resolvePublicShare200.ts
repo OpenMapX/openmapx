@@ -19,6 +19,10 @@ import type { SharingResolvePublicShare200Schema36 } from "./sharingResolvePubli
 import type { SharingResolvePublicShare200Schema37 } from "./sharingResolvePublicShare200Schema37";
 import type { SharingResolvePublicShare200Schema38 } from "./sharingResolvePublicShare200Schema38";
 import type { SharingResolvePublicShare200Schema39 } from "./sharingResolvePublicShare200Schema39";
+import type { SharingResolvePublicShare200Schema41 } from "./sharingResolvePublicShare200Schema41";
+import type { SharingResolvePublicShare200Schema42 } from "./sharingResolvePublicShare200Schema42";
+import type { SharingResolvePublicShare200Schema43 } from "./sharingResolvePublicShare200Schema43";
+import type { SharingResolvePublicShare200Schema44 } from "./sharingResolvePublicShare200Schema44";
 
 export type ResolvePublicShare200 =
   | {
@@ -57,4 +61,29 @@ export type ResolvePublicShare200 =
       name: SharingResolvePublicShare200Schema0;
       icon: SharingResolvePublicShare200Schema1 | null;
       ownerName: string;
+    }
+  | {
+      type: SharingResolvePublicShare200Schema41;
+      ownerName: SharingResolvePublicShare200Schema42;
+      status: "waiting";
+    }
+  | {
+      status: "active";
+      position: SharingResolvePublicShare200Schema43;
+      positionAt: SharingResolvePublicShare200Schema44;
+      destination: SharingResolvePublicShare200Schema43;
+      mode: "driving" | "walking" | "cycling" | "motorcycle" | "transit";
+      arrivalAt: SharingResolvePublicShare200Schema44 | null;
+      type: SharingResolvePublicShare200Schema41;
+      ownerName: SharingResolvePublicShare200Schema42;
+    }
+  | {
+      status: "arrived";
+      arrivedAt: SharingResolvePublicShare200Schema44;
+      type: SharingResolvePublicShare200Schema41;
+      ownerName: SharingResolvePublicShare200Schema42;
+    }
+  | {
+      status: "ended";
+      type: SharingResolvePublicShare200Schema41;
     };

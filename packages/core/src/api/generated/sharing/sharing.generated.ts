@@ -53,6 +53,19 @@ import type {
   ListReceivedLists415,
   ListReceivedLists429,
   ListReceivedLists500,
+  RecordTripProgress200,
+  RecordTripProgress400,
+  RecordTripProgress401,
+  RecordTripProgress403,
+  RecordTripProgress404,
+  RecordTripProgress409,
+  RecordTripProgress413,
+  RecordTripProgress415,
+  RecordTripProgress426,
+  RecordTripProgress429,
+  RecordTripProgress500,
+  RecordTripProgress503,
+  RecordTripProgressBody,
   ResolvePublicShare200,
   ResolvePublicShare400,
   ResolvePublicShare401,
@@ -93,6 +106,28 @@ import type {
   RotateShareToken415,
   RotateShareToken429,
   RotateShareToken500,
+  ShareTrip201,
+  ShareTrip400,
+  ShareTrip401,
+  ShareTrip403,
+  ShareTrip404,
+  ShareTrip409,
+  ShareTrip413,
+  ShareTrip415,
+  ShareTrip429,
+  ShareTrip500,
+  ShareTrip503,
+  StopSharingTrip200,
+  StopSharingTrip400,
+  StopSharingTrip401,
+  StopSharingTrip403,
+  StopSharingTrip404,
+  StopSharingTrip409,
+  StopSharingTrip413,
+  StopSharingTrip415,
+  StopSharingTrip429,
+  StopSharingTrip500,
+  StopSharingTrip503,
 } from "./models";
 import {
   acceptListInviteRequest,
@@ -100,10 +135,13 @@ import {
   listOwnerSharesRequest,
   listReceivedListPlacesRequest,
   listReceivedListsRequest,
+  recordTripProgressRequest,
   resolvePublicShareRequest,
   revokeListGrantRequest,
   revokeShareRequest,
   rotateShareTokenRequest,
+  shareTripRequest,
+  stopSharingTripRequest,
 } from "./operation-bindings.generated";
 
 const getHeaders = (
@@ -734,6 +772,279 @@ export const resolvePublicShare = async (
   return resolvePublicShareRequest<resolvePublicShareResponse>(getResolvePublicShareUrl(token), {
     ...options,
     method: "GET",
+  });
+};
+
+export type shareTripResponse201 = {
+  data: ShareTrip201;
+  status: 201;
+};
+
+export type shareTripResponse400 = {
+  data: ShareTrip400;
+  status: 400;
+};
+
+export type shareTripResponse401 = {
+  data: ShareTrip401;
+  status: 401;
+};
+
+export type shareTripResponse403 = {
+  data: ShareTrip403;
+  status: 403;
+};
+
+export type shareTripResponse404 = {
+  data: ShareTrip404;
+  status: 404;
+};
+
+export type shareTripResponse409 = {
+  data: ShareTrip409;
+  status: 409;
+};
+
+export type shareTripResponse413 = {
+  data: ShareTrip413;
+  status: 413;
+};
+
+export type shareTripResponse415 = {
+  data: ShareTrip415;
+  status: 415;
+};
+
+export type shareTripResponse429 = {
+  data: ShareTrip429;
+  status: 429;
+};
+
+export type shareTripResponse500 = {
+  data: ShareTrip500;
+  status: 500;
+};
+
+export type shareTripResponse503 = {
+  data: ShareTrip503;
+  status: 503;
+};
+
+export type shareTripResponseSuccess = shareTripResponse201 & {
+  headers: Headers;
+};
+export type shareTripResponseError = (
+  | shareTripResponse400
+  | shareTripResponse401
+  | shareTripResponse403
+  | shareTripResponse404
+  | shareTripResponse409
+  | shareTripResponse413
+  | shareTripResponse415
+  | shareTripResponse429
+  | shareTripResponse500
+  | shareTripResponse503
+) & {
+  headers: Headers;
+};
+
+export type shareTripResponse = shareTripResponseSuccess | shareTripResponseError;
+
+export const getShareTripUrl = () => {
+  return `/api/shares/trips`;
+};
+
+export const shareTrip = async (
+  options?: Parameters<typeof shareTripRequest>[1],
+): Promise<shareTripResponse> => {
+  return shareTripRequest<shareTripResponse>(getShareTripUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export type recordTripProgressResponse200 = {
+  data: RecordTripProgress200;
+  status: 200;
+};
+
+export type recordTripProgressResponse400 = {
+  data: RecordTripProgress400;
+  status: 400;
+};
+
+export type recordTripProgressResponse401 = {
+  data: RecordTripProgress401;
+  status: 401;
+};
+
+export type recordTripProgressResponse403 = {
+  data: RecordTripProgress403;
+  status: 403;
+};
+
+export type recordTripProgressResponse404 = {
+  data: RecordTripProgress404;
+  status: 404;
+};
+
+export type recordTripProgressResponse409 = {
+  data: RecordTripProgress409;
+  status: 409;
+};
+
+export type recordTripProgressResponse413 = {
+  data: RecordTripProgress413;
+  status: 413;
+};
+
+export type recordTripProgressResponse415 = {
+  data: RecordTripProgress415;
+  status: 415;
+};
+
+export type recordTripProgressResponse426 = {
+  data: RecordTripProgress426;
+  status: 426;
+};
+
+export type recordTripProgressResponse429 = {
+  data: RecordTripProgress429;
+  status: 429;
+};
+
+export type recordTripProgressResponse500 = {
+  data: RecordTripProgress500;
+  status: 500;
+};
+
+export type recordTripProgressResponse503 = {
+  data: RecordTripProgress503;
+  status: 503;
+};
+
+export type recordTripProgressResponseSuccess = recordTripProgressResponse200 & {
+  headers: Headers;
+};
+export type recordTripProgressResponseError = (
+  | recordTripProgressResponse400
+  | recordTripProgressResponse401
+  | recordTripProgressResponse403
+  | recordTripProgressResponse404
+  | recordTripProgressResponse409
+  | recordTripProgressResponse413
+  | recordTripProgressResponse415
+  | recordTripProgressResponse426
+  | recordTripProgressResponse429
+  | recordTripProgressResponse500
+  | recordTripProgressResponse503
+) & {
+  headers: Headers;
+};
+
+export type recordTripProgressResponse =
+  recordTripProgressResponseSuccess | recordTripProgressResponseError;
+
+export const getRecordTripProgressUrl = () => {
+  return `/api/shares/trips/progress`;
+};
+
+export const recordTripProgress = async (
+  recordTripProgressBody: RecordTripProgressBody,
+  options?: Parameters<typeof recordTripProgressRequest>[1],
+): Promise<recordTripProgressResponse> => {
+  return recordTripProgressRequest<recordTripProgressResponse>(getRecordTripProgressUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", recordTripProgressBody, options?.headers),
+  });
+};
+
+export type stopSharingTripResponse200 = {
+  data: StopSharingTrip200;
+  status: 200;
+};
+
+export type stopSharingTripResponse400 = {
+  data: StopSharingTrip400;
+  status: 400;
+};
+
+export type stopSharingTripResponse401 = {
+  data: StopSharingTrip401;
+  status: 401;
+};
+
+export type stopSharingTripResponse403 = {
+  data: StopSharingTrip403;
+  status: 403;
+};
+
+export type stopSharingTripResponse404 = {
+  data: StopSharingTrip404;
+  status: 404;
+};
+
+export type stopSharingTripResponse409 = {
+  data: StopSharingTrip409;
+  status: 409;
+};
+
+export type stopSharingTripResponse413 = {
+  data: StopSharingTrip413;
+  status: 413;
+};
+
+export type stopSharingTripResponse415 = {
+  data: StopSharingTrip415;
+  status: 415;
+};
+
+export type stopSharingTripResponse429 = {
+  data: StopSharingTrip429;
+  status: 429;
+};
+
+export type stopSharingTripResponse500 = {
+  data: StopSharingTrip500;
+  status: 500;
+};
+
+export type stopSharingTripResponse503 = {
+  data: StopSharingTrip503;
+  status: 503;
+};
+
+export type stopSharingTripResponseSuccess = stopSharingTripResponse200 & {
+  headers: Headers;
+};
+export type stopSharingTripResponseError = (
+  | stopSharingTripResponse400
+  | stopSharingTripResponse401
+  | stopSharingTripResponse403
+  | stopSharingTripResponse404
+  | stopSharingTripResponse409
+  | stopSharingTripResponse413
+  | stopSharingTripResponse415
+  | stopSharingTripResponse429
+  | stopSharingTripResponse500
+  | stopSharingTripResponse503
+) & {
+  headers: Headers;
+};
+
+export type stopSharingTripResponse = stopSharingTripResponseSuccess | stopSharingTripResponseError;
+
+export const getStopSharingTripUrl = (token: string) => {
+  return `/api/shares/trips/${encodeURIComponent(String(token))}`;
+};
+
+export const stopSharingTrip = async (
+  token: string,
+  options?: Parameters<typeof stopSharingTripRequest>[1],
+): Promise<stopSharingTripResponse> => {
+  return stopSharingTripRequest<stopSharingTripResponse>(getStopSharingTripUrl(token), {
+    ...options,
+    method: "DELETE",
   });
 };
 

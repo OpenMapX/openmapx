@@ -505,3 +505,18 @@ export const shareMintLimit = new RateLimiter({
   windowMs: 600_000,
   keyFn: userDigestKeyFn,
 });
+
+/**
+ * Updates of shared trips. A travelling device sends one every 20 seconds and
+ * one at each change of state. Phones of one mobile network can share an
+ * address, so that bucket fits many of them; the other holds one device.
+ */
+export const tripProgressLimit = new RateLimiter({ max: 180, windowMs: 60_000 });
+export const tripProgressKeyLimit = new RateLimiter({
+  max: 12,
+  windowMs: 60_000,
+  keyFn: (req) =>
+    createHash("sha256")
+      .update((req.body as { publishKey: string }).publishKey)
+      .digest("hex"),
+});

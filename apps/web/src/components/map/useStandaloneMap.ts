@@ -22,7 +22,7 @@ export interface StandaloneMapDefinition {
    * is removed. Layers belong in a `subscribeStyleLoaded` callback: the style
    * is still being parsed when this runs.
    */
-  setup?: (map: maplibregl.Map) => (() => void) | undefined;
+  setup?: (map: maplibregl.Map, runtime: MapLibreRuntime) => (() => void) | undefined;
 }
 
 /**
@@ -75,7 +75,7 @@ export function useStandaloneMap(
           showLocalScript: labelPrefsRef.current.showLocalScript,
         }),
       );
-      cleanup = definition.setup?.(liveMap);
+      cleanup = definition.setup?.(liveMap, runtime);
     };
 
     // A failed style fetch leaves the container empty rather than raising an

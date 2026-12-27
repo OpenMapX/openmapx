@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { loadPublicShare } from "@/lib/loadPublicShare";
 import { InviteClient } from "./InviteClient";
+import { SharedTripClient } from "./SharedTripClient";
 import { SharedViewClient } from "./SharedViewClient";
 
 /** One acquisition per render request; neither data nor bearer token enters a persistent cache. */
@@ -27,6 +28,10 @@ export async function generateMetadata({
   if (result.share.type === "invite") {
     return { ...base, title: `${t("sharedList")} | OpenMapX` };
   }
+  // A preview of the link in a chat names neither the traveller nor a place.
+  if (result.share.type === "trip") {
+    return { ...base, title: `${t("sharedTrip")} | OpenMapX` };
+  }
   const name = isSystemSavedList(result.share.name)
     ? tSaved(result.share.name.slice(1))
     : result.share.name;
@@ -43,5 +48,6 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
   if (result.status === "not-found") notFound();
   const share = result.status === "ok" ? result.share : null;
   if (share?.type === "invite") return <InviteClient token={token} invite={share} />;
+  if (share?.type === "trip") return <SharedTripClient token={token} />;
   return <SharedViewClient token={token} share={share} />;
 }

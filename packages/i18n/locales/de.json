@@ -4366,6 +4366,19 @@
   "share": {
     "sharedList": "Geteilte Liste",
     "sharedRoute": "Geteilte Route",
+    "sharedTrip": "Geteilte Ankunft",
+    "trip": {
+      "waiting": "{name} teilt die Ankunft mit dir",
+      "noPosition": "Die Karte erscheint, sobald der Standort bekannt ist.",
+      "active": "{name} ist unterwegs",
+      "arrival": "Ankunft um {time}",
+      "arrivalExpected": "Die Ankunft wurde um {time} erwartet",
+      "arrivalUnknown": "Die Ankunftszeit ist nicht bekannt.",
+      "lastSeen": "Zuletzt gesehen um {time}",
+      "arrived": "{name} ist angekommen",
+      "arrivedAt": "Angekommen um {time}",
+      "ended": "Diese Ankunft wird nicht mehr geteilt"
+    },
     "openInApp": "In OpenMapX öffnen",
     "openPlace": "Öffnen",
     "places": "{count, plural, =0 {Keine Orte} one {# Ort} other {# Orte}}",

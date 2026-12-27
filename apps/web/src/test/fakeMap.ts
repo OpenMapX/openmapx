@@ -518,6 +518,8 @@ export function createFakeMap(options: CreateFakeMapOptions = {}): FakeMap {
         getSouth: () => bounds.south,
         getEast: () => bounds.east,
         getNorth: () => bounds.north,
+        contains: ([lng, lat]: [number, number]) =>
+          lng >= bounds.west && lng <= bounds.east && lat >= bounds.south && lat <= bounds.north,
       };
     },
     getCanvas: () => canvas,

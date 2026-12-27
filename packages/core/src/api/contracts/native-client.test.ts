@@ -10,7 +10,9 @@ import { fetchRoadAlerts } from "../roadAlerts";
 import { fetchRoadConditionsWithStatus } from "../roadConditions";
 import { fetchRouteMatchWindow } from "../routeAttributes";
 import { fetchVehicleJourney, refreshTransitItinerary } from "../transit";
+import { sendTripProgress } from "../tripProgress";
 import { nativeClientOperations } from "./native-client/index";
+import { sharingOperations } from "./sharing";
 
 /** Records the one call a fetch function makes, answering with `reply`. */
 function recordingClient(reply: unknown) {
@@ -39,6 +41,7 @@ describe("native client contract", () => {
     expect(nativeClientOperations.country.path).toBe(API_ENDPOINTS.geocodeCountry);
     expect(nativeClientOperations.refreshTransitPlan.path).toBe(API_ENDPOINTS.transitPlanRefresh);
     expect(nativeClientOperations.vehicleJourney.path).toBe(API_ENDPOINTS.transitVehicleJourney);
+    expect(nativeClientOperations.recordTripProgress.path).toBe(API_ENDPOINTS.tripProgress);
   });
 
   it("describes the geocode request the app sends", async () => {
@@ -138,6 +141,18 @@ describe("native client contract", () => {
       path: nativeClientOperations.vehicleJourney.path.replace(":id", "trip%2F1"),
       payload: undefined,
     });
+  });
+
+  it("describes the progress of a shared trip the app sends, as the sharing contract does", async () => {
+    const { client, calls } = recordingClient({ ok: true });
+    await sendTripProgress(
+      { publishKey: "K".repeat(43), revision: 3, progress: { status: "ended" } },
+      client,
+    );
+    const { path, method, request } = nativeClientOperations.recordTripProgress;
+    expect(calls[0]).toMatchObject({ method, path });
+    expect(() => request.body.parse(calls[0]?.payload)).not.toThrow();
+    expect(sharingOperations.recordTripProgress).toMatchObject({ method, path, request });
   });
 
   it("accepts responses with fields the app does not read", () => {

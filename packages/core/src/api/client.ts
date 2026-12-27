@@ -201,6 +201,8 @@ export interface ApiRequestOptions {
   headers?: HeadersInit;
   /** Explicit fetch cache policy, including uncached server metadata reads. */
   cache?: RequestCache;
+  /** Leaves the account's cookies out of this request, whatever the client sends. */
+  credentials?: "omit";
 }
 
 /** Controls for the plain JSON methods, which read a success body whole. */
@@ -377,7 +379,7 @@ export class ApiClient {
         ...(options.cache === undefined ? {} : { cache: options.cache }),
         ...(cfg.redirect === undefined ? {} : { redirect: cfg.redirect }),
         headers,
-        credentials: cfg.credentials ?? "omit",
+        credentials: options.credentials ?? cfg.credentials ?? "omit",
         signal: controller.signal,
       });
       observeServerClock(response.headers, sentAt, Date.now());

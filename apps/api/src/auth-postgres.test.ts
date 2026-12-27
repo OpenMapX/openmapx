@@ -835,6 +835,96 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     }
   });
 
+  it("shows a shared trip only as long as the sign-in that shared it", async () => {
+    const { sharedTrip, startTripShare } = await import("./services/trip-shares");
+    const operator = await verifiedUser("trip-share-operator@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const email = "trip-share-traveller@example.test";
+    const { userId } = await verifiedUser(email);
+    const signIn = async () =>
+      cookies(await request("/api/auth/sign-in/email", { email, password: PASSWORD }));
+    const succeeds = async (...input: Parameters<typeof request>) => {
+      const response = await request(...input);
+      expect(response.statusCode, `${input[0]}: ${response.body}`).toBe(200);
+    };
+    const asOperator = (path: string) =>
+      succeeds(`/api/auth/admin/${path}`, { userId }, operator.cookie);
+
+    const endings: [string, (cookie: string, sessionId: string) => Promise<unknown>][] = [
+      ["signing out", (cookie) => succeeds("/api/auth/sign-out", {}, cookie)],
+      [
+        "signing it out on another device",
+        async (_cookie, sessionId) => {
+          const response = await server.inject({
+            method: "DELETE",
+            url: `/api/me/sessions/${sessionId}`,
+            headers: {
+              host: "localhost:3001",
+              origin: "http://localhost:3000",
+              cookie: await signIn(),
+            },
+          });
+          expect(response.statusCode, response.body).toBe(200);
+        },
+      ],
+      ["revoked sessions", () => asOperator("revoke-user-sessions")],
+      [
+        "expiry",
+        (_cookie, sessionId) =>
+          fixture.db
+            .update(session)
+            .set({ expiresAt: new Date(Date.now() - 1) })
+            .where(eq(session.id, sessionId)),
+      ],
+      [
+        "a password change on another device",
+        async () =>
+          succeeds(
+            "/api/auth/change-password",
+            { currentPassword: PASSWORD, newPassword: PASSWORD },
+            await signIn(),
+          ),
+      ],
+      [
+        "a password reset",
+        async () => {
+          await succeeds("/api/auth/request-password-reset", {
+            email,
+            redirectTo: "http://localhost:3000/reset",
+          });
+          const token = mail
+            .findLast((message) => message.to === email)
+            ?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+          await succeeds("/api/auth/reset-password", { token, newPassword: PASSWORD });
+        },
+      ],
+      [
+        "a ban",
+        async () => {
+          await asOperator("ban-user");
+          await asOperator("unban-user");
+        },
+      ],
+      ["the account's deletion", () => asOperator("remove-user")],
+    ];
+    for (const [ending, end] of endings) {
+      const cookie = await signIn();
+      const sessionId = (await sessions(userId)).find(({ token }) =>
+        cookie.includes(encodeURIComponent(token)),
+      )?.id;
+      if (!sessionId) throw new Error(`No sign-in before ${ending}`);
+      const share = await startTripShare({ userId, sessionId, name: "Traveller" });
+      if (typeof share === "string") throw new Error(`${share} before ${ending}`);
+      expect(await sharedTrip(share.token), ending).toMatchObject({ status: "waiting" });
+      await end(cookie, sessionId);
+      expect(await sharedTrip(share.token), ending).toBeNull();
+    }
+    expect(
+      await startTripShare({ userId, sessionId: "deleted", name: "Traveller" }),
+      "a sign-in that is gone",
+    ).toBe("signed-out");
+  });
+
   it("leaves no impersonated session that was opened while the administrator's own was ended", async () => {
     const operator = await verifiedUser("impersonation-race-operator@example.test");
     const supportEmail = "impersonation-race-support@example.test";

@@ -3,7 +3,6 @@
 import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
 import type {
   LngLat,
@@ -37,6 +36,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { buildLocationShareUrl } from "@/lib/deepLink";
 import { resolveListIcon } from "@/lib/listIcon";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { SharedPageFrame } from "./SharedPageFrame";
 
 /**
  * The deep-link builders return absolute URLs, but this component also renders
@@ -93,39 +93,9 @@ export function SharedViewClient({
   });
   const activeRoute = directions.data?.routes[directions.data.activeRouteIndex ?? 0] ?? null;
 
-  // The root <body> is h-dvh overflow-hidden; this page owns its own scroll.
+  const title = share && t(share.type === "list" ? "sharedList" : "sharedRoute");
   return (
-    <Box
-      sx={{
-        height: "100dvh",
-        overflowY: "auto",
-        bgcolor: "background.default",
-        pt: "var(--omx-safe-top)",
-        pb: "var(--omx-safe-bottom)",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <Box
-        component="header"
-        sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.25 }}
-      >
-        <Typography
-          component="a"
-          href="/"
-          variant="h6"
-          sx={{ fontWeight: 700, color: "inherit", textDecoration: "none" }}
-        >
-          OpenMapX
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }} noWrap>
-          {share ? (share.type === "list" ? t("sharedList") : t("sharedRoute")) : ""}
-        </Typography>
-        <Button variant="contained" size="small" href="/">
-          {t("openInApp")}
-        </Button>
-      </Box>
-      <Divider />
+    <SharedPageFrame title={title ?? ""}>
       {share === null ? (
         <Box sx={{ p: 4, textAlign: "center" }}>
           <Typography>{t("unavailable")}</Typography>
@@ -206,7 +176,7 @@ export function SharedViewClient({
           </Box>
         </>
       )}
-    </Box>
+    </SharedPageFrame>
   );
 }
 
