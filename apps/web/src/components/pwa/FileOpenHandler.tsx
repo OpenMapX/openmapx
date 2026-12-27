@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
-import { importGeoFromFile } from "@/lib/importGeoFile";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
+import { type ImportFailure, importGeoFromFile } from "@/lib/importGeoFile";
 
 interface LaunchParams {
   files?: FileSystemFileHandle[];
@@ -16,7 +18,9 @@ interface LaunchQueue {
  * on the map. No-op where `launchQueue` is unavailable (non-Chromium / browser
  * tab). The in-app menu importer is the universal path.
  */
-export function FileOpenHandler(): null {
+export function FileOpenHandler() {
+  const t = useTranslations("menu");
+  const [failure, setFailure] = useState<ImportFailure | null>(null);
   useEffect(() => {
     const launchQueue = (window as Window & { launchQueue?: LaunchQueue }).launchQueue;
     if (!launchQueue) return;
@@ -25,16 +29,24 @@ export function FileOpenHandler(): null {
       // rather than importing several and silently keeping only the last.
       const handle = params.files?.[0];
       if (!handle) return;
+      setFailure(null);
       void (async () => {
         try {
           const file = await handle.getFile();
-          await importGeoFromFile(file);
+          setFailure(await importGeoFromFile(file));
         } catch {
-          // ignore unreadable handles
+          setFailure("importFailed");
         }
       })();
     });
   }, []);
 
-  return null;
+  return (
+    <BottomNotice
+      open={failure !== null}
+      autoHideDuration={6000}
+      onClose={() => setFailure(null)}
+      message={failure && t(failure)}
+    />
+  );
 }

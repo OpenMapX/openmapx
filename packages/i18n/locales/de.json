@@ -4173,6 +4173,7 @@
     "shareMap": "Karte teilen",
     "importFile": "Datei importieren (GPX, GeoJSON, KML)",
     "importFailed": "Datei konnte nicht gelesen werden. Unterstützt: GPX, GeoJSON, KML.",
+    "importTooLarge": "Diese Datei ist zu groß. Die Grenze liegt bei 50 MB, 10.000 Objekten und 100.000 Punkten.",
     "offlineMaps": "Offline-Karten",
     "storage": "Speicher",
     "commandPalette": "Befehlspalette",

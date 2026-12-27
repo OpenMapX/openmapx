@@ -9,8 +9,9 @@ import { gpx, kml } from "@tmcw/togeojson";
 import { decodeImportedText } from "./decodeImportedText";
 import { showImportedGeometry } from "./importedTracks";
 import {
-  boundedImportText,
-  MAX_IMPORT_BYTES,
+  assertImportSize,
+  boundedJsonNesting,
+  ImportTooLargeError,
   validImportedCollection,
 } from "./validateImportedGeometry";
 
@@ -57,6 +58,8 @@ function importedFeature(feature: GeoJSON.Feature): GeoJSON.Feature {
     fieldContributors: raw,
     description: _description,
     icon: _icon,
+    // The time of every point: nothing shows it, and the map would copy it into each of its tiles.
+    coordinateProperties: _times,
     styleUrl: _styleUrl,
     name,
     ...properties
@@ -75,13 +78,14 @@ function importedFeature(feature: GeoJSON.Feature): GeoJSON.Feature {
 
 /**
  * Parse a GeoJSON / GPX / KML file's text into a FeatureCollection. Returns null
- * for unsupported extensions, malformed XML/JSON, or empty results.
+ * for unsupported extensions, malformed XML/JSON, or empty results, and throws
+ * an ImportTooLargeError for more than the map can show.
  */
 export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCollection | null {
-  if (!boundedImportText(text)) return null;
   const lower = filename.toLowerCase();
   try {
     if (lower.endsWith(".geojson") || lower.endsWith(".json")) {
+      if (!boundedJsonNesting(text)) return null;
       const fc = toFeatureCollection(JSON.parse(text));
       return fc && validImportedCollection(fc)
         ? { ...fc, features: fc.features.map(importedFeature) }
@@ -91,6 +95,10 @@ export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCol
       if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(text)) return null;
       const doc = new DOMParser().parseFromString(text, "application/xml");
       if (doc.querySelector("parsererror")) return null;
+      // Sensor readings, for which the converter keeps one more list per kind and track.
+      for (const node of doc.querySelectorAll("trkpt > extensions, rtept > extensions")) {
+        node.remove();
+      }
       const parsed = lower.endsWith(".gpx") ? gpx(doc) : kml(doc);
       // togeojson can emit features with null geometry — drop them.
       const features = parsed.features.filter((f): f is GeoJSON.Feature => f.geometry != null);
@@ -168,24 +176,28 @@ export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCol
         ? { type: "FeatureCollection", features: features.map(importedFeature) }
         : null;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ImportTooLargeError) throw error;
     return null;
   }
   return null;
 }
 
+/** Why a file was not shown, as its message in the `menu` texts. */
+export type ImportFailure = "importFailed" | "importTooLarge";
+
 /**
- * Read + parse a File and, on success, show it on the map. Returns false when the file couldn't be parsed.
+ * Read + parse a File and, on success, show it on the map. Returns what went wrong otherwise.
  */
-export async function importGeoFromFile(file: File): Promise<boolean> {
+export async function importGeoFromFile(file: File): Promise<ImportFailure | null> {
   try {
-    if (file.size > MAX_IMPORT_BYTES) return false;
+    assertImportSize(file.size);
     const text = decodeImportedText(new Uint8Array(await file.arrayBuffer()));
     const geojson = parseGeoFile(file.name, text);
-    if (!geojson) return false;
+    if (!geojson) return "importFailed";
     showImportedGeometry({ name: file.name, geojson });
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return error instanceof ImportTooLargeError ? "importTooLarge" : "importFailed";
   }
 }

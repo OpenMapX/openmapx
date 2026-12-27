@@ -53,6 +53,8 @@ Choose **Measure** to draw a path and read its distance or area. **Travel time**
 
 Open the main menu and choose **Import file (GPX, GeoJSON, KML)** to see a file on the map: its tracks, areas and points with their names. For each track, a panel shows the length and, if the file has heights, the climbs and an elevation profile. **Directions to the start** plans the way there. The file stays on this device. Choose its name at the bottom of the map to open the panel again, or the × beside the name to remove the file. To keep the points of a file, [import them as saved places](./saved-places.md) instead.
 
+A file can have up to 50 MB and 100,000 points, enough for a day recorded every second.
+
 ## Align to streets
 
 Zoom to level 13 or closer and choose the grid button to rotate the map to nearby streets. Try another location if the streets have no clear common direction. Alignment uses loaded roads and is unavailable during navigation. Use the compass to return to north.

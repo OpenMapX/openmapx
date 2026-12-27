@@ -1,7 +1,7 @@
 import { useImportedGeometryStore } from "@openmapx/core";
 import { placesToGeoJson, placesToGpx, placesToKml } from "@openmapx/core/saved-place-export";
 import { gpx as toGeoJsonGpx } from "@tmcw/togeojson";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { importGeoFromFile, parseGeoFile } from "./importGeoFile";
 
@@ -91,9 +91,34 @@ it("shows the names of a file that is not UTF-8", async () => {
   const gpx =
     '<?xml version="1.0" encoding="ISO-8859-1"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="50" lon="8"><name>Café Müller</name></wpt></gpx>';
   const bytes = Uint8Array.from(gpx, (char) => char.charCodeAt(0));
-  expect(await importGeoFromFile(new File([bytes], "places.gpx"))).toBe(true);
+  expect(await importGeoFromFile(new File([bytes], "places.gpx"))).toBeNull();
   const { imported } = useImportedGeometryStore.getState();
   expect(imported?.geojson.features[0]?.properties?.name).toBe("Café Müller");
+});
+
+it("opens a long recording without the readings of its points, and explains a refusal", async () => {
+  const point =
+    '<trkpt lat="50" lon="8"><ele>120</ele><time>2026-07-01T08:00:00Z</time><extensions><hr>128</hr></extensions></trkpt>';
+  const recording = (points: number) =>
+    new File(
+      [
+        `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Day</name><trkseg>${point.repeat(points)}</trkseg></trk></gpx>`,
+      ],
+      "day.gpx",
+    );
+  expect(await importGeoFromFile(recording(3))).toBeNull();
+  const { imported } = useImportedGeometryStore.getState();
+  expect(imported?.geojson.features).toMatchObject([
+    { geometry: { coordinates: Array(3).fill([8, 50, 120]) } },
+  ]);
+  expect(imported?.geojson.features[0]?.properties).not.toHaveProperty("coordinateProperties");
+
+  const file = recording(3);
+  const size = vi.spyOn(file, "size", "get").mockReturnValue(50 * 1024 * 1024);
+  expect(await importGeoFromFile(file)).toBeNull();
+  size.mockReturnValue(50 * 1024 * 1024 + 1);
+  expect(await importGeoFromFile(file)).toBe("importTooLarge");
+  expect(await importGeoFromFile(new File(["{"], "broken.geojson"))).toBe("importFailed");
 });
 
 describe("GPX waypoint capture matching parity and edge cases", () => {
