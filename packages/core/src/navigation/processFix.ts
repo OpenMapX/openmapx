@@ -16,6 +16,7 @@ import {
   snapWithinStretch,
   snapWithProgress,
 } from "./routeMatcher";
+import { type StartStep, startStep } from "./startStep";
 import { advanceStepGate } from "./stepGate";
 import type {
   FixInput,
@@ -412,19 +413,37 @@ export function processFix(
   // countdown read off it would be wrong. The off-route/reroute UI is the right
   // cue instead; normal cues resume on return. A step-less (or exhausted)
   // route has no maneuver to announce — `step == null` covers both — so this
-  // can never surface an undefined step to the caller.
-  const cue =
-    arrived || offRoute || step == null
+  // can never surface an undefined step to the caller. Nor has a route whose only
+  // step is the one that says which way to set off.
+  const noManeuver = step == null || (upcomingIndex === 0 && step.maneuver?.type === "depart");
+  const cueAt = (metersToManeuver: number) =>
+    arrived || offRoute || noManeuver
       ? null
       : nextVoiceCue(
           step,
           upcomingIndex,
-          prog.distanceToNextManeuver,
+          metersToManeuver,
           speedMps,
           opts.voice,
           opts.announceMultiplier,
           guided.spokenCues,
         );
+  const cue = cueAt(prog.distanceToNextManeuver);
+  const { atStart, setOff }: StartStep = arrived
+    ? { atStart: false }
+    : startStep(
+        route,
+        {
+          ...prog,
+          alongMeters: snap.alongMeters,
+          speedMps,
+          speedKnown: typeof fix.speed === "number",
+          offRoute,
+        },
+        state,
+        opts,
+        (metersToManeuver) => cueAt(metersToManeuver)?.tier === "now",
+      );
 
   const spokenCues = cue
     ? [...guided.spokenCues, cue.key].slice(-MAX_SPOKEN_CUES)
@@ -476,12 +495,14 @@ export function processFix(
       etaEpochMs: eta(prog.durationRemaining, fix.timestampMs),
       bearing: routeBearing,
       speedMps,
+      atStart,
     },
     accuracyRejected: false,
     weakGps,
     offRoute,
     needsReroute,
     arrived,
+    ...(setOff && { setOff }),
     voiceCue: cue,
     restarted,
     nextState: {
@@ -503,6 +524,7 @@ export function processFix(
             ? Math.max(state.approachMeters, snap.alongMeters)
             : snap.alongMeters,
       lastFixMs: fix.timestampMs,
+      atStart,
       speedEstimate,
       // The way from an estimate to the next real position is no direction of travel.
       lastRaw: fix.coasted ? undefined : fix.coords,

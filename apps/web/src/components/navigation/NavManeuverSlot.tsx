@@ -42,8 +42,16 @@ export function NavManeuverSlot() {
   const stepIndex = progress?.currentStepIndex ?? 0;
   // Surface the UPCOMING maneuver (at the end of the step you're driving), which
   // is what distanceToNextManeuver counts down to — not the one already done at
-  // the start of the current step. `nextStep` is the one after that ("Then …").
-  const upcomingIndex = route ? upcomingManeuverIndex(stepIndex, route.steps.length) : 0;
+  // the start of the current step. Only the first step is shown itself, where it
+  // says which way to set off, or where no other follows. `nextStep` is the one after
+  // the shown one ("Then …").
+  const firstStep = route?.steps[0];
+  const settingOff =
+    firstStep?.maneuver?.type === "depart" &&
+    !!firstStep.instruction &&
+    (route?.steps.length === 1 || (progress ? progress.atStart === true : mode === "walking"));
+  const upcomingIndex =
+    route && !settingOff ? upcomingManeuverIndex(stepIndex, route.steps.length) : 0;
   const step = route ? route.steps[upcomingIndex] : null;
   const nextStep = route ? route.steps[upcomingIndex + 1] : undefined;
   // Before the first fix, the maneuver is the whole current step away: a step's
@@ -67,13 +75,21 @@ export function NavManeuverSlot() {
         lanesFor(upcomingIndex + 1),
       )
     : step?.lanes;
-  const showLanes = !!resolvedLanes?.length && approaching;
+  const showLanes = !!resolvedLanes?.length && approaching && !settingOff;
   // Preview the maneuver after this one only when it's both relevant (approaching)
   // and follows closely (a short gap), so back-to-back turns chain but far-apart
-  // ones don't.
+  // ones don't. At a stop on the way it is the way to go on from there.
   const showNextStep =
     !!nextStep &&
-    shouldPreviewNextStep(mode, speedMps, distanceToManeuver, nextStep.duration, nextStep.distance);
+    (settingOff ||
+      (approaching && step?.maneuver?.type === "arrive") ||
+      shouldPreviewNextStep(
+        mode,
+        speedMps,
+        distanceToManeuver,
+        nextStep.duration,
+        nextStep.distance,
+      ));
 
   // Signs take the colours of the country they stand in: the countries along
   // the route come from its map-match, and one reverse geocode of the origin
@@ -98,7 +114,7 @@ export function NavManeuverSlot() {
   return (
     <ManeuverBanner
       instruction={step.instruction}
-      distanceToManeuver={distanceToManeuver}
+      distanceToManeuver={settingOff ? undefined : distanceToManeuver}
       maneuver={stepManeuver(route?.steps ?? [], upcomingIndex)}
       nextInstruction={showNextStep ? nextStep?.instruction : undefined}
       nextManeuver={showNextStep ? stepManeuver(route?.steps ?? [], upcomingIndex + 1) : undefined}
