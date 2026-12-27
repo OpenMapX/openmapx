@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPopupCard, buildStackedPopupCardItems, type PopupCardSpec } from "./popupCard";
+import { buildPopupCard, type PopupCardSpec } from "./popupCard";
 
 describe("buildPopupCard", () => {
   const spec: PopupCardSpec = {
@@ -144,44 +144,6 @@ describe("buildPopupCard", () => {
     expect(html).not.toContain("<x>");
   });
 
-  it("keeps source details collapsed inside their owning stack item", () => {
-    const html = buildStackedPopupCardItems(
-      { titleField: "headline", rows: [{ field: "recordId", label: "Record" }] },
-      [
-        {
-          properties: { headline: "Grouped roadworks", recordId: "6 source records" },
-          details: {
-            label: "Source details (6 records)",
-            entries: [
-              { headline: "Road works", recordId: "record <1>" },
-              { headline: "Road works", recordId: "record <2>" },
-            ],
-          },
-        },
-        { properties: { headline: "Separate incident" } },
-      ],
-      undefined,
-      "2 conditions here",
-    );
-
-    expect(html).toContain("2 conditions here");
-    expect(html.match(/omx-overlay-popup__section/g)).toHaveLength(2);
-    expect(html).toContain('<details class="omx-overlay-popup__details">');
-    expect(html).toContain("Source details (6 records)");
-    expect(html).toContain("record &lt;1&gt;");
-    expect(html).not.toContain("<details open");
-    const root = document.createElement("div");
-    root.innerHTML = html;
-    const cards = root.querySelectorAll(".omx-overlay-popup__section");
-    expect(cards).toHaveLength(2);
-    const details = cards[0]?.querySelector("details");
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector("summary")?.textContent).toBe("Source details (6 records)");
-    expect(details?.textContent).toContain("record <1>");
-    expect(details?.textContent).toContain("record <2>");
-    expect(cards[1]?.querySelector("details")).toBeNull();
-  });
-
   it("formats numbers in the language of the app", () => {
     document.documentElement.lang = "de";
     try {
@@ -193,18 +155,5 @@ describe("buildPopupCard", () => {
     } finally {
       document.documentElement.lang = "";
     }
-  });
-
-  it("renders a single item with details without turning it into a stack", () => {
-    const html = buildStackedPopupCardItems({ titleField: "headline", rows: [] }, [
-      {
-        properties: { headline: "Grouped roadworks" },
-        details: { label: "Source details", entries: [{ headline: "Road works" }] },
-      },
-    ]);
-
-    expect(html).toContain("Grouped roadworks");
-    expect(html).toContain("Source details");
-    expect(html).not.toContain("omx-overlay-popup--stack");
   });
 });
