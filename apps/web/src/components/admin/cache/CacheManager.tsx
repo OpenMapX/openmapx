@@ -94,10 +94,9 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
     onSuccess: (result) => {
       showToast(t("cleared", { count: result.deleted }));
       setPreview(null);
+      setTarget(null);
       void qc.invalidateQueries({ queryKey: [...CACHE_QUERY_KEY, apiUrl] });
     },
-
-    onSettled: () => setTarget(null),
   });
 
   const namespaces = data?.namespaces ?? [];
@@ -247,7 +246,7 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
         confirmLabel={t("clear")}
         confirmColor="error"
         loading={clearMutation.isPending}
-        error={clearMutation.isError ? t("clearFailed") : null}
+        error={clearMutation.isError ? adminErrorText(clearMutation.error, t("clearFailed")) : null}
         onConfirm={() => {
           if (target) clearMutation.mutate(target);
         }}

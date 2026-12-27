@@ -295,9 +295,11 @@ describe("Activity generated SDK consumers", () => {
       "http://api.test/api/admin/jobs/cancel%20%2Fid/cancel?source=application",
     ]);
     expect(invalidate).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Cancel rejected");
     cancelSucceeds = true;
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["admin", "jobs"] }));
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(requests).toHaveLength(2);
   });
 

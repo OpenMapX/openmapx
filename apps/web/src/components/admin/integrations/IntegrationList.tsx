@@ -22,6 +22,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Menu from "@/components/ui/Menu";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 
@@ -132,12 +133,16 @@ export function IntegrationList() {
     });
     try {
       await admin.toggle(integrationId, enable);
-      void admin.refresh();
       if (owner.active) showToast(enable ? t("integrationEnabled") : t("integrationDisabled"));
-    } catch {
+    } catch (err) {
       if (owner.active)
-        setFailure({ owner, message: integrationId + " — " + t("operationFailed") });
+        setFailure({
+          owner,
+          message: `${integrationId} — ${adminErrorText(err, t("operationFailed"))}`,
+        });
     } finally {
+      // A refused reload can still have saved the switch.
+      void admin.refresh();
       if (owner.active)
         setTogglingState((prev) => {
           if (prev.owner !== owner) return prev;

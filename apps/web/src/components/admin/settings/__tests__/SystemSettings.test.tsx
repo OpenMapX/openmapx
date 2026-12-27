@@ -279,7 +279,7 @@ describe("SystemSettings focused sections", () => {
     fireEvent.change(input, { target: { value: "Example GmbH" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Legal" }));
 
-    await waitFor(() => expect(screen.getByText("Failed to save")).toBeInTheDocument());
+    expect(await screen.findByText("invalid")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Example GmbH")).toBeInTheDocument();
   });
 

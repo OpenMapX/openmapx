@@ -8220,8 +8220,10 @@
       "passwordPolicy": "Das Passwort erfüllt die Richtlinie dieser Instanz nicht.",
       "passwordTooLong": "Das Passwort überschreitet die Höchstlänge dieser Instanz.",
       "unauthorized": "Melden Sie sich erneut an, bevor Sie Konten verwalten.",
+      "secondFactorRequired": "Für die Kontoverwaltung ist eine neue Anmeldung mit Passwort und zweitem Faktor oder mit einem Passkey nötig.",
       "forbidden": "Sie sind nicht berechtigt, diese Kontoaktion auszuführen.",
       "userExists": "Ein Konto mit dieser E-Mail-Adresse existiert bereits.",
+      "invalidEmail": "Diese E-Mail-Adresse ist ungültig.",
       "requestFailed": "Die Kontoanfrage ist fehlgeschlagen. Bitte versuchen Sie es erneut."
     },
     "search": {

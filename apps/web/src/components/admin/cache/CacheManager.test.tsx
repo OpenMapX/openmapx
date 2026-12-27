@@ -177,6 +177,25 @@ describe("CacheManager", () => {
     expect(await screen.findByText("Pattern too broad")).toBeInTheDocument();
   });
 
+  it("keeps the dialog open with the reason of a failed clear, and forgets it on Cancel", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (url: unknown) =>
+      String(url).endsWith("/clear")
+        ? Response.json({ error: "Pattern refused" }, { status: 400 })
+        : Response.json(LIST_BODY),
+    );
+    render(<CacheManager />, { wrapper: createQueryWrapper() });
+    await user.click(nth(await screen.findAllByRole("button", { name: "Clear" }), 0));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Clear" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Pattern refused");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(nth(screen.getAllByRole("button", { name: "Clear" }), 1));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+
   it("refuses a malformed namespace list rather than rendering it", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ namespaces: [{ namespace: "int:geocoding", keyCount: -1 }] }),
