@@ -122,6 +122,8 @@ interface TracksResult {
   pageLimitReached: boolean;
 }
 
+const DAWARICH_TRACK_PAGE_CONCURRENCY = 6;
+
 function pageFeatures(page: DawarichTracksPage): DawarichTrackFeatureCollection["features"] {
   return page.data.features;
 }
@@ -270,23 +272,20 @@ export class TimelineDayService {
     range: DawarichRange,
   ): Promise<TracksResult> {
     const features: DawarichTrackFeatureCollection["features"] = [];
-    let page = 1;
-    while (page <= DAWARICH_LIMITS.maxTrackPages) {
-      let result: DawarichTracksPage;
-      try {
-        result = await client.getTracksPage(range, page, { overflowMode: "bounded-partial" });
-      } catch (error) {
-        return {
-          tracks: { type: "FeatureCollection", features },
-          unavailable: !(error instanceof DawarichClientError && error.kind === "page_limit"),
-          pageLimitReached: error instanceof DawarichClientError && error.kind === "page_limit",
-        };
-      }
+    if (DAWARICH_LIMITS.maxTrackPages < 1) {
+      return {
+        tracks: { type: "FeatureCollection", features },
+        unavailable: false,
+        pageLimitReached: true,
+      };
+    }
 
+    const applyPage = (result: DawarichTracksPage): TracksResult | null => {
+      const pageItems = pageFeatures(result);
       const remaining = DAWARICH_LIMITS.maxTrackFeaturesPerDay - features.length;
-      const accepted = pageFeatures(result).slice(0, Math.max(0, remaining));
+      const accepted = pageItems.slice(0, Math.max(0, remaining));
       features.push(...accepted);
-      if (accepted.length < pageFeatures(result).length) {
+      if (accepted.length < pageItems.length) {
         return {
           tracks: { type: "FeatureCollection", features },
           unavailable: false,
@@ -303,8 +302,56 @@ export class TimelineDayService {
           pageLimitReached: false,
         };
       }
-      page += 1;
+      return null;
+    };
+
+    const pageErrorResult = (error: unknown): TracksResult => ({
+      tracks: { type: "FeatureCollection", features },
+      unavailable: !(error instanceof DawarichClientError && error.kind === "page_limit"),
+      pageLimitReached: error instanceof DawarichClientError && error.kind === "page_limit",
+    });
+
+    let firstPage: DawarichTracksPage;
+    try {
+      firstPage = await client.getTracksPage(range, 1, { overflowMode: "bounded-partial" });
+    } catch (error) {
+      return pageErrorResult(error);
     }
+
+    const firstDone = applyPage(firstPage);
+    if (firstDone) return firstDone;
+
+    let targetEndPage = Math.min(firstPage.pagination.totalPages, DAWARICH_LIMITS.maxTrackPages);
+    let nextPage = 2;
+
+    while (nextPage <= targetEndPage) {
+      const waveEnd = Math.min(nextPage + DAWARICH_TRACK_PAGE_CONCURRENCY - 1, targetEndPage);
+      const wavePages: number[] = [];
+      for (let page = nextPage; page <= waveEnd; page += 1) {
+        wavePages.push(page);
+      }
+
+      const settled = await Promise.allSettled(
+        wavePages.map(async (page) =>
+          client.getTracksPage(range, page, { overflowMode: "bounded-partial" }),
+        ),
+      );
+
+      for (const outcome of settled) {
+        if (outcome.status === "rejected") {
+          return pageErrorResult(outcome.reason);
+        }
+        const done = applyPage(outcome.value);
+        if (done) return done;
+        targetEndPage = Math.min(
+          outcome.value.pagination.totalPages,
+          DAWARICH_LIMITS.maxTrackPages,
+        );
+      }
+
+      nextPage = waveEnd + 1;
+    }
+
     return {
       tracks: { type: "FeatureCollection", features },
       unavailable: false,

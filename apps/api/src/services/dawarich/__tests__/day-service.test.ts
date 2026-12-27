@@ -436,6 +436,144 @@ describe("TimelineDayService", () => {
     expect(trackUrls.some((url) => url.includes("page=21"))).toBe(false);
   });
 
+  it("fetches multi-page tracks in bounded concurrent waves and preserves ascending page order", async () => {
+    const totalPages = 14;
+    const allIds = Array.from({ length: totalPages }, (_, index) =>
+      trackIds(2, `wave-page-${index + 1}`),
+    ).flat();
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const { service, client } = harness();
+    client.getTimeline.mockResolvedValueOnce(timelineWithTrackIds(allIds));
+    client.getTracksPage.mockImplementation(async (_range, page) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      // Resolve higher pages slightly earlier to prove ascending page-order assembly.
+      await new Promise((resolve) => setTimeout(resolve, ((totalPages - page) % 6) * 5 + 5));
+      inFlight -= 1;
+      return {
+        data: { ...tracksPageFixture, features: trackFeatures(2, `wave-page-${page}`) },
+        pagination: { currentPage: page, totalPages, totalCount: totalPages * 2 },
+      };
+    });
+
+    const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+
+    expect(peakInFlight).toBe(6);
+    expect(client.getTracksPage).toHaveBeenCalledTimes(totalPages);
+    expect(day.warnings).toEqual([]);
+    expect(day.map.tracks.features.map((f) => f.properties.id)).toEqual(
+      allIds.map((id) => `journey-${id}`),
+    );
+  });
+
+  it("retains only the validated prefix before the first failing page in a wave", async () => {
+    const totalPages = 10;
+    const allIds = Array.from({ length: totalPages }, (_, index) =>
+      trackIds(2, `prefix-page-${index + 1}`),
+    ).flat();
+    const { service, client } = harness();
+    client.getTimeline.mockResolvedValueOnce(timelineWithTrackIds(allIds));
+    client.getTracksPage.mockImplementation(async (_range, page) => {
+      if (page === 4) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        throw new DawarichClientError("unavailable", 503);
+      }
+      if (page === 5) {
+        throw new DawarichClientError("page_limit");
+      }
+      return {
+        data: { ...tracksPageFixture, features: trackFeatures(2, `prefix-page-${page}`) },
+        pagination: { currentPage: page, totalPages, totalCount: totalPages * 2 },
+      };
+    });
+
+    const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+
+    // Wave 2 (pages 8..10) must never be requested after page 4 fails in wave 1.
+    expect(client.getTracksPage).toHaveBeenCalledTimes(7);
+    expect(day.warnings).toEqual(["TRACK_GEOMETRY_UNAVAILABLE"]);
+    expect(day.map.tracks.features.map((f) => f.properties.id)).toEqual(
+      [
+        ...trackIds(2, "prefix-page-1"),
+        ...trackIds(2, "prefix-page-2"),
+        ...trackIds(2, "prefix-page-3"),
+      ].map((id) => `journey-${id}`),
+    );
+  });
+
+  it("stops between waves once the per-day feature cap is exceeded", async () => {
+    const totalPages = 12;
+    const { service, client } = harness();
+    client.getTimeline.mockResolvedValueOnce(
+      timelineWithTrackIds([
+        ...trackIds(2500, "cap-page-1"),
+        ...trackIds(2500, "cap-page-2"),
+        ...trackIds(2500, "cap-page-3"),
+        ...trackIds(2500, "cap-page-4"),
+        ...trackIds(500, "cap-page-5"),
+      ]),
+    );
+    client.getTracksPage.mockImplementation(async (_range, page) => ({
+      data: { ...tracksPageFixture, features: trackFeatures(2500, `cap-page-${page}`) },
+      pagination: { currentPage: page, totalPages, totalCount: totalPages * 2500 },
+    }));
+
+    const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+
+    // Page 5 exceeds 10_000 inside wave 1 ([2..7]), so wave 2 ([8..12]) must not run.
+    expect(client.getTracksPage).toHaveBeenCalledTimes(7);
+    expect(day.map.tracks.features).toHaveLength(10_000);
+    expect(day.warnings).toEqual(["PARTIAL_TRACK_PAGE_LIMIT"]);
+  });
+
+  it("handles synchronous client throws inside a wave without leaking unhandled rejections", async () => {
+    const totalPages = 5;
+    const allIds = Array.from({ length: totalPages }, (_, index) =>
+      trackIds(2, `sync-throw-page-${index + 1}`),
+    ).flat();
+    const { service, client } = harness();
+    client.getTimeline.mockResolvedValueOnce(timelineWithTrackIds(allIds));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      client.getTracksPage.mockImplementation((_range, page) => {
+        if (page === 1) {
+          return Promise.resolve({
+            data: { ...tracksPageFixture, features: trackFeatures(2, "sync-throw-page-1") },
+            pagination: { currentPage: 1, totalPages, totalCount: totalPages * 2 },
+          });
+        }
+        if (page === 2) {
+          return new Promise((_resolve, reject) =>
+            setTimeout(() => reject(new DawarichClientError("unavailable", 503)), 10),
+          );
+        }
+        if (page === 3) {
+          throw new DawarichClientError("unavailable", 500);
+        }
+        return Promise.resolve({
+          data: { ...tracksPageFixture, features: trackFeatures(2, `sync-throw-page-${page}`) },
+          pagination: { currentPage: page, totalPages, totalCount: totalPages * 2 },
+        });
+      });
+
+      const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
+      expect(unhandled).toEqual([]);
+      expect(day.warnings).toEqual(["TRACK_GEOMETRY_UNAVAILABLE"]);
+      expect(day.map.tracks.features.map((f) => f.properties.id)).toEqual(
+        trackIds(2, "sync-throw-page-1").map((id) => `journey-${id}`),
+      );
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("degrades a real tracks page without an identifier instead of exposing its properties", async () => {
     const fetchJsonResponse = vi.fn(async (urlValue: string) => {
       const url = new URL(urlValue);
