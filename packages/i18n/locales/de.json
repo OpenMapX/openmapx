@@ -509,6 +509,7 @@
   "layers": {
     "baseUnavailable": "Diese Kartenebene ist nicht verfügbar. Die Standardkarte wird angezeigt.",
     "setupMap": "Keine Grundkarte eingerichtet. Bitte die Administration, in den Einstellungen eine Karte auszuwählen.",
+    "serverUnreachable": "Der Server antwortet nicht. Die Karte kann fehlen, bis die Verbindung wieder steht.",
     "imageryOverzoom": "Die Aufnahme ist über ihre ursprüngliche Auflösung hinaus vergrößert.",
     "layers": "Ebenen",
     "zoomInHint": "Ab Zoom {minZoom}",

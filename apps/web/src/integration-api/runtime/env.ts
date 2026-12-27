@@ -16,7 +16,8 @@ import type { MapConfig } from "@openmapx/core/map-config";
 export interface ClientEnv {
   imagery?: MapConfig["imagery"];
   localQueriesOnly?: boolean;
-  basemapUnavailable?: boolean;
+  /** Why no base map is certain to load: none is set up, or the server did not confirm one. */
+  basemapUnavailable?: "unconfigured" | "unconfirmed";
   legacyTileOverride?: boolean;
   basemapProvider?: "selfhosted" | "openfreemap" | "maptiler";
   basemapFallback?: {
@@ -97,7 +98,7 @@ export function buildClientEnv(
     localQueriesOnly,
     legacyTileOverride: Boolean(legacyTiles && legacyTiles !== mapConfig?.selfHostedTilesUrl),
     imagery: localQueriesOnly ? localImagery(mapConfig?.imagery) : mapConfig?.imagery,
-    basemapUnavailable: !hosted && !local,
+    basemapUnavailable: hosted || local ? undefined : mapConfig ? "unconfigured" : "unconfirmed",
     mapStyleUrl: hosted ? "" : LOCAL_STYLE_URL,
     tilesUrl,
     basemapProvider: hosted ? "openfreemap" : "selfhosted",
@@ -148,7 +149,7 @@ export function withdrawHostedSources(env: ClientEnv): ClientEnv {
     ...(env.basemapProvider === "selfhosted"
       ? {}
       : {
-          basemapUnavailable: true,
+          basemapUnavailable: "unconfirmed" as const,
           mapStyleUrl: LOCAL_STYLE_URL,
           tilesUrl: LOCAL_TILES_URL,
           basemapProvider: "selfhosted" as const,

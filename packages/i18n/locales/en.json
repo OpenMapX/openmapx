@@ -509,6 +509,7 @@
   "layers": {
     "baseUnavailable": "This map layer is unavailable. Showing the default map.",
     "setupMap": "No base map is configured. Ask the administrator to choose a map in Settings.",
+    "serverUnreachable": "The server is not answering. The map may be missing until the connection is back.",
     "imageryOverzoom": "Imagery enlarged beyond its native detail.",
     "layers": "Layers",
     "zoomInHint": "Zoom {minZoom}+",
