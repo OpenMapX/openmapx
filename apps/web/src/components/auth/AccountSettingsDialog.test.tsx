@@ -552,6 +552,7 @@ describe("AccountSettingsDialog credential actions", () => {
     expect(credentials.link).toHaveBeenCalledWith({
       provider: "openstreetmap",
       callbackURL: window.location.origin,
+      errorCallbackURL: `${window.location.origin}/?auth-step=connect%3Aopenstreetmap`,
       disableRedirect: true,
     });
   });
