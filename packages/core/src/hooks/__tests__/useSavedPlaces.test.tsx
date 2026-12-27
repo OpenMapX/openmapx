@@ -175,7 +175,10 @@ describe("saved query acquisition", () => {
     const { result, unmount } = renderHook(() => useImportPlaces(), { wrapper });
     try {
       await act(async () => {
-        await result.current.mutateAsync({ target: { listId: id }, places: [place] });
+        await result.current.mutateAsync({
+          target: { listId: id },
+          places: [{ name: "Cafe", lat: 52, lng: 13 }],
+        });
       });
       await waitFor(() => expect(read()).toMatchObject([{ name: "Cafe" }]));
     } finally {
