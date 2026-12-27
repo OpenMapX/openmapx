@@ -1236,7 +1236,7 @@ describe("transit refresh answers", () => {
     }
   });
 
-  it("keeps the current handle when only the captures were refreshed", async () => {
+  it("keeps the current handle and marks predictions stale after an empty capture refresh", async () => {
     const { context, session: before } = await awaitingRefresh();
     try {
       await context.coordinator.applyTransitRefresh(
@@ -1244,7 +1244,7 @@ describe("transit refresh answers", () => {
       );
       const session = await saved(context);
       expect(session.payload.refreshToken).toBe(FIXTURE_TOKEN);
-      expect(session.payload.refresh.status).toBe("ready");
+      expect(session.payload.refresh).toMatchObject({ status: "ready", outdated: true });
     } finally {
       await context.close();
     }
