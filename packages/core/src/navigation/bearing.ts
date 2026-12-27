@@ -18,6 +18,12 @@ export function angularDifference(a: number, b: number): number {
   return difference > 180 ? 360 - difference : difference;
 }
 
+/** Signed difference b − a in (−180, 180]: positive turns right. */
+export function turnBetween(a: number, b: number): number {
+  const d = ((((b - a) % 360) + 540) % 360) - 180;
+  return d === -180 ? 180 : d;
+}
+
 /** The eight compass points, clockwise from north, 45° apart. */
 export const COMPASS_POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type CompassPoint = (typeof COMPASS_POINTS)[number];

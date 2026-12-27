@@ -50,7 +50,6 @@ import type {
   TransitLegAlternative,
   TransitRentalInfo,
   TransitRoute,
-  TransitStep,
   TransitStop,
   TripFare,
   TripItinerary,
@@ -70,6 +69,7 @@ import {
   validateMotisLineReferenceEpoch,
   validateMotisRoutePatternEpoch,
 } from "./route-pattern-id.js";
+import { streetSteps } from "./street-steps.js";
 
 /**
  * The language asked for wherever a response is shown to people: boards, trips,
@@ -1150,25 +1150,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
         : leg.wheelchairAccessible === "NOT_ACCESSIBLE"
           ? false
           : undefined,
-    steps: leg.steps?.map((step): TransitStep => {
-      const coordinates = step.polyline?.points
-        ? decodePolyline(step.polyline.points, step.polyline.precision ?? 6)
-        : undefined;
-      return {
-        instruction: step.relativeDirection,
-        streetName: step.streetName || undefined,
-        coordinates: coordinates?.length ? coordinates : undefined,
-        fromLevel: step.fromLevel,
-        toLevel: step.toLevel,
-        distanceMeters: step.distance,
-        stairs: step.relativeDirection === "STAIRS",
-        elevator: step.relativeDirection === "ELEVATOR",
-        accessibility: step.accessRestriction ? "restricted" : "unknown",
-        accessRestriction: step.accessRestriction,
-        ascentMeters: step.elevationUp,
-        descentMeters: step.elevationDown,
-      };
-    }),
+    steps: streetSteps(leg),
     ascentMeters: leg.steps?.reduce((sum, step) => sum + (step.elevationUp ?? 0), 0),
     descentMeters: leg.steps?.reduce((sum, step) => sum + (step.elevationDown ?? 0), 0),
     tripId: isTransit && leg.tripId ? `${instance.prefix}${leg.tripId}` : undefined,

@@ -35,6 +35,7 @@ export {
   type CompassPoint,
   compassPoint,
   routeBearingAt,
+  turnBetween,
 } from "./bearing";
 export {
   type CarCamera,
