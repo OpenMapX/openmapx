@@ -91,3 +91,8 @@ export function upcomingManeuverIndex(currentStepIndex: number, stepCount: numbe
 export function travellerPosition({ snapped, strayed }: Pick<NavProgress, "snapped" | "strayed">) {
   return strayed?.coords ?? snapped;
 }
+
+/** The direction of travel. Beside the route the road's does not count, and it can be unknown. */
+export function travellerHeading({ bearing, strayed }: Pick<NavProgress, "bearing" | "strayed">) {
+  return strayed ? (strayed.heading ?? undefined) : bearing;
+}

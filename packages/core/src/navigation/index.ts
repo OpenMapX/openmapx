@@ -306,7 +306,12 @@ export {
   type TransitTickState,
   transitProgressFromTick,
 } from "./processTransitFix";
-export { computeProgress, travellerPosition, upcomingManeuverIndex } from "./progress";
+export {
+  computeProgress,
+  travellerHeading,
+  travellerPosition,
+  upcomingManeuverIndex,
+} from "./progress";
 export {
   extractTimeline,
   freshNavTickState,
