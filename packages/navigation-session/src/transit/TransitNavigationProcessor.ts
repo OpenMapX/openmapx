@@ -227,7 +227,8 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload,
       refresh: onRefreshFailed(
         refresh,
-        outcome.ok ? "rejected" : outcome.failure,
+        // An unusable stops-only answer never spent the itinerary token.
+        outcome.ok ? (outcome.capturesOnly ? "retryable" : "rejected") : outcome.failure,
         nowMs,
         !!session.payload.refreshToken,
       ),
