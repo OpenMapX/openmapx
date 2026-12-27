@@ -103,14 +103,14 @@ openmapx compose release
 openmapx compose release --status
 ```
 
-Keep the default services and Tachyon if you selected it. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known` and Data Manager. You can [configure transit](../guides/transit-engines.md) later.
+Keep the default services and Tachyon if you selected it. The effective list includes the API, web app, PostgreSQL, Valkey (`redis` and `redis-control`), Traefik, `well-known` and Data Manager. You can [configure transit](../guides/transit-engines.md) later.
 
 `compose release` pins the application images and generates the configuration. If the launcher and selected release differ, run the exact `openmapx --release sha256:… compose release` command it prints. Check that `--status` lists the selected images before proceeding. Use [Updates](./upgrading.md) for subsequent upgrades.
 
 Start the database and API before checking Data Manager. Dependencies start automatically. Omit `traefik` if you excluded it for an external proxy.
 
 ```bash
-openmapx services start postgis redis traefik api data-manager
+openmapx services start postgis redis redis-control traefik api data-manager
 openmapx services status
 curl -fsS http://127.0.0.1:4000/status
 ```

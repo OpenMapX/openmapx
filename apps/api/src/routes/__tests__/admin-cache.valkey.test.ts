@@ -34,6 +34,17 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await fixture?.stop();
       vi.doUnmock("../../redis");
     }, 30_000);
+    it("keeps the active clear fence out of the volatile eviction pool", async () => {
+      const { cacheInvalidation } = await import("../../services/cache-invalidation");
+      const key = "openmapx:cache-control:clears";
+      await client.zadd(key, 1, "abandoned");
+      await cacheInvalidation.invalidate([scope], async () => {
+        expect(await client.zcard(key)).toBe(1);
+        expect(await client.pttl(key)).toBe(-1);
+      });
+      expect(await client.exists(key)).toBe(0);
+    });
+
     it("previews Redis bracket globs without epochs, then deletes only matching application keys", async () => {
       const epochBefore = await client.get("openmapx:cache-control:epoch"),
         pattern = `${scope}:[ab]`;

@@ -25,6 +25,9 @@ interface InvalidationRedis {
 
 // Control metadata deliberately lives outside the disposable int:/cache: globs.
 const EPOCH_KEY = "openmapx:cache-control:epoch";
+// This single set must stay with cache writes for atomic fencing. Expire
+// members by score on begin/write. A key TTL would let volatile-lru evict
+// every active fence together while the cache is under pressure.
 const CLEAR_LEASES_KEY = "openmapx:cache-control:clears";
 const CLEAR_LEASE_MS = 30_000;
 const CLEAR_RENEW_MS = 10_000;
@@ -36,14 +39,12 @@ ${REDIS_NOW}
 local epoch = redis.call('INCR', KEYS[1])
 redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
 redis.call('ZADD', KEYS[2], now + ARGV[2], ARGV[1])
-redis.call('PEXPIRE', KEYS[2], ARGV[2])
 return epoch`;
 const RENEW_CLEAR = `-- renew-clear
 ${REDIS_NOW}
 local expiry = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expiry or tonumber(expiry) <= now then return 0 end
 redis.call('ZADD', KEYS[2], now + ARGV[2], ARGV[1])
-redis.call('PEXPIRE', KEYS[2], ARGV[2])
 return 1`;
 const FINISH_CLEAR = `-- finish-clear
 ${REDIS_NOW}
