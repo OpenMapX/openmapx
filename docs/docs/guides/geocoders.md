@@ -246,7 +246,7 @@ Rollback consumes the saved copy and pauses automatic updates for that file unti
 
 If a download or rollback was killed, it still holds Tachyon. Confirm that it no longer runs, [resolve the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) and repeat the command. Repeating a `download` fetches the current prebuilt index, which also replaces one that you built locally in the meantime, so check the dates and sources in `status` first.
 
-If all new files were already downloaded and checked, `status` says that an interrupted update is waiting. The next command that changes files first finishes installing them. It leaves an index alone that you replaced or removed in the meantime. A rollback then stops and names the index that is installed now, because the update also replaced the previous copy. Check `status` again and repeat the rollback if you still want it.
+If all new files were already downloaded and checked, `status` says that an interrupted update is waiting. The next command that changes files first finishes installing them. It checks them again and leaves out a damaged one, so the installed index stays. Repeat the download if the command reports this. It leaves an index alone that you replaced or removed in the meantime. A rollback then stops and names the index that is installed now, because the update also replaced the previous copy. Check `status` again and repeat the rollback if you still want it.
 
 If the files were not complete, the next command only removes them from `infra/docker/data/tachyon/.update`. If that directory contains anything else, the command stops and changes nothing. Move the directory out of `infra/docker/data/tachyon` and repeat the command.
 

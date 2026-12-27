@@ -309,13 +309,42 @@ function identity(file: Stats | undefined) {
 }
 
 /**
- * Moves a ready stage into place. Every step can be repeated and the stage goes
- * last, so the next command continues where a killed or failed one stopped.
+ * Drops from a ready stage what was damaged since its command ended, so that it
+ * neither replaces a working index nor vouches for one.
  */
-function publishStage(dir: string, stage: string) {
-  const checked = z
-    .record(z.string(), z.string())
-    .parse(JSON.parse(readFileSync(join(stage, readyFile), "utf8")));
+async function dropDamaged(dir: string, stage: string, cancel?: AbortSignal) {
+  const names = readdirSync(stage);
+  for (const code of new Set([...indexCodes(names), ...indexCodes(names, ".idx.sha256")])) {
+    const name = `${code}.idx`;
+    const staged = join(stage, name);
+    const waiting = names.includes(name);
+    // An index that is in place already has only its checksum here.
+    const file = waiting ? staged : join(dir, name);
+    const sha256 = names.includes(`${name}.sha256`) && readFileSync(`${staged}.sha256`, "utf8");
+    if (sha256 && regular(file) && (await sha256File(file, cancel)) === sha256) continue;
+    if (waiting) {
+      // A refresh gets an index later only if it is not listed as known.
+      rmSync(join(stage, planetFile), { force: true });
+      rmSync(staged);
+      log.warn(
+        `Did not install the downloaded ${name} because it is damaged. Repeat the download if it is missing or old`,
+      );
+    }
+    rmSync(`${staged}.sha256`, { force: true });
+  }
+  try {
+    planetCodes(stage);
+  } catch {
+    rmSync(join(stage, planetFile));
+  }
+}
+
+/**
+ * Moves a ready stage into place, where `checked` tells which file each index
+ * was meant to replace. Every step can be repeated and the stage goes last, so
+ * the next command continues where a killed or failed one stopped.
+ */
+function publishStage(dir: string, stage: string, checked: Record<string, string>) {
   for (const name of readdirSync(stage).filter((file) => file.endsWith(".idx"))) {
     const live = join(dir, name);
     const staged = join(stage, name);
@@ -343,23 +372,31 @@ function publishStage(dir: string, stage: string) {
 }
 
 /** Finishes an update that was ready when its command ended, or removes an unfinished one. Tells whether it finished one. */
-function finishInterrupted(dir: string, stage: string) {
+async function finishInterrupted(dir: string, stage: string, cancel?: AbortSignal) {
   const stat = lstatSync(stage, { throwIfNoEntry: false });
   if (!stat) return false;
+  const refusal = `${stage} is not what an interrupted Tachyon command leaves. Nothing was changed. Move it out of ${dir} and try again.`;
   const names = stat.isDirectory() ? readdirSync(stage) : [];
   if (
     !stat.isDirectory() ||
     names.some((name) => !stagedName.test(name) || !lstatSync(join(stage, name)).isFile())
   )
-    throw Error(
-      `${stage} is not what an interrupted Tachyon command leaves. Nothing was changed. Move it out of ${dir} and try again.`,
-    );
+    throw Error(refusal);
   if (!names.includes(readyFile)) {
     rmSync(stage, { recursive: true });
     return false;
   }
+  let checked: Record<string, string>;
+  try {
+    checked = z
+      .record(z.string(), z.string())
+      .parse(JSON.parse(readFileSync(join(stage, readyFile), "utf8")));
+  } catch {
+    throw Error(refusal);
+  }
   log.info("Finishing the interrupted Tachyon update.");
-  publishStage(dir, stage);
+  await dropDamaged(dir, stage, cancel);
+  publishStage(dir, stage, checked);
   return true;
 }
 
@@ -406,7 +443,7 @@ export async function changeTachyon(
   // The host lease admits one writer, so nobody else still uses this directory.
   const stage = join(dir, stageDirectory);
   // The update replaced the previous files that a rollback was meant to restore.
-  if (finishInterrupted(dir, stage) && action === "rollback")
+  if ((await finishInterrupted(dir, stage, cancel)) && action === "rollback")
     throw Error(
       `Nothing was rolled back. An interrupted update had to be completed first. Installed now: ${codes.map((code) => installedDate(dir, code)).join(", ")}. Check openmapx data tachyon status and repeat the command if you still want to roll back.`,
     );
@@ -475,7 +512,7 @@ export async function changeTachyon(
     } else {
       stageFile(`${readyFile}.new`, JSON.stringify(checked));
       renameSync(join(stage, `${readyFile}.new`), join(stage, readyFile));
-      publishStage(dir, stage);
+      publishStage(dir, stage, checked);
     }
     if (action === "rollback" || Object.keys(checked).length)
       log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");

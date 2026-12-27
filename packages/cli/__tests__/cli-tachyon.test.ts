@@ -315,6 +315,7 @@ const installed = () =>
   Object.fromEntries(
     readdirSync(live).map((name) => [name, readFileSync(join(live, name), "latin1")]),
   );
+const stored = (name: string) => readFileSync(join(live, name), "latin1");
 const refresh = () => changeTachyon(root, "refresh", []);
 
 it("installs everything or nothing when a worldwide download is killed at any step", async () => {
@@ -426,6 +427,76 @@ it("finishes an update whose last steps failed", async () => {
     "world.idx.sha256",
   ]);
 });
+
+it("installs only undamaged files of a killed update, and the next refresh gets the others", async () => {
+  writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const active = join(live, "lu.idx");
+  const staged = join(live, ".update", "lu.idx");
+  const old = shard("lu");
+  const lu = shard("lu", 4, ["BD-Adresses (CACLR), ACT Luxembourg (CC0)"]);
+  const seen = new Set<string>();
+  for (let count = 0; ; count += 1) {
+    rmSync(live, { recursive: true });
+    mkdirSync(live);
+    registry({ lu: old, world: shard("world") });
+    await changeTachyon(root, "download", ["planet"]);
+    const before = installed();
+    const published = { lu, nl: shard("nl"), world: shard("world") };
+    registry(published);
+    if (!(await killedAfter(count, refresh))) break;
+    if (!existsSync(join(live, ".update", "ready.json"))) continue;
+    const replaced = !existsSync(staged);
+    const enrolled = stored("lu.idx.sha256") !== before["lu.idx.sha256"];
+    writeFileSync(replaced ? active : staged, count % 2 ? "truncated" : Buffer.alloc(lu.length, 7));
+    vi.stubGlobal("fetch", () => {
+      throw Error("offline");
+    });
+    await expect(refresh()).rejects.toThrow("offline");
+    expect(existsSync(join(live, ".update"))).toBe(false);
+    expect(readFileSync(join(live, "nl.idx"))).toEqual(shard("nl"));
+    seen.add(`${replaced} ${enrolled}`);
+    if (enrolled) continue;
+    // The checksum still belongs to the file that this command had installed.
+    expect(stored("lu.idx.sha256")).toEqual(before["lu.idx.sha256"]);
+    if (replaced) continue;
+    expect(readFileSync(active)).toEqual(old);
+    registry(published);
+    await refresh();
+    expect(readFileSync(active)).toEqual(lu);
+    expect(readFileSync(join(live, "nl.idx"))).toEqual(shard("nl"));
+    expect(JSON.parse(stored(".planet.json"))).toEqual(["lu", "world", "nl"]);
+  }
+  expect([...seen]).toEqual(["false false", "true false", "true true"]);
+});
+
+it.each([
+  ["list of what it replaces", "ready.json", "{"],
+  ["selection", ".planet.json", "["],
+  ["checksum", "de.idx.sha256", "0123"],
+])(
+  "leaves the installed files alone when the %s of a killed update is damaged",
+  async (_, name, content) => {
+    registry({ de: shard("de"), world: shard("world") });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const active = join(live, "de.idx");
+    const update = join(live, ".update");
+    for (let count = 0; !existsSync(join(update, "ready.json")); count += 1) {
+      writeFileSync(active, shard("de", 3));
+      await killedAfter(count, () => changeTachyon(root, "download", ["planet"]));
+    }
+    writeFileSync(join(update, name), content);
+    vi.stubGlobal("fetch", () => {
+      throw Error("offline");
+    });
+    await expect(changeTachyon(root, "download", ["planet"])).rejects.toThrow(
+      name === "ready.json" ? "is not what an interrupted Tachyon command leaves" : "offline",
+    );
+    expect(readFileSync(active)).toEqual(shard("de", name === ".planet.json" ? 4 : 3));
+    expect(existsSync(join(live, ".planet.json"))).toBe(false);
+    if (name === "ready.json") expect(readdirSync(live).sort()).toEqual([".update", "de.idx"]);
+  },
+);
 
 it("touches no staging directory that it did not create", async () => {
   registry({ de: shard("de") });
