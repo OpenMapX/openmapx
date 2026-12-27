@@ -133,6 +133,42 @@ describe("findCategoryPlaces", () => {
     expect(places[0]?.coordinates[0]).toBeCloseTo(13.395, 4);
   });
 
+  it.each([
+    ["west", 179.95, 180.03],
+    ["east", -180.03, -179.95],
+  ])(
+    "finds the places on both sides of 180 degrees in a view that starts in the %s",
+    async (_side, west, east) => {
+      const view = { west, south: 0, east, north: 0.01 };
+      const adler = poi("pharmacy/pharmacy", "Adler", [179.98, 0.005]);
+      const lion = poi("pharmacy/pharmacy", "Löwen", [-179.985, 0.005]);
+      const away = poi("pharmacy/pharmacy", "Schwan", [-179.9, 0.005]);
+      const downloaded = [
+        [
+          area([adler], { ...view, west: 179.96, east: 179.999 }, "fiji"),
+          area([lion, away], { ...view, west: -179.999, east: -179.98 }, "samoa"),
+        ],
+        [area([adler, lion, away], { ...view, west: -180, east: 180 }, "both")],
+      ];
+      for (const areas of downloaded) {
+        const { resolver, isStored } = downloadedAreas(areas);
+        resolver.packageForCoordinate = ([lng]) =>
+          resolver.get(areas.find(({ bbox }) => lng >= bbox.west && lng <= bbox.east)?.id ?? "");
+        const { places, ...rest } = await findCategoryPlaces(
+          new OfflineNameIndex(resolver, isStored),
+          {
+            category: "pharmacies",
+            bbox: view,
+            locale: "de",
+            kindLabel: () => "",
+          },
+        );
+        expect(places.map(({ name }) => name).sort()).toEqual(["Adler", "Löwen"]);
+        expect(rest).toEqual({ total: 2, truncated: false, clipped: false, areas: "all" });
+      }
+    },
+  );
+
   it("stops when nobody waits any more, also after the last tile", async () => {
     const { resolver, isStored } = downloadedAreas([area([poi("pharmacy/pharmacy", "Adler")])]);
     const leave = new AbortController();

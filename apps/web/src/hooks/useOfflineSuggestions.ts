@@ -7,7 +7,7 @@ import { onOfflineAreaVisit } from "@/lib/offlineAreas/visits";
 import {
   type FoundNames,
   type OfflineNameIndex,
-  openOfflineNames,
+  reopenOfflineNames,
   searchNames,
 } from "@/lib/offlineSearch";
 
@@ -39,7 +39,7 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     const update = (next: OfflineSearchStatus) => {
       if (!signal.aborted) setStatus(next);
     };
-    const names = await openOfflineNames();
+    const names = await reopenOfflineNames();
     if (signal.aborted) return;
     if (names !== index) {
       setIndex(names);

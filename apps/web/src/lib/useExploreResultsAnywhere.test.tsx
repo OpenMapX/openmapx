@@ -12,8 +12,14 @@ const device = vi.hoisted(() => ({
   resolver: undefined as OfflinePackageResolver | undefined,
   isStored: async (_packageId: string) => false,
 }));
+/** Areas that another window has downloaded, which this one does not know of until it looks again. */
+const elsewhere = vi.hoisted(() => ({ areas: undefined as Partial<typeof device> | undefined }));
 vi.mock("@/lib/offlineAreas/runtime", () => ({
   ensureOfflinePackageRuntime: async () => device.resolver,
+  refreshOfflinePackageRuntime: async () => {
+    Object.assign(device, elsewhere.areas);
+    elsewhere.areas = undefined;
+  },
 }));
 vi.mock("@/lib/offlineAreas/packageStorage", () => ({
   createOfflinePackageStorage: () => ({
@@ -153,6 +159,18 @@ it("forgets the places of an area that goes, also while they are still being rea
   await waitFor(() => expect(result.current.device).toBe("no-areas"));
   await act(async () => finish());
   expect(result.current.device).toBe("no-areas");
+});
+
+it("finds the first area once another window has downloaded it", async () => {
+  Object.assign(device, { resolver: undefined, isStored: async () => false });
+  connection(false);
+  search("pharmacies");
+  const { result, names } = explore();
+  await waitFor(() => expect(result.current.device).toBe("no-areas"));
+
+  elsewhere.areas = downloadedAreas([BERLIN]);
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(names()).toEqual(["Adler-Apotheke"]));
 });
 
 it("lists stops as places, without the stops of the server", async () => {

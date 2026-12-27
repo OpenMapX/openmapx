@@ -62,6 +62,7 @@ const device = vi.hoisted(() => ({
   isStored: async (_packageId: string) => false,
 }));
 vi.mock("@/lib/offlineAreas/runtime", () => ({
+  refreshOfflinePackageRuntime: async () => {},
   ensureOfflinePackageRuntime: async () => device.resolver,
 }));
 vi.mock("@/lib/offlineAreas/packageStorage", () => ({

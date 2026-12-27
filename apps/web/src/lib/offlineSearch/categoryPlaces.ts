@@ -100,6 +100,14 @@ function intersection(a: BoundingBox, b: BoundingBox): BoundingBox | undefined {
   return west < east && south < north ? { west, south, east, north } : undefined;
 }
 
+/** The same box a number of degrees farther east. */
+const shifted = ({ west, south, east, north }: BoundingBox, degrees: number): BoundingBox => ({
+  west: west + degrees,
+  south,
+  east: east + degrees,
+  north,
+});
+
 const cornersOf = ({ west, south, east, north }: BoundingBox): LngLat[] => [
   [west, south],
   [east, south],
@@ -140,17 +148,20 @@ export async function findCategoryPlaces(
   // The map can show a copy of the world, beyond 180 degrees.
   const lng = (bbox.west + bbox.east) / 2;
   const middle: LngLat = [normalizeLongitude(lng), (bbox.south + bbox.north) / 2];
-  const shift = middle[0] - lng;
-  const view = { ...bbox, west: bbox.west + shift, east: bbox.east + shift };
+  const view = shifted(bbox, middle[0] - lng);
   const around = bboxAroundPoint(middle, REACH_M);
   const isNear = (position: LngLat) => haversineDistance(position, middle) <= REACH_M;
   let clipped = false;
   const wanted = (await index.areas()).flatMap((area) => {
-    const visible = intersection(view, area.bbox);
-    if (!visible) return [];
-    clipped ||= !cornersOf(visible).every(isNear);
-    const searched = intersection(visible, around);
-    return searched && isNear(closestTo(middle, searched)) ? [{ ...area, searched }] : [];
+    // Across 180 degrees the view goes on where the longitudes of the areas start again.
+    const parts = [0, 360, -360].flatMap((degrees) => {
+      const visible = intersection(view, shifted(area.bbox, degrees));
+      if (!visible) return [];
+      clipped ||= !cornersOf(visible).every(isNear);
+      const searched = intersection(visible, around);
+      return searched && isNear(closestTo(middle, searched)) ? [shifted(searched, -degrees)] : [];
+    });
+    return parts.length ? [{ ...area, parts }] : [];
   });
   const readers = new Map<string, Awaited<ReturnType<typeof index.tileReader>>>();
   for (const { packageId } of wanted) {
@@ -162,16 +173,17 @@ export async function findCategoryPlaces(
   }
   const readable = [...readers.keys()];
   let failed = wanted.length - readable.length;
-  for (const { packageId, searched, contributors, nameZoom } of wanted) {
+  for (const { packageId, parts, contributors, nameZoom } of wanted) {
     const reader = readers.get(packageId);
     if (!reader) continue;
     try {
-      for (const tile of tilesOf(searched, nameZoom)) {
+      for (const tile of parts.flatMap((part) => tilesOf(part, nameZoom))) {
         const bytes = await reader.tile(tile.z, tile.x, tile.y);
         signal?.throwIfAborted();
         if (!bytes) continue;
         for (const { id, kind, coordinates, names } of readTilePois(bytes, tile, isWanted)) {
-          if (places.has(id) || !isInside(coordinates, searched) || !isNear(coordinates)) continue;
+          if (places.has(id) || !isNear(coordinates)) continue;
+          if (!parts.some((part) => isInside(coordinates, part))) continue;
           // Where areas overlap, the others can have an older state of the place.
           if (index.areaShownAt(coordinates, readable) !== packageId) continue;
           const label = kindLabel(kind);

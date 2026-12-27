@@ -11,6 +11,7 @@ import {
   findCategoryPlaces,
   isOfflineCategory,
   openOfflineNames,
+  reopenOfflineNames,
   stopLabelKey,
 } from "@/lib/offlineSearch";
 import type { TileKind } from "@/lib/offlineSearch/tileNames";
@@ -48,7 +49,7 @@ const useServerGone = create(() => false);
 function useAreaIds(enabled: boolean) {
   const { data, refetch } = useQuery({
     queryKey: ["offline-areas"],
-    queryFn: async () => (await (await openOfflineNames())?.packageIds()) ?? [],
+    queryFn: async () => (await (await reopenOfflineNames())?.packageIds()) ?? [],
     enabled,
     networkMode: "always",
     staleTime: 0,
