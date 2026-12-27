@@ -154,7 +154,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
             reply.type("image/png");
             return reply.send(data);
           } catch (error) {
-            req.log.warn({ err: error, z, x, y }, "Thunderforest tile fetch failed");
+            req.log.warn({ err: error }, "Thunderforest tile fetch failed");
           }
         }
 
@@ -199,7 +199,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
           reply.type("image/png");
           return reply.send(data);
         } catch (error) {
-          req.log.warn({ err: error, z, x, y }, "CyclOSM fallback tile fetch failed");
+          req.log.warn({ err: error }, "CyclOSM fallback tile fetch failed");
           return reply.status(502).send({ error: "All cycling tile providers unavailable" });
         }
       } finally {
@@ -271,7 +271,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
           ),
         );
       } catch (error) {
-        req.log.warn({ err: error, z, x, y }, "Waymarked Trails tile fetch failed");
+        req.log.warn({ err: error }, "Waymarked Trails tile fetch failed");
         return reply.status(502).send({ error: "Waymarked Trails tile provider unavailable" });
       }
     },

@@ -23,7 +23,7 @@ const ORIGIN_FORM_QUERY_PATTERN = /(^|[\s("'])\/[^\s"'<>]*[?#][^\s"'<>]*/gu;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/giu;
 const EMAIL_PATTERN = /\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
 const SENSITIVE_KEY_PATTERN =
-  /(authorization|cookie|token|password|secret|apikey|credential|session|url|user.?id|email|challenge|nonce)/iu;
+  /(authorization|cookie|token|password|secret|api.?key|credential|session|url|user.?id|email|challenge|nonce)/iu;
 const URL_KEY_PATTERN = /url/iu;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -82,8 +82,13 @@ function truncateMessage(value: string): string {
   return output;
 }
 
+/** PostgreSQL refuses NUL in text and JSON, and half a surrogate pair in JSON. */
+function storableText(value: string): string {
+  return value.toWellFormed().replaceAll("\0", "\ufffd");
+}
+
 export function sanitizeLogString(value: string): string {
-  const withoutUrls = value
+  const withoutUrls = storableText(value)
     .replace(URL_PATTERN, "[redacted-url]")
     .replace(ORIGIN_FORM_QUERY_PATTERN, "$1[redacted-url]")
     .replace(BEARER_PATTERN, "Bearer [redacted]")
@@ -149,7 +154,36 @@ export function safeErrorClass(value: unknown): string {
   return typeof name === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name) ? name : "Error";
 }
 
+const DATABASE_ERROR_FIELDS = ["code", "constraint_name", "table_name", "column_name"] as const;
+
+/**
+ * Drizzle writes the values of a failed query into its message, and a trigger
+ * can put one into the database's own message. An error that is or wraps a
+ * failed query therefore keeps no message, only the code of the database and
+ * the names it gives. The query is told by its fields, because a second copy of
+ * Drizzle has a class of its own.
+ */
+function sanitizeQueryError(error: Error): Record<string, unknown> | undefined {
+  const output = plainObject();
+  output.name = safeErrorClass(error);
+  output.message = "Failed query";
+  let isQueryError = false;
+  let current: unknown = error;
+  for (let depth = 0; depth <= MAX_DEPTH && safeErrorClass(current) !== "NonError"; depth += 1) {
+    const field = (key: string): unknown => safeOwnDescriptor(current as Error, key)?.value;
+    isQueryError ||= typeof field("query") === "string" && Array.isArray(field("params"));
+    for (const key of DATABASE_ERROR_FIELDS) {
+      const value = field(key);
+      if (typeof value === "string" && /^\w{1,63}$/u.test(value)) output[key] = value;
+    }
+    current = field("cause");
+  }
+  return isQueryError ? output : undefined;
+}
+
 function sanitizeError(error: Error, sanitizePatterns: boolean): Record<string, unknown> {
+  const queryError = sanitizeQueryError(error);
+  if (queryError) return queryError;
   const output = plainObject();
   output.name = safeErrorClass(error);
   for (const key of ["message", "stack"] as const) {
@@ -253,10 +287,10 @@ function sanitizeObject(
               ? serializedSummary(descriptor.value)
               : undefined
           : undefined;
-      output[key] = externalSummary ?? REDACTED;
+      output[storableText(key)] = externalSummary ?? REDACTED;
       continue;
     }
-    output[key] =
+    output[storableText(key)] =
       "value" in descriptor ? sanitizeValue(descriptor.value, depth + 1, state) : REDACTED;
   }
   return output;

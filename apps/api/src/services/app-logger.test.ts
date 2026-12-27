@@ -410,6 +410,33 @@ describe("AppLogger persistence queue", () => {
     expect(persisted).toEqual(["recovered-3", "recovered-4", "follow-up-5"]);
   });
 
+  it("splits a batch the server refused, but not one it may have stored", async () => {
+    const refused = new Error("Failed query", {
+      cause: Object.assign(new Error("invalid byte sequence"), { code: "22021" }),
+    });
+    const connectionLost = new Error("Failed query", {
+      cause: Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" }),
+    });
+    const attempt = async (failure: unknown) => {
+      const persisted: string[] = [];
+      const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
+        if (entries.some((entry) => entry.message === "bad")) throw failure;
+        persisted.push(...entries.map((entry) => entry.message));
+      });
+      const logger = new AppLogger({ persistBatch });
+      for (const message of ["first", "second", "bad", "fourth", "last"]) {
+        logger.add({ level: "error", source: "api", message, time: 1 });
+      }
+      await logger.flushPersisted();
+      return { persisted, statements: persistBatch.mock.calls.length };
+    };
+
+    expect((await attempt(refused)).persisted).toEqual(["first", "second", "fourth", "last"]);
+    for (const failure of [connectionLost, null]) {
+      expect(await attempt(failure)).toEqual({ persisted: [], statements: 1 });
+    }
+  });
+
   it("enforces maxPersistQueue and emits a single overflow summary row in batch mode", async () => {
     const batches: string[][] = [];
     const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
@@ -451,6 +478,22 @@ describe("AppLogger persistence queue", () => {
       "(default, $1, $2, $3, $4, default), (default, $5, $6, $7, $8, default), (default, $9, $10, $11, $12, default)",
     );
     expect(executed[0]?.params).toHaveLength(12);
+  });
+
+  it("writes an entry with metadata to the database", async () => {
+    const params: unknown[] = [];
+    const database = drizzle(async (_query, values) => {
+      params.push(...values);
+      return { rows: [] };
+    });
+    const logger = new AppLogger({
+      persistBatch: (entries) => persistAppLogBatch(entries, database as unknown as typeof db),
+    });
+
+    logger.createPinoStream().write(JSON.stringify({ level: 50, msg: "failed", statusCode: 502 }));
+    await logger.flushPersisted();
+
+    expect(params).toEqual(["error", "platform", "failed", '{"statusCode":502}']);
   });
 });
 

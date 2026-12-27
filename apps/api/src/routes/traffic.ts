@@ -75,7 +75,7 @@ export const trafficRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget }> 
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : "Traffic tile request failed";
-        req.log.warn({ err: error, z, x, y }, "Traffic tile request failed");
+        req.log.warn({ err: error }, "Traffic tile request failed");
 
         if (message.includes("TOMTOM_TRAFFIC_KEY")) {
           return reply

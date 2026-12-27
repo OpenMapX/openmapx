@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { DrizzleQueryError } from "drizzle-orm";
 import pino from "pino";
 import { describe, expect, it, vi } from "vitest";
 import { createIntegrationLogger } from "./integration-logger.js";
@@ -100,6 +101,8 @@ describe("sanitizeLogMetadata", () => {
         PASSWORD: "fixture-password",
         clientSecret: "fixture-secret",
         apiKey: "fixture-api-key",
+        "X-Api-Key": "fixture-api-key",
+        api_key: "fixture-api-key",
         credentials: "fixture-credential",
         sessionId: "fixture-session",
         userId: "fixture-user",
@@ -116,6 +119,8 @@ describe("sanitizeLogMetadata", () => {
       PASSWORD: "[redacted]",
       clientSecret: "[redacted]",
       apiKey: "[redacted]",
+      "X-Api-Key": "[redacted]",
+      api_key: "[redacted]",
       credentials: "[redacted]",
       sessionId: "[redacted]",
       userId: "[redacted]",
@@ -297,6 +302,13 @@ describe("log string and Error sanitization", () => {
       expect(sanitized).not.toContain(marker);
   });
 
+  it("replaces characters PostgreSQL cannot store in messages, metadata keys and values", () => {
+    expect(sanitizeLogString("a\0b \ud83d c 👍")).toBe("a\ufffdb \ufffd c 👍");
+    expect(sanitizeLogMetadata({ "k\0": ["v\0", "half \udc4d"] })).toEqual({
+      "k\ufffd": ["v\ufffd", "half \ufffd"],
+    });
+  });
+
   it("caps a multibyte message by both characters and UTF-8 bytes", () => {
     const sanitized = sanitizeLogString("😀".repeat(2_048));
 
@@ -316,6 +328,49 @@ describe("log string and Error sanitization", () => {
     expect(output).toContain("[redacted-url]");
     for (const marker of [...PRIVATE_MARKERS, "fixture-error-token"])
       expect(output).not.toContain(marker);
+  });
+
+  it("keeps the values of a failed query and the message of the database out of the log", () => {
+    // What a second copy of Drizzle throws, which is no instance of our class.
+    class OtherQueryError extends Error {
+      constructor(
+        readonly query: string,
+        readonly params: unknown[],
+        cause: Error,
+      ) {
+        super(`Failed query: ${query}\nparams: ${params}`, { cause });
+      }
+    }
+    const query = 'insert into "privacy_request" values ($1, $2)';
+    const params = ["fixture-request", "fixture-actor"];
+    const refusedByTrigger = Object.assign(new Error("fixture-actor may not do this"), {
+      code: "23514",
+      constraint_name: "privacy_request_actor",
+      table_name: "privacy_request",
+      detail: "Failing row contains (fixture-request, fixture-actor).",
+    });
+    const failed = new DrizzleQueryError(query, params, refusedByTrigger);
+    const { logger, records } = capturePino();
+
+    for (const err of [
+      failed,
+      new OtherQueryError(query, params, refusedByTrigger),
+      new Error(`not recorded: ${failed.message}`, { cause: failed }),
+    ]) {
+      logger.error({ err }, "export failed: %s", err);
+    }
+
+    expect(records()).toHaveLength(3);
+    for (const { err, msg } of records()) {
+      expect(err).toEqual({
+        name: "Error",
+        message: "Failed query",
+        code: "23514",
+        constraint_name: "privacy_request_actor",
+        table_name: "privacy_request",
+      });
+      expect(msg).toBe(`export failed: ${JSON.stringify(err)}`);
+    }
   });
 
   it("returns only a bounded class label for errors and hostile values", () => {

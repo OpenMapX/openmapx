@@ -59,6 +59,16 @@ describe("GET /traffic/flow/:z/:x/:y.png", () => {
     expect(getFlowTile).toHaveBeenCalledWith(22, 4_194_303, 4_194_303, expect.any(AbortSignal));
   });
 
+  it("does not log which tile failed, as that is the area someone looked at", async () => {
+    getFlowTile.mockRejectedValue(new Error("fixture outage"));
+    const warn = vi.spyOn(app.log, "warn");
+
+    const response = await app.inject({ method: "GET", url: "/traffic/flow/3/4/2.png" });
+
+    expect(response.statusCode).toBe(502);
+    expect(warn.mock.calls.map(([fields]) => Object.keys(fields as object))).toEqual([["err"]]);
+  });
+
   it("aborts provider acquisition when a real client socket disconnects", async () => {
     if (!app.server.listening) await app.listen({ host: "127.0.0.1", port: 0 });
     const address = app.server.address() as AddressInfo;
