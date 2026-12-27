@@ -1,58 +1,45 @@
 import type { NavigationCoordinator } from "@openmapx/navigation-session";
-import { profileForSession } from "@openmapx/navigation-session";
 import { z } from "zod";
-import { createLocationDriver, setDebugLocationDriver } from "../location/createLocationDriver";
+import { setDebugLocationDriver } from "../location/createLocationDriver";
 import { profileFor } from "../location/profiles";
-import { foregroundCoordinator } from "../navigation/foregroundCoordinator";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { SimulatedLocationDriver } from "./SimulatedLocationDriver";
 
-let replay: SimulatedLocationDriver | null = null;
-/** The trip the replay has been driving, once it delivered a fix to one. */
-let drivenSessionId: string | null = null;
+/** The trip that the last replay was installed for, until the replay is removed. */
+let replayedSessionId: string | null = null;
 
 /** The trip a simulated drive is moving, if any: it has no real position to fall back on. */
 export function simulatedSessionId(): string | null {
-  return replay ? drivenSessionId : null;
+  return replayedSessionId;
+}
+
+/** Removes the replay. Its trip does not go on with the real position. */
+export async function stopTestDrive(): Promise<void> {
+  replayedSessionId = null;
+  await setDebugLocationDriver(null, { hostAutoDrive: true });
 }
 
 /**
- * Removes the replay. Installing it stopped the real location service, so a trip the
- * replay was not driving (one that stayed active because a simulated start failed)
- * gets the real service back.
- */
-export async function stopTestDrive(repository?: SessionRepository): Promise<void> {
-  if (!replay) return;
-  const driven = drivenSessionId;
-  replay = null;
-  drivenSessionId = null;
-  await setDebugLocationDriver(null, { hostAutoDrive: true });
-  const session = repository ? await repository.loadActive(Date.now()) : null;
-  if (session && session.status === "active" && session.sessionId !== driven)
-    await createLocationDriver()
-      .start(profileFor(profileForSession(session, Date.now())))
-      .catch(() => {});
-}
-/**
- * Replays a route through the shared coordinator's location batch port.
- * `autoStart` starts it now (a trip already running); otherwise the coordinator
- * starts it as the trip's location driver.
+ * Makes a replay of a trip's route the location driver. Its fixes go through
+ * the location batch port of the coordinator that owns navigation at that
+ * moment, because the phone app can be opened and closed during the drive.
  */
 async function installReplay(
   geometry: readonly (readonly [number, number])[],
-  coordinator: NavigationCoordinator,
+  sessionId: string,
+  owner: () => Promise<NavigationCoordinator>,
   repository: SessionRepository,
-  options: { hostAutoDrive: boolean; autoStart: boolean },
-): Promise<void> {
-  await stopTestDrive(repository);
-  const next = new SimulatedLocationDriver(geometry, async (fix) => {
+  options: { hostAutoDrive: boolean },
+): Promise<SimulatedLocationDriver> {
+  replayedSessionId = sessionId;
+  const replay = new SimulatedLocationDriver(geometry, async (fix) => {
     const active = await repository.loadActive(Date.now());
-    if (active?.kind !== "ground" || active.status !== "active") {
-      await stopTestDrive(repository);
+    if (active?.sessionId !== sessionId || active.status !== "active") {
+      // The trip that took its place may have a replay of its own by now.
+      if (replayedSessionId === sessionId) await stopTestDrive();
       return;
     }
-    drivenSessionId = active.sessionId;
-    await (foregroundCoordinator(repository.instance) ?? coordinator).handleLocationBatch({
+    await (await owner()).handleLocationBatch({
       locations: [
         {
           timestamp: fix.timestampMs,
@@ -66,21 +53,13 @@ async function installReplay(
       ],
     });
   });
-  replay = next;
-  await setDebugLocationDriver(next, { hostAutoDrive: options.hostAutoDrive });
-  if (options.autoStart)
-    await next.start({
-      accuracy: "navigation",
-      timeIntervalMs: 1000,
-      distanceIntervalMeters: 0,
-      activityType: "automotive-navigation",
-      pausesUpdatesAutomatically: false,
-    });
+  await setDebugLocationDriver(replay, options);
+  return replay;
 }
 
 /** Development builds: replay the running trip from the car's Test drive action. */
 export async function startTestDrive(
-  coordinator: NavigationCoordinator,
+  owner: () => Promise<NavigationCoordinator>,
   repository: SessionRepository,
 ): Promise<void> {
   if (!__DEV__) return;
@@ -90,24 +69,23 @@ export async function startTestDrive(
     .object({ geometry: z.array(z.tuple([z.number(), z.number()])) })
     .safeParse(session.payload.startPackage.route);
   if (!route.success) return;
-  await installReplay(route.data.geometry, coordinator, repository, {
+  const replay = await installReplay(route.data.geometry, session.sessionId, owner, repository, {
     hostAutoDrive: false,
-    autoStart: true,
   });
+  // The trip is already under way, so nothing else starts its driver.
+  await replay.start(profileFor("driving"));
 }
 
 /**
  * Android Auto's test-drive mode (`onAutoDriveEnabled`, NF-7): the trip about to start
- * drives itself along `geometry`. Installed before the start, so the coordinator starts
- * the replay instead of the real location service.
+ * drives itself along `geometry`. Installed right before the coordinator starts the
+ * trip's location, so it starts the replay instead of the real location service.
  */
 export async function prepareAutoDrive(
   geometry: readonly (readonly [number, number])[],
-  coordinator: NavigationCoordinator,
+  sessionId: string,
+  owner: () => Promise<NavigationCoordinator>,
   repository: SessionRepository,
 ): Promise<void> {
-  await installReplay(geometry, coordinator, repository, {
-    hostAutoDrive: true,
-    autoStart: false,
-  });
+  await installReplay(geometry, sessionId, owner, repository, { hostAutoDrive: true });
 }

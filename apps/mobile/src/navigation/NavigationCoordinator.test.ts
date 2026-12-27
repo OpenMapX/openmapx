@@ -1021,6 +1021,38 @@ describe("a trip started from the car", () => {
       await h.close();
     }
   });
+  it("prepares the location between the previous trip's stream and its own", async () => {
+    const h = await harness({ appActive: false, permission: "background" });
+    try {
+      const { sessionId } = named(await startFromCar(h));
+      h.effectLog.length = 0;
+      const prepareLocation = jest.fn(async (id: string) => void h.effectLog.push(`prepare ${id}`));
+      const refused = await startFromCar(h, { prepareLocation });
+      expect(code(refused)).toBe("session-active");
+      expect(prepareLocation).not.toHaveBeenCalled();
+      const replaced = await startFromCar(h, { replaceSessionId: sessionId, prepareLocation });
+      expect(
+        h.effectLog.filter((entry) => entry.startsWith("driver") || entry.startsWith("prepare")),
+      ).toEqual(["driver.stop", `prepare ${named(replaced).sessionId}`, "driver.start"]);
+    } finally {
+      await h.close();
+    }
+  });
+  it("starts no location service for a trip whose location could not be prepared", async () => {
+    const h = await harness({ appActive: false, permission: "background" });
+    try {
+      const failed = await startFromCar(h, {
+        prepareLocation: async () => {
+          throw new Error("no replay");
+        },
+      });
+      expect(code(failed)).toBe("driver-start-failed");
+      expect(h.effectLog).not.toContain("driver.start");
+      expect(await h.repository.loadActive(NOW)).toBeNull();
+    } finally {
+      await h.close();
+    }
+  });
   it.each([1, 2])(
     "preserves the current trip when a replacement loses authority during permission check %i",
     async (at) => {

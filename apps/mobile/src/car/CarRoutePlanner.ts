@@ -38,7 +38,7 @@ export function carPlanError(error: unknown): CarPlanError {
 
 /** Starts a trip from the car, and stores it with the trips of the selected server. */
 export type StartCarTrip = (
-  start: Omit<CarTripStart, "commit" | "canStartLocation">,
+  start: Omit<CarTripStart, "commit" | "canStartLocation" | "prepareLocation">,
 ) => Promise<TripReply>;
 
 /** Network work runs outside the coordinator queue and loses authority on stop/supersede. */
@@ -173,10 +173,6 @@ export class CarRoutePlanner {
         })),
       };
     });
-  }
-  /** The geometry a start of candidate `index` would drive. */
-  candidateGeometry(index: number) {
-    return this.candidates[index]?.route.geometry ?? null;
   }
   async start(index: number, replaceSessionId?: string, authorized: () => boolean = () => true) {
     const candidate = this.candidates[index];

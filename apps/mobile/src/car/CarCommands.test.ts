@@ -31,10 +31,6 @@ jest.mock("./CarRoutePlanner", () => ({
     plan: mockPlan,
     start: mockStart,
     cancel: jest.fn(),
-    candidateGeometry: () => [
-      [13.41, 52.52],
-      [13.38, 52.52],
-    ],
     previewRoutes: () => [
       {
         coordinates: [
@@ -54,6 +50,7 @@ jest.mock("./CarRoutePlanner", () => ({
 
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { AUTO_DRIVE_ORIGIN, CarCommands } from "./CarCommands";
+import { CarRoutePlanner } from "./CarRoutePlanner";
 import type { NativeCar } from "./nativeCar";
 
 function native() {
@@ -255,74 +252,37 @@ describe("Android Auto test-drive mode", () => {
     distanceMeters: 2500,
   };
 
-  test("plans from Berlin and replays the started route, whatever the phone's state", async () => {
+  /** The commands, and what they ask for when their planner starts a trip. */
+  const startable = (car: NativeCar) => {
+    const startTrip = jest.fn();
+    const c = new CarCommands(car, "https://openmapx.com", "https://openmapx.com", startTrip);
+    const plannerStarts = (CarRoutePlanner as jest.Mock).mock.calls.at(-1)?.[1];
+    return { c, startTrip, plannerStarts };
+  };
+
+  test("plans from Berlin and simulates the trip, whatever the phone's state", async () => {
     const { car, results } = native();
     (car.startEligible as jest.Mock).mockResolvedValue(false);
-    const prepare = jest.fn(async () => {});
-    const stop = jest.fn(async () => {});
-    const c = new CarCommands(
-      car,
-      "https://openmapx.com",
-      "https://openmapx.com",
-      async () => {
-        throw new Error("unused");
-      },
-      prepare,
-      stop,
-    );
+    const { c, startTrip, plannerStarts } = startable(car);
     expect(await c.handle("auto-drive")).toBe(true);
     mockPlan.mockResolvedValue([route]);
     await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
     expect(mockPlan).toHaveBeenCalledWith(destination, mockPreferences, AUTO_DRIVE_ORIGIN);
     mockStart.mockResolvedValue({ type: "session.started", payload: {} });
     await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
-    expect(prepare).toHaveBeenCalledWith([
-      [13.41, 52.52],
-      [13.38, 52.52],
-    ]);
     expect(results.at(-1)).toEqual({ started: true });
-    expect(stop).not.toHaveBeenCalled();
+    plannerStarts("trip");
+    expect(startTrip).toHaveBeenCalledWith("trip", true);
   });
 
-  test("removes the replay when the start fails", async () => {
+  test("ordinary sessions never simulate and plan from the phone's position", async () => {
     const { car } = native();
-    const stop = jest.fn(async () => {});
-    const c = new CarCommands(
-      car,
-      "https://openmapx.com",
-      "https://openmapx.com",
-      async () => {
-        throw new Error("unused");
-      },
-      async () => {},
-      stop,
-    );
-    await c.handle("auto-drive");
-    mockPlan.mockResolvedValue([route]);
-    await c.handle(planCommand);
-    mockStart.mockResolvedValue({ type: "native.error", payload: { code: "session-active" } });
-    await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
-    expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  test("ordinary sessions never replay and plan from the phone's position", async () => {
-    const { car } = native();
-    const prepare = jest.fn(async () => {});
-    const c = new CarCommands(
-      car,
-      "https://openmapx.com",
-      "https://openmapx.com",
-      async () => {
-        throw new Error("unused");
-      },
-      prepare,
-    );
+    const { c, startTrip, plannerStarts } = startable(car);
     mockPlan.mockResolvedValue([route]);
     await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
     expect(mockPlan).toHaveBeenCalledWith(destination, mockPreferences, undefined);
-    mockStart.mockResolvedValue({ type: "session.started", payload: {} });
-    await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
-    expect(prepare).not.toHaveBeenCalled();
+    plannerStarts("trip");
+    expect(startTrip).toHaveBeenCalledWith("trip", false);
   });
 });
 
@@ -492,25 +452,14 @@ it.each(["disconnect", "destinations-changed", "select", "plan", "cancel"])(
     expect(mockStart).not.toHaveBeenCalled();
   },
 );
-it("tears down a prepared simulation if the credited document changes before submission", async () => {
+it("does not start once the credited document has changed", async () => {
   const { car } = native();
-  const stop = jest.fn(async () => {});
-  const c = new CarCommands(
-    car,
-    "",
-    "",
-    jest.fn(),
-    async () => {
-      (car.creditsCurrent as jest.Mock).mockReturnValue(false);
-    },
-    stop,
-  );
+  const c = commands(car);
   mockPlan.mockResolvedValue([shortRoute]);
-  await c.handle("auto-drive");
   await c.handle(planCommand);
+  (car.creditsCurrent as jest.Mock).mockReturnValue(false);
   await c.handle(startCommand);
   expect(mockStart).not.toHaveBeenCalled();
-  expect(stop).toHaveBeenCalledTimes(1);
 });
 
 it("does not deliver an unsupported route or signed trip metadata through a preview", async () => {

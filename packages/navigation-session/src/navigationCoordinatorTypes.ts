@@ -143,6 +143,11 @@ export interface CarTripStart {
     valid: () => boolean,
     nowMs: number,
   ): Promise<boolean>;
+  /**
+   * Prepares the source of the trip's positions, once the trip is stored and
+   * the one before it has let go of the location. If it fails, so does the start.
+   */
+  prepareLocation?(sessionId: string): Promise<void>;
 }
 
 /** Shared session-lifecycle operations owned by `NavigationCoordinator`. */
