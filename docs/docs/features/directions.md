@@ -67,6 +67,8 @@ The banner shows your next maneuver. Watch for exit numbers, lane guidance and p
 
 **Speed-camera alerts** are off by default. You can turn them on in the navigation settings. OpenMapX checks the countries along your route as you approach a camera. Alerts stay off where warnings are restricted and may be skipped near a border or when the map cannot reliably identify the countries along that stretch.
 
+On a trip with stops, the banner and the voice announce each stop in English and German, with its side of the road if the routing engine reports it. This needs an engine that names the arrival at each stop, which BRouter does not.
+
 When you drive and your instance can route with current traffic speeds, OpenMapX plans again from your position about every five minutes. It updates the arrival time and offers another road if that has become much faster. The offers need OpenMapX on the screen, and you can turn them off in the navigation settings.
 
 <span id="3d-navigation" />Use the navigation menu to adjust voice guidance, timing and screen wake settings. Pan to look ahead and recenter to follow your position again. On a trip with stops, **Stops** lists the ones ahead with their distance and arrival time. Remove a stop there to drive on without it. Arrival times include the visits you planned on the way. **Overview** shows the whole route north-up. **3D view** brings the camera closer on driving and motorcycle trips and remembers your choice.
