@@ -438,7 +438,7 @@ describe("batched feed_state persistence", () => {
 
   it("scrubs secrets, deduplicates keys, and preserves failure counter semantics in batched validation writes", async () => {
     await recordValidateOutcomes([
-      { region: "de", name: "vbb", ok: true, message: "missing feed_info.txt" },
+      { region: "de", name: "vbb", ok: false, message: "missing feed_info.txt" },
       {
         region: "de",
         name: "vbb",
@@ -468,13 +468,46 @@ describe("batched feed_state persistence", () => {
         validationStatus: "error",
         validationMessage: "https://example.org/gtfs failed",
         status: "failed",
-        consecutiveFailures: 1,
+        consecutiveFailures: 2,
       },
     ]);
     expect(is(failUpsert?.set.consecutiveFailures, SQL)).toBe(true);
     expect(JSON.stringify(state.upserts.map((u) => u.values))).not.toMatch(
       /secret-pass|secret-tok/,
     );
+  });
+
+  it("counts repeated outcomes of a feed as if they were written one after the other", async () => {
+    const outcomes = (name: string, results: boolean[]) =>
+      results.map((ok) => ({ region: "de", name, ok }));
+    await recordValidateOutcomes([
+      ...outcomes("ok-then-failed", [false, true, false]),
+      ...outcomes("failed-twice", [false, false]),
+      ...outcomes("failed-then-ok", [false, true]),
+    ]);
+
+    // One row per feed, so a failing statement cannot leave a feed half recorded.
+    const written = state.upserts.map(({ values, set }) => ({
+      rows: (values as Array<Record<string, unknown>>).map((row) => [
+        row.name,
+        row.status,
+        row.consecutiveFailures,
+      ]),
+      count: new PgDialect().sqlToQuery(set.consecutiveFailures as SQL).sql,
+    }));
+    expect(written).toEqual([
+      {
+        rows: [
+          ["ok-then-failed", "failed", 1],
+          ["failed-then-ok", "active", 0],
+        ],
+        count: "excluded.consecutive_failures",
+      },
+      {
+        rows: [["failed-twice", "failed", 2]],
+        count: expect.stringMatching(/"consecutive_failures" \+ excluded\.consecutive_failures$/),
+      },
+    ]);
   });
 
   it("normalizes case and deduplicates promoted sources before batching", async () => {
