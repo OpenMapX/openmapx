@@ -174,14 +174,17 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
       return reply.status(400).send({ error: UNPROBED_MESSAGE });
     }
 
-    const passed = results.every((r) => r.status === "up");
+    // A failure counts before a check that could not run for want of configuration.
+    const failing =
+      results.find((r) => r.status === "down") ?? results.find((r) => r.status !== "up");
+    const shown = failing ?? primary;
     return {
-      ok: passed,
+      ok: !failing,
       integrationId,
       key: (request.body as { key?: string })?.key ?? null,
-      status: passed ? "up" : primary.status,
-      responseTime: primary.responseTime,
-      error: results.find((r) => r.error)?.error ?? null,
+      status: shown.status,
+      responseTime: shown.responseTime,
+      error: shown.error ?? null,
     };
   });
 }

@@ -195,6 +195,11 @@ vi.mock("../../services/integration-credential-status", async (original) => {
     latestIntegrationApplication: async () => null,
   };
 });
+// Every probe that reaches the network succeeds.
+vi.mock("@openmapx/core/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core/server")>()),
+  safeFetchStatus: async () => ({ status: 200 }),
+}));
 // Health services
 const mockGetCachedHealthStatus = vi.fn().mockReturnValue(null);
 const mockExecuteIntegrationHealthCheck = vi.fn().mockResolvedValue([]);
@@ -218,6 +223,7 @@ vi.mock("../../services/integration-health.js", async (importOriginal) => ({
 const mockTimeline = vi.fn().mockResolvedValue([]);
 vi.mock("../../services/health-history.js", () => ({
   getTimeline: (...args: unknown[]) => mockTimeline(...args),
+  recordHealthResult: async () => {},
 }));
 
 // Secrets
@@ -900,6 +906,45 @@ describe("actual integration producers through generated SDK", () => {
       expect((await sdk.getAdminIntegration(hosted.id, { client })).data).toMatchObject(expected);
     } finally {
       mockGetCachedHealthStatus.mockReturnValue(null);
+      await app.close();
+    }
+  });
+
+  it("fails the credential test when one of the checks throws", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const health = await vi.importActual<typeof import("../../services/integration-health.js")>(
+      "../../services/integration-health.js",
+    );
+    const { app, client } = await wire();
+    const integration = {
+      ...MOCK_INTEGRATION,
+      id: "throwing-check",
+      manifest: {
+        ...MOCK_INTEGRATION.manifest,
+        healthCheck: [
+          { name: "Account", type: "http", url: "https://account.example.org/" },
+          { name: "Engine", type: "tcp", url: "not a valid url :::" },
+        ],
+      },
+    };
+    mockGetIntegration.mockReturnValue(integration);
+    mockExecuteIntegrationHealthCheck.mockImplementationOnce(health.executeIntegrationHealthCheck);
+    try {
+      const tested = await sdk.testAdminIntegrationCredentials(
+        integration.id,
+        { key: "apiKey" },
+        { client },
+      );
+      expect(tested).toMatchObject({
+        status: 200,
+        data: {
+          ok: false,
+          status: "down",
+          error: expect.stringContaining("failed unexpectedly"),
+        },
+      });
+      expect(health.getCachedHealthStatus("throwing-check:Account")?.status).toBe("up");
+    } finally {
       await app.close();
     }
   });
