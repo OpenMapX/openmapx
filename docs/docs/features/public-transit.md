@@ -16,7 +16,7 @@ When timetable data is at least two minutes old, look for its age on the journey
 
 A timetable can be available without live departures, prices or accessible routes. Your instance may send the trip to a [hosted planner](../guides/transit-engines.md). Confirm important connections with the transport operator.
 
-To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. The phone app cannot save files yet. Use OpenMapX in the phone's browser for this.
+To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. In the phone app, [choose where to save the file](../overview/using-openmapx.md#save-files-from-the-phone-app) first.
 
 ### Route options
 

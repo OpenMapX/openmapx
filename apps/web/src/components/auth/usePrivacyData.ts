@@ -14,6 +14,9 @@ import {
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadFile } from "@/lib/downloadFile";
+import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
+import { stopsLoadingInApp } from "@/lib/mobile/saveInApp";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 
 /** Set before the fresh sign-in so the download continues on return. It holds
  * only a timestamp and whether the one retry has happened, and expires with
@@ -56,8 +59,26 @@ function filenameFrom(response: Response): string {
   return match?.[1] ?? "openmapx-data-export.zip";
 }
 
-async function saveResponse(response: Response): Promise<void> {
-  downloadFile(await response.blob(), filenameFrom(response));
+/** Null when the app stops loading the file, because it cannot save it there. */
+async function readFile(response: Response, signal: AbortSignal): Promise<Blob | null> {
+  if (!isInstalledShell() || !response.body) return response.blob();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(chunks, { type: response.headers.get("content-type") ?? "" });
+    size += value.byteLength;
+    if (stopsLoadingInApp(size, signal)) {
+      void reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
+async function saveResponse(response: Response, signal: AbortSignal): Promise<void> {
+  const file = await readFile(response, signal);
+  if (file) await downloadFile(file, filenameFrom(response), signal);
 }
 
 /**
@@ -105,6 +126,7 @@ export function usePrivacyData() {
     async (retry = false) => {
       setBusy("export");
       setError(null);
+      const signal = fileSaveSignal();
       try {
         const response = await requestPrivacyExport("access_and_portability");
         if (response.status === 401) {
@@ -139,7 +161,7 @@ export function usePrivacyData() {
           }
         }
         if (!response.ok) throw new Error("export failed");
-        await saveResponse(response);
+        await saveResponse(response, signal);
         if (retry) writePendingExport(null);
       } catch {
         if (retry) writePendingExport(null);

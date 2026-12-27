@@ -1,6 +1,6 @@
 # Web / native protocol matrix
 
-The shell and the web client both use protocol 6. The page negotiates it on every load. Intake also requires the `nativeIntake` capability and native offline map storage requires `nativeArchiveStore`. An incompatible pairing disables native navigation and prevents a second browser engine from taking over. **Start** identifies which side needs an update when the supported versions establish it. This matrix covers source behavior. Check deployed versions separately.
+The shell and the web client both use protocol 6. The page negotiates it on every load. Intake also requires the `nativeIntake` capability and native offline map storage requires `nativeArchiveStore`. On Android, saving files requires `fileSave`. An incompatible pairing disables native navigation and prevents a second browser engine from taking over. **Start** identifies which side needs an update when the supported versions establish it. This matrix covers source behavior. Check deployed versions separately.
 
 ## Where this is enforced
 
@@ -53,6 +53,8 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
       browser voice, and no browser session record appears.
 - [ ] Reload during an intake chunk transfer: content remains pending,
       stale replies do not reach the next document, and explicit import can retry.
+
+- [ ] Save an exported route, cancel a second one and save a third over the first. Check the notice after cancelling and open the saved files. On Android, reload during a transfer and check that the next export still works. Pair the page with an app that lacks `fileSave` and check that it asks for an update.
 
 - [ ] Upgrade and downgrade with one supported area and one newer download on the same server. Confirm the latter retains its size and cannot serve tiles, be resumed or be silently replaced. Restore the newer reader, use **Check again**, and check that the original bytes still open. Repeat with missing metadata, a partial file and a second server. Confirm removal targets only the selected entry and fails if a download changes during confirmation.
 

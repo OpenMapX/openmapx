@@ -1,5 +1,8 @@
 import { ApiNativeDownloadUnavailableError } from "@openmapx/core";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { downloadFile } from "../downloadFile";
+import { isInstalledShell } from "../mobile/mobileShellEnvironment";
+import { stopsLoadingInApp } from "../mobile/saveInApp";
 
 export interface DownloadSink {
   write(chunk: Uint8Array, signal: AbortSignal): Promise<void>;
@@ -59,6 +62,8 @@ type PickerWindow = Window & {
 export function fileSinkSupported(): boolean {
   return (
     typeof window !== "undefined" &&
+    // The phone app's web view opens a picker of existing files for it.
+    !isInstalledShell() &&
     typeof (window as PickerWindow).showSaveFilePicker === "function"
   );
 }
@@ -111,15 +116,19 @@ export async function createFileSink(filename: string): Promise<DownloadSink> {
  * when they are complete. Used where no file picker is available. */
 export function createBlobSink(filename: string, mediaType: string): DownloadSink {
   let chunks: Uint8Array[] = [];
+  let size = 0;
+  const session = fileSaveSignal();
   return {
     async write(chunk, signal) {
       signal.throwIfAborted();
+      size += chunk.byteLength;
+      if (stopsLoadingInApp(size, session)) throw Error("The app cannot save the file");
       chunks.push(chunk.slice());
     },
     async close() {
       const file = new Blob(chunks as BlobPart[], { type: mediaType });
       chunks = [];
-      downloadFile(file, filename);
+      if (!(await downloadFile(file, filename, session))) throw Error("The file was not saved");
     },
     async abort() {
       chunks = [];

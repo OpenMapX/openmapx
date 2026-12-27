@@ -13,6 +13,7 @@ import {
   fileSinkSupported,
 } from "@/lib/admin/downloadSink";
 import type { PrivacyCaseClient } from "@/lib/admin/privacyAdmin";
+import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
 import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 
 /** True when this tab holds a sign-in ceremony for exporting this case, so
@@ -101,7 +102,9 @@ export function PrivacyExportDownload({
           {w("exportUnavailable")} ({detail.capabilities.reasons.export})
         </Alert>
       )}
-      {inBrowser && state !== "idle" && <Alert severity="info">{w("exportInBrowser")}</Alert>}
+      {inBrowser && state !== "idle" && (
+        <Alert severity="info">{w(isInstalledShell() ? "exportInApp" : "exportInBrowser")}</Alert>
+      )}
       {state === "done" && <Alert severity="success">{w("exportDownloaded")}</Alert>}
       {state === "failed" && <Alert severity="error">{w("exportFailed")}</Alert>}
       {state === "ready" && proof ? (

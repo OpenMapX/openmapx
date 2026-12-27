@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadFile } from "@/integration-api/runtime/downloadFile";
+
 /** Filesystem-safe name carrying the departure instant the artifact was computed for. */
 export function transitIsochroneFilename(queryTime: string): string {
   const stamp = queryTime.replace(/[:.]/g, "-").replace(/Z$/, "");
@@ -21,12 +23,5 @@ export function exportTransitIsochrone(
   const blob = new Blob([JSON.stringify(collection, null, 2)], {
     type: "application/geo+json",
   });
-  const href = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = href;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(href);
+  void downloadFile(blob, filename);
 }

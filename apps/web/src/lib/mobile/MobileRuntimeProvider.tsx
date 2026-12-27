@@ -24,6 +24,7 @@ import {
   resolveShellArchiveBridge,
 } from "./nativeArchiveBridge";
 import { applyNativeDeepLink, readNativeDeepLink } from "./nativeDeepLink";
+import { setShellFileSave } from "./saveInApp";
 import { lockShellViewport } from "./shellViewport";
 
 /**
@@ -152,8 +153,15 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
     });
 
     let cancelled = false;
-    client
-      .hello()
+    const hello = client.hello();
+    setShellFileSave(
+      hello.then(
+        ({ selectedProtocolVersion, capabilities }) =>
+          selectedProtocolVersion !== null && capabilities.fileSave ? client : null,
+        () => null,
+      ),
+    );
+    hello
       .then((result) => {
         if (cancelled) return;
         setHandshake(result);
@@ -181,6 +189,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
     return () => {
       cancelled = true;
       clearShellArchiveBridge();
+      setShellFileSave(Promise.resolve(null));
       unsubscribe();
       client.close();
       clientRef.current = null;

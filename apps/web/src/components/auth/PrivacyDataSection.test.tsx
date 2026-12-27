@@ -16,6 +16,9 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   requestPrivacyExport,
 }));
 
+import { MAX_SAVED_FILE_BYTES } from "@openmapx/core/navigation";
+import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
+import { useFileSaveStore } from "@/stores/fileSaveStore";
 import { PENDING_EXPORT_KEY, PrivacyDataSection } from "./PrivacyDataSection";
 
 afterEach(() => {
@@ -175,6 +178,23 @@ it("asks the person to try again later when the server cannot start a download",
   await screen.findByText("privacyData.noRequests");
   fireEvent.click(screen.getByRole("button", { name: "privacyData.downloadExport" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("privacyData.exportUnavailable");
+});
+
+it("stops loading an export that is too large for the phone app to save", async () => {
+  vi.stubGlobal(CHANNEL_GLOBAL, { nonce: "nonce-abc" });
+  getPrivacyDataRequests.mockResolvedValue({ requests: [] });
+  const quarter = new Uint8Array(MAX_SAVED_FILE_BYTES / 4);
+  let left = 6;
+  const pull = (controller: ReadableStreamDefaultController) =>
+    left-- > 0 ? controller.enqueue(quarter) : controller.close();
+  const cancel = vi.fn();
+  requestPrivacyExport.mockResolvedValue(new Response(new ReadableStream({ pull, cancel })));
+  render(<PrivacyDataSection />);
+  fireEvent.click(screen.getByRole("button", { name: "privacyData.downloadExport" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+  expect(useFileSaveStore.getState().problem).toBe("tooLarge");
+  // The app's notice says why. Trying again, as this page suggests, would not help.
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("does not retry an intent that was already retried", async () => {

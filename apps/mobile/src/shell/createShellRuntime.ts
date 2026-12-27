@@ -8,6 +8,7 @@ import { answerCommand } from "../bridge/answerCommand";
 import { type BridgePort, replyTo } from "../bridge/bridgePort";
 import { createShellBridge, type ShellBridge } from "../bridge/createShellBridge";
 import type { MobileRuntimeConfig } from "../config/runtimeConfig";
+import { FileSaveController, nativeFileSave } from "../files/FileSaveController";
 import { IntakeController } from "../intake/IntakeController";
 import {
   createNativeIntakePort,
@@ -59,6 +60,7 @@ export interface ShellRuntime {
   prompter: PermissionPrompter;
   intakePort: NativeIntakePort;
   archivePort: NativeArchivePort;
+  files: FileSaveController;
   /** Stops listening, cancels voice input and disposes the navigation graph. */
   dispose(): void;
   isDisposed(): boolean;
@@ -68,12 +70,12 @@ export interface ShellRuntime {
  * Composes everything the visible shell runs beside the WebView: the bridge,
  * voice input, native intake and the foreground navigation graph.
  *
- * Commands from the page go to the composition that owns them. Intake and
- * voice answer outside the navigation queue, so a long navigation command never
- * holds up the microphone or the inbox. Navigation commands go through the
- * coordinator's queue, and the one-shot location, settings and sign-in requests
- * are answered beside it. A build without navigation (the feasibility probe)
- * answers only those.
+ * Commands from the page go to the composition that owns them. Intake, voice
+ * and files answer outside the navigation queue, so a long navigation command
+ * never holds up the microphone or the inbox, nor an open dialog the trip.
+ * Navigation commands go through the coordinator's queue, and the one-shot
+ * location, settings and sign-in requests are answered beside it. A build
+ * without navigation (the feasibility probe) answers only those.
  */
 export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
   const { config, locale } = options;
@@ -122,6 +124,10 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
         await archive.dispatch(message);
         return;
       }
+      if (message.type.startsWith("export.")) {
+        await files.dispatch(message);
+        return;
+      }
       if (message.type === "voice.probe") {
         shell.bridge.send(
           "voice.availability",
@@ -163,6 +169,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
       ...((await navigation)?.capabilities() ?? NO_NAVIGATION),
       nativeIntake: await intakePort.available(),
       nativeArchiveStore: await archivePort.available(),
+      fileSave: files.available(),
     }),
     permission: () => services.permission(),
     activeSession: async () => (await navigation)?.activeSession() ?? null,
@@ -210,6 +217,12 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     send,
   });
 
+  const files = new FileSaveController({
+    native: nativeFileSave(),
+    isAppActive: options.isAppActive,
+    send,
+  });
+
   return {
     shell,
     navigation,
@@ -218,6 +231,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     prompter,
     intakePort,
     archivePort,
+    files,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -225,6 +239,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
       shell.bridge.discardQueue();
       screenReader.remove();
       voice.cancel();
+      files.discard();
       void navigation.then((composed) => composed?.dispose());
     },
     isDisposed: () => disposed,

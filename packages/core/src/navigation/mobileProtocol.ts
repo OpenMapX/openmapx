@@ -22,6 +22,7 @@ import {
   MAX_ARCHIVE_RECORDS,
   MAX_GLYPH_ASSET_BYTES,
 } from "./nativeArchive";
+import { MAX_SAVED_FILE_BYTES } from "./nativeFile";
 import {
   INTAKE_CHUNK_BYTES,
   intakeChunkSchema,
@@ -150,6 +151,8 @@ export const WEB_TO_NATIVE_TYPES = [
   "archive.glyph-read",
   "archive.glyph-write",
   "archive.glyph-delete",
+  "export.append",
+  "export.save",
   "destinations.update",
   "session.prepare",
   "session.start",
@@ -185,6 +188,8 @@ export const NATIVE_TO_WEB_TYPES = [
   "archive.estimated",
   "archive.glyph-chunk",
   "archive.ok",
+  "export.appended",
+  "export.saved",
   "destinations.updated",
   "intake.changed",
   "session.prepared",
@@ -435,6 +440,7 @@ export const nativeCapabilitiesSchema = z.object({
   speech: z.boolean(),
   nativeIntake: z.boolean().optional(),
   nativeArchiveStore: z.boolean().optional(),
+  fileSave: z.boolean().optional(),
   carDestinations: z.boolean().optional(),
 });
 
@@ -616,6 +622,30 @@ const webToNativeMessages = z.discriminatedUnion("type", [
     z.object({
       version: archiveGlyphVersionSchema,
       assetKey: archiveSha256Schema.optional(),
+    }),
+  ),
+  // One file at a time. An append at offset 0 starts a new one.
+  envelope(
+    "export.append",
+    z
+      .object({
+        offset: safeInteger,
+        data: archiveBase64Schema,
+        byteLength: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
+      })
+      .refine((payload) => decodedBase64ByteLength(payload.data) === payload.byteLength, {
+        message: "base64 byteLength mismatch",
+      })
+      .refine((payload) => payload.offset + payload.byteLength <= MAX_SAVED_FILE_BYTES, {
+        message: "file exceeds size limit",
+      }),
+  ),
+  envelope(
+    "export.save",
+    z.object({
+      /** A suggestion for the system's dialog, never a path. */
+      name: boundedText,
+      byteLength: z.number().int().min(1).max(MAX_SAVED_FILE_BYTES),
     }),
   ),
   envelope("destinations.update", carDestinationsSchema.extend({ preserveSaved: z.boolean() })),
@@ -851,6 +881,11 @@ const nativeToWebMessages = z.discriminatedUnion("type", [
   ),
   envelope("archive.glyph-chunk", archiveGlyphChunkSchema.extend({ forMessageId: boundedId })),
   envelope("archive.ok", z.object({ forMessageId: boundedId })),
+  envelope("export.appended", z.object({ forMessageId: boundedId })),
+  envelope(
+    "export.saved",
+    z.object({ status: z.enum(["saved", "cancelled"]), forMessageId: boundedId }),
+  ),
   envelope("destinations.updated", z.object({ forMessageId: boundedId })),
   envelope("intake.changed", z.object({ pendingCount: z.number().int().min(0).max(10) })),
   envelope("voice.availability", z.object({ forMessageId: boundedId, available: z.boolean() })),

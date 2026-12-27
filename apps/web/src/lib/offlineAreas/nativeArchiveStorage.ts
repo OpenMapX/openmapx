@@ -6,6 +6,7 @@ import {
   type ArchiveStage,
   type ArchiveUnavailable,
 } from "@openmapx/core/navigation";
+import { bytesToBase64 } from "../mobile/base64";
 import { type BridgeClient, BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { waitForShellArchiveBridge } from "../mobile/nativeArchiveBridge";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
@@ -34,14 +35,6 @@ type ClientProvider = () => Promise<BridgeRequester>;
 
 function assertPackageId(packageId: string): void {
   if (!PACKAGE_ID_PATTERN.test(packageId)) throw new Error("invalid offline package id");
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(binary);
 }
 
 function base64ToBytes(encoded: string): Uint8Array {

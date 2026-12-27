@@ -1,7 +1,21 @@
+import { fileSaveSignal } from "@/stores/fileSaveStore";
+import { isInstalledShell } from "./mobile/mobileShellEnvironment";
+import { saveInApp } from "./mobile/saveInApp";
 import { scheduleObjectUrlRevoke } from "./timers";
 
-/** Hand a finished file to the browser, which saves it under `filename`. */
-export function downloadFile(file: Blob, filename: string): void {
+/**
+ * Saves a finished file under `filename`. A browser takes it as a download. The
+ * phone app's web view has none, so there the system asks where to save it.
+ *
+ * If the file had to be loaded, pass the `fileSaveSignal()` from before that.
+ * Resolves to false when the app did not save the file.
+ */
+export function downloadFile(
+  file: Blob,
+  filename: string,
+  signal: AbortSignal = fileSaveSignal(),
+): Promise<boolean> {
+  if (isInstalledShell()) return saveInApp(file, filename, signal);
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");
   try {
@@ -14,4 +28,5 @@ export function downloadFile(file: Blob, filename: string): void {
     anchor.remove();
     scheduleObjectUrlRevoke(url);
   }
+  return Promise.resolve(true);
 }

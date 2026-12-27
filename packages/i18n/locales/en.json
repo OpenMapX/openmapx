@@ -4786,6 +4786,16 @@
     "runtimeModeUnavailable": "This app version cannot guide you on this kind of trip yet.",
     "openInBrowser": "Open in browser"
   },
+  "fileSave": {
+    "question": "Save “{name}”?",
+    "ready": "The file is ready. Your phone asks where to save it.",
+    "save": "Save",
+    "cancelled": "The file was not saved.",
+    "failed": "The file could not be saved. Check the free storage space and try again.",
+    "tooLarge": "This file is too large to save in the app. Open OpenMapX in your browser to download it.",
+    "unsupported": "This version of the app can’t save files. Update the app or open OpenMapX in your browser.",
+    "busy": "Another file is still being saved."
+  },
   "mobilePermissions": {
     "title": "OpenMapX needs your location to guide you",
     "purpose": "While navigation is running, OpenMapX uses your precise location to keep guiding you — including when the screen is locked or you switch to another app.",
@@ -5857,6 +5867,7 @@
       "downloadExport": "Download export",
       "saveExport": "Save export",
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
+      "exportInApp": "Your phone asks where to save the archive once it has fully arrived.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
       "exportFailed": "The export could not be downloaded. Sign in again before a new attempt.",

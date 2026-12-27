@@ -29,6 +29,8 @@ vi.mock("@openmapx/core/api-admin-sdk", async (importOriginal) => ({
   unwrapAdminResponse: (value: unknown) => value,
 }));
 
+import { MAX_SAVED_FILE_BYTES } from "@openmapx/core/navigation";
+import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 import { PrivacyExportDownload } from "./PrivacyExportDownload";
 import { privacyDetail } from "./privacyFixtures.test-support";
 import { renderPrivacyComponent } from "./privacyTestClient.test-support";
@@ -79,5 +81,34 @@ describe("assisted export download", () => {
     expect(picker).toHaveBeenCalledTimes(1);
     expect(screen.getByText("privacyAdmin.workflows.exportInBrowser")).toBeVisible();
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+  });
+
+  it("stops a download that is too large for the phone app to save", async () => {
+    vi.stubGlobal(CHANNEL_GLOBAL, { nonce: "nonce-abc" });
+    const picker = vi.fn();
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = picker;
+    const arrived: number[] = [];
+    sdkMocks.exportCase.mockImplementation(async (...args: unknown[]) => {
+      const { onByteChunk } = args[3] as ExportOptions;
+      for (let part = 1; part <= 4; part++) {
+        await onByteChunk(new Uint8Array(MAX_SAVED_FILE_BYTES / 2), new AbortController().signal);
+        arrived.push(part);
+      }
+      return { status: 200 };
+    });
+    const detail = exportableDetail();
+    renderPrivacyComponent(detail, (client) => (
+      <PrivacyExportDownload detail={detail} client={client} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "privacyAdmin.workflows.saveExport" }),
+    );
+
+    await screen.findByText("privacyAdmin.workflows.exportFailed");
+    expect(arrived).toEqual([1, 2]);
+    expect(screen.queryByText("privacyAdmin.workflows.exportInBrowser")).toBeNull();
+    // The web view would open its picker of existing files.
+    expect(picker).not.toHaveBeenCalled();
   });
 });

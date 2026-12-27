@@ -6,6 +6,7 @@ import {
   type OperationRequestOptions,
   unwrapSavedResponse,
 } from "@openmapx/core/saved-places-sdk";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { downloadFile } from "./downloadFile";
 
 export type { ExportFormat } from "@openmapx/core/saved-place-export";
@@ -22,6 +23,7 @@ export async function exportSavedList(
   filename: string,
   options: OperationRequestOptions = {},
 ): Promise<void> {
+  const signal = fileSaveSignal();
   const blob = unwrapSavedResponse(
     await acquireSavedListExport(
       listId,
@@ -29,5 +31,5 @@ export async function exportSavedList(
       { ...options, timeoutMs: options.timeoutMs ?? 60_000 },
     ),
   );
-  downloadFile(blob, filename);
+  await downloadFile(blob, filename, signal);
 }
