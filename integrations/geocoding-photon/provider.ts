@@ -100,11 +100,9 @@ function extentOf({ extent }: PhotonProperties) {
  */
 const OSM_TYPE_EXPANSIONS: Record<string, string> = { n: "node", w: "way", r: "relation" };
 
-function makeId({ properties: p, geometry }: PhotonFeature, endpoint: PhotonEndpoint): string {
-  if (!p.osm_type || p.osm_id == null) {
-    if (endpoint.sourceId === "tachyon") return `coordinate:${coordinateId(geometry.coordinates)}`;
-    throw new Error("Missing Photon OSM identity");
-  }
+function makeId({ properties: p, geometry }: PhotonFeature): string {
+  // Not everything is mapped: Photon derives most postcodes from the addresses that carry them.
+  if (!p.osm_type || p.osm_id == null) return `coordinate:${coordinateId(geometry.coordinates)}`;
   const short = p.osm_type.toLowerCase();
   const full = OSM_TYPE_EXPANSIONS[short] ?? short;
   return `osm:${full}/${p.osm_id}`;
@@ -274,8 +272,9 @@ const single = {
     const data = await fetchPhoton(http, params, "/api", lang, endpoint);
     const sourceIds = [endpoint.sourceId];
     return usable(data.features).map(({ record: f, coordinates }) => ({
-      id: makeId(f, endpoint),
+      id: makeId(f),
       label: buildLabel(f.properties),
+      ...(f.properties.city ? { localities: [f.properties.city] } : {}),
       coordinates,
       boundingBox: extentOf(f.properties),
       type: mapType(f.properties),
@@ -352,6 +351,8 @@ const single = {
         throw failures[0];
       }
       features = answered.flatMap((data) => data.features);
+      const wide = { ...base, ...biasParams(bias, WIDE_BIAS) };
+      features.push(...(await typedPostcodeArea(http, features, query, wide, endpoint)));
     } else {
       features = (
         await fetchPhoton(http, { ...base, limit: UNBIASED_LIMIT }, "/api", lang, endpoint)
@@ -360,7 +361,7 @@ const single = {
     const seen = new Set<string>();
     const rows = usable(features).filter(({ record }) => {
       if (!bias) return true;
-      const id = makeId(record, endpoint);
+      const id = makeId(record);
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
@@ -379,7 +380,7 @@ const single = {
     return rows.map(({ record: f, coordinates }) => {
       const full = buildLabel(f.properties);
       const short = f.properties.name || formatStreetLine(addressOf(f.properties)) || full;
-      const id = makeId(f, endpoint);
+      const id = makeId(f);
       const native = nativeNames.get(id);
       return {
         id,
@@ -400,6 +401,42 @@ const single = {
     });
   },
 };
+
+/**
+ * The area of a postcode typed with its town. For "10117 berlin" Photon first
+ * lists the many places there with Berlin in their name, so when the answer
+ * lacks the area itself, ask once more for only that.
+ */
+async function typedPostcodeArea(
+  http: Pick<HttpClient, "getText">,
+  features: readonly PhotonFeature[],
+  query: string,
+  params: Record<string, string>,
+  endpoint: PhotonEndpoint,
+): Promise<PhotonFeature[]> {
+  const typed = ` ${normalizeSearchTerm(query)} `;
+  const isTyped = (postcode?: string) =>
+    postcode !== undefined && typed.includes(` ${normalizeSearchTerm(postcode)} `);
+  const postcode = features.map((f) => f.properties?.postcode).find(isTyped);
+  // Another number is that of a house, whose address is meant.
+  if (!postcode || /\d/u.test(typed.replace(normalizeSearchTerm(postcode), ""))) return [];
+  const isArea = ({ properties: p }: PhotonFeature) =>
+    p?.osm_value === "postcode" && isTyped(p.name);
+  if (features.some(isArea)) return [];
+  try {
+    const areas = await fetchPhoton(
+      http,
+      { ...params, osm_tag: "place:postcode" },
+      "/api",
+      params.lang ?? NATIVE_LANG,
+      endpoint,
+    );
+    return areas.features.filter(isArea);
+  } catch {
+    // The places there still answer the query.
+    return [];
+  }
+}
 
 /** Whether every word typed starts a word of `name`, ignoring case and accents. */
 function nameStartsWith(name: string | undefined, query: string): boolean {
@@ -436,7 +473,7 @@ async function nativeNamesFor(
     );
     for (const f of native.features) {
       if (f.properties.name && nameStartsWith(f.properties.name, query)) {
-        names.set(makeId(f, endpoint), f.properties.name);
+        names.set(makeId(f), f.properties.name);
       }
     }
   } catch {
