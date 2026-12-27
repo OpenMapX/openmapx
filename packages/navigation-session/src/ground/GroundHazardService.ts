@@ -165,7 +165,7 @@ export class GroundHazardService {
       alerts.map(async (alert) => {
         if (!needsCountries(alert, session.payload)) return alert;
         const before = hazards?.alerts.find(({ id }) => id === alert.id)?.countries;
-        if (before && !before.includes(null)) return { ...alert, countries: before };
+        if (before?.length === 2 && !before.includes(null)) return { ...alert, countries: before };
         const { approachMeters } = cameraStretch(alert, session.payload);
         const approach = positionAt(geometry, cum, approachMeters).point;
         return {

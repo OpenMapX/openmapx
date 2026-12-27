@@ -3432,7 +3432,7 @@
     "voiceTimingNormal": "Normal",
     "voiceTimingLate": "Spät",
     "speedCameraAlerts": "Blitzer-Warnungen",
-    "speedCameraAlertsHint": "Vor Blitzern warnen. In Ländern, in denen solche Warnungen nicht erlaubt sind, deaktiviert.",
+    "speedCameraAlertsHint": "Wo Blitzerwarnungen eingeschränkt sind, bleiben sie aus. Auch in Grenznähe oder bei unklarer Länderzuordnung entlang der Route können Warnungen ausbleiben.",
     "incidentAlerts": "Verkehrsstörungs-Warnungen",
     "incidentAlertsHint": "Vor Verkehrsstörungen, Baustellen und Sperrungen auf der Route warnen.",
     "search": "Suche",

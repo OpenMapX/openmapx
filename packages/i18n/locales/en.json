@@ -3432,7 +3432,7 @@
     "voiceTimingNormal": "Normal",
     "voiceTimingLate": "Late",
     "speedCameraAlerts": "Speed-camera alerts",
-    "speedCameraAlertsHint": "Warn about speed cameras ahead. Off in countries where such warnings aren't permitted.",
+    "speedCameraAlertsHint": "Warnings stay off where they’re restricted. They may also be skipped near borders or when the countries along your route are unclear.",
     "incidentAlerts": "Traffic incident alerts",
     "incidentAlertsHint": "Announce road incidents, roadworks and closures ahead on your route.",
     "search": "Search",
