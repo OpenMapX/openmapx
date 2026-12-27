@@ -643,17 +643,28 @@
     "occupancy": "{count, number} per chair or cabin"
   },
   "hiking": {
-    "trailDifficulty": "Trail difficulty (SAC)",
+    "hikingRoutes": "Hiking routes",
+    "international": "International",
+    "national": "National",
+    "regional": "Regional",
+    "local": "Local",
+    "pathNetwork": "Path network (thin)",
     "toggleOverlay": "Toggle hiking overlay",
-    "refuge": "Mountain hut",
-    "cabin": "Cabin",
+    "refuge": "Staffed hut",
+    "cabin": "Unstaffed hut",
     "guesthouse": "Guesthouse",
     "waterPoint": "Water point",
-    "mountainPass": "Mountain pass",
+    "difficultPassage": "Difficult passage",
+    "naturalShelter": "Natural shelter",
+    "closed": "Closed",
+    "collectKey": "Collect the key first",
+    "onRequest": "Access only on request",
+    "intermittent": "Water does not always flow",
+    "moreInfo": "More information",
     "attribution": "Data",
     "unnamedShelter": "Shelter",
     "elevation": "{metres, number} m",
-    "beds": "{count, plural, one {# bed} other {# beds}}"
+    "beds": "{count, plural, one {# sleeping place} other {# sleeping places}}"
   },
   "roadConditions": {
     "title": "Road conditions",

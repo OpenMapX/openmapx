@@ -1,25 +1,22 @@
 "use client";
 
-import { SAC_GRADES, useOverlayVisibilitySetter } from "@openmapx/core";
+import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { LegendKey, LegendScale } from "@/integration-api/overlay/legendKit";
+import { LegendKey } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
+import { ROUTE_COLORS, SHELTER_COLORS } from "./colors";
 import { useHikingStore } from "./store";
 
-const GRADES = [
-  "hiking",
-  "mountain_hiking",
-  "demanding_mountain_hiking",
-  "alpine_hiking",
-  "demanding_alpine_hiking",
-  "difficult_alpine_hiking",
-] as const;
+const ROUTE_ITEMS = ["international", "national", "regional", "local", "pathNetwork"] as const;
 
 const SHELTER_ITEMS = [
-  { labelKey: "refuge", color: "#D84315" },
-  { labelKey: "cabin", color: "#795548" },
-  { labelKey: "guesthouse", color: "#5D4037" },
-  { labelKey: "waterPoint", color: "#0288D1" },
+  { labelKey: "refuge", color: SHELTER_COLORS.refuge },
+  { labelKey: "cabin", color: SHELTER_COLORS.cabane },
+  { labelKey: "guesthouse", color: SHELTER_COLORS.gite },
+  { labelKey: "naturalShelter", color: SHELTER_COLORS.abri },
+  { labelKey: "waterPoint", color: SHELTER_COLORS.pt_eau },
+  { labelKey: "difficultPassage", color: SHELTER_COLORS.pt_passage },
+  { labelKey: "closed", color: SHELTER_COLORS.closed },
 ] as const;
 
 export function HikingTrailsLegend() {
@@ -31,17 +28,18 @@ export function HikingTrailsLegend() {
 
   return (
     <OverlayLegend
-      title={t("trailDifficulty")}
+      title={t("hikingRoutes")}
       panelOpen={panelOpen}
       layerVisible={layerVisible}
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
     >
-      <LegendScale
-        stops={GRADES.map((key) => ({
-          label: SAC_GRADES[key].grade,
-          color: SAC_GRADES[key].color,
+      <LegendKey
+        items={ROUTE_ITEMS.map((network) => ({
+          label: t(network),
+          color: ROUTE_COLORS[network],
+          shape: "line",
         }))}
       />
       <LegendKey
