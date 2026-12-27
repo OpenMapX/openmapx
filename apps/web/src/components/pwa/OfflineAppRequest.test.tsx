@@ -93,6 +93,22 @@ it("leaves the copy alone when the areas cannot be read", async () => {
   expect(postMessage).not.toHaveBeenCalled();
 });
 
+it("gives the copy up only when the only area is gone, not while its archive cannot be read", async () => {
+  await open();
+  answer(true);
+  await screen.findByText(en.settings.offlineAppSaved);
+
+  const failed = (code: string) => [{ id: "berlin", status: "error", lastError: { code } }];
+  areas.list.mockResolvedValue(failed("STORAGE_UNAVAILABLE"));
+  await act(async () => notifyOfflinePackageChanged("berlin"));
+  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status")).toHaveTextContent(en.settings.offlineAppSaved);
+
+  areas.list.mockResolvedValue(failed("ARCHIVE_MISSING"));
+  await act(async () => notifyOfflinePackageChanged("berlin"));
+  expect(postMessage.mock.lastCall?.[0]).toMatchObject({ keep: false });
+});
+
 it("asks for nothing in the phone app, which has a map of its own", async () => {
   shell.installed = true;
   await open();
