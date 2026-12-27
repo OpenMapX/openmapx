@@ -12,9 +12,9 @@ let initialization: Promise<OfflinePackageResolver | undefined> | undefined;
 /** Discover the current server dataset and prepare the page-side package resolver. */
 export function ensureOfflinePackageRuntime(): Promise<OfflinePackageResolver | undefined> {
   if (initialization) return initialization;
-  initialization = (async () => {
+  const started = (async () => {
     const storage = createOfflinePackageStorage();
-    const localRecords = await storage.list().catch(() => []);
+    const localRecords = await storage.list();
     for (const record of localRecords) {
       if (record.status !== "ready" || (await hasOfflineGlyphAssets(record.manifest))) continue;
       record.status = "error";
@@ -27,6 +27,10 @@ export function ensureOfflinePackageRuntime(): Promise<OfflinePackageResolver | 
     }
     const ready = localRecords.find((record) => record.status === "ready");
     if (ready?.status !== "ready") {
+      const unreadable = localRecords.some(
+        (record) => record.status === "error" && record.lastError?.code === "STORAGE_UNAVAILABLE",
+      );
+      if (unreadable) throw new Error("The downloaded areas cannot be read right now.");
       recordOfflinePackageMetric({
         event: "cold-reload",
         status: "no-local-package",
@@ -53,8 +57,13 @@ export function ensureOfflinePackageRuntime(): Promise<OfflinePackageResolver | 
     });
     await resolver.refresh();
     return resolver;
-  })().catch(() => undefined);
-  return initialization;
+  })().catch(() => {
+    // Whether the device has areas is still unknown, so the next caller looks again.
+    if (initialization === started) initialization = undefined;
+    return undefined;
+  });
+  initialization = started;
+  return started;
 }
 
 export function resetOfflinePackageRuntime(): void {

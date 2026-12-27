@@ -144,12 +144,8 @@ export async function hasOfflineGlyphAssets(manifest: OfflineMapPackageManifest)
     return await hasNativeGlyphAsset(manifest.glyphs.version, nativeGlyphAssetKey("complete"));
   }
   if (typeof caches === "undefined") return false;
-  try {
-    const cache = await caches.open(cacheName(manifest));
-    return (await cache.match(glyphCompletionUrl(manifest))) !== undefined;
-  } catch {
-    return false;
-  }
+  const cache = await caches.open(cacheName(manifest));
+  return (await cache.match(glyphCompletionUrl(manifest))) !== undefined;
 }
 
 function validateGlyphCatalog(raw: unknown): Record<string, string[]> {
