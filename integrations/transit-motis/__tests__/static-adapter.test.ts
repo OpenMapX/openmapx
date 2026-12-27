@@ -1131,13 +1131,13 @@ describe("MOTIS places without coordinates", () => {
       [ride("ICE 1074", 28, "oebb")],
       [ride("ICE 1074", 58, "delfi")],
     ];
-    const once = ["10:28 motis:delfi", "10:58 motis:delfi"];
+    const once = ["10:28 ms:delfi", "10:58 ms:delfi"];
     // As planned, and as refreshed.
     expect(offered(repeated, {})).toEqual(once);
     expect(offered(repeated)).toEqual(once);
     // Two trains of a line may run at the same time.
     const numbered = [[ride("RE1 (26826)", 28, "one")], [ride("RE1 (26828)", 28, "two")]];
-    expect(offered(numbered)).toEqual(["10:28 motis:one", "10:28 motis:two"]);
+    expect(offered(numbered)).toEqual(["10:28 ms:one", "10:28 ms:two"]);
   });
 });
 
