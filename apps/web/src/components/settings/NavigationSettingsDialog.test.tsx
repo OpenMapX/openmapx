@@ -187,6 +187,14 @@ describe("what routes avoid", () => {
     expect(useNavigationStore.getState().journey).toBe(journey);
   });
 
+  it("leaves a trip alone that no journey was planned for, such as a recorded one", () => {
+    showGroundTrip(routeThrough("driving", start, hotel));
+    show({});
+    fireEvent.click(choice("avoidTolls"));
+    expect(saved()).toEqual({ ...nothing, avoidTolls: true });
+    expect(directions).not.toHaveBeenCalled();
+  });
+
   it("leaves a trip on foot alone when motorways are to be avoided", () => {
     showGroundTrip(routeThrough("walking", start, bakery, hotel), {
       journey: { ...journey, mode: "walking" },
