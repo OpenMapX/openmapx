@@ -191,34 +191,116 @@ export function dashes(line: readonly Pt[], dash: number, gap: number): Pt[][] {
   return pieces;
 }
 
-function clipEdge(ring: Ring, inside: (p: Pt) => boolean, cross: (a: Pt, b: Pt) => Pt): Ring {
+function clipEdgeXMin(ring: Ring, min: number): Ring {
+  const len = ring.length;
+  if (len === 0) return [];
   const out: Ring = [];
-  for (let i = 0; i < ring.length; i++) {
+  let previous = ring[len - 1] as Pt;
+  let inPrevious = previous[0] >= min;
+  for (let i = 0; i < len; i++) {
     const current = ring[i] as Pt;
-    const previous = ring[(i + ring.length - 1) % ring.length] as Pt;
-    const inCurrent = inside(current);
-    if (inCurrent !== inside(previous)) out.push(cross(previous, current));
+    const inCurrent = current[0] >= min;
+    if (inCurrent !== inPrevious) {
+      out.push([
+        min,
+        previous[1] +
+          ((current[1] - previous[1]) * (min - previous[0])) / (current[0] - previous[0]),
+      ]);
+    }
     if (inCurrent) out.push(current);
+    previous = current;
+    inPrevious = inCurrent;
   }
   return out;
 }
 
+function clipEdgeXMax(ring: Ring, max: number): Ring {
+  const len = ring.length;
+  if (len === 0) return [];
+  const out: Ring = [];
+  let previous = ring[len - 1] as Pt;
+  let inPrevious = previous[0] <= max;
+  for (let i = 0; i < len; i++) {
+    const current = ring[i] as Pt;
+    const inCurrent = current[0] <= max;
+    if (inCurrent !== inPrevious) {
+      out.push([
+        max,
+        previous[1] +
+          ((current[1] - previous[1]) * (max - previous[0])) / (current[0] - previous[0]),
+      ]);
+    }
+    if (inCurrent) out.push(current);
+    previous = current;
+    inPrevious = inCurrent;
+  }
+  return out;
+}
+
+function clipEdgeYMin(ring: Ring, min: number): Ring {
+  const len = ring.length;
+  if (len === 0) return [];
+  const out: Ring = [];
+  let previous = ring[len - 1] as Pt;
+  let inPrevious = previous[1] >= min;
+  for (let i = 0; i < len; i++) {
+    const current = ring[i] as Pt;
+    const inCurrent = current[1] >= min;
+    if (inCurrent !== inPrevious) {
+      out.push([
+        previous[0] +
+          ((current[0] - previous[0]) * (min - previous[1])) / (current[1] - previous[1]),
+        min,
+      ]);
+    }
+    if (inCurrent) out.push(current);
+    previous = current;
+    inPrevious = inCurrent;
+  }
+  return out;
+}
+
+function clipEdgeYMax(ring: Ring, max: number): Ring {
+  const len = ring.length;
+  if (len === 0) return [];
+  const out: Ring = [];
+  let previous = ring[len - 1] as Pt;
+  let inPrevious = previous[1] <= max;
+  for (let i = 0; i < len; i++) {
+    const current = ring[i] as Pt;
+    const inCurrent = current[1] <= max;
+    if (inCurrent !== inPrevious) {
+      out.push([
+        previous[0] +
+          ((current[0] - previous[0]) * (max - previous[1])) / (current[1] - previous[1]),
+        max,
+      ]);
+    }
+    if (inCurrent) out.push(current);
+    previous = current;
+    inPrevious = inCurrent;
+  }
+  return out;
+}
+
+/** Sutherland–Hodgman clip of one ring to the square [min, max]²; null when empty/degenerate. */
+export function clipRingToSquare(ring: Ring, min: number, max: number): Ring | null {
+  let clipped: Ring = clipEdgeXMin(ring, min);
+  if (clipped.length === 0) return null;
+  clipped = clipEdgeXMax(clipped, max);
+  if (clipped.length === 0) return null;
+  clipped = clipEdgeYMin(clipped, min);
+  if (clipped.length === 0) return null;
+  clipped = clipEdgeYMax(clipped, max);
+  return clipped.length >= 3 && Math.abs(ringArea(clipped)) > EPSILON ? clipped : null;
+}
+
 /** Sutherland–Hodgman clip of each ring to the square [min, max]²; empty rings are dropped. */
 export function clipRingsToSquare(rings: readonly Ring[], min: number, max: number): Ring[] {
-  const atX =
-    (x: number) =>
-    (a: Pt, b: Pt): Pt => [x, a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0])];
-  const atY =
-    (y: number) =>
-    (a: Pt, b: Pt): Pt => [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y];
   const out: Ring[] = [];
   for (const ring of rings) {
-    let clipped: Ring = ring;
-    clipped = clipEdge(clipped, (p) => p[0] >= min, atX(min));
-    clipped = clipEdge(clipped, (p) => p[0] <= max, atX(max));
-    clipped = clipEdge(clipped, (p) => p[1] >= min, atY(min));
-    clipped = clipEdge(clipped, (p) => p[1] <= max, atY(max));
-    if (clipped.length >= 3 && Math.abs(ringArea(clipped)) > EPSILON) out.push(clipped);
+    const clipped = clipRingToSquare(ring, min, max);
+    if (clipped) out.push(clipped);
   }
   return out;
 }
@@ -250,7 +332,12 @@ export function distanceToPolyline(
   p: Pt,
   line: readonly Pt[],
 ): { d: number; segment: number; t: number } {
-  let best = { d: Number.POSITIVE_INFINITY, segment: -1, t: 0 };
+  const px = p[0];
+  const py = p[1];
+  let bestD = Number.POSITIVE_INFINITY;
+  let bestDSq = Number.POSITIVE_INFINITY;
+  let bestSegment = -1;
+  let bestT = 0;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1] as Pt;
     const b = line[i] as Pt;
@@ -260,11 +347,20 @@ export function distanceToPolyline(
     const t =
       lengthSq < EPSILON
         ? 0
-        : Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lengthSq));
-    const d = Math.hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
-    if (d < best.d) best = { d, segment: i - 1, t };
+        : Math.min(1, Math.max(0, ((px - a[0]) * dx + (py - a[1]) * dy) / lengthSq));
+    const ex = px - (a[0] + dx * t);
+    const ey = py - (a[1] + dy * t);
+    const distSq = ex * ex + ey * ey;
+    if (bestSegment !== -1 && distSq > bestDSq + 1e-12 * Math.max(1, bestDSq)) continue;
+    const d = Math.hypot(ex, ey);
+    if (d < bestD) {
+      bestD = d;
+      bestDSq = d * d;
+      bestSegment = i - 1;
+      bestT = t;
+    }
   }
-  return best;
+  return { d: bestD, segment: bestSegment, t: bestT };
 }
 
 /** Convex hull (Andrew's monotone chain), as an open ring. */

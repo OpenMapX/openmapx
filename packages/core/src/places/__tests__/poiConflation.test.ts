@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PoiSearchResult } from "../../types/category";
+import { diceSimilarity, haversineMeters, nameSimilarity } from "../../utils/geo-server";
 import { itemAt } from "../../utils/itemAt";
 import {
   assignConflationPairs,
@@ -8,7 +9,11 @@ import {
   type ConflationThresholds,
   conflate,
   DEFAULT_CONFLATION_THRESHOLDS,
+  prepareConflationPoint,
+  preparedNameSimilarity,
+  type ScoredConflationPair,
   scoreConflationPair,
+  scorePreparedConflationPair,
 } from "../poiConflation";
 import { fusePoiResults } from "../poiFusion";
 
@@ -959,4 +964,261 @@ it("keeps POI field credits with actual fusion winners and copied brand override
   expect(fused.contributors).not.toContainEqual(c);
   b.name = "New catalogue";
   expect(fused.fieldContributors?.phone?.[0]?.name).toBe("Overture phone");
+});
+
+describe("prepared conflation & spatial index parity", () => {
+  const referenceDice = (left: string, right: string): number => {
+    if (left === right) return 1;
+    if (left.length < 2 || right.length < 2) return 0;
+    const countBigrams = (s: string) => {
+      const counts = new Map<string, number>();
+      for (let i = 0; i < s.length - 1; i++) {
+        const bg = s.slice(i, i + 2);
+        counts.set(bg, (counts.get(bg) ?? 0) + 1);
+      }
+      return counts;
+    };
+    const lb = countBigrams(left);
+    const rb = countBigrams(right);
+    let intersection = 0;
+    for (const [bg, count] of lb) {
+      intersection += Math.min(count, rb.get(bg) ?? 0);
+    }
+    return (2 * intersection) / (left.length - 1 + (right.length - 1));
+  };
+
+  it("matches multiset diceSimilarity bit-for-bit across ASCII, Unicode, surrogates, and long strings", () => {
+    const samples = [
+      "",
+      "a",
+      "ab",
+      "ba",
+      "aa",
+      "aaa",
+      "ababab",
+      "PENNY",
+      "Penny",
+      "Schöneberg",
+      "Schoneberg",
+      "Weißensee Straße",
+      "weissensee strasse",
+      "Café Crème brûlée",
+      "🍣🍕🍔",
+      "🍣🍕🌮",
+      "東京カフェ",
+      "東京レストラン",
+      `${"ab".repeat(25)}xyz`,
+      `${"ab".repeat(24)}cdxyz`,
+    ];
+    for (const left of samples) {
+      for (const right of samples) {
+        expect(Object.is(diceSimilarity(left, right), referenceDice(left, right))).toBe(true);
+      }
+    }
+  });
+
+  it("matches nameSimilarity bit-for-bit with and without floor pruning", () => {
+    const names = [
+      "",
+      "— ·",
+      "a",
+      "ab",
+      "PENNY",
+      "penny",
+      "Bäckerei & Café Müller",
+      "Backerei Cafe Muller",
+      "Großbeerenstraße 12",
+      "Grossbeerenstrasse 12",
+      "U Lindauer Allee",
+      "U-Bahnhof Lindauer Allee",
+      "Trattoria La Marina",
+      "La Marina Trattoria",
+      "Cafe Cafe Central",
+      "Sushi Bar 🍣 Mitte",
+      "Sushi Bar Mitte",
+      "Very Long Restaurant Name With More Than Thirty Two Normalized Characters East",
+      "Very Long Restaurant Name With More Than Thirty Two Normalized Characters West",
+    ];
+    const prepared = names.map((name, i) =>
+      prepareConflationPoint(pt(`n:${i}`, name, 52.52, 13.4)),
+    );
+    const floors = [0, 0.14, 0.5, 0.58, 0.7, 0.8, 0.9];
+
+    for (const pa of prepared) {
+      for (const pb of prepared) {
+        const expected = nameSimilarity(pa.point.name, pb.point.name);
+        expect(Object.is(preparedNameSimilarity(pa, pb, 0), expected)).toBe(true);
+        for (const floor of floors) {
+          const got = preparedNameSimilarity(pa, pb, floor);
+          if (expected >= floor) {
+            expect(Object.is(got, expected)).toBe(true);
+          } else {
+            expect(got).toBeLessThan(floor);
+          }
+        }
+      }
+    }
+  });
+
+  it("handles polar, boundary-seam, antimeridian, non-finite, duplicate-id, and wide-window edges", () => {
+    // Polar coordinates (> 85 deg)
+    const polar = conflate(
+      [pt("pa", "Arctic Station", 89.5, 13.4, "transit")],
+      [pt("pb", "Arctic Station", 89.5, 13.45, "transit")],
+      T,
+    );
+    expect(polar.matched).toHaveLength(1);
+
+    // Safe-grid / overflow boundary seam at 85 deg
+    const seam = conflate(
+      [pt("sa", "Seam Cafe", 84.9999, 13.4, "cafes")],
+      [
+        pt("sb", "Seam Cafe", 85.0001, 13.4, "cafes"),
+        ...Array.from({ length: 40 }, (_, i) =>
+          pt(`fill:${i}`, `Filler ${i}`, 52.5 + i * 0.001, 13.4),
+        ),
+      ],
+      T,
+    );
+    expect(seam.matched).toHaveLength(1);
+    expect(seam.matched[0]?.b.id).toBe("sb");
+
+    // Antimeridian wrap (+179.9999 vs -179.9999, ~21m apart)
+    const antimeridian = conflate(
+      [pt("ama", "Fiji Bakery", -16.5, 179.9999, "bakeries")],
+      [
+        pt("amb", "Fiji Bakery", -16.5, -179.9999, "bakeries"),
+        ...Array.from({ length: 40 }, (_, i) =>
+          pt(`afill:${i}`, `Filler ${i}`, -16.5 + i * 0.005, 178),
+        ),
+      ],
+      T,
+    );
+    expect(antimeridian.matched).toHaveLength(1);
+    expect(antimeridian.matched[0]?.score.distanceM).toBeLessThan(30);
+
+    // Non-finite coordinates stay unmatched without throwing
+    const nonFinite = conflate(
+      [
+        pt("na1", "Cafe", Number.NaN, 13.4),
+        pt("na2", "Cafe", Number.POSITIVE_INFINITY, 13.4),
+        pt("ok1", "Cafe", 52.52, 13.4),
+      ],
+      [
+        pt("nb1", "Cafe", 52.52, Number.NaN),
+        pt("nb2", "Cafe", 52.52, Number.NEGATIVE_INFINITY),
+        pt("ok2", "Cafe", 52.52, 13.4),
+      ],
+      T,
+    );
+    expect(nonFinite.matched).toHaveLength(1);
+    expect(nonFinite.matched[0]?.a.id).toBe("ok1");
+    expect(nonFinite.unmatchedA.map((p) => p.id)).toEqual(["na1", "na2"]);
+    expect(nonFinite.unmatchedB.map((p) => p.id)).toEqual(["nb1", "nb2"]);
+
+    // Wide softWindowM (> BUCKET_DEG * 111320) finds 400m-apart pair
+    const wide = conflate(
+      [pt("wa", "Wide Match", 52.52, 13.4, "cafes")],
+      [
+        pt("wb", "Wide Match", 52.5236, 13.4, "cafes"),
+        ...Array.from({ length: 40 }, (_, i) =>
+          pt(`wfill:${i}`, `Other ${i}`, 52.5 + i * 0.01, 13.4),
+        ),
+      ],
+      { alwaysMergeM: 25, softWindowM: 500, nameDiceFloor: 0.8 },
+    );
+    expect(wide.matched).toHaveLength(1);
+    expect(wide.matched[0]?.b.id).toBe("wb");
+
+    // Duplicate IDs on input sides remain deterministic and one-to-one
+    const dup = conflate(
+      [
+        pt("dup:a", "Bakery", 52.52, 13.4, "bakeries"),
+        pt("dup:a", "Bakery", 52.52005, 13.4, "bakeries"),
+      ],
+      [pt("dup:b", "Bakery", 52.52, 13.4, "bakeries")],
+      T,
+    );
+    expect(dup.matched).toHaveLength(1);
+  });
+
+  it("matches brute-force scoreConflationPair + assignConflationPairs across randomized multi-seed batches", () => {
+    const names = [
+      "Bäckerei Müller",
+      "Backerei Muller",
+      "Café Schöneberg",
+      "PENNY",
+      "Penny",
+      "Großmarkt Weißensee",
+      "Grossmarkt Weissensee",
+      "U-Bahnhof Lindauer Allee",
+      "U Lindauer Allee",
+      "Sushi 🍣 Bar",
+      "Apotheke Nord",
+      "Sparkasse",
+      "—",
+    ];
+    const cats = ["restaurants", "cafes", "bakeries", "supermarkets", "pharmacies", "transit"];
+    const sites = [undefined, "edeka.de", "facebook.com", "cafe-berlin.de"];
+
+    for (const [seed, nA, nB] of [
+      [101, 20, 25], // direct path (b.length <= 32)
+      [202, 80, 90], // spatial grid path
+      [303, 120, 140], // dense conflicts & corroborations
+      [404, 60, 75], // another seed
+    ] as const) {
+      let s = seed >>> 0;
+      const rand = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 0x100000000;
+      };
+      const mk = (prefix: string, count: number): ConflationPoint[] =>
+        Array.from({ length: count }, (_, i) => ({
+          id: `${prefix}:${i}`,
+          name: itemAt(names, Math.floor(rand() * names.length)),
+          lat: 52.52 + (rand() - 0.5) * 0.008,
+          lng: 13.4 + (rand() - 0.5) * 0.012,
+          category: rand() < 0.8 ? itemAt(cats, Math.floor(rand() * cats.length)) : undefined,
+          addressKey: rand() < 0.35 ? `10115|hauptstr|${1 + Math.floor(rand() * 8)}` : undefined,
+          phones:
+            rand() < 0.3
+              ? [`30100${Math.floor(rand() * 10)}`, ...(rand() < 0.3 ? ["30999999"] : [])]
+              : undefined,
+          website: sites[Math.floor(rand() * sites.length)],
+          wikidata: rand() < 0.1 ? `Q${10 + Math.floor(rand() * 5)}` : undefined,
+        }));
+
+      const a = mk("a", nA);
+      const b = mk("b", nB);
+
+      // Verify pairwise parity between scoreConflationPair and scorePreparedConflationPair
+      const prepA = a.map(prepareConflationPoint);
+      const prepB = b.map(prepareConflationPoint);
+      const bruteEdges: ScoredConflationPair[] = [];
+      for (let i = 0; i < a.length; i++) {
+        const pa = itemAt(prepA, i);
+        for (let j = 0; j < b.length; j++) {
+          const pb = itemAt(prepB, j);
+          const expected = scoreConflationPair(pa.point, pb.point, T);
+          const gotPrepared = scorePreparedConflationPair(pa, pb, T);
+          const d = haversineMeters(pa.point.lat, pa.point.lng, pb.point.lat, pb.point.lng);
+          const gotPrecomputed = scorePreparedConflationPair(pa, pb, T, d);
+          expect(gotPrepared).toStrictEqual(expected);
+          expect(gotPrecomputed).toStrictEqual(expected);
+          if (expected) bruteEdges.push({ a: pa.point, b: pb.point, score: expected });
+        }
+      }
+
+      const expectedMatched = assignConflationPairs(bruteEdges);
+      const matchedAIds = new Set(expectedMatched.map((m) => m.a.id));
+      const matchedBIds = new Set(expectedMatched.map((m) => m.b.id));
+      const expectedResult = {
+        matched: expectedMatched,
+        unmatchedA: a.filter((p) => !matchedAIds.has(p.id)),
+        unmatchedB: b.filter((p) => !matchedBIds.has(p.id)),
+      };
+
+      expect(conflate(a, b, T)).toStrictEqual(expectedResult);
+    }
+  });
 });
