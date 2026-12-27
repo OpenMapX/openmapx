@@ -1,6 +1,6 @@
 import { normalizeSearchTerm } from "@openmapx/core";
 import { EDITOR_LANGS, loadEditorIndex } from "./editor-loader";
-import { getTranslations } from "./loader";
+import { getTranslations, servedDish } from "./loader";
 
 /**
  * Everyday words for kinds of place the schema names otherwise: it calls an
@@ -12,7 +12,14 @@ const EVERYDAY_WORDS: Readonly<Record<string, readonly string[]>> = {
   "amenity/cafe": ["coffee shop"],
   "amenity/car_wash": ["Waschanlage", "Waschstraße"],
   "amenity/fast_food": ["Imbiss"],
+  "amenity/fast_food/fish_and_chips": ["fish and chips"],
+  "amenity/fast_food/kebab": ["Döner", "Kebap"],
   "amenity/ice_cream": ["Eisdiele", "Eiscafé", "ice cream"],
+  "amenity/restaurant/greek": ["Grieche"],
+  "amenity/restaurant/indian": ["Inder"],
+  "amenity/restaurant/italian": ["Italiener"],
+  "amenity/restaurant/japanese": ["Japaner"],
+  "amenity/restaurant/mexican": ["Mexikaner"],
   "amenity/theatre": ["theatre"],
   "craft/brewery": ["Brauerei", "brewery"],
   "landuse/cemetery": ["Friedhof"],
@@ -85,6 +92,7 @@ function namedPresets(): NamedPresets {
     if (!geometry.includes("point") && !geometry.includes("area")) continue;
     for (const lang of EDITOR_LANGS) {
       const { name = "", aliases = [] } = getTranslations(lang)[presetId] ?? {};
+      add(presetId, servedDish(presetId, name) ?? "");
       for (const text of [name, ...(typeof aliases === "string" ? aliases.split("\n") : aliases)]) {
         add(presetId, text);
         // "Rathaus, Gemeindeamt" goes by either name, but "Fensterbauer/in" not by "in".
@@ -114,10 +122,7 @@ function lookUp(names: ReadonlyMap<string, string>, phrase: string): string | un
  * leaves it.
  */
 export function presetNamed(phrase: string): string | undefined {
-  const { presets, cuisines } = namedPresets();
-  // The dish "Burger" is no plural of "Burg".
-  if (cuisines.has(phrase) && !presets.has(phrase)) return undefined;
-  return lookUp(presets, phrase);
+  return lookUp(namedPresets().presets, phrase);
 }
 
 /** The OSM cuisine a word names: "italian" and "italienische" are `italian`, "Döner" is `kebab`. */

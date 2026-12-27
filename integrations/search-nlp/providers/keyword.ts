@@ -136,7 +136,9 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   ).map(([, predicate]) => predicate);
   const nearest = words.take(NEAREST) !== undefined;
   const best = words.take(BEST) !== undefined;
-  const cuisine = words.takeCuisine();
+  // "Pizza or burgers" names two kinds, "pizza near me" any place with that cuisine.
+  let found = kindsAndPlace(words.left);
+  const cuisine = found && found.kinds.length > 1 ? undefined : words.takeCuisine();
   if (cuisine) require.push({ key: "cuisine", op: "~", value: cuisine });
 
   // "Pizza in Köln" means the restaurants there, "emergency room" a hospital.
@@ -144,7 +146,7 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   const implied = cuisine ? "restaurant" : emergency ? "hospital" : undefined;
   const read = () =>
     kindsAndPlace(words.left) ?? (implied ? kindsAndPlace([implied, ...words.left]) : undefined);
-  let found = read();
+  if (cuisine || !found) found = read();
   // One at a time: the cheap in "cheap hotels near Big Ben", but not the Big.
   for (const pattern of [UNCHECKED_QUALITY, UNCHECKED_QUALITY, UNCHECKED_EXTRA]) {
     const quality = found ? undefined : words.take(pattern);
