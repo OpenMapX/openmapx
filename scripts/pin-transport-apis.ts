@@ -35,6 +35,7 @@ export interface TransportApisCandidate {
   lock: TransportApisLock;
   protocolCounts: Map<string, number>;
   rejectedIds: string[];
+  exclusionReview: Record<string, string>;
   listingSource: "jsdelivr" | "github";
 }
 
@@ -332,30 +333,43 @@ async function summarizeCatalog(files: Array<{ path: string; value: unknown }>):
   entryCount: number;
   protocolCounts: Map<string, number>;
   rejectedIds: string[];
+  exclusionReview: Record<string, string>;
 }> {
   // Only the pin command needs integration implementations. The fixed operator
   // CLI also serves backups/builds in an image containing packages alone.
-  const [{ parseEntry }, { registryEndpointRejection }] = await Promise.all([
+  const [{ parseEntry }, { registryEndpointRejection }, { UNSERVED_IDS }] = await Promise.all([
     import("../integrations/transit-dynamic-registry/fetcher"),
     import("../integrations/transit-dynamic-registry/validate-endpoint"),
+    import("../integrations/transit-dynamic-registry/unserved"),
   ]);
   let entryCount = 0;
   const protocolCounts = new Map<string, number>();
   const rejectedIds: string[] = [];
+  const exclusionReview = Object.fromEntries([...UNSERVED_IDS].map((id) => [id, "absent"]));
   for (const { path, value } of files) {
+    const id = entryIdFromPath(path);
+    if (UNSERVED_IDS.has(id)) exclusionReview[id] = "unusable entry";
     const options = optionsFromPayload(value);
     if (!options) continue;
     const rejection = registryEndpointRejection(options);
     if (rejection) {
-      rejectedIds.push(entryIdFromPath(path));
+      rejectedIds.push(id);
+      if (UNSERVED_IDS.has(id)) exclusionReview[id] = "endpoint rejected";
       continue;
     }
     const entry = parseEntry(path, value);
     if (!entry) continue;
+    if (UNSERVED_IDS.has(id)) {
+      // Only show the validated host. URLs can carry credentials or query secrets.
+      exclusionReview[id] =
+        typeof options.endpoint === "string" && options.endpoint
+          ? new URL(options.endpoint).host
+          : "no endpoint";
+    }
     entryCount++;
     protocolCounts.set(entry.protocol, (protocolCounts.get(entry.protocol) ?? 0) + 1);
   }
-  return { entryCount, protocolCounts, rejectedIds: rejectedIds.sort() };
+  return { entryCount, protocolCounts, rejectedIds: rejectedIds.sort(), exclusionReview };
 }
 
 export async function resolveTransportApisCandidate(
@@ -389,6 +403,7 @@ export async function resolveTransportApisCandidate(
     },
     protocolCounts: summary.protocolCounts,
     rejectedIds: summary.rejectedIds,
+    exclusionReview: summary.exclusionReview,
     listingSource: listing.source,
   };
 }
@@ -459,6 +474,12 @@ function printCandidateSummary(
       .map(([protocol, count]) => `${protocol}=${count}`)
       .join(", ")}`,
   );
+  log.info("Review regional exclusions in integrations/transit-dynamic-registry/unserved.ts.");
+  log.info(
+    "Verify service in the intended region before restoring a provider. Remove obsolete IDs.",
+  );
+  for (const [id, status] of Object.entries(candidate.exclusionReview))
+    log.info(`  ${id}: ${status}`);
   log.info(`Endpoint rejections: ${candidate.rejectedIds.length}`);
   if (candidate.rejectedIds.length > 0) log.info(`  ${candidate.rejectedIds.join(", ")}`);
 }
