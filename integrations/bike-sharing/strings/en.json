@@ -131,11 +131,6 @@
       "dataSent": "No user data (network index with fields filter); per-network station data by network URL",
       "dataReceived": "Station locations, available bikes, empty slots, network metadata"
     },
-    "donkey": {
-      "purpose": "Bike and e-bike hub locations and availability in European cities",
-      "dataSent": "Bounding box coordinates (top-right and bottom-left corner lat/lng pairs)",
-      "dataReceived": "Hub locations, available bikes/e-bikes/e-scooters counts, radius"
-    },
     "nextbike": {
       "purpose": "Bike-sharing station locations and availability worldwide",
       "dataSent": "No user data (fetches entire global dataset)",

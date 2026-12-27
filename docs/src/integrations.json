@@ -217,21 +217,6 @@
         "terms": null
       },
       {
-        "name": "Donkey Republic",
-        "licenses": [
-          {
-            "text": "Proprietary",
-            "url": "https://www.donkey.bike/terms-and-conditions/"
-          }
-        ],
-        "credit": null,
-        "sent": "Bounding box coordinates (top-right and bottom-left corner lat/lng pairs)",
-        "exposure": "server-only",
-        "commercial": "unknown",
-        "privacy": "https://www.donkey.bike/privacy-policy",
-        "terms": null
-      },
-      {
         "name": "Nextbike",
         "licenses": [
           {
@@ -4864,21 +4849,6 @@
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://mobilitydata.org/privacy-policy/",
-        "terms": null
-      },
-      {
-        "name": "Felyx",
-        "licenses": [
-          {
-            "text": "Proprietary (undocumented API)",
-            "url": "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
-          }
-        ],
-        "credit": null,
-        "sent": "No user data (fetches entire dataset, filtered server-side to bounding box)",
-        "exposure": "server-only",
-        "commercial": "unknown",
-        "privacy": "https://cooltra.com/en/privacy-policy/",
         "terms": null
       },
       {

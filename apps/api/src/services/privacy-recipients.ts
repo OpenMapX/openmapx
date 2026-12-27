@@ -74,7 +74,6 @@ const independentOfUser = new Set([
   "de-nw-wuppertal",
   "be-coopstroom",
   "be-degage",
-  "felyx",
   "de-nw-mobidrom-scooter",
   "ourairports",
   "timezone-boundary-builder",

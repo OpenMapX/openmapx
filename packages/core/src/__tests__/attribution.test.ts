@@ -10,7 +10,7 @@ import {
 
 describe("extractSourcePrefix", () => {
   it("returns full string when no separator", () => {
-    expect(extractSourcePrefix("felyx")).toBe("felyx");
+    expect(extractSourcePrefix("nextbike")).toBe("nextbike");
   });
 
   it("extracts prefix before /", () => {

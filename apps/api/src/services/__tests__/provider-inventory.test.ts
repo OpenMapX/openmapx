@@ -17,7 +17,7 @@ import { localOrLink } from "../provider-policy";
 // unqualified services without their own hosted rule. A new source needs a
 // dispatch fixture or an explicit place here. This list never grants access.
 const noHostedRule = {
-  "bike-sharing": ["citybikes", "db-bike", "donkey", "entur-mobility", "gbfs"],
+  "bike-sharing": ["citybikes", "db-bike", "entur-mobility", "gbfs"],
   "car-sharing": [
     "be-cambio",
     "be-coopstroom",
@@ -64,7 +64,7 @@ const noHostedRule = {
   ],
   "ride-partner": ["karhoo", "yango"],
   "routing-valhalla": ["stadia-maps"],
-  "scooter-sharing": ["de-nw-mobidrom-scooter", "entur-mobility", "felyx", "gbfs"],
+  "scooter-sharing": ["de-nw-mobidrom-scooter", "entur-mobility", "gbfs"],
   "transit-dynamic-registry": [
     "digitransit",
     "peatus",

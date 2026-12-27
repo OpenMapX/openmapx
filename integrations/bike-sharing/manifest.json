@@ -91,11 +91,6 @@
       "url": "https://api.citybik.es/v2/"
     },
     {
-      "name": "Donkey Republic",
-      "type": "ping",
-      "url": "https://stables.donkey.bike/api/public/"
-    },
-    {
       "name": "Deutsche Bahn GBFS",
       "type": "ping",
       "url": "https://apis.deutschebahn.com/db-api-marketplace/apis/shared-mobility-gbfs/v2/de/CallABike/system_information"
@@ -284,60 +279,6 @@
           {
             "text": "Proprietary (custom terms, attribution required)",
             "url": "https://docs.citybik.es/api/tos"
-          }
-        ]
-      }
-    },
-    {
-      "sourceId": "donkey",
-      "name": "Donkey Republic",
-      "url": "https://www.donkey.bike/",
-      "commercialUse": "unknown",
-      "providerCountry": "DK",
-      "providerPrivacyUrl": "https://www.donkey.bike/privacy-policy",
-      "endUserExposure": "server-only",
-      "personalData": false,
-      "cookies": false,
-      "dpaAvailable": false,
-      "licensing": {
-        "version": 1,
-        "bindings": [
-          {
-            "scope": "data",
-            "subject": "Donkey Republic material",
-            "license": {
-              "kind": "unknown"
-            },
-            "attribution": {
-              "placement": "visible",
-              "surfaces": ["map", "content", "image"],
-              "basis": "unresolved",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": ["https://www.donkey.bike/terms-and-conditions"],
-              "reason": "Exact product/operator/file grant or placement remains unresolved; no generic licence-only collapse clearance"
-            }
-          },
-          {
-            "scope": "service",
-            "subject": "Donkey Republic access/account contract",
-            "license": {
-              "kind": "unknown",
-              "url": "https://www.donkey.bike/terms-and-conditions/"
-            },
-            "attribution": {
-              "placement": "visible",
-              "surfaces": ["map", "content", "image"],
-              "basis": "unresolved",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": ["https://www.donkey.bike/terms-and-conditions"],
-              "reason": "Exact product/operator/file grant or placement remains unresolved; no generic licence-only collapse clearance"
-            }
-          }
-        ],
-        "declarations": [
-          {
-            "text": "Proprietary",
-            "url": "https://www.donkey.bike/terms-and-conditions/"
           }
         ]
       }
