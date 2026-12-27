@@ -1,4 +1,4 @@
-import { diceSimilarity, haversineMeters, indexAt, itemAt } from "@openmapx/core";
+import { diceSimilarity, haversineMeters } from "@openmapx/core";
 import { trainNumberOf } from "@openmapx/mobility-core/scheduled-journey";
 import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
 
@@ -231,6 +231,15 @@ const DEFAULT_PRIORITY = 10;
  *   for a provider name (lower = higher priority). When omitted, all providers
  *   get equal priority and the first stop encountered wins.
  */
+// Unit-sphere chord² bound with a 1 cm safety margin over MAX_DISTANCE_M so valid pairs > 300.01 m
+// are rejected without trig while exact 300 m boundary decisions still use haversineMeters.
+const MAX_CHORD = 2 * Math.sin((MAX_DISTANCE_M + 0.01) / (2 * 6_371_000));
+const MAX_CHORD_SQ = MAX_CHORD * MAX_CHORD;
+// 1 / (300 / 6_371_000 + 1e-12) ≈ 21_237; offset 32_768 keeps all cell coords in [0, 65_535]
+// so packing (x, y, z) into 48 bits fits well below Number.MAX_SAFE_INTEGER (2^53 - 1).
+const CELL_COORD_OFFSET = 32_768;
+const CELL_COORD_STRIDE = 65_536;
+
 export function deduplicateStops(
   stops: TransitStop[],
   priorityResolver?: (provider: string) => number,
@@ -248,37 +257,52 @@ export function deduplicateStops(
   // Sort by provider priority (best first) so the cluster representative
   // is always the highest-priority stop.
   const sorted = [...stops].sort((a, b) => priorityOf(a) - priorityOf(b));
+  const count = sorted.length;
 
-  // Pre-compute normalised names
-  const named = sorted.map((stop) => ({ stop, name: normalizeName(stop.name) }));
+  // Pre-compute normalised names and intern unique names so identical or repeated
+  // cross-station name pairs avoid redundant bigram sorting in diceSimilarity.
+  const nameToId = new Map<string, number>();
+  const uniqueNames: string[] = [];
+  const nameIds = new Int32Array(count);
+  const nameLens = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const stop = sorted[i];
+    const norm = stop ? normalizeName(stop.name) : "";
+    let id = nameToId.get(norm);
+    if (id === undefined) {
+      id = uniqueNames.length;
+      nameToId.set(norm, id);
+      uniqueNames.push(norm);
+    }
+    nameIds[i] = id;
+    nameLens[i] = norm.length;
+  }
+  const MAX_DICE_PAIR_CACHE_ENTRIES = 16_384;
+  const uniqueNameCount = uniqueNames.length;
+  // Flat byte matrix (0 = unknown, 1 = false, 2 = true) avoids Map hashing in dense hubs.
+  const diceMatrix =
+    uniqueNameCount <= 512 ? new Uint8Array(uniqueNameCount * uniqueNameCount) : null;
+  const dicePairCache = diceMatrix ? null : new Map<number, boolean>();
 
-  // Union-Find to cluster duplicates
-  const parent = sorted.map((_, i) => i);
+  // Union-Find to cluster duplicates (lower index always becomes the root)
+  const parent = new Int32Array(count);
+  for (let i = 0; i < count; i++) parent[i] = i;
 
   function find(x: number): number {
     let r = x;
-    while (indexAt(parent, r) !== r) r = indexAt(parent, r);
+    let pr = parent[r] ?? r;
+    while (pr !== r) {
+      r = pr;
+      pr = parent[r] ?? r;
+    }
     // Path compression
     let c = x;
     while (c !== r) {
-      const next = indexAt(parent, c);
+      const next = parent[c] ?? r;
       parent[c] = r;
       c = next;
     }
     return r;
-  }
-
-  function unite(a: number, b: number): void {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra === rb) return;
-    // Always make the lower index the root to preserve priority ordering
-    // (array is pre-sorted by provider priority, so lower index = higher priority)
-    if (ra < rb) {
-      parent[rb] = ra;
-    } else {
-      parent[ra] = rb;
-    }
   }
 
   // On the unit sphere, any pair within 300 m differs by at most the
@@ -286,16 +310,88 @@ export function deduplicateStops(
   // therefore covers every candidate in the 27 neighboring cells, including
   // across the antimeridian and at the poles. Radius matches haversineMeters.
   const cellWidth = MAX_DISTANCE_M / 6_371_000 + 1e-12;
-  const cells = new Map<string, number[]>();
+  const invCellWidth = 1 / cellWidth;
+  const cells = new Map<number, number[]>();
   const unindexed: number[] = [];
-  const compare = (i: number, j: number) => {
-    const a = itemAt(named, i, "named stop");
-    const b = itemAt(named, j, "named stop");
-    const dist = haversineMeters(a.stop.lat, a.stop.lng, b.stop.lat, b.stop.lng);
-    if (dist > MAX_DISTANCE_M) return;
-    if (diceSimilarity(a.name, b.name) >= MIN_DICE) unite(i, j);
+  const unitX = new Float64Array(count);
+  const unitY = new Float64Array(count);
+  const unitZ = new Float64Array(count);
+
+  const checkAndUnite = (
+    i: number,
+    j: number,
+    ra: number,
+    aLat: number,
+    aLng: number,
+    idA: number,
+    lenA: number,
+    bA: number,
+    rowOffset: number,
+  ): number => {
+    const idB = nameIds[j] ?? 0;
+    let cachedState = 2; // 2 = match (true), 1 = mismatch (false), 0 = unknown
+    let pairKey = -1;
+    if (idA !== idB) {
+      const lenB = nameLens[j] ?? 0;
+      if (lenA < 2 || lenB < 2) return ra;
+      const bB = lenB - 1;
+      // Dice >= 0.5 requires 2 * min(bA, bB) / (bA + bB) >= 0.5 <=> max <= 3 * min.
+      if (bA > 3 * bB || bB > 3 * bA) return ra;
+      if (diceMatrix) {
+        cachedState = diceMatrix[rowOffset + idB] ?? 0;
+        if (cachedState === 1) return ra;
+      } else if (dicePairCache) {
+        pairKey = idA < idB ? idA * uniqueNameCount + idB : idB * uniqueNameCount + idA;
+        const cached = dicePairCache.get(pairKey);
+        if (cached === false) return ra;
+        cachedState = cached === true ? 2 : 0;
+      }
+    }
+
+    const rb = find(j);
+    if (ra === rb) return ra;
+
+    const b = sorted[j];
+    if (!b) return ra;
+    const dist = haversineMeters(aLat, aLng, b.lat, b.lng);
+    if (dist > MAX_DISTANCE_M) return ra;
+
+    if (cachedState === 0) {
+      const nameA = uniqueNames[idA];
+      const nameB = uniqueNames[idB];
+      const ok =
+        nameA !== undefined && nameB !== undefined && diceSimilarity(nameA, nameB) >= MIN_DICE;
+      if (diceMatrix) {
+        const state = ok ? 2 : 1;
+        diceMatrix[rowOffset + idB] = state;
+        diceMatrix[idB * uniqueNameCount + idA] = state;
+      } else if (dicePairCache && dicePairCache.size < MAX_DICE_PAIR_CACHE_ENTRIES) {
+        dicePairCache.set(pairKey, ok);
+      }
+      if (!ok) return ra;
+    }
+
+    if (ra < rb) {
+      parent[rb] = ra;
+      return ra;
+    }
+    parent[ra] = rb;
+    parent[i] = rb;
+    return rb;
   };
-  for (const [i, { lat, lng }] of sorted.entries()) {
+
+  const toRad = Math.PI / 180;
+  for (let i = 0; i < count; i++) {
+    const stop = sorted[i];
+    if (!stop) continue;
+    const { lat, lng } = stop;
+    const idA = nameIds[i] ?? 0;
+    const lenA = nameLens[i] ?? 0;
+    const bA = lenA - 1;
+    const rowOffset = idA * uniqueNameCount;
+    // Stops are visited in ascending index order, so stop i has never been united yet.
+    let ra = i;
+
     if (
       !Number.isFinite(lat) ||
       !Number.isFinite(lng) ||
@@ -304,40 +400,63 @@ export function deduplicateStops(
     ) {
       // Preserve legacy behavior for malformed provider coordinates, whose
       // distance may be NaN. They cannot safely be excluded by the index.
-      for (let j = 0; j < i; j++) compare(i, j);
+      for (let j = 0; j < i; j++) {
+        if (parent[j] === ra) continue;
+        ra = checkAndUnite(i, j, ra, lat, lng, idA, lenA, bA, rowOffset);
+      }
       unindexed.push(i);
       continue;
     }
-    const latitude = (lat * Math.PI) / 180;
-    const longitude = (lng * Math.PI) / 180;
+    const latitude = lat * toRad;
+    const longitude = lng * toRad;
     const cosLat = Math.cos(latitude);
-    const x = Math.floor((cosLat * Math.cos(longitude)) / cellWidth);
-    const y = Math.floor((cosLat * Math.sin(longitude)) / cellWidth);
-    const z = Math.floor(Math.sin(latitude) / cellWidth);
+    const ux = cosLat * Math.cos(longitude);
+    const uy = cosLat * Math.sin(longitude);
+    const uz = Math.sin(latitude);
+    unitX[i] = ux;
+    unitY[i] = uy;
+    unitZ[i] = uz;
+    const bx = Math.floor(ux * invCellWidth) + CELL_COORD_OFFSET;
+    const by = Math.floor(uy * invCellWidth) + CELL_COORD_OFFSET;
+    const bz = Math.floor(uz * invCellWidth) + CELL_COORD_OFFSET;
     for (let dx = -1; dx <= 1; dx++) {
+      const kx = (bx + dx) * CELL_COORD_STRIDE;
       for (let dy = -1; dy <= 1; dy++) {
+        const kxy = (kx + (by + dy)) * CELL_COORD_STRIDE;
         for (let dz = -1; dz <= 1; dz++) {
-          for (const j of cells.get(`${x + dx},${y + dy},${z + dz}`) ?? []) compare(i, j);
+          const bucket = cells.get(kxy + bz + dz);
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const j = bucket[k];
+            if (j === undefined || parent[j] === ra) continue;
+            const dux = ux - (unitX[j] ?? 0);
+            const duy = uy - (unitY[j] ?? 0);
+            const duz = uz - (unitZ[j] ?? 0);
+            if (dux * dux + duy * duy + duz * duz > MAX_CHORD_SQ) continue;
+            ra = checkAndUnite(i, j, ra, lat, lng, idA, lenA, bA, rowOffset);
+          }
         }
       }
     }
-    for (const j of unindexed) compare(i, j);
-    const key = `${x},${y},${z}`;
+    for (let k = 0; k < unindexed.length; k++) {
+      const j = unindexed[k];
+      if (j === undefined || parent[j] === ra) continue;
+      ra = checkAndUnite(i, j, ra, lat, lng, idA, lenA, bA, rowOffset);
+    }
+    const key = (bx * CELL_COORD_STRIDE + by) * CELL_COORD_STRIDE + bz;
     const bucket = cells.get(key);
     if (bucket) bucket.push(i);
     else cells.set(key, [i]);
   }
 
   // Pick the best representative per cluster (lowest index = best priority
-  // because we pre-sorted).
-  const bestByRoot = new Map<number, number>();
-  for (let i = 0; i < sorted.length; i++) {
-    const root = find(i);
-    if (!bestByRoot.has(root)) {
-      bestByRoot.set(root, i);
+  // because we pre-sorted and always unite into the smaller root).
+  const result: TransitStop[] = [];
+  for (let i = 0; i < count; i++) {
+    if (parent[i] === i) {
+      const stop = sorted[i];
+      if (stop) result.push(stop);
     }
   }
-
-  const keepIndices = new Set(bestByRoot.values());
-  return sorted.filter((_, i) => keepIndices.has(i));
+  return result;
 }
