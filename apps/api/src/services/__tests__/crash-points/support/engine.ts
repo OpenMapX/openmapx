@@ -1619,12 +1619,13 @@ export class FakeDockerEngine {
     let unaligned = false;
     let tuplesOnly = false;
     for (let index = 0; index < args.length; index++) {
-      const arg = itemAt(args, index);
+      let arg = itemAt(args, index);
       const value = args[index + 1];
-      if (/^-[AtXq]+$/.test(arg)) {
+      if (/^-[AtXq]+c?$/.test(arg)) {
         unaligned ||= arg.includes("A");
         tuplesOnly ||= arg.includes("t");
-        continue;
+        if (!arg.endsWith("c")) continue;
+        arg = "-c";
       }
       if (arg === "--no-align" || arg === "--tuples-only" || arg === "--single-transaction") {
         unaligned ||= arg === "--no-align";
