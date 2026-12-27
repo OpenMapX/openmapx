@@ -76,4 +76,31 @@ describe("pollutant windows", () => {
     expect(window.completenessPercent).toBeCloseTo(100 / 3);
     expect(window.invalidSamples).toHaveLength(2);
   });
+
+  it("reuses cached formatters per timezone and still throws RangeError on invalid timezones", () => {
+    const Original = Intl.DateTimeFormat;
+    let constructed = 0;
+    Intl.DateTimeFormat = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        constructed += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+    try {
+      const spring = localDayWindow("2026-03-29", "Europe/Berlin");
+      const fall = localDayWindow("2026-10-25", "Europe/Berlin");
+      const summer = localDayWindow("2026-07-15", "Europe/Berlin");
+      expect(Date.parse(spring.endAt) - Date.parse(spring.startAt)).toBe(23 * 3_600_000);
+      expect(Date.parse(fall.endAt) - Date.parse(fall.startAt)).toBe(25 * 3_600_000);
+      expect(Date.parse(summer.endAt) - Date.parse(summer.startAt)).toBe(24 * 3_600_000);
+      expect(constructed).toBe(1);
+
+      expect(() => localDayWindow("2026-03-29", "Not/A_Zone")).toThrow(RangeError);
+      expect(() => localDayWindow("2026-03-29", "Not/A_Zone")).toThrow(RangeError);
+      // Invalid zones are never cached, so each invalid call hits the constructor.
+      expect(constructed).toBe(3);
+    } finally {
+      Intl.DateTimeFormat = Original;
+    }
+  });
 });

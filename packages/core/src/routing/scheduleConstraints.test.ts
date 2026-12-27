@@ -295,4 +295,40 @@ describe("resolveScheduleConstraints", () => {
     });
     expect(result.stops[0]?.earliestDepartureMs).toBe(Date.UTC(2026, 9, 25, 0, 30));
   });
+
+  it("caches known explicit timezones while still falling back for invalid zones", () => {
+    const Original = Intl.DateTimeFormat;
+    let constructed = 0;
+    Intl.DateTimeFormat = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        constructed += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+    try {
+      const first = resolveScheduleConstraints({
+        waypoints: [{ coords: COLOGNE, schedule: { timeZone: "Asia/Tokyo" } }, { coords: PARIS }],
+        anchor: { kind: "now" },
+        nowMs: NOW,
+      });
+      const second = resolveScheduleConstraints({
+        waypoints: [{ coords: COLOGNE, schedule: { timeZone: "Asia/Tokyo" } }, { coords: PARIS }],
+        anchor: { kind: "now" },
+        nowMs: NOW,
+      });
+      expect(first.stops[0]?.timeZone).toBe("Asia/Tokyo");
+      expect(second.stops[0]?.timeZone).toBe("Asia/Tokyo");
+      expect(constructed).toBe(1);
+
+      const fallback = resolveScheduleConstraints({
+        waypoints: [{ coords: COLOGNE, schedule: { timeZone: "Not/AZone" } }, { coords: PARIS }],
+        anchor: { kind: "now" },
+        nowMs: NOW,
+      });
+      expect(fallback.stops[0]?.timeZone).toBe("Europe/Berlin");
+      expect(constructed).toBe(2);
+    } finally {
+      Intl.DateTimeFormat = Original;
+    }
+  });
 });

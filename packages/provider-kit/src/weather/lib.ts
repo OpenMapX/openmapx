@@ -44,6 +44,48 @@ export async function fetchJsonWithTimeout<T>(
   return fetchJson<T>(url, { timeoutMs, headers, label });
 }
 
+const MAX_CACHED_ZONES = 256;
+let activeDateTimeFormat: typeof Intl.DateTimeFormat | undefined;
+const validTimeZones = new Map<string, boolean>();
+const localDayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function syncIntlCaches(): typeof Intl.DateTimeFormat {
+  const ctor = Intl.DateTimeFormat;
+  if (ctor !== activeDateTimeFormat) {
+    validTimeZones.clear();
+    localDayFormatters.clear();
+    activeDateTimeFormat = ctor;
+  }
+  return ctor;
+}
+
+function getLocalDayFormatter(timeZone: string): Intl.DateTimeFormat {
+  const ctor = syncIntlCaches();
+  const cached = localDayFormatters.get(timeZone);
+  if (cached !== undefined) {
+    if (localDayFormatters.size >= MAX_CACHED_ZONES) {
+      localDayFormatters.delete(timeZone);
+      localDayFormatters.set(timeZone, cached);
+    }
+    return cached;
+  }
+  const formatter = new ctor("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  if (localDayFormatters.size >= MAX_CACHED_ZONES) {
+    const oldest = localDayFormatters.keys().next().value;
+    if (oldest !== undefined) localDayFormatters.delete(oldest);
+  }
+  localDayFormatters.set(timeZone, formatter);
+  return formatter;
+}
+
 /**
  * The IANA zone whose calendar days a daily forecast for `coords` reports, or
  * `"UTC"` when the coordinate has no zone the platform recognizes.
@@ -51,12 +93,28 @@ export async function fetchJsonWithTimeout<T>(
 export function forecastTimeZone(coords: LngLat): string {
   const zone = timeZoneAt(coords[1], coords[0]);
   if (!zone) return "UTC";
-  try {
-    new Intl.DateTimeFormat("en-CA", { timeZone: zone });
-    return zone;
-  } catch {
-    return "UTC";
+  const ctor = syncIntlCaches();
+  const cached = validTimeZones.get(zone);
+  if (cached !== undefined) {
+    if (validTimeZones.size >= MAX_CACHED_ZONES) {
+      validTimeZones.delete(zone);
+      validTimeZones.set(zone, cached);
+    }
+    return cached ? zone : "UTC";
   }
+  let valid = false;
+  try {
+    new ctor("en-CA", { timeZone: zone });
+    valid = true;
+  } catch {
+    valid = false;
+  }
+  if (validTimeZones.size >= MAX_CACHED_ZONES) {
+    const oldest = validTimeZones.keys().next().value;
+    if (oldest !== undefined) validTimeZones.delete(oldest);
+  }
+  validTimeZones.set(zone, valid);
+  return valid ? zone : "UTC";
 }
 
 export interface LocalDay<T> {
@@ -81,25 +139,39 @@ export function groupByLocalDay<T>(
   instantOf: (record: T) => string | number,
   timeZone: string,
 ): LocalDay<T>[] {
-  const format = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  const format = getLocalDayFormatter(timeZone);
   const days = new Map<string, LocalDay<T> & { noonDistance: number }>();
   for (const record of records) {
     const instant = instantOf(record);
     const ms = typeof instant === "number" ? instant : Date.parse(instant);
     if (!Number.isFinite(ms)) continue;
-    const parts = format.formatToParts(new Date(ms));
-    const part = (type: Intl.DateTimeFormatPartTypes) =>
-      parts.find((p) => p.type === type)?.value ?? "";
-    const date = `${part("year")}-${part("month")}-${part("day")}`;
-    const noonDistance = Math.abs(Number(part("hour")) * 60 + Number(part("minute")) - NOON_MINUTE);
+    const parts = format.formatToParts(ms);
+    let year = "";
+    let month = "";
+    let dayPart = "";
+    let hour = "";
+    let minute = "";
+    for (const part of parts) {
+      switch (part.type) {
+        case "year":
+          year = part.value;
+          break;
+        case "month":
+          month = part.value;
+          break;
+        case "day":
+          dayPart = part.value;
+          break;
+        case "hour":
+          hour = part.value;
+          break;
+        case "minute":
+          minute = part.value;
+          break;
+      }
+    }
+    const date = `${year}-${month}-${dayPart}`;
+    const noonDistance = Math.abs(Number(hour) * 60 + Number(minute) - NOON_MINUTE);
     const day = days.get(date);
     if (!day) {
       days.set(date, { date, records: [record], noon: record, noonDistance });
@@ -111,9 +183,9 @@ export function groupByLocalDay<T>(
       day.noonDistance = noonDistance;
     }
   }
-  return [...days.values()].map(({ date, records: dayRecords, noon }) => ({
-    date,
-    records: dayRecords,
-    noon,
-  }));
+  const result: LocalDay<T>[] = [];
+  for (const { date, records: dayRecords, noon } of days.values()) {
+    result.push({ date, records: dayRecords, noon });
+  }
+  return result;
 }

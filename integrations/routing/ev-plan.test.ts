@@ -1526,3 +1526,61 @@ it("keeps only selected approach matrix receipts in modeled values and exact ene
   expect(nth(result.stops, 0).fieldContributors?.arriveSocPct).not.toContainEqual(distance);
   expect(result.totals.fieldContributors.energyKwh).toEqual([geometry]);
 });
+
+it("caches currency minor-unit lookups across plans and falls back to 2 decimals for unknown currencies", async () => {
+  const Original = Intl.NumberFormat;
+  let constructed = 0;
+  Intl.NumberFormat = new Proxy(Original, {
+    construct(target, args, newTarget) {
+      constructed += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    const runFor = async (currency: string) => {
+      const site = chargingSite({
+        tariffs: [energyTariff("t1", 0.4375, currency)],
+        evses: [
+          {
+            ...nth(chargingSite().evses, 0),
+            connectors: [
+              {
+                ...nth(nth(chargingSite().evses, 0).connectors, 0),
+                tariffIds: ["t1"],
+              },
+            ],
+          },
+        ],
+      });
+      const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
+      return runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicleId: "tesla:model_3:2024:model_3_long_range",
+          socStartPct: 40,
+          avoidClosures: false,
+        },
+      );
+    };
+
+    const firstJpy = await runFor("JPY");
+    const secondJpy = await runFor("JPY");
+    expect(Number.isInteger(nth(firstJpy.stops, 0).estimatedCost?.amount)).toBe(true);
+    expect(secondJpy.stops[0]?.estimatedCost).toEqual(firstJpy.stops[0]?.estimatedCost);
+    expect(constructed).toBe(1);
+
+    const unknown = await runFor("INVALID_CUR");
+    const unknown2 = await runFor("INVALID_CUR");
+    expect(unknown.stops[0]?.estimatedCost?.currency).toBe("INVALID_CUR");
+    expect(unknown2.stops[0]?.estimatedCost).toEqual(unknown.stops[0]?.estimatedCost);
+    // Unknown currency codes are never cached.
+    expect(constructed).toBe(3);
+  } finally {
+    Intl.NumberFormat = Original;
+  }
+});
