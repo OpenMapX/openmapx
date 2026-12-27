@@ -3,6 +3,7 @@ import {
   groundStartPackageSchema,
   lngLatSchema,
   localeSchema,
+  MAX_LEGS,
   transitStartPackageSchema,
   unitsSchema,
 } from "./mobileProtocol";
@@ -293,6 +294,7 @@ const transitPayloadSchema = z
         attempts: z.number().int().nonnegative().max(64).default(0),
         updateRequired: z.literal(true).optional(),
         outdated: z.literal(true).optional(),
+        refreshedLegIndices: z.array(safeInteger.max(MAX_LEGS)).max(MAX_LEGS).optional(),
       })
       .strict(),
   })

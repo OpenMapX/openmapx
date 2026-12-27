@@ -234,7 +234,11 @@ export function captureTransitLegStops(
   return captures;
 }
 
-/** Refresh predictions without changing which stop occurrences the rider is following. */
+/**
+ * Refresh predictions without changing which stop occurrences the rider is following.
+ * A ride without a matching update keeps its original object, so the session
+ * can tell which rides were renewed even when itinerary timestamps stay fixed.
+ */
 export function refreshTransitCaptures(
   captures: readonly TransitLegCapture[],
   legs: readonly CapturableLeg[],

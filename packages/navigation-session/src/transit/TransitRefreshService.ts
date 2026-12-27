@@ -112,7 +112,14 @@ export class TransitRefreshService {
         return { ...base, ok: false, failure: "rejected" };
       }
 
-      return { ...base, ok: true, itinerary, journeys, isStale: envelope?.freshness?.isStale };
+      const freshness = envelope?.freshness;
+      return {
+        ...base,
+        ok: true,
+        itinerary,
+        journeys,
+        isStale: freshness?.isStale || freshness?.isPartial,
+      };
     } catch (error) {
       if (isUpdateRequired(error)) return { ...base, ok: false, failure: "update-required" };
       if (isApiClientError(error)) {
