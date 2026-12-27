@@ -290,8 +290,124 @@ describe("direct MBTiles to PMTiles area extraction", () => {
       expect((await readPmtilesTile(output, 14, 8647, 8191))?.length).toBe(
         ((8647 * 31 + 8191 * 17) % 31) + 1,
       );
+
+      // Extract a sub-area directly from the multi-leaf PMTiles source:
+      // verifies Hilbert-ordered metadata lookup, zero-spool streaming, and single-pass leaf reads.
+      const subOutput = join(root, "sub-area.pmtiles");
+      const subResult = await extractPmtilesPackage({
+        sourcePmtilesPath: output,
+        destinationPath: subOutput,
+        request: largeRequest(),
+      });
+      expect(subResult.sha256).toBe((await inspectPmtiles(output)).sha256);
+      expect(readFileSync(subOutput)).toEqual(bytes);
+      expect(subResult.temporaryBytesPeak).toBe(subResult.byteLength);
+      // Source bytes read must stay close to the archive size (no leaf-cache thrashing).
+      expect(subResult.sourceBytesRead).toBeLessThanOrEqual(bytes.length);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("extracts high-zoom (z > 15) tiles and > 1 MiB payloads across MBTiles and PMTiles", async () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-pmtiles-"));
+    try {
+      const mbtiles = join(root, "z16.mbtiles");
+      const firstOutput = join(root, "z16.pmtiles");
+      const secondOutput = join(root, "z16-copy.pmtiles");
+      const z16Bounds = { west: 0, south: 0, east: 0.02, north: 0.02 };
+      const z16Source: OfflinePackageSourceDescriptor = {
+        ...source,
+        datasetVersion: "z16-fixture",
+        sourceMaxZoom: 16,
+        sourceBounds: z16Bounds,
+      };
+      const z16Req = canonicalizeOfflinePackageRequest(
+        { bbox: z16Bounds, minZoom: 16, maxZoom: 16, provider: "openmapx" },
+        z16Source,
+      );
+
+      const db = new DatabaseSync(mbtiles);
+      db.exec(`
+        CREATE TABLE metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE tiles (
+          zoom_level INTEGER NOT NULL,
+          tile_column INTEGER NOT NULL,
+          tile_row INTEGER NOT NULL,
+          tile_data BLOB NOT NULL,
+          PRIMARY KEY (zoom_level, tile_column, tile_row)
+        );
+      `);
+      const meta = db.prepare("INSERT INTO metadata (name, value) VALUES (?, ?)");
+      meta.run("format", "pbf");
+      meta.run("compression", "none");
+      meta.run("bounds", "0,0,0.02,0.02");
+      meta.run("minzoom", "16");
+      meta.run("maxzoom", "16");
+      meta.run("json", JSON.stringify({ vector_layers: [{ id: "roads", fields: {} }] }));
+      const insert = db.prepare(
+        "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?)",
+      );
+      const largePayload = Buffer.alloc(1_200_000, 0x41);
+      const smallPayload = Buffer.from("z16-tile-payload");
+      const tileCount = 2 ** 16;
+      // x=32768, y=32767 and x=32770, y=32765 fall inside [0, 0.02] x [0, 0.02] at z=16.
+      insert.run(16, 32768, tileCount - 1 - 32767, largePayload);
+      insert.run(16, 32770, tileCount - 1 - 32765, smallPayload);
+      db.close();
+
+      const fromMbtiles = await extractPmtilesPackage({
+        sourceMbtilesPath: mbtiles,
+        destinationPath: firstOutput,
+        request: z16Req,
+      });
+      const fromPmtiles = await extractPmtilesPackage({
+        sourcePmtilesPath: firstOutput,
+        destinationPath: secondOutput,
+        request: z16Req,
+      });
+
+      expect(fromMbtiles.tileCount).toBe(2);
+      expect(fromPmtiles.sha256).toBe(fromMbtiles.sha256);
+      expect(readFileSync(secondOutput)).toEqual(readFileSync(firstOutput));
+      expect(await readPmtilesTile(secondOutput, 16, 32768, 32767)).toEqual(largePayload);
+      expect(await readPmtilesTile(secondOutput, 16, 32770, 32765)).toEqual(smallPayload);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects mixed tile compression when streaming from a PMTiles source without publishing output", async () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-pmtiles-"));
+    try {
+      const mbtiles = join(root, "source.mbtiles");
+      const validPmtiles = join(root, "valid.pmtiles");
+      const tamperedPmtiles = join(root, "tampered.pmtiles");
+      const output = join(root, "out.pmtiles");
+      createMbtiles(mbtiles);
+      await extractPmtilesPackage({
+        sourceMbtilesPath: mbtiles,
+        destinationPath: validPmtiles,
+        request: request(),
+      });
+      // Tamper the first tile payload's magic bytes to gzip (0x1f 0x8b) while header declares none.
+      const tampered = Buffer.from(readFileSync(validPmtiles));
+      const tileDataOffset = Number(tampered.readBigUInt64LE(56));
+      tampered[tileDataOffset] = 0x1f;
+      tampered[tileDataOffset + 1] = 0x8b;
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(tamperedPmtiles, tampered);
+
+      await expect(
+        extractPmtilesPackage({
+          sourcePmtilesPath: tamperedPmtiles,
+          destinationPath: output,
+          request: request(),
+        }),
+      ).rejects.toThrow("MBTiles contains mixed tile compression");
+      expect(() => statSync(output)).toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
