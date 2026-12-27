@@ -123,4 +123,34 @@ describe("crossing paint", () => {
     );
     expect(paint([line({ markings: "zebra" }, [100, 90], [100, 110])], [bridge])[0]?.layer).toBe(1);
   });
+
+  it("preserves exact road order and tie-breaking when spatial grids are active", () => {
+    // >8 motor roads and >8 crossing ways to activate both spatial grids.
+    const roads: TileFeature[] = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        line({ class: "primary", lanes: 2, layer: i % 2 }, [0, 20 + i * 20], [200, 20 + i * 20]),
+      ),
+      // Two parallel roads equidistant (2 m) from a crossing node at y=250: first wins.
+      line({ class: "primary", lanes: 2, layer: 0 }, [0, 248], [200, 248]),
+      line({ class: "primary", lanes: 2, layer: 2 }, [0, 252], [200, 252]),
+    ];
+    const crossings: TileFeature[] = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        line({ markings: i % 2 === 0 ? "zebra" : "lines" }, [20 + i * 15, 10], [20 + i * 15, 210]),
+      ),
+      // Node near crossing line 0 (within 2 m) -> suppressed.
+      node({ crossing: "zebra" }, [21, 60]),
+      // Lone node equidistant from layer 0 (y=248) and layer 2 (y=252) -> layer 0 wins.
+      node({ crossing: "zebra" }, [100, 250]),
+    ];
+
+    const result = paint(crossings, roads);
+    // Layer 2 must not be produced because the equidistant node ties with the earlier layer-0 road.
+    expect(result.map((p) => p.layer).sort()).toEqual([0, 1]);
+    // Each of the 10 crossings crosses 5 layer-0 roads and 5 layer-1 roads:
+    // 5 zebra crossings (6 stripes each for 6.5m width) + 5 line crossings (2 rings each) per road.
+    const layer0 = result.find((p) => p.layer === 0);
+    const layer1 = result.find((p) => p.layer === 1);
+    expect(layer0?.rings.length).toBeGreaterThan(layer1?.rings.length ?? 0);
+  });
 });

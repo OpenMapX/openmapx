@@ -8,7 +8,7 @@ import { exactCategoryAlias } from "./categoryAliases";
 import { categoryWords } from "./categoryNames";
 import {
   CONFIDENT_TEXT_SCORE,
-  compareSearchSuggestions,
+  comparePreparedScores,
   destinationPlausibility,
   isPlaceRow,
   isSameDestination,
@@ -16,12 +16,17 @@ import {
   matchKey,
   nameInFull,
   normalizeSearchTerm,
+  type PreparedQuery,
+  prepareQuery,
+  prepareScoreContext,
   prominence,
+  proximityDistancePrepared,
   queryNamesLocation,
   type SuggestionScoreContext,
-  suggestionScore,
-  textMatchScore,
-  tripReach,
+  suggestionScorePrepared,
+  textMatchScoreForLabel,
+  textMatchScorePrepared,
+  tripReachPrepared,
   WORD_MATCH_TEXT_SCORE,
 } from "./searchSuggestion";
 
@@ -67,23 +72,31 @@ function quotaOf(row: AutocompleteResult): QuotaKey | undefined {
 /** The row of the preset a built-in category mainly lists: `tourism/museum` for museums. */
 function mainPresetRow(
   category: AutocompleteResult,
-  rows: readonly AutocompleteResult[] = [],
+  presetById: ReadonlyMap<string, AutocompleteResult>,
 ): AutocompleteResult | undefined {
   const main = CATEGORY_FILTERS[category.id.slice("category-".length)]?.[0];
   if (!main) return undefined;
   const presetId = [main.key, main.value, ...Object.values(main.tags ?? {})].join("/");
-  return rows.find((row) => row.id === `category-preset:${presetId}`);
+  return presetById.get(`category-preset:${presetId}`);
 }
 
 /** The category standing in for that preset, found by a name of the preset where that fits better. */
 function matchedAsPreset(
   category: AutocompleteResult,
   preset: AutocompleteResult | undefined,
-  query: string,
+  pq: PreparedQuery,
 ): AutocompleteResult {
   if (preset?.searchMatch?.kind !== "explicit_alias") return category;
   const renamed: AutocompleteResult = { ...category, searchMatch: preset.searchMatch };
-  return textMatchScore(renamed, query) >= textMatchScore(category, query) ? renamed : category;
+  return textMatchScorePrepared(renamed, pq) >= textMatchScorePrepared(category, pq)
+    ? renamed
+    : category;
+}
+
+interface ScoredRow {
+  row: AutocompleteResult;
+  score: number;
+  proximity: number;
 }
 
 /**
@@ -97,41 +110,93 @@ export function rankAutocompleteRows(
   context: SuggestionScoreContext,
   limits: AutocompleteRowLimits = DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
 ): AutocompleteResult[] {
-  // The broader chip also covers convenience shops. Preserve the exact
-  // local supermarket preset and its narrower filter when available.
-  const exactSupermarket = candidates.places?.some(
-    (row) =>
-      row.id === "category-preset:shop/supermarket" &&
-      normalizeSearchTerm(row.label) === normalizeSearchTerm(context.query),
-  );
+  const preparedContext = prepareScoreContext(context);
+  const pq = preparedContext.query;
+  const places = candidates.places ?? [];
+
+  let exactSupermarket = false;
+  const presetById = new Map<string, AutocompleteResult>();
+  for (let i = 0; i < places.length; i++) {
+    const row = places[i];
+    if (!row) continue;
+    if (row.id.startsWith("category-preset:")) {
+      if (!presetById.has(row.id)) presetById.set(row.id, row);
+      // The broader chip also covers convenience shops. Preserve the exact
+      // local supermarket preset and its narrower filter when available.
+      if (
+        !exactSupermarket &&
+        row.id === "category-preset:shop/supermarket" &&
+        normalizeSearchTerm(row.label) === pq.normalized
+      ) {
+        exactSupermarket = true;
+      }
+    }
+  }
+
   const repeated = new Set<AutocompleteResult | undefined>();
   const categories = (candidates.categories ?? [])
     .filter((row) => !exactSupermarket || row.id !== "category-supermarkets")
     .map((row) => {
-      const preset = mainPresetRow(row, candidates.places);
+      const preset = mainPresetRow(row, presetById);
       repeated.add(preset);
-      return matchedAsPreset(row, preset, context.query);
+      return matchedAsPreset(row, preset, pq);
     });
   const categoryLabels = new Set(categories.map((row) => normalizeSearchTerm(row.label)));
   // A preset repeating a built-in category offers the same search twice: the
   // one for its main tag ("Bäckerei" beside "Bäckereien"), or one with its name
   // or its singular ("Museum" beside "Museums").
-  const ordered = (candidates.places ?? []).filter((row) => {
-    if (row.type !== "category") return true;
-    const label = normalizeSearchTerm(row.label);
-    return !repeated.has(row) && !categoryLabels.has(label) && !categoryLabels.has(`${label}s`);
-  });
+  const ordered: ScoredRow[] = [];
+  for (let i = 0; i < places.length; i++) {
+    const row = places[i];
+    if (!row) continue;
+    if (row.type === "category") {
+      const label = normalizeSearchTerm(row.label);
+      if (repeated.has(row) || categoryLabels.has(label) || categoryLabels.has(`${label}s`)) {
+        continue;
+      }
+    }
+    ordered.push({ row, score: Number.NaN, proximity: Number.NaN });
+  }
+
+  const ensureScored = (entry: ScoredRow): void => {
+    if (Number.isNaN(entry.score)) {
+      entry.proximity = proximityDistancePrepared(entry.row, preparedContext.proximity);
+      entry.score = suggestionScorePrepared(entry.row, preparedContext, undefined, entry.proximity);
+    }
+  };
+
   // Insert local shortcuts without reordering or conflating remote results.
-  for (const row of [...categories, ...(candidates.recents ?? [])]) {
-    if (textMatchScore(row, context.query) < MIN_SUGGESTION_TEXT_SCORE) continue;
-    const index = ordered.findIndex((other) => compareSearchSuggestions(row, other, context) < 0);
-    ordered.splice(index < 0 ? ordered.length : index, 0, row);
+  const shortcuts = [...categories, ...(candidates.recents ?? [])];
+  for (let i = 0; i < shortcuts.length; i++) {
+    const row = shortcuts[i];
+    if (!row) continue;
+    const textScore = textMatchScorePrepared(row, pq);
+    if (textScore < MIN_SUGGESTION_TEXT_SCORE) continue;
+    const proximity = proximityDistancePrepared(row, preparedContext.proximity);
+    const score = suggestionScorePrepared(row, preparedContext, textScore, proximity);
+    let insertAt = ordered.length;
+    for (let j = 0; j < ordered.length; j++) {
+      const other = ordered[j];
+      if (!other) continue;
+      ensureScored(other);
+      if (
+        comparePreparedScores(score, proximity, row, other.score, other.proximity, other.row, pq) <
+        0
+      ) {
+        insertAt = j;
+        break;
+      }
+    }
+    ordered.splice(insertAt, 0, { row, score, proximity });
   }
 
   const rows = [...(candidates.saved ?? [])];
   const used: Record<QuotaKey, number> = { categories: 0, brands: 0, recents: 0 };
-  for (const row of ordered) {
+  for (let i = 0; i < ordered.length; i++) {
     if (rows.length >= limits.total) break;
+    const entry = ordered[i];
+    if (!entry) continue;
+    const row = entry.row;
     const quota = quotaOf(row);
     if (quota) {
       if (used[quota] >= limits[quota]) continue;
@@ -213,7 +278,16 @@ export function enterAction(
   if (!top || top.type === "text_search" || top.type === "nlp_search") {
     return { kind: "search", weak: true };
   }
-  const text = (row: AutocompleteResult) => textMatchScore(row, context.query);
+  const preparedContext = prepareScoreContext(context);
+  const textCache = new Map<AutocompleteResult, number>();
+  const text = (row: AutocompleteResult) => {
+    let score = textCache.get(row);
+    if (score === undefined) {
+      score = textMatchScorePrepared(row, preparedContext.query);
+      textCache.set(row, score);
+    }
+    return score;
+  };
   const topText = text(top);
   if (topText < CONFIDENT_TEXT_SCORE) return { kind: "search", weak: true };
   if (!isPlaceRow(top)) return { kind: "open", row: top };
@@ -221,7 +295,9 @@ export function enterAction(
   const places = rows.filter(isPlaceRow);
   // Whether the area has places the text matches; a search of it then finds something.
   const inArea = places.some(
-    (row) => text(row) >= WORD_MATCH_TEXT_SCORE && tripReach(row, context) >= IN_AREA_REACH,
+    (row) =>
+      text(row) >= WORD_MATCH_TEXT_SCORE &&
+      tripReachPrepared(row, preparedContext) >= IN_AREA_REACH,
   );
   // Only a chain with shops in the map's country: "springfield" from Berlin is
   // not the Spanish fashion chain.
@@ -237,7 +313,9 @@ export function enterAction(
 
   if (!isPlausibleDestination(top, context)) return undecided();
 
-  const topScore = suggestionScore(top, context);
+  const scoreOf = (row: AutocompleteResult) =>
+    suggestionScorePrepared(row, preparedContext, text(row));
+  const topScore = scoreOf(top);
   const topFame = prominence(top);
 
   // Nearness can put a local business ahead of a city with the exact same
@@ -245,13 +323,13 @@ export function enterAction(
   // and the original just outside. Let the user pick from the existing rows.
   const name = top.type === "poi" && !exactChain ? matchKey(top.label) : undefined;
   if (name && name === matchKey(context.query)) {
-    const distant = tripReach(top, context) < IN_AREA_REACH;
+    const distant = tripReachPrepared(top, preparedContext) < IN_AREA_REACH;
     const namesake = places.some((row) => {
       if (
         row === top ||
         matchKey(row.label) !== name ||
         isSameDestination(row, top) ||
-        topScore - suggestionScore(row, context) >= RIVAL_SCORE_MARGIN
+        topScore - scoreOf(row) >= RIVAL_SCORE_MARGIN
       )
         return false;
       if (row.type === "region") return prominence(row) - topFame >= RIVAL_FAME_GAP;
@@ -270,7 +348,7 @@ export function enterAction(
       !isSameDestination(row, top) &&
       isPlausibleDestination(row, context) &&
       topFame - prominence(row) < RIVAL_FAME_GAP &&
-      topScore - suggestionScore(row, context) < RIVAL_SCORE_MARGIN,
+      topScore - scoreOf(row) < RIVAL_SCORE_MARGIN,
   );
   return rivalled ? undecided() : { kind: "open", row: top };
 }
@@ -288,14 +366,20 @@ const MIN_TERM_PREFIX_SHARE = 0.5;
 function bestCategoryMatch(
   names: readonly (string | undefined)[],
   terms: readonly string[],
-  query: string,
-): { value: string; score: number } | undefined {
-  let best: { value: string; score: number } | undefined;
-  const queryLength = normalizeSearchTerm(query).length;
+  pq: PreparedQuery,
+): { value: string; score: number; normalized?: string } | undefined {
+  let best: { value: string; score: number; normalized?: string } | undefined;
+  const queryLength = pq.normalized.length;
   const consider = (value: string, isTerm: boolean) => {
-    if (isTerm && queryLength < normalizeSearchTerm(value).length * MIN_TERM_PREFIX_SHARE) return;
-    const score = textMatchScore({ id: "", label: value, type: "category" }, query);
-    if (score >= CATEGORY_MATCH_FLOOR && (!best || score > best.score)) best = { value, score };
+    let normalized: string | undefined;
+    if (isTerm) {
+      normalized = normalizeSearchTerm(value);
+      if (queryLength < normalized.length * MIN_TERM_PREFIX_SHARE) return;
+    }
+    const score = textMatchScoreForLabel("category", value, undefined, pq);
+    if (score >= CATEGORY_MATCH_FLOOR && (!best || score > best.score)) {
+      best = { value, score, normalized };
+    }
   };
   for (const value of names) if (value) consider(value, false);
   for (const value of terms) consider(value, true);
@@ -333,7 +417,8 @@ export function matchCategorySuggestions({
   chipTranslations = {},
   sublabel,
 }: CategoryMatchInput): AutocompleteResult[] {
-  const normalizedQuery = normalizeSearchTerm(query);
+  const pq = prepareQuery(query);
+  const normalizedQuery = pq.normalized;
   if (!normalizedQuery) return [];
 
   const rows = new Map<string, AutocompleteResult>();
@@ -358,7 +443,8 @@ export function matchCategorySuggestions({
     const startedWords = words.filter((word) =>
       normalizeSearchTerm(word).startsWith(normalizedQuery),
     );
-    const value = inFull ?? bestCategoryMatch(names, [...terms, ...startedWords], query)?.value;
+    const best = inFull ? undefined : bestCategoryMatch(names, [...terms, ...startedWords], pq);
+    const value = inFull ?? best?.value;
     if (!value) continue;
     rows.set(rowId, {
       id: rowId,
@@ -372,7 +458,7 @@ export function matchCategorySuggestions({
         // alias. Its other words may be foreign: Strand is a street in London.
         kind: named ? "explicit_alias" : "name",
         value,
-        normalized: inFull ? normalizedQuery : normalizeSearchTerm(value),
+        normalized: inFull ? normalizedQuery : (best?.normalized ?? normalizeSearchTerm(value)),
       },
     });
   }
@@ -434,20 +520,24 @@ export function matchRecentSearches(
   recents: readonly string[],
   query: string,
 ): AutocompleteResult[] {
-  const normalizedQuery = normalizeSearchTerm(query);
+  const pq = prepareQuery(query);
+  const normalizedQuery = pq.normalized;
   if (!normalizedQuery) return [];
-  return recents
-    .filter((recent) => {
-      const normalized = normalizeSearchTerm(recent);
-      return (
-        normalized !== normalizedQuery &&
-        textMatchScore({ id: "", label: recent, type: "recent_search" }, query) >=
-          CATEGORY_MATCH_FLOOR
-      );
-    })
-    .map((recent) => ({
-      id: `recent:${normalizeSearchTerm(recent)}`,
-      label: recent,
-      type: "recent_search" as const,
-    }));
+  const rows: AutocompleteResult[] = [];
+  for (let i = 0; i < recents.length; i++) {
+    const recent = recents[i];
+    if (recent === undefined) continue;
+    const normalized = normalizeSearchTerm(recent);
+    if (
+      normalized !== normalizedQuery &&
+      textMatchScoreForLabel("recent_search", recent, undefined, pq) >= CATEGORY_MATCH_FLOOR
+    ) {
+      rows.push({
+        id: `recent:${normalized}`,
+        label: recent,
+        type: "recent_search",
+      });
+    }
+  }
+  return rows;
 }
