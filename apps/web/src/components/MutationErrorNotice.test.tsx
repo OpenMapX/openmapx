@@ -150,6 +150,11 @@ describe("the failed-change notice", () => {
       en.saved.placeAlreadyInList,
     ],
     [
+      "a removal of a place that has changed",
+      new ApiClientError(409, { error: "changed", code: "SAVED_PLACE_CHANGED" }, null),
+      en.saved.placeChanged,
+    ],
+    [
       "a vehicle name conflict",
       new ApiClientError(409, { error: "taken", code: "VEHICLE_NAME_TAKEN" }, null),
       en.vehicles.nameTaken,

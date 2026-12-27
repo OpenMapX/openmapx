@@ -122,6 +122,14 @@ function setup(initial = false, savedPlace = place) {
     vi.fn().mockImplementation(async (input: unknown, options: unknown) => {
       const init = options as RequestInit;
       const url = new URL(String(input));
+      if (url.pathname.endsWith("/remove")) {
+        const { listId, note } = JSON.parse(String(init.body));
+        const saved = rows.find((row) => url.pathname.includes(row.id));
+        if (saved?.listId !== listId || saved?.note !== note)
+          return Response.json({ error: "changed", code: "SAVED_PLACE_CHANGED" }, { status: 409 });
+        await remove();
+        return Response.json({ ok: true });
+      }
       if (init.method === "POST") {
         const value = (await post(url.pathname, JSON.parse(String(init.body)))) as Record<
           string,
@@ -133,10 +141,6 @@ function setup(initial = false, savedPlace = place) {
         }
         const { sortOrder: _sortOrder, createdAt: _createdAt, ...receipt } = value;
         return Response.json(receipt);
-      }
-      if (init.method === "DELETE") {
-        await remove();
-        return Response.json({ ok: true });
       }
       return Response.json(await get(url.pathname, Object.fromEntries(url.searchParams)));
     }),
@@ -214,7 +218,7 @@ describe("saved-place membership intent", () => {
       if (exact) {
         await waitFor(() => expect(fixture.remove).toHaveBeenCalledOnce());
         expect(
-          String(vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "DELETE")?.[0]),
+          String(vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/remove"))?.[0]),
         ).toContain(row.id);
       } else {
         await screen.findByRole("alert");
@@ -336,6 +340,20 @@ describe("saved-place membership intent", () => {
       });
     },
   );
+  it("keeps an entry that changes right after it was read", async () => {
+    const fixture = setup(true);
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    fixture.get.mockImplementation(async (url, params) => {
+      const answer = await fixture.read(url, params);
+      if (String(url).endsWith("/places")) fixture.rows[0] = { ...row, note: "From another tab" };
+      return answer;
+    });
+    await userEvent.click(screen.getByText("Trip"));
+
+    expect(await screen.findByText("saved.placeChanged")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
   it("saves again when the user reselects a list during a pending delete", async () => {
     const fixture = setup(true);
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());

@@ -5,6 +5,7 @@ import {
   expectedOwner,
   matchesSavedPlace,
   type Place,
+  type SavedPlace,
   savedCheckKey,
   savedPlaceIds,
   savedPlaceKey,
@@ -25,7 +26,8 @@ interface PendingMembershipOp {
   listId: string;
   desired: boolean;
   present: boolean;
-  savedId: string | null;
+  /** The saved entry, as it was when this hook wrote or read it. */
+  saved: Pick<SavedPlace, "id" | "listId" | "note"> | null;
   running: boolean;
 }
 
@@ -84,7 +86,7 @@ export function usePlaceListMembership(
           listId,
           desired,
           present: checkedLists.has(listId),
-          savedId: null,
+          saved: null,
           running: false,
         };
         operations.current.set(key, operation);
@@ -108,7 +110,7 @@ export function usePlaceListMembership(
           while (true) {
             while (current.present !== current.desired) {
               if (current.desired) {
-                const saved = await savePlaceMutation.mutateAsync({
+                current.saved = await savePlaceMutation.mutateAsync({
                   listId,
                   name: capturedPlace.name,
                   address: capturedPlace.address || null,
@@ -117,10 +119,9 @@ export function usePlaceListMembership(
                   ...savedPlaceIds(capturedPlace),
                   fieldContributors: captureSavedPlaceContributors(capturedPlace),
                 });
-                current.savedId = saved.id;
                 current.present = true;
               } else {
-                if (!current.savedId) {
+                if (!current.saved) {
                   const response = unwrapSavedResponse(
                     await listSavedListPlaces(listId, expectedOwner(owner)),
                   );
@@ -130,16 +131,16 @@ export function usePlaceListMembership(
                   const exact = matches.filter((p) => p.placeId === capturedKey);
                   const candidates = exact.length ? exact : matches;
                   if (candidates.length > 1) throw new Error("Ambiguous saved place");
-                  current.savedId = candidates[0]?.id ?? null;
-                  if (!current.savedId) {
+                  current.saved = candidates[0] ?? null;
+                  if (!current.saved) {
                     current.present = false;
                     continue;
                   }
                   // A reselect while resolving an existing row needs no deletion.
                   if (current.desired) continue;
                 }
-                await removePlaceMutation.mutateAsync(current.savedId);
-                current.savedId = null;
+                await removePlaceMutation.mutateAsync(current.saved);
+                current.saved = null;
                 current.present = false;
               }
             }

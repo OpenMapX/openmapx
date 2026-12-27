@@ -76,13 +76,12 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 }));
 
 const { SavedListDetail } = await import("./SavedListDetail");
-function renderDetail() {
-  return render(
-    <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
-      <SavedListDetail />
-    </NextIntlClientProvider>,
-  );
-}
+const detail = () => (
+  <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
+    <SavedListDetail />
+  </NextIntlClientProvider>
+);
+const renderDetail = () => render(detail());
 
 beforeEach(() => {
   state.name = LEGACY_CUSTOM_LIST;
@@ -92,7 +91,7 @@ beforeEach(() => {
   state.update.mockClear();
   state.remove.mockClear();
   state.updatePlace.mockClear();
-  state.removePlace.mockClear();
+  state.removePlace.mockReset();
   useSavedPlacesStore.getState().selectList("list-1");
 });
 
@@ -395,7 +394,30 @@ describe("tidying a list", () => {
     );
     expect(state.removePlace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(state.removePlace).toHaveBeenCalledExactlyOnceWith("cafe", expect.anything());
+    expect(state.removePlace).toHaveBeenCalledExactlyOnceWith(cafe, expect.anything());
+  });
+
+  it("asks about the note that was saved while the menu was open", () => {
+    state.places = [{ ...cafe, note: null }];
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Options for Café" }));
+    state.places = [cafe];
+    view.rerender(detail());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from list" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(en.saved.removePlaceNoteConfirm);
+  });
+
+  it("closes the question and says why when the place has changed since", async () => {
+    const changed = { error: "changed", code: "SAVED_PLACE_CHANGED" };
+    state.removePlace.mockImplementation((_place, options) =>
+      options.onError(new ApiClientError(409, changed, null)),
+    );
+    state.places = [cafe];
+    renderDetail();
+    choose("Remove from list");
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(en.saved.placeChanged)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

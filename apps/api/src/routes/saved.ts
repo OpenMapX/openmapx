@@ -158,6 +158,7 @@ const CONFLICT_ERRORS: Record<SavedConflictCode, string> = {
   SAVED_PLACE_LIMIT: `Accounts can save at most ${MAX_SAVED_PLACES_PER_USER} places`,
   SAVED_PLACE_DUPLICATE: "This place is already in the list",
   SAVED_LIST_NAME_TAKEN: "A list with this name already exists",
+  SAVED_PLACE_CHANGED: "This place has moved to another list or has another note",
 };
 
 /** Thrown inside a transaction so nothing it already wrote is kept. */
@@ -888,6 +889,33 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       );
 
     return { ok: true };
+  });
+
+  registerSavedRoute(fastify, "removeSavedPlace", async (req, reply) => {
+    const { id } = req.params;
+    const { listId, note } = req.body;
+    const owned = and(
+      eq(savedPlace.id, id),
+      sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${getUserId(req)})`,
+    );
+
+    // One statement, so neither a move nor a new note can come between check and removal.
+    const [removed] = await db
+      .delete(savedPlace)
+      .where(
+        and(
+          owned,
+          eq(savedPlace.listId, listId),
+          note === null ? isNull(savedPlace.note) : eq(savedPlace.note, note),
+        ),
+      )
+      .returning({ id: savedPlace.id });
+    if (removed) return { ok: true };
+
+    const [changed] = await db.select({ id: savedPlace.id }).from(savedPlace).where(owned).limit(1);
+    return changed
+      ? reply.status(409).send(conflictBody("SAVED_PLACE_CHANGED"))
+      : reply.status(404).send({ error: "Place not found" });
   });
 
   registerSavedRoute(fastify, "listSavedLabels", async (req, _reply) => {

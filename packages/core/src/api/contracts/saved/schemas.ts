@@ -119,6 +119,7 @@ export const SAVED_CONFLICT_CODES = [
   "SAVED_PLACE_LIMIT",
   "SAVED_LIST_NAME_TAKEN",
   "SAVED_PLACE_DUPLICATE",
+  "SAVED_PLACE_CHANGED",
 ] as const;
 export type SavedConflictCode = (typeof SAVED_CONFLICT_CODES)[number];
 export const savedConflictSchema = z.strictObject({
@@ -191,6 +192,8 @@ export const savedUpdatePlaceSchema = savedCreatePlaceSchema
     /** Another of the caller's lists to move the place to, after the places already there. */
     listId: id.optional(),
   });
+/** The place as the person saw it when they agreed to remove it. */
+export const savedRemovePlaceSchema = z.strictObject({ listId: id, note: z.string().nullable() });
 export const savedWriteLabelSchema = z.object({
   ...placeInput,
   icon: z.string().max(50).optional(),
@@ -228,4 +231,5 @@ export type CreateSavedListInput = z.infer<typeof savedCreateListSchema>;
 export type UpdateSavedListInput = z.infer<typeof savedUpdateListSchema>;
 export type CreateSavedPlaceInput = z.infer<typeof savedCreatePlaceSchema>;
 export type UpdateSavedPlaceInput = z.infer<typeof savedUpdatePlaceSchema>;
+export type RemoveSavedPlaceInput = z.infer<typeof savedRemovePlaceSchema>;
 export type WriteSavedLabelInput = z.infer<typeof savedWriteLabelSchema>;
