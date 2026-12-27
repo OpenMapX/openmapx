@@ -114,7 +114,10 @@ function lookUp(names: ReadonlyMap<string, string>, phrase: string): string | un
  * leaves it.
  */
 export function presetNamed(phrase: string): string | undefined {
-  return lookUp(namedPresets().presets, phrase);
+  const { presets, cuisines } = namedPresets();
+  // The dish "Burger" is no plural of "Burg".
+  if (cuisines.has(phrase) && !presets.has(phrase)) return undefined;
+  return lookUp(presets, phrase);
 }
 
 /** The OSM cuisine a word names: "italian" and "italienische" are `italian`, "Döner" is `kebab`. */

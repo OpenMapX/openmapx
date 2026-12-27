@@ -31,6 +31,8 @@ describe("presetNamed", () => {
     "room",
     "motorway",
     "fence",
+    // A dish, and no plural of "Burg".
+    "burger",
   ])("finds none for %j", (phrase) => {
     expect(presetNamed(phrase)).toBeUndefined();
   });
