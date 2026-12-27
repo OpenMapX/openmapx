@@ -191,7 +191,7 @@ it("asks for a sign-in with the second factor when the server requires one", asy
     data: null,
     error: { status: 403, code: "TWO_FACTOR_REQUIRED", message: "synthetic provider diagnostic" },
   });
-  mount(<BanUserDialog user={{ id: "subject-a", name: "Synthetic account" }} onClose={vi.fn()} />);
+  mount(<BanUserDialog user={subject} onClose={vi.fn()} />);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
   expect(await screen.findByText(/password and second factor, or with a passkey/)).toBeVisible();
 });
