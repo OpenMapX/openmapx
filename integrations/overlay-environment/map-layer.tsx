@@ -86,12 +86,12 @@ const COLOR_SCALES: Record<EnvironmentSensorType, ColorScale> = {
   uv: {
     stops: [
       [0, "#66BB6A"],
-      [3, "#FDD835"],
-      [6, "#FF9800"],
-      [8, "#E53935"],
-      [11, "#7B1FA2"],
+      [250, "#FDD835"],
+      [500, "#FF9800"],
+      [1000, "#E53935"],
+      [2000, "#7B1FA2"],
     ],
-    unit: "UV",
+    unit: "µW/cm²",
   },
   noise: {
     stops: [
