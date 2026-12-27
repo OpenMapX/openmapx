@@ -722,7 +722,8 @@ describe("/harbor-facilities", () => {
     const read = async (lat = "53.55") => {
       const { reply, result } = createRecordingReply();
       await route.handler(routeRequest({ query: { lat, lng: "9.95" } }), reply);
-      return result.body as { facilities: unknown[]; contributors: unknown[] };
+      const body = result.body as { facilities: unknown[]; contributors: unknown[] };
+      return { ...body, cacheControl: result.headers["cache-control"] };
     };
     return { cache, read };
   }
@@ -766,6 +767,20 @@ describe("/harbor-facilities", () => {
     expect(second.facilities).toHaveLength(1);
     expect(overpassQuery).toHaveBeenCalledTimes(2);
     expect(cache.ttls.get(facilitiesKey)).toBe(24 * 60 * 60);
+  });
+
+  it.each([
+    [0, []],
+    [1, [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } }]],
+  ])("does not keep an answer for half of the area with %i facilities", async (count, elements) => {
+    overpassQuery.mockResolvedValue({ elements, partial: "area" });
+    const { cache, read } = harborReader();
+
+    const answer = await read();
+
+    expect(answer.facilities).toHaveLength(count);
+    expect(answer.cacheControl).toBe("no-store");
+    expect(cache.values.size).toBe(0);
   });
 
   it("treats an Overpass remark as a failed lookup", async () => {
