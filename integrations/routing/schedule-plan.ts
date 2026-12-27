@@ -18,6 +18,7 @@ import {
 } from "@openmapx/core";
 import type { Route, RoutingOptions } from "@openmapx/provider-kit/routing";
 import { captureRoutingResult, type ResolvedProvider } from "./orchestrator.js";
+import type { PlannedClosureInput, TravelledPart } from "./planned-closures.js";
 import { routingChainError } from "./provider-admission.js";
 import { concatenateRoutes } from "./route-concat.js";
 import type { ParsedScheduleRequest } from "./schedule-request.js";
@@ -77,6 +78,8 @@ export interface SchedulePlanHooks {
     outcome: "ok" | "empty" | "error",
     durationMs: number,
   ) => void;
+  /** Plans a route again around the closures in force when its parts start or are reached; absent where the trip may use them. */
+  avoidClosures?: <T extends { routes: Route[] }>(input: PlannedClosureInput<T>) => Promise<T>;
 }
 
 /**
@@ -87,6 +90,14 @@ export interface SchedulePlanHooks {
 type ChainCall = (
   waypoints: [number, number][],
   options: RoutingOptions,
+  engines?: EligibleProvider[],
+) => Promise<ServedRoute | null>;
+
+/** As {@link ChainCall}, around the closures its `parts` meet; null for a route that does not say when. */
+type TimedChainCall = (
+  waypoints: [number, number][],
+  options: RoutingOptions,
+  parts: (route: Route) => TravelledPart[] | null,
 ) => Promise<ServedRoute | null>;
 
 export async function runSchedulePlan(
@@ -120,11 +131,11 @@ export async function runSchedulePlan(
   };
 
   let emptyProvider: ResolvedProvider | undefined;
-  const callChain: ChainCall = async (waypoints, options) => {
+  const callChain: ChainCall = async (waypoints, options, engines = eligible) => {
     let lastError: unknown;
     let previousId: string | undefined;
     let noRoute = false;
-    for (const entry of eligible) {
+    for (const entry of engines) {
       const candidate = entry.resolved;
       if (candidate.partial && noRoute) break;
       const startedAt = performance.now();
@@ -157,6 +168,29 @@ export async function runSchedulePlan(
     }
     if (noRoute) return null;
     throw lastError ?? new Error("All routing providers failed");
+  };
+
+  const callAroundClosures: TimedChainCall = async (waypoints, options, parts) => {
+    const first = await callChain(waypoints, options);
+    if (!first || !hooks.avoidClosures || !parts(first.route)) return first;
+    const { call } = await hooks.avoidClosures({
+      first: { routes: [first.route], call: first },
+      waypoints,
+      tripWaypoints: request.waypoints,
+      parts: ({ call }) => parts(call.route),
+      options,
+      plan: async (around) => {
+        const call = await callChain(
+          waypoints,
+          around,
+          eligible.filter((entry) => entry.resolved.provider.supportsDirectedExclusions === true),
+        );
+        // Without a way around, the first route and its engine still answer.
+        emptyProvider = undefined;
+        return call ? { routes: [call.route], call } : { routes: [], call: first };
+      },
+    });
+    return call;
   };
 
   const finish = (
@@ -204,14 +238,9 @@ export async function runSchedulePlan(
     };
   };
 
-  const single = await trySingleCall(request, resolved, eligible, callChain);
+  const single = await trySingleCall(request, resolved, eligible, callAroundClosures);
   if (single) {
-    const schedule = composeSchedule({
-      stops: resolved.stops,
-      legSeconds: single.legSeconds,
-      anchorMs: resolved.anchorMs,
-      direction: resolved.direction,
-    });
+    const schedule = scheduleOf(resolved, single.legSeconds);
     schedule.violations = [...resolved.violations, ...schedule.violations];
     return finish([single.route], [single], schedule);
   }
@@ -227,12 +256,18 @@ export async function runSchedulePlan(
       pinArrival ? legIndex + 1 : legIndex,
       "resolved stop",
     ).timeZone;
-    const call = await callChain(pair, {
-      ...request.routingOptions,
-      ...(pinArrival
-        ? { arriveBy: wallClockIn(instantMs, zone) }
-        : { departAt: wallClockIn(instantMs, zone) }),
-    });
+    // Engines apply live traffic and current closures only without a time.
+    const startsNow =
+      !pinArrival && request.anchor.kind === "now" && instantMs === resolved.anchorMs;
+    const time = pinArrival
+      ? { arriveBy: wallClockIn(instantMs, zone) }
+      : { departAt: wallClockIn(instantMs, zone) };
+    const call = await callAroundClosures(
+      pair,
+      // A later leg starts at a stop, which no exception for local access covers.
+      { ...request.routingOptions, ...(startsNow ? {} : { ...time, localAccess: undefined }) },
+      (route) => (startsNow ? [] : [{ paths: [route], at: new Date(instantMs) }]),
+    );
     // No route between the leg's ends: the walk reports it unreachable. A
     // failure to answer rejects instead and fails the plan, so an outage is
     // never served, or cached, as an unreachable stop.
@@ -258,6 +293,14 @@ export async function runSchedulePlan(
   return finish(routes, retained, planned.schedule);
 }
 
+const scheduleOf = (resolved: ResolvedSchedule, legSeconds: number[]) =>
+  composeSchedule({
+    stops: resolved.stops,
+    legSeconds,
+    anchorMs: resolved.anchorMs,
+    direction: resolved.direction,
+  });
+
 /**
  * A dwell-only trip on an engine that models service time natively is one round
  * trip, and the engine's own clock advances across each stop, so later legs are
@@ -265,29 +308,46 @@ export async function runSchedulePlan(
  * not qualify, when no engine finds a route through every waypoint, or when the
  * engine did not return one leg per requested segment — in which case the
  * caller falls through to leg chaining, which finds the leg that cannot be
- * routed, rather than guessing.
+ * routed, rather than guessing. Closures are checked for the moment each
+ * leg starts or is reached, so the trip stays one request.
  */
 async function trySingleCall(
   request: ParsedScheduleRequest,
   resolved: ResolvedSchedule,
   eligible: EligibleProvider[],
-  callChain: ChainCall,
+  callChain: TimedChainCall,
 ): Promise<(ServedRoute & { legSeconds: number[] }) | null> {
   if (request.hasWindows) return null;
   const nativeDwell = eligible.some((entry) => entry.temporal.dwell === "native");
   if (!nativeDwell) return null;
 
   const anchor = request.anchor;
-  const call = await callChain(request.waypoints, {
-    ...request.routingOptions,
-    dwellSeconds: resolved.stops.map((stop) => stop.dwellSeconds),
-    ...(anchor.kind === "departAt" ? { departAt: anchor.wallClock } : {}),
-    ...(anchor.kind === "arriveBy" ? { arriveBy: anchor.wallClock } : {}),
-  });
+  const legSecondsOf = (route: Route) => {
+    const seconds = route.legs.map((leg) => leg.duration);
+    return seconds.length === request.waypoints.length - 1 ? seconds : null;
+  };
+  const call = await callChain(
+    request.waypoints,
+    {
+      ...request.routingOptions,
+      dwellSeconds: resolved.stops.map((stop) => stop.dwellSeconds),
+      ...(anchor.kind === "departAt" ? { departAt: anchor.wallClock } : {}),
+      ...(anchor.kind === "arriveBy" ? { arriveBy: anchor.wallClock } : {}),
+    },
+    (route) => {
+      const seconds = legSecondsOf(route);
+      if (!seconds) return null;
+      return scheduleOf(resolved, seconds).legs.flatMap((leg, index) => {
+        if (index === 0 && anchor.kind === "now") return [];
+        const at = new Date(resolved.direction === "backward" ? leg.arrival : leg.departure);
+        return [{ paths: [itemAt(route.legs, index, "scheduled route leg")], at }];
+      });
+    },
+  );
   if (call === null) return null;
 
-  const legSeconds = call.route.legs.map((leg) => leg.duration);
-  if (legSeconds.length !== request.waypoints.length - 1) return null;
+  const legSeconds = legSecondsOf(call.route);
+  if (!legSeconds) return null;
 
   // Dwell belongs to the schedule, never to travel time. Pinning the route's
   // duration to the sum of its legs keeps that true even if an engine folds

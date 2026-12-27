@@ -419,7 +419,8 @@ type ValhallaDateTime = { type: 0 } | { type: 1; value: string } | { type: 2; va
  * costs nothing and unlocks both behaviours.
  *
  * Per Valhalla API: type 0 = current depart, 1 = depart at, 2 = arrive by.
- * `value` is `YYYY-MM-DDTHH:mm` in the local time zone of the route origin.
+ * `value` is `YYYY-MM-DDTHH:mm` in the local time zone of the origin, or of the
+ * destination for an arrival time.
  *
  * Throws if both `departAt` and `arriveBy` are set; the API handler also
  * rejects this case with 400, but enforcing it here protects future callers

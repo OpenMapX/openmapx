@@ -65,6 +65,30 @@ describe("EvPlanCard", () => {
     expect(screen.getAllByText(/25 min/).length).toBeGreaterThan(0); // 1500s charge
   });
 
+  it("says when a closure stays on the way or could not be checked", () => {
+    const withImpact = (availability: "limited" | "current" | "unsupported", reason: string) => (
+      <EvPlanCard
+        result={{
+          ...baseResult,
+          roadConditionImpact: {
+            availability,
+            evaluatedAt: "2026-09-30T07:00:00Z",
+            validUntil: null,
+            reasons: [reason],
+          },
+        }}
+      />
+    );
+    const { rerender } = render(withImpact("limited", "planned_closure_on_route"), {
+      wrapper: createQueryWrapper(),
+    });
+    screen.getByText("directions.roadConditionNotice.notApplied");
+    rerender(withImpact("current", "planned_closures_unavailable"));
+    screen.getByText("directions.roadConditionNotice.checkFailed");
+    rerender(withImpact("unsupported", "planned_closures_avoided"));
+    expect(screen.queryByTestId("road-condition-route-status")).toBeNull();
+  });
+
   it("opens the charger in the floating place card when a stop is clicked", () => {
     usePlaceStore.getState().setSelectedPlace(null);
     render(<EvPlanCard result={baseResult} />, { wrapper: createQueryWrapper() });

@@ -18,7 +18,6 @@ import {
   estimateDrivingCo2Grams,
   formatDuration,
   formatOverviewDistance,
-  roadConditionRouteNotice,
   useDirectionsStore,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
@@ -33,6 +32,7 @@ import { BRAND, RADIUS, TRAFFIC_TEXT_COLOR } from "@/integration-api/runtime/the
 import { formatCo2Emission } from "@/lib/formatCo2";
 import { useRouteTrafficPresentation } from "@/lib/useRouteTrafficPresentation";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
+import { RoadConditionNotice } from "./RoadConditionNotice";
 import { RouteArrivalCaption } from "./RouteArrivalCaption";
 import { RouteTrafficStatus } from "./RouteTrafficStatus";
 import type { RouteArrivalContext } from "./routeArrival";
@@ -112,7 +112,6 @@ export function RouteCard({
     ]
       .filter(Boolean)
       .join(" ") || undefined;
-  const roadConditionNotice = roadConditionRouteNotice(roadConditionImpact);
 
   const dist = formatOverviewDistance(route.distance, units, locale);
 
@@ -214,15 +213,7 @@ export function RouteCard({
       )}
       {/* Route-level notes belong to the chosen route; alternatives stay a
           compact comparison of time, way and distance. */}
-      {active && roadConditionNotice && (
-        <Typography
-          variant="caption"
-          data-testid="road-condition-route-status"
-          sx={{ color: "text.secondary", display: "block", mt: 0.25 }}
-        >
-          {t(`roadConditionNotice.${roadConditionNotice}`)}
-        </Typography>
-      )}
+      {active && <RoadConditionNotice impact={roadConditionImpact} />}
       {route.usesLocalAccessRoad && (
         <Typography
           variant="caption"

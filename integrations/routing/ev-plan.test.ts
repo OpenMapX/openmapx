@@ -240,7 +240,7 @@ describe("runEvPlan", () => {
     expect(baseOpts.excludeLocations).toEqual([closurePoint]);
     expect(baseOpts.excludeLocations.length).toBeGreaterThan(0);
     // Same exclusions threaded into BOTH the base route and the re-route.
-    expect(rerouteOpts).toEqual(baseOpts);
+    expect(rerouteOpts).toEqual({ ...baseOpts, dwellSeconds: rerouteOpts.dwellSeconds });
   });
 
   it("falls back to a great-circle matrix when getMatrix throws", async () => {

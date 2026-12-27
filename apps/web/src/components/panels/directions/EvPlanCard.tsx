@@ -22,6 +22,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
+import { RoadConditionNotice } from "./RoadConditionNotice";
 
 export function EvPlanCard({
   result,
@@ -121,6 +122,7 @@ export function EvPlanCard({
           </Tooltip>
         )}
       </Box>
+      <RoadConditionNotice impact={result.roadConditionImpact} sx={{ px: 2, pb: 1 }} />
 
       <AttributionStrip
         attributions={

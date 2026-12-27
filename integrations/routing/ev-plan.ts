@@ -36,6 +36,14 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { availabilityOf, freshEvseStatusSelection } from "@openmapx/mobility-core/ev-charging";
 import { applyClosureExclusions, resolveTravelInstant } from "./closure-exclusions.js";
+import {
+  avoidPlannedClosures,
+  MAX_ROUTE_CLOSURE_PLANS,
+  type PlannedClosureOutcome,
+  plannedClosureImpact,
+  type TripClosures,
+  tripClosures,
+} from "./planned-closures.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
 import { verifyRouteTraffic } from "./traffic-application.js";
 
@@ -88,6 +96,7 @@ export interface EvPlanArgs {
 
 interface EvRoutingProvider {
   supportsExclusions?: boolean;
+  supportsDirectedExclusions?: boolean;
   getRoute(
     waypoints: [number, number][],
     mode: "driving",
@@ -232,13 +241,14 @@ export async function runEvPlan(
     o: { requireTimeAware: boolean },
   ) => ResolvedRoutingProvider[],
   args: EvPlanArgs,
+  closures: TripClosures = tripClosures(),
 ) {
   const vehicle = args.vehicle ?? (args.vehicleId ? getVehiclePreset(args.vehicleId) : null);
   if (!vehicle) throw Object.assign(new Error("unknown or missing vehicle"), { status: 400 });
 
   const requireTimeAware = Boolean(args.departAt);
   const closureAt = resolveTravelInstant(args.waypoints, args.departAt, undefined);
-  const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact } =
+  const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact, localAccess } =
     await applyClosureExclusions(
       ctx,
       args.waypoints,
@@ -274,6 +284,9 @@ export async function runEvPlan(
       excludeLocations: exclusions.points,
       excludePolygons: exclusions.polygons,
     }),
+    // The leg that starts now may leave the trip's origin on a road open to local access.
+    ...(!closureAt &&
+      localAccess?.plan.origin && { localAccess: { origin: localAccess.plan.origin } }),
   };
 
   // Engine application proof belongs to the final route request, so plans
@@ -283,12 +296,65 @@ export async function runEvPlan(
     !closureAt,
     [...(closureAt ? ["unsupported_future_shared_traffic"] : []), "ev_matrix_unprotected"],
   );
+  let closureOutcome: PlannedClosureOutcome | undefined;
+  const startMs = closureAt?.getTime() ?? Date.now();
+  /**
+   * The route through `waypoints`, planned around the closures in force when
+   * each leg starts. The time charging at the stops between them delays the
+   * later legs and is no part of the route's duration.
+   */
+  const routeThrough = async (
+    waypoints: [number, number][],
+    chargeSeconds: number[] = [],
+    keepPlans = 0,
+  ): Promise<Route | undefined> => {
+    const options = chargeSeconds.length
+      ? { ...routingOpts, dwellSeconds: [0, ...chargeSeconds, 0] }
+      : routingOpts;
+    // getRoute returns a DirectionsResult; the planner needs the active Route.
+    const plan = async (options: RoutingOptions) => {
+      const answer = await routingProvider.getRoute(waypoints, "driving", options);
+      const active = answer.routes[answer.activeRouteIndex] ?? answer.routes[0];
+      const drive = active?.legs.reduce((sum, leg) => sum + leg.duration, 0);
+      if (active && drive && chargeSeconds.length)
+        return { routes: [{ ...active, duration: drive }] };
+      return { routes: active ? [active] : [] };
+    };
+    const first = await plan(options);
+    if (!args.avoidClosures || !first.routes[0]) return first.routes[0];
+    const { result, outcome } = await avoidPlannedClosures(
+      ctx,
+      {
+        first,
+        waypoints,
+        parts: ({ routes: [route] }) => {
+          const legs = waypoints.length === 2 && route ? [route] : (route?.legs ?? []);
+          if (legs.length !== waypoints.length - 1) return null;
+          let departureMs = startMs;
+          return legs.flatMap((leg, index) => {
+            const at = new Date(departureMs);
+            departureMs += (leg.duration + (chargeSeconds[index] ?? 0)) * 1000;
+            // Live traffic already keeps a leg that starts now off closed roads.
+            return index === 0 && !closureAt ? [] : [{ paths: [leg], at }];
+          });
+        },
+        options,
+        plan: async (around) => {
+          if (!routingProvider.supportsDirectedExclusions)
+            throw new Error("The engine cannot plan around these closures");
+          return plan(around);
+        },
+        keepPlans,
+      },
+      closures,
+    );
+    closureOutcome = outcome;
+    return result.routes[0];
+  };
   const ttl = 0;
   const buildPlan = async () => {
-    // getRoute returns a DirectionsResult; the planner needs the active Route.
-    const baseDirections = await routingProvider.getRoute(args.waypoints, "driving", routingOpts);
-    const baseRoute =
-      baseDirections.routes[baseDirections.activeRouteIndex] ?? baseDirections.routes[0];
+    // The route through the chargers may still need plans of its own.
+    const baseRoute = await routeThrough(args.waypoints, [], MAX_ROUTE_CLOSURE_PLANS);
     if (!baseRoute) {
       // The engine connected no route between the ends. That is an answer, as
       // it is for plain directions: the caller may still ask another engine,
@@ -381,8 +447,10 @@ export async function runEvPlan(
         ...plan.stops.map((s) => s.coordinates),
         destination,
       ];
-      const rerouted = await routingProvider.getRoute(wps, "driving", routingOpts);
-      const routed = rerouted.routes[rerouted.activeRouteIndex] ?? rerouted.routes[0];
+      const routed = await routeThrough(
+        wps,
+        plan.stops.map((s) => Math.round(s.chargeSeconds)),
+      );
       if (!routed) throw new Error("Routing via the charging stops returned no route");
       finalRoute = routed;
     }
@@ -416,18 +484,21 @@ export async function runEvPlan(
     }
 
     const tripCost = estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
+    const trafficImpact = await verifyRouteTraffic(
+      ctx,
+      [finalRoute],
+      responseRoadConditionImpact,
+      resolved.integrationId,
+    );
 
     return {
       routes: [finalRoute],
       activeRouteIndex: 0,
       waypoints: args.waypoints,
       provider: resolved.integrationId,
-      roadConditionImpact: await verifyRouteTraffic(
-        ctx,
-        [finalRoute],
-        responseRoadConditionImpact,
-        resolved.integrationId,
-      ),
+      roadConditionImpact: closureOutcome
+        ? plannedClosureImpact(trafficImpact, closureOutcome)
+        : trafficImpact,
       stops: plan.stops.map((s) => {
         const fieldContributors = stopContributorFields(s, baseRoute);
         return {
