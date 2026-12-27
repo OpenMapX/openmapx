@@ -6,7 +6,6 @@ import {
   planScheduledTrip,
   type ResolvedSchedule,
   requiredTemporalSemantics,
-  resolveScheduleConstraints,
   resolveTemporalCapabilities,
   type ScheduledDirectionsResult,
   type SchedulePlanWarning,
@@ -20,7 +19,7 @@ import type { Route, RoutingOptions } from "@openmapx/provider-kit/routing";
 import { captureRoutingResult, type ResolvedProvider } from "./orchestrator.js";
 import { routingChainError } from "./provider-admission.js";
 import { concatenateRoutes } from "./route-concat.js";
-import type { ParsedScheduleRequest } from "./schedule-request.js";
+import { type ParsedScheduleRequest, resolveRequestedSchedule } from "./schedule-request.js";
 
 /** No provider can honour every semantic this request needs. */
 export class NoScheduleProviderError extends Error {
@@ -94,13 +93,7 @@ export async function runSchedulePlan(
   chain: ResolvedProvider[],
   hooks: SchedulePlanHooks = {},
 ): Promise<ScheduledDirectionsResult> {
-  const resolved = resolveScheduleConstraints({
-    waypoints: request.waypoints.map((coords, index) => ({
-      coords,
-      schedule: request.schedules[index] ?? undefined,
-    })),
-    anchor: request.anchor,
-  });
+  const resolved = resolveRequestedSchedule(request);
 
   const semantics = requiredTemporalSemantics(resolved);
   const eligible = eligibleProviders(chain, semantics);

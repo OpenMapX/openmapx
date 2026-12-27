@@ -79,6 +79,7 @@ import { NoScheduleProviderError, runSchedulePlan } from "./schedule-plan.js";
 import {
   createScheduleCacheIdentity,
   parseScheduleRequest,
+  resolveRequestedSchedule,
   ScheduleRequestValidationError,
 } from "./schedule-request.js";
 import { verifyRouteTraffic } from "./traffic-application.js";
@@ -1124,6 +1125,20 @@ export function setup(ctx: HostIntegrationContext): void {
           .send({ error: error.message, ...(error.reason ? { reason: error.reason } : {}) });
         return;
       }
+      // Malformed constraints are a client error. Well-formed times that no
+      // trip can meet are an answer, like a stop reached late: the route and
+      // the violations that explain it.
+      const { violations } = resolveRequestedSchedule(request);
+      const malformed = violations.some(
+        (violation) =>
+          violation.kind === "conflicting-fields" ||
+          violation.kind === "invalid-time" ||
+          violation.kind === "invalid-dwell",
+      );
+      if (malformed) {
+        reply.status(422).send({ error: "The requested schedule is not valid", violations });
+        return;
+      }
 
       const closureRefTime = resolveTravelInstant(
         request.waypoints,
@@ -1198,25 +1213,6 @@ export function setup(ctx: HostIntegrationContext): void {
             responseRoadConditionImpact,
             result.provider,
           );
-
-        // A contradictory trip is a client error, but the planner still produced
-        // the best-effort schedule that explains why — send both.
-        const contradictory = result.schedule.violations.some(
-          (violation) =>
-            violation.kind === "inverted-order" ||
-            violation.kind === "anchor-conflict" ||
-            violation.kind === "conflicting-fields" ||
-            violation.kind === "invalid-time" ||
-            violation.kind === "invalid-dwell",
-        );
-        if (contradictory) {
-          reply.status(422).send({
-            error: "The requested schedule cannot be satisfied",
-            violations: result.schedule.violations,
-            schedule: result.schedule,
-          });
-          return;
-        }
 
         reply.header("Cache-Control", "no-store");
         reply.send(result);

@@ -1371,6 +1371,7 @@
     "scheduleWait": "Wartezeit {duration}",
     "scheduleStay": "Aufenthalt {duration}",
     "scheduleTotals": "{travel} Fahrt, {stops} an Halten",
+    "scheduleDwellIgnored": "Der Aufenthalt an {stop} zählt nicht mit, weil die Fahrt dort beginnt oder endet.",
     "scheduleApproximate": "Zeiten sind Schätzungen — dieser Router berücksichtigt weder Verkehr noch Tageszeit.",
     "scheduleLateArrival": "Ankunft bis {required} an {stop} — {shortfall} zu spät",
     "scheduleEarlyDeparture": "Abfahrt von {stop} erst ab {allowed} macht die Ankunftszeit unmöglich",

@@ -706,7 +706,7 @@ export type SchedulePlanWarning =
   | { kind: "approximate-travel-times"; providerId: string }
   /** One leg fell through from one provider to another mid-chain. */
   | { kind: "provider-fallback"; from: string; to: string }
-  /** Dwell was requested at the origin or destination, where it has no meaning. */
+  /** Dwell was requested at the destination, or at an origin without an appointment, and has no meaning there. */
   | { kind: "dwell-ignored-at-endpoint"; waypointIndex: number };
 
 /** Request body for `POST /directions/schedule`. */

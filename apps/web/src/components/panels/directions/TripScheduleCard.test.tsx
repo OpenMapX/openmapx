@@ -148,6 +148,48 @@ describe("TripScheduleCard", () => {
     expect(message).toContain("09:30");
   });
 
+  it("adds the dates when a departure and an appointment contradict each other across days", () => {
+    const conflict = (anchor: string): TripSchedule => ({
+      ...schedule,
+      violations: [
+        {
+          kind: "anchor-conflict",
+          waypointIndex: 1,
+          anchor,
+          latestArrival: "2026-09-01T09:00:00+02:00",
+        },
+      ],
+    });
+    const card = (anchor: string) => (
+      <TripScheduleCard
+        schedule={conflict(anchor)}
+        fidelity="exact"
+        warnings={[]}
+        waypointLabels={labels}
+      />
+    );
+    const { rerender } = render(card("2026-09-01T10:00:00+02:00"));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "directions.scheduleAnchorConflict(anchor=10:00,stop=Dentist,arrival=09:00)",
+    );
+    rerender(card("2026-09-02T08:00:00+02:00"));
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /anchor=[^,]*2026.*08:00,stop=Dentist,arrival=[^,]*2026.*09:00/,
+    );
+  });
+
+  it("says when the time at the start or destination is not counted", () => {
+    render(
+      <TripScheduleCard
+        schedule={schedule}
+        fidelity="exact"
+        warnings={[{ kind: "dwell-ignored-at-endpoint", waypointIndex: 2 }]}
+        waypointLabels={labels}
+      />,
+    );
+    expect(screen.getByText("directions.scheduleDwellIgnored(stop=Airport)")).toBeTruthy();
+  });
+
   it("names both ends of an unreachable leg", () => {
     const broken: TripSchedule = {
       ...schedule,
