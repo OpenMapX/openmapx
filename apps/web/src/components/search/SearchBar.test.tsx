@@ -1455,13 +1455,13 @@ describe("SearchBar", () => {
     await waitFor(() => expect(useCategorySearchStore.getState().activeCategory).toBe("cafes"));
   });
 
-  it("does not open Coffee County for a current coffee query without category data", () => {
-    useSearchStore.getState().setQuery("coffee");
+  it("does not open a distant county for a word that only starts its name", () => {
+    useSearchStore.getState().setQuery("clay");
     useGeocodingMock.mockReturnValue({
       data: [
         {
-          id: "geo:coffee-county",
-          label: "Coffee County, Georgia",
+          id: "geo:clay-county",
+          label: "Clay County, Georgia",
           coordinates: [-82.8, 31.55],
           type: "region",
           confidence: 1,

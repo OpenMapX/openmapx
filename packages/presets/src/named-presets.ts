@@ -8,13 +8,17 @@ import { getTranslations } from "./loader";
  * hints that mostly name something else, such as "book" for libraries.
  */
 const EVERYDAY_WORDS: Readonly<Record<string, readonly string[]>> = {
+  // Not the shop for beans, which the schema calls a "Coffee Store".
+  "amenity/cafe": ["coffee shop"],
   "amenity/car_wash": ["Waschanlage", "Waschstraße"],
   "amenity/fast_food": ["Imbiss"],
   "amenity/ice_cream": ["Eisdiele", "Eiscafé", "ice cream"],
+  "amenity/theatre": ["theatre"],
   "craft/brewery": ["Brauerei", "brewery"],
   "landuse/cemetery": ["Friedhof"],
   "railway/station": ["Bahnhof"],
   "healthcare/physiotherapist": ["Physiotherapie", "physiotherapy"],
+  "healthcare/psychotherapist": ["Psychologe", "Psychologin", "psychologist"],
   "leisure/miniature_golf": ["Minigolf", "mini golf"],
   "leisure/playground": ["Kinderspielplatz"],
   "leisure/pitch/soccer": ["Bolzplatz", "football pitch"],

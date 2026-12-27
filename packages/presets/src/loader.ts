@@ -26,12 +26,13 @@ function normalize(input: string): string {
     .trim();
 }
 
-function tokenizeAliases(aliases: string[] | string | undefined): string[] {
+function normalizeAliases(aliases: string[] | string | undefined): string[] {
   if (!aliases) return [];
   // The schema's translation files store `aliases` as a newline-separated string,
   // not an array — accept both shapes defensively.
   const list = Array.isArray(aliases) ? aliases : aliases.split("\n");
-  return list.flatMap((a) => normalize(a).split(/\s+/)).filter(Boolean);
+  // Whole, not word by word: a "Mountain Hostel" is no hostel.
+  return list.map((alias) => normalize(alias)).filter(Boolean);
 }
 
 function tokenizeTerms(terms: string[] | string | undefined): string[] {
@@ -91,7 +92,7 @@ function buildLangIndex(
       presetId,
       displayName: nameSrc,
       normalizedName: normalize(nameSrc),
-      normalizedAliases: tokenizeAliases(aliasesSrc),
+      normalizedAliases: normalizeAliases(aliasesSrc),
       normalizedTerms: tokenizeTerms(termsSrc),
       tags: raw.tags,
       icon: raw.icon,

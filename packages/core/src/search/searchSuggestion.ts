@@ -219,6 +219,26 @@ export function normalizeSearchTerm(raw: string): string {
     .trim();
 }
 
+/** Whether a name is the phrase, which is normalized already, in singular or plural. */
+function isNameOf(phrase: string, name: string): boolean {
+  const known = normalizeSearchTerm(name);
+  return known !== "" && (known === phrase || `${known}s` === phrase || known === `${phrase}s`);
+}
+
+/**
+ * The name a phrase is in full; its start is not enough. "Bars & Kneipen" goes
+ * by either half. The phrase is written as `normalizeSearchTerm` leaves it.
+ */
+export function nameInFull(
+  phrase: string,
+  names: readonly (string | undefined)[],
+): string | undefined {
+  if (!phrase) return undefined;
+  return names.find(
+    (name) => name && [name, ...name.split(/[&/()]/u)].some((part) => isNameOf(phrase, part)),
+  );
+}
+
 /** Specialist sources require two normalized letters or digits. */
 export function hasSpecialistSearchPrefix(raw: string): boolean {
   return normalizeSearchTerm(raw).replace(/ /g, "").length >= 2;
@@ -687,7 +707,20 @@ export function compareSearchSuggestions(
     proximityDistance(a, context.proximity) - proximityDistance(b, context.proximity);
   if (proximityDifference !== 0) return proximityDifference;
 
+  const kindDifference = kindOrder(a, context.query) - kindOrder(b, context.query);
+  if (kindDifference !== 0) return kindDifference;
+
   return a.id.localeCompare(b.id);
+}
+
+/**
+ * Order of kinds of place that fit the text equally well: the one it is the
+ * name of ("theater" is also a term of cinemas), then the app's own
+ * categories, then those of the tagging schema as its search ranked them.
+ */
+function kindOrder(item: RankedSuggestion, query: string): number {
+  if (item.type !== "category" || isNameOf(normalizeSearchTerm(query), item.label)) return 0;
+  return item.id.startsWith("category-preset:") ? 2 + (item.providerRank ?? 0) : 1;
 }
 
 // A POI's external references can describe a whole brand or social account.
