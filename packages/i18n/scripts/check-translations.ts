@@ -179,6 +179,11 @@ export function extractICUVariables(value: string): string[] {
   return [...vars].sort();
 }
 
+// Match a spaced separator inside a line. Leave words and list markers alone.
+export function hasFactSeparator(value: string): boolean {
+  return /\S[^\S\r\n]+[·•][^\S\r\n]+\S/u.test(value);
+}
+
 function main() {
   const localeFiles = readdirSync(MESSAGES_DIR)
     .filter((f) => f.endsWith(".json"))
@@ -545,7 +550,7 @@ function main() {
   let dotCount = 0;
   for (const [file, keys] of allCatalogs) {
     for (const [key, value] of keys) {
-      if (/[·•]/.test(value)) {
+      if (hasFactSeparator(value)) {
         error("DOT", `${file} "${key}": use a comma, brackets or a colon between facts`);
         dotCount++;
       }
