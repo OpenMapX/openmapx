@@ -248,6 +248,8 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     subject,
     nickname,
     stars: stars ?? undefined,
+    // Several ratings can show the same stars, and only the author may change theirs.
+    rating: initial && stars === initial.stars ? initial.rating : undefined,
     opinion: opinion.trim() || undefined,
     // Older drafts and edited reviews can have filenames in their labels.
     images: images.length ? images.map(({ src }) => ({ src })) : undefined,

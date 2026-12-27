@@ -1,3 +1,4 @@
+import type { Review } from "@openmapx/core";
 import {
   generateKeypair,
   keypairToJwk,
@@ -13,7 +14,16 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MANGROVE_SIGNER_STORAGE_KEYS } from "@/lib/signOutStorage";
-import { cleanup, createTestQueryClient, render, screen, userEvent, waitFor, within } from "@/test";
+import {
+  cleanup,
+  createTestQueryClient,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from "@/test";
 import { saveReviewDraft } from "./reviewDraft";
 import { WriteReviewDialog } from "./WriteReviewDialog";
 
@@ -31,7 +41,7 @@ const currentUser = { id: "owner", authorityId: "session", nickname: "  Alex Sam
 const photo = "https://files.mangrove.reviews/new";
 const oldPhoto = "https://files.mangrove.reviews/old";
 
-async function openComposer(onClose = vi.fn()) {
+async function openComposer(onClose = vi.fn(), initial?: Review) {
   const keys = await generateKeypair();
   const pem = await publicKeyToPem(keys.publicKey);
   const { publicJwk, privateJwk } = await keypairToJwk(keys);
@@ -73,13 +83,19 @@ async function openComposer(onClose = vi.fn()) {
         currentUser={currentUser}
         signerStorageKeys={MANGROVE_SIGNER_STORAGE_KEYS}
       >
-        <WriteReviewDialog open onClose={onClose} subject={subject} />
+        <WriteReviewDialog open onClose={onClose} subject={subject} initial={initial} />
       </MangroveProvider>
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/public display name/i)).toHaveTextContent("Alex Sample");
   expect(screen.getByText(/public display name/i)).toHaveTextContent(/full public key/i);
   return { uploads, reviews };
+}
+
+async function publish() {
+  for (const name of [/Terms of Service/i, /Privacy Policy/i, /publish.*Alex Sample/i])
+    await userEvent.click(screen.getByRole("checkbox", { name }));
+  await userEvent.click(screen.getByRole("button", { name: /Publish review/i }));
 }
 
 afterEach(() => {
@@ -173,5 +189,58 @@ describe("public review contributions", () => {
     await userEvent.click(screen.getByRole("button", { name: /Publish review/i }));
     await waitFor(() => expect(reviews).toHaveLength(1));
     expect(reviews[0]?.images).toEqual([{ src: oldPhoto }]);
+  });
+
+  describe("an edited review", () => {
+    const rated = (rating: number, stars: number): Review => ({
+      id: "original",
+      source: "mangrove",
+      subject,
+      rating,
+      stars,
+      opinion: "Good",
+      author: { kid: "author" },
+      createdAt: "2026-12-01T00:00:00.000Z",
+      contributors: [],
+    });
+
+    it.each([
+      [0, 1],
+      [25, 2],
+      [63, 3.52],
+      [75, 4],
+      [80, 4],
+    ])("keeps a published rating of %i when only the text changes", async (rating, stars) => {
+      const { reviews } = await openComposer(undefined, rated(rating, stars));
+      await userEvent.type(screen.getByRole("textbox"), " coffee");
+      await publish();
+      await waitFor(() => expect(reviews).toHaveLength(1));
+      expect(reviews[0]).toMatchObject({ action: "edit", opinion: "Good coffee", rating });
+    });
+
+    it("publishes the stars the author chooses instead", async () => {
+      const { reviews } = await openComposer(undefined, rated(63, 3.52));
+      // Without a layout, a pointer would hover over no star at all.
+      fireEvent.click(screen.getByRole("radio", { name: "2 Stars" }));
+      await publish();
+      await waitFor(() => expect(reviews).toHaveLength(1));
+      expect(reviews[0]).toMatchObject({ opinion: "Good", rating: 40 });
+    });
+
+    it("keeps the draft and the rating while the author signs in again", async () => {
+      saveReviewDraft(sessionStorage, JSON.stringify(["owner", "session", subject, "original"]), {
+        stars: 3.52,
+        opinion: "Good coffee",
+        images: [],
+        experience: null,
+        isAffiliated: false,
+        license: "CC-BY-4.0",
+      });
+      const { reviews } = await openComposer(undefined, rated(63, 3.52));
+      expect(screen.getByRole("textbox")).toHaveValue("Good coffee");
+      await publish();
+      await waitFor(() => expect(reviews).toHaveLength(1));
+      expect(reviews[0]).toMatchObject({ opinion: "Good coffee", rating: 63 });
+    });
   });
 });
