@@ -313,3 +313,119 @@ describe("Alexanderplatz fixture", () => {
     expect([...kinds].some((k) => k.startsWith("lamp_"))).toBe(true);
   });
 });
+
+describe("spatial index edge cases", () => {
+  it("matches vertex tolerance across integer hash cell boundaries", () => {
+    // Vertex at tile unit x = 1000.0, furniture at x = 999.6 (diff = 0.4 <= 0.5 across floor boundary)
+    const road: TileFeature = {
+      type: 2,
+      geometry: [
+        [
+          [500, 1000],
+          [1000, 1000],
+          [1800, 1000],
+        ],
+      ],
+      props: { class: "primary", lanes: 2, oneway: 0, layer: 0 },
+    };
+    const stopSign: TileFeature = {
+      type: 1,
+      geometry: [[[999.6, 1000.4]]],
+      props: { kind: "stop", stop_dir: "forward" },
+    };
+    const signal: TileFeature = {
+      type: 1,
+      geometry: [[[999.6, 1000.4]]],
+      props: { kind: "signals", sig_dir: "forward" },
+    };
+    const res = objects({ roads: [road], furniture: [stopSign, signal] });
+    expect(res.filter((r) => r.kind === "stop")).toHaveLength(1);
+    expect(res.filter((r) => r.kind === "signal")).toHaveLength(1);
+  });
+
+  it("skips a closed-loop road when vertex 0 also matches the sign/signal node", () => {
+    // Vertex 0 is at (1000, 1000), vertex 2 is also at (1000, 1000) — original findIndex returns 0.
+    const loopRoad: TileFeature = {
+      type: 2,
+      geometry: [
+        [
+          [1000, 1000],
+          [1500, 1000],
+          [1000, 1000],
+          [1000, 1500],
+        ],
+      ],
+      props: { class: "primary", lanes: 2, oneway: 0, layer: 0 },
+    };
+    const stopSign: TileFeature = {
+      type: 1,
+      geometry: [[[1000, 1000]]],
+      props: { kind: "stop", stop_dir: "forward" },
+    };
+    expect(objects({ roads: [loopRoad], furniture: [stopSign] })).toHaveLength(0);
+  });
+
+  it("handles tile-edge clipped roads and equidistant tie-breaking in the spatial road grid", () => {
+    // Build >8 roads to trigger the 16x16 road grid, including equidistant roads for a lamp
+    // and a multi-line road for a junction signal fallback.
+    const extraRoads = Array.from({ length: 12 }, (_, i) =>
+      line({ class: "residential", lanes: 2 }, [10, 20 + i * 10], [80, 20 + i * 10]),
+    );
+    // Lamp at tile (2500, 1596) -> scene (2500*MPU, 2500*MPU).
+    // roadNorth at y=1546 -> scene y=2550*MPU; roadEast at x=2550 -> scene x=2550*MPU.
+    // Both compute Math.hypot(2550*MPU - 2500*MPU, 0), guaranteeing an exact float distance tie.
+    const roadNorth: TileFeature = {
+      type: 2,
+      geometry: [
+        [
+          [2000, 1546],
+          [3000, 1546],
+        ],
+      ],
+      props: { class: "primary", lanes: 2, oneway: 0, layer: 0 },
+    };
+    const roadEast: TileFeature = {
+      type: 2,
+      geometry: [
+        [
+          [2550, 1000],
+          [2550, 2000],
+        ],
+      ],
+      props: { class: "primary", lanes: 2, oneway: 0, layer: 0 },
+    };
+    const multiLineRoad: TileFeature = {
+      type: 2,
+      geometry: [
+        [unitsOf([250, 50]), unitsOf([300, 50])],
+        [unitsOf([250, 200]), unitsOf([300, 200])],
+      ],
+      props: { class: "primary", lanes: 2, oneway: 0, layer: 0 },
+    };
+    const clippedRoad = line({ class: "primary", lanes: 2 }, [-10, 300], [150, 300], [250, 300]);
+
+    const lamp: TileFeature = {
+      type: 1,
+      geometry: [[[2500, 1596]]],
+      props: { kind: "lamp" },
+    };
+    // Signal at end of second line of multiLineRoad (fallback to nearestRoad).
+    const junctionSignal = point({ kind: "signals", sig_dir: "forward" }, [250, 200]);
+    // Undirected stop sign on clippedRoad (east end 100 m is nearer than clipped west end).
+    const clippedStop = point({ kind: "stop" }, [150, 300]);
+
+    const northFirst = objects({
+      roads: [...extraRoads, roadNorth, roadEast, multiLineRoad, clippedRoad],
+      furniture: [lamp, junctionSignal, clippedStop],
+    });
+    expect(northFirst.find((p) => p.kind === "lamp_arm")?.bearing).toBeCloseTo(0, 3);
+    expect(northFirst.filter((p) => p.kind === "signal")).toHaveLength(2);
+    expect(northFirst.filter((p) => p.kind === "stop")).toHaveLength(1);
+
+    const eastFirst = objects({
+      roads: [...extraRoads, roadEast, roadNorth],
+      furniture: [lamp],
+    });
+    expect(eastFirst.find((p) => p.kind === "lamp_arm")?.bearing).toBeCloseTo(90, 3);
+  });
+});
