@@ -500,6 +500,25 @@ describe("mangroveProvider place matching", () => {
     });
   });
 
+  it.each([
+    { ratings: [0], stars: 1 },
+    { ratings: [75, 80], stars: 4 },
+    { ratings: [null], stars: 0 },
+  ])("reads ratings $ratings as $stars stars on average", async ({ ratings, stars }) => {
+    const sub = "geo:50.7750682,6.0877905?q=Frittenwerk&u=50";
+    mockedGetReviews.mockResolvedValue({
+      reviews: ratings.map((rating, i) =>
+        wireReview({ signature: `review-${i}`, kid: `author-${i}`, sub, rating }),
+      ),
+    });
+    const place = { lat: 50.7750682, lng: 6.0877905, name: "Frittenwerk" };
+    const reviews = await mangroveProvider.getReviews(place);
+    expect(reviews.map((r) => r.stars)).toEqual(
+      ratings.map((r) => (r === null ? undefined : stars)),
+    );
+    expect(await mangroveProvider.getAggregate(place)).toMatchObject({ stars });
+  });
+
   it("separates the rated sample from opinion-only reviews", async () => {
     mockedGetReviews.mockResolvedValue({
       reviews: [
