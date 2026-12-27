@@ -157,35 +157,6 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
-  it("refreshes the lists and the saved state of places only when a place is moved", async () => {
-    respond(() => ({ ok: true }));
-    const client = createTestQueryClient();
-    // Nothing shows these queries here; keep their data all the same.
-    client.setDefaultOptions({ queries: { gcTime: 60_000 } });
-    const keys = [
-      ["savedListPlaces", "u1", list().id],
-      ["savedLists", "u1"],
-      ["savedCheck", "u1", "p1"],
-    ];
-    for (const key of keys) client.setQueryData(key, []);
-    const outdated = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
-    const { result, unmount } = renderHook(() => useUpdatePlace(), {
-      wrapper: createQueryWrapper(client),
-    });
-    try {
-      await act(async () => {
-        await result.current.mutateAsync({ id: place.id, note: "By the window" });
-      });
-      expect(outdated()).toEqual([true, false, false]);
-      await act(async () => {
-        await result.current.mutateAsync({ id: place.id, listId: list().id });
-      });
-      expect(outdated()).toEqual([true, true, true]);
-    } finally {
-      unmount();
-      client.clear();
-    }
-  });
   it("cannot accept an initial membership response captured before list deletion", async () => {
     let finishRead!: (value: unknown) => void;
     const oldRead = new Promise((resolve) => {
@@ -213,6 +184,35 @@ describe("saved query acquisition", () => {
       expect(reads).toBe(2);
     } finally {
       finishRead({ listIds: [] });
+      unmount();
+      client.clear();
+    }
+  });
+  it("refreshes the lists and the saved state of places only when a place is moved", async () => {
+    respond(() => ({ ok: true }));
+    const client = createTestQueryClient();
+    // Nothing shows these queries here; keep their data all the same.
+    client.setDefaultOptions({ queries: { gcTime: 60_000 } });
+    const keys = [
+      ["savedListPlaces", "u1", list().id],
+      ["savedLists", "u1"],
+      ["savedCheck", "u1", "p1"],
+    ];
+    for (const key of keys) client.setQueryData(key, []);
+    const outdated = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+    const { result, unmount } = renderHook(() => useUpdatePlace(), {
+      wrapper: createQueryWrapper(client),
+    });
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({ id: place.id, note: "By the window" });
+      });
+      expect(outdated()).toEqual([true, false, false]);
+      await act(async () => {
+        await result.current.mutateAsync({ id: place.id, listId: list().id });
+      });
+      expect(outdated()).toEqual([true, true, true]);
+    } finally {
       unmount();
       client.clear();
     }
