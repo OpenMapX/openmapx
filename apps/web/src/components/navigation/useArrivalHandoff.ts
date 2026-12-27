@@ -170,7 +170,9 @@ export function useArrivalHandoff({
   );
   // The parking source knows which sites are closed, kept for others or full;
   // the place search stands in while it is not offered or does not answer.
-  const { data: dataSources, isLoading: isSourceListLoading } = useDataSources();
+  const { data: dataSources, isLoading: isSourceListLoading } = useDataSources({
+    enabled: showParkingOptions,
+  });
   const hasParkingSource =
     dataSources?.sources.some((source) => source.id === PARKING_SOURCE_ID) ?? false;
   const parkingSourceSearch = useDataSourceSearch(

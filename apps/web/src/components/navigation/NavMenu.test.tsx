@@ -11,6 +11,7 @@ const overlays = vi.hoisted(() => ({
 const trip = vi.hoisted(() => ({
   journey: null as { waypoints: unknown[] } | null,
   parkingLeg: false,
+  followsTrack: false,
 }));
 vi.mock("@openmapx/core", () => ({
   get OVERLAY_REGISTRY() {
@@ -53,6 +54,16 @@ describe("NavMenu", () => {
     } finally {
       overlays.registry = [];
       overlays.unavailable = "";
+    }
+  });
+
+  it("has no turns to list on a track", () => {
+    expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).toContain("menu.directions");
+    trip.followsTrack = true;
+    try {
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).not.toContain("menu.directions");
+    } finally {
+      trip.followsTrack = false;
     }
   });
 

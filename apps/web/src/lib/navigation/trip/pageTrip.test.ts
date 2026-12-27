@@ -331,6 +331,17 @@ describe("a trip that the page guides itself", () => {
       expect(during).toEqual([null]);
     });
 
+    it("keeps a recorded track from the server", async () => {
+      const page = openPage();
+      const recording = { ...recordingTo([0, 1, 2]), followsTrack: true };
+      const replay = replayTrip(recording, page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(shown()).toMatchObject({ status: "navigating", followsTrack: true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await replay;
+      expect(asked).toEqual([]);
+    });
+
     it("is over as soon as the traveller ends its trip", async () => {
       const page = openPage();
       const replay = replayTrip(recordingTo([0, 1, 2], 9_000), page.commands, page.trip);

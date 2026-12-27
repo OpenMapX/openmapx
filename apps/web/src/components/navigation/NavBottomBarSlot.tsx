@@ -21,6 +21,7 @@ export function NavBottomBarSlot({ menuToggle }: Props) {
   const route = useNavigationStore((s) => s.route);
   const progress = useNavigationStore((s) => s.progress);
   const units = useSettingsStore((s) => s.units);
+  const followsTrack = useNavigationStore((s) => s.followsTrack);
   const { endNavigation } = useNavigationMutations();
   const openRouteSearch = useRouteSearchStore((s) => s.openPicker);
   const routeSearchOpen = useRouteSearchStore((s) => s.open);
@@ -37,7 +38,8 @@ export function NavBottomBarSlot({ menuToggle }: Props) {
       distanceRemaining={distanceRemaining}
       durationRemaining={durationRemaining}
       etaEpochMs={etaEpochMs}
-      onSearch={routeSearchOpen ? undefined : openRouteSearch}
+      // A stop along the way would replace the track with a planned route.
+      onSearch={routeSearchOpen || followsTrack ? undefined : openRouteSearch}
       onEnd={() => void endNavigation()}
       units={units}
       menuToggle={menuToggle}

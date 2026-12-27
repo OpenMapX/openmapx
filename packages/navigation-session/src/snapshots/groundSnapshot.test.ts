@@ -40,6 +40,14 @@ describe("groundFullSnapshot", () => {
     expect(groundProgressSnapshot(s)).not.toHaveProperty("journey");
   });
 
+  it("misses no live data on a track, for which none is asked", () => {
+    const offline = session({ connectivity: "offline" });
+    expect(groundProgressSnapshot(offline).liveDataUnavailable).toBe(true);
+    offline.payload.startPackage.followsTrack = true;
+    const snapshot = groundFullSnapshotSchema.parse(groundFullSnapshot(offline));
+    expect(snapshot).toMatchObject({ followsTrack: true, liveDataUnavailable: false });
+  });
+
   it("carries the identity and route a page needs to start rendering", () => {
     const snapshot = groundFullSnapshot(session());
 

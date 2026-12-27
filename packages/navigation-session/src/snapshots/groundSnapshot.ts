@@ -50,7 +50,9 @@ function groundProgressFields(session: GroundMobileSession) {
     currentSpeedLimit: payload.currentSpeedLimit,
     activeAlert: activeAlertOf(session),
     connectivity,
-    liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
+    // Nothing is ever asked about a track.
+    liveDataUnavailable:
+      !startPackage.followsTrack && (connectivity === "offline" || unknownAhead === true),
     reroute: {
       status: reroute.status,
       lastFailureCode: reroute.lastFailureCode,
@@ -74,6 +76,7 @@ export function groundFullSnapshot(
     units: session.units,
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
+    ...(startPackage.followsTrack && { followsTrack: true }),
     route: startPackage.route,
     // The offered route goes first where one message cannot carry them all.
     alternatives: offer

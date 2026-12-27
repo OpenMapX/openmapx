@@ -51,7 +51,11 @@ Choose **Measure** to draw a path and read its distance or area. **Travel time**
 
 ## Your own files
 
-Open the main menu and choose **Import file (GPX, GeoJSON, KML)** to see a file on the map: its tracks, areas and points with their names. For each track, a panel shows the length and, if the file has heights, the climbs and an elevation profile. **Directions to the start** plans the way there. The file stays on this device. Choose its name at the bottom of the map to open the panel again, or the × beside the name to remove the file. To keep the points of a file, [import them as saved places](./saved-places.md) instead.
+Open the main menu and choose **Import file (GPX, GeoJSON, KML)** to see a file on the map: its tracks, areas and points with their names. For each track, a panel shows the length and, if the file has heights, the climbs and an elevation profile. **Directions to the start** plans the way there. Choose the name of the file at the bottom of the map to open the panel again, or the × beside it to remove the file. To keep the points of a file, [import them as saved places](./saved-places.md) instead.
+
+Choose **Follow** to be guided along a track on foot or by bike. Navigation shows your position on the track with the distance and time left to its end, also without a connection. When you leave the track, it says so and shows how far away it is, but plans no new route. There are no turn instructions, because a track names no roads. The estimated time counts the climbs if the file has heights. Between the parts of an interrupted recording it leads in a straight line. **Follow** is missing for a track with a gap of more than 500 m, because the file does not say how to get across, and for a track shorter than 50 m.
+
+The file stays on this device, also while you follow it.
 
 ## Align to streets
 

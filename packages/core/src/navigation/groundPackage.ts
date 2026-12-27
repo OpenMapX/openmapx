@@ -30,6 +30,7 @@ export type GroundPackageError =
 export interface BuildGroundPackageInput {
   journey?: JourneyIntent;
   parkingLeg?: boolean;
+  followsTrack?: boolean;
   route: Route;
   /** The other routes offered, so a mid-trip switch needs no network. */
   alternatives?: readonly Route[];
@@ -184,6 +185,7 @@ export function buildGroundNavigationPackage(
     kind: "ground" as const,
     journey: input.journey,
     parkingLeg: input.parkingLeg,
+    followsTrack: input.followsTrack,
     route: projectRoute(input.route),
     alternatives: alternatives.map(projectRoute) as unknown[],
     mode: input.mode,

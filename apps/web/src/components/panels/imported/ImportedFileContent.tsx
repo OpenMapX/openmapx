@@ -25,7 +25,10 @@ import { useSyncElevationHoverPoints } from "@/components/elevation/useSyncEleva
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { useMap } from "@/integration-api/map/MapContext";
 import { type ImportedTrack, importedTracks } from "@/lib/importedTracks";
+import type { StartFailure } from "@/lib/navigation/trip/useStartNavigation";
+import { RouteStartError } from "../directions/routeCardChrome";
 import { LocationCardAction } from "../locationCard";
+import { FollowTrackAction } from "./FollowTrackAction";
 
 const ElevationChart = dynamic(
   () => import("@/components/elevation/ElevationChart").then((m) => m.ElevationChart),
@@ -49,6 +52,7 @@ export function ImportedFileContent() {
     [all, visibleCount],
   );
   const [chosen, setChosen] = useState<ImportedTrack | null>(null);
+  const [startFailure, setStartFailure] = useState<StartFailure | null>(null);
   const current = tracks.find(({ track }) => track === chosen) ?? tracks[0];
 
   if (!imported || !current) return null;
@@ -104,8 +108,14 @@ export function ImportedFileContent() {
           label={t("directions")}
           onClick={handleDirections}
         />
+        <FollowTrackAction
+          track={current.track}
+          heights={current.profile?.stats}
+          onResult={setStartFailure}
+        />
         <LocationCardAction icon={<ClearIcon />} label={t("remove")} onClick={handleRemove} />
       </Box>
+      <RouteStartError error={startFailure} />
 
       <Box>
         {tracks.map(({ track, distance, profile }, i) => {

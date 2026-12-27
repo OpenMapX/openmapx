@@ -31,6 +31,8 @@ export interface NavRecording {
   reroutes: RecordedReroute[];
   /** Raw GPS fixes in capture order. */
   fixes: FixInput[];
+  /** The trip followed a track of the traveller's own, which is not for the server. */
+  followsTrack?: boolean;
 }
 
 /** One replayed fix: the engine result and which route was active for it. */

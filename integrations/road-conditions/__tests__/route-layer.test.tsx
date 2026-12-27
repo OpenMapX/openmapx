@@ -1,4 +1,4 @@
-import { fetchRoadConditionsWithStatus } from "@openmapx/core";
+import { fetchRoadConditionsWithStatus, useNavigationStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
@@ -594,6 +594,19 @@ describe("RouteConditionsLayer", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for the bounds of a route under way, but not for those of someone's own track", async () => {
+    const [route] = DRAWN_STATE.routes;
+    useNavigationStore.setState({ status: "navigating", route: route as never });
+    render(<RouteConditionsLayer />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    fetchMock.mockClear();
+    act(() => useNavigationStore.setState({ followsTrack: true }));
+    fake.emit("zoomend");
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => useNavigationStore.getState().clearTrip());
   });
 
   it("fetches immediately on crossing back below min zoom, and pauses again above it", async () => {

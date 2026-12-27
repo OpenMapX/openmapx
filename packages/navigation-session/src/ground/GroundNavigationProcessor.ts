@@ -60,14 +60,19 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
       session.connectivity,
       nowMs,
     );
+    const { followsTrack } = session.payload.startPackage;
     const outcome = processGroundBatch({
       session,
       fixes,
       nowMs,
-      rerouteAllowed: decision.allow,
+      rerouteAllowed: decision.allow && !followsTrack,
     });
     const { arrived, needsReroute, moved, ...batch } = outcome;
     if (arrived) return batch;
+    // One more fix that is too poor to use is no news.
+    const unchanged = !moved && batch.session.payload.weakGps === session.payload.weakGps;
+    // A track stays as it is, and nothing about it leaves the device.
+    if (followsTrack) return unchanged ? { session } : batch;
     // Nothing is asked for or warned of from a position that may be an old one.
     const mutation = moved ? lookAhead(batch.session, batch.effects ?? [], nowMs) : batch;
     const advanced = mutation.session;
@@ -77,8 +82,6 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
         ? onStillOffRoute(current, nowMs, Math.random())
         : onBackOnRoute(current, nowMs);
       if (settled !== current) return changeReroute(mutation, advanced, settled);
-      // One more fix that is too poor to use is no news.
-      const unchanged = !moved && advanced.payload.weakGps === session.payload.weakGps;
       return unchanged ? { session } : mutation;
     }
 
