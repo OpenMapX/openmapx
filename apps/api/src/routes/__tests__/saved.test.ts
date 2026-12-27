@@ -694,6 +694,39 @@ describe("DELETE /api/saved/places/:id", () => {
   });
 });
 
+describe("POST /api/saved/places/:id/remove", () => {
+  const LIST = "0193e4a0-0000-7000-8000-000000000001";
+  const PLACE = "0193e4a0-0000-7000-8000-000000000101";
+  const remove = (note: string | null) =>
+    app.inject({
+      method: "POST",
+      url: `/api/saved/places/${PLACE}/remove`,
+      payload: { listId: LIST, note },
+    });
+
+  it("removes a place of the caller that is still as they saw it", async () => {
+    dbMock.queueDelete([{ id: PLACE }]);
+    expect((await remove("By the window")).json()).toEqual({ ok: true });
+    const where = whereArgs(dbMock, "delete");
+    for (const part of [USER_ID, "saved_place.list_id", LIST, "saved_place.note", "By the window"])
+      expect(where).toContain(part);
+    expect(dbMock.db.select).not.toHaveBeenCalled();
+  });
+
+  it("409s when the place has changed and 404s when the caller has no such place", async () => {
+    dbMock.queueDelete([]);
+    dbMock.queueSelect([{ id: PLACE }]);
+    const changed = await remove(null);
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json().code).toBe("SAVED_PLACE_CHANGED");
+    expect(whereArgs(dbMock, "select")).toContain(USER_ID);
+
+    dbMock.queueDelete([]);
+    dbMock.queueSelect([]);
+    expect((await remove(null)).statusCode).toBe(404);
+  });
+});
+
 describe("GET /api/saved/labels", () => {
   it("returns only the caller's labels", async () => {
     dbMock.queueSelect([

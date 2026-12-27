@@ -107,6 +107,13 @@ export async function listSavedListsRequest<T>(
 ): Promise<T> {
   return listSavedListsBound<T>(url, options);
 }
+const removeSavedPlaceBound = bindSavedOperation("removeSavedPlace");
+export async function removeSavedPlaceRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return removeSavedPlaceBound<T>(url, options);
+}
 const renameSavedJourneyBound = bindSavedOperation("renameSavedJourney");
 export async function renameSavedJourneyRequest<T>(
   url: string,

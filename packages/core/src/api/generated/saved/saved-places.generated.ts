@@ -148,6 +148,17 @@ import type {
   ListSavedLists415,
   ListSavedLists429,
   ListSavedLists500,
+  RemoveSavedPlace200,
+  RemoveSavedPlace400,
+  RemoveSavedPlace401,
+  RemoveSavedPlace403,
+  RemoveSavedPlace404,
+  RemoveSavedPlace409,
+  RemoveSavedPlace413,
+  RemoveSavedPlace415,
+  RemoveSavedPlace429,
+  RemoveSavedPlace500,
+  RemoveSavedPlaceBody,
   RenameSavedJourney200,
   RenameSavedJourney400,
   RenameSavedJourney401,
@@ -208,6 +219,7 @@ import {
   listSavedLabelsRequest,
   listSavedListPlacesRequest,
   listSavedListsRequest,
+  removeSavedPlaceRequest,
   renameSavedJourneyRequest,
   updateSavedListRequest,
   updateSavedPlaceRequest,
@@ -1881,5 +1893,90 @@ export const updateSavedPlace = async (
   return updateSavedPlaceRequest<updateSavedPlaceResponse>(getUpdateSavedPlaceUrl(id), {
     ...options,
     ...jsonRequestOptions("PATCH", updateSavedPlaceBody, options?.headers),
+  });
+};
+
+export type removeSavedPlaceResponse200 = {
+  data: RemoveSavedPlace200;
+  status: 200;
+};
+
+export type removeSavedPlaceResponse400 = {
+  data: RemoveSavedPlace400;
+  status: 400;
+};
+
+export type removeSavedPlaceResponse401 = {
+  data: RemoveSavedPlace401;
+  status: 401;
+};
+
+export type removeSavedPlaceResponse403 = {
+  data: RemoveSavedPlace403;
+  status: 403;
+};
+
+export type removeSavedPlaceResponse404 = {
+  data: RemoveSavedPlace404;
+  status: 404;
+};
+
+export type removeSavedPlaceResponse409 = {
+  data: RemoveSavedPlace409;
+  status: 409;
+};
+
+export type removeSavedPlaceResponse413 = {
+  data: RemoveSavedPlace413;
+  status: 413;
+};
+
+export type removeSavedPlaceResponse415 = {
+  data: RemoveSavedPlace415;
+  status: 415;
+};
+
+export type removeSavedPlaceResponse429 = {
+  data: RemoveSavedPlace429;
+  status: 429;
+};
+
+export type removeSavedPlaceResponse500 = {
+  data: RemoveSavedPlace500;
+  status: 500;
+};
+
+export type removeSavedPlaceResponseSuccess = removeSavedPlaceResponse200 & {
+  headers: Headers;
+};
+export type removeSavedPlaceResponseError = (
+  | removeSavedPlaceResponse400
+  | removeSavedPlaceResponse401
+  | removeSavedPlaceResponse403
+  | removeSavedPlaceResponse404
+  | removeSavedPlaceResponse409
+  | removeSavedPlaceResponse413
+  | removeSavedPlaceResponse415
+  | removeSavedPlaceResponse429
+  | removeSavedPlaceResponse500
+) & {
+  headers: Headers;
+};
+
+export type removeSavedPlaceResponse =
+  removeSavedPlaceResponseSuccess | removeSavedPlaceResponseError;
+
+export const getRemoveSavedPlaceUrl = (id: string) => {
+  return `/api/saved/places/${encodeURIComponent(String(id))}/remove`;
+};
+
+export const removeSavedPlace = async (
+  id: string,
+  removeSavedPlaceBody: RemoveSavedPlaceBody,
+  options?: Parameters<typeof removeSavedPlaceRequest>[1],
+): Promise<removeSavedPlaceResponse> => {
+  return removeSavedPlaceRequest<removeSavedPlaceResponse>(getRemoveSavedPlaceUrl(id), {
+    ...options,
+    ...jsonRequestOptions("POST", removeSavedPlaceBody, options?.headers),
   });
 };

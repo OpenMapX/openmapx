@@ -4366,6 +4366,7 @@
     "movePlaceTitle": "Move “{name}” to",
     "placeMoved": "Moved to “{list}”",
     "placeAlreadyInList": "This place is already in that list.",
+    "placeChanged": "This place has changed in the meantime, so it was not removed.",
     "removePlace": "Remove from list",
     "removePlaceTitle": "Remove “{name}” from “{list}”?",
     "removePlaceConfirm": "Your other lists stay as they are.",

@@ -231,7 +231,11 @@ export function SavedListDetail() {
   };
 
   const handlePlaceAction = (kind: "move" | "remove") => {
-    if (placeMenu) setPlaceAction({ kind, place: placeMenu.place });
+    if (placeMenu) {
+      // A note written just before the menu opened may have been saved since.
+      const place = placesQuery.data?.find(({ id }) => id === placeMenu.place.id);
+      setPlaceAction({ kind, place: place ?? placeMenu.place });
+    }
     setPlaceMenu(null);
   };
 
@@ -447,6 +451,10 @@ export function SavedListDetail() {
           place={placeAction.place}
           listName={resolveListName(list.name)}
           onClose={() => setPlaceAction(null)}
+          onChanged={() => {
+            setSnackbarMessage(t("placeChanged"));
+            setSnackbarOpen(true);
+          }}
         />
       )}
       <ImportPlacesPicker inputRef={importInput} targetListId={selectedListId || undefined} />

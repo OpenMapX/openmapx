@@ -153,6 +153,15 @@ export const savedOperations = {
     request: { params: s.savedIdParamsSchema },
     responses: ok,
   },
+  // A separate path ensures older servers cannot silently ignore the condition. The note
+  // is in the body because addresses are logged.
+  removeSavedPlace: {
+    method: "POST",
+    path: "/api/saved/places/:id/remove",
+    auth: "session",
+    request: { params: s.savedIdParamsSchema, body: s.savedRemovePlaceSchema },
+    responses: { ...ok, ...conflict },
+  },
   listSavedLabels: {
     method: "GET",
     path: "/api/saved/labels",

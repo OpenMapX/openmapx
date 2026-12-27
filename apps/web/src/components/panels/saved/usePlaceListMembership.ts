@@ -28,7 +28,8 @@ interface PendingMembershipOp {
   /** The dialog session in which the list was last ticked or unticked. */
   session: number;
   present: boolean;
-  savedId: string | null;
+  /** The saved entry, as it was when this hook wrote or read it. */
+  saved: Pick<SavedPlace, "id" | "listId" | "note"> | null;
   running: boolean;
 }
 
@@ -124,7 +125,7 @@ export function usePlaceListMembership(
           desired,
           session: dialogSession.current,
           present: checkedLists.has(listId),
-          savedId: null,
+          saved: null,
           running: false,
         };
         operations.current.set(key, operation);
@@ -149,7 +150,7 @@ export function usePlaceListMembership(
           while (true) {
             while (current.present !== current.desired) {
               if (current.desired) {
-                const saved = await savePlaceMutation.mutateAsync({
+                current.saved = await savePlaceMutation.mutateAsync({
                   listId,
                   name: capturedPlace.name,
                   address: capturedPlace.address || null,
@@ -158,10 +159,9 @@ export function usePlaceListMembership(
                   ...savedPlaceIds(capturedPlace),
                   fieldContributors: captureSavedPlaceContributors(capturedPlace),
                 });
-                current.savedId = saved.id;
                 current.present = true;
               } else {
-                if (!current.savedId) {
+                if (!current.saved) {
                   const response = unwrapSavedResponse(
                     await listSavedListPlaces(listId, expectedOwner(owner)),
                   );
@@ -185,11 +185,16 @@ export function usePlaceListMembership(
                     updateCheckbox(true);
                     continue;
                   }
-                  current.savedId = entry.id;
+                  current.saved = entry;
                 }
-                await removePlaceMutation.mutateAsync(current.savedId);
-                current.savedId = null;
-                current.present = false;
+                try {
+                  await removePlaceMutation.mutateAsync(current.saved);
+                  current.present = false;
+                } catch (error) {
+                  // Moved or given another note meanwhile: read it again, and ask again.
+                  if (savedWriteError(error).key !== "placeChanged") throw error;
+                }
+                current.saved = null;
               }
             }
             // Discard any membership response captured between the serialized writes.
