@@ -1,14 +1,13 @@
-import type { Route } from "@openmapx/core";
+import { cumulativeDistances, itemAt, type Route } from "@openmapx/core";
 import type { EvVehicleSpec } from "./types";
 
 /** Potential-energy per metre of climb, Wh, per tonne (g=9.81, 1 kWh=3.6e6 J). */
 const GRAVITY_WH_PER_M_PER_TONNE = (9.81 * 1000) / 3600; // ≈ 2.725
 const REGEN_FACTOR = 0.6;
+const NO_ELEVATION_FACTOR = 1.1; // uplift for the climbs of a route whose elevation is not known
 
 export interface ConsumptionOpts {
   ambientTempC: number;
-  /** Multiplier applied to total energy when the route has no elevation. */
-  elevationAbsentDerate?: number;
 }
 
 /** U-shaped derate: ~1.0 near 20°C, steep in cold (heating + battery), mild in heat (A/C). */
@@ -27,10 +26,16 @@ function haversineKm(a: [number, number], b: [number, number]): number {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+function hasElevationSamples(
+  route: Route,
+): route is Route & Required<Pick<Route, "elevation" | "elevationInterval">> {
+  return !!route.elevationInterval && (route.elevation?.length ?? 0) >= 2;
+}
+
 /**
  * Energy over a route. When `route.elevation[]` is present, integrate along its
  * 30 m samples (climb costs PE, descent recovers REGEN_FACTOR of it). When
- * absent, use distance * baseWhPerKm and apply `elevationAbsentDerate` as a
+ * absent, use distance * baseWhPerKm and apply `NO_ELEVATION_FACTOR` as a
  * safety uplift. Returns total and a cumulative array aligned to the sample axis
  * used (elevation samples, else geometry vertices).
  *
@@ -50,7 +55,7 @@ export function routeEnergyKwh(
   const cumulative: number[] = [0];
   let total = 0;
 
-  if (route.elevation && route.elevation.length >= 2 && route.elevationInterval) {
+  if (hasElevationSamples(route)) {
     const segKm = route.elevationInterval / 1000;
     let previousEle: number | undefined;
     for (const ele of route.elevation) {
@@ -70,15 +75,57 @@ export function routeEnergyKwh(
     return { totalKwh: total / 1000, cumulativeKwh: cumulative };
   }
 
-  const derate = opts.elevationAbsentDerate ?? 1;
   let previous: (typeof route.geometry)[number] | undefined;
   for (const point of route.geometry) {
     if (previous) {
       const km = haversineKm(previous, point);
-      total += km * vehicle.baseWhPerKm * temp * derate;
+      total += km * vehicle.baseWhPerKm * temp * NO_ELEVATION_FACTOR;
       cumulative.push(total / 1000);
     }
     previous = point;
   }
   return { totalKwh: total / 1000, cumulativeKwh: cumulative };
+}
+
+/** The value at `x` on the line through points with rising `xs`, held at both ends. */
+function valueAt(xs: readonly number[], ys: readonly number[], x: number): number {
+  let from = 0;
+  let to = xs.length - 1;
+  while (to - from > 1) {
+    const middle = (from + to) >> 1;
+    if (itemAt(xs, middle, "curve point") <= x) from = middle;
+    else to = middle;
+  }
+  const [x0, x1] = [itemAt(xs, from, "curve point"), itemAt(xs, to, "curve point")];
+  const [y0, y1] = [itemAt(ys, from, "curve point"), itemAt(ys, to, "curve point")];
+  if (x >= x1) return y1;
+  return x <= x0 ? y0 : y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+}
+
+/** What the drive along a route uses, by distance from its start. */
+export interface EnergyAlong {
+  lengthM: number;
+  /** The kWh used by a distance along the route. */
+  usedAt(meters: number): number;
+  /** The farthest distance along the route that takes no more than these kWh. */
+  distanceFor(kwh: number): number;
+}
+
+export function energyAlong(
+  route: Route,
+  vehicle: EvVehicleSpec,
+  opts: ConsumptionOpts,
+): EnergyAlong {
+  const { cumulativeKwh } = routeEnergyKwh(route, vehicle, opts);
+  const vertexM = cumulativeDistances(route.geometry);
+  const lengthM = vertexM.at(-1) ?? 0;
+  // The energy is known at even steps with elevation, else at every vertex.
+  const sampleM = hasElevationSamples(route)
+    ? cumulativeKwh.map((_, i) => (i / (cumulativeKwh.length - 1)) * lengthM)
+    : vertexM;
+  return {
+    lengthM,
+    usedAt: (meters) => valueAt(sampleM, cumulativeKwh, meters),
+    distanceFor: (kwh) => valueAt(cumulativeKwh, sampleM, kwh),
+  };
 }

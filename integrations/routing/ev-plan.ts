@@ -2,7 +2,6 @@ import {
   type Attribution,
   bboxAroundPoint,
   type DirectionsResult,
-  type EvPlanWarning,
   type EvVehicleSpec,
   matchesAnyOperator,
   normalizeOperator,
@@ -10,12 +9,16 @@ import {
   type Route,
   type RoutingOptions,
 } from "@openmapx/core";
+import { openThroughout } from "@openmapx/core/server";
 import {
+  type ChargePlan,
   ChargerSourcesUnavailableError,
+  evsesLike,
   getVehiclePreset,
+  type PlanInput,
   type PlannedStop,
   planCharges,
-  routeEnergyKwh,
+  planOnRoute,
 } from "@openmapx/ev-charge-planner";
 import {
   type ChargingSite,
@@ -38,12 +41,6 @@ import { availabilityOf, freshEvseStatusSelection } from "@openmapx/mobility-cor
 import { applyClosureExclusions, resolveTravelInstant } from "./closure-exclusions.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
 import { verifyRouteTraffic } from "./traffic-application.js";
-
-/**
- * How close to the arrival reserve the trip may land before it counts as tight,
- * as a share of the pack. Absolute on purpose — see the re-validation below.
- */
-const TIGHT_MARGIN_BAND_FRACTION = 0.05;
 
 /** Upper bound on the sites one corridor window asks a provider for. */
 const MAX_SITES_PER_WINDOW = 8000;
@@ -139,6 +136,12 @@ function stopCredits(site: ChargingSite): Attribution[] {
   return snapshotContributors(site.attributions);
 }
 
+/** The free charge points among those the vehicle could use like the one a stop is planned on. */
+const stopAvailability = ({ site, evse }: PlannedStop, vehicle: EvVehicleSpec) =>
+  availabilityOf({ ...site, evses: evsesLike(site, evse, vehicle) });
+
+const runsEmpty = (plan: ChargePlan) => plan.warnings.some(({ kind }) => kind === "unreachable");
+
 /** Match routeEnergyKwh's actual branch; route.distance is not read by that model. */
 function energyContributors(route: Route) {
   return contributorsForRecordFields(
@@ -150,13 +153,19 @@ function energyContributors(route: Route) {
 }
 
 /** Project actual selected charger/model inputs onto the normalized stop DTO. */
-function stopContributorFields(stop: PlannedStop, route: Route) {
+function stopContributorFields(stop: PlannedStop, route: Route, vehicle: EvVehicleSpec) {
   const site = withContributors(stop.site, stop.site.contributors ?? stop.site.attributions);
   const fields: Record<string, ReturnType<typeof snapshotContributors>> = {};
   for (const key of ["id", "name", "coordinates"])
     Object.assign(fields, captureFieldContributors(site, key, `station.${key}`));
   fields.operator = contributorsForField(site, "operator.name");
   const evseIndex = site.evses.findIndex((item) => item.key === stop.evse.key);
+  if (stop.customersOnly) {
+    fields.customersOnly = contributorsForField(
+      site,
+      site.audience === "customers" ? "audience" : `evses.${evseIndex}.parkingRestrictions`,
+    );
+  }
   const connectorIndex = stop.evse.connectors.findIndex((item) => item.key === stop.connectorKey);
   const connector =
     evseIndex >= 0 && connectorIndex >= 0
@@ -164,10 +173,11 @@ function stopContributorFields(stop: PlannedStop, route: Route) {
       : [];
   fields.connector = snapshotContributors(connector);
   fields.powerKw = snapshotContributors(connector);
-  if (availabilityOf(site)) {
+  if (stopAvailability(stop, vehicle)) {
+    const counted = evsesLike(site, stop.evse, vehicle);
     fields.availability = snapshotContributors(
       ...site.evses.flatMap((evse, index) => {
-        const selected = freshEvseStatusSelection(evse);
+        const selected = counted.includes(evse) && freshEvseStatusSelection(evse);
         if (!selected) return [];
         const prefix =
           selected.connectorIndex === undefined
@@ -187,7 +197,10 @@ function stopContributorFields(stop: PlannedStop, route: Route) {
   const model = snapshotContributors(
     contributorsForField(site, "coordinates"),
     snapshotContributors(contributorsForField(route, "geometry"), energyContributors(route)),
-    stop.matrixContributors ?? [],
+    // The way to it: from the matrix, or once the final route is known from its legs.
+    ...(stop.matrixContributors
+      ? [stop.matrixContributors]
+      : route.legs.map((leg) => contributorsForRecordFields(leg, ["distance", "duration"]))),
   );
   for (const field of ["arriveSocPct", "departSocPct", "addedKwh"])
     fields[field] = snapshotContributors(model);
@@ -318,47 +331,50 @@ export async function runEvPlan(
     const exclusiveNetworkKeys = args.exclusiveNetworks ? preferredNetworkKeys : undefined; // hard whitelist
     const costWeight = args.preferCheaper === false ? 0 : 1;
 
-    const plan = await planCharges(
-      {
-        route: baseRoute,
-        vehicle,
-        socStartKwh,
-        socArrivalMinKwh,
-        socTargetKwh,
-        ambientTempC: args.ambientTempC ?? 20,
-        hasElevation: (baseRoute.elevation?.length ?? 0) >= 2,
-        nowMs,
-        tripStartMs: closureAt?.getTime() ?? nowMs,
-        preferredNetworkKeys,
-        avoidedNetworkKeys,
-        exclusiveNetworkKeys,
-        costWeight,
+    const planInput: PlanInput = {
+      route: baseRoute,
+      vehicle,
+      socStartKwh,
+      socArrivalMinKwh,
+      socTargetKwh,
+      ambientTempC: args.ambientTempC ?? 20,
+      nowMs,
+      tripStartMs: closureAt?.getTime() ?? nowMs,
+      preferredNetworkKeys,
+      avoidedNetworkKeys,
+      exclusiveNetworkKeys,
+      costWeight,
+    };
+    const estimate = await planCharges(planInput, {
+      async requestCorridorChargers(centre, radiusKm) {
+        const bbox = toBBox(bboxAroundPoint(centre, radiusKm * 1000));
+        const answer = await sites.search(bbox, { maxSites: MAX_SITES_PER_WINDOW });
+        if (answer.partial) partialChargerData = true;
+        // An empty answer that is partial (a source failed, or answered for
+        // part of the area only) is no evidence that the window has no chargers.
+        if (answer.partial && answer.sites.length === 0) {
+          throw new ChargerSourcesUnavailableError();
+        }
+        return answer.sites;
       },
-      {
-        async requestCorridorChargers(centre, radiusKm) {
-          const bbox = toBBox(bboxAroundPoint(centre, radiusKm * 1000));
-          const answer = await sites.search(bbox, { maxSites: MAX_SITES_PER_WINDOW });
-          if (answer.partial) partialChargerData = true;
-          // An empty answer that is partial (a source failed, or answered for
-          // part of the area only) is no evidence that the window has no chargers.
-          if (answer.partial && answer.sites.length === 0) {
-            throw new ChargerSourcesUnavailableError();
+      async requestMatrix(sources, targets) {
+        // An engine that failed once is not asked again for this plan.
+        if (!straightLineDistances && typeof routingProvider.getMatrix === "function") {
+          try {
+            return await routingProvider.getMatrix(sources, targets, { mode: "driving" });
+          } catch (e) {
+            ctx.log.warn("[ev] matrix failed; using great-circle", e as Error);
           }
-          return answer.sites;
-        },
-        async requestMatrix(sources, targets) {
-          if (typeof routingProvider.getMatrix === "function") {
-            try {
-              return await routingProvider.getMatrix(sources, targets, { mode: "driving" });
-            } catch (e) {
-              ctx.log.warn("[ev] matrix failed; using great-circle", e as Error);
-            }
-          }
-          straightLineDistances = true;
-          return greatCircleMatrix(sources, targets);
-        },
+        }
+        straightLineDistances = true;
+        return greatCircleMatrix(sources, targets);
       },
-    );
+      isOpenThroughout({ openingHours, coordinates, country, timeZone }, from, until) {
+        const [lon, lat] = coordinates;
+        const place = { lat, lon, countryCode: country, timeZone };
+        return openThroughout(openingHours, from, until, place);
+      },
+    });
 
     // Re-route with inserted stops (same closure/avoid opts), if any.
     //
@@ -372,13 +388,13 @@ export async function runEvPlan(
     // chosen charge stops — needs per-stop along-route distance the planner
     // doesn't currently expose, and is a future enhancement, not this fix.
     let finalRoute = baseRoute;
-    if (plan.stops.length > 0) {
+    if (estimate.stops.length > 0) {
       const origin = args.waypoints[0];
       const destination = args.waypoints.at(-1);
       if (!origin || !destination) throw new Error("EV routing needs an origin and a destination");
       const wps: [number, number][] = [
         origin,
-        ...plan.stops.map((s) => s.coordinates),
+        ...estimate.stops.map((s) => s.coordinates),
         destination,
       ];
       const rerouted = await routingProvider.getRoute(wps, "driving", routingOpts);
@@ -387,33 +403,17 @@ export async function runEvPlan(
       finalRoute = routed;
     }
 
-    // Whole-trip re-validation: `planCharges` sizes charge amounts against the
-    // BASE route, but the actual re-route through the chosen stops can cost
-    // more energy than the base route did (detours to reach the chargers).
-    // Re-check the final route's energy against the actual charged total and
-    // flag it when the trip arrives within a thin band of the reserve. This is
-    // whole-trip granularity — per-leg mid-trip re-validation is a future
-    // refinement.
-    const revalidationWarnings: EvPlanWarning[] = [];
-    if (plan.stops.length > 0) {
-      const finalEnergyKwh = routeEnergyKwh(finalRoute, vehicle, {
-        ambientTempC: args.ambientTempC ?? 20,
-        elevationAbsentDerate: (finalRoute.elevation?.length ?? 0) >= 2 ? 1 : 1.1,
-      }).totalKwh;
-      const totalChargedKwh = plan.stops.reduce((a, s) => a + s.addedKwh, 0);
-      const arrivalKwh = socStartKwh + totalChargedKwh - finalEnergyKwh;
-      // Thin band above the reserve; also covers arrival BELOW the reserve (the
-      // final detour route can cost more energy than the base route the planner
-      // sized the charge on). Deliberately a fixed slice of the pack rather than
-      // a fraction of the reserve: scaling with the reserve meant a cautious 40%
-      // reserve only counted as comfortable above 60% arrival, so raising the
-      // reserve — which plans MORE charging — made the safer route warn while
-      // the riskier one stayed silent.
-      const tightBandKwh = vehicle.batteryKwh * TIGHT_MARGIN_BAND_FRACTION;
-      if (arrivalKwh < socArrivalMinKwh + tightBandKwh) {
-        revalidationWarnings.push({ kind: "tight-margin", legIndex: plan.stops.length });
-      }
+    // `planCharges` estimates the way to each charger from the BASE route and
+    // the matrix; the route through the chosen stops says what it really takes.
+    let plan = planOnRoute(estimate, { ...planInput, route: finalRoute });
+    if (runsEmpty(plan)) {
+      // A stop is no gain when the car gets to the destination only without it.
+      const direct = planOnRoute({ ...estimate, stops: [], totalChargeSeconds: 0 }, planInput);
+      if (!runsEmpty(direct)) [plan, finalRoute] = [direct, baseRoute];
     }
+    // The route the sessions were worked out on: the base route when the final one lacks legs.
+    const sessionRoute = plan.stops === estimate.stops ? baseRoute : finalRoute;
+    const creditsOf = (stop: PlannedStop) => stopContributorFields(stop, sessionRoute, vehicle);
 
     const tripCost = estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
 
@@ -429,7 +429,7 @@ export async function runEvPlan(
         resolved.integrationId,
       ),
       stops: plan.stops.map((s) => {
-        const fieldContributors = stopContributorFields(s, baseRoute);
+        const fieldContributors = creditsOf(s);
         return {
           fieldContributors,
           contributors: contributorsForRecords(
@@ -456,6 +456,7 @@ export async function runEvPlan(
           connector: s.connector,
           powerKw: s.powerKw,
           operator: s.site.operator?.name,
+          ...(s.customersOnly ? { customersOnly: true as const } : {}),
           isPreferredNetwork: matchesAnyOperator(
             normalizeOperator(s.site.operator?.name),
             preferredNetworkKeys,
@@ -464,7 +465,7 @@ export async function runEvPlan(
           departSocPct: Math.round((s.departSocKwh / vehicle.batteryKwh) * 100),
           chargeSeconds: Math.round(s.chargeSeconds),
           addedKwh: Math.round(s.addedKwh * 10) / 10,
-          availability: availabilityOf(s.site),
+          availability: stopAvailability(s, vehicle),
           tariffPrice: s.estimatedCost?.price,
           ...(isContractTariff(s.estimatedCost?.tariffType)
             ? { contractTariff: true as const }
@@ -479,29 +480,29 @@ export async function runEvPlan(
       totals: {
         contributors: snapshotContributors(
           contributorsForField(finalRoute, "duration"),
-          energyContributors(baseRoute),
+          energyContributors(finalRoute),
           ...plan.stops.map((stop) =>
-            contributorsForRecordFields(
-              { fieldContributors: stopContributorFields(stop, baseRoute) },
-              ["chargeSeconds", "estimatedCost"],
-            ),
+            contributorsForRecordFields({ fieldContributors: creditsOf(stop) }, [
+              "chargeSeconds",
+              "estimatedCost",
+            ]),
           ),
         ),
         fieldContributors: {
           driveSeconds: contributorsForField(finalRoute, "duration"),
           chargeSeconds: snapshotContributors(
-            ...plan.stops.map((stop) => stopContributorFields(stop, baseRoute).chargeSeconds ?? []),
+            ...plan.stops.map((stop) => creditsOf(stop).chargeSeconds ?? []),
           ),
-          energyKwh: energyContributors(baseRoute),
+          energyKwh: energyContributors(finalRoute),
           ...(tripCost
             ? {
                 estimatedCost: snapshotContributors(
-                  energyContributors(baseRoute),
+                  energyContributors(finalRoute),
                   ...plan.stops.map((stop) =>
-                    contributorsForRecordFields(
-                      { fieldContributors: stopContributorFields(stop, baseRoute) },
-                      ["addedKwh", "estimatedCost"],
-                    ),
+                    contributorsForRecordFields({ fieldContributors: creditsOf(stop) }, [
+                      "addedKwh",
+                      "estimatedCost",
+                    ]),
                   ),
                 ),
               }
@@ -514,7 +515,6 @@ export async function runEvPlan(
       },
       warnings: [
         ...plan.warnings,
-        ...revalidationWarnings,
         ...(partialChargerData ? [{ kind: "partial-charger-data" } as const] : []),
         ...(straightLineDistances ? [{ kind: "straight-line-distances" } as const] : []),
       ],

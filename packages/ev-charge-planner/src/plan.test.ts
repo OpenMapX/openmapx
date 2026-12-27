@@ -1,4 +1,4 @@
-import type { EvVehicleSpec, LngLat } from "@openmapx/core";
+import { bboxAroundPoint, type EvVehicleSpec, type LngLat } from "@openmapx/core";
 import type {
   ChargingConnector,
   ChargingSite,
@@ -7,7 +7,7 @@ import type {
   EvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
 import { describe, expect, it, vi } from "vitest";
-import { estimateSessionCost, pickEvse, planCharges, tariffMatches } from "./plan.js";
+import { estimateSessionCost, pickEvses, planCharges, planOnRoute, tariffMatches } from "./plan.js";
 import { ChargerSourcesUnavailableError } from "./types.js";
 
 const vehicle: EvVehicleSpec = {
@@ -109,7 +109,6 @@ const baseInput = {
   socArrivalMinKwh: 6,
   socTargetKwh: 48,
   ambientTempC: 20,
-  hasElevation: false,
   nowMs: NOW,
   tripStartMs: NOW,
 };
@@ -120,6 +119,68 @@ const eurPer = (amount: number, unit: "kWh" | "h" | "session") => ({
   currency: "EUR",
   unit,
 });
+
+/** Kilometres east along the 50th parallel, as degrees of longitude. */
+const KM_PER_DEG = 111.195 * Math.cos((50 * Math.PI) / 180);
+const lngAt = (km: number) => km / KM_PER_DEG;
+const atKm = (km: number, over: Partial<ChargingSite> = {}) => site(`km${km}`, lngAt(km), over);
+
+/** A straight trip of `km` kilometres at 100 km/h, for a 77 kWh car that uses 0.2035 kWh/km. */
+const KWH_PER_KM = 0.185 * 1.1;
+const trip = (km: number, startPct: number, stepKm = 1) => ({
+  ...baseInput,
+  route: {
+    ...longRoute(),
+    distance: km * 1000,
+    duration: km * 36,
+    geometry: Array.from({ length: km / stepKm + 1 }, (_, i): LngLat => [lngAt(i * stepKm), 50]),
+  },
+  vehicle: { ...vehicle, batteryKwh: 77, baseWhPerKm: 185 },
+  socStartKwh: 77 * (startPct / 100),
+  socArrivalMinKwh: 7.7,
+  socTargetKwh: 77 * 0.8,
+});
+
+/**
+ * Charger sources and an engine that know where things are. On this one-way
+ * road, a place the car has passed takes 65 km to come back to.
+ */
+function onRoad(sites: ChargingSite[]) {
+  const kmEast = (from: LngLat, to: LngLat) => (to[0] - from[0]) * KM_PER_DEG;
+  const kmNorth = (from: LngLat, to: LngLat) => Math.abs(to[1] - from[1]) * 111.195;
+  const searchedKm: number[] = [];
+  return {
+    searchedKm,
+    requestCorridorChargers: async (centre: LngLat, radiusKm: number) => {
+      searchedKm.push(Math.round(kmEast([0, 50], centre)));
+      const { west, south, east, north } = bboxAroundPoint(centre, radiusKm * 1000);
+      return sites.filter(
+        ({ coordinates: [lng, lat] }) => lng >= west && lng <= east && lat >= south && lat <= north,
+      );
+    },
+    requestMatrix: async (from: LngLat[], to: LngLat[]) =>
+      from.map((a) =>
+        to.map((b) => {
+          const east = kmEast(a, b);
+          const km = (east < -0.001 ? 65 : east) + kmNorth(a, b);
+          return { km, seconds: km * 36 };
+        }),
+      ),
+    isOpenThroughout: vi.fn(async (_: ChargingSite, _from: Date, _until: Date) => true),
+  };
+}
+
+/** A route with legs that end at these kilometres, driven at 100 km/h. */
+const withLegs = (route: ReturnType<typeof trip>["route"], endsKm: number[]) => ({
+  ...route,
+  legs: endsKm.map((km, i) => {
+    const legKm = km - (endsKm[i - 1] ?? 0);
+    return { distance: legKm * 1000, duration: legKm * 36, geometry: [], steps: [] };
+  }),
+});
+
+/** The charge point a vehicle would use first at a site. */
+const pickEvse = (at: ChargingSite, car: EvVehicleSpec) => pickEvses(at, car)[0] ?? null;
 
 const monday = (time: string) => ({ date: "2026-10-05", time, day: "MO" as const });
 
@@ -223,6 +284,30 @@ describe("planCharges", () => {
     ]);
   });
 
+  it("still drives below the reserve when the charger sources do not answer", async () => {
+    const cb = { ...onRoad([]), requestCorridorChargers: vi.fn() };
+    cb.requestCorridorChargers.mockRejectedValue(new ChargerSourcesUnavailableError());
+    const { stops, warnings } = await planCharges(trip(295, 80), cb);
+    expect(stops).toHaveLength(0);
+    expect(warnings).toEqual([{ kind: "charger-sources-unavailable" }]);
+    expect(cb.requestCorridorChargers).toHaveBeenCalledTimes(1);
+  });
+
+  it("needs a stop when the charge falls just short of the trip", async () => {
+    const input = { ...trip(200, 80), socArrivalMinKwh: 0 };
+    const plan = (shortKwh: number) => {
+      const socStartKwh = 200 * KWH_PER_KM - shortKwh;
+      return planCharges({ ...input, socStartKwh }, onRoad([]));
+    };
+    const { totalEnergyKwh } = await plan(0);
+    const missingKwh = 200 * KWH_PER_KM - totalEnergyKwh;
+    expect((await plan(missingKwh)).warnings).toEqual([]);
+    expect((await plan(missingKwh + 0.02)).warnings).toContainEqual({
+      kind: "unreachable",
+      afterStopIndex: -1,
+    });
+  });
+
   it("lets any other failure of the charger search fail the plan", async () => {
     const cb = {
       requestCorridorChargers: vi.fn().mockRejectedValue(new TypeError("bug")),
@@ -231,15 +316,188 @@ describe("planCharges", () => {
     await expect(planCharges({ ...baseInput, socStartKwh: 20 }, cb)).rejects.toThrow("bug");
   });
 
-  it("does not loop forever when it cannot progress from the start point", async () => {
-    // Start already below reserve: divertIdx cannot advance past startIdx.
-    const cb = {
-      requestCorridorChargers: vi.fn().mockResolvedValue([site("mid", 0.0)]),
-      requestMatrix: flatMatrix(60, 1),
+  it("looks earlier on the route when no charger is near the farthest point in reach", async () => {
+    const cb = onRoad([100, 200, 300, 400].map((km) => atKm(km)));
+    const plan = await planCharges(trip(500, 80), cb);
+    expect(plan.stops.map((s) => s.site.id)).toEqual(["km200"]);
+    expect(plan.warnings).toEqual([]);
+    expect(cb.searchedKm).toEqual([246, 189]);
+  });
+
+  it("looks everywhere on the part of the route in reach", async () => {
+    // The first search is around km 246, the next ones 57 km apart.
+    for (const km of [274, 275.9, 276, 276.1, 218, 217, 216, 215.95, 215.9, 190, 160, 102]) {
+      const plan = await planCharges(trip(500, 80), onRoad([atKm(km)]));
+      expect(plan.stops.map((s) => s.site.id)).toEqual([`km${km}`]);
+    }
+  });
+
+  it("gives up a stop that leads nowhere for one that does", async () => {
+    // From km 230 the car does not get to km 515, from km 247 it does.
+    const offer = (km: number, price: number) =>
+      atKm(km, {
+        evses: [evse(`e${km}`, { connectors: [connector(`e${km}/1`, { maxPowerKw: 100 })] })],
+        tariffs: [tariff("t", [energy(price)])],
+      });
+    const chargers = [offer(230, 0.3), offer(247, 0.6), offer(515, 0.6)];
+    const plan = await planCharges(trip(750, 80), onRoad(chargers));
+    expect(plan.warnings).toEqual([]);
+    expect(plan.stops.map((s) => s.site.id)).toEqual(["km247", "km515"]);
+    expect(plan.stops[0]?.arriveSocKwh).toBeCloseTo(61.6 - 247 * KWH_PER_KM, 1);
+    expect((await planCharges(trip(500, 80), onRoad(chargers))).stops[0]?.site.id).toBe("km230");
+  });
+
+  it.each([
+    ["without a stop", 295, [], [{ kind: "no-charger-data" }]],
+    ["after a stop", 590, [230], []],
+  ])("arrives below the reserve %s rather than not at all", async (_, km, chargers, reason) => {
+    const input = trip(km, 80);
+    const cb = onRoad(chargers.map((at) => atKm(at)));
+    const estimate = await planCharges(input, cb);
+    const plan = planOnRoute(estimate, {
+      ...input,
+      route: withLegs(input.route, [...chargers, km]),
+    });
+    expect(plan.stops).toHaveLength(chargers.length);
+    expect(plan.warnings).toEqual([...reason, { kind: "tight-margin", legIndex: chargers.length }]);
+  });
+
+  it("charges to the full where that is the only way to the destination", async () => {
+    // From km 150 the trip takes 55 of the 60 kWh, and the reserve is 6 kWh.
+    const input = { ...trip(400, 0), vehicle, socStartKwh: 48, socArrivalMinKwh: 6 };
+    const chargers = onRoad([atKm(150)]);
+    const failsAfterTheStop = {
+      ...chargers,
+      requestCorridorChargers: async (centre: LngLat, radiusKm: number) => {
+        if (chargers.searchedKm.length > 0) throw new ChargerSourcesUnavailableError();
+        return chargers.requestCorridorChargers(centre, radiusKm);
+      },
     };
-    const plan = await planCharges({ ...baseInput, socStartKwh: 3 }, cb);
-    expect(plan.stops.length).toBeLessThanOrEqual(1);
-    expect(plan.warnings.some((w) => w.kind === "unreachable")).toBe(true);
+    for (const cb of [chargers, failsAfterTheStop]) {
+      chargers.searchedKm.length = 0;
+      const { stops, warnings } = await planCharges(input, cb);
+      expect(stops.map((s) => [s.site.id, s.departSocKwh])).toEqual([["km150", 60]]);
+      expect(warnings.map((w) => w.kind)).not.toContain("unreachable");
+      expect(new Set(chargers.searchedKm).size).toBe(chargers.searchedKm.length);
+    }
+  });
+
+  it("keeps the reserve with one more stop where there is one", async () => {
+    const input = { ...trip(400, 0), vehicle, socStartKwh: 48, socArrivalMinKwh: 6 };
+    const estimate = await planCharges(input, onRoad([150, 300].map((km) => atKm(km))));
+    const route = withLegs(input.route, [150, 300, 400]);
+    const { stops, warnings } = planOnRoute(estimate, { ...input, route });
+    expect(warnings).toEqual([]);
+    expect(stops.map((s) => [s.site.id, s.departSocKwh])).toEqual([
+      ["km150", 48],
+      ["km300", expect.any(Number)],
+    ]);
+  });
+
+  it("goes to a charger by the road the car is on, not by the one it comes back on", async () => {
+    // The route turns at km 275 and comes back 100 m north of the way there.
+    const there = trip(275, 80).route.geometry;
+    const back = there.slice(50).map(([lng, lat]): LngLat => [lng, lat + 0.1 / 111.195]);
+    const input = trip(500, 80);
+    input.route.geometry = [...there, ...back.reverse()];
+    const coordinates: LngLat = [lngAt(245), 50 + 0.07 / 111.195];
+    const plan = await planCharges(input, onRoad([atKm(245, { coordinates })]));
+    expect(plan.warnings).toEqual([]);
+    expect(plan.stops[0]?.arriveSocKwh).toBeCloseTo(61.6 - 245 * KWH_PER_KM, 0);
+  });
+
+  it.each([
+    ["behind", 500, 90, 200],
+    ["ahead of", 600, 80, 265],
+  ])("goes by where a charger %s the searched point is", async (_, km, startPct, chargerKm) => {
+    const input = trip(km, startPct);
+    const plan = await planCharges(input, onRoad([atKm(chargerKm)]));
+    expect(plan.warnings).toEqual([]);
+    expect(plan.stops).toHaveLength(1);
+    const [stop] = plan.stops;
+    expect(stop?.arriveSocKwh).toBeCloseTo(input.socStartKwh - chargerKm * KWH_PER_KM, 1);
+    expect(stop?.departSocKwh).toBeCloseTo((km - chargerKm) * KWH_PER_KM + 7.7, 1);
+  });
+
+  it("counts the detour to a charger both ways, at the outside temperature", async () => {
+    const away: LngLat = [lngAt(150), 50 + 20 / 111.195];
+    const input = { ...trip(300, 80), ambientTempC: -10 };
+    const plan = await planCharges(input, onRoad([atKm(150, { coordinates: away })]));
+    expect(plan.warnings).toEqual([]);
+    const detourKwh = 20 * 0.185 * 1.15 * 1.36;
+    const halfwayKwh = 150 * KWH_PER_KM * 1.36;
+    expect(plan.stops).toHaveLength(1);
+    expect(plan.stops[0]?.arriveSocKwh).toBeCloseTo(61.6 - halfwayKwh - detourKwh, 1);
+    expect(plan.stops[0]?.departSocKwh).toBeCloseTo(
+      Math.max(61.6, halfwayKwh + detourKwh + 7.7),
+      1,
+    );
+  });
+
+  it.each([60, 70, 80, 90, 100])(
+    "finds the chargers of the only allowed network from %i %",
+    async (startPct) => {
+      const others = Array.from({ length: 24 }, (_, i) => (i + 1) * 20);
+      const cb = onRoad([
+        ...others.map((km) => atKm(km, { operator: { name: "EnBW" } })),
+        ...[90, 210, 330, 450].map((km) => atKm(km, { operator: { name: "Ionity" } })),
+      ]);
+      const plan = await planCharges(
+        { ...trip(500, startPct), exclusiveNetworkKeys: new Set(["ionity"]) },
+        cb,
+      );
+      expect(plan.warnings).toEqual([]);
+      expect(plan.stops.length).toBeGreaterThan(0);
+      expect(plan.stops.every((s) => s.site.operator?.name === "Ionity")).toBe(true);
+    },
+  );
+
+  it("blames the allowed networks when a searched window had only others", async () => {
+    const cb = onRoad([atKm(240, { operator: { name: "EnBW" } })]);
+    const plan = await planCharges(
+      { ...trip(500, 80), exclusiveNetworkKeys: new Set(["ionity"]) },
+      cb,
+    );
+    expect(cb.searchedKm.length).toBeGreaterThan(1);
+    expect(plan.warnings).toEqual([{ kind: "no-allowed-network", afterStopIndex: -1 }]);
+  });
+
+  it.each([5, 14, 15])("charges near the start when it leaves with %i %", async (startPct) => {
+    const cb = onRoad([atKm(1)]);
+    const plan = await planCharges(trip(200, startPct), cb);
+    expect(plan.stops.map((s) => s.site.id)).toEqual(["km1"]);
+    expect(plan.warnings).toEqual([]);
+    expect(cb.searchedKm).toHaveLength(1);
+  });
+
+  it.each([
+    ["on the route", 0],
+    ["off the route", 15],
+  ])("charges only once at a charger %s when there is none after it", async (_, northKm) => {
+    const coordinates: LngLat = [lngAt(230), 50 + northKm / 111.195];
+    const neighbours = ["a", "b"].map((id) => site(id, 0, { coordinates }));
+    const cb = onRoad(neighbours);
+    const plan = await planCharges(trip(900, 80), cb);
+    expect(plan.stops).toHaveLength(1);
+    expect(plan.warnings).toEqual([{ kind: "unreachable", afterStopIndex: 0 }]);
+    expect(cb.searchedKm.length).toBeLessThan(15);
+  });
+
+  it("ends the search for a stop after a fixed number of requests", async () => {
+    const cb = onRoad([]);
+    const input = trip(9_000, 80, 10);
+    const plan = await planCharges(
+      {
+        ...input,
+        vehicle: { ...input.vehicle, batteryKwh: 1_500 },
+        socStartKwh: 1_200,
+        socTargetKwh: 1_200,
+      },
+      cb,
+    );
+    expect(cb.searchedKm).toHaveLength(24);
+    expect(plan.stops).toHaveLength(0);
+    expect(plan.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
   });
 
   it("bridges above the taper SoC on the final leg when needed to finish", async () => {
@@ -283,8 +541,8 @@ describe("planCharges", () => {
   });
 
   it("prefers a charger with free stalls over a full one at similar detour (near-term)", async () => {
-    const full = withStatuses("full", 1.35, ["occupied", "charging"]);
-    const free = withStatuses("free", 1.36, ["available", "available"]);
+    const full = withStatuses("full", 0.3, ["occupied", "charging"]);
+    const free = withStatuses("free", 0.31, ["available", "available"]);
     const cb = {
       requestCorridorChargers: vi.fn().mockResolvedValue([full, free]),
       requestMatrix: flatMatrix(),
@@ -294,9 +552,47 @@ describe("planCharges", () => {
     expect(plan.stops[0]?.site.id).toBe("free");
   });
 
+  it("does not count a free stall that is kept for others", async () => {
+    const mixed = withStatuses("mixed", 0.3, ["occupied", "available"]);
+    const evses = mixed.evses.map((e, i) => (i ? { ...e, parkingRestrictions: ["employees"] } : e));
+    const free = withStatuses("free", 0.31, ["available", "occupied"]);
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([{ ...mixed, evses }, free]),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, socStartKwh: 18 }, cb);
+    expect(plan.stops[0]?.site.id).toBe("free");
+  });
+
+  it("does not count a free stall for customers at an occupied public one", async () => {
+    const mixed = withStatuses("mixed", 0.3, ["occupied", "available"]);
+    const evses = mixed.evses.map((e, i) => (i ? { ...e, parkingRestrictions: ["customers"] } : e));
+    const half = withStatuses("half", 0.31, ["available", "occupied"]);
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([{ ...mixed, evses }, half]),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, socStartKwh: 18 }, cb);
+    expect(plan.stops[0]?.site.id).toBe("half");
+  });
+
+  it("does not count a free stall the vehicle cannot charge at", async () => {
+    const mixed = withStatuses("mixed", 0.3, ["occupied", "available"]);
+    const type2 = [connector("ac", { standard: "IEC_62196_T2", current: "ac", maxPowerKw: 11 })];
+    const evses = mixed.evses.map((e, i) => (i ? { ...e, connectors: type2 } : e));
+    const half = withStatuses("half", 0.31, ["available", "occupied"]);
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([{ ...mixed, evses }, half]),
+      requestMatrix: flatMatrix(),
+    };
+    const dcOnly = { ...vehicle, maxAcKw: 0, connectors: ["ccs2" as const, "type2" as const] };
+    const plan = await planCharges({ ...baseInput, vehicle: dcOnly, socStartKwh: 18 }, cb);
+    expect(plan.stops[0]?.site.id).toBe("half");
+  });
+
   it("does not treat a stale status as current occupancy", async () => {
-    const full = withStatuses("full", 1.35, ["occupied", "occupied"], true);
-    const free = withStatuses("free", 1.36, ["available", "available"]);
+    const full = withStatuses("full", 0.3, ["occupied", "occupied"], true);
+    const free = withStatuses("free", 0.31, ["available", "available"]);
     const cb = {
       requestCorridorChargers: vi.fn().mockResolvedValue([full, free]),
       requestMatrix: flatMatrix(),
@@ -338,8 +634,8 @@ describe("planCharges", () => {
       ...withStatuses(id, lng, statuses),
       tariffs: [tariff("t1", [night, energy(0.59)])],
     });
-    const full = priced("full", 1.35, ["occupied"]);
-    const free = priced("free", 1.36, ["available"]);
+    const full = priced("full", 0.3, ["occupied"]);
+    const free = priced("free", 0.31, ["available"]);
     const cb = {
       requestCorridorChargers: vi.fn().mockResolvedValue([full, free]),
       requestMatrix: flatMatrix(),
@@ -481,6 +777,112 @@ describe("planCharges", () => {
     expect(on.stops[0]?.site.id).toBe("pricyNear"); // capped (~6 min) penalty << 30-min detour
   });
 
+  it("takes a charger for customers only when public ones cost much more time", async () => {
+    const customers = site("customers", 1.35, { audience: "customers" });
+    const choose = async (publicKw: number) => {
+      const open = site("public", 1.36, {
+        audience: "public",
+        evses: [evse("p", { connectors: [connector("p/1", { maxPowerKw: publicKw })] })],
+      });
+      const cb = {
+        requestCorridorChargers: vi.fn().mockResolvedValue([customers, open]),
+        requestMatrix: flatMatrix(),
+      };
+      return (await planCharges({ ...baseInput, socStartKwh: 30 }, cb)).stops[0]?.site.id;
+    };
+    expect(await choose(100)).toBe("public");
+    expect(await choose(22)).toBe("customers");
+  });
+
+  it("takes a site's charge point for customers when its public one does not do", async () => {
+    const choose = async (publicKw: number, openForHours = 24) => {
+      const at = (key: string, maxPowerKw: number, over: Partial<Evse> = {}) =>
+        evse(key, { connectors: [connector(`${key}/1`, { maxPowerKw })], ...over });
+      const evses = [
+        at("public", publicKw),
+        at("customers", 150, { parkingRestrictions: ["customers"] }),
+      ];
+      const cb = {
+        ...onRoad([atKm(245, { openingHours: "Mo-Fr 08:00-18:00", evses })]),
+        isOpenThroughout: async (_: ChargingSite, from: Date, until: Date) =>
+          until.getTime() - from.getTime() < openForHours * 3_600_000,
+      };
+      const { stops } = await planCharges(trip(500, 80), cb);
+      return [stops[0]?.evse.key, stops[0]?.customersOnly];
+    };
+    expect(await choose(22)).toEqual(["public", false]);
+    expect(await choose(22, 1)).toEqual(["customers", true]);
+    expect(await choose(1e-300)).toEqual(["customers", true]);
+  });
+
+  it("asks for the opening hours of exactly the session it plans", async () => {
+    // The rest of the trip needs more than the preferred 80 %, so the session is longer.
+    const cb = onRoad([atKm(200, { openingHours: "Mo-Fr 08:00-18:00" })]);
+    const plan = await planCharges(trip(520, 90), cb);
+    const [stop] = plan.stops;
+    expect(stop?.departSocKwh).toBeGreaterThan(61.6);
+    const [, from, until] = cb.isOpenThroughout.mock.lastCall ?? [];
+    const arrivalMs = NOW + 200 * 36_000;
+    expect(Math.abs((from?.getTime() ?? 0) - arrivalMs)).toBeLessThan(1_000);
+    expect(until?.getTime()).toBeCloseTo(
+      (from?.getTime() ?? 0) + (stop?.chargeSeconds ?? 0) * 1000,
+      -1,
+    );
+  });
+
+  it("passes over a charger whose hours or exceptions close it during the session", async () => {
+    // Around 12:27 to 12:55: the car reaches km 245 after 2 h 27 min.
+    const choose = async (over: Partial<ChargingSite>, isOpen = true) => {
+      const listed = atKm(245, { openingHours: "Mo-Fr 08:00-18:00", ...over });
+      const slower = site("slower", lngAt(244), {
+        evses: [evse("s", { connectors: [connector("s/1", { maxPowerKw: 100 })] })],
+      });
+      const cb = { ...onRoad([listed, slower]), isOpenThroughout: vi.fn(async () => isOpen) };
+      const plan = await planCharges(trip(500, 80), cb);
+      return { id: plan.stops[0]?.site.id, asked: cb.isOpenThroughout.mock.calls as unknown[][] };
+    };
+    const during = (start: string, end: string, open: boolean) => ({
+      openingHoursExceptions: [
+        { start: `2026-10-05T${start}:00+02:00`, end: `2026-10-05T${end}:00+02:00`, open },
+      ],
+    });
+    expect((await choose({})).id).toBe("km245");
+    expect((await choose({}, false)).id).toBe("slower");
+    expect((await choose({ chargingWhenClosed: true }, false)).id).toBe("km245");
+    expect((await choose(during("12:35", "12:40", false))).id).toBe("slower");
+    expect((await choose(during("08:00", "12:20", false))).id).toBe("km245");
+    // Open for the holiday: its hours do not count while that lasts.
+    expect((await choose(during("08:00", "18:00", true), false)).id).toBe("km245");
+    expect((await choose(during("08:00", "12:35", true), false)).id).toBe("slower");
+    const { asked } = await choose(during("08:00", "12:35", true));
+    expect(asked[0]?.[1]).toEqual(new Date("2026-10-05T12:35:00+02:00"));
+  });
+
+  it("finds the open charger behind more closed ones than it asks distances for", async () => {
+    const closed = Array.from({ length: 100 }, (_, i) =>
+      site(`closed${i}`, lngAt(240 + i / 100), { openingHours: "off" }),
+    );
+    const open = site("open", lngAt(250), {
+      evses: [evse("o", { connectors: [connector("o/1", { maxPowerKw: 50 })] })],
+    });
+    const cb = { ...onRoad([...closed, open]), isOpenThroughout: async () => false };
+    const plan = await planCharges(trip(500, 80), cb);
+    expect(plan.stops.map((s) => s.site.id)).toEqual(["open"]);
+  });
+
+  it("requests no distances for a place where no charger is within reach", async () => {
+    // The charge lasts for 302 km, and they are 28 km beside the road from km 275 on.
+    const far = Array.from({ length: 101 }, (_, i) => ({
+      ...site(`far${i}`, lngAt(275 + i / 200)),
+      coordinates: [lngAt(275 + i / 200), 50 + 28 / 111.195] as LngLat,
+    }));
+    const road = onRoad([...far, atKm(175)]);
+    const requestMatrix = vi.fn(road.requestMatrix);
+    const plan = await planCharges(trip(500, 80), { ...road, requestMatrix });
+    expect(plan.stops.map((s) => s.site.id)).toEqual(["km175"]);
+    expect(requestMatrix.mock.calls.filter(([from, to]) => !from.length || !to.length)).toEqual([]);
+  });
+
   it("exclusive mode is a hard whitelist and warns when it leaves nothing", async () => {
     const ionity = site("ionity", 1.35, { operator: { name: "Ionity" } });
     const cb = {
@@ -496,7 +898,48 @@ describe("planCharges", () => {
   });
 });
 
-describe("pickEvse", () => {
+describe("planOnRoute", () => {
+  const input = trip(750, 80);
+  const chargers = [247, 515].map((km) => atKm(km, { tariffs: [tariff("t", [energy(0.5)])] }));
+  const estimated = () => planCharges(input, onRoad(chargers));
+  const onLegs = async (endsKm: number[]) =>
+    planOnRoute(await estimated(), { ...input, route: withLegs(input.route, endsKm) });
+
+  it("leaves the sessions as they are on the road they were planned on", async () => {
+    const estimate = await estimated();
+    const plan = await onLegs([247, 515, 750]);
+    expect(plan.warnings).toEqual([]);
+    expect(Math.abs(plan.totalChargeSeconds - estimate.totalChargeSeconds)).toBeLessThan(10);
+    for (const [i, { estimatedCost }] of plan.stops.entries())
+      expect(estimatedCost?.amount).toBeCloseTo(estimate.stops[i]?.estimatedCost?.amount ?? 0, 1);
+  });
+
+  it("charges on the way what a longer next leg needs", async () => {
+    const [first, second] = (await onLegs([217, 517, 750])).stops;
+    expect(first?.arriveSocKwh).toBeCloseTo(61.6 - 217 * KWH_PER_KM, 1);
+    // 80 % of the battery does not last for 300 km with 5 % to spare.
+    expect(first?.departSocKwh).toBeCloseTo(300 * KWH_PER_KM + 0.05 * 77, 1);
+    expect(second?.arriveSocKwh).toBeCloseTo(0.05 * 77, 1);
+  });
+
+  it("goes on from the charger after a leg that takes more than the car has", async () => {
+    const { stops, warnings } = await onLegs([310, 515, 750]);
+    expect(warnings).toEqual([{ kind: "unreachable", afterStopIndex: -1 }]);
+    expect(stops.map(({ arriveSocKwh }) => Math.round(arriveSocKwh))).toEqual([0, 20]);
+  });
+
+  it("does not take a leg for possible that needs a little more than the car has", async () => {
+    const direct = { ...trip(200, 80), socArrivalMinKwh: 0 };
+    const empty = { stops: [], warnings: [], totalChargeSeconds: 0, totalEnergyKwh: 0 };
+    const { totalEnergyKwh } = planOnRoute(empty, direct);
+    const leaving = (kwh: number) => planOnRoute(empty, { ...direct, socStartKwh: kwh }).warnings;
+    expect(leaving(totalEnergyKwh - 0.048)).toEqual([{ kind: "unreachable", afterStopIndex: -1 }]);
+    expect(leaving(totalEnergyKwh)).toEqual([{ kind: "tight-margin", legIndex: 0 }]);
+    expect(leaving(totalEnergyKwh + 77 * 0.051)).toEqual([]);
+  });
+});
+
+describe("pickEvses", () => {
   it("an out-of-order EVSE is skipped and a fresh available one at equal power is preferred", () => {
     const at = new Date(NOW - 60_000).toISOString();
     const s = site("s", 1, {
@@ -537,6 +980,34 @@ describe("pickEvse", () => {
     expect(pickEvse(s, vehicle)?.evse.key).toBe("busy");
   });
 
+  it("compares connectors by the power the vehicle charges at", () => {
+    const at = new Date(NOW - 60_000).toISOString();
+    const plug = (key: string, standard: string, current: "ac" | "dc", maxPowerKw: number) =>
+      connector(key, { standard, current, maxPowerKw });
+    const [ac, dc] = [
+      plug("ac", "IEC_62196_T2", "ac", 43),
+      plug("dc", "IEC_62196_T2_COMBO", "dc", 25),
+    ];
+    const both = site("s", 1, { evses: [evse("e", { connectors: [ac, dc] })] });
+    const car = (maxAcKw: number): EvVehicleSpec => ({
+      ...vehicle,
+      maxAcKw,
+      connectors: ["ccs2", "type2"],
+    });
+    expect(pickEvse(both, car(11))?.connector.key).toBe("dc");
+    expect(pickEvse(both, car(43))?.connector.key).toBe("ac");
+    // A 300 kW connector takes this vehicle no faster than the free one with 150 kW.
+    const fast = [connector("f/1", { maxPowerKw: 300 })];
+    const stalls = [
+      evse("busy", { status: "occupied", statusAt: at, connectors: fast }),
+      evse("free", { status: "available", statusAt: at }),
+    ];
+    expect(pickEvse(site("s", 1, { evses: stalls }), vehicle)?.evse.key).toBe("free");
+    // Without a charger for alternating current on board, the socket gives nothing.
+    const socket = site("s", 1, { evses: [evse("e", { connectors: [ac] })] });
+    expect(pickEvse(socket, car(0))).toBeNull();
+  });
+
   it("a CCS1 connector does not serve a CCS2-only vehicle", () => {
     const s = site("s", 1, {
       evses: [evse("e", { connectors: [connector("e/1", { standard: "IEC_62196_T1_COMBO" })] })],
@@ -561,6 +1032,34 @@ describe("pickEvse", () => {
         vehicle,
       ),
     ).toBeNull();
+  });
+
+  it("skips sites a driver passing by may not use, as stated by their audience", () => {
+    const usable = (["public", "customers", "unknown", undefined] as const).map((audience) =>
+      pickEvse(site("s", 1, { audience }), vehicle),
+    );
+    expect(usable.every((pick) => pick !== null)).toBe(true);
+    for (const audience of ["private", "permit", "restricted"] as const)
+      expect(pickEvse(site("s", 1, { audience }), vehicle)).toBeNull();
+  });
+
+  it("skips charge points whose parking is not for a driver passing by", () => {
+    const fast = (parkingRestrictions: string[]) =>
+      evse("fast", {
+        parkingRestrictions,
+        connectors: [connector("f/1", { maxPowerKw: 300 })],
+      });
+    const pick = (...restrictions: string[]) =>
+      pickEvse(site("s", 1, { evses: [fast(restrictions), evse("slow")] }), vehicle)?.evse.key;
+    expect(pick()).toBe("fast");
+    expect(pick("ev_only", "plugged")).toBe("fast");
+    for (const code of ["customers", "disabled", "employees", "motorcycles", "taxis", "tenants"])
+      expect(pick("ev_only", code)).toBe("slow");
+    const only = (code: string) => pickEvse(site("s", 1, { evses: [fast([code])] }), vehicle);
+    expect(only("employees")).toBeNull();
+    expect(only("customers")?.evse.key).toBe("fast");
+    const both = site("s", 1, { evses: [fast(["customers"]), evse("slow")] });
+    expect(pickEvses(both, vehicle).map((picked) => picked.evse.key)).toEqual(["slow", "fast"]);
   });
 
   it("lets a vehicle with a Tesla inlet use a NACS connector", () => {

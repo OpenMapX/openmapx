@@ -17,7 +17,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -45,11 +45,18 @@ export function EvPlanCard({
   // answer, is unreachable for that reason alone; say so.
   const hasNoChargers = result.warnings.some((w) => w.kind === "no-charger-data");
   const hasSourcesDown = result.warnings.some((w) => w.kind === "charger-sources-unavailable");
-  const hasUnreachable =
-    !hasNoChargers && !hasSourcesDown && result.warnings.some((w) => w.kind === "unreachable");
+  const isUnreachable = result.warnings.some((w) => w.kind === "unreachable");
+  const hasUnreachable = !hasNoChargers && !hasSourcesDown && isUnreachable;
   const hasPartialChargers = result.warnings.some((w) => w.kind === "partial-charger-data");
   const hasNoAllowedNetwork = result.warnings.some((w) => w.kind === "no-allowed-network");
   const hasTightMargin = result.warnings.some((w) => w.kind === "tight-margin");
+  // Where more charge would help: before the start, or at a last stop that leaves the battery room.
+  const lastStop = result.stops.at(-1);
+  const moreCharge = !lastStop
+    ? t("chargeBeforeLeaving")
+    : lastStop.departSocPct < 100
+      ? t("chargeLongerAt", { stop: lastStop.station.name })
+      : "";
   const hasStraightLineDistances = result.warnings.some(
     (w) => w.kind === "straight-line-distances",
   );
@@ -197,9 +204,9 @@ export function EvPlanCard({
         </Alert>
       )}
 
-      {hasTightMargin && !hasUnreachable && !hasNoChargers && !hasNoAllowedNetwork && (
+      {hasTightMargin && !isUnreachable && !hasNoAllowedNetwork && (
         <Alert severity="warning" sx={{ mx: 2, my: 1.5 }}>
-          {t("tightMargin")}
+          {t("tightMargin")} {moreCharge}
         </Alert>
       )}
 
@@ -228,6 +235,7 @@ function EvPlanStopRow({
 }) {
   const t = useTranslations("directions.ev");
   const locale = useLocale();
+  const notesId = useId();
   const connectorLabel = t(`connector.${stop.connector}`);
   const costFmt = stop.estimatedCost
     ? new Intl.NumberFormat(locale, {
@@ -261,6 +269,7 @@ function EvPlanStopRow({
           "arriveSocPct",
           "departSocPct",
           ...(stop.operator || stop.isPreferredNetwork ? ["operator"] : []),
+          ...(stop.customersOnly ? ["customersOnly"] : []),
           ...(stop.availability ? ["availability"] : []),
           ...(tariffFmt ? ["tariffPrice"] : []),
           ...(costFmt ? ["estimatedCost"] : []),
@@ -276,6 +285,7 @@ function EvPlanStopRow({
           })
         }
         aria-label={stop.station.name}
+        aria-describedby={notesId}
         sx={{
           display: "block",
           width: "100%",
@@ -304,6 +314,13 @@ function EvPlanStopRow({
             {stop.operator}
           </Typography>
         )}
+        <Box id={notesId}>
+          {stop.customersOnly && (
+            <Typography variant="caption" sx={{ color: "warning.main", display: "block" }}>
+              {t("customersOnly")}
+            </Typography>
+          )}
+        </Box>
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 0.5 }}>
           <Chip label={connectorLabel} size="small" variant="outlined" />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>

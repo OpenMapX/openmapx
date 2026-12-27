@@ -91,4 +91,24 @@ describe("EvPlanCard prices", () => {
     const german = await cardIn("de", hourly);
     german.getByText(exactly(`6,00${NB}€/Std.`));
   });
+
+  it("says where to charge more for a trip that ends with little charge", async () => {
+    const low = (stops: EvDirectionsResult["stops"]): EvDirectionsResult => ({
+      ...result,
+      stops,
+      warnings: [{ kind: "tight-margin", legIndex: stops.length }],
+    });
+    const full = result.stops.map((stop) => ({ ...stop, departSocPct: 100 }));
+    for (const [locale, stops, text] of [
+      ["en", [], "with little charge to spare. Charge more before you leave if you can."],
+      ["en", result.stops, "with little charge to spare. Charge longer at Ionity Aachen."],
+      ["en", full, "You reach your destination with little charge to spare."],
+      ["de", [], "beim Ladestand. Lade vor der Abfahrt mehr, wenn du kannst."],
+      ["de", result.stops, "beim Ladestand. Lade an der Station Ionity Aachen länger."],
+    ] as const) {
+      const card = await cardIn(locale, low([...stops]));
+      expect(card.getByRole("alert").textContent?.trimEnd().endsWith(text)).toBe(true);
+      card.unmount();
+    }
+  });
 });

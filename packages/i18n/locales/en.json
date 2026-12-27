@@ -1305,6 +1305,7 @@
       "availability": "{available} of {total} available",
       "straightLineDistances": "Road distances between charging stops were unavailable, so this plan uses straight-line estimates. Charge times and arrival charge may differ.",
       "contractTariff": "member or roaming rate",
+      "customersOnly": "Customers only",
       "availabilityAsOf": "{available} of {total} available as of {time}",
       "onYourNetwork": "On your network",
       "stopsHeading": "Charging stops",
@@ -1316,7 +1317,9 @@
       "tariffPrice": "{unit, select, kWh {{price}/kWh} h {{price}/h} other {{price}/session}}",
       "partialChargers": "Some charger sources did not answer — a better stop may exist.",
       "noAllowedNetwork": "No charger on your allowed networks in range.",
-      "tightMargin": "This route arrives with little charge to spare — consider charging longer or adding a stop.",
+      "tightMargin": "You reach your destination with little charge to spare.",
+      "chargeBeforeLeaving": "Charge more before you leave if you can.",
+      "chargeLongerAt": "Charge longer at {stop}.",
       "routeWithoutRestriction": "Route without the network restriction",
       "connector": {
         "ccs2": "CCS2",

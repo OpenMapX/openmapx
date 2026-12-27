@@ -57,6 +57,10 @@ Choose the electric vehicle option for driving. Select a [saved vehicle](./vehic
 
 Use one start and one destination. The planner selects charging stops. It needs Valhalla and a charging-site provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions). If no charger data appears, check coverage with the operator before changing your reserve.
 
+The plan leaves out chargers that are private or need a permit, and those with parking kept for others, such as employees or taxis. It also leaves out chargers that by their stated hours are closed at any time while you would charge. A stop marked **Customers only** belongs to a place such as a shop or hotel. Check that you may charge there before you rely on it.
+
+When no charger lets you keep the minimum arrival reserve, the plan arrives with less and warns that little charge is left. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
+
 Review the arrival charge and driving and charging times. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
 Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.

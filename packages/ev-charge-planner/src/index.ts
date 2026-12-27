@@ -1,6 +1,5 @@
-export { routeEnergyKwh, tempDerate } from "./consumption"; // client-side route energy
 export { COMMON_EV_NETWORKS } from "./networks";
-export { planCharges } from "./plan";
+export { evsesLike, planCharges, planOnRoute } from "./plan";
 export type { VehicleListEntry } from "./presets";
 export {
   getVehiclePreset,

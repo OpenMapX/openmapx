@@ -523,6 +523,8 @@ export interface EvChargeStop extends ContributingRecord {
   powerKw: number;
   /** Network/operator display name, for badge + display. */
   operator?: string;
+  /** True when the charger is for customers of the place it belongs to, such as a shop or a hotel. */
+  customersOnly?: true;
   /** True when `operator` matches one of the request's `preferredNetworks`. */
   isPreferredNetwork?: boolean;
   arriveSocPct: number;
@@ -550,9 +552,10 @@ export interface EvChargeStop extends ContributingRecord {
 }
 
 /**
- * Why a plan fell short of a complete route. `tight-margin` is emitted by the
- * post-reroute whole-trip re-validation pass, when the final route arrives
- * within a thin band of the reserve. `no-charger-data` means a stop was needed
+ * Why a plan fell short of a complete route. `unreachable` can also come from
+ * the legs of the final route, when one takes more than the car has.
+ * `tight-margin` says that this route arrives within a thin band of the
+ * reserve, or below it. `no-charger-data` means a stop was needed
  * and no charging site was found (or none is configured);
  * `charger-sources-unavailable` that a stop was needed and no charger source
  * answered for it; `partial-charger-data` that a charger source did not answer
