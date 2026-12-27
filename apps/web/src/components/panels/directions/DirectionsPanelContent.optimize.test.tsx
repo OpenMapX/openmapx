@@ -79,7 +79,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const labels = () => useDirectionsStore.getState().waypoints.map((wp) => wp.label);
 const inputValues = () =>
-  screen.getAllByRole("textbox").map((input) => (input as HTMLInputElement).value);
+  screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value);
 
 async function startOptimize() {
   render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });

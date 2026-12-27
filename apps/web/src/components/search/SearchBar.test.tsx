@@ -1217,7 +1217,8 @@ describe("SearchBar", () => {
     fireEvent.change(input, { target: { value: "pizza" } });
     await screen.findByRole("listbox");
 
-    fireEvent.keyDown(input, { key: "Escape" });
+    // False: the event is used up, so what lies behind the list stays open.
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("listbox")).toBeInTheDocument();

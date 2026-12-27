@@ -4,7 +4,7 @@ import MyLocationIcon from "@mui/icons-material/MyLocation";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
+import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 export function WaypointInput({
@@ -16,6 +16,7 @@ export function WaypointInput({
   onBlur,
   useMyLocationLabel = "Use my location",
   trailing,
+  inputProps,
   onPress,
 }: {
   value: string;
@@ -27,6 +28,8 @@ export function WaypointInput({
   useMyLocationLabel?: string;
   /** A control at the field's end, such as the stop-time button. */
   trailing?: ReactNode;
+  /** What ties the field to its suggestions: keys and accessible state. */
+  inputProps?: ComponentProps<"input">;
   /**
    * Makes the field a read-only button that opens a search instead (a phone's
    * trip card): no keyboard, and the press, not focus, starts the search.
@@ -47,6 +50,7 @@ export function WaypointInput({
     >
       <Box
         component="input"
+        {...inputProps}
         value={value}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         onFocus={onPress ? undefined : onFocus}
@@ -61,7 +65,7 @@ export function WaypointInput({
                   onPress();
                 }
               }
-            : undefined
+            : inputProps?.onKeyDown
         }
         placeholder={placeholder}
         sx={{
