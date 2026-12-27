@@ -104,6 +104,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
       </Dialog>
       {noteQuestion && (
         <ConfirmDialog
+          key={noteQuestion.entry.id}
           open
           title={t("removePlaceTitle", {
             name: savedPlaceName(noteQuestion.entry),

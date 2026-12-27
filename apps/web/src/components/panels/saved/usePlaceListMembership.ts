@@ -25,6 +25,8 @@ interface PendingMembershipOp {
   placeId: string;
   listId: string;
   desired: boolean;
+  /** The dialog session in which the list was last ticked or unticked. */
+  session: number;
   present: boolean;
   savedId: string | null;
   running: boolean;
@@ -59,6 +61,7 @@ export function usePlaceListMembership(
   const operations = useRef(new Map<string, PendingMembershipOp>());
   const [noteQuestions, setNoteQuestions] = useState<NoteQuestion[]>([]);
   const openQuestions = useRef<NoteQuestion[]>([]);
+  const dialogSession = useRef(0);
   const displayedPlace = useRef(placeKey);
   displayedPlace.current = placeKey;
   const mounted = useRef(true);
@@ -87,9 +90,10 @@ export function usePlaceListMembership(
     [],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a question ends with the dialog and place it was asked for
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a session ends with the dialog and place it was opened for
   useEffect(
     () => () => {
+      dialogSession.current += 1;
       for (const question of openQuestions.current) question.answer(false);
     },
     [open, placeKey],
@@ -118,6 +122,7 @@ export function usePlaceListMembership(
           placeId: capturedKey,
           listId,
           desired,
+          session: dialogSession.current,
           present: checkedLists.has(listId),
           savedId: null,
           running: false,
@@ -125,6 +130,7 @@ export function usePlaceListMembership(
         operations.current.set(key, operation);
       }
       operation.desired = desired;
+      operation.session = dialogSession.current;
       const updateCheckbox = (checked: boolean) => {
         if (!mounted.current || displayedPlace.current !== capturedKey) return;
         setCheckedLists((previous) => {
@@ -172,7 +178,9 @@ export function usePlaceListMembership(
                   }
                   // A reselect while resolving an existing row needs no deletion.
                   if (current.desired) continue;
-                  if (entry.note && !(await mayLoseNote(entry))) {
+                  // Nobody is left to ask once the dialog has closed, so the note stays.
+                  const canAsk = current.session === dialogSession.current;
+                  if (entry.note && !(canAsk && (await mayLoseNote(entry)))) {
                     current.desired = true;
                     updateCheckbox(true);
                     continue;
