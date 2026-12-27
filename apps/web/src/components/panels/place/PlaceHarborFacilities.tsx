@@ -38,7 +38,7 @@ const FACILITY_ICONS: Record<HarborFacility, ComponentType<SvgIconProps>> = {
   toilets: WcIcon,
   showers: ShowerIcon,
   laundry: LocalLaundryServiceIcon,
-  pumpOut: PlumbingIcon,
+  sewage: PlumbingIcon,
   slipway: DirectionsBoatIcon,
   crane: PrecisionManufacturingIcon,
   repair: BuildIcon,
@@ -61,7 +61,9 @@ export function PlaceHarborFacilities({ lat, lng }: { lat: number; lng: number }
     retry: false,
   });
 
-  if (!data?.facilities.length) return null;
+  // An answer kept from another version may name something this one does not know.
+  const facilities = data?.facilities.filter((facility) => facility in FACILITY_ICONS) ?? [];
+  if (facilities.length === 0) return null;
 
   return (
     <Box>
@@ -80,7 +82,7 @@ export function PlaceHarborFacilities({ lat, lng }: { lat: number; lng: number }
             p: 0,
           }}
         >
-          {data.facilities.map((facility) => {
+          {facilities.map((facility) => {
             const Icon = FACILITY_ICONS[facility];
             return (
               <Box
@@ -97,7 +99,7 @@ export function PlaceHarborFacilities({ lat, lng }: { lat: number; lng: number }
           })}
         </Box>
 
-        <SectionAttribution attributions={data.contributors ?? []} />
+        <SectionAttribution attributions={data?.contributors ?? []} />
       </Box>
     </Box>
   );

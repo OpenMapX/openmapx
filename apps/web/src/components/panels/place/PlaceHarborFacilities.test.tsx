@@ -10,16 +10,16 @@ import { PlaceHarborFacilities } from "./PlaceHarborFacilities";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("names the facilities in the order of the answer", async () => {
+it("names the facilities it knows in the order of the answer", async () => {
   const fetchMock = vi.fn(async () =>
-    Response.json({ facilities: ["guestBerth", "pumpOut"], contributors: [] }),
+    Response.json({ facilities: ["guestBerth", { osmId: "node/1" }, "sewage"], contributors: [] }),
   );
   vi.stubGlobal("fetch", fetchMock);
   render(<PlaceHarborFacilities lat={54} lng={10} />, { wrapper: createQueryWrapper() });
   expect(await screen.findByRole("heading")).toHaveTextContent("nautical.harborFacilitiesTitle");
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "nautical.facilities.guestBerth",
-    "nautical.facilities.pumpOut",
+    "nautical.facilities.sewage",
   ]);
   expect(fetchMock).toHaveBeenCalledWith(
     "https://api.test/api/integrations/overlay-nautical/harbor-facilities?lat=54&lng=10",

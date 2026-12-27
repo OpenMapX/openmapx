@@ -73,9 +73,9 @@ const FACILITY_TAGS = {
   toilets: { [SMALL_CRAFT]: ["toilets"], toilets: ["yes"] },
   showers: { [SMALL_CRAFT]: ["showers"], shower: ["yes", "hot"] },
   laundry: { [SMALL_CRAFT]: ["laundrette", "launderette"] },
-  pumpOut: {
+  sewage: {
     [SMALL_CRAFT]: ["pump-out"],
-    sanitary_dump_station: ["yes", "customers"],
+    sanitary_dump_station: ["yes", "customers", "public"],
     waterway: ["sanitary_dump_station"],
   },
   slipway: { [SMALL_CRAFT]: ["slipway"], leisure: ["slipway"] },

@@ -27,6 +27,7 @@ import {
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { harborFacilities, harborType } from "./harbors";
 import { setup } from "./index.js";
+import { buildHarborFacilitiesQuery } from "./query";
 
 const noaaCatalog = (stations: unknown[]) => ({ stations, unavailable: [] });
 
@@ -70,11 +71,21 @@ describe("harborFacilities", () => {
         sanitary_dump_station: "customers",
         toilets: "no",
       }),
-    ).toEqual(["water", "electricity", "pumpOut"]);
+    ).toEqual(["water", "electricity", "sewage"]);
   });
 
   it("leaves out what it cannot name", () => {
     expect(facilities({ "seamark:small_craft_facility:category": "post_box" }, {})).toEqual([]);
+  });
+});
+
+describe("buildHarborFacilitiesQuery", () => {
+  it("asks for the harbour itself, however it is mapped, and what is around it", () => {
+    const query = buildHarborFacilitiesQuery(54.4, 10.2);
+    expect(query).toContain('["seamark:type"~"^(harbour|small_craft_facility|bunker_station)$"]');
+    expect(query).toContain('["leisure"~"^(marina|slipway)$"](around:500,54.4,10.2);');
+    // These may be one of several values.
+    expect(query).toContain('["craft"~"boatbuilder|sailmaker"]');
   });
 });
 
