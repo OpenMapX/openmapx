@@ -702,7 +702,6 @@ describe("notes", () => {
   });
 
   it.each([
-    [500, "OSM_UNAVAILABLE"],
     [403, "OSM_REAUTHORIZATION_REQUIRED"],
     [429, "RATE_LIMITED"],
   ])("keeps a definitive %i note failure retryable as %s", async (status, code) => {

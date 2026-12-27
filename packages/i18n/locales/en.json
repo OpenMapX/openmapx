@@ -4709,9 +4709,10 @@
     "errorInvalidChange": "Please check the values you entered.",
     "errorEmptyChange": "Change at least one value first.",
     "errorVersionConflict": "This place changed in OpenStreetMap while you were editing.",
-    "errorSubmissionInProgress": "This correction is already being published.",
+    "errorSubmissionInProgress": "This is already being published.",
     "errorRateLimited": "Too many contributions. Try again in {seconds} seconds.",
     "errorAmbiguousResult": "OpenMapX could not confirm whether your change was applied. Check the links below before trying again.",
+    "errorNoteUnconfirmed": "OpenMapX could not confirm whether your note was published. Look at the notes in your OpenStreetMap profile before you send it again. If it is missing there, close this form and write the note again.",
     "errorOsmUnavailable": "OpenStreetMap is unavailable right now. Your input is kept.",
     "errorUpstreamInvalid": "OpenStreetMap sent an unexpected response.",
     "errorGeneric": "Something went wrong. Your input is kept."

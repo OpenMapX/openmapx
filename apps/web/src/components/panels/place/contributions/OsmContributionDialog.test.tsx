@@ -4,7 +4,9 @@ import type {
   OsmContributionPreview,
   OsmContributionPreviewRequest,
   OsmContributionPublishRequest,
+  OsmNoteRequest,
 } from "@openmapx/core";
+import { useMutation } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -113,7 +115,7 @@ const state = {
       publishedAt: "2026-08-10T09:00:00.000Z",
     };
   }),
-  noteMutate: vi.fn(async () => ({
+  noteMutate: vi.fn(async (_request: OsmNoteRequest) => ({
     noteId: 9,
     noteUrl: "https://www.openstreetmap.org/note/9",
     status: "open" as const,
@@ -128,9 +130,16 @@ vi.mock("@openmapx/core", async () => {
     useOsmContributionCapabilities: () => state.capabilities,
     useOsmContributionContext: () => state.context,
     useOsmContributionCategories: () => ({ data: [], isFetching: false }),
-    usePreviewOsmContribution: () => ({ mutateAsync: state.previewMutate, error: null }),
-    usePublishOsmContribution: () => ({ mutateAsync: state.publishMutate, error: null }),
-    useCreateOsmNote: () => ({ mutateAsync: state.noteMutate, error: null }),
+    usePreviewOsmContribution: () =>
+      useMutation({
+        mutationFn: (request: OsmContributionPreviewRequest) => state.previewMutate(request),
+      }),
+    usePublishOsmContribution: () =>
+      useMutation({
+        mutationFn: (request: OsmContributionPublishRequest) => state.publishMutate(request),
+      }),
+    useCreateOsmNote: () =>
+      useMutation({ mutationFn: (request: OsmNoteRequest) => state.noteMutate(request) }),
     useInvalidateAfterContribution: () => state.invalidate,
   };
 });
@@ -392,6 +401,45 @@ describe("notes", () => {
     expect((screen.getByLabelText("osmContributions.noteLabel") as HTMLTextAreaElement).value).toBe(
       "",
     );
+  });
+
+  it("sends the same text again under the same id, and a changed text under a new one", async () => {
+    const { OsmContributionRequestError } = await import("@openmapx/core");
+    state.noteMutate
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "AMBIGUOUS_RESULT", error: "Unknown." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(0, { code: "OSM_UNAVAILABLE", error: "No answer." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "UPSTREAM_INVALID", error: "Rejected." }),
+      );
+    renderDialog();
+    await userEvent.click(await screen.findByText("osmContributions.actionClosed"));
+    const text = screen.getByLabelText("osmContributions.noteLabel");
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorNoteUnconfirmed")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorOsmUnavailable")).toBeInTheDocument();
+
+    await userEvent.type(text, " It is empty now.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorUpstreamInvalid")).toBeInTheDocument();
+
+    await userEvent.clear(text);
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.successNoteTitle")).toBeInTheDocument();
+
+    const [first, second, changed, again] = state.noteMutate.mock.calls.map(
+      ([request]) => request.idempotencyKey,
+    );
+    expect(second).toBe(first);
+    expect(changed).not.toBe(first);
+    expect(again).toBe(first);
   });
 
   it("requires enough text and submits exactly once", async () => {

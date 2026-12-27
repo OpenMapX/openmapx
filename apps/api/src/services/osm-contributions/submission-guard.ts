@@ -11,17 +11,18 @@
  * comment, source detail, note text, tag, place name or coordinate.
  *
  * Redis is used when configured, with a bounded in-memory fallback so a single
- * instance still works. Correctness never depends on it: OSM's exact element
- * version remains the cross-instance data-safety boundary.
+ * instance still works. An edit never depends on it: OSM's exact element
+ * version remains the cross-instance data-safety boundary. A note has no version,
+ * so only its idempotency record keeps a repeated submission from posting it twice.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import type { OsmContributionPublishResult, OsmElementRef, OsmNoteResult } from "@openmapx/core";
 
 /** A crashed worker must not wedge a person out for long. */
 export const LOCK_TTL_SECONDS = 120;
-/** A successful publish stays replayable for a day. */
+/** A success stays replayable for a day, and so does a note that may be public. */
 export const SUCCESS_TTL_SECONDS = 24 * 60 * 60;
-/** An ambiguous create is terminal, but only briefly. */
+/** An ambiguous publish is terminal, but only briefly. */
 export const AMBIGUOUS_OUTCOME_TTL_SECONDS = 120;
 /** Bound on in-memory entries; oldest expiring entries are evicted first. */
 const MAX_MEMORY_ENTRIES = 20_000;
@@ -148,7 +149,8 @@ function createRedisStore(redis: SubmissionGuardRedis, fallback: Store): Store {
     },
     async get(key) {
       try {
-        return await redis.get(key);
+        // While Redis was away, the record went to memory.
+        return (await redis.get(key)) ?? (await fallback.get(key));
       } catch {
         return fallback.get(key);
       }
@@ -206,32 +208,45 @@ export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuar
     return digest("idem", [identity.userId, identity.operation, clientKey]);
   }
 
-  function outcomeTtl(outcome: StoredOutcome): number {
-    return outcome.kind === "success" ? SUCCESS_TTL_SECONDS : AMBIGUOUS_OUTCOME_TTL_SECONDS;
+  function outcomeTtl(operation: SubmissionOperation, outcome: StoredOutcome): number {
+    return outcome.kind === "success" || operation === "note"
+      ? SUCCESS_TTL_SECONDS
+      : AMBIGUOUS_OUTCOME_TTL_SECONDS;
+  }
+
+  async function readOutcome(key: string): Promise<StoredOutcome | null> {
+    const stored = await store.get(key);
+    if (stored === null) return null;
+    try {
+      return JSON.parse(stored) as StoredOutcome;
+    } catch {
+      // A corrupt record is not a licence to double-write, but it is also
+      // not evidence of a prior success — the lock still has to be taken.
+      return null;
+    }
   }
 
   return {
     async begin(input) {
-      const stored = await store.get(idempotencyKey(input, input.idempotencyKey));
-      if (stored !== null) {
-        try {
-          // First request wins: the original outcome is replayed verbatim.
-          return { status: "replay", outcome: JSON.parse(stored) as StoredOutcome };
-        } catch {
-          // A corrupt record is not a licence to double-write, but it is also
-          // not evidence of a prior success — fall through and take the lock.
-        }
-      }
+      const outcomeKey = idempotencyKey(input, input.idempotencyKey);
+      const stored = await readOutcome(outcomeKey);
+      // First request wins: the original outcome is replayed verbatim.
+      if (stored) return { status: "replay", outcome: stored };
       const lease = randomUUID();
       const acquired = await store.setIfAbsent(lockKey(input), lease, LOCK_TTL_SECONDS);
-      return acquired ? { status: "acquired", lease } : { status: "in_progress" };
+      if (!acquired) return { status: "in_progress" };
+      // The first request may have stored its outcome and released the lock since that read.
+      const late = await readOutcome(outcomeKey);
+      if (!late) return { status: "acquired", lease };
+      await store.deleteIfMatches(lockKey(input), lease);
+      return { status: "replay", outcome: late };
     },
 
     async storeOutcome(input) {
       await store.set(
         idempotencyKey(input, input.idempotencyKey),
         JSON.stringify(input.outcome),
-        outcomeTtl(input.outcome),
+        outcomeTtl(input.operation, input.outcome),
       );
     },
 

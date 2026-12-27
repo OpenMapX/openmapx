@@ -125,6 +125,20 @@ describe("in-memory guard", () => {
     expect((await g.begin({ ...publish, idempotencyKey: KEY_A })).status).toBe("acquired");
   });
 
+  it("keeps an ambiguous note terminal for as long as a published one", async () => {
+    const g = guard();
+    const note = { ...publish, operation: "note" as const, idempotencyKey: KEY_A };
+    const first = await g.begin(note);
+    if (first.status !== "acquired") throw new Error("expected acquired");
+    await g.storeOutcome({
+      ...note,
+      outcome: { kind: "terminal", code: "AMBIGUOUS_RESULT", at: "2026-08-10T09:00:00.000Z" },
+    });
+    await g.release({ ...note, lease: first.lease });
+    clock += (SUCCESS_TTL_SECONDS - 1) * 1000;
+    expect((await g.begin(note)).status).toBe("replay");
+  });
+
   it("does not let a stale lease delete a newer lock", async () => {
     const g = guard();
     const first = await g.begin({ ...publish, idempotencyKey: KEY_A });
@@ -257,6 +271,40 @@ describe("Redis-backed guard", () => {
     const first = await g.begin({ ...publish, idempotencyKey: KEY_A });
     expect(first.status).toBe("acquired");
     expect((await g.begin({ ...publish, idempotencyKey: KEY_B })).status).toBe("in_progress");
+  });
+
+  it("replays an outcome that was stored between the first look and the lock", async () => {
+    const { redis } = fakeRedis();
+    const g = guard(redis);
+    const note = { ...publish, operation: "note" as const };
+    const first = await g.begin({ ...note, idempotencyKey: KEY_A });
+    if (first.status !== "acquired") throw new Error("expected acquired");
+    // The first request finishes just after the second one found no outcome.
+    vi.mocked(redis.get).mockImplementationOnce(async () => {
+      await g.storeOutcome({ ...note, idempotencyKey: KEY_A, outcome: SUCCESS });
+      await g.release({ ...note, idempotencyKey: KEY_A, lease: first.lease });
+      return null;
+    });
+    expect(await g.begin({ ...note, idempotencyKey: KEY_A })).toEqual({
+      status: "replay",
+      outcome: SUCCESS,
+    });
+    // The replay does not hold up the next note.
+    expect((await g.begin({ ...note, idempotencyKey: KEY_B })).status).toBe("acquired");
+  });
+
+  it("replays an outcome that was stored while Redis was away", async () => {
+    const { redis } = fakeRedis();
+    const g = guard(redis);
+    const first = await g.begin({ ...publish, idempotencyKey: KEY_A });
+    if (first.status !== "acquired") throw new Error("expected acquired");
+    vi.mocked(redis.set).mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    await g.storeOutcome({ ...publish, idempotencyKey: KEY_A, outcome: SUCCESS });
+    await g.release({ ...publish, idempotencyKey: KEY_A, lease: first.lease });
+    expect(await g.begin({ ...publish, idempotencyKey: KEY_A })).toEqual({
+      status: "replay",
+      outcome: SUCCESS,
+    });
   });
 
   it("ignores an unparsable stored record rather than trusting it", async () => {

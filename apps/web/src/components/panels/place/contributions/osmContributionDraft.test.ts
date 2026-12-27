@@ -608,12 +608,12 @@ describe("notes", () => {
     expect(state.step).toBe("note");
     if (state.step !== "note") return;
     expect(state.note.text).toBe("The entrance is on the other side.");
-    expect(state.note.submissionId).toBeUndefined();
+    expect(state.note.attempts.size).toBe(0);
 
     const submitting = reduce(state, { type: "submitNote", submissionId: UUID_A });
     expect(submitting).toMatchObject({ step: "note" });
     if (submitting.step !== "note") return;
-    expect(submitting.note.submissionId).toBe(UUID_A);
+    expect([...submitting.note.attempts.values()]).toEqual([UUID_A]);
     expect(submitting.note.submitting).toBe(true);
     // A second click cannot start another submission.
     expect(reduce(submitting, { type: "submitNote", submissionId: UUID_B })).toBe(submitting);
