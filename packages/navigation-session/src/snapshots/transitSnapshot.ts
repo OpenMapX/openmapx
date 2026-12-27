@@ -23,7 +23,15 @@ function transitProgressFields(session: TransitMobileSession) {
   const { startPackage, tickState, refresh, refreshToken } = session.payload;
   const { legs } = startPackage.itinerary as { legs?: { route?: unknown }[] };
   // On the last walk there is no departure or arrival left that could be late.
-  const rideAhead = legs?.slice(tickState.currentLegIndex).some(({ route }) => route);
+  const rideIndex =
+    legs?.findIndex(({ route }, i) => i >= tickState.currentLegIndex && !!route) ?? -1;
+  // A transfer or an undo can change the ride between polls, including while
+  // a request is in flight. Its warning travels with the ride.
+  const missing =
+    !refreshToken &&
+    (refresh.refreshedLegIndices
+      ? !refresh.refreshedLegIndices.includes(rideIndex)
+      : startPackage.captures.some((c) => c.legIndex === rideIndex && c.status === "missing"));
   return {
     kind: "transit" as const,
     sessionId: session.sessionId,
@@ -32,7 +40,10 @@ function transitProgressFields(session: TransitMobileSession) {
     status: session.status,
     connectivity: session.connectivity,
     liveStatus: {
-      refresh: rideAhead ? shownRefreshStatus(refresh) : ("ready" as const),
+      refresh:
+        rideIndex < 0
+          ? ("ready" as const)
+          : shownRefreshStatus(missing ? { ...refresh, outdated: true } : refresh),
       // Whether a token exists, never what it is.
       itineraryLive: refreshToken !== null,
     },

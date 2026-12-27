@@ -338,6 +338,13 @@ export const transitLegCaptureSchema = z.object({
   tripId: z.string().max(MAX_ID_LENGTH),
   capturedAtMs: safeInteger,
   status: z.enum(["captured", "missing"]),
+  occupancy: z
+    .object({
+      level: z.enum(["low", "medium", "high", "overcrowded"]),
+      observedAtMs: safeInteger,
+      contributors: contributorSchema,
+    })
+    .optional(),
   stops: z
     .array(
       z.object({

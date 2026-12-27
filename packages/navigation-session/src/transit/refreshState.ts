@@ -18,6 +18,8 @@ export interface RefreshRuntime {
   updateRequired?: true;
   /** What the trip shows is from before an outage or a failure. Only an answer changes that. */
   outdated?: true;
+  /** Which rides the last stop-only refresh could renew. */
+  refreshedLegIndices?: number[];
 }
 
 export type RefreshDecision =
@@ -74,6 +76,7 @@ export function onRefreshRequested(
     ambiguousAttempts: runtime.ambiguousAttempts,
     nextAttemptAtMs: nowMs + REQUEST_TIMEOUT_MS + 5_000,
     ...(runtime.outdated && { outdated: true }),
+    ...(runtime.refreshedLegIndices && { refreshedLegIndices: runtime.refreshedLegIndices }),
   };
 }
 

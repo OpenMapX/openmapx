@@ -15,16 +15,15 @@ const MAX_JOURNEYS = 4;
 /** Asks for live times with the rotating handle and classifies failures for bounded replay. */
 
 export type RefreshOutcome =
-  | {
+  | (JourneyCaptures & {
       ok: true;
       requestId: string;
       generation: number;
       itinerary: unknown;
-      journeys: Record<string, readonly unknown[] | undefined>;
       capturesOnly?: boolean;
       /** The server says itself that these times are old. */
       isStale?: boolean;
-    }
+    })
   | {
       ok: false;
       requestId: string;
@@ -84,24 +83,24 @@ export class TransitRefreshService {
     const options: ApiRequestOptions = { timeoutMs: REQUEST_TIMEOUT_MS };
 
     try {
-      const [envelope, journeys] = await Promise.all([
+      const [envelope, captures] = await Promise.all([
         token ? refreshTransitItinerary(token, client, options) : Promise.resolve(null),
         fetchJourneyCaptures(journeysToRefetch(session), client, options).catch(
           (error): JourneyCaptures => {
             if (!token) throw error;
             // The answer to the spent token carries its replacement and must not be lost.
-            return {};
+            return { journeys: {} };
           },
         ),
       ]);
       if (!token) {
-        if (!Object.values(journeys).some((stops) => stops?.length))
+        if (!Object.values(captures.journeys).some((stops) => stops?.length))
           return { ...base, ok: false, failure: "retryable" };
         return {
           ...base,
           ok: true,
           itinerary: session.payload.startPackage.itinerary,
-          journeys,
+          ...captures,
           capturesOnly: true,
         };
       }
@@ -112,7 +111,14 @@ export class TransitRefreshService {
         return { ...base, ok: false, failure: "rejected" };
       }
 
-      return { ...base, ok: true, itinerary, journeys, isStale: envelope?.freshness?.isStale };
+      const freshness = envelope?.freshness;
+      return {
+        ...base,
+        ok: true,
+        itinerary,
+        ...captures,
+        isStale: freshness?.isStale || freshness?.isPartial,
+      };
     } catch (error) {
       if (isUpdateRequired(error)) return { ...base, ok: false, failure: "update-required" };
       if (isApiClientError(error)) {

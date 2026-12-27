@@ -227,7 +227,8 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload,
       refresh: onRefreshFailed(
         refresh,
-        outcome.ok ? "rejected" : outcome.failure,
+        // An unusable stops-only answer never spent the itinerary token.
+        outcome.ok ? (outcome.capturesOnly ? "retryable" : "rejected") : outcome.failure,
         nowMs,
         !!session.payload.refreshToken,
       ),
@@ -370,16 +371,23 @@ function adoptRefresh(
   if (!merged) return null;
 
   const refreshed = { ...parsed.data, itinerary: { ...merged.itinerary } };
-  const captured = transitStartPackageSchema.safeParse({
-    ...refreshed,
-    captures: refreshTransitCaptures(
-      startPackage.captures,
-      current.legs,
-      // Each stop is read defensively: one without a usable id and position is skipped.
-      outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
-      itineraryTimeMs(refreshed.itinerary),
-    ),
-  });
+  const captures = refreshTransitCaptures(
+    startPackage.captures,
+    current.legs,
+    // Each stop is read defensively: one without a usable id and position is skipped.
+    outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
+    itineraryTimeMs(refreshed.itinerary),
+    outcome.occupancyByTrip,
+  );
+  const captured = transitStartPackageSchema.safeParse({ ...refreshed, captures });
+  // Parsing clones the stops. Compare the original objects to count only
+  // updates whose ridden stop sequence matched and passed validation.
+  const refreshedLegIndices = captured.success
+    ? captures.flatMap((capture, i) =>
+        capture === startPackage.captures[i] ? [] : [capture.legIndex],
+      )
+    : [];
+  if (outcome.capturesOnly && !refreshedLegIndices.length) return null;
   const payload: TransitMobileSession["payload"] = {
     ...session.payload,
     startPackage: captured.success ? captured.data : refreshed,
@@ -389,6 +397,7 @@ function adoptRefresh(
       : refreshTokenOf(merged.itinerary),
     refresh: {
       ...onRefreshSucceeded(session.payload.refresh, nowMs),
+      ...(outcome.capturesOnly && { refreshedLegIndices }),
       // An answer that was on its way when the connection was lost ages from then on.
       ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },

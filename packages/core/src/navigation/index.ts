@@ -475,6 +475,7 @@ export {
 export {
   type CapturableLeg,
   captureTransitLegStops,
+  JOURNEY_OCCUPANCY_MAX_AGE_MS,
   type JourneyStopLike,
   journeyStopsWithContributors,
   refreshTransitCaptures,
