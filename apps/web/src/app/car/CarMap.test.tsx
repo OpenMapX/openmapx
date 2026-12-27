@@ -420,6 +420,66 @@ it.each([false, true])(
   },
 );
 
+it("shows and judges the speed of a trip by the receiver's current reading only", () => {
+  vi.useFakeTimers({ now: 1_700_000_000_000 });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { map } = createFakeMap();
+  map.resize = () => map;
+  context.mapRef.current = map;
+  const trip = (mps: number | null) =>
+    useNavigationStore.setState({
+      // The estimate along the route goes on in a tunnel, where nothing is measured.
+      progress: { snapped: [1, 2], speedMps: 30 } as never,
+      measuredSpeed: mps === null ? null : { mps, atMs: Date.now() },
+    });
+  useNavigationStore.setState({
+    status: "navigating",
+    mode: "driving",
+    currentSpeedLimit: 50,
+    route: { geometry: [], carSpeedLimitContributors: [receipt("Limit source")] } as never,
+  });
+  trip(null);
+  const view = render(
+    <CarMap
+      viewport={viewport}
+      preview={null}
+      probe={null}
+      position={{ v: 1, type: "car-position", lng: 1, lat: 2, accuracy: 5, speedMps: 30 }}
+      units="metric"
+      send={vi.fn()}
+      error={vi.fn()}
+      frame={{ current: viewport.stable }}
+    />,
+  );
+  // The limit's name says when the driver is too fast.
+  const badges = () =>
+    [...view.container.querySelectorAll('[role="img"]')]
+      .filter((badge) => !badge.closest("[aria-hidden]"))
+      .map((badge) => `${badge.getAttribute("aria-label")} ${badge.textContent}`);
+  try {
+    expect(badges()).toEqual(["navigation.speedLimit 50"]);
+    act(() => trip(20));
+    expect(badges()).toEqual([
+      "navigation.speedLimitExceeded 50",
+      "navigation.currentSpeed 72km/h",
+    ]);
+    act(() => vi.advanceTimersByTime(11_000));
+    expect(badges()).toEqual(["navigation.speedLimit 50"]);
+    act(() => trip(10));
+    expect(badges()).toEqual(["navigation.speedLimit 50", "navigation.currentSpeed 36km/h"]);
+  } finally {
+    view.unmount();
+    act(() => useNavigationStore.getState().clearTrip());
+    vi.useRealTimers();
+  }
+});
+
 it("revokes approval when a previously visible route loses its badge", () => {
   const send = vi.fn();
   const reporter = createCreditReporter(send);
