@@ -5867,7 +5867,6 @@
       "downloadExport": "Download export",
       "saveExport": "Save export",
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
-      "exportInApp": "Your phone asks where to save the archive once it has fully arrived.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
       "exportFailed": "The export could not be downloaded. Sign in again before a new attempt.",

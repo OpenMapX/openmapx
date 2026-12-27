@@ -4788,12 +4788,12 @@
   },
   "fileSave": {
     "question": "„{name}“ speichern?",
-    "ready": "Die Datei ist fertig. Dein Smartphone fragt, wohin sie gespeichert werden soll.",
+    "ready": "Die Datei ist fertig. Das Smartphone fragt, wohin sie gespeichert werden soll.",
     "save": "Speichern",
     "cancelled": "Die Datei wurde nicht gespeichert.",
-    "failed": "Die Datei konnte nicht gespeichert werden. Prüfe den freien Speicherplatz und versuche es erneut.",
-    "tooLarge": "Diese Datei ist zu groß, um sie in der App zu speichern. Öffne OpenMapX im Browser, um sie herunterzuladen.",
-    "unsupported": "Diese Version der App kann keine Dateien speichern. Aktualisiere die App oder öffne OpenMapX im Browser.",
+    "failed": "Die Datei konnte nicht gespeichert werden. Bitte den freien Speicherplatz prüfen und erneut versuchen.",
+    "tooLarge": "Diese Datei ist zu groß, um sie in der App zu speichern. Im Browser lässt sie sich herunterladen.",
+    "unsupported": "Diese Version der App kann keine Dateien speichern. Das geht nach einem Update der App oder im Browser.",
     "busy": "Eine andere Datei wird noch gespeichert."
   },
   "mobilePermissions": {
@@ -5867,7 +5867,6 @@
       "downloadExport": "Export herunterladen",
       "saveExport": "Export speichern",
       "exportInBrowser": "Die Dateiauswahl ist nicht verfügbar. Der Browser speichert das Archiv deshalb, sobald es vollständig angekommen ist; bei großen Zeitachsen braucht das mehr Speicher.",
-      "exportInApp": "Ihr Smartphone fragt, wohin das Archiv gespeichert werden soll, sobald es vollständig angekommen ist.",
       "exportUnavailable": "Der Export ist noch nicht verfügbar",
       "exportDownloaded": "Der Export wurde heruntergeladen.",
       "exportFailed": "Der Export konnte nicht heruntergeladen werden. Melden Sie sich vor einem neuen Versuch erneut an.",

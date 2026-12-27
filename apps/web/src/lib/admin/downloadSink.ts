@@ -9,6 +9,11 @@ export interface DownloadSink {
   close(): Promise<void>;
   abort(reason?: unknown): Promise<void>;
 }
+
+/** The request worked, but the phone app saved no file. It has told the user why
+ * unless they declined. */
+export class FileNotSavedError extends Error {}
+
 type ByteConsumer = (chunk: Uint8Array, signal: AbortSignal) => Promise<void>;
 
 /** Feature callers retain their generated operation, credentials and deadline. */
@@ -23,6 +28,8 @@ export async function consumeDownloadToSink(
     void abort(signal.reason).catch(() => undefined);
   };
   signal.addEventListener("abort", onAbort, { once: true });
+  // The request replaces an error of the sink with one of its own.
+  let notSaved: FileNotSavedError | undefined;
   try {
     signal.throwIfAborted();
     await consume(async (chunk, effectiveSignal) => {
@@ -34,6 +41,9 @@ export async function consumeDownloadToSink(
         effectiveSignal.throwIfAborted();
         await sink.write(chunk, effectiveSignal);
         effectiveSignal.throwIfAborted();
+      } catch (error) {
+        if (error instanceof FileNotSavedError) notSaved = error;
+        throw error;
       } finally {
         effectiveSignal.removeEventListener("abort", cancel);
         if (aborting) await aborting.catch(() => undefined);
@@ -43,7 +53,7 @@ export async function consumeDownloadToSink(
     await sink.close();
   } catch (error) {
     await abort(error).catch(() => undefined);
-    throw error;
+    throw notSaved ?? error;
   } finally {
     signal.removeEventListener("abort", onAbort);
     if (aborting) await aborting.catch(() => undefined);
@@ -122,13 +132,13 @@ export function createBlobSink(filename: string, mediaType: string): DownloadSin
     async write(chunk, signal) {
       signal.throwIfAborted();
       size += chunk.byteLength;
-      if (stopsLoadingInApp(size, session)) throw Error("The app cannot save the file");
+      if (stopsLoadingInApp(size, session)) throw new FileNotSavedError();
       chunks.push(chunk.slice());
     },
     async close() {
       const file = new Blob(chunks as BlobPart[], { type: mediaType });
       chunks = [];
-      if (!(await downloadFile(file, filename, session))) throw Error("The file was not saved");
+      if (!(await downloadFile(file, filename, session))) throw new FileNotSavedError();
     },
     async abort() {
       chunks = [];

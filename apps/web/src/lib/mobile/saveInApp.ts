@@ -86,7 +86,6 @@ export async function saveInApp(
   filename: string,
   signal: AbortSignal,
 ): Promise<boolean> {
-  if (signal.aborted) return false;
   if (saving) {
     tell("busy");
     return false;

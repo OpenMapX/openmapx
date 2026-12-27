@@ -23,13 +23,18 @@ it("saves the file under its name and releases it once the browser has read it",
   ) {
     saved = { name: this.download, url: this.href };
   });
-  downloadFile(file, "Trip.gpx");
+  void downloadFile(file, "Trip.gpx");
   expect(createObjectURL).toHaveBeenCalledWith(file);
   expect(saved).toEqual({ name: "Trip.gpx", url: "blob:https://openmapx.example/file" });
   expect(document.querySelectorAll("a[download]")).toHaveLength(0);
   expect(revokeObjectURL).not.toHaveBeenCalled();
   vi.runAllTimers();
   expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:https://openmapx.example/file");
+});
+
+it("saves no file of a session that has ended", async () => {
+  await expect(downloadFile(file, "Trip.gpx", AbortSignal.abort())).resolves.toBe(false);
+  expect(createObjectURL).not.toHaveBeenCalled();
 });
 
 it("cleans up when the browser rejects the download", () => {

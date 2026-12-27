@@ -10,10 +10,12 @@ import {
   createBlobSink,
   createFileSink,
   type DownloadSink,
+  FileNotSavedError,
   fileSinkSupported,
 } from "@/lib/admin/downloadSink";
 import type { PrivacyCaseClient } from "@/lib/admin/privacyAdmin";
 import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 
 /** True when this tab holds a sign-in ceremony for exporting this case, so
@@ -57,6 +59,7 @@ export function PrivacyExportDownload({
 
   const save = async () => {
     if (!proof) return;
+    const signal = fileSaveSignal();
     let sink: DownloadSink | undefined;
     if (fileSinkSupported()) {
       try {
@@ -68,26 +71,28 @@ export function PrivacyExportDownload({
     }
     if (!sink) {
       // No picker, or it was refused: the browser saves the archive once it
-      // has arrived. Say so instead of silently starting over.
-      setInBrowser(true);
+      // has arrived. Say so instead of silently starting over. The phone app
+      // asks where to save it instead.
+      setInBrowser(!isInstalledShell());
       sink = createBlobSink(filename, "application/zip");
     }
     setState("downloading");
-    const abort = new AbortController();
     try {
-      await consumeDownloadToSink({ sink, signal: abort.signal }, async (onByteChunk) => {
+      await consumeDownloadToSink({ sink, signal }, async (onByteChunk) => {
         sdk.unwrapAdminResponse(
           await sdk.exportPrivacyAdminCase(
             requestId,
             {},
             { "x-admin-reauth-proof": proof.challengeId },
-            { client: client.binding.client, signal: abort.signal, timeoutMs: 600000, onByteChunk },
+            { client: client.binding.client, signal, timeoutMs: 600000, onByteChunk },
           ),
         );
       });
       setState("done");
-    } catch {
-      setState("failed");
+    } catch (error) {
+      // The export worked. The user closed the app's dialog, or the app said
+      // why it cannot save the file.
+      setState(error instanceof FileNotSavedError ? "idle" : "failed");
     } finally {
       setProof(null);
       void client.refresh();
@@ -102,9 +107,7 @@ export function PrivacyExportDownload({
           {w("exportUnavailable")} ({detail.capabilities.reasons.export})
         </Alert>
       )}
-      {inBrowser && state !== "idle" && (
-        <Alert severity="info">{w(isInstalledShell() ? "exportInApp" : "exportInBrowser")}</Alert>
-      )}
+      {inBrowser && state !== "idle" && <Alert severity="info">{w("exportInBrowser")}</Alert>}
       {state === "done" && <Alert severity="success">{w("exportDownloaded")}</Alert>}
       {state === "failed" && <Alert severity="error">{w("exportFailed")}</Alert>}
       {state === "ready" && proof ? (

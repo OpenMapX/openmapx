@@ -13,17 +13,19 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTimeout } from "@/hooks/useTimers";
 import { downloadFile } from "@/lib/downloadFile";
 import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
 import { stopsLoadingInApp } from "@/lib/mobile/saveInApp";
+import { useSettledSessionAuthority } from "@/providers/SessionAuthorityBoundary";
 import { fileSaveSignal } from "@/stores/fileSaveStore";
 
 /** Set before the fresh sign-in so the download continues on return. It holds
- * only a timestamp and whether the one retry has happened, and expires with
- * the sign-in window. */
+ * only who asked, a timestamp and whether the one retry has happened, and
+ * expires with the sign-in window. */
 export const PENDING_EXPORT_KEY = STORAGE_KEYS.privacyPendingExport.key;
 const PENDING_EXPORT_TTL_MS = 10 * 60_000;
-type PendingExport = { at: number; retried: boolean };
+type PendingExport = { userId: string | undefined; at: number; retried: boolean };
 
 function writePendingExport(value: PendingExport | null): void {
   try {
@@ -35,8 +37,8 @@ function writePendingExport(value: PendingExport | null): void {
 }
 
 /** The intent to retry once after returning from the sign-in. A retried or
- * expired intent is discarded. */
-function claimPendingExport(): boolean {
+ * expired intent, and one of another account, is discarded. */
+function claimPendingExport(userId: string): boolean {
   let pending: PendingExport | null = null;
   try {
     pending = JSON.parse(window.sessionStorage.getItem(PENDING_EXPORT_KEY) ?? "null");
@@ -44,7 +46,11 @@ function claimPendingExport(): boolean {
     pending = null;
   }
   const age = pending && Number.isFinite(pending.at) ? Date.now() - pending.at : Number.NaN;
-  if (!pending || pending.retried || !(age >= 0 && age <= PENDING_EXPORT_TTL_MS)) {
+  if (
+    pending?.userId !== userId ||
+    pending.retried ||
+    !(age >= 0 && age <= PENDING_EXPORT_TTL_MS)
+  ) {
     writePendingExport(null);
     return false;
   }
@@ -87,6 +93,7 @@ async function saveResponse(response: Response, signal: AbortSignal): Promise<vo
  */
 export function usePrivacyData() {
   const t = useTranslations("account");
+  const userId = useSettledSessionAuthority().data?.user.id;
   const [requests, setRequests] = useState<PrivacyRequestView[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -128,9 +135,10 @@ export function usePrivacyData() {
       setError(null);
       const signal = fileSaveSignal();
       try {
-        const response = await requestPrivacyExport("access_and_portability");
+        const response = await requestPrivacyExport("access_and_portability", { signal });
         if (response.status === 401) {
           const body = (await response.json().catch(() => null)) as { code?: string } | null;
+          signal.throwIfAborted();
           if (body?.code === FRESH_SIGN_IN_REQUIRED) {
             if (retry) {
               // The new sign-in was not enough, usually because it skipped
@@ -141,13 +149,14 @@ export function usePrivacyData() {
             }
             // A new interactive sign-in proves the request; the export then
             // continues once when this page loads again.
-            writePendingExport({ at: Date.now(), retried: false });
+            writePendingExport({ userId, at: Date.now(), retried: false });
             window.location.assign("/auth/privacy");
             return;
           }
         }
         if (response.status === 409 || response.status === 503) {
           const body = (await response.json().catch(() => null)) as { code?: string } | null;
+          signal.throwIfAborted();
           let message: string | undefined;
           if (body?.code === SUBJECT_LOCATOR_CONFLICT)
             message = t("privacyData.exportContactOperator");
@@ -162,8 +171,11 @@ export function usePrivacyData() {
         }
         if (!response.ok) throw new Error("export failed");
         await saveResponse(response, signal);
+        signal.throwIfAborted();
         if (retry) writePendingExport(null);
       } catch {
+        // The next session may have an export of its own to continue.
+        if (signal.aborted) return;
         if (retry) writePendingExport(null);
         if (mounted.current) setError(t("privacyData.exportFailed"));
       } finally {
@@ -173,12 +185,17 @@ export function usePrivacyData() {
         }
       }
     },
-    [load, t],
+    [load, t, userId],
   );
 
-  useEffect(() => {
-    if (claimPendingExport()) void download(true);
-  }, [download]);
+  // Not before the session is known: its arrival mounts the page again and
+  // would cancel the export. The timer outlasts Strict Mode's second mount.
+  useTimeout(
+    () => {
+      if (userId && claimPendingExport(userId)) void download(true);
+    },
+    userId ? 0 : null,
+  );
 
   const withdraw = async (request: PrivacyRequestView) => {
     setBusy(request.id);

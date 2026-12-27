@@ -220,6 +220,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
   const files = new FileSaveController({
     native: nativeFileSave(),
     isAppActive: options.isAppActive,
+    isCurrent: (nonce, generation) => shell.registry.isCurrent(nonce, generation),
     send,
   });
 
