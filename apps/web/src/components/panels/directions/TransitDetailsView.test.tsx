@@ -347,6 +347,48 @@ it.each([
   if (instance !== "otp") expect(markup).not.toContain("wheelchairNotSupported");
 });
 
+it("tells which rides may refuse the bike that comes along, and nothing without one", () => {
+  const itinerary = makeItinerary([undefined]);
+  itinerary.instance = "mo";
+  nth(itinerary.legs, 0).bikesAllowed = false;
+  const markup = () =>
+    renderToStaticMarkup(
+      <TransitDetailsView
+        itinerary={itinerary}
+        originLabel="A"
+        destinationLabel="B"
+        onBack={() => {}}
+      />,
+    );
+  expect(markup()).not.toContain("bikes");
+  itinerary.invalidRequirements = ["bikeTransport"];
+  expect(markup()).toContain("bikesUnconfirmed");
+  expect(markup()).not.toContain("requirementsContradicted");
+  itinerary.instance = "otp";
+  expect(markup()).toContain("bikesNotSupported");
+  expect(markup()).toContain("requirementsContradicted");
+});
+
+it("names the platform a ride arrives at where the walk to the next one starts", () => {
+  const itinerary = makeItinerary([undefined, undefined, undefined]);
+  const [arriving, walk, leaving] = itinerary.legs;
+  if (!arriving || !walk || !leaving) throw new Error("Missing leg");
+  Object.assign(arriving.to, { platformCode: "4" });
+  Object.assign(walk, { mode: "walking", route: undefined, tripId: undefined });
+  Object.assign(leaving.from, { platformCode: "11" });
+  render(
+    <TransitDetailsView
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      onBack={() => {}}
+    />,
+  );
+  const row = (stop: string) => screen.getByText(stop).parentElement;
+  expect(row("From 1")).toHaveTextContent("From 1platform 4");
+  expect(row("From 2")).toHaveTextContent("From 2platform 11");
+});
+
 it("names the place where the car stays, which the planner leaves unnamed", () => {
   const itinerary = makeItinerary([undefined, undefined, undefined]);
   const [drive, walk] = itinerary.legs;

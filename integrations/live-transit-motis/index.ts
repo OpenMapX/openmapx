@@ -20,6 +20,7 @@ import { splitLineName } from "@openmapx/mobility-core/line-name";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { wrapMotisWithFeedAttribution } from "@openmapx/mobility-core/motis-contributors";
+import { motisTrack } from "@openmapx/mobility-core/motis-platform";
 import { getMotisVehicleRadar } from "@openmapx/mobility-core/motis-radar";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import { motisScheduledJourney, motisTrainNumber } from "@openmapx/mobility-core/scheduled-journey";
@@ -103,7 +104,7 @@ function deltaFromItinerary(
 
   const scheduledAt = place?.scheduledDeparture ?? place?.scheduledArrival;
   const actualAt = place?.departure ?? place?.arrival;
-  const platform = place?.track ?? undefined;
+  const platform = motisTrack(place?.stopId, place?.track);
   const stopCancelled = place?.cancelled ?? false;
   const legCancelled = leg?.cancelled ?? false;
   const canceled = stopCancelled || legCancelled;
