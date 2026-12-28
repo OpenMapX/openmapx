@@ -17,7 +17,6 @@ import {
   formatMeasurementDistance,
   routeColor,
   safeHref,
-  tzOffsetLabel,
   useSettingsStore,
 } from "@openmapx/core";
 import type { TransitLegCapture } from "@openmapx/core/navigation";
@@ -62,7 +61,7 @@ import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { additionalCredits } from "@/lib/attributionCredits";
 import { trainLabel } from "@/lib/trainLabel";
-import { legTransitTime } from "@/lib/transitTime";
+import { legTransitTime, transitClockText } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
 import { getBikeStatus, getWheelchairStatus, unconfirmedBikeRides } from "./transitAccessibility";
 
@@ -335,8 +334,6 @@ export function TransitLegTimeline({
   destinationLabel,
   selectedAttributions,
   consolidated = false,
-  originTimeZone = null,
-  destinationTimeZone = null,
   onStopClick,
   onOpenLeg,
   onSelectItinerary,
@@ -352,8 +349,6 @@ export function TransitLegTimeline({
   selectedAttributions: Attribution[];
   /** Navigation already credits the exact set of displayed legs and stops. */
   consolidated?: boolean;
-  originTimeZone?: string | null;
-  destinationTimeZone?: string | null;
   /** Opens a stop; without it the stops are plain text. */
   onStopClick?: (place: TripLeg["from"]) => void;
   /** Opens a ride's departures; without it the line name is plain text. */
@@ -574,7 +569,15 @@ export function TransitLegTimeline({
                       </Typography>
                       {leg.alternatives.map((alt, alternativeIndex) => {
                         const candidate = composeTransitAlternative(itinerary, i, alternativeIndex);
-                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${fmt.time(alt.startTime, originTimeZone && tzOffsetLabel(new Date(alt.startTime), originTimeZone) ? { timeZone: originTimeZone } : undefined)} – ${fmt.time(alt.endTime, destinationTimeZone && tzOffsetLabel(new Date(alt.endTime), destinationTimeZone) ? { timeZone: destinationTimeZone } : undefined)}`;
+                        // Compact departures omit the alternative's stops. Use the
+                        // original ride, including any stay-on-board continuation.
+                        let last = i;
+                        while (legs[last + 1]?.interlineWithPrevious) last++;
+                        const from = alt.legs?.find((l) => l.route)?.from ?? leg.from;
+                        const to = alt.legs?.findLast((l) => l.route)?.to ?? legs[last]?.to;
+                        const departure = transitClockText(fmt.time, alt.startTime, from);
+                        const arrival = transitClockText(fmt.time, alt.endTime, to);
+                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${departure} – ${arrival}`;
                         return candidate && onSelectItinerary ? (
                           <Button
                             key={`${alt.tripId}:${alt.routeShortName}:${alt.startTime}:${alt.endTime}`}
