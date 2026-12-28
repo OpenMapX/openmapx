@@ -29,6 +29,7 @@
     "done": "Fertig",
     "arrived": "Sie haben Ihr Ziel erreicht",
     "recenter": "Zentrieren",
+    "parkedHere": "Hier geparkt?",
     "in": "In {distance}",
     "now": "Jetzt",
     "rerouting": "Route wird neu berechnet…",

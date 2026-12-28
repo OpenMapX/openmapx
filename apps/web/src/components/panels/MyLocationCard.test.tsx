@@ -1,5 +1,6 @@
 import { PANEL, useDirectionsStore, useSidebarStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { publishMapObstruction } from "@/lib/mapObstructions";
 import { nth, render, screen, userEvent, waitFor } from "@/test";
 
 const state = vi.hoisted(() => ({
@@ -37,6 +38,16 @@ describe("MyLocationCard", () => {
   it("shows the reverse-geocoded address", () => {
     render(<MyLocationCard coords={[6.6, 51.55]} onClose={() => {}} />);
     expect(screen.getByText("Am Kuhteich 42")).toBeInTheDocument();
+  });
+
+  it("stands in the middle of the map beside an open panel", ({ onTestFinished }) => {
+    onTestFinished(() => publishMapObstruction("sidebar", "left", null));
+    const { unmount } = render(<MyLocationCard coords={[6.6, 51.55]} onClose={() => {}} />);
+    expect(getComputedStyle(screen.getByRole("region")).left).toBe("calc(50% + 0px)");
+    unmount();
+    publishMapObstruction("sidebar", "left", 400);
+    render(<MyLocationCard coords={[6.6, 51.55]} onClose={() => {}} />);
+    expect(getComputedStyle(screen.getByRole("region")).left).toBe("calc(50% + 200px)");
   });
 
   it("falls back to coordinates when no address is known", () => {

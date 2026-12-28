@@ -29,6 +29,7 @@
     "done": "Done",
     "arrived": "You have arrived",
     "recenter": "Recenter",
+    "parkedHere": "Parked here?",
     "in": "In {distance}",
     "now": "Now",
     "rerouting": "Rerouting…",

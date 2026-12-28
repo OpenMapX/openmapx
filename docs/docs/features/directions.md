@@ -75,6 +75,8 @@ If you leave the route, OpenMapX tries to replan from your location and keeps th
 
 When you drive, a new route starts in your direction of travel if your device reports it and a road there allows it. With **Avoid closures and incidents** on, OpenMapX also looks for a route around a closure that appears ahead.
 
+If you end a drive within 1 km of its destination, OpenMapX offers to [save your parking spot and guide you on foot](./vehicles-and-parking.md#parking-near-your-destination) from there.
+
 ### Search for a stop along your route
 
 Use **Search along route** to look up to 25 km ahead. **By road** shows a detour calculated using your remaining itinerary. A straight-line estimate cannot establish road access. Check whether the entrance is known. **Add** replans from your current position and keeps your other stops in order.
