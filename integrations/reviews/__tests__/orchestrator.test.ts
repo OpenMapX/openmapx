@@ -272,6 +272,18 @@ describe("cacheKeyForSubject", () => {
     );
   });
 
+  it.each([
+    ["Кафе Уют", "Аптека Здоровье"],
+    ["東京 & 大阪", "東京 大阪"],
+    [`${"Bahnhof ".repeat(8)}Nord`, `${"Bahnhof ".repeat(8)}Ost`],
+  ])("separates %s from %s at the same point", (name, other) => {
+    const base = { lat: 55.7558, lng: 37.6173 };
+
+    expect(cacheKeyForSubject({ ...base, name })).not.toBe(
+      cacheKeyForSubject({ ...base, name: other }),
+    );
+  });
+
   it("normalizes OSM refs in cache keys", () => {
     const base = { lat: 50.7750682, lng: 6.0877905, name: "Frittenwerk" };
 

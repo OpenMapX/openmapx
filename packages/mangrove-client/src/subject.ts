@@ -158,6 +158,14 @@ export function normalizeOsmElementRef(value: string | undefined): string | unde
 }
 
 /**
+ * Accents, the vowel points Arabic and Hebrew usually leave out, and the dots
+ * of the Cyrillic ё. Any other such mark makes another word: かき and かぎ,
+ * ขาว and ข้าว, чаи and чай.
+ */
+const OPTIONAL_MARKS =
+  /([\p{Script=Latin}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}])\p{Diacritic}+|([\u0415\u0435])\u0308/gu;
+
+/**
  * Normalize a human-facing place name for conservative equality checks. This
  * is intentionally not fuzzy matching: nearby restaurants, cafes and shops can
  * share tokens, so substring matching would reintroduce review bleed.
@@ -165,11 +173,11 @@ export function normalizeOsmElementRef(value: string | undefined): string | unde
 export function normalizeMangrovePlaceName(value: string | undefined): string | undefined {
   const normalized = value
     ?.normalize("NFKD")
-    .replace(/\p{Diacritic}/gu, "")
+    .replace(OPTIONAL_MARKS, "$1$2")
     .toLowerCase()
     .replace(/&/g, " and ")
-    .replace(/['’`]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/['’`ʻʼ]/g, "")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
   return normalized || undefined;
