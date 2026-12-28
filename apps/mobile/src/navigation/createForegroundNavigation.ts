@@ -474,6 +474,7 @@ export async function createForegroundNavigation(
       groundNavigation: true,
       transitNavigation: true,
       transitActions: true,
+      followsTracks: true,
       backgroundLocation: true,
       localNotifications: notificationsGranted,
       speech: device.speechAvailable(),

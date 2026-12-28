@@ -49,6 +49,7 @@
     "waitingForGps": "Warte auf GPS-Signal…",
     "locationDenied": "Der Standortzugriff ist blockiert. Erlaube ihn im Browser und lade die Seite neu.",
     "estimatedPosition": "Kein GPS – geschätzte Position",
+    "offTrack": "{distance} neben dem Track",
     "walkTo": "Zu Fuß nach {place}",
     "ride": "{line} nach {to}",
     "towards": "Richtung {headsign}",
@@ -4425,8 +4426,13 @@
   },
   "importedFile": {
     "directions": "Route zum Start",
+    "follow": "Folgen",
+    "walking": "Zu Fuß",
+    "cycling": "Mit dem Rad",
     "remove": "Entfernen",
     "start": "Start von {name}",
+    "end": "Ende des Tracks",
+    "reverse": "Richtung umkehren",
     "track": "Track {number}",
     "more": "{count, plural, one {# weiteren Track anzeigen} other {# weitere Tracks anzeigen}}",
     "length": "Länge"

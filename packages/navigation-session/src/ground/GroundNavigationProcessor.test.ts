@@ -11,11 +11,13 @@ import {
   setRouteMatcherCounting,
 } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
-import { groundSessionFixture } from "../testing/groundFixture";
+import type { SessionEffect } from "../sessionStore";
+import { groundSessionFixture, groundSettingsFixture } from "../testing/groundFixture";
 import { nth } from "../testing/nth";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
+import { referenceRequestEffects } from "./groundReferences";
 
 const NOW = 1_700_000_100_000;
 
@@ -691,6 +693,36 @@ describe("GroundNavigationProcessor", () => {
     expect(mutation.effects).not.toContainEqual(
       expect.objectContaining({ kind: "request-reroute" }),
     );
+  });
+
+  it("keeps a track as it is and asks the server for nothing", () => {
+    const track = session("walking");
+    track.connectivity = "online";
+    Object.assign(track.payload.startPackage, {
+      followsTrack: true,
+      settings: groundSettingsFixture({ incidentAlerts: true, avoidIncidents: true }),
+    });
+    const effects: SessionEffect[] = [...referenceRequestEffects(track)];
+    let current = track;
+    const walk = (atMs: number, coords: [number, number]) => {
+      const fix = { coords, accuracy: 5, speed: 1.4, timestampMs: atMs };
+      const mutation = processor().processFixes(current, [fix], atMs);
+      effects.push(...(mutation.effects ?? []));
+      current = mutation.session;
+    };
+    walk(NOW, [8.69, 50.11]);
+    // A hundred metres beside the track for ten minutes.
+    for (let i = 1; i <= 120; i += 1) walk(NOW + i * 5_000, [8.69 + i * 0.0001, 50.111]);
+
+    expect(current.payload).toMatchObject({ offRoute: true, reroute: { status: "idle" } });
+    expect(current.payload.startPackage).toEqual(track.payload.startPackage);
+    expect(new Set(effects.map(({ kind }) => kind))).toEqual(
+      new Set(["publish-snapshot", "speak"]),
+    );
+    expect(effects.filter(({ kind }) => kind === "speak")).toHaveLength(1);
+
+    walk(NOW + 610_000, [8.702, 50.11]);
+    expect(current.payload.offRoute).toBe(false);
   });
 
   it("clears a failed reroute once the user is back on the route", () => {

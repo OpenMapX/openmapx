@@ -50,8 +50,9 @@ describe("buildGroundNavigationPackage", () => {
         { lng: 9, lat: 51, label: "Museum", place: { placeId: "osm:node/9" } },
       ],
     };
-    const built = buildGroundNavigationPackage(input({ journey, parkingLeg: true }));
-    expect(built).toMatchObject({ ok: true, startPackage: { journey, parkingLeg: true } });
+    const flags = { parkingLeg: true, followsTrack: true };
+    const built = buildGroundNavigationPackage(input({ journey, ...flags }));
+    expect(built).toMatchObject({ ok: true, startPackage: { journey, ...flags } });
     expect(
       buildGroundNavigationPackage(input({ journey: { ...journey, token: "private" } })).ok,
     ).toBe(false);

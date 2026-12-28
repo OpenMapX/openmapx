@@ -300,6 +300,7 @@ web-to-native:session.prepare/startPackage/|0/journey?/transit?/transferBuffer {
 web-to-native:session.prepare/startPackage/|0/journey?/transit?/requireBikeTransport {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|0/journey?/transit?/deutschlandticketOnly {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|0/parkingLeg? {"type":"boolean"}
+web-to-native:session.prepare/startPackage/|0/followsTrack? {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|0/mode {"enum":["driving","walking","cycling","motorcycle"],"type":"string"}
 web-to-native:session.prepare/startPackage/|0/destinationWaypoints {"maxItems":64,"minItems":1,"type":"array"}
 web-to-native:session.prepare/startPackage/|0/destinationWaypoints/[] {"maxItems":2,"minItems":2,"type":"array"}
@@ -687,6 +688,7 @@ web-to-native:session.replace/startPackage/|0/journey?/transit?/transferBuffer {
 web-to-native:session.replace/startPackage/|0/journey?/transit?/requireBikeTransport {"type":"boolean"}
 web-to-native:session.replace/startPackage/|0/journey?/transit?/deutschlandticketOnly {"type":"boolean"}
 web-to-native:session.replace/startPackage/|0/parkingLeg? {"type":"boolean"}
+web-to-native:session.replace/startPackage/|0/followsTrack? {"type":"boolean"}
 web-to-native:session.replace/startPackage/|0/mode {"enum":["driving","walking","cycling","motorcycle"],"type":"string"}
 web-to-native:session.replace/startPackage/|0/destinationWaypoints {"maxItems":64,"minItems":1,"type":"array"}
 web-to-native:session.replace/startPackage/|0/destinationWaypoints/[] {"maxItems":2,"minItems":2,"type":"array"}
@@ -1132,6 +1134,7 @@ native-to-web:native.hello/capabilities {"type":"object"}
 native-to-web:native.hello/capabilities/groundNavigation {"type":"boolean"}
 native-to-web:native.hello/capabilities/transitNavigation {"type":"boolean"}
 native-to-web:native.hello/capabilities/transitActions? {"type":"boolean"}
+native-to-web:native.hello/capabilities/followsTracks? {"type":"boolean"}
 native-to-web:native.hello/capabilities/backgroundLocation {"type":"boolean"}
 native-to-web:native.hello/capabilities/localNotifications {"type":"boolean"}
 native-to-web:native.hello/capabilities/speech {"type":"boolean"}
@@ -1185,6 +1188,7 @@ native-to-web:snapshot.update/snapshot/|0/alternatives? {"type":"array"}
 native-to-web:snapshot.update/snapshot/|0/alternatives?/[] {"propertyNames":{"type":"string"},"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/routeProvider? {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/parkingLeg? {"type":"boolean"}
+native-to-web:snapshot.update/snapshot/|0/followsTrack? {"type":"boolean"}
 native-to-web:snapshot.update/snapshot/|0/journey? {"strict":true,"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/journey?/version {"const":2,"type":"number"}
 native-to-web:snapshot.update/snapshot/|0/journey?/mode {"enum":["driving","walking","cycling","motorcycle","transit"],"type":"string"}
@@ -1407,6 +1411,7 @@ native-to-web:refused-hello/payload/capabilities {"type":"object"}
 native-to-web:refused-hello/payload/capabilities/groundNavigation {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/transitNavigation {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/transitActions? {"type":"boolean"}
+native-to-web:refused-hello/payload/capabilities/followsTracks? {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/backgroundLocation {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/localNotifications {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/speech {"type":"boolean"}

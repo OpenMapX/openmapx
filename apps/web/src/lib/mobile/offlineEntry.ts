@@ -117,6 +117,11 @@ function showGuidance() {
   let cue = navigation.waitingForGps;
   if (view.status === "arrived") cue = navigation.arrived;
   else if (view.weakGps && !view.coasting) cue = navigation.weakGps;
+  else if (view.offRoute && view.followsTrack && progress)
+    cue = navigation.offTrack.replace(
+      "{distance}",
+      formatMeasurementDistance(progress.deviationMeters, units, locale),
+    );
   else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
   else if (progress && view.route?.steps) {
     const { currentStepIndex, distanceToNextManeuver } = progress;
