@@ -1063,6 +1063,48 @@ describe("runEvPlan", () => {
     expect(nth(result.stops, 0).attributions).toEqual([{ sourceId: "b-src", name: "B" }]);
   });
 
+  it.each([
+    ["JPY", "JPY", 500.6, 501],
+    ["JPY", "EUR", 500.6, 501],
+    ["KWD", "KWD", 1.234, 1.234],
+    ["KWD", "EUR", 1.234, 1.234],
+  ] as const)(
+    "uses the same precision for a %s stop and the trip total in %s",
+    async (currency, homeCurrency, price, amount) => {
+      const tariff: EnergyTariff = {
+        ...energyTariff("flat", 0, currency),
+        elements: [{ components: [{ type: "flat", price }] }],
+      };
+      const ctx = fakeCtx({
+        getIntegrationsByDomain: chargingDomain(
+          sitesProvider([chargingSite({ tariffs: [tariff] })]),
+        ),
+      });
+      const result = await runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicleId: "tesla:model_3:2024:model_3_long_range",
+          socStartPct: 40,
+          avoidClosures: false,
+          homePricePerKwh: 0,
+          homeCurrency,
+        },
+      );
+      expect(result.stops).toHaveLength(1);
+      expect(nth(result.stops, 0).estimatedCost).toEqual({ currency, amount });
+      const total = result.totals.estimatedCost;
+      expect(currency === homeCurrency ? total : total?.otherCurrencies?.[0]).toMatchObject({
+        currency,
+        amount,
+      });
+    },
+  );
+
   it("a stop's estimated cost is rounded to cents", async () => {
     const site = chargingSite({ tariffs: [energyTariff("odd", 0.3917)] });
     const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });

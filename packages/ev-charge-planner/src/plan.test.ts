@@ -1546,6 +1546,28 @@ describe("estimateSessionCost", () => {
     expect(estimateSessionCost(untyped, pickOn(untyped), facts())).not.toHaveProperty("tariffType");
   });
 
+  it("does not choose a cheapest rate by comparing bare amounts in different currencies", () => {
+    const eur = tariff("euro", [energy(0.5)], { type: "ad_hoc" });
+    const yen = tariff("yen", [energy(40)], { type: "ad_hoc", currency: "JPY" });
+    const s = site("s", 1, { tariffs: [eur, yen] });
+    expect(estimateSessionCost(s, pickOn(s), facts())).toBeNull();
+  });
+
+  it("only compares the currencies of tariffs available for this charge", () => {
+    const s = site("s", 1, {
+      tariffs: [
+        tariff("member", [energy(0.1)], { type: "member", currency: "CHF" }),
+        tariff("night", [energy(0.2, { startTime: "20:00" })], { currency: "USD" }),
+        tariff("day", [energy(0.5)], { type: "ad_hoc" }),
+      ],
+    });
+    expect(estimateSessionCost(s, pickOn(s), facts())).toMatchObject({
+      tariffId: "day",
+      currency: "EUR",
+      amount: 10,
+    });
+  });
+
   it("the card's tariff summary is the costed tariff, not the first", () => {
     const base = site("s", 1);
     const s: ChargingSite = {

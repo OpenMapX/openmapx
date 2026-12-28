@@ -677,12 +677,8 @@ function evPlanCacheKey(
 }
 
 /**
- * Whole-trip cost: known public sessions priced by their own tariff, and all
- * other energy (home + any unpriced public kWh) valued at the home tariff.
- * Public sessions priced in a currency other than `homeCurrency` are NOT
- * FX-converted (we have no rates) — they're reported separately in
- * `otherCurrencies` instead of being dropped from the estimate. Null when no
- * home price is given.
+ * A trip needs a home price and a price for every charging stop. Keep the
+ * public charges in their own currencies, with a separate total for each.
  */
 function estimateTripCost(
   plan: {
@@ -721,13 +717,13 @@ function estimateTripCost(
       );
     }
   }
-  const otherKwh = Math.max(0, plan.totalEnergyKwh - pricedKwh); // home + unpriced public, at home price
+  const otherKwh = Math.max(0, plan.totalEnergyKwh - pricedKwh);
   const amount = otherKwh * homePricePerKwh + homeCurrencyPublicCost;
   const otherCurrencies = [...foreign.entries()]
-    .map(([currency, amt]) => ({ currency, amount: Math.round(amt * 100) / 100 }))
+    .map(([currency, amt]) => ({ currency, amount: roundToMinorUnit(amt, currency) }))
     .sort((a, b) => a.currency.localeCompare(b.currency));
   return {
-    amount: Math.round(amount * 100) / 100,
+    amount: roundToMinorUnit(amount, homeCurrency),
     currency: homeCurrency,
     homeKwh: Math.round(otherKwh * 10) / 10,
     publicKwh: Math.round(pricedKwh * 10) / 10,
