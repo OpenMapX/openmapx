@@ -104,6 +104,10 @@ export interface ValidateOutcome extends FeedStateKey {
  */
 export const FEED_STATE_BATCH_SIZE = 500;
 
+function feedKey({ region, name }: FeedStateKey): string {
+  return `${region}\u0000${name}`;
+}
+
 /**
  * Deduplicate records keyed on `(region, name)` keeping the last entry for each
  * key so a multi-row `ON CONFLICT DO UPDATE` statement never targets the same
@@ -112,7 +116,7 @@ export const FEED_STATE_BATCH_SIZE = 500;
 function deduplicateByFeedKey<T extends FeedStateKey>(items: readonly T[]): T[] {
   const byKey = new Map<string, T>();
   for (const item of items) {
-    byKey.set(`${item.region}\u0000${item.name}`, item);
+    byKey.set(feedKey(item), item);
   }
   return [...byKey.values()];
 }
@@ -243,37 +247,33 @@ export async function recordValidateOutcome(outcome: ValidateOutcome): Promise<v
 }
 
 /**
- * Batched equivalent of {@link recordValidateOutcome}. Scrubs validation
- * messages, deduplicates duplicate `(region, name)` keys (last entry wins),
- * resets `consecutive_failures` to 0 on success, and atomically increments it
- * on failure in bounded multi-row chunks.
+ * Batched equivalent of {@link recordValidateOutcome} in bounded multi-row
+ * chunks. A feed with several archives has several outcomes, written as one row
+ * with the result of recording them in order: after a success, the failures that
+ * follow it are the new count; without one, they are atomically added.
  */
 export async function recordValidateOutcomes(outcomes: readonly ValidateOutcome[]): Promise<void> {
   if (outcomes.length === 0) return;
-  const deduped = deduplicateByFeedKey(outcomes);
+  const feeds = new Map<string, { last: ValidateOutcome; failures: number; reset: boolean }>();
+  for (const outcome of outcomes) {
+    const earlier = feeds.get(feedKey(outcome));
+    feeds.set(feedKey(outcome), {
+      last: outcome,
+      failures: outcome.ok ? 0 : (earlier?.failures ?? 0) + 1,
+      reset: outcome.ok || earlier?.reset === true,
+    });
+  }
   const succeeded: Array<FeedStateKey & FeedStateValues> = [];
   const failed: Array<FeedStateKey & FeedStateValues> = [];
-  for (const outcome of deduped) {
-    const validationMessage = scrubSecretsOptional(outcome.message) ?? null;
-    if (outcome.ok) {
-      succeeded.push({
-        region: outcome.region,
-        name: outcome.name,
-        validationStatus: "ok",
-        validationMessage,
-        consecutiveFailures: 0,
-        status: "active",
-      });
-    } else {
-      failed.push({
-        region: outcome.region,
-        name: outcome.name,
-        validationStatus: "error",
-        validationMessage,
-        status: "failed",
-        consecutiveFailures: 1,
-      });
-    }
+  for (const { last, failures, reset } of feeds.values()) {
+    (reset ? succeeded : failed).push({
+      region: last.region,
+      name: last.name,
+      validationStatus: last.ok ? "ok" : "error",
+      validationMessage: scrubSecretsOptional(last.message) ?? null,
+      status: last.ok ? "active" : "failed",
+      consecutiveFailures: failures,
+    });
   }
   for (const chunk of chunkItems(succeeded, FEED_STATE_BATCH_SIZE)) {
     await withTimeout((tx) =>
@@ -291,7 +291,7 @@ export async function recordValidateOutcomes(outcomes: readonly ValidateOutcome[
         validationStatus: sql`excluded.validation_status`,
         validationMessage: sql`excluded.validation_message`,
         status: sql`excluded.status`,
-        consecutiveFailures: sql`${feedState.consecutiveFailures} + 1`,
+        consecutiveFailures: sql`${feedState.consecutiveFailures} + excluded.consecutive_failures`,
       }),
     );
   }
