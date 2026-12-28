@@ -89,8 +89,12 @@ notice text is reproduced on the `/licenses` page.
 
 ## Contributing and relicensing
 
-You retain ownership of your work. The [individual CLA](CLA.md) allows the steward to sublicense and relicense it, including on proprietary terms. Recipients get copyright permissions from the applicable distribution license. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material.
+You keep ownership. The [individual CLA](CLA.md) lets the steward license contributions commercially, including through distributors and resellers. Your rights as a user come from the applicable distribution license. The separate patent grant in Section 3 has its own scope. Independent authority to set project licensing or relicense contributions separately on proprietary terms can pass only to a successor that takes on the same obligations in writing.
 
-Under [v3’s open-source commitment](CLA.md#open-source-commitment), the steward must publish the source of the parts they use, free of charge, under each component’s license at submission. For example, a patch to an Apache-2.0 library must remain available under Apache-2.0 even if the steward also licenses it as part of a proprietary product. A public source archive can satisfy this duty. The commitment covers the contributor’s work and leaves all obligations under the distribution licenses intact.
+Under [v3’s open-source commitment](CLA.md#open-source-commitment), the steward must publish the contributed source they use, even for an unmerged patch used in a hosted service. The public copy must be free, under the steward’s control and usable with its public base. An integrated public revision covers only the material it contains. The promise covers the contributed work and leaves obligations under other licenses intact. It does not guarantee that future versions or private features will be open source.
+
+The applicable notices at submission determine the license for each part. For example, an Apache-2.0 library patch stays available under Apache-2.0. Third-party material inside the same directory keeps its own terms. The source must stay available during the uses listed in Section 2 and for at least three years after the last non-open-source grant covering it. Section 2 specifies when the steward must suspend licensing, distribution and hosting until publication or restoration.
+
+Signing v3 extends the steward’s promises to previously accepted contributions going forward. Earlier grants stay intact. As project policy, the steward follows the same publication, availability and succession commitments for previously accepted work from contributors who have not signed v3. This policy does not sign an agreement for anyone.
 
 See [how to sign](CONTRIBUTING.md#licensing-and-the-cla) and [how project decisions are made](CONTRIBUTING.md#project-governance).

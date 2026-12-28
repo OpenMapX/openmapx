@@ -1,5 +1,9 @@
 <!-- Use a Conventional Commit title. See CONTRIBUTING.md, CLA.md and LICENSING.md. For security fixes, follow SECURITY.md before opening a public PR. Combine or omit sections that do not apply. -->
 
+[CLA v3](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#licensing-and-the-cla) · Sign once per repository and version. After signing, you accept v3 separately for each change you voluntarily submit for inclusion. Opening a PR alone does not sign it.
+
+<!-- List co-authors and third-party material with sources and licenses. Before applying a reviewer’s suggestion, get their explicit submission and signature. If reopened, each contributor should identify and confirm their resubmitted work under v3 in a comment. -->
+
 ## What changed and why
 
 <!-- Explain the problem and what someone can observe after this change. Update affected instructions and remove obsolete steps. -->

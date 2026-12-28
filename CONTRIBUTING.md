@@ -254,19 +254,30 @@ Branches do not have to be updated after every merge to `main`. Choose **Merge w
 
 OpenMapX uses a two-license split: the product is AGPL-3.0-or-later and the reusable libraries are Apache-2.0. See [LICENSING.md](LICENSING.md) for the full breakdown.
 
-Read the [individual Contributor License Agreement v3](CLA.md) before signing. You keep ownership and your moral rights. You can discuss an idea, review a PR or share a draft design without signing. The agreement covers original material you intentionally submit for inclusion as a change in a PR.
+Read the [individual Contributor License Agreement v3](CLA.md) before signing. You keep ownership and your moral rights. You can discuss an idea, share a draft or review a PR without signing. Tell us when a draft is ready for inclusion.
 
-The steward may also license your work on proprietary terms. [Section 2](CLA.md#open-source-commitment) requires the steward to publish the contributed source under the license that applied to the component when you submitted the change. Publication is due at the first merge, distribution, license grant or use in a network service. This applies even if the PR never merges.
+The steward may license your work commercially, including under proprietary terms. [Section 2](CLA.md#open-source-commitment) requires the steward to publish the contributed source by the first merge, distribution, license grant or external network use, even for an unmerged PR. It protects the material used. Private adaptations can stay private where the applicable licenses allow.
 
-When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/0efcfc14e4b58218330a27382cef955dbcda90e4/agreements/v3.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
+### Signing once
+
+When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/e1a1d7a218d15dac8ad9bd14ceda5230350df218/agreements/v3.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
 
 ```text
-I have read and agree to the OpenMapX CLA v3 (24259520e010).
+I have read and agree to the OpenMapX CLA v3 (5e86451923a3).
 ```
 
-Your comment and signature record are public. Sign once per repository and version. Signing covers your contributions in PRs open when you sign and later submissions under that version. Earlier grants and signatures stay with their own versions. If you have an open PR when v3 takes effect, sign v3 before merge even if the old check is green. If the check stays red, comment `recheck` or ask the maintainer for help.
+Your comment and signature record are public. Sign once per repository and version. Opening a PR alone does not sign the CLA. Signing covers intentional submissions in your open PRs, subject to the reopening rule below. Each change you voluntarily submit for inclusion afterwards, including later commits, separately accepts these terms for that change. You never commit to future work.
 
-List co-authors and identify third-party material, its source, license and attribution. If your employer holds rights, obtain permission first. Contact the maintainer before submitting work that needs a corporate agreement.
+If you signed an earlier version, sign v3 before an open PR merges, even if its old check is green. If the check stays red, comment `recheck` or ask the maintainer for help.
+
+Earlier signatures stay with their own agreements. Once you sign publicly, earlier versions no longer apply between you and the steward to later submissions or communications. The steward will no longer rely on earlier moral-rights waivers, including for pending and previously accepted work. From your v3 signature, the steward also owes you the publication, availability and succession promises for your previously accepted work. You grant no new rights over that work.
+
+### Whose work is in the PR?
+
+- List co-authors and identify third-party material, its source, license, attribution and restrictions. Obtain any employer permission first. Contact the maintainer before submitting work that needs a corporate agreement.
+- Before applying someone’s review suggestion, ask them to submit the change themselves or link the exact suggestion in a PR comment and explicitly submit it under v3. They also need a signature. If the bot cannot see a co-author or reviewer, ask them for a commit under their own account or a separate PR.
+- If a PR was closed without merging, confirm in the reopened PR which work you resubmit under v3, or send a new PR. Each contributor must do this for their work, even if someone else reopened the PR. An existing v3 signature still counts.
+- For a confidential security fix, follow [SECURITY.md](SECURITY.md). Even for an emailed patch, record your acceptance privately with the steward before use. Identify the fix, the archived agreement and the public revision you started from. Agree on any disclosure delay in writing.
 
 ## Reporting security issues
 
