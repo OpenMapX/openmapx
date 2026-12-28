@@ -457,7 +457,6 @@ it.each([
     "openseamap",
     "https://depth.openseamap.org/geoserver/openseamap/wms?service=WMS&request=GetCapabilities",
   ],
-  ["overlay-nautical", "openseamap", "https://harbour.openseamap.org/getHarbours.php"],
   [
     "overlay-nautical",
     "gebco",

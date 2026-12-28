@@ -8,6 +8,7 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef } from "react";
 import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
@@ -23,6 +24,7 @@ import { useContributorResolver } from "@/integration-api/overlay/useContributor
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import type { HarborCollection, HarborType } from "./harbors";
 import { useNauticalStore } from "./store";
 
 const SEAMARK_SOURCE = "openmapx-nautical-seamark-source";
@@ -46,14 +48,16 @@ const HARBOR_LABEL_LAYER = "openmapx-nautical-harbor-labels";
 const STATION_SOURCE = "openmapx-nautical-station-source";
 const STATION_CIRCLE_LAYER = "openmapx-nautical-station-circles";
 const STATION_LABEL_LAYER = "openmapx-nautical-station-labels";
-/** Harbours and stations are neither drawn nor requested below this zoom. */
-const MARKER_MIN_ZOOM = 6;
+/** Markers are neither drawn nor requested below these zooms. */
+const STATION_MIN_ZOOM = 6;
+/** OpenStreetMap does not rank harbours, so all of them are drawn from here on. */
+const HARBOR_MIN_ZOOM = 9;
 /** Every layer this overlay adds, top-most first, and the sources they read. */
 const OWNED_LAYERS = [
   STATION_LABEL_LAYER,
   STATION_CIRCLE_LAYER,
-  HARBOR_LABEL_LAYER,
   HARBOR_ICON_LAYER,
+  HARBOR_LABEL_LAYER,
   SEAMARK_LAYER,
   KARTVERKET_LAYER,
   NOAA_LAYER,
@@ -157,58 +161,41 @@ function bboxIntersectsNorwayWaters(map: maplibregl.Map): boolean {
   );
 }
 
-/**
- * Per-type harbor marker images. Each is a 36×36 SVG (rendered 2× for retina)
- * containing a colored circle and a white MUI-style icon centered inside.
- * The marker design mirrors the host-app `CategoryResultMarkers` pattern.
- */
+/** The paths of the Material icons Anchor, Sailing and Phishing. */
 const ANCHOR_PATH =
   "M17 15l1.55 1.55c-.96 1.69-3.33 3.04-5.55 3.37V11h3V9h-3V7.82C14.16 7.4 15 6.3 15 5c0-1.65-1.35-3-3-3S9 3.35 9 5c0 1.3.84 2.4 2 2.82V9H8v2h3v8.92c-2.22-.33-4.59-1.68-5.55-3.37L7 15l-4-3v3c0 3.88 4.92 7 9 7s9-3.12 9-7v-3l-4 3zM12 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1z";
 const SAILING_PATH =
-  "M3 13.5h6V21H3v-7.5zm12-2.5h-3V5l3 1V3l-3-1V0h-2v2L7 4v3l3-1v5H7l-1.5 3h13L17 11zm-2 7h-2v-3h2v3zM17 15l-1.5 3h-9l-1.5-3h12z";
-const FISH_PATH =
-  "M16.78 11.5c.74-.83 1.31-1.86 1.58-3-1.16-.61-2.5-.94-3.93-.94-2.96 0-5.59 1.49-6.94 3.75H4l-2-2v8l2-2h3.49C8.85 17.51 11.48 19 14.43 19c1.43 0 2.78-.33 3.93-.94-.27-1.14-.84-2.17-1.58-3 .39-.43.7-.93.92-1.48-.21-.55-.52-1.05-.92-1.48z";
+  "M11 13.5V2L3 13.5zm10 0C21 6.5 14.5 1 12.5 1c0 0 1 3 1 6.5s-1 6-1 6zm1 1.5H2c.31 1.53 1.16 2.84 2.33 3.73.65-.27 1.22-.72 1.67-1.23.73.84 1.8 1.5 3 1.5s2.27-.66 3-1.5c.73.84 1.8 1.5 3 1.5s2.26-.66 3-1.5c.45.51 1.02.96 1.67 1.23 1.17-.89 2.02-2.2 2.33-3.73m0 8v-2h-1c-1.04 0-2.08-.35-3-1-1.83 1.3-4.17 1.3-6 0-1.83 1.3-4.17 1.3-6 0-.91.65-1.96 1-3 1H2v2h1c1.03 0 2.05-.25 3-.75 1.89 1 4.11 1 6 0 1.89 1 4.11 1 6 0 .95.5 1.97.75 3 .75z";
+const FISHING_PATH =
+  "M19 9c0-1.3-.84-2.4-2-2.82V2h-2v4.18C13.84 6.6 13 7.7 13 9s.84 2.4 2 2.82V15c0 2.21-1.79 4-4 4s-4-1.79-4-4v-1h3L5 9v6c0 3.31 2.69 6 6 6s6-2.69 6-6v-3.18c1.16-.42 2-1.52 2-2.82m-3 1c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1";
 
-const HARBOR_TYPES = [
-  "marina",
-  "yacht_harbour",
-  "port",
-  "anchorage",
-  "fishing",
-  "harbour",
-] as const;
-type HarborType = (typeof HARBOR_TYPES)[number];
-
-const HARBOR_TYPE_STYLE: Record<HarborType, { color: string; path: string }> = {
-  marina: { color: "#1A73E8", path: SAILING_PATH },
-  yacht_harbour: { color: "#1A73E8", path: SAILING_PATH },
-  port: { color: "#475569", path: ANCHOR_PATH },
-  anchorage: { color: "#0F9D58", path: ANCHOR_PATH },
-  fishing: { color: "#F29900", path: FISH_PATH },
-  harbour: { color: "#475569", path: ANCHOR_PATH },
+const HARBOR_TYPE_STYLE: Record<HarborType, { color: string; path: string; labelKey: string }> = {
+  marina: { color: "#1A73E8", path: SAILING_PATH, labelKey: "harborMarina" },
+  anchorage: { color: "#0F9D58", path: ANCHOR_PATH, labelKey: "harborAnchorage" },
+  fishing: { color: "#F29900", path: FISHING_PATH, labelKey: "harborFishing" },
+  harbour: { color: "#475569", path: ANCHOR_PATH, labelKey: "harborGeneric" },
 };
+const HARBOR_TYPES = Object.keys(HARBOR_TYPE_STYLE) as HarborType[];
 
+/** A white icon in a coloured circle, 36 px wide and drawn at twice that for sharp screens. */
 function createHarborMarkerSvg(color: string, iconPath: string): string {
-  // 36×36 marker: colored circle, white stroke, MUI 24px icon centered.
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 36 36">
   <circle cx="18" cy="18" r="14" fill="${color}" stroke="white" stroke-width="2"/>
   <path d="${iconPath}" fill="white" transform="translate(6, 6)"/>
 </svg>`;
 }
 
-function harborImageId(type: HarborType): string {
-  return `openmapx-nautical-harbor-${type}`;
-}
+const HARBOR_IMAGE_PREFIX = "openmapx-nautical-harbor-";
 
 function loadHarborImage(map: maplibregl.Map, type: HarborType): Promise<void> {
-  const imageId = harborImageId(type);
+  const imageId = `${HARBOR_IMAGE_PREFIX}${type}`;
   return new Promise((resolve) => {
     if (map.hasImage(imageId)) {
       resolve();
       return;
     }
     const style = HARBOR_TYPE_STYLE[type];
-    const img = new Image(36, 36);
+    const img = new Image(72, 72);
     img.onload = () => {
       if (!map.hasImage(imageId)) map.addImage(imageId, img, { pixelRatio: 2 });
       resolve();
@@ -218,30 +205,12 @@ function loadHarborImage(map: maplibregl.Map, type: HarborType): Promise<void> {
   });
 }
 
-const HARBOR_ICON_IMAGE_EXPR = [
-  "match",
-  ["get", "type"],
-  "marina",
-  harborImageId("marina"),
-  "yacht_harbour",
-  harborImageId("yacht_harbour"),
-  "port",
-  harborImageId("port"),
-  "anchorage",
-  harborImageId("anchorage"),
-  "fishing",
-  harborImageId("fishing"),
-  harborImageId("harbour"),
-] as unknown as maplibregl.ExpressionSpecification;
-
 const HARBOR_ICON_SIZE_EXPR = [
   "interpolate",
   ["linear"],
   ["zoom"],
-  6,
+  HARBOR_MIN_ZOOM,
   0.4,
-  10,
-  0.55,
   14,
   0.75,
 ] as unknown as maplibregl.ExpressionSpecification;
@@ -301,6 +270,7 @@ export function NauticalLayer() {
   const { mapRef, mapReady, styleVersion } = mapContext;
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: OWNED_LAYERS, sourceIds: OWNED_SOURCES }));
   const env = useEnv();
+  const t = useTranslations("nautical");
 
   const layerVisible = useNauticalStore((s) => s.panelOpen && s.layerVisible);
   const resolve = useContributorResolver();
@@ -394,7 +364,7 @@ export function NauticalLayer() {
     const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/stations?${params.toString()}`;
     if (stationsFetchKeyRef.current === url) return;
     const request = beginStationRequest();
-    if (map.getZoom() < MARKER_MIN_ZOOM) {
+    if (map.getZoom() < STATION_MIN_ZOOM) {
       stationsFetchKeyRef.current = null;
       setStationsStatus("zoom");
       return;
@@ -433,11 +403,10 @@ export function NauticalLayer() {
     const map = mapRef.current;
     if (!map) return;
     const b = map.getBounds();
-    const zoom = Math.round(map.getZoom());
-    const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbors?south=${b.getSouth()}&north=${b.getNorth()}&west=${b.getWest()}&east=${b.getEast()}&zoom=${zoom}`;
+    const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbors?south=${b.getSouth()}&north=${b.getNorth()}&west=${b.getWest()}&east=${b.getEast()}`;
     if (harborsFetchKeyRef.current === url) return;
     const request = beginHarborRequest();
-    if (map.getZoom() < MARKER_MIN_ZOOM) {
+    if (map.getZoom() < HARBOR_MIN_ZOOM) {
       harborsFetchKeyRef.current = null;
       setHarborsStatus("zoom");
       return;
@@ -456,10 +425,10 @@ export function NauticalLayer() {
         fail();
         return;
       }
-      const data = (await res.json()) as GeoJSON.FeatureCollection;
+      const data = (await res.json()) as HarborCollection;
       if (!request.isCurrent()) return;
       publishHarborGeoJson([{ sourceId: HARBOR_SOURCE, data }]);
-      setHarborsStatus(data.features.length === 0 ? "empty" : null);
+      setHarborsStatus(data.partial ? "partial" : data.features.length === 0 ? "empty" : null);
     } catch {
       if (request.isCurrent()) fail();
     }
@@ -585,8 +554,8 @@ export function NauticalLayer() {
           // layer can be added before images resolve (MapLibre tolerates a missing
           // image by skipping the feature) so we kick off loads in parallel and
           // don't await them inside the sync handler.
-          for (const t of HARBOR_TYPES) {
-            void loadHarborImage(map, t);
+          for (const type of HARBOR_TYPES) {
+            void loadHarborImage(map, type);
           }
           if (!map.getLayer(HARBOR_ICON_LAYER)) {
             addLayerInSlot(
@@ -595,16 +564,16 @@ export function NauticalLayer() {
                 id: HARBOR_ICON_LAYER,
                 type: "symbol",
                 source: HARBOR_SOURCE,
-                minzoom: MARKER_MIN_ZOOM,
+                minzoom: HARBOR_MIN_ZOOM,
                 layout: {
-                  "icon-image": HARBOR_ICON_IMAGE_EXPR,
+                  "icon-image": ["concat", HARBOR_IMAGE_PREFIX, ["get", "type"]],
                   "icon-size": HARBOR_ICON_SIZE_EXPR,
+                  // The harbour of a town must not give way to the town's name.
                   "icon-allow-overlap": true,
-                  "icon-ignore-placement": false,
                 },
               },
               "overlay-markers",
-              5,
+              6,
             );
           }
           if (!map.getLayer(HARBOR_LABEL_LAYER)) {
@@ -620,14 +589,12 @@ export function NauticalLayer() {
                   "text-font": ["Noto Sans Bold"],
                   "text-size": 11,
                   "text-anchor": "top",
-                  "text-offset": [0, 1.2],
-                  "text-allow-overlap": false,
-                  "text-optional": true,
+                  "text-offset": [0, 1.6],
                 },
                 paint: labelPaint(darkRef.current),
               },
               "overlay-markers",
-              6,
+              5,
             );
           }
         } else {
@@ -649,7 +616,7 @@ export function NauticalLayer() {
                 id: STATION_CIRCLE_LAYER,
                 type: "circle",
                 source: STATION_SOURCE,
-                minzoom: MARKER_MIN_ZOOM,
+                minzoom: STATION_MIN_ZOOM,
                 paint: {
                   "circle-radius": STATION_RADIUS_EXPR,
                   "circle-color": STATION_COLOR_BY_RANK,
@@ -757,24 +724,22 @@ export function NauticalLayer() {
     onClick: ({ features }) => {
       const f = features[0];
       if (!f) return;
-      const props = f.properties as Record<string, string | number | undefined>;
-      const id = String(props.id ?? "").trim();
-      if (!id) return;
+      const { id, type, name } = f.properties as HarborCollection["features"][number]["properties"];
       // These layers render Point features; narrowing beats a cast, which
       // silently produced undefined coordinates for any other geometry.
       if (f.geometry.type !== "Point") return;
       const [lng, lat] = f.geometry.coordinates;
       if (lng === undefined || lat === undefined) return;
-      const name = String(props.name ?? `Harbour ${id}`);
-      const rawType = (props.type as string | undefined) ?? "harbour";
+      const kind = t(HARBOR_TYPE_STYLE[type].labelKey);
       const place = createPlace({
-        primaryScheme: "openseamap-harbour",
-        ids: { "openseamap-harbour": id },
-        name,
+        primaryScheme: "osm",
+        ids: { osm: id },
+        name: name ?? kind,
         address: "",
         coordinates: [lng, lat],
-        category: rawType.replace(/_/g, " "),
-        rawCategory: `nautical/${rawType}`,
+        category: type,
+        categoryLabel: kind,
+        rawCategory: `nautical/${type}`,
       });
       usePlaceStore.getState().setSelectedPlace(place);
       useSidebarStore.getState().openSidebar(PANEL.PLACE);

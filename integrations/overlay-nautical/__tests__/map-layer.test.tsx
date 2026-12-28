@@ -1,5 +1,14 @@
+import { usePlaceStore } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createFakeMap, createQueryWrapper, type FakeMap, nth, render } from "@/test";
+import {
+  act,
+  createFakeMap,
+  createQueryWrapper,
+  type FakeMap,
+  nth,
+  render,
+  renderedFeature,
+} from "@/test";
 
 let fake: FakeMap;
 const mapRef = {
@@ -181,5 +190,31 @@ describe("nautical marker status", () => {
     fake.state.zoom = 5.9;
     expect(await show()).toEqual({ harborsStatus: "zoom", stationsStatus: "zoom" });
     expect(fetch).not.toHaveBeenCalled();
+    fake.state.zoom = 8.9;
+    await act(async () => panTo(OSLOFJORD));
+    expect(useNauticalStore.getState()).toMatchObject({
+      harborsStatus: "zoom",
+      stationsStatus: "loading",
+    });
+  });
+});
+
+describe("harbour click", () => {
+  it.each([
+    [{ id: "way/1", type: "marina", name: "Olympiahafen" }, "Olympiahafen", "harborMarina"],
+    [{ id: "node/2", type: "anchorage" }, "nautical.harborAnchorage", "harborAnchorage"],
+  ])("opens the OpenStreetMap place of %o", (properties, name, label) => {
+    useNauticalStore.setState({ showHarbors: true });
+    render(<NauticalLayer />, { wrapper: createQueryWrapper() });
+    fake.setRenderedFeatures("openmapx-nautical-harbor-icons", [
+      renderedFeature({ geometry: { type: "Point", coordinates: [3, 53] }, properties }),
+    ]);
+    act(() => fake.emit("click", { point: { x: 0, y: 0 } }));
+    expect(usePlaceStore.getState().selectedPlace).toMatchObject({
+      id: `osm:${properties.id}`,
+      name,
+      categoryLabel: `nautical.${label}`,
+      coordinates: [3, 53],
+    });
   });
 });

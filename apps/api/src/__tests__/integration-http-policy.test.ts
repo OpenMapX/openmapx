@@ -131,14 +131,9 @@ describe("integration HTTP private-host policy", () => {
       "siriSxUnplannedEndpoint",
       "formationEndpoint",
     ].map((key) => ["transit-opentransportdata-ch", key]),
-    ...[
-      "seamarkTileBase",
-      "depthWmsUrl",
-      "gebcoWmsUrl",
-      "noaaWmsUrl",
-      "kartverketWmsUrl",
-      "harbourApiUrl",
-    ].map((key) => ["overlay-nautical", key]),
+    ...["seamarkTileBase", "depthWmsUrl", "gebcoWmsUrl", "noaaWmsUrl", "kartverketWmsUrl"].map(
+      (key) => ["overlay-nautical", key],
+    ),
   ])("retains the configured private endpoint for %s / %s", (id, key) => {
     const policy = integrationHttpPolicy(
       {

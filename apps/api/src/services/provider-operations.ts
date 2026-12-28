@@ -308,7 +308,6 @@ const sharedReads: [string, string, string, RegExp][] = [
   ["poi-search", "wikimedia-commons-logos", "commons.wikimedia.org", /^\/w\/api\.php$/],
   ["overlay-nautical", "openseamap", "tiles.openseamap.org", /^\/seamark\/\d+\/\d+\/\d+\.png$/],
   ["overlay-nautical", "openseamap", "depth.openseamap.org", /^\/geoserver\/openseamap\/wms$/],
-  ["overlay-nautical", "openseamap", "harbour.openseamap.org", /^\/getHarbours\.php$/],
   ["overlay-nautical", "gebco", "wms.gebco.net", /^\/mapserv$/],
   [
     "overlay-nautical",

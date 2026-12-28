@@ -3,14 +3,14 @@
   "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, official charts of the USA and Norway, tide stations, and harbours/marinas with facility details. Click a harbour to open its place panel.",
   "dataSources": {
     "openseamap": {
-      "purpose": "Show OpenSeaMap seamarks, depth contours and harbours in the visible map area.",
-      "dataSent": "Tile coordinates, depth tile bounds, and the viewport bounds and zoom level for harbour lists.",
-      "dataReceived": "Seamark and depth contour tiles, plus harbour names, IDs, coordinates and categories."
+      "purpose": "Show OpenSeaMap seamarks and depth contours in the visible map area.",
+      "dataSent": "Tile coordinates and depth tile bounds.",
+      "dataReceived": "Seamark and depth contour tiles."
     },
     "openstreetmap": {
-      "purpose": "Find facilities within 500 m of a harbour using local OpenStreetMap data. Without a self-hosted OSM query engine this lookup is skipped.",
-      "dataSent": "Harbour coordinates, search radius and facility filters go only to a self-hosted engine, even when public fallback is enabled.",
-      "dataReceived": "Nearby berths, moorings, fuel stations and other facilities for small craft."
+      "purpose": "Show harbours in the visible map area and the facilities within 500 m of a harbour, from local OpenStreetMap data. Without a self-hosted OSM query engine neither is shown.",
+      "dataSent": "The visible map area, harbour coordinates, search radius and filters go only to a self-hosted engine, even when public fallback is enabled.",
+      "dataReceived": "Names, kinds and coordinates of harbours, marinas and anchorages, and what boats find nearby, such as guest berths, fuel, a slipway or repair."
     },
     "gebco": {
       "purpose": "Show shaded seafloor relief from the GEBCO grid.",

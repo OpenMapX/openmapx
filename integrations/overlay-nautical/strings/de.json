@@ -3,14 +3,14 @@
   "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, amtliche Seekarten der USA und Norwegens, Gezeitenstationen und Häfen/Marinas mit Einrichtungsdetails. Ein Klick auf einen Hafen öffnet die Detailansicht.",
   "dataSources": {
     "openseamap": {
-      "purpose": "Seezeichen, Tiefenlinien und Häfen von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",
-      "dataSent": "Kachelkoordinaten, Grenzen der Tiefenlinienkacheln sowie Kartenausschnitt und Zoomstufe für die Hafenliste.",
-      "dataReceived": "Kacheln mit Seezeichen und Tiefenlinien sowie Namen, IDs, Koordinaten und Kategorien der Häfen."
+      "purpose": "Seezeichen und Tiefenlinien von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",
+      "dataSent": "Kachelkoordinaten und Grenzen der Tiefenlinienkacheln.",
+      "dataReceived": "Kacheln mit Seezeichen und Tiefenlinien."
     },
     "openstreetmap": {
-      "purpose": "Hafeneinrichtungen im Umkreis von 500 m in lokalen OpenStreetMap-Daten suchen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt die Abfrage.",
-      "dataSent": "Hafenkoordinaten, Suchradius und Filter für Einrichtungen gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
-      "dataReceived": "Liegeplätze, Moorings, Tankstellen und weitere Einrichtungen für Sportboote in der Nähe."
+      "purpose": "Häfen im sichtbaren Kartenausschnitt und Einrichtungen im Umkreis von 500 m um einen Hafen aus lokalen OpenStreetMap-Daten anzeigen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt beides.",
+      "dataSent": "Kartenausschnitt, Hafenkoordinaten, Suchradius und Filter gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
+      "dataReceived": "Namen, Arten und Koordinaten von Häfen, Marinas und Ankerplätzen sowie Angebote für Boote in der Nähe, etwa Gastliegeplätze, Tankstellen, Slipanlagen oder Reparatur."
     },
     "gebco": {
       "purpose": "Schattiertes Meeresbodenrelief aus dem GEBCO-Raster anzeigen.",

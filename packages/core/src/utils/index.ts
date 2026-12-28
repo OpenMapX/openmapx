@@ -1,5 +1,5 @@
 export { dataSourceToAttribution } from "@openmapx/mobility-core/contributors";
-export { bboxAroundPoint, bboxCacheKey, geoJsonBBox } from "./bbox";
+export { bboxAroundPoint, bboxCacheKey, geoJsonBBox, snapBboxOutward } from "./bbox";
 export { isBuildingStyleLayer } from "./buildingStyle";
 export { AVERAGE_CAR_CO2_GRAMS_PER_KM, estimateDrivingCo2Grams } from "./co2";
 export { haversineDistance } from "./coordinates";
