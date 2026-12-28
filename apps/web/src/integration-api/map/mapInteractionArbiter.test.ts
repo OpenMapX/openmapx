@@ -409,7 +409,32 @@ describe("map interaction arbiter", () => {
     unregister();
   });
 
-  it("coalesces burst mousemoves within a frame to one trailing rAF check and cancels on mouseout/movestart", () => {
+  it("ends a hover when the pointer leaves the overlay just before the camera moves", async () => {
+    const { map, state } = createMap();
+    const features = [feature("flow")];
+    state.addLayer("test-flow");
+    state.setHits("test-flow", features);
+    const onHover = vi.fn();
+    const unregister = registerMapOverlayInteraction(map, {
+      id: "flow",
+      layerIds: ["test-flow"],
+      priority: 10,
+      onHover,
+    });
+
+    state.emit("mousemove", event());
+    expect(onHover).toHaveBeenLastCalledWith(features, expect.anything());
+    state.setHits("test-flow", []);
+    state.emit("mousemove", event());
+    state.emit("movestart", {});
+    await nextFrame();
+
+    expect(onHover).toHaveBeenLastCalledWith(null, expect.anything());
+    expect(state.getCanvasContainer().style.cursor).toBe("");
+    unregister();
+  });
+
+  it("coalesces burst mousemoves within a frame to one trailing rAF check and cancels on mouseout", () => {
     const { map, state } = createMap();
     state.addLayer("test-flow");
     const qrfSpy = vi.spyOn(state, "queryRenderedFeatures");
@@ -459,21 +484,14 @@ describe("map interaction arbiter", () => {
       flushFrame();
       expect(qrfSpy).toHaveBeenCalledTimes(2);
 
-      // Queued trailing event is cancelled cleanly on movestart and mouseout.
+      // Leaving the map cancels the queued trailing event.
       qrfSpy.mockClear();
-      state.emit("mousemove", event({ point: { x: 1, y: 1 } as MapMouseEvent["point"] }));
-      state.emit("mousemove", event({ point: { x: 2, y: 2 } as MapMouseEvent["point"] }));
-      expect(qrfSpy).toHaveBeenCalledTimes(1);
-      state.emit("movestart", {});
-      flushFrame();
-      expect(qrfSpy).toHaveBeenCalledTimes(1);
-
       state.emit("mousemove", event({ point: { x: 3, y: 3 } as MapMouseEvent["point"] }));
       state.emit("mousemove", event({ point: { x: 4, y: 4 } as MapMouseEvent["point"] }));
-      expect(qrfSpy).toHaveBeenCalledTimes(2);
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
       state.emit("mouseout", {});
       flushFrame();
-      expect(qrfSpy).toHaveBeenCalledTimes(2);
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
     } finally {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCaf;

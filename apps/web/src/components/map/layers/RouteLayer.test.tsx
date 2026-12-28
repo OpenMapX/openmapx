@@ -413,20 +413,22 @@ describe("alternative route taps", () => {
       expect(qrfSpy).not.toHaveBeenCalled();
       expect(fake.map.getCanvasContainer().style.cursor).toBe("");
 
-      // Pending trailing query is cancelled on mouseout and movestart.
-      act(() => fake.emit("mousemove", { point: { x: 1, y: 1 }, originalEvent: { buttons: 0 } }));
-      qrfSpy.mockClear();
-      act(() => fake.emit("mousemove", { point: { x: 2, y: 2 }, originalEvent: { buttons: 0 } }));
-      act(() => fake.emit("movestart"));
-      flushFrame();
-      expect(qrfSpy).not.toHaveBeenCalled();
-
+      // Leaving the map cancels the pending trailing query.
       act(() => fake.emit("mousemove", { point: { x: 3, y: 3 }, originalEvent: { buttons: 0 } }));
       qrfSpy.mockClear();
       act(() => fake.emit("mousemove", { point: { x: 4, y: 4 }, originalEvent: { buttons: 0 } }));
       act(() => fake.emit("mouseout"));
       flushFrame();
       expect(qrfSpy).not.toHaveBeenCalled();
+      expect(fake.map.getCanvasContainer().style.cursor).toBe("");
+
+      // Leaving the route just before the camera moves still ends the hover.
+      act(() => fake.emit("mousemove", { point: { x: 5, y: 5 }, originalEvent: { buttons: 0 } }));
+      expect(fake.map.getCanvasContainer().style.cursor).toBe("pointer");
+      fake.setRenderedFeatures("route-alt-line", []);
+      act(() => fake.emit("mousemove", { point: { x: 6, y: 6 }, originalEvent: { buttons: 0 } }));
+      act(() => fake.emit("movestart"));
+      flushFrame();
       expect(fake.map.getCanvasContainer().style.cursor).toBe("");
     } finally {
       globalThis.requestAnimationFrame = origRaf;
