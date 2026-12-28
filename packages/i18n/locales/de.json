@@ -5202,7 +5202,7 @@
     "email": {
       "templates": {
         "acknowledgement": {
-          "subject": "Ihre Datenschutzanfrage ist eingegangen",
+          "subject": "Deine Datenschutzanfrage ist eingegangen",
           "description": "Wir haben deine Anfrage erhalten. Den aktuellen Status findest du nach der Anmeldung in deinen Kontoeinstellungen."
         },
         "waiting_on_requester": {
