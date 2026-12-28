@@ -1,3 +1,5 @@
+import type { LoadedIntegration } from "@openmapx/integration-framework";
+import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The policy module pulls in the DB pool and the integration host at import
@@ -8,11 +10,13 @@ type SettingRows = Array<{ key: string; value: unknown }>;
 type FakeSource = { sourceId: string; commercialUse?: string };
 type FakeIntegration = { id: string; manifest: { dataSources?: FakeSource[] } };
 
-const { getAllIntegrationsMock, dbRowsMock } = vi.hoisted(() => ({
+const { getAllIntegrationsMock, dbRowsMock, cached } = vi.hoisted(() => ({
+  cached: new Map<string, string>(),
   getAllIntegrationsMock: vi.fn<() => FakeIntegration[]>(() => []),
   dbRowsMock: vi.fn<() => SettingRows | Promise<SettingRows>>(() => []),
 }));
 
+vi.mock("../../redis", () => ({ redis: { get: async (key: string) => cached.get(key) ?? null } }));
 vi.mock("../../db", () => ({
   db: { select: () => ({ from: () => ({ where: () => Promise.resolve(dbRowsMock()) }) }) },
 }));
@@ -132,19 +136,43 @@ it("allows managed service results only from publishers permitted by the licence
   expect(await getGatedRequestIds()).toEqual(new Set(["allowed", "restricted"]));
 });
 
-it("keeps runtime publishers excluded without a verified service or policy", async () => {
-  const owner = {
-    id: "catalogue",
+function runtimeCatalogue(ingestEnabled: boolean) {
+  const id = "catalogue";
+  return {
+    id,
+    directory: "/installed/catalogue",
     isBuiltIn: false,
     enabled: true,
+    config: { endpoint: "https://sites.example.org" },
     resolvedServices: {
-      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: false },
+      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: ingestEnabled },
     },
     manifest: {
+      id,
+      domains: ["charging-sites"],
       runtimeDataSources: true,
-      dataSources: [{ sourceId: "publisher", commercialUse: "yes" }],
+      configSchema: { properties: { endpoint: { format: "url" } } },
+      dataSources: [
+        {
+          sourceId: "publisher",
+          name: "Publisher",
+          url: "https://publisher.example.org",
+          providerCountry: "DE",
+          providerPrivacyUrl: "https://publisher.example.org/privacy",
+          commercialUse: "yes",
+          licensing: licensingFromDeclaration("CC0-1.0"),
+        },
+      ],
     },
-  };
+    providers: new Map(),
+    strings: {},
+    loadState: "loaded",
+    shutdownHandlers: [],
+  } satisfies LoadedIntegration;
+}
+
+it("keeps runtime publishers excluded without a verified service or policy", async () => {
+  const owner = runtimeCatalogue(false);
   getAllIntegrationsMock.mockReturnValue([owner]);
   expect(await getProviderSourceExclusions()).toContain("publisher");
   owner.resolvedServices.ingest.enabled = true;
@@ -154,6 +182,109 @@ it("keeps runtime publishers excluded without a verified service or policy", asy
   await refreshDataUsePolicy();
   expect(await getProviderSourceExclusions()).toContain("publisher");
   expect(await getGatedRequestIds()).toContain("publisher");
+});
+
+describe("remote catalogue with a local service also enabled", () => {
+  const installation = { extensionId: "sites", integrationId: "catalogue", version: "1.0.0" };
+  let owner: ReturnType<typeof runtimeCatalogue>;
+  beforeEach(async () => {
+    const { setVerifiedIntegrationFiles } = await import("../../integration-files");
+    const { bindProviderAccess } = await import("../data-use-policy");
+    const { captureRemoteOwner, setRemoteOwnerResolver } = await import("../installed-remote");
+    vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "");
+    owner = runtimeCatalogue(true);
+    getAllIntegrationsMock.mockReturnValue([owner]);
+    const files = [{ path: "manifest.json", sha256: "a".repeat(64) }];
+    setVerifiedIntegrationFiles(["/installed"], new Map([[owner.directory, files]]));
+    setRemoteOwnerResolver(() => ({ version: installation.version, revision: "install-1" }));
+    captureRemoteOwner(owner, installation.extensionId);
+    const unbind = bindProviderAccess();
+    return () => {
+      unbind();
+      setRemoteOwnerResolver(undefined);
+      setVerifiedIntegrationFiles([], new Map());
+    };
+  });
+
+  const configure = async (path: string | null, allowDiscovery = true) => {
+    const operations = [
+      { purpose: "discover", path: "/sources", query: {} },
+      { purpose: "query", path, query: {} },
+    ];
+    const bindings = path
+      ? [{ ...installation, schemaVersion: 1, setting: "endpoint", operations }]
+      : [];
+    const approvals = providerSettingsPreview({ "dataUse.remoteBindings": bindings })
+      .choices.filter(({ id }) => allowDiscovery || id.endsWith(".query"))
+      .map(({ code }) => code);
+    dbRowsMock.mockReturnValue([
+      { key: "dataUse.remoteBindings", value: bindings },
+      { key: "dataUse.approvedSources", value: approvals.join(",") },
+    ]);
+    await refreshDataUsePolicy();
+  };
+  const discover = async () => {
+    const { acceptRemoteCatalogue, completeDiscovery } = await import("../provider-access");
+    completeDiscovery(owner, new URL("/sources", owner.config.endpoint));
+    expect(acceptRemoteCatalogue(owner)).toBe(true);
+    await refreshDataUsePolicy();
+  };
+
+  it("excludes unverified or revoked publishers and recovers after a settings outage", async () => {
+    const { providerNamespace } = await import("../provider-access");
+    await configure("/sites");
+    expect(await getProviderSourceExclusions()).toContain("publisher");
+    await discover();
+    expect(await getProviderSourceExclusions()).not.toContain("publisher");
+    await configure("/sites", false);
+    expect(await getProviderSourceExclusions()).toContain("publisher");
+    await configure(null);
+    expect(await getProviderSourceExclusions()).toContain("publisher");
+    await configure("/sites");
+    expect(await getProviderSourceExclusions()).not.toContain("publisher");
+    dbRowsMock.mockRejectedValueOnce(new Error("settings unavailable"));
+    await refreshDataUsePolicy();
+    expect(await getProviderSourceExclusions()).toContain("publisher");
+    expect(providerNamespace()).toBe("closed:");
+    await refreshDataUsePolicy();
+    expect(await getProviderSourceExclusions()).not.toContain("publisher");
+  });
+
+  it("drops a cached empty search after rediscovering the same publishers for a changed binding", async ({
+    onTestFinished,
+  }) => {
+    const { createCacheClient } = await import("../../integration-clients");
+    const { cacheInvalidation } = await import("../cache-invalidation");
+    const { providerNamespace } = await import("../provider-access");
+    const writer = vi
+      .spyOn(cacheInvalidation, "writeIfCurrent")
+      .mockImplementation(async (key, value) => {
+        cached.set(key, value);
+      });
+    onTestFinished(() => {
+      writer.mockRestore();
+      cached.clear();
+    });
+
+    await configure("/sites");
+    await discover();
+    expect(await getProviderSourceExclusions()).not.toContain("publisher");
+    await configure("/nearby");
+    expect(await getProviderSourceExclusions()).toContain("publisher");
+    const waiting = providerNamespace();
+    const cache = createCacheClient("charging");
+    const search = () =>
+      cache.withCache("nearby", 60, async () =>
+        (await getProviderSourceExclusions()).has("publisher") ? [] : ["charger"],
+      );
+    expect(await search()).toEqual([]);
+    expect(await cache.get("nearby")).toEqual([]);
+    await discover();
+    expect(await getProviderSourceExclusions()).not.toContain("publisher");
+    expect(await getGatedRequestIds()).toContain("publisher");
+    expect(await search()).toEqual(["charger"]);
+    expect(providerNamespace()).not.toBe(waiting);
+  });
 });
 
 it("isolates credentials between the two consumers of a shared weather source", async () => {

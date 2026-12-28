@@ -554,6 +554,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
             [...selection.approved].sort(),
             [...(selection.bindings?.values() ?? [])].map((binding) => binding.identity).sort(),
             [...gatedSources].sort(),
+            [...providerExclusions].sort(),
             [...gatedRequests].sort(),
             [...enabled].sort(),
             providerServices(),
