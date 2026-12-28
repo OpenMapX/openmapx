@@ -1,7 +1,7 @@
 import { useNavigationStore } from "@openmapx/core";
 import { captureTransitLegStops } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { showTransitTrip } from "@/test/trips";
 import { TransitJourneySheet } from "./TransitJourneySheet";
@@ -173,6 +173,18 @@ it("replaces a skipped endpoint's time with the warning and credits the live sou
   expect(screen.getByText("08:45")).toBeVisible();
   expect(screen.getByText("Network updates")).toBeVisible();
   rerender(<TransitJourneySheet itinerary={{ ...trip, refreshedAt: time("08:43") }} {...props} />);
+  expect(screen.getByText("navigation.stopSkipped")).toBeVisible();
+  expect(screen.getByText("Network updates")).toBeVisible();
+  expect(screen.queryByText("08:53")).toBeNull();
+  act(() =>
+    showTransitTrip(trip, {
+      transitCaptures: captureTransitLegStops(
+        trip.legs,
+        { "bus-21": [ride.from, { ...ride.to, canceled: false }] },
+        Date.parse(time("08:44")),
+      ),
+    }),
+  );
   expect(screen.queryByText("navigation.stopSkipped")).toBeNull();
   expect(screen.queryByText("Network updates")).toBeNull();
   expect(screen.getByText("08:53")).toBeVisible();

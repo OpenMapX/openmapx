@@ -2,7 +2,13 @@
 
 import Box from "@mui/material/Box";
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
-import { collectActiveAlerts, selectLegPlatform, skippedRideStop } from "@openmapx/core/navigation";
+import {
+  collectActiveAlerts,
+  isTransitRide,
+  selectLegPlatform,
+  skippedRideStop,
+  upcomingSkippedRide,
+} from "@openmapx/core/navigation";
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
@@ -49,9 +55,27 @@ export function TransitAlertBanner({
     });
   }
 
+  // The leg banner covers the current ride. During access, the controls cover the next one.
+  const currentLeg = legs[currentLegIndex];
+  const skipped = upcomingSkippedRide(
+    itinerary,
+    captures,
+    isTransitRide(currentLeg) ? currentLegIndex : currentLegIndex + 1,
+  );
+  if (skipped) {
+    cards.push({
+      id: `skip:${skipped.legIndex}:${skipped.event}`,
+      providers: [],
+      severity: "severe",
+      title: t("rideStopSkipped", { line: skipped.line || t("thisService"), stop: skipped.stop }),
+      affectedRouteIds: [],
+      affectedStopIds: [],
+      activePeriods: [],
+    });
+  }
+
   // Boarding platform changed for the ride you're about to catch: prominent while
   // you haven't boarded yet (it's moot once under way).
-  const currentLeg = legs[currentLegIndex];
   const departed = transitProgress?.phase === "riding";
   const boarding =
     currentLeg?.route && !departed

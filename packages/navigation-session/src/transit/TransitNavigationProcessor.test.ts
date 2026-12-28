@@ -222,12 +222,41 @@ it("prompts again when the ride just announced is cancelled and then runs after 
   expect(refresh(itinerary)).toEqual([]);
   expect(refresh(itinerary, "boarding").map((e) => e.text)).toEqual(["S1 skips Hauptbahnhof"]);
   expect(refresh(itinerary, "boarding")).toEqual([]);
-  expect(refresh(itinerary, "none").map((e) => e.text)).toEqual([first?.text]);
+  const newer = { ...itinerary, refreshedAt: new Date(nowMs).toISOString() };
+  expect(refresh(newer)).toEqual([]);
+  expect(current.payload.startPackage.itinerary.refreshedAt).toBe(newer.refreshedAt);
+  expect(refresh(newer, "none").map((e) => e.text)).toEqual([first?.text]);
   expect(refresh(itinerary, "none")).toEqual([]);
   expect([act("board"), act("undo")]).toEqual([[], []]);
   expect(refresh(itinerary, "alighting").map((e) => e.text)).toEqual(["S1 skips Messe"]);
   expect(act("board")).toEqual([]);
   expect(refresh(itinerary, "alighting")).toEqual([]);
+});
+
+it("warns about a skipped stop ahead on refresh, once even if the next tick has no fix", () => {
+  const access = session();
+  const { itinerary, captures } = access.payload.startPackage;
+  access.payload.refresh = { status: "in-flight", generation: 1, requestId: "r", attempts: 1 };
+  const refreshed = processor().applyRefresh(
+    access,
+    {
+      ok: true,
+      generation: 1,
+      requestId: "r",
+      itinerary,
+      journeys: {
+        "trip-1": nth(captures, 0).stops.map((stop, i) => ({ ...stop, canceled: i === 0 })),
+      },
+    },
+    NOW,
+  );
+  const speech = (mutation: SessionMutation | null) =>
+    (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+  expect(speech(refreshed)).toEqual(["S1 skips Hauptbahnhof"]);
+  const updated = refreshed?.session as TransitMobileSession;
+  expect(speech(processor().processFixes(updated, [], NOW))).toEqual([]);
+  updated.cueLedger.spoken = [];
+  expect(speech(processor().processFixes(updated, [], NOW))).toEqual(["S1 skips Hauptbahnhof"]);
 });
 
 describe("TransitNavigationProcessor.replace", () => {

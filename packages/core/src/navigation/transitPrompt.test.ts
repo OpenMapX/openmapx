@@ -79,7 +79,7 @@ describe("transitRidePrompt", () => {
       stop: "Hauptbahnhof",
       event: "departure",
     });
-    expect(promptFor(leg, captures, "2026-06-18T12:00:00Z")?.kind).toBe("board");
+    expect(promptFor(leg, captures, "2026-06-18T12:00:00Z")?.kind).toBe("skipped");
     expect(promptFor({ ...leg, tripId: "other" }, captures)?.kind).toBe("board");
     stop.stopId = "another";
     expect(promptFor(leg, captures)?.kind).toBe("board");

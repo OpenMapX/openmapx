@@ -8,6 +8,7 @@ import type {
 } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { expectedArrivalMs, expectedDepartureMs, type ItineraryDates } from "./transitArrival";
+import { isTransitRide } from "./transitStopAreas";
 import { selectLegPlatform } from "./transitStops";
 
 /**
@@ -97,6 +98,21 @@ export function skippedRideStop(
     stop: last.to.name,
     line: last.route?.shortName || last.route?.longName || "",
   };
+}
+
+/** The next affected ride beyond the current leg. A through service has only one boarding. */
+export function upcomingSkippedRide(
+  itinerary: LiveItinerary,
+  captures: readonly TransitLegCapture[],
+  currentLegIndex: number,
+) {
+  for (let index = currentLegIndex + 1; index < itinerary.legs.length; index++) {
+    const leg = itinerary.legs[index];
+    if (!isTransitRide(leg) || leg?.interlineWithPrevious) continue;
+    const skipped = skippedRideStop(itinerary, index, captures);
+    if (skipped) return { ...skipped, legIndex: index };
+  }
+  return null;
 }
 
 /** A planned change is no longer possible if either ride skips a required stop. */

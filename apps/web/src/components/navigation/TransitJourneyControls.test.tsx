@@ -83,11 +83,16 @@ it("requires explicit boarding, then provides alighting and undo", async () => {
   act(() => showTransitTrip(itinerary, { transitProgress: at("waiting-to-board") }));
   expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
 });
-it.each([false, true])("shows the platform on the walk unless skipped (%s)", (skipped) => {
+it.each([
+  { mode: "walking", skipped: false },
+  { mode: "walking", skipped: true },
+  { mode: "cycling", skipped: true },
+  { mode: "driving", skipped: true },
+])("explains skipped boarding on the way to the stop ($mode, $skipped)", ({ mode, skipped }) => {
   const itinerary = {
     legs: [
       {
-        mode: "walking",
+        mode,
         from: { name: "Home", lat: 0, lng: 0 },
         to: { name: "Stop", lat: 0, lng: 0.02 },
         geometry: {

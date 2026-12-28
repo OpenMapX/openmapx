@@ -450,6 +450,7 @@ export {
   SEVERITY_PRIORITY,
   skippedRideStop,
   type TransitTransfer,
+  upcomingSkippedRide,
 } from "./transitConnection";
 export {
   type BuildTransitPackageInput,

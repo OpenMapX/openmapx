@@ -388,6 +388,37 @@ it("changes only realtime field evidence on a matching refresh", async () => {
   expect(refreshTransitCaptures(changed, legs, {}, 30)).toEqual(changed);
 });
 
+it("retains a skipped endpoint and its receipt until the matching stop is reinstated", () => {
+  const legs = [{ tripId: "t", from: { stopId: "A" }, to: { stopId: "B" } }];
+  const service = [{ sourceId: "operator", name: "Operator" }];
+  const board = { ...s("A"), lat: 10, lng: 12 };
+  const last = { ...s("B"), lat: 10, lng: 13 };
+  const before = captureTransitLegStops(
+    legs,
+    {
+      t: [board, { ...last, canceled: true, contributors: service }],
+    },
+    10,
+  );
+  const updated = refreshTransitCaptures(
+    before,
+    legs,
+    { t: [board, { ...last, platform: "4" }] },
+    20,
+  );
+  expect(updated[0]?.stops.at(-1)).toMatchObject({
+    canceled: true,
+    fieldContributors: { canceled: service, platform: [] },
+  });
+  const restored = refreshTransitCaptures(
+    updated,
+    legs,
+    { t: [board, { ...last, canceled: false }] },
+    30,
+  );
+  expect(restored[0]?.stops.at(-1)?.canceled).toBe(false);
+});
+
 describe("journey crowding", () => {
   const credit = [{ sourceId: "train", name: "Train" }];
   const journey = {

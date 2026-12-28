@@ -24,7 +24,11 @@ export async function fetchJourneyCaptures(
     try {
       const envelope = await fetchVehicleJourney({ tripId }, client, options);
       // Keep the last known stops instead of overwriting them with incomplete or old data.
-      if (envelope?.freshness?.isStale || envelope?.freshness?.isPartial)
+      if (
+        envelope?.freshness?.isStale ||
+        envelope?.freshness?.isPartial ||
+        (envelope?.data?.id !== undefined && envelope.data.id !== tripId)
+      )
         return [tripId, undefined] as const;
       const occupancy = journeyOccupancy(tripId, envelope);
       if (occupancy) occupancyByTrip.set(tripId, occupancy);
