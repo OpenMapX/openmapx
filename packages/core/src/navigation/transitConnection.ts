@@ -1,3 +1,4 @@
+import { platformChanged } from "@openmapx/mobility-core/platform";
 import type {
   AlertSeverity,
   ServiceAlert,
@@ -139,10 +140,7 @@ export function changedFromPlatform(
   place: Pick<TransitPlace, "platformCode" | "scheduledPlatformCode">,
 ): string | undefined {
   const { platformCode, scheduledPlatformCode } = place;
-  if (platformCode && scheduledPlatformCode && platformCode !== scheduledPlatformCode) {
-    return scheduledPlatformCode;
-  }
-  return undefined;
+  return platformChanged(scheduledPlatformCode, platformCode) ? scheduledPlatformCode : undefined;
 }
 
 /** An alert for the rest of the trip, and the leg it is about. */

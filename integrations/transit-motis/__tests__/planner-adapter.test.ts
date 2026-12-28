@@ -83,6 +83,65 @@ describe("MOTIS planner request mapping", () => {
     expect(limits()).toHaveLength(1);
   });
 
+  it("offers rides without a known bike rule only when none is known to allow bikes", async () => {
+    const place = { name: "Köln", lat: 1, lon: 2, stopId: "stop" };
+    const ride = (bikesAllowed: boolean) => ({
+      duration: 600,
+      legs: [
+        {
+          mode: "REGIONAL_RAIL",
+          tripId: "trip",
+          routeShortName: "RE5",
+          from: place,
+          to: place,
+          startTime: "2026-07-15T10:00:00Z",
+          endTime: "2026-07-15T10:10:00Z",
+          bikesAllowed,
+        },
+      ],
+    });
+    const answer = (...itineraries: object[]) => ({ data: { ...response().data, itineraries } });
+    const search = () =>
+      planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, {
+        requireBikeTransport: true,
+        postTransitModes: ["BIKE"],
+      });
+    planMock.mockResolvedValueOnce(answer(ride(true)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toBeUndefined();
+    expect(planMock).toHaveBeenCalledTimes(1);
+
+    const searches = () =>
+      planMock.mock.calls.map(([{ query }]) => [
+        query.requireBikeTransport,
+        query.maxPreTransitTime,
+        query.maxPostTransitTime,
+        query.postTransitModes,
+      ]);
+
+    // A ride that takes the bike for certain counts more than a stop close by.
+    planMock.mockClear();
+    planMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer(ride(true)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toBeUndefined();
+    expect(searches()).toEqual([
+      [true, undefined, undefined, ["BIKE"]],
+      [true, 2700, 2700, ["BIKE"]],
+    ]);
+
+    planMock.mockClear();
+    planMock
+      .mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer(ride(false)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toEqual(["bikeTransport"]);
+    expect(searches().slice(2)).toEqual([[undefined, undefined, undefined, ["BIKE"]]]);
+
+    planMock.mockClear();
+    for (let i = 0; i < 3; i++) planMock.mockResolvedValueOnce(answer());
+    planMock.mockResolvedValueOnce(answer(ride(false)));
+    expect((await search())?.itineraries[0]?.invalidRequirements).toEqual(["bikeTransport"]);
+    expect(searches()[3]).toEqual([undefined, 2700, 2700, ["BIKE"]]);
+  });
+
   it("separates unusable plan rows from mixed results and unrequested direct walks", async () => {
     const run = () =>
       planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, { throwOnError: true });
@@ -241,6 +300,35 @@ describe("MOTIS planner request mapping", () => {
     expect(
       (await mapped({ mode: "BUS", tripShortName: "26833356" }))?.tripShortName,
     ).toBeUndefined();
+  });
+
+  it("takes only rides for cancelled, not the walk between two running trains", async () => {
+    const at = (name: string) => ({ name, lat: 52, lon: 8 });
+    const leg = (mode: string, routeShortName?: string, cancelled = false) => ({
+      mode,
+      routeShortName,
+      cancelled,
+      startTime: "2026-12-27T08:00:00Z",
+      endTime: "2026-12-27T08:10:00Z",
+      from: at("A"),
+      to: at("B"),
+    });
+    planMock.mockResolvedValueOnce({
+      data: {
+        itineraries: [
+          {
+            duration: 1800,
+            legs: [
+              leg("HIGHSPEED_RAIL", "ICE 654"),
+              leg("WALK", undefined, true),
+              leg("REGIONAL_RAIL", "RE82", true),
+            ],
+          },
+        ],
+      },
+    });
+    const mapped = await planTrip(instance, 1, 2, 3, 4, "2026-12-27", "08:00:00");
+    expect(mapped?.itineraries[0]?.legs.map((l) => l.cancelled)).toEqual([false, undefined, true]);
   });
 
   it("maps transit-leg realtime metadata MOTIS otherwise drops", async () => {

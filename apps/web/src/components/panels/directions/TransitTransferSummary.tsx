@@ -43,7 +43,6 @@ export function TransitTransferSummary({
   return (
     <Box
       sx={{
-        ml: 9,
         my: 0.5,
         px: 1,
         py: 0.75,

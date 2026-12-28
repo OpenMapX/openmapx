@@ -10,6 +10,12 @@ describe("changedFromPlatform", () => {
     expect(changedFromPlatform({ platformCode: "5", scheduledPlatformCode: "5" })).toBeUndefined();
   });
 
+  it("returns undefined when only the sections of the platform become known", () => {
+    expect(
+      changedFromPlatform({ platformCode: "10 A-B", scheduledPlatformCode: "10" }),
+    ).toBeUndefined();
+  });
+
   it("returns undefined when either side is missing", () => {
     expect(changedFromPlatform({ platformCode: "5" })).toBeUndefined();
     expect(changedFromPlatform({ scheduledPlatformCode: "5" })).toBeUndefined();

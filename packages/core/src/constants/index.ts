@@ -7,6 +7,7 @@ export {
   applyDeutschlandticketFilter,
   DEUTSCHLANDTICKET_MOTIS_MODES,
   MODE_COLORS,
+  onwardAccessModes,
   preferredModesToMotis,
   rankItineraries,
   routeColor,

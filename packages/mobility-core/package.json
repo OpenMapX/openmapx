@@ -149,6 +149,10 @@
       "types": "./src/server/motis-client.ts",
       "default": "./src/server/motis-client.ts"
     },
+    "./motis-platform": {
+      "types": "./src/motis-platform.ts",
+      "default": "./src/motis-platform.ts"
+    },
     "./motis-radar": {
       "types": "./src/motis-radar.ts",
       "default": "./src/motis-radar.ts"
