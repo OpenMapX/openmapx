@@ -90,6 +90,9 @@ export function maneuverIconName(maneuver: LaneManeuver | undefined): GuidanceIc
   switch (maneuver?.type) {
     case "arrive":
       return "Flag";
+    // The modifier of a departure says on which side of the road it starts.
+    case "depart":
+      return "Straight";
     // Pedestrian / indoor maneuvers (transit walk legs; Valhalla foot routing).
     case "stairs":
       return "Stairs";
@@ -117,7 +120,7 @@ export function maneuverIconName(maneuver: LaneManeuver | undefined): GuidanceIc
       return rampArrowFor(m);
   }
   // `turn`, `end of road`, `continue`, `new name`, `roundabout turn`,
-  // `notification`, `use lane`, `depart` → a directional arrow from the modifier.
+  // `notification`, `use lane` → a directional arrow from the modifier.
   return ARROW_ICONS[normalizeLaneToken(m)] ?? "Straight";
 }
 

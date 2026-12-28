@@ -53,7 +53,8 @@ function instructionRepeatsSignHeadline(instruction: string, sign?: ManeuverSign
 
 export interface ManeuverBannerProps {
   instruction: string;
-  distanceToManeuver: number;
+  /** Left out for a step that is already under way. */
+  distanceToManeuver?: number;
   maneuver?: Maneuver;
   /** The step after the current one, previewed as "Then …". Omitted at the end. */
   nextInstruction?: string;
@@ -93,6 +94,10 @@ export function ManeuverBanner({
   const locale = useLocale();
   const Icon = maneuverIconFor(maneuver).component;
   const NextIcon = nextInstruction ? maneuverIconFor(nextManeuver).component : null;
+  const distance =
+    distanceToManeuver === undefined
+      ? undefined
+      : formatMeasurementDistance(distanceToManeuver, units, locale);
   const hasLanes = !!lanes && lanes.length > 0;
   const hasNext = NextIcon && nextInstruction;
   // Lane guidance takes the sub-row. When there's also a following maneuver, the
@@ -154,16 +159,16 @@ export function ManeuverBanner({
           }}
         >
           <Icon sx={{ fontSize: 44 }} />
-          <Typography
-            component="p"
-            variant="h6"
-            sx={{ whiteSpace: "nowrap" }}
-            aria-label={t("in", {
-              distance: formatMeasurementDistance(distanceToManeuver, units, locale),
-            })}
-          >
-            {formatMeasurementDistance(distanceToManeuver, units, locale)}
-          </Typography>
+          {distance !== undefined && (
+            <Typography
+              component="p"
+              variant="h6"
+              sx={{ whiteSpace: "nowrap" }}
+              aria-label={t("in", { distance })}
+            >
+              {distance}
+            </Typography>
+          )}
         </Box>
       }
       secondary={secondary}

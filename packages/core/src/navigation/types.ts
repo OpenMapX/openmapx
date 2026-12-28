@@ -39,10 +39,16 @@ export interface NavProgress extends ProgressResult {
    * where each began, m along the route, and the `visitedMeters` before it.
    */
   laterPasses?: { alongMeters: number; visitedMeters: number }[];
+  /**
+   * Whether the traveller is aboard a ferry, where nobody drives and no road is in
+   * reach. Missing in progress stored by an earlier version.
+   */
+  onFerry?: boolean;
   deviationMeters: number;
   /**
-   * Only while off the route: where the traveller really is, and the direction
-   * of travel, null while standing or unknown.
+   * Only beside the route, off it or aboard a ferry that keeps to its own course:
+   * where the traveller really is, and the direction of travel, null while standing
+   * or unknown.
    */
   strayed?: { coords: LngLat; heading: number | null };
   /**
@@ -60,6 +66,8 @@ export interface NavProgress extends ProgressResult {
    * dead-reckoning follow camera between fixes.
    */
   speedMps: number;
+  /** True while the first step of the route is shown, which says which way to set off. */
+  atStart?: boolean;
 }
 
 export interface RerouteOpts {
@@ -129,6 +137,8 @@ export interface NavTickOptions {
   stepGateEntryMeters: number;
   /** Step-advance gate: then travel this far (m) past it before advancing (exit). */
   stepGateExitMeters: number;
+  /** How far (m) this route starts from where it was asked for. Planned at sea, it starts beside the ship. */
+  startOffsetMeters?: number;
 }
 
 export interface FixInput {
@@ -196,6 +206,8 @@ export interface NavTickState {
   approachMeters?: number;
   /** Timestamp of the previous fix, ms. */
   lastFixMs?: number;
+  /** See {@link NavProgress.atStart}. */
+  atStart?: boolean;
   /** Accuracy-weighted speed trend from real fixes only; synthetic coasts leave it alone. */
   speedEstimate?: NavigationSpeedState;
   /** Previous raw fix position — for deriving the motion bearing when GPS heading is absent. */
@@ -228,6 +240,8 @@ export interface NavTickResult {
   offRoute: boolean;
   needsReroute: boolean;
   arrived: boolean;
+  /** The first step of the route, when it is to be said, ahead of `voiceCue`. */
+  setOff?: VoiceCue;
   voiceCue: VoiceCue | null;
   /** True when the position went back to an earlier pass of the route. */
   restarted: boolean;

@@ -140,6 +140,8 @@ Modifiers are `uturn`, `sharp right`, `right`, `slight right`, `straight`, `slig
 
 Set `roundaboutExitCount` to the positive, 1-based exit ordinal on the entry step (`roundabout` or `rotary`), for example `3` for the third exit. Omit it when the engine does not know the count. Use `exit roundabout` or `exit rotary` for a separate leaving step and omit its count: repeating it can misidentify another entry. Preserve `coordinates`, `bearingBefore`, `bearingAfter` and `drivingSide` when supplied so the host can draw the circulation and exit angle. A `roundabout turn` is a small roundabout represented as an ordinary directional turn.
 
+Set `ferry: true` on every step that crosses by ferry, also when a route starts aboard. Ships sail beside the line on the map, and without the flag the host takes that for leaving the route and asks for new ones.
+
 ### Routing contributors from several sources
 
 Import `withRoutingContributors` from `@openmapx/integration-sdk/routing`, and `snapshotContributors` and `contributorsForRecords` from `@openmapx/integration-sdk/attribution`. Capture the supplying-source metadata **before** each acquisition. For an answer built from A and B, put the actual captured receipts on every record:

@@ -244,7 +244,7 @@ describe("valhallaSign", () => {
   });
 });
 
-describe("transformTrip motorway flag and bearings", () => {
+describe("transformTrip motorway and ferry flags and bearings", () => {
   // Minimal two-maneuver trip shaped like the live A57 approach: a motorway
   // start maneuver flagged `highway`, then an unflagged exit maneuver (the
   // serializer writes `highway` only when true and omits it on ramps).
@@ -292,6 +292,14 @@ describe("transformTrip motorway flag and bearings", () => {
     expect(step.motorway).toBeUndefined();
     expect(step.bearingBefore).toBe(283);
     expect(step.bearingAfter).toBe(300);
+  });
+
+  it("marks a crossing by ferry, also as the start of a route planned aboard", () => {
+    const [leg] = trip.legs;
+    const [start, exit] = leg?.maneuvers ?? [];
+    const aboard = { ...trip, legs: [{ ...leg, maneuvers: [{ ...start, ferry: true }, exit] }] };
+    const { steps } = transformTrip(aboard as never, "driving");
+    expect(steps.map((step) => step.ferry)).toEqual([true, undefined]);
   });
 });
 

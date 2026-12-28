@@ -179,6 +179,11 @@ describe("transformOsrmStep", () => {
     expect(transformOsrmStep(osrmStep).motorway).toBeUndefined();
   });
 
+  it("tells a crossing by ferry from a road", () => {
+    expect(transformOsrmStep({ ...osrmStep, mode: "ferry" }).ferry).toBe(true);
+    expect(transformOsrmStep({ ...osrmStep, mode: "driving" }).ferry).toBeUndefined();
+  });
+
   it("carries maneuver bearings", () => {
     const s = transformOsrmStep({
       ...osrmStep,

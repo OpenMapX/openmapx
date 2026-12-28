@@ -3,6 +3,7 @@ import type { Route, RouteStep } from "../types/routing";
 import { haversineDistance } from "../utils/coordinates";
 import { angularDifference, bearingBetween, routeBearingAt } from "./bearing";
 import { eta } from "./eta";
+import { isOnFerry, snapAboard } from "./ferry";
 import { maneuverStartMeters } from "./maneuverPosition";
 import { navigationSpeed } from "./navigationSpeed";
 import { computeProgress, upcomingManeuverIndex } from "./progress";
@@ -16,6 +17,7 @@ import {
   snapWithinStretch,
   snapWithProgress,
 } from "./routeMatcher";
+import { type StartStep, startStep } from "./startStep";
 import { advanceStepGate } from "./stepGate";
 import type {
   FixInput,
@@ -298,20 +300,28 @@ export function processFix(
   }
 
   const weakGps = fix.accuracy > opts.weakGpsMeters;
-  const { snap, otherPass, jumpMeters } = snapFix(
-    routeMatcherFor(route.geometry, matcher),
-    fix,
-    state,
-    opts,
-  );
+  const prepared = routeMatcherFor(route.geometry, matcher);
+  const nearest = snapFix(prepared, fix, state, opts);
 
   // Off-route test, with the threshold widened by the fix's reported accuracy so
   // a noisy fix in an urban canyon doesn't read as a deviation.
-  const offRoute = snap.deviationMeters > onRouteMeters(fix, opts);
+  const corridorMeters = onRouteMeters(fix, opts);
+  const beside = nearest.snap.deviationMeters > corridorMeters;
+  // Without a connection a reroute that is due stays due, and only the score tells of it.
+  const left = state.offRouteScore >= opts.reroute.scoreThreshold;
+  const aboard =
+    beside && !left
+      ? snapAboard(route, prepared, fix.coords, state, corridorMeters, opts.startOffsetMeters ?? 0)
+      : null;
+  const offRoute = beside && !aboard;
+  const { snap, otherPass, jumpMeters }: ReturnType<typeof snapFix> = aboard
+    ? { snap: aboard }
+    : nearest;
+  const onFerry = aboard !== null || isOnFerry(route, snap.alongMeters);
   // Only a measured position on the route moves the trip on for good. An estimate
-  // can overshoot a turn the traveller has yet to make, and a fix off the route
-  // projects onto any part of it, while the gate never goes back.
-  const measuredOnRoute = !fix.coasted && !offRoute;
+  // can overshoot a turn the traveller has yet to make, and a fix beside the route,
+  // also one aboard a ferry, projects onto any part of it, while the gate never goes back.
+  const measuredOnRoute = !fix.coasted && !beside;
   // Back on an earlier pass, because the trip followed the wrong one or the
   // traveller turned round, the turns from there on are ahead again.
   const restarted = measuredOnRoute && jumpMeters !== undefined && jumpMeters < 0;
@@ -347,8 +357,9 @@ export function processFix(
   const heading = motionBearing(fix, state.lastRaw, moving);
   const bearingOff = heading === null ? null : angularDifference(heading, routeBearing);
   const wrongDirection = offRoute && bearingOff !== null && bearingOff > WRONG_DIRECTION_DEG;
-  // Advancing along another pass of the route is not a wrong way.
-  const uTurnNow = bearingOff !== null && bearingOff > U_TURN_DEG && otherPass === undefined;
+  // Advancing along another pass of the route is not a wrong way, nor is a ship turning.
+  const uTurnNow =
+    bearingOff !== null && bearingOff > U_TURN_DEG && otherPass === undefined && !onFerry;
   const uTurnSinceMs = uTurnNow ? (state.uTurnSinceMs ?? fix.timestampMs) : null;
   const sustainedUTurn =
     uTurnSinceMs !== null && fix.timestampMs - uTurnSinceMs >= U_TURN_SUSTAIN_MS;
@@ -407,24 +418,42 @@ export function processFix(
   // exactly this maneuver.
   const upcomingIndex = upcomingManeuverIndex(prog.currentStepIndex, route.steps.length);
   const step: RouteStep | undefined = route.steps[upcomingIndex];
-  // Suppress voice while off the route: the snapped distance-to-maneuver is a
+  // Suppress voice while beside the route: the snapped distance-to-maneuver is a
   // phantom (a laterally-far fix still projects onto the line somewhere), so any
   // countdown read off it would be wrong. The off-route/reroute UI is the right
   // cue instead; normal cues resume on return. A step-less (or exhausted)
   // route has no maneuver to announce — `step == null` covers both — so this
-  // can never surface an undefined step to the caller.
-  const cue =
-    arrived || offRoute || step == null
+  // can never surface an undefined step to the caller. Nor has a route whose only
+  // step is the one that says which way to set off.
+  const noManeuver = step == null || (upcomingIndex === 0 && step.maneuver?.type === "depart");
+  const cueAt = (metersToManeuver: number) =>
+    arrived || beside || noManeuver
       ? null
       : nextVoiceCue(
           step,
           upcomingIndex,
-          prog.distanceToNextManeuver,
+          metersToManeuver,
           speedMps,
           opts.voice,
           opts.announceMultiplier,
           guided.spokenCues,
         );
+  const cue = cueAt(prog.distanceToNextManeuver);
+  const { atStart, setOff }: StartStep = arrived
+    ? { atStart: false }
+    : startStep(
+        route,
+        {
+          ...prog,
+          alongMeters: snap.alongMeters,
+          speedMps,
+          speedKnown: typeof fix.speed === "number",
+          beside,
+        },
+        state,
+        opts,
+        (metersToManeuver) => cueAt(metersToManeuver)?.tier === "now",
+      );
 
   const spokenCues = cue
     ? [...guided.spokenCues, cue.key].slice(-MAX_SPOKEN_CUES)
@@ -471,18 +500,21 @@ export function processFix(
       onRouteMeters: onRoute?.alongMeters ?? null,
       visitedMeters,
       laterPasses,
+      onFerry,
       deviationMeters: snap.deviationMeters,
-      ...(offRoute && { strayed: { coords: fix.coords, heading } }),
+      ...(beside && { strayed: { coords: fix.coords, heading } }),
       segmentIndex: snap.segmentIndex,
       etaEpochMs: eta(prog.durationRemaining, fix.timestampMs),
       bearing: routeBearing,
       speedMps,
+      atStart,
     },
     accuracyRejected: false,
     weakGps,
     offRoute,
     needsReroute,
     arrived,
+    ...(setOff && { setOff }),
     voiceCue: cue,
     restarted,
     nextState: {
@@ -497,13 +529,14 @@ export function processFix(
       laterPasses,
       otherPass,
       approachMeters:
-        offRoute || weakGps || fix.coasted
+        !measuredOnRoute || weakGps
           ? undefined
           : state.approachMeters !== undefined &&
               state.approachMeters - snap.alongMeters <= opts.stepGateEntryMeters
             ? Math.max(state.approachMeters, snap.alongMeters)
             : snap.alongMeters,
       lastFixMs: fix.timestampMs,
+      atStart,
       speedEstimate,
       // The way from an estimate to the next real position is no direction of travel.
       lastRaw: fix.coasted ? undefined : fix.coords,
