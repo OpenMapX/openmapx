@@ -699,6 +699,55 @@ describe("integration administration browser behavior", () => {
     expect(requests.filter(({ init }) => init.method === "DELETE")).toHaveLength(0);
   });
 
+  it("copies environment variables without a value, each hint on its own comment line", async () => {
+    const field = { secret: false, present: false };
+    transport((url) =>
+      url.pathname === "/api/admin/integrations/env-vars"
+        ? Response.json({
+            integrations: [
+              {
+                id: "demo",
+                name: "Demo",
+                enabled: true,
+                envVars: [
+                  { ...field, key: "order", name: "DEMO_ORDER", title: "Order", defaultValue: [] },
+                  {
+                    ...field,
+                    key: "greeting",
+                    name: "DEMO_GREETING",
+                    title: "Greeting\nof the day",
+                    defaultValue: "Hello\r\nDEMO_ORDER=x",
+                  },
+                  { ...field, key: "note", name: "DEMO_NOTE", title: "Note", defaultValue: "" },
+                  { ...field, key: "token", name: "DEMO_TOKEN", title: "Token", secret: true },
+                ],
+              },
+            ],
+          })
+        : Response.json([summary]),
+    );
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText");
+    mount(<BulkConfigure />);
+    await user.click(await screen.findByRole("button", { name: "Environment variables" }));
+    await user.click(await screen.findByRole("button", { name: "Copy all" }));
+    expect(write.mock.calls).toEqual([
+      [
+        [
+          "# ─── Demo (demo) ───",
+          "# Order (default: [])",
+          "DEMO_ORDER=",
+          "# Greeting of the day (default: Hello DEMO_ORDER=x)",
+          "DEMO_GREETING=",
+          "# Note",
+          "DEMO_NOTE=",
+          "# Token",
+          "DEMO_TOKEN=",
+        ].join("\n"),
+      ],
+    ]);
+  });
+
   it("uses complete overview and credential summaries and refreshes after a health sweep", async () => {
     const requests = transport((url, init) => {
       switch (url.pathname) {

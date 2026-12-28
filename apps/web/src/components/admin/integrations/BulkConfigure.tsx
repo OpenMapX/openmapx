@@ -614,14 +614,17 @@ function EnvVarReferenceSection({
 }
 
 function formatEnvLine(v: EnvVarEntry): string {
-  // Show non-secret defaults as a hint after the equals sign so the operator
-  // knows what value the integration falls back to. Secrets get an empty
-  // value; the operator pastes the real one.
-  if (v.secret) return `# ${v.title}\n${v.name}=`;
+  // Nothing may follow the equals sign: Docker Compose reads a comment after
+  // an empty value as the value.
   const hasDefault =
-    v.defaultValue !== undefined && v.defaultValue !== null && v.defaultValue !== "";
-  const trailing = hasDefault ? `   # default: ${formatDefault(v.defaultValue)}` : "";
-  return `# ${v.title}\n${v.name}=${trailing}`;
+    !v.secret && v.defaultValue !== undefined && v.defaultValue !== null && v.defaultValue !== "";
+  const hint = hasDefault ? ` (default: ${formatDefault(v.defaultValue)})` : "";
+  return `${envComment(v.title + hint)}\n${v.name}=`;
+}
+
+/** Text from a manifest as a comment that stays on its line. */
+function envComment(text: string): string {
+  return `# ${text.replace(/\s+/g, " ").trim()}`;
 }
 
 function formatDefault(value: unknown): string {
@@ -645,7 +648,7 @@ function buildEnvBlock(
     // doesn't end up with orphan section headers when copying just config
     // or just credentials.
     if (filtered.length === 0) continue;
-    sections.push(`# ─── ${entry.name} (${entry.id}) ───`);
+    sections.push(envComment(`─── ${entry.name} (${entry.id}) ───`));
     for (const v of filtered) {
       sections.push(formatEnvLine(v));
     }
