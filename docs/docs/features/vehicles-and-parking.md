@@ -17,7 +17,7 @@ With several vehicles, each keeps its own spot. The arrival card saves the spot 
 
 ## Parking near your destination
 
-The arrival card can suggest up to four nearby car parks within 500 m. Choose **Drive here** for directions to one and then walk to the original destination. The initial order uses distance, then changes as driving and walking estimates arrive.
+The arrival card can suggest up to four nearby car parks within 500 m. If your route uses a known entrance, OpenMapX looks for parking near that entrance and plans the walk to it. Choose **Drive here** for directions to a car park. The initial order uses distance, then changes as driving and walking estimates arrive.
 
 At the car park, choose **Save parking** if you want directions back later. Choose **Start walking** to continue to your original destination. If you reload the browser before starting the walk, choose **Resume route** to reopen the arrival card. You need a connection to plan the walk.
 
