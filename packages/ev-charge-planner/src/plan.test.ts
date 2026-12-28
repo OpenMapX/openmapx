@@ -1348,6 +1348,75 @@ describe("planOnRoute", () => {
     );
   });
 
+  it("warns when the final road leg needs a longer charge that runs past closing", async () => {
+    // At km 235, the 18 km approach makes the estimate allow 383 km to finish.
+    // The road out cuts across to the destination in 366 km, within a full charge.
+    const journey = trip(600, 80);
+    const charger = atKm(235, {
+      coordinates: [lngAt(235), 50 + 18 / 111.195],
+      openingHours: "Mo 00:00-13:00",
+    });
+    // Arrive at 12:32. Charging to 80% ends before 13:00, a full charge after it.
+    const cb = onRoad([charger]);
+    const isOpen = cb.isOpenThroughout.mockImplementation(
+      async (_site, _from, until) => until.getTime() <= NOW + 180 * 60_000,
+    );
+    const estimate = await planCharges(journey, cb);
+    expect(estimate.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: 0 });
+    expect(estimate.stops[0]?.departSocKwh).toBeCloseTo(journey.socTargetKwh);
+    const route = withLegs(trip(619, 80).route, [253, 619]);
+    const plan = await planOnRoute(estimate, { ...journey, route }, isOpen);
+    expect(plan.warnings).toEqual([{ kind: "below-reserve" }]);
+    expect(plan.stops[0]?.mayBeClosed).toBe(true);
+    expect(plan.stops[0]?.departSocKwh).toBe(77);
+    expect(plan.arrivalSocKwh).toBeCloseTo(77 - 366 * KWH_PER_KM, 1);
+    expect(plan.totalChargeSeconds).toBeGreaterThan(estimate.totalChargeSeconds);
+    const [, from, until] = isOpen.mock.lastCall ?? [];
+    expect((until?.getTime() ?? 0) - (from?.getTime() ?? 0)).toBeCloseTo(
+      plan.totalChargeSeconds * 1000,
+      -1,
+    );
+    expect(estimate.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: 0 });
+  });
+
+  it("rejects a charger known to close during the intermediate stop", async () => {
+    // The usual session starts at 12:21 and needs about 19 minutes.
+    const cb = onRoad([atKm(235, { openingHours: "Mo 00:00-12:30" }), atKm(515)]);
+    cb.isOpenThroughout.mockImplementation(
+      async (_site, _from, until) => until.getTime() <= NOW + 150 * 60_000,
+    );
+    const plan = await planCharges(trip(750, 80), cb);
+    expect(plan.stops).toEqual([]);
+    expect(plan.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
+  });
+
+  it("only lifts the network warning if the allowed stop covers the final road leg", async () => {
+    const journey = { ...trip(600, 80), exclusiveNetworkKeys: new Set(["ionity"]) };
+    const cb = onRoad([
+      atKm(220, { operator: { name: "Ionity" } }),
+      atKm(480, { operator: { name: "EnBW" } }),
+    ]);
+    const estimate = await planCharges(journey, cb);
+    const warning = { kind: "no-allowed-network", afterStopIndex: 0 };
+    expect(estimate.warnings).toEqual([warning]);
+    const via = (ends: number[], geometry = journey.route.geometry) =>
+      planOnRoute(
+        estimate,
+        { ...journey, route: withLegs({ ...journey.route, geometry }, ends) },
+        undefined,
+      );
+    for (const legs of [[], [220, 600], [0, 0], [600, 600]]) {
+      const plan = await via(legs);
+      expect(plan.warnings).toContainEqual(warning);
+      expect(plan.arrivalSocKwh).toBeUndefined();
+    }
+    expect((await via([240, 600], [])).warnings).toEqual([warning]);
+    const plan = await via([240, 600]);
+    expect(plan.stops.map((stop) => stop.site.id)).toEqual(["km220"]);
+    expect(plan.warnings).toEqual([{ kind: "below-reserve" }]);
+    expect(plan.arrivalSocKwh).toBeCloseTo(77 - 360 * KWH_PER_KM, 1);
+  });
+
   it("goes on from the charger after a leg that takes more than the car has", async () => {
     const { stops, warnings, arrivalSocKwh } = await onLegs([310, 515, 750]);
     expect(arrivalSocKwh).toBeUndefined();
