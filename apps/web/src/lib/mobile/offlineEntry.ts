@@ -1,5 +1,9 @@
 import { useNavigationStore } from "@openmapx/core";
-import { formatMeasurementDistance, upcomingManeuverIndex } from "@openmapx/core/navigation";
+import {
+  formatMeasurementDistance,
+  travellerPosition,
+  upcomingManeuverIndex,
+} from "@openmapx/core/navigation";
 import * as libre from "maplibre-gl";
 import dark from "../../../public/styles/openmapx-dark.json";
 import light from "../../../public/styles/openmapx-streets.json";
@@ -100,7 +104,8 @@ function showGuidance() {
     recenter.hidden = true;
     return;
   }
-  const point = view?.progress?.snapped ?? view?.transitProgress?.position;
+  const progress = view?.progress;
+  const point = progress ? travellerPosition(progress) : view?.transitProgress?.position;
   banner.hidden = !view;
   recenter.hidden = !point || !map;
   recenter.ariaLabel = navigation.recenter;
@@ -113,8 +118,8 @@ function showGuidance() {
   if (view.status === "arrived") cue = navigation.arrived;
   else if (view.weakGps && !view.coasting) cue = navigation.weakGps;
   else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
-  else if (view.progress && view.route?.steps) {
-    const { currentStepIndex, distanceToNextManeuver } = view.progress;
+  else if (progress && view.route?.steps) {
+    const { currentStepIndex, distanceToNextManeuver } = progress;
     const step = view.route.steps[upcomingManeuverIndex(currentStepIndex, view.route.steps.length)];
     const distance = formatMeasurementDistance(distanceToNextManeuver, units, locale);
     if (step) cue = `${distance}: ${step.instruction}`;

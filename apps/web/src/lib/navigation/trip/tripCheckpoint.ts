@@ -3,6 +3,7 @@ import {
   isMobileSessionExpired,
   type MobileNavigationSession,
   parseMobileSession,
+  travellerPosition,
 } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { idbDelete, idbGet, idbSet } from "../../idbStore";
@@ -97,7 +98,8 @@ export function offerOf({ ownerId, session }: SavedTrip): TripOffer {
   }
   const { journey } = payload.startPackage;
   const { distance, geometry, summary } = payload.startPackage.route as unknown as Route;
-  const position = (payload.progress as unknown as NavProgress | null)?.snapped;
+  const progress = payload.progress as unknown as NavProgress | null;
+  const position = progress ? travellerPosition(progress) : undefined;
   return {
     ...offer,
     title: arrivedAtParking ? journey?.waypoints.at(-1)?.label : summary,

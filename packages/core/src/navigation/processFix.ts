@@ -483,6 +483,7 @@ export function processFix(
       laterPasses,
       onFerry,
       deviationMeters: snap.deviationMeters,
+      ...(offRoute && { strayed: { coords: fix.coords, heading } }),
       segmentIndex: snap.segmentIndex,
       etaEpochMs: eta(prog.durationRemaining, fix.timestampMs),
       bearing: routeBearing,
