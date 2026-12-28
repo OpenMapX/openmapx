@@ -1,3 +1,4 @@
+import { haversineDistance } from "@openmapx/core/coordinates";
 import {
   appendToLedger,
   type FixInput,
@@ -76,9 +77,12 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   const route = startPackage.route as unknown as Parameters<typeof processFix>[0];
   const { fingerprint } = routeLine(route.geometry);
 
+  const [askedFrom, ...stops] = startPackage.destinationWaypoints;
+  const [start] = route.geometry;
   const options = {
     ...navOptionsForMode(startPackage.mode),
     announceMultiplier: VOICE_TIMING_MULTIPLIER[startPackage.settings.voiceTiming],
+    startOffsetMeters: askedFrom && stops.length && start ? haversineDistance(askedFrom, start) : 0,
   };
 
   let tickState = session.payload.tickState;
@@ -141,10 +145,12 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
           ...(typeof fix.heading === "number" ? { heading: fix.heading } : {}),
           ...(typeof fix.speed === "number" ? { speed: fix.speed } : {}),
         };
+        const { alongMeters, onRouteMeters, speedMps } = result.progress;
         coastingAnchor = {
           acceptedAtMs: fix.timestampMs,
-          alongMeters: Math.max(0, result.progress.alongMeters),
-          speedMps: Math.max(0, result.progress.speedMps),
+          alongMeters: Math.max(0, alongMeters),
+          // Beside the route, also aboard a ferry, the way along it is a guess already.
+          speedMps: onRouteMeters === alongMeters ? Math.max(0, speedMps) : 0,
         };
       }
     }
@@ -205,7 +211,13 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   const arrivalId = arrivalCueId(session.sessionId, fingerprint);
   if (startPackage.settings.voiceEnabled) {
     // The way to set off comes first while it holds, unless a turn is due.
-    if (setOff && isCurrent(setOff) && tickState.atStart && !offRoute && cue?.tier !== "now")
+    if (
+      setOff &&
+      isCurrent(setOff) &&
+      tickState.atStart &&
+      !progress?.strayed &&
+      cue?.tier !== "now"
+    )
       effects.push(setOff.effect);
     if (cue) {
       // At the start, only the prompt at the turn itself cuts off the first step.

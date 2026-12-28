@@ -1305,6 +1305,159 @@ describe("useNavCamera approach camera", () => {
 /** How far the puck runs on past a single fix before the prediction stops. */
 const LEAD_METERS = (SPEED_MPS * COAST_START_DELAY_MS) / 1000;
 
+describe("useNavCamera off the route", () => {
+  /** A fix beside the route, whose nearest place on it is `alongMeters` from the start. */
+  function stray(alongMeters: number, coords: LngLat, heading: number | null) {
+    act(() => {
+      const progress = { ...makeProgress(alongMeters, SPEED_MPS), strayed: { coords, heading } };
+      moveTrip({ progress, offRoute: true });
+    });
+  }
+  const camera = (fake: FakeMap) => fake.state.cameraTransitions.at(-1)?.options;
+
+  it("shows the traveller where they are, facing where they go, and not on the line", async () => {
+    const { fake, frames, marker } = await mountNavCamera();
+    applyFix(300);
+    frames.flush(60, FRAME_MS);
+    stray(320, [0.003, 0.002], 0);
+    frames.flush(1, FRAME_MS);
+    // It glides there instead of jumping.
+    expect(marker().lngLat[1]).toBeLessThan(0.0005);
+    frames.flush(600, FRAME_MS);
+
+    expect(marker().lngLat).toEqual([expect.closeTo(0.003, 6), expect.closeTo(0.002, 6)]);
+    expect(marker().rotation).toBeCloseTo(0, 1);
+    expect(camera(fake)?.center).toEqual([expect.closeTo(0.003, 5), expect.closeTo(0.002, 5)]);
+    expect(((camera(fake)?.bearing as number) + 1) % 360).toBeCloseTo(1, 0);
+
+    // Standing there keeps the direction.
+    stray(320, [0.003, 0.002], null);
+    frames.flush(60, FRAME_MS);
+    expect(marker().rotation).toBeCloseTo(0, 1);
+
+    applyFix(330, 0);
+    frames.flush(1, FRAME_MS);
+    expect(marker().lngLat[1]).toBeGreaterThan(0.0015);
+    frames.flush(600, FRAME_MS);
+    expect(marker().lngLat).toEqual([
+      expect.closeTo(positionAt(geometry, cum, 330).point[0], 6),
+      expect.closeTo(0, 6),
+    ]);
+    expect(marker().rotation).toBeCloseTo(90, 1);
+  });
+
+  it("does not follow the line to another part of the route that is nearer now", async () => {
+    const { frames, marker } = await mountNavCamera();
+    stray(300, [0.006, 0.0015], 45);
+    frames.flush(60, FRAME_MS);
+    const before = marker().lngLat;
+    expect(before).toEqual([expect.closeTo(0.006, 6), expect.closeTo(0.0015, 6)]);
+    // Two steps on, the nearest place is most of a kilometre further along.
+    stray(1_300, [0.0061, 0.0016], 45);
+    for (let i = 0; i < 60; i += 1) {
+      frames.flush(1, FRAME_MS);
+      expect(Math.abs(marker().lngLat[0] - 0.00605)).toBeLessThan(0.0001);
+      expect(Math.abs(marker().lngLat[1] - 0.00155)).toBeLessThan(0.0001);
+    }
+  });
+
+  it("comes back to a nearer part of the route the short way", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    // Out along the equator, and back 111 m north of it.
+    const there: LngLat[] = [
+      [0, 0],
+      [0.01, 0],
+      [0.01, 0.001],
+      [0, 0.001],
+    ];
+    const ends = cumulativeDistances(there);
+    const back = nth(ends, 3) - 300;
+    act(() => showGroundTrip({ ...route, geometry: there, distance: nth(ends, 3) }));
+    stray(300, [0.0027, 0.0005], 0);
+    frames.flush(60, FRAME_MS);
+    act(() =>
+      moveTrip({
+        progress: { ...makeProgress(300, 0), alongMeters: back, snapped: [0.0027, 0.001] },
+      }),
+    );
+    for (let i = 0; i < 600; i += 1) {
+      frames.flush(1, FRAME_MS);
+      expect(marker().lngLat[0]).toBeCloseTo(0.0027, 4);
+    }
+    expect(marker().lngLat[1]).toBeCloseTo(0.001, 6);
+  });
+
+  it("stays beside a route that ends at the date line", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    const west: LngLat[] = [
+      [179.99, 0],
+      [179.999, 0],
+    ];
+    act(() => showGroundTrip({ ...route, geometry: west, distance: 1_001 }));
+    act(() =>
+      moveTrip({
+        progress: {
+          ...makeProgress(0, 0),
+          alongMeters: 1_001,
+          snapped: [179.999, 0],
+          strayed: { coords: [-179.999, 0], heading: 90 },
+        },
+      }),
+    );
+    frames.flush(60, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(180.001, 4);
+  });
+
+  it("reaches the end of a line that is longer than the named distance", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    const geometry: LngLat[] = [
+      [0, 0],
+      [0.01, 0],
+    ];
+    act(() => showGroundTrip({ ...route, geometry, distance: 1_050 }));
+    const progress = { ...makeProgress(0, 0), alongMeters: 1_113, snapped: geometry[1] as LngLat };
+    act(() => moveTrip({ progress }));
+    frames.flush(60, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(0.01, 5);
+
+    act(() =>
+      moveTrip({ progress: { ...progress, strayed: { coords: [0.01, 0.001], heading: null } } }),
+    );
+    frames.flush(300, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(0.01, 5);
+    expect(marker().lngLat[1]).toBeCloseTo(0.001, 5);
+  });
+
+  it("zooms out until the way back to the route is in view, and in again on it", async () => {
+    const { fake, frames } = await mountNavCamera({ startNavigation: false });
+    act(() => showGroundTrip({ ...route, mode: "walking" }));
+    // The route lies behind: below the arrow on a map that points ahead.
+    const nearestPlaceInView = (degrees: number) => {
+      const { padding, viewport } = getCameraFrameTarget(
+        fake.map as unknown as Parameters<typeof getCameraFrameTarget>[0],
+      );
+      const pixels = (degrees / 360) * 512 * 2 ** (camera(fake)?.zoom as number);
+      return pixels < (viewport.height - padding.top - padding.bottom) / 2;
+    };
+
+    stray(300, [0.0027, 0.0003], 0);
+    frames.flush(900, FRAME_MS);
+    const plain = speedZoom(SPEED_MPS, "2d");
+    expect(camera(fake)?.zoom).toBeCloseTo(plain, 1);
+
+    stray(300, [0.0027, 0.03], 0);
+    frames.flush(900, FRAME_MS);
+    expect(camera(fake)?.zoom).toBeLessThan(plain - 1);
+    expect(nearestPlaceInView(0.03)).toBe(true);
+    // No farther than that takes.
+    expect(nearestPlaceInView(0.045)).toBe(false);
+
+    applyFix(300);
+    frames.flush(900, FRAME_MS);
+    expect(camera(fake)?.zoom).toBeCloseTo(plain, 1);
+  });
+});
+
 describe("useNavCamera look-ahead and junction framing", () => {
   // A fix that leaves the puck 8 m before the bend at 668 m, where the route
   // turns from east to north-east.

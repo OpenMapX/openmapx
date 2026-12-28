@@ -34,6 +34,7 @@ import {
   PADDING_TAU,
   PITCH_TAU,
   POS_TAU,
+  STRAY_FIT_MARGIN,
   ZOOM_TAU,
 } from "./navCameraMath";
 import {
@@ -121,7 +122,22 @@ export function stepNavCameraFrame({
       { tauSeconds: POS_TAU, maxLeadSeconds: MAX_LEAD, routeLengthMeters: line.lengthMeters },
     );
 
-    const { point, bearing } = positionAt(line.route.geometry, line.cum, state.displayed);
+    const onRoute = positionAt(line.route.geometry, line.cum, state.displayed);
+    const [lng, lat] = state.strayOffset;
+    const strayAlpha = 1 - Math.exp(-Math.max(dt, 0) / POS_TAU);
+    state.strayOffset = [
+      lng + (target.strayOffset[0] - lng) * strayAlpha,
+      lat + (target.strayOffset[1] - lat) * strayAlpha,
+    ];
+    const point: LngLat = [
+      onRoute.point[0] + state.strayOffset[0],
+      onRoute.point[1] + state.strayOffset[1],
+    ];
+    // The route says nothing about the direction of someone beside it.
+    const strayed = target.strayHeading !== undefined;
+    const bearing = strayed
+      ? (target.strayHeading ?? state.bearing ?? onRoute.bearing)
+      : onRoute.bearing;
     const bearingAlpha = 1 - Math.exp(-Math.max(dt, 0) / BEARING_TAU);
     state.bearing = easeAngle(state.bearing ?? bearing, bearing, bearingAlpha);
     const brg = state.bearing;
@@ -136,15 +152,16 @@ export function stepNavCameraFrame({
       isJunctionTurn(turnApproach.route.steps[turnApproach.maneuverIndex]?.maneuver)
         ? maneuverStartMeters(turnApproach.route, turnApproach.maneuverIndex)
         : undefined;
-    const cameraTarget = looksAhead(navState.mode)
-      ? (lookAheadBearing(
-          line.route.geometry,
-          line.cum,
-          state.displayed,
-          lookAheadMeters(navState.progress?.speedMps ?? 0),
-          limitAlong,
-        ) ?? bearing)
-      : bearing;
+    const cameraTarget =
+      !strayed && looksAhead(navState.mode)
+        ? (lookAheadBearing(
+            line.route.geometry,
+            line.cum,
+            state.displayed,
+            lookAheadMeters(navState.progress?.speedMps ?? 0),
+            limitAlong,
+          ) ?? bearing)
+        : bearing;
     state.cameraBearing = easeAngle(
       state.cameraBearing ?? cameraTarget,
       cameraTarget,
@@ -161,7 +178,7 @@ export function stepNavCameraFrame({
       useNavigationSceneStore.getState().highlightSpan,
       line.route,
     );
-    const laneTarget = lanePath ? laneOffsetAt(state.displayed, lanePath) : 0;
+    const laneTarget = lanePath && !strayed ? laneOffsetAt(state.displayed, lanePath) : 0;
     const laneAlpha = 1 - Math.exp(-Math.max(dt, 0) / LANE_OFFSET_TAU);
     let laneOffset = state.laneOffset + (laneTarget - state.laneOffset) * laneAlpha;
     if (Math.abs(laneTarget - laneOffset) < LANE_OFFSET_SNAP_M) laneOffset = laneTarget;
@@ -208,8 +225,33 @@ export function stepNavCameraFrame({
         const base = state.displayedZoom ?? zoom;
         const zAlpha = 1 - Math.exp(-Math.max(dt, 0) / ZOOM_TAU);
         const plain = speedZoom(speed, profileName);
+        const fitZoom = (legs: LngLat[], pitch: number, maxZoom: number) => {
+          const frame = state.paddingTarget
+            ? { padding: state.paddingTarget, viewport: state.viewport }
+            : resolveFrameTarget(map);
+          return frame.viewport
+            ? junctionFitZoom({
+                legs,
+                center: point,
+                bearing: cameraBearing,
+                pitch: state.displayedPitch ?? cameraPitch(pitch),
+                viewport: frame.viewport,
+                padding: state.displayedPadding ?? frame.padding,
+                maxZoom,
+              })
+            : plain;
+        };
         let zoomTarget = plain;
-        if (approach) {
+        if (strayed) {
+          // Whoever left the route sees the way back to it: its nearest place
+          // stays in view, a little inside the edge.
+          const [lng, lat] = state.strayOffset;
+          const behindRoute: LngLat = [
+            onRoute.point[0] - lng * STRAY_FIT_MARGIN,
+            onRoute.point[1] - lat * STRAY_FIT_MARGIN,
+          ];
+          zoomTarget = fitZoom([behindRoute], modePitch(navState.mode, profileName), plain);
+        } else if (approach) {
           let cached = state.approachLegs;
           if (
             !cached ||
@@ -228,21 +270,9 @@ export function stepNavCameraFrame({
             };
             state.approachLegs = cached;
           }
-          const frame = state.paddingTarget
-            ? { padding: state.paddingTarget, viewport: state.viewport }
-            : resolveFrameTarget(map);
-          const fit =
-            cached.legs && frame.viewport
-              ? junctionFitZoom({
-                  legs: cached.legs,
-                  center: point,
-                  bearing: cameraBearing,
-                  pitch: state.displayedPitch ?? cameraPitch(profile.approachPitch),
-                  viewport: frame.viewport,
-                  padding: state.displayedPadding ?? frame.padding,
-                  maxZoom: profile.approachZoomCap,
-                })
-              : plain;
+          const fit = cached.legs
+            ? fitZoom(cached.legs, profile.approachPitch, profile.approachZoomCap)
+            : plain;
           zoomTarget = approachTargetZoom(plain, fit, profile.approachZoomCap);
         }
         state.displayedZoom = settleScalar(

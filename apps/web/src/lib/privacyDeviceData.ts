@@ -139,6 +139,12 @@ function groundTrip({ payload }: GroundMobileSession) {
       distanceRemaining: finiteNumber(progress.distanceRemaining, 0),
       durationRemaining: finiteNumber(progress.durationRemaining, 0),
       snapped: coordinate(progress.snapped),
+      strayed: progress.strayed
+        ? {
+            coordinates: coordinate(progress.strayed.coords),
+            heading: finiteNumber(progress.strayed.heading),
+          }
+        : null,
       alongMeters: finiteNumber(progress.alongMeters, 0),
       deviationMeters: finiteNumber(progress.deviationMeters, 0),
       segmentIndex: progress.segmentIndex,

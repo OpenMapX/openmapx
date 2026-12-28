@@ -415,6 +415,20 @@ describe("processGroundBatch at the start of a route", () => {
     expect(hear(trip("walking", 24), [0, 11]).said).toEqual(["Turn left onto Zweite Straße"]);
   });
 
+  it("says no first step once the ship lies beside the line", () => {
+    const current = trip("driving", 3_900);
+    Object.assign(nth(current.payload.startPackage.route.steps, 0), { ferry: true });
+    const quay = fixAt(0, NOW + 1_000, { speed: 0 });
+    const beside = { ...quay, timestampMs: NOW + 2_000 };
+    beside.coords = [quay.coords[0], quay.coords[1] + 90 / 111_195];
+    const said = (fixes: FixInput[]) => {
+      const { effects = [] } = processGroundBatch({ session: current, fixes, nowMs: NOW + 2_000 });
+      return effects.flatMap((effect) => (effect.kind === "speak" ? [effect.text] : []));
+    };
+    expect(said([quay])).toEqual([setOff]);
+    expect(said([quay, beside])).toEqual([]);
+  });
+
   it("goes on with the next notice when the voice is turned on after the start", () => {
     const { next, said } = hear(trip("walking", 160, { voiceEnabled: false }), [0]);
     expect(said).toEqual([]);
@@ -658,6 +672,33 @@ describe("GroundNavigationProcessor", () => {
       kind: "request-reroute",
       requestId: next.payload.reroute.requestId,
     });
+  });
+
+  it("keeps a route that was asked for aboard, beside the ferry's line on the map", () => {
+    const aside = 400 / 111_195;
+    const positions = Array.from({ length: 20 }, (_, index) =>
+      fixAt(index * 0.2, NOW + index * 1_000, { coords: [8.68 + index * 0.0002, 50.11 + aside] }),
+    );
+    const askedFrom = (origin: [number, number]) => {
+      const current = session();
+      const { route, destinationWaypoints } = current.payload.startPackage;
+      nth(route.steps, 0).ferry = true;
+      destinationWaypoints.unshift(origin);
+      const { session: next, effects = [] } = processor().processFixes(
+        current,
+        positions,
+        NOW + 20_000,
+      );
+      const { reroute, coastingAnchor } = (next as GroundMobileSession).payload;
+      // An estimate along the line would announce the landing before the ship is there.
+      expect(coastingAnchor?.speedMps).toBe(0);
+      expect(effects.some(({ kind }) => kind === "request-reroute")).toBe(
+        reroute.status === "in-flight",
+      );
+      return reroute.status;
+    };
+    expect(askedFrom([8.68, 50.11 + aside])).toBe("idle");
+    expect(askedFrom([8.68, 50.11])).toBe("in-flight");
   });
 
   it("lets it be when the batch ends back on the route", () => {

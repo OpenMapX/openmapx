@@ -68,6 +68,31 @@ describe("the first step of a route", () => {
     }
   });
 
+  it("is not said aboard a ferry a kilometre beside its line, where no turn is either", () => {
+    const way = route(20_000, "Take the ferry.");
+    const [ferry] = way.steps;
+    Object.assign(ferry as object, { ferry: true });
+    Object.assign(way, { distance: 25_000, geometry: [at(0), at(20_000), at(25_000)] });
+    Object.assign(way.steps[1] as object, { distance: 5_000 });
+    const aboard = (x: number, meters: number) => {
+      const coords: [number, number] = [at(x)[0], meters / 111_320];
+      const fix = { coords, accuracy: 5, speed: 0, timestampMs: 0 };
+      return processFix(way, fix, freshNavTickState(), navOptionsForMode("driving"));
+    };
+    expect(aboard(10_000, 1_000)).toMatchObject({
+      offRoute: false,
+      needsReroute: false,
+      voiceCue: null,
+      progress: {
+        atStart: false,
+        onFerry: true,
+        strayed: { coords: [at(10_000)[0], 1_000 / 111_320] },
+      },
+    });
+    expect(aboard(10_000, 1_000).setOff).toBeUndefined();
+    expect(aboard(0, 0).setOff?.step.instruction).toBe("Take the ferry.");
+  });
+
   it.each<[TravelMode, number]>([
     ["walking", 16],
     ["cycling", 34.5],

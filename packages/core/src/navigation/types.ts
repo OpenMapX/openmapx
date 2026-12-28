@@ -39,7 +39,18 @@ export interface NavProgress extends ProgressResult {
    * where each began, m along the route, and the `visitedMeters` before it.
    */
   laterPasses?: { alongMeters: number; visitedMeters: number }[];
+  /**
+   * Whether the traveller is aboard a ferry, where nobody drives and no road is in
+   * reach. Missing in progress stored by an earlier version.
+   */
+  onFerry?: boolean;
   deviationMeters: number;
+  /**
+   * Only beside the route, off it or aboard a ferry that keeps to its own course:
+   * where the traveller really is, and the direction of travel, null while standing
+   * or unknown.
+   */
+  strayed?: { coords: LngLat; heading: number | null };
   /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
    * up to `geometry.length - 2`). Lets consumers read per-segment route data —
@@ -126,6 +137,8 @@ export interface NavTickOptions {
   stepGateEntryMeters: number;
   /** Step-advance gate: then travel this far (m) past it before advancing (exit). */
   stepGateExitMeters: number;
+  /** How far (m) this route starts from where it was asked for. Planned at sea, it starts beside the ship. */
+  startOffsetMeters?: number;
 }
 
 export interface FixInput {

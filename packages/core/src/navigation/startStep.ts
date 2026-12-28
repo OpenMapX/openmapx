@@ -32,17 +32,18 @@ export function startStep(
     speedMps: number;
     /** Whether the device reported a speed with this position. */
     speedKnown: boolean;
-    offRoute: boolean;
+    /** Off the route, or aboard a ferry that keeps to its own course. */
+    beside: boolean;
   },
   state: NavTickState,
   opts: NavTickOptions,
   turnDueAt: (metersToManeuver: number) => boolean,
 ): StartStep {
   const over = { atStart: false };
-  const { alongMeters, currentStepIndex, distanceToNextManeuver, offRoute, speedMps } = at;
+  const { alongMeters, currentStepIndex, distanceToNextManeuver, speedMps, beside } = at;
   const step = route.steps[0];
   const first = state.lastFixMs === undefined;
-  if (!step || currentStepIndex > 0 || (first ? offRoute : !state.atStart)) return over;
+  if (!step || currentStepIndex > 0 || (first ? beside : !state.atStart)) return over;
 
   const onFoot = opts.mode === "walking";
   const shownMeters = Math.min(
@@ -50,7 +51,7 @@ export function startStep(
     onFoot ? step.distance / 2 : Number.POSITIVE_INFINITY,
   );
   const moving = speedMps > opts.minMovingSpeedMps;
-  if (alongMeters > shownMeters || (moving && (offRoute || !onFoot))) return over;
+  if (alongMeters > shownMeters || (moving && (beside || !onFoot))) return over;
   if (!first) return { atStart: true };
 
   // A track that is only followed has no words for its first step.

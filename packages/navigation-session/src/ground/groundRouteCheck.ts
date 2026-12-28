@@ -28,13 +28,17 @@ const CHECK_INTERVAL_MS = 300_000;
 
 type GroundPayload = GroundMobileSession["payload"];
 
-/** Whether the driver is where the trip says, so that a comparison means something. */
+/**
+ * Whether the driver is where the trip says, so that a comparison means something.
+ * Aboard a ferry it means nothing: the nearest road is one that cannot be reached.
+ */
 function onItsWay({ status, connectivity, payload }: GroundMobileSession): boolean {
   return (
     status === "active" &&
     connectivity !== "offline" &&
     payload.startPackage.mode === "driving" &&
     payload.progress !== null &&
+    !payload.progress.onFerry &&
     !payload.offRoute &&
     !payload.coasting &&
     !payload.weakGps

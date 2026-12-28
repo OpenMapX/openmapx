@@ -6230,6 +6230,9 @@
           "duration": {
             "signature": "number"
           },
+          "ferry?": {
+            "signature": "boolean | undefined"
+          },
           "fieldContributors?": {
             "signature": "Readonly<Record<string, readonly Attribution[]>> | undefined"
           },

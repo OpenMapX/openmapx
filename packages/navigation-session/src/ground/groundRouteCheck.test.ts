@@ -59,6 +59,12 @@ describe("askForRouteCheck", () => {
     expect(asks(drivingAt(0, { settings: OFFERS, ...options }))).toBe(false);
   });
 
+  it("asks nothing aboard a ferry, whose nearest road is out of reach", () => {
+    const session = drivingAt(20_000, { settings: OFFERS });
+    session.payload.progress = { ...session.payload.progress, onFerry: true };
+    expect(asks(session)).toBe(false);
+  });
+
   it("asks nothing while offline", () => {
     const session = drivingAt(0, { settings: OFFERS });
     expect(asks({ ...session, connectivity: "offline" })).toBe(false);
