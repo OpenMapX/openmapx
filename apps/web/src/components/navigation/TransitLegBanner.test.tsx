@@ -162,7 +162,7 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
     const leg = freshLeg();
     const approaching = {
       ...waitingAt(0.0035),
-      position: [0.0035, 0] as [number, number],
+      approachingAlight: true,
       stopCursor: 3,
     };
     const view = render(<TransitLegBanner leg={leg} legIndex={0} transitProgress={approaching} />);
@@ -179,12 +179,30 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
   });
 });
 
+it.each([
+  ["counts the stops for an older app that does not say so itself", undefined, 3, 1],
+  ["hears an older app with stops left to go as not there yet", undefined, 2, 0],
+  ["believes the trip that it is not there yet", false, 3, 0],
+])("%s", (_case, approachingAlight, stopCursor, alarms) => {
+  vi.clearAllMocks();
+  const position: [number, number] = [0.0035, 0];
+  render(
+    <TransitLegBanner
+      leg={freshLeg()}
+      legIndex={0}
+      transitProgress={{ ...progressAt(0.0035), position, stopCursor, approachingAlight }}
+    />,
+  );
+  expect(playAlarmTone).toHaveBeenCalledTimes(alarms);
+  expect(screen.queryAllByText("alightNext")).toHaveLength(alarms);
+});
+
 it("never sounds an alight alarm for a cancelled current service, even with riding progress", () => {
   vi.clearAllMocks();
   const leg = freshLeg();
   const approaching = {
     ...progressAt(0.0035),
-    position: [0.0035, 0] as [number, number],
+    approachingAlight: true,
     stopCursor: 3,
   };
   const view = render(
@@ -217,7 +235,7 @@ describe("TransitLegBanner get-off alarm", () => {
   const approaching = (legIndex = 0): TransitProgress => ({
     ...progressAt(0.0035),
     currentLegIndex: legIndex,
-    position: [0.0035, 0],
+    approachingAlight: true,
     stopCursor: 3,
   });
   const onward: TripLeg = {
@@ -247,7 +265,7 @@ describe("TransitLegBanner get-off alarm", () => {
     expect(screen.getByText("stayOnBoard").closest('[role="status"]')).toHaveTextContent(
       "stayOnBoardS8towards",
     );
-    expect(screen.queryByText("alightSoon")).not.toBeInTheDocument();
+    expect(screen.queryByText("alightNext")).not.toBeInTheDocument();
     expect(playAlarmTone).not.toHaveBeenCalled();
     expect(notifyGetOff).not.toHaveBeenCalled();
 
@@ -263,9 +281,26 @@ describe("TransitLegBanner get-off alarm", () => {
     );
     rerender(banner());
     rerender(banner());
-    expect(screen.getByText("alightSoon")).toBeInTheDocument();
+    expect(screen.getByText("alightNext")).toBeInTheDocument();
     expect(playAlarmTone).toHaveBeenCalledTimes(1);
     expect(notifyGetOff).toHaveBeenCalledTimes(1);
+  });
+
+  it("sounds without the ride's stop list too", () => {
+    const { transitCaptures } = useNavigationStore.getState();
+    useNavigationStore.setState({ transitCaptures: [] });
+    const uncounted = { ...approaching(), stopCursor: 1 };
+    const { rerender } = render(
+      <TransitLegBanner leg={freshLeg()} legIndex={0} transitProgress={uncounted} />,
+    );
+    expect(screen.getByText("alightSoon")).toBeInTheDocument();
+
+    // The list arrives, and the stops are counted only with the next position.
+    act(() => useNavigationStore.setState({ transitCaptures }));
+    expect(screen.getByText("alightSoon")).toBeInTheDocument();
+    rerender(<TransitLegBanner leg={freshLeg()} legIndex={0} transitProgress={approaching()} />);
+    expect(screen.getByText("alightNext")).toBeInTheDocument();
+    expect(playAlarmTone).toHaveBeenCalledTimes(1);
   });
 
   it("sounds only the tone while the page is in view", () => {
@@ -286,7 +321,7 @@ describe("TransitLegBanner get-off alarm", () => {
         <TransitLegBanner leg={freshLeg()} legIndex={0} transitProgress={approaching()} />
       </MobileRuntimeProvider>,
     );
-    expect(screen.getByText("alightSoon")).toBeInTheDocument();
+    expect(screen.getByText("alightNext")).toBeInTheDocument();
     expect(playAlarmTone).not.toHaveBeenCalled();
   });
 
