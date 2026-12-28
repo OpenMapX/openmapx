@@ -59,7 +59,7 @@ Use one start and one destination. The planner selects charging stops. It needs 
 
 The plan leaves out chargers that are private or need a permit, and those with parking kept for others, such as employees or taxis. It also leaves out chargers that by their stated hours are closed at any time while you would charge. A stop marked **Customers only** belongs to a place such as a shop or hotel. Check that you may charge there before you rely on it. The way through the stops can take longer than first planned. A stop marked **May be closed while you charge** may then no longer be open.
 
-When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
+The planner can suggest charging past your target to reach the next charger or your destination. When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
 
 Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
