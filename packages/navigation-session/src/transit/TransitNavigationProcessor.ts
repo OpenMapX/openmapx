@@ -385,9 +385,23 @@ function adoptRefresh(
   );
   if (!merged) return null;
 
-  const refreshed = { ...parsed.data, itinerary: { ...merged.itinerary } };
+  // Some providers cancel every call when a service is withdrawn. Once it
+  // runs again, those flags no longer describe individual skips. Clear them
+  // before applying any fresh stop reports, including on later rides.
+  const previous = startPackage.captures.map((capture) => {
+    const { legIndex, stops } = capture;
+    if (
+      !current.legs[legIndex]?.cancelled ||
+      merged.itinerary.legs[legIndex]?.cancelled ||
+      !stops.length ||
+      !stops.every((stop) => stop.canceled)
+    )
+      return capture;
+    return { ...capture, stops: stops.map((stop) => ({ ...stop, canceled: undefined })) };
+  });
+  const refreshed = { ...parsed.data, itinerary: { ...merged.itinerary }, captures: previous };
   const captures = refreshTransitCaptures(
-    startPackage.captures,
+    previous,
     current.legs,
     // Each stop is read defensively: one without a usable id and position is skipped.
     outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
@@ -398,9 +412,7 @@ function adoptRefresh(
   // Parsing clones the stops. Compare the original objects to count only
   // updates whose ridden stop sequence matched and passed validation.
   const refreshedLegIndices = captured.success
-    ? captures.flatMap((capture, i) =>
-        capture === startPackage.captures[i] ? [] : [capture.legIndex],
-      )
+    ? captures.flatMap((capture, i) => (capture === previous[i] ? [] : [capture.legIndex]))
     : [];
   if (outcome.capturesOnly && !refreshedLegIndices.length) return null;
   const updated = captured.success ? captured.data : refreshed;
