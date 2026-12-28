@@ -9,11 +9,13 @@ export async function withOfflinePackageLock<T>(
   packageId: string,
   operation: "download" | "remove" | "store-names",
   task: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks) {
     const options: LockOptions = { mode: "exclusive" };
     if (operation !== "download") options.ifAvailable = true;
+    else if (signal) options.signal = signal;
     return await locks.request(`openmapx-offline-package:${packageId}`, options, async (lock) => {
       if (!lock) throw new Error("Offline package is busy");
       return await task();
