@@ -102,10 +102,13 @@ describe("what the page shows", () => {
   it("shows who is on the way, where, and when they arrive", async () => {
     await open();
     expect(screen.getByRole("heading")).toHaveTextContent("Alex is on the way");
-    expect(map.mock.calls[0]?.[0]).toMatchObject({
-      points: [active.position],
+    // The traveller is no place to choose, and a trip nothing to copy.
+    expect(map.mock.calls[0]?.[0]).toEqual({
+      points: [{ ...active.position, color: "#4285F4" }],
       destination: active.destination,
     });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open in OpenMapX" })).toHaveAttribute("href", "/");
     expect(screen.getByText(/Arrives at .*32.* \(32 min\)/)).toBeInTheDocument();
     expect(screen.queryByText(/Last seen/)).toBeNull();
   });

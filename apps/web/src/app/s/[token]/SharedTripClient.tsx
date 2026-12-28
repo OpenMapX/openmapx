@@ -6,6 +6,7 @@ import DirectionsTransitIcon from "@mui/icons-material/DirectionsTransit";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import TwoWheelerIcon from "@mui/icons-material/TwoWheeler";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { formatDuration } from "@openmapx/core";
 import { TRANSIT_UNDO_WINDOW_MS } from "@openmapx/core/navigation";
@@ -89,7 +90,14 @@ export function SharedTripClient({ token }: { token: string }) {
   if (query.data === null) notFound();
 
   return (
-    <SharedPageFrame title={tShare("sharedTrip")}>
+    <SharedPageFrame
+      title={tShare("sharedTrip")}
+      action={
+        <Button variant="contained" size="small" href="/" sx={{ flexShrink: 0 }}>
+          {tShare("openInApp")}
+        </Button>
+      }
+    >
       <QueryState query={query} errorMessage={tShare("unavailable")}>
         {(trip) =>
           trip && (
@@ -124,7 +132,7 @@ function TripDetails({ trip }: { trip: PublicTrip }) {
   // Without news nobody knows whether the arrival time still holds.
   const arrivalHolds = !stale && secondsLeft >= 0;
   return (
-    <Box component="main" sx={{ px: 2, py: 2 }}>
+    <Box component="main" sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2, py: 2 }}>
       {/* A screen reader announces this part, so it changes only with the state of the trip. */}
       <Box role="status">
         <Typography

@@ -66,6 +66,8 @@ Open a list, press **Share** and choose the link type. **Live** and **Snapshot**
 - **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
 - **Invitation**: one person with an account on the same instance adds the list to their own. See [Share a list with another account](#share-a-list-with-another-account).
 
+The page behind a share link shows the places on a map and in a list. Choose a place in the list to see it on the map, or tap a point on the map to find it in the list. People with an account can press **Save a copy** to add the places to a new list of their own, which later changes to yours don't reach.
+
 Invitations expire after 7 days by default. Live and snapshot links default to **Never**. Before creating a link, you can choose **Never** or an expiry of 1, 7 or 30 days. You can **reset** a link to replace its URL immediately or **delete** it at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
