@@ -248,6 +248,7 @@ describe("useSaveParkedLocation", () => {
       { wrapper: wrapper(client()) },
     );
     const saved = await result.current.save.mutateAsync(DRAFT);
+    assert(saved);
     await result.current.edit.mutateAsync({ id: saved.id, note: "Level 2" });
     session.value = null;
     rerender();
@@ -327,6 +328,7 @@ describe("useSaveParkedLocation", () => {
       { wrapper: wrapper(client()) },
     );
     const moved = await result.current.save.mutateAsync(DRAFT);
+    assert(moved);
     const motorcycle = { ...DRAFT, vehicleId: "motorcycle" };
     await result.current.save.mutateAsync(motorcycle);
     await result.current.save.mutateAsync({ ...DRAFT, vehicleId: "car", lat: 53 });
@@ -375,6 +377,7 @@ describe("useSaveParkedLocation", () => {
       { wrapper: wrapper(client()) },
     );
     const gone = await act(() => result.current.save.mutateAsync(DRAFT));
+    assert(gone);
     await waitFor(() => expect(result.current.parked.data).toHaveLength(1));
     const kept = { ...gone, id: LOCAL_ROW.id, vehicleId: "car" };
     // Another tab cleared the one pin and saved the other.
