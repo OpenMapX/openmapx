@@ -37,7 +37,7 @@ import { selectResultAttributes } from "@/components/panels/category/resultAttri
 import { PhotoAttribution } from "@/components/panels/place/PhotoAttribution";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { ResultItemName, ResultListItem, ResultRowSkeleton } from "@/components/ui/ResultListItem";
+import { ResultItemName, ResultListItem } from "@/components/ui/ResultListItem";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
 import { getOneDecimalNumberFormat } from "@/lib/numberFormatCache";
@@ -153,7 +153,6 @@ export const PlaceResultRow = memo(function PlaceResultRow({
   brandLogos,
   distanceReference,
   footer,
-  loading = false,
 }: {
   place: CategoryPlace;
   summary?: CardSummary;
@@ -165,7 +164,6 @@ export const PlaceResultRow = memo(function PlaceResultRow({
   brandLogos?: Map<string, import("@openmapx/core").BrandDetail | undefined>;
   distanceReference: DistanceReference | null;
   footer?: ReactNode;
-  loading?: boolean;
 }) {
   const tp = useTranslations("place");
   const locale = useLocale();
@@ -212,151 +210,142 @@ export const PlaceResultRow = memo(function PlaceResultRow({
         selected={isHovered}
         hoverBg="var(--omx-hover-bg)"
         bottomPadding={showPhoto ? 0.25 : undefined}
-        label={loading ? place.name : undefined}
       >
-        {loading ? (
-          <ResultRowSkeleton />
-        ) : (
-          <>
-            {showPhoto && photoUrl && (
-              <Box
-                component="img"
-                src={proxyImageUrl(photoUrl)}
-                alt=""
-                loading="lazy"
-                onError={() => setFailedPhotoUrl(photoUrl)}
-                sx={{
-                  width: 72,
-                  height: 72,
-                  objectFit: "cover",
-                  borderRadius: RADIUS.field,
-                  float: "right",
-                  ml: 1,
-                  mb: 0.5,
-                }}
-              />
-            )}
-            {mark ?? <ResultItemName>{place.name}</ResultItemName>}
-            <Box
-              sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center", mb: 0.25 }}
+        {showPhoto && photoUrl && (
+          <Box
+            component="img"
+            src={proxyImageUrl(photoUrl)}
+            alt=""
+            loading="lazy"
+            onError={() => setFailedPhotoUrl(photoUrl)}
+            sx={{
+              width: 72,
+              height: 72,
+              objectFit: "cover",
+              borderRadius: RADIUS.field,
+              float: "right",
+              ml: 1,
+              mb: 0.5,
+            }}
+          />
+        )}
+        {mark ?? <ResultItemName>{place.name}</ResultItemName>}
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center", mb: 0.25 }}>
+          {tagLabel && (
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+              }}
             >
-              {tagLabel && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                  }}
-                >
-                  {tagLabel}
-                  {place.address && ","}
-                </Typography>
-              )}
-              {place.address && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                    overflowWrap: "anywhere",
-                  }}
-                >
-                  {place.address}
-                </Typography>
-              )}
-            </Box>
-            {rating && (
-              <Typography
-                variant="caption"
-                sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
-              >
-                ★ {getOneDecimalNumberFormat(locale).format(rating.stars)} ({rating.count}{" "}
-                {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
+              {tagLabel}
+              {place.address && ","}
+            </Typography>
+          )}
+          {place.address && (
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {place.address}
+            </Typography>
+          )}
+        </Box>
+        {rating && (
+          <Typography
+            variant="caption"
+            sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
+          >
+            ★ {getOneDecimalNumberFormat(locale).format(rating.stars)} ({rating.count}{" "}
+            {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
+          </Typography>
+        )}
+        {(distanceMetres !== null || attributes.length > 0) && (
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 0.75,
+              alignItems: "center",
+              minWidth: 0,
+              mb: 0.25,
+            }}
+          >
+            {distanceMetres !== null && (
+              <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 600 }}>
+                {formatMeasurementDistance(distanceMetres, units, locale)}
               </Typography>
             )}
-            {(distanceMetres !== null || attributes.length > 0) && (
-              <Box
-                sx={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 0.75,
-                  alignItems: "center",
-                  minWidth: 0,
-                  mb: 0.25,
-                }}
+            {attributes.map((attribute) => (
+              <Typography
+                key={attribute.kind}
+                variant="caption"
+                sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
               >
-                {distanceMetres !== null && (
-                  <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 600 }}>
-                    {formatMeasurementDistance(distanceMetres, units, locale)}
-                  </Typography>
-                )}
-                {attributes.map((attribute) => (
-                  <Typography
-                    key={attribute.kind}
-                    variant="caption"
-                    sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
-                  >
-                    {attribute.kind === "plugs"
-                      ? station.plugsSummary(attribute.plugs)
-                      : "values" in attribute
-                        ? `${tcat(attribute.kind)}: ${listed(attribute.kind, attribute.values)}`
-                        : attribute.kind === "outdoor_seating"
-                          ? tp("outdoorSeating")
-                          : attribute.kind === "wheelchair_yes"
-                            ? tp("wheelchairYes")
-                            : attribute.kind === "wheelchair_designated"
-                              ? tp("wheelchairDesignated")
-                              : tp("wheelchairLimited")}
-                  </Typography>
-                ))}
-              </Box>
-            )}
-            {(() => {
-              const hours = place.openingHoursInfo?.status ?? null;
-              if (hours) {
-                if (hours.isUnknown) {
-                  return (
-                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                      {ohText.state(hours)}
-                    </Typography>
-                  );
-                }
-                const detail = ohText.detail(hours);
-                return (
-                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                    <Box component="span" sx={{ color: openingHoursTone(hours), fontWeight: 700 }}>
-                      {ohText.state(hours)}
-                    </Box>
-                    {detail && (
-                      <Box component="span" sx={{ ml: 0.75 }}>
-                        {" "}
-                        {detail}
-                      </Box>
-                    )}
-                  </Typography>
-                );
-              }
-              if (place.isOpen !== undefined) {
-                return (
-                  <Typography
-                    variant="body2"
-                    sx={{ color: place.isOpen ? "success.main" : "error.main", fontWeight: 700 }}
-                  >
-                    {place.isOpen ? tc("open") : tc("closed")}
-                  </Typography>
-                );
-              }
-              return openNow ? (
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  {hoursText("unconfirmed")}
-                </Typography>
-              ) : null;
-            })()}
-          </>
+                {attribute.kind === "plugs"
+                  ? station.plugsSummary(attribute.plugs)
+                  : "values" in attribute
+                    ? `${tcat(attribute.kind)}: ${listed(attribute.kind, attribute.values)}`
+                    : attribute.kind === "outdoor_seating"
+                      ? tp("outdoorSeating")
+                      : attribute.kind === "wheelchair_yes"
+                        ? tp("wheelchairYes")
+                        : attribute.kind === "wheelchair_designated"
+                          ? tp("wheelchairDesignated")
+                          : tp("wheelchairLimited")}
+              </Typography>
+            ))}
+          </Box>
         )}
+        {(() => {
+          const hours = place.openingHoursInfo?.status ?? null;
+          if (hours) {
+            if (hours.isUnknown) {
+              return (
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {ohText.state(hours)}
+                </Typography>
+              );
+            }
+            const detail = ohText.detail(hours);
+            return (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                <Box component="span" sx={{ color: openingHoursTone(hours), fontWeight: 700 }}>
+                  {ohText.state(hours)}
+                </Box>
+                {detail && (
+                  <Box component="span" sx={{ ml: 0.75 }}>
+                    {" "}
+                    {detail}
+                  </Box>
+                )}
+              </Typography>
+            );
+          }
+          if (place.isOpen !== undefined) {
+            return (
+              <Typography
+                variant="body2"
+                sx={{ color: place.isOpen ? "success.main" : "error.main", fontWeight: 700 }}
+              >
+                {place.isOpen ? tc("open") : tc("closed")}
+              </Typography>
+            );
+          }
+          return openNow ? (
+            <Typography variant="caption" sx={{ color: "text.secondary" }}>
+              {hoursText("unconfirmed")}
+            </Typography>
+          ) : null;
+        })()}
       </ResultListItem>
       {/* A phone's quick actions, as one scrollable row; desktop rows stay
           compact. Outside the row's own button, which can't contain another.
           Credits close the row, after anything the reader acts on. */}
-      {!loading && <ResultQuickActions place={place} />}
+      <ResultQuickActions place={place} />
       {footer && <Box sx={{ px: 2, pb: 0.75 }}>{footer}</Box>}
       <Box sx={{ px: 2 }}>
         <AttributionStrip

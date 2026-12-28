@@ -31,7 +31,14 @@ import { useNearbySavedRows, useSavedPlaceResolution } from "./useSavedListRowsE
 
 const MAX_CONCURRENT_DETAILS = 3;
 
-function rowPlace(saved: Place, details: Place | null | undefined, now: number): CategoryPlace {
+function rowPlace(
+  saved: Place,
+  hasStoredName: boolean,
+  details: Place | null | undefined,
+  now: number,
+): CategoryPlace {
+  // A row saved without a name shows its coordinates until the details name it.
+  const detailsName = hasStoredName ? undefined : details?.name;
   const fields: Record<string, readonly Attribution[]> = {};
   if (details) {
     for (const field of Object.keys(details)) {
@@ -40,7 +47,11 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
     }
   }
   // Stored values retain their captured owners even when a nearby resolver has a different title.
-  for (const field of ["name", "coordinates", ...(saved.address ? ["address"] : [])]) {
+  for (const field of [
+    ...(detailsName ? [] : ["name"]),
+    "coordinates",
+    ...(saved.address ? ["address"] : []),
+  ]) {
     for (const key of Object.keys(fields)) {
       if (key === field || key.startsWith(`${field}.`)) delete fields[key];
     }
@@ -51,7 +62,7 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
   return {
     ...details,
     id: saved.id,
-    name: saved.name,
+    name: detailsName || saved.name,
     coordinates: saved.coordinates,
     address: saved.address || details?.address,
     openingHoursInfo: presentOpeningHoursInfo(
@@ -142,7 +153,6 @@ export function SavedListRows<T extends ReceivedPlace>({
               rowKey={row.key}
               details={details}
               openingHoursNow={openingHoursNow}
-              loading={online && nearby.has(row.key) && !settled.has(row.key)}
               distanceReference={distanceReference}
               onSelect={onSelect}
               renderNote={renderNote}
@@ -160,7 +170,6 @@ interface SavedListRowProps<T extends ReceivedPlace> {
   rowKey: string;
   details: Place | null | undefined;
   openingHoursNow: number;
-  loading: boolean;
   distanceReference: DistanceReference | null;
   onSelect: (place: T) => void;
   renderNote?: (place: T) => ReactNode;
@@ -172,14 +181,14 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
   rowKey,
   details,
   openingHoursNow,
-  loading,
   distanceReference,
   onSelect,
   renderNote,
 }: SavedListRowProps<T>) {
+  const hasStoredName = Boolean(saved.name.trim());
   const place = useMemo(
-    () => rowPlace(basePlace, details, openingHoursNow),
-    [basePlace, details, openingHoursNow],
+    () => rowPlace(basePlace, hasStoredName, details, openingHoursNow),
+    [basePlace, hasStoredName, details, openingHoursNow],
   );
   const summary = useMemo(
     () => (details?.photos?.[0] ? { id: place.id, photo: details.photos[0] } : undefined),
@@ -195,7 +204,6 @@ const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
         summary={summary}
         onSelect={handleSelect}
         distanceReference={distanceReference}
-        loading={loading}
         footer={footer}
       />
     </Box>

@@ -175,15 +175,16 @@ describe("saved result rows", () => {
     async (mode) => {
       if (mode === "error") getMock.mockRejectedValue(new Error("Unavailable"));
       else getMock.mockResolvedValue(mode === "absent" ? { ...resolved, photos: [] } : resolved);
-      setup([saved("one", "osm:node/1")]);
+      const { client } = setup([saved("one", "osm:node/1")]);
       show();
-      await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
-      if (mode === "broken") {
-        await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
-        fireEvent.error(document.querySelector("img") as HTMLImageElement);
-      }
-      await waitFor(() => expect(document.querySelector(".MuiSkeleton-root")).toBeNull());
-      expect(document.querySelector("img")).toBeNull();
+      await waitFor(() =>
+        expect(client.getQueryCache().getAll()[0]?.state.status).toBe(
+          mode === "error" ? "error" : "success",
+        ),
+      );
+      if (mode !== "error") expect(await screen.findByText("Bare Rock,")).toBeInTheDocument();
+      if (mode === "broken") fireEvent.error(document.querySelector("img") as HTMLImageElement);
+      await waitFor(() => expect(document.querySelector("img")).toBeNull());
       expect(screen.getByRole("button", { name: /^Landmark one/ })).toBeInTheDocument();
     },
   );
@@ -199,6 +200,21 @@ describe("saved result rows", () => {
     expect(screen.queryByText("Resolved title")).toBeNull();
     expect(screen.queryByText("Resolved street")).toBeNull();
   });
+  it("names a row saved without a name from its details, with their credit", async () => {
+    let answer!: (place: typeof resolved) => void;
+    getMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    setup([{ ...saved("one", "osm:node/1"), name: "", fieldContributors: undefined }]);
+    show();
+    expect(screen.getByText("51.000000,8.000000")).toBeInTheDocument();
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
+    await act(async () => answer({ ...resolved, category: undefined, photos: [] }));
+    expect(await screen.findByText("Resolved title")).toBeInTheDocument();
+    expect(screen.queryByText("51.000000,8.000000")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Directions to Resolved title", hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("OpenStreetMap")).toBeInTheDocument();
+  });
 
   it("cancels rows leaving the viewport and leaves the other hundred rows unfetched", async () => {
     getMock.mockImplementation(() => new Promise(() => {}));
@@ -206,8 +222,8 @@ describe("saved result rows", () => {
     expect(apiClient.get).not.toHaveBeenCalled();
     show(["0", "1", "2", "3"]);
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(3));
-    // A row still loading its details already says which place it is.
-    expect(screen.getByRole("button", { name: "Landmark 0" })).toBeInTheDocument();
+    // What is saved shows before the details are there.
+    expect(screen.getByText("Landmark 0")).toBeVisible();
     const signals = getMock.mock.calls.map(
       (call) => (call[2] as { signal?: AbortSignal } | undefined)?.signal,
     );
