@@ -1019,7 +1019,14 @@ function mapAlternatives(instance: MotisInstance, alternatives: Leg[][]): Transi
   for (const chain of alternatives) {
     const transit = rideOf(chain);
     if (!transit?.startTime || !transit?.endTime) continue;
+    // Keep the walk to this ride even when navigation drops the full leg chain.
+    const access = chain.slice(0, chain.indexOf(transit));
+    const accessSeconds =
+      access.length > 0 && access.every((leg) => Number.isFinite(leg.duration) && leg.duration >= 0)
+        ? access.reduce((sum, leg) => sum + leg.duration, 0)
+        : undefined;
     out.push({
+      accessSeconds,
       startTime: transit.startTime,
       endTime: transit.endTime,
       tripId: transit.tripId ? `${instance.prefix}${transit.tripId}` : undefined,
