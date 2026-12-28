@@ -1,6 +1,7 @@
 import {
   type EvDirectionsResult,
   MAX_DIRECTIONS_WAYPOINTS,
+  MAX_DWELL_SECONDS,
   type Route,
   type Waypoint,
 } from "@openmapx/core";
@@ -39,11 +40,17 @@ export function evPlanTrip(
     route,
     waypoints: [
       origin,
-      ...plan.stops.map(({ station }) => ({
+      ...plan.stops.map(({ station, chargeSeconds }) => ({
         id: station.id,
         coords: station.coordinates,
         label: station.name,
         type: "waypoint" as const,
+        // The journey can hold a stay of up to a day. Keep longer stops
+        // navigable without recording a shorter charge than the plan calls for.
+        ...(chargeSeconds > 0 &&
+          chargeSeconds <= MAX_DWELL_SECONDS && {
+            schedule: { dwellSeconds: chargeSeconds },
+          }),
       })),
       destination,
     ],

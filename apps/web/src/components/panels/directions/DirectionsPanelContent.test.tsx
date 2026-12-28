@@ -1556,6 +1556,7 @@ describe("EV and chained transit recovery", () => {
       "Munich",
     ]);
     expect(journey?.isEvMode).toBeUndefined();
+    expect(journey?.schedules).toEqual([null, { dwellSeconds: 1500 }, null]);
 
     useEvDirectionsMock.mockReturnValue({
       data: { ...plan, warnings: [{ kind: "unreachable", afterStopIndex: 0 }] },

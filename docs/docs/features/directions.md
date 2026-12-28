@@ -65,7 +65,11 @@ The planner can suggest charging past your target to reach the next charger or y
 
 Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
-Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
+Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
+
+The arrival time you see and [share](#share-your-arrival) includes planned charging. The remaining driving time excludes charging. If a single charge takes more than 24 hours, navigation keeps the stop but leaves that charge out of the arrival estimate.
+
+OpenMapX uses your position to tell when you reach and leave a charger. It counts down the planned stay from your arrival, even if you change the route ahead. Leaving early or skipping the stop removes any unused time. A poor GPS signal can affect when the countdown starts or ends.
 
 ## Turn-by-turn navigation
 
