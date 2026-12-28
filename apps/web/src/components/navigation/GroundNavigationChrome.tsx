@@ -21,6 +21,7 @@ import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage
 import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
 import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
+import { lineOnMap } from "@/lib/routeOnMap";
 import { ArrivalCard } from "./ArrivalCard";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { FasterRouteBanner } from "./FasterRouteBanner";
@@ -98,7 +99,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
     setCameraMode("overview");
     const geometry = route?.geometry;
     if (!mapCtx || !geometry || geometry.length < 2) return;
-    const box = geoJsonBBox({ type: "LineString", coordinates: geometry } as GeoJSON.LineString);
+    const box = geoJsonBBox({ type: "LineString", coordinates: lineOnMap(geometry) });
     if (!box) return;
     // North-up and level: an overview is read like a map, not like the tilted,
     // course-up view the follow camera was holding. Both asked for through the

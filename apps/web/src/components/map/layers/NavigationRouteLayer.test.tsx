@@ -193,6 +193,47 @@ describe("NavigationRouteLayer progress-driven gradients", () => {
     navState.progress = { alongMeters: 0 };
   });
 
+  it("measures travel on the same short crossing the map paints", () => {
+    const geometry = [
+      [-179, 0],
+      [179, 0],
+      [178, 0],
+    ];
+    navState.route = { ...route, geometry };
+    try {
+      navState.progress = { alongMeters: metersBetween([-179, 0], [180, 0]) };
+      render(<NavigationRouteLayer />);
+      const data = fake.state.sources.get(SOURCE)
+        ?.data as GeoJSON.FeatureCollection<GeoJSON.LineString>;
+      expect(nth(data.features, 0).geometry.coordinates).toEqual([
+        [-179, 0],
+        [-181, 0],
+        [-182, 0],
+      ]);
+      expect(gradientFraction(REMAINING)).toBeCloseTo(1 / 3, 5);
+      // The lane highlight still identifies the original route by reference.
+      const { alongMeters } = navState.progress;
+      act(() =>
+        useNavigationSceneStore.getState().setHighlightSpan({
+          route: navState.route,
+          fromAlong: 1.5 * alongMeters,
+          toAlong: 2 * alongMeters,
+        }),
+      );
+      expect(fake.state.paint.get(REMAINING)?.["line-gradient"]).toContainEqual(
+        expect.closeTo(0.5, 5),
+      );
+      expect(geometry).toEqual([
+        [-179, 0],
+        [179, 0],
+        [178, 0],
+      ]);
+    } finally {
+      act(() => useNavigationSceneStore.getState().setHighlightSpan(null));
+      navState.route = route;
+    }
+  });
+
   it("moves the line-gradient stop to the same point splitNavRoute's traveled/remaining boundary cuts at", () => {
     const { rerender } = render(<NavigationRouteLayer />);
 
