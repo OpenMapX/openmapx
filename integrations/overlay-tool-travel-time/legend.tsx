@@ -30,8 +30,9 @@ import {
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { FilterChip } from "@/integration-api/components/FilterChip";
+import { downloadFile } from "@/integration-api/runtime/downloadFile";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import { exportTransitIsochrone, transitIsochroneFilename } from "./export-geojson";
+import { transitIsochroneFile, transitIsochroneFilename } from "./export-geojson";
 import {
   resolveTravelTimeBackend,
   TRAVEL_TIME_PRESETS,
@@ -284,8 +285,8 @@ function TravelTimeControls() {
                         size="small"
                         variant="text"
                         onClick={() =>
-                          exportTransitIsochrone(
-                            transitIsochrone.featureCollection,
+                          void downloadFile(
+                            transitIsochroneFile(transitIsochrone.featureCollection),
                             transitIsochroneFilename(transitIsochrone.queryTime),
                           )
                         }

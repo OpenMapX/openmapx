@@ -3122,6 +3122,7 @@
         "completed": "Completed",
         "refused": "Declined"
       },
+      "exportSetupIncomplete": "Your request has been recorded. The operator has to complete the privacy setup of this OpenMapX instance first. You can download your data here after that.",
       "downloadExport": "Download my data",
       "exportFailed": "The archive could not be downloaded. Please try again.",
       "exportContactOperator": "We couldn’t prepare your download. Please contact the operator of this OpenMapX instance.",
@@ -4786,6 +4787,16 @@
     "runtimeModeUnavailable": "This app version cannot guide you on this kind of trip yet.",
     "openInBrowser": "Open in browser"
   },
+  "fileSave": {
+    "question": "Save “{name}”?",
+    "ready": "The file is ready. Your phone asks where to save it.",
+    "save": "Save",
+    "cancelled": "The file was not saved.",
+    "failed": "The file could not be saved. Check the free storage space and try again.",
+    "tooLarge": "This file is too large to save in the app. Open OpenMapX in your browser to download it.",
+    "unsupported": "This version of the app can’t save files. Update the app or open OpenMapX in your browser.",
+    "busy": "Another file is still being saved."
+  },
   "mobilePermissions": {
     "title": "OpenMapX needs your location to guide you",
     "purpose": "While navigation is running, OpenMapX uses your precise location to keep guiding you — including when the screen is locked or you switch to another app.",
@@ -5202,7 +5213,7 @@
       "templates": {
         "acknowledgement": {
           "subject": "We received your privacy request",
-          "description": "Your request has been received and is being reviewed. Sign in and open your account settings to see its status."
+          "description": "Your request has been received. Sign in and open your account settings to see its status."
         },
         "waiting_on_requester": {
           "subject": "Action needed for your privacy request",
@@ -5812,6 +5823,7 @@
     "queueOption": "{id} ({stateLabel})",
     "requestState": "{state, select, open {Open} in_progress {In progress} waiting_on_requester {Waiting on requester} completed {Completed} refused {Refused} other {{state}}}",
     "case": "Case {id}",
+    "account": "Account {id}",
     "caseMetadata": "Response deadline: {date}, identity: {identity}",
     "unknown": "Unknown",
     "unverified": "Unverified",
@@ -5856,6 +5868,7 @@
       "exportHelp": "Download the subject's export after a fresh administrator sign-in. The archive streams straight to you and is not stored on the server.",
       "downloadExport": "Download export",
       "saveExport": "Save export",
+      "exportSetupIncomplete": "The privacy setup is incomplete. Enter the controller’s name, address and email, the jurisdiction and the supervisory authority there, then try again.",
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
@@ -6280,6 +6293,7 @@
       "export": "Export",
       "exportCsv": "Export as CSV",
       "exportJson": "Export as JSON",
+      "exportFailed": "The audit log could not be exported.",
       "refresh": "Refresh",
       "target": "Target",
       "actor": "Actor",
@@ -6835,12 +6849,14 @@
       "updates": "Open updates",
       "backups": "Open backups",
       "extensions": "Open extensions",
+      "privacy": "Open privacy requests",
       "safeMode": "View safe mode details",
       "service": "Open service",
       "services": "Open services",
       "health": "Open health",
       "deployment": "Open deployment",
       "settings": "Open settings",
+      "privacySetup": "Open privacy setup",
       "runs": "Open runs",
       "job": "Open job",
       "integration": "Open integration"
@@ -6871,9 +6887,11 @@
       "safe-mode": "{mode, select, automatic {Safe mode after repeated crashes} other {Safe mode is on}}",
       "extension-withdrawn": "{name} was withdrawn from the catalogue",
       "extension-advisory": "Security advisory for {name}",
+      "privacy-mail-failed": "An email about a privacy request may not have arrived",
       "integration-schema-ahead": "{name} runs against a newer database schema",
       "account-deletion-blocked": "{name} blocks account deletion",
       "subject-erasure-pending": "Erasure pending in {name}",
+      "privacy-setup-incomplete": "Personal data cannot be downloaded because the privacy setup is incomplete",
       "extension-selection-dependency": "Selected services require disabled extension services",
       "extension-selection-retired": "{variable} names disabled or incompatible services",
       "extension-incompatible": "{name} cannot run on this OpenMapX version",
@@ -7225,6 +7243,7 @@
       },
       "download": {
         "action": "Download backup",
+        "inApp": "The iPhone app can’t save backups. Open the admin pages in a browser, or export the backup on the host with openmapx backup export.",
         "corrupt": "Corrupt backup — cannot be downloaded",
         "started": "The download of {name} was handed to your browser.",
         "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
@@ -8026,7 +8045,7 @@
         "supervisoryAuthority": {
           "name": {
             "label": "Data-protection supervisory authority",
-            "description": "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Leave blank to omit that sentence."
+            "description": "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Without it, the policy omits that sentence and exports of personal data fail."
           },
           "url": {
             "label": "Supervisory authority URL",
@@ -8424,6 +8443,7 @@
       "noneOmitted": "Nothing omitted.",
       "logServices": "Services with included logs",
       "noLogs": "No service logs included.",
+      "downloadFailed": "The report could not be downloaded.",
       "download": "Download",
       "noReport": "No report yet. Create one to preview and download it.",
       "loading": "Loading…",

@@ -4,6 +4,7 @@ import { db as defaultDb } from "../db/index.js";
 import { PRIVACY_ADMIN_NOTIFICATION_TEMPLATES } from "../db/privacy-schema.js";
 import { dataSubjectRequest } from "../db/schema.js";
 import { retentionDays } from "../services/retention-settings.js";
+import { forgetFailedMails } from "./notifications.js";
 import { withPreservationRetentionLock } from "./preservation.js";
 
 /**
@@ -44,5 +45,6 @@ export async function runPrivacyDatabaseCleanup(input: {
       )
       .returning({ id: dataSubjectRequest.id }),
   );
+  await forgetFailedMails(database);
   return { cases: deleted.length };
 }

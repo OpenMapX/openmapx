@@ -21,6 +21,7 @@ The installed app in `apps/mobile` shows the web map in a React Native WebView a
 | Installed extension UI                                    | Loaded by the page from the instance       | Part of the page inside the WebView, with the page's full access; the SDK's device functions use the bridge     |
 | Microphone input                                          | Subject to browser support and permission  | Native on-device search on iOS and Android 13+ when the voice probe answers available; WebView capture disabled |
 | Offline map packages and glyphs                           | IndexedDB, OPFS and Cache Storage          | Native per-server archive store excluded from cloud backup, accessed through fenced `archive.*` bridge commands |
+| Saving a file                                             | Download through a link                    | Android: the system save dialog, through `export.*` bridge commands. iOS: the page opens the share sheet        |
 
 ## The trip session
 
@@ -137,6 +138,22 @@ A captured route can advance without a network connection when the OS delivers l
 The inline document has a separate channel. It can negotiate, read snapshots and read verified downloads for the selected server. It cannot navigate to the hosted UI or modify downloads. **Try again** replaces it with a new hosted document. The shell keeps **End navigation** available during a trip until the hosted document loads and completes the bridge handshake. If the renderer stops, the shell remounts the current view with a fresh channel up to twice per mode. After a third failure, **Try again** starts a new attempt. The native navigation runtime survives these changes. Test suspension, missing fixes, renderer loss, audio, alerts and recovery on the actual device.
 
 In the installed app, downloaded offline map packages, package records and required glyph/script-font assets are stored by the local `openmapx-offline-archive` Expo module under app-private native storage excluded from iCloud and Android backups (`<documents>/offline/<instance-key>/` on iOS and `<noBackupFilesDir>/offline/<instance-key>/` on Android), keyed by the SHA-256 of the selected server’s exact origin. Downloads run in the foreground through the shared `OfflinePackageStorage` interface and transfer binary chunks over the bridge in 24 KiB base64 frames. Native code verifies the archive’s exact byte length and SHA-256 (`CryptoKit` on iOS, `MessageDigest` on Android) before finalizing and on open, while the web reader validates PMTiles headers and directories over ranged reads. Missing, truncated or bit-flipped archives are marked in an error state and excluded from rendering. See [Offline map packages and route snapshots](./offline-maps.md#download-and-storage-guarantees).
+
+## Saving files
+
+Give every file the page creates to `downloadFile` in `apps/web/src/lib/downloadFile.ts`. Built-in integrations import it from `@/integration-api/runtime/downloadFile`. Installed extensions cannot. A browser downloads the file. Neither web view does, so inside the shell `saveInApp` hands it to the system. It resolves to `false` when the file was not saved, and `FileSaveNotice` tells the user why. The shell saves one file at a time.
+
+A file belongs to the session that asked for it. Take `fileSaveSignal()` before loading a file and pass it on, so that a file which arrives after the user has signed out is dropped.
+
+On iOS the page calls `navigator.share`, which opens the share sheet with **Save to Files**. WebKit requires a tap within the last five seconds. If fetching the file took longer, a dialog asks for another tap.
+
+Android's WebView has no Web Share. The page sends the file in 24 KiB base64 frames with `export.append`, where offset 0 starts a new file, and then sends `export.save` with a suggested name. The shell announces this with the `fileSave` capability and cleans the name again. The `openmapx-file-save` module collects one file, takes its type from the name and opens `ACTION_CREATE_DOCUMENT`, so the app needs no storage permission. Its copy is an open file in the app's private cache whose name is removed before anything is written, so nothing is left when the app is ended. It is closed after saving, cancelling or a failure, when the page goes away or repeats the handshake, and when the page sends nothing for a minute. While the dialog is open, the file stays, also for longer than that, until the user answers or the app's screen is closed.
+
+The module writes only to a document that belongs to another app, and never deletes it, because it may be an older file the user replaces. It stays empty if Android ends the app while the dialog is open, and holds only a part if writing fails.
+
+A file can have up to 50 MiB (`MAX_SAVED_FILE_BYTES`). The page stops loading a larger data export. It waits for the handshake before it says that an app without the capability needs an update. Never put a file name, its contents or a system error message in a log or a bridge error.
+
+A link to a file that the server sends as an attachment does not pass through the page or `downloadFile`. The iPhone app would take the file for a new page and stay on its loading screen. Where `useOpensAttachments` returns `false`, load a small file and give it to `downloadFile`, as the audit log export does. Turn the button off for a large one, as for backups.
 
 ## Voice input
 

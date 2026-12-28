@@ -2,6 +2,7 @@ import { useNavigationStore } from "@openmapx/core";
 import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { downloadFile } from "@/lib/downloadFile";
 import { nth } from "@/test";
 import { MobileRuntimeProvider, useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { CHANNEL_GLOBAL } from "./mobileShellEnvironment";
@@ -153,6 +154,28 @@ describe("MobileRuntimeProvider inside the shell", () => {
 
     await waitFor(() => expect(text("state")).toBe("native-compatible"));
     expect(text("page-trip")).toBe("false");
+  });
+
+  it("has a shell that can save files do so, until it is gone", async () => {
+    vi.stubGlobal(CHANNEL_GLOBAL, { nonce: NONCE });
+    try {
+      const file = new Blob(["<gpx/>"]);
+      const shell = shellScope();
+      const view = mount(shell.scope);
+      deliverHello(shell, {
+        capabilities: { ...helloReply("").payload.capabilities, fileSave: true },
+      });
+      await waitFor(() => expect(text("state")).toBe("native-compatible"));
+
+      void downloadFile(file, "Trip.gpx");
+      await waitFor(() => expect(JSON.parse(shell.sent.at(-1) ?? "").type).toBe("export.append"));
+      const sent = shell.sent.length;
+      view.unmount();
+      await expect(downloadFile(file, "Trip.gpx")).resolves.toBe(false);
+      expect(shell.sent).toHaveLength(sent);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reports an old shell as incompatible, never as a browser", async () => {

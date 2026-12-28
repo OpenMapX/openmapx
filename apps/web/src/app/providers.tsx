@@ -18,6 +18,7 @@ import { AdminDraftRoot } from "@/components/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
 import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";
+import { FileSaveNotice } from "../components/FileSaveNotice";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
 import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
 import { ThemeColorSync } from "../components/pwa/ThemeColorSync";
@@ -141,6 +142,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
           <KeypairSessionGuard />
           <ImpersonationBanner />
           <SavedPlacesMirror />
+          <FileSaveNotice />
           <MangroveTransportProvider>
             <MobileRuntimeProvider webBuildId={WEB_BUILD_ID}>
               <CarDestinationsPublisher />

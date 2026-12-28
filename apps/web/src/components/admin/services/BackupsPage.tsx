@@ -36,6 +36,8 @@ import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { serviceAdminQueries, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationKey } from "@/lib/admin/useAdminMutationOwner";
+import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
+import { useOpensAttachments } from "@/lib/mobile/useOpensAttachments";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
@@ -195,6 +197,9 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
 }
 
 interface BackupRowActions {
+  /** Whether this app can save a backup that the server sends. */
+  canDownload: boolean;
+  inIphoneApp: boolean;
   /** Only a successful status check can enable encrypted exports. */
   exportReady: boolean;
   /** Whether an off-host target is enabled to copy to. */
@@ -206,6 +211,8 @@ interface BackupRowActions {
 
 function BackupActions({
   backup,
+  canDownload,
+  inIphoneApp,
   exportReady,
   copyTarget,
   onDownload,
@@ -232,7 +239,9 @@ function BackupActions({
             ? t("backupsPage.download.corrupt")
             : !exportReady
               ? t("backupsPage.status.exportsBlocked")
-              : t("backupsPage.download.action")
+              : inIphoneApp
+                ? t("backupsPage.download.inApp")
+                : t("backupsPage.download.action")
         }
       >
         <span>
@@ -243,7 +252,7 @@ function BackupActions({
               name: backup.name,
             })}
             onClick={() => onDownload(backup)}
-            disabled={backup.corrupt || !exportReady}
+            disabled={backup.corrupt || !exportReady || !canDownload}
           >
             <DownloadIcon fontSize="small" />
           </IconButton>
@@ -457,6 +466,8 @@ function BackupsView() {
     setDialogGeneration((n) => n + 1);
     setRestoreTarget(backup);
   };
+  const canDownload = useOpensAttachments();
+  const inIphoneApp = useMobileRuntime().platform === "ios";
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const startDownload = async (backup: AdminServiceBackup) => {
     setDownloadError(null);
@@ -475,6 +486,8 @@ function BackupsView() {
     }
   };
   const rowActions: BackupRowActions = {
+    canDownload,
+    inIphoneApp,
     exportReady,
     copyTarget: targetEnabled,
     onDownload: (backup) => void startDownload(backup),
@@ -534,6 +547,7 @@ function BackupsView() {
             {adminErrorText(copyMutation.error, t("backupsPage.copy.failed"))}
           </Alert>
         )}
+        {inIphoneApp && <Alert severity="info">{t("backupsPage.download.inApp")}</Alert>}
         {downloadError && <Alert severity="error">{downloadError}</Alert>}
         {isError && !inventoryUnavailable && (
           <Alert severity="error">{t("failedToLoadBackups")}</Alert>

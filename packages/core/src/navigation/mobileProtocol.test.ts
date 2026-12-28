@@ -13,6 +13,7 @@ import {
   WEB_TO_NATIVE_TYPES,
   webToNativeSchema,
 } from "./mobileProtocol";
+import { MAX_SAVED_FILE_BYTES } from "./nativeFile";
 
 /** The first item, failing the test when there is none. */
 function first<T>(items: readonly T[]): T {
@@ -865,5 +866,43 @@ describe("archive contract", () => {
         }),
       ).ok,
     ).toBe(false);
+  });
+});
+
+describe("mobile protocol: files the page saves", () => {
+  it("round-trips the commands and their replies", () => {
+    const pairs: Array<[string, Record<string, unknown>]> = [
+      ["export.append", { offset: 24_576, data: "AQID", byteLength: 3 }],
+      ["export.save", { name: "Trip.gpx", byteLength: 3 }],
+      ["export.appended", { forMessageId: "w1" }],
+      ["export.saved", { status: "saved", forMessageId: "w1" }],
+      ["export.saved", { status: "cancelled", forMessageId: "w1" }],
+    ];
+    for (const [type, payload] of pairs)
+      expect(parse(message({ type, payload })), type).toMatchObject({
+        ok: true,
+        message: { type, payload },
+      });
+  });
+
+  it("lets the page name neither a place to write to nor a type", () => {
+    const payload = { name: "Trip.gpx", byteLength: 3 };
+    const wanted = { ...payload, path: "/sdcard/x", uri: "content://x", type: "text/html" };
+    const result = parse(message({ type: "export.save", payload: wanted }));
+    expect(result.ok && result.message.payload).toEqual(payload);
+  });
+
+  it.each([
+    ["a frame of another length", "export.append", { offset: 0, data: "AQID", byteLength: 4 }],
+    ["an empty frame", "export.append", { offset: 0, data: "", byteLength: 0 }],
+    [
+      "more than a file may hold",
+      "export.append",
+      { offset: MAX_SAVED_FILE_BYTES - 2, data: "AQID", byteLength: 3 },
+    ],
+    ["too large a file", "export.save", { name: "a.zip", byteLength: MAX_SAVED_FILE_BYTES + 1 }],
+    ["a file without a name", "export.save", { name: "", byteLength: 3 }],
+  ])("refuses %s", (_label, type, payload) => {
+    expect(parse(message({ type, payload })).ok).toBe(false);
   });
 });

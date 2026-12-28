@@ -102,6 +102,44 @@ describe("complete generated administration operations", () => {
       });
     },
   );
+  it("sends the export of a privacy case and hands on its archive or the refusal", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([80, 75]), {
+          headers: {
+            "content-type": "application/zip",
+            "content-disposition": 'attachment; filename="openmapx-data-export.zip"',
+            "cache-control": "private, no-store",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Service Unavailable", code: "PRIVACY_CONFIGURATION_INCOMPLETE" },
+          { status: 503 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const received: number[] = [];
+    const exportCase = () =>
+      sdk.exportPrivacyAdminCase(
+        "00000000-0000-4000-8000-000000000001",
+        {},
+        { "x-admin-reauth-proof": "00000000-0000-4000-8000-000000000002" },
+        { client, onByteChunk: (chunk) => void received.push(...chunk) },
+      );
+
+    expect((await exportCase()).status).toBe(200);
+    expect(received).toEqual([80, 75]);
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: "{}" });
+    expect(await exportCase()).toMatchObject({
+      status: 503,
+      data: { code: "PRIVACY_CONFIGURATION_INCOMPLETE" },
+    });
+  });
   it("encodes named IDs, generated filters and preserves cookie scope", async () => {
     const fetch = vi
       .fn()

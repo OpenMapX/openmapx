@@ -35,7 +35,7 @@ function assemble(b: Buffer): NavRecording {
 /** Prompt a download of the recording as pretty-printed JSON. */
 function download(rec: NavRecording): void {
   const blob = new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" });
-  downloadFile(blob, `nav-recording-${rec.startedAtMs}.json`);
+  void downloadFile(blob, `nav-recording-${rec.startedAtMs}.json`);
 }
 
 /**

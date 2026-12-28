@@ -538,7 +538,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "legal.supervisoryAuthority.name",
     label: "Data-Protection Supervisory Authority",
     description:
-      "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Leave blank to omit that sentence.",
+      "Name of the competent data-protection supervisory authority, shown in the privacy policy's GDPR-rights section. Without it, the policy omits that sentence and exports of personal data fail.",
     type: "string",
     env: true,
     default: "",
