@@ -515,6 +515,18 @@ export function createOsmContributionService(
     const key = { userId: ctx.userId, ...identity };
     const begun = await guard.begin(key);
     if (begun.status === "replay") return replay(begun.outcome);
+    if (begun.status === "unavailable") {
+      logger?.warn(
+        { operation: identity.operation, outcome: "guard_unavailable" },
+        "osm contribution",
+      );
+      throw new OsmContributionError(
+        "OSM_UNAVAILABLE",
+        503,
+        // An earlier attempt may have published it, so this speaks of this one only.
+        "This attempt did not send the note. Try again in a moment with the same idempotency key.",
+      );
+    }
     if (begun.status === "in_progress") {
       throw new OsmContributionError(
         "SUBMISSION_IN_PROGRESS",

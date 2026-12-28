@@ -498,6 +498,45 @@ describe("notes", () => {
     );
   });
 
+  it("sends the same text again under the same id, and a changed text under a new one", async () => {
+    const { OsmContributionRequestError } = await import("@openmapx/core");
+    state.noteMutate
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "AMBIGUOUS_RESULT", error: "Unknown." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(0, { code: "OSM_UNAVAILABLE", error: "No answer." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "UPSTREAM_INVALID", error: "Rejected." }),
+      );
+    renderDialog();
+    await userEvent.click(await screen.findByText("osmContributions.actionClosed"));
+    const text = screen.getByLabelText("osmContributions.noteLabel");
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorNoteUnconfirmed")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorOsmUnavailable")).toBeInTheDocument();
+
+    await userEvent.type(text, " It is empty now.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorUpstreamInvalid")).toBeInTheDocument();
+
+    await userEvent.clear(text);
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.successNoteTitle")).toBeInTheDocument();
+
+    const [first, second, changed, again] = state.noteMutate.mock.calls.map(
+      ([request]) => request.idempotencyKey,
+    );
+    expect(second).toBe(first);
+    expect(changed).not.toBe(first);
+    expect(again).toBe(first);
+  });
+
   it("requires enough text and submits exactly once", async () => {
     renderDialog();
     await userEvent.click(await screen.findByText("osmContributions.actionMoved"));

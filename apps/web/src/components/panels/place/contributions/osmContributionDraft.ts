@@ -62,7 +62,8 @@ export type CompleteOsmDraft = OsmDraft & { evidence: OsmEvidence };
 
 export interface OsmNoteDraft {
   text: string;
-  submissionId?: string;
+  /** The id each text was sent under, so the same text is never posted twice. */
+  attempts: ReadonlyMap<string, string>;
   submitting: boolean;
 }
 
@@ -156,6 +157,10 @@ export function emptyDraft(): OsmDraft {
     reviewRequested: false,
     comment: "",
   };
+}
+
+function emptyNote(): OsmNoteDraft {
+  return { text: "", attempts: new Map(), submitting: false };
 }
 
 function fieldOf(context: OsmContributionContext, field: OsmEditableFieldName) {
@@ -319,7 +324,7 @@ export function osmContributionReducer(
 
     case "contextLoaded":
       if (state.step === "gate" && state.intent === "note") {
-        return { step: "note", context: event.context, note: { text: "", submitting: false } };
+        return { step: "note", context: event.context, note: emptyNote() };
       }
       if (state.step === "gate") {
         return {
@@ -333,7 +338,7 @@ export function osmContributionReducer(
 
     case "openNote":
       if (state.step !== "edit" && state.step !== "note") return state;
-      return { step: "note", context: state.context, note: { text: "", submitting: false } };
+      return { step: "note", context: state.context, note: emptyNote() };
 
     case "setNoteText":
       if (state.step !== "note" || state.note.submitting) return state;
@@ -343,16 +348,16 @@ export function osmContributionReducer(
       if (state.step !== "note" || state.note.submitting) return state;
       return {
         ...state,
-        note: { ...state.note, submissionId: event.submissionId, submitting: true },
+        note: {
+          ...state.note,
+          attempts: new Map(state.note.attempts).set(state.note.text.trim(), event.submissionId),
+          submitting: true,
+        },
       };
 
     case "noteFailed":
       if (state.step !== "note") return state;
-      // A new identity is required before another attempt.
-      return {
-        ...state,
-        note: { text: state.note.text, submitting: false },
-      };
+      return { ...state, note: { ...state.note, submitting: false } };
 
     case "noteCreated":
       return { step: "success", result: event.result };

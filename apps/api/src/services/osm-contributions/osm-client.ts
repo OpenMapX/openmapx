@@ -148,8 +148,9 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
         status: response.status,
         operation: options.operation,
         retryAfterSeconds,
-        // A non-2xx status is a completed exchange: the server decided.
-        requestMayHaveBeenApplied: false,
+        // The server decided, but a gateway's 5xx can follow a note that OSM stored.
+        // An edit may be repeated all the same, because its version no longer fits.
+        requestMayHaveBeenApplied: options.operation === "note" && response.status >= 500,
         reason: `upstream responded ${response.status}`,
       });
     }

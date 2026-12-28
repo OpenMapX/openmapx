@@ -24,4 +24,4 @@ If another mapper changed the record, review your correction against the updated
 
 ## Public notes
 
-Use the full OpenStreetMap editor or leave a [public note](https://wiki.openstreetmap.org/wiki/Notes) for another mapper if a place has moved, closed or needs to be added. Notes identify your account. For a problem with OpenMapX itself, [ask for help](../overview/troubleshooting.md).
+Use the full OpenStreetMap editor or leave a [public note](https://wiki.openstreetmap.org/wiki/Notes) for another mapper if a place has moved, closed or needs to be added. Notes identify your account. If OpenMapX cannot confirm that your note was published, look at the notes in your OpenStreetMap profile before you send it again. For a problem with OpenMapX itself, [ask for help](../overview/troubleshooting.md).

@@ -4817,9 +4817,10 @@
     "errorInvalidChange": "Bitte prüfe deine Eingaben.",
     "errorEmptyChange": "Ändere zuerst mindestens einen Wert.",
     "errorVersionConflict": "Dieser Ort hat sich in OpenStreetMap geändert, während du bearbeitet hast.",
-    "errorSubmissionInProgress": "Diese Korrektur wird bereits veröffentlicht.",
+    "errorSubmissionInProgress": "Das wird bereits veröffentlicht.",
     "errorRateLimited": "Zu viele Beiträge. Versuche es in {seconds} Sekunden noch einmal.",
     "errorAmbiguousResult": "OpenMapX konnte nicht bestätigen, ob deine Änderung übernommen wurde. Prüfe die Links unten, bevor du es erneut versuchst.",
+    "errorNoteUnconfirmed": "OpenMapX konnte nicht bestätigen, ob dein Hinweis veröffentlicht wurde. Sieh in deinem OpenStreetMap-Profil bei deinen Hinweisen nach, bevor du ihn noch einmal sendest. Fehlt er dort, schließe dieses Formular und schreibe den Hinweis neu.",
     "errorOsmUnavailable": "OpenStreetMap ist gerade nicht erreichbar. Deine Eingaben bleiben erhalten.",
     "errorUpstreamInvalid": "OpenStreetMap hat unerwartet geantwortet.",
     "errorGeneric": "Etwas ist schiefgelaufen. Deine Eingaben bleiben erhalten."

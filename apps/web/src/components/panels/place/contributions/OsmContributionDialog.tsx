@@ -228,12 +228,15 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
 
   const runNote = async () => {
     if (state.step !== "note") return;
-    const submissionId = crypto.randomUUID();
+    const text = state.note.text.trim();
+    // An earlier attempt may have posted this text without its answer arriving.
+    // Under the same id the server recognises it and does not post it again.
+    const submissionId = state.note.attempts.get(text) ?? crypto.randomUUID();
     dispatch({ type: "submitNote", submissionId });
     try {
       const result = await createNote.mutateAsync({
         ref: state.context.ref,
-        text: state.note.text.trim(),
+        text,
         idempotencyKey: submissionId,
       });
       dispatch({ type: "noteCreated", result });
@@ -301,7 +304,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
       <DialogHeader title={title} onClose={requestClose} />
 
       <DialogContent dividers sx={hasActions ? undefined : { borderBottom: "none" }}>
-        {activeError && <ErrorNotice error={activeError} />}
+        {activeError && <ErrorNotice error={activeError} note={state.step === "note"} />}
 
         {state.step === "gate" && (
           <OsmContributionGate
@@ -441,9 +444,12 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
 }
 
 /** Renders only a translated code — never the payload's own text. */
-function ErrorNotice({ error }: { error: OsmContributionRequestError }) {
+function ErrorNotice({ error, note }: { error: OsmContributionRequestError; note: boolean }) {
   const t = useTranslations("osmContributions");
-  const key = ERROR_KEY[error.code] ?? "errorGeneric";
+  const key =
+    note && error.code === "AMBIGUOUS_RESULT"
+      ? "errorNoteUnconfirmed"
+      : (ERROR_KEY[error.code] ?? "errorGeneric");
   return (
     <Alert severity="error" sx={{ mb: 2 }}>
       {error.code === "RATE_LIMITED"
