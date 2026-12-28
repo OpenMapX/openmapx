@@ -4016,6 +4016,10 @@
     "radarBy": "Radar von",
     "tilesBy": "Kacheln von",
     "now": "Jetzt",
+    "rain": "Regen",
+    "snow": "Schnee",
+    "light": "leicht",
+    "heavy": "stark",
     "radarUnavailable": "Radardaten derzeit nicht verfügbar",
     "owmNotConfigured": "OWM_API_KEY konfigurieren für weitere Layer",
     "conditions": {

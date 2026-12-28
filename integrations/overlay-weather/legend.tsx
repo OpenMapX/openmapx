@@ -6,16 +6,96 @@ import Slider from "@mui/material/Slider";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { useOverlayVisibilitySetter } from "@openmapx/core";
+import { useOverlayVisibilitySetter, type WeatherSubLayer } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/integration-framework";
 import { useLocale, useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
-import { LegendChoice, LegendStatus } from "@/integration-api/overlay/legendKit";
+import { LegendChoice, LegendScale, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store";
+
+/** RainViewer's "Universal Blue", from 15 to 55 dBZ in steps of 5. */
+const RADAR_COLORS = {
+  rain: [
+    "#88ddee",
+    "#00a3e0",
+    "#0077aa",
+    "#005588",
+    "#ffee00",
+    "#ffaa00",
+    "#ff4400",
+    "#c10000",
+    "#ffaaff",
+  ],
+  snow: [
+    "#9fdfff",
+    "#7fbfff",
+    "#5f9fff",
+    "#4f8fff",
+    "#3f7fff",
+    "#2f6fff",
+    "#1f5fff",
+    "#0f4fff",
+    "#003fff",
+  ],
+};
+
+/**
+ * OpenWeatherMap's colours by metric value, from
+ * https://openweathermap.org/map_legend. Its clouds are plain white.
+ */
+const OWM_SCALES: Partial<
+  Record<
+    WeatherSubLayer,
+    {
+      reading: keyof ReturnType<typeof useWeatherFormat>;
+      stops: [value: number, color: string][];
+    }
+  >
+> = {
+  temperature: {
+    reading: "temperature",
+    stops: [
+      [-30, "#8257db"],
+      [-20, "#208cec"],
+      [-10, "#20c4e8"],
+      [0, "#23dddd"],
+      [10, "#c2ff28"],
+      [20, "#fff028"],
+      [30, "#fc8014"],
+    ],
+  },
+  wind: {
+    reading: "windSpeed",
+    stops: [
+      [18, "#eecece"],
+      [54, "#b364bc"],
+      [90, "#3f213b"],
+      [180, "#744cac"],
+    ],
+  },
+  pressure: {
+    reading: "pressure",
+    stops: [
+      [960, "#00aaff"],
+      [980, "#4bd0d6"],
+      [1000, "#8de7c7"],
+      [1020, "#f0b800"],
+      [1040, "#fb5515"],
+    ],
+  },
+  precipitation: {
+    reading: "precipitation",
+    stops: [
+      [1, "#6e6ecd"],
+      [10, "#5050e1"],
+      [140, "#1414ff"],
+    ],
+  },
+};
 
 /** Minutes or hours from now with their sign ("-10m", "+2h"), or null for the current frame. */
 function formatFrameOffset(
@@ -72,6 +152,7 @@ export function WeatherLegend() {
     formatFrameOffset(allFrames[index]?.time ?? 0, radarPastFrames.length, index, locale) ??
     t("now");
   const availableSubLayers = WEATHER_SUB_LAYERS.filter(({ needsOwm }) => !needsOwm || owmAvailable);
+  const owmScale = OWM_SCALES[activeSubLayer];
   const showRadarControls = activeSubLayer === "radar" && allFrames.length > 0 && !radarUnavailable;
   // Providers omit readings they do not report; a line shows only those present.
   const detailLines = currentWeather
@@ -218,6 +299,30 @@ export function WeatherLegend() {
             {allFrames[radarFrameIndex] ? frameLabel(radarFrameIndex) : ""}
           </Typography>
         </Box>
+      )}
+      {showRadarControls && (
+        <Box sx={{ display: "flex", gap: 2, "& > *": { flex: 1 } }}>
+          {(["rain", "snow"] as const).map((kind) => (
+            <LegendScale
+              key={kind}
+              label={t(kind)}
+              shape="gradient"
+              stops={RADAR_COLORS[kind].map((color, i, { length }) => ({
+                color,
+                label: i === 0 ? t("light") : i === length - 1 ? t("heavy") : "",
+              }))}
+            />
+          ))}
+        </Box>
+      )}
+      {owmScale && (
+        <LegendScale
+          shape="gradient"
+          stops={owmScale.stops.map(([value, color]) => ({
+            color,
+            label: reading[owmScale.reading](value),
+          }))}
+        />
       )}
       {/* Radar unavailable message */}
       {activeSubLayer === "radar" && radarUnavailable && (
