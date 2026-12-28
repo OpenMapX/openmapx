@@ -52,7 +52,7 @@ function workspaceDirectories(): string[] {
  * A copy of the repository's task graph without its sources: the root and
  * every workspace package's `package.json` and `turbo.json`, the lockfile and
  * the global dependencies. Turbo computes the same tasks from it, so a probe
- * written into its `integrations/` tests the real cache inputs without
+ * written into the copy tests the real cache inputs without
  * putting a file into the real folder that other tests walk at the same time.
  */
 function taskGraphCopy(): string {
@@ -118,15 +118,23 @@ describe("service-worker identity cache isolation", () => {
   });
 });
 
-describe("web type-check cache inputs", () => {
-  it("invalidates the web type check for integration sources it compiles from outside the workspace", () => {
+describe("type-check cache inputs", () => {
+  it.each([
+    ["web", "integrations/probe.tsx"],
+    ["cli", "apps/api/src/test/postgres-fixture.ts"],
+    ["cli", "services/data-manager/src/jobs/publish-schema-swap.ts"],
+    ["cli", "integrations/flights/types.ts"],
+    ["cli", "packages/db-schema/src/data-manager.ts"],
+  ])("invalidates %s when it compiles changes to %s", (workspace, source) => {
     const copy = taskGraphCopy();
-    const probe = join(copy, "integrations/probe.tsx");
+    const probe = join(copy, source);
+    const name = `@openmapx/${workspace}`;
     const hash = () =>
-      graph("same-deployment", ["check-types", "--filter=@openmapx/web"], copy).get(
-        "@openmapx/web#check-types",
+      graph("same-deployment", ["check-types", `--filter=${name}`], copy).get(
+        `${name}#check-types`,
       );
     try {
+      mkdirSync(dirname(probe), { recursive: true });
       writeFileSync(probe, "export const value = 1;\n");
       const first = hash();
       writeFileSync(probe, "export const value = 2;\n");
