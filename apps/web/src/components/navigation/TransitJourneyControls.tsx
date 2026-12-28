@@ -13,7 +13,10 @@ import { haversineDistance, useNavigationStore } from "@openmapx/core";
 import { continuingRideFor, selectLegPlatform } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { continuationLabels } from "@/components/panels/directions/transitSummary";
+import {
+  canConfirmContinuation,
+  continuationLabels,
+} from "@/components/panels/directions/transitSummary";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
@@ -96,6 +99,10 @@ export function TransitJourneyControls({
   const walking = leg?.mode === "walking";
   const recovering = !riding && (!!ride?.cancelled || !!p?.offPlan);
   if (arrived && !undoAvailable) return null;
+  const showContinuation =
+    continuing &&
+    p &&
+    canConfirmContinuation(continuing, p, { itinerary, captures, now, nearStop: !!nearStop });
   return (
     <Box
       component="section"
@@ -221,7 +228,7 @@ export function TransitJourneyControls({
           {t("transitActionFailed")}
         </Alert>
       )}
-      {continuing && (
+      {showContinuation && (
         <Button
           variant={nearStop ? "contained" : "outlined"}
           disabled={pending || !supported}

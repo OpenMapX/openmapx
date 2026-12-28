@@ -1,6 +1,7 @@
 import { parseElapsedDurationSeconds } from "./elapsed-duration.js";
 import {
   getOjpDelivery,
+  getOjpServiceDelivery,
   type OjpGeoPosition,
   ojpChildren,
   ojpChildText,
@@ -823,7 +824,10 @@ export function parseOjpTripResponse(xml: string): OjpTripResponse {
 export function parseOjpTripInfoResponse(xml: string): OjpTripInfoResponse {
   const document = parseOjpXmlDocument(xml);
   const delivery = getOjpTopLevelDelivery(document, "OJPTripInfoDelivery");
-  const tripInfo = getXmlChild(delivery, "TripInfoResult");
+  const failed = [getOjpServiceDelivery(document), delivery].some(
+    (part) => parseBoolean(ojpChildText(part, "Status")) === false,
+  );
+  const tripInfo = failed ? undefined : getXmlChild(delivery, "TripInfoResult");
   return {
     places: parsePlacesContext(getXmlChild(delivery, "TripInfoResponseContext")),
     tripInfo: tripInfo

@@ -1,3 +1,4 @@
+import { captureTransitLegStops, refreshTransitCaptures } from "@openmapx/core/navigation";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
@@ -1855,6 +1856,72 @@ describe("OJP without a GTFS-RT update", () => {
     expect(journey?.stops.every((stop) => stop.canceled === true)).toBe(true);
   });
 
+  it.each([
+    ["service", "<Cancelled>false</Cancelled>"],
+    ["service", ""],
+    ["stop", ""],
+  ])(
+    "restores a cancelled %s when a fresh journey reports an ordinary call (%s)",
+    async (kind, flag) => {
+      const tripId = "otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA";
+      const legs = [
+        {
+          tripId,
+          from: { stopId: "otdch:ch:1:sloid:7000:5:10" },
+          to: { stopId: "otdch:ch:1:sloid:7050:0:1" },
+        },
+      ];
+      const response = {
+        tripInfo:
+          kind === "service"
+            ? TRIP_INFO_RESPONSE_XML.replace("<Service>", "<Service><Cancelled>true</Cancelled>")
+            : TRIP_INFO_RESPONSE_XML.replace(
+                "<Text>Münsingen</Text></StopPointName>",
+                "$&<NotServicedStop>true</NotServicedStop>",
+              ),
+      };
+      serveOjp(response);
+      const lookup = async () => {
+        const provider = await loadProvider();
+        return { [tripId]: (await provider.getVehicleJourney(tripId))?.stops };
+      };
+      const previous = captureTransitLegStops(legs, await lookup(), 1);
+      expect(previous[0]?.stops.at(-1)?.canceled).toBe(true);
+      response.tripInfo = TRIP_INFO_RESPONSE_XML.replace("<Service>", `<Service>${flag}`);
+      const renewed = refreshTransitCaptures(previous, legs, await lookup(), 2);
+      expect(renewed[0]?.stops.at(-1)?.canceled).toBe(false);
+    },
+  );
+
+  it.each([
+    ["missing service", TRIP_INFO_RESPONSE_XML.replace(/<Service>[\s\S]*?<\/Service>/, "")],
+    ["another journey", TRIP_INFO_RESPONSE_XML.replace("ojp-92-12-_-j25-1-419-TA", "other")],
+    [
+      "another day",
+      TRIP_INFO_RESPONSE_XML.replace("<OperatingDayRef>2025-02-03", "<OperatingDayRef>2025-02-04"),
+    ],
+    [
+      "failed delivery",
+      TRIP_INFO_RESPONSE_XML.replace("<OJPTripInfoDelivery>", "$&<siri:Status>false</siri:Status>"),
+    ],
+    ["no result", "<OJPTripInfoDelivery/>"],
+  ])("does not renew the requested journey from a reply with %s", async (_, tripInfo) => {
+    const provider = await loadProvider();
+    serveOjp({ tripInfo });
+    expect(
+      await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA"),
+    ).toBeNull();
+  });
+
+  it("keeps the cancellation status unknown for an incomplete call", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      tripInfo: TRIP_INFO_RESPONSE_XML.replace(/<ServiceArrival>[\s\S]*?<\/ServiceArrival>/g, ""),
+    });
+    const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
+    expect(journey?.stops.at(-1)?.canceled).toBeUndefined();
+  });
+
   it.each([true, false])(
     "preserves an explicit NotServicedStop of %s for live guidance",
     async (skipped) => {
@@ -1867,9 +1934,9 @@ describe("OJP without a GTFS-RT update", () => {
       });
       const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
       expect(journey?.stops.map((stop) => [stop.name, stop.canceled])).toEqual([
-        ["Bern", undefined],
+        ["Bern", false],
         ["Münsingen", skipped],
-        ["Thun", undefined],
+        ["Thun", false],
       ]);
     },
   );

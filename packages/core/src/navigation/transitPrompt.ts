@@ -1,5 +1,6 @@
 import { platformChanged } from "@openmapx/mobility-core/platform";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import { needsTrainSectionCheck } from "./interline";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { changedFromPlatform, type TransitTransfer } from "./transitConnection";
 import { selectLegPlatform } from "./transitStops";
@@ -63,7 +64,7 @@ export function transitAlightPrompt(
   if (continuesAs) {
     const onward = lineName(continuesAs);
     if (!onward) return null;
-    const checkSection = continuesAs.intermodal?.transferType === "changeWithinVehicle";
+    const checkSection = needsTrainSectionCheck(continuesAs);
     return { kind: "stay", stop, line: onward, ...(checkSection && { checkSection }) };
   }
   const line = transfer && !transfer.nextLeg.cancelled ? lineName(transfer.nextLeg) : undefined;

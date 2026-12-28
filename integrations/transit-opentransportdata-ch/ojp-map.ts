@@ -676,8 +676,14 @@ export function mapJourneyStopFromCall(
   const expectedArrival = call.arrivalEstimated;
   const scheduledDeparture = call.departureTimetabled;
   const expectedDeparture = call.departureEstimated;
+  // An ordinary timed call clears a previous skip. An incomplete call says nothing.
+  const timedCall =
+    rawRef &&
+    [scheduledDeparture, scheduledArrival, expectedDeparture, expectedArrival].some(
+      (time) => time && Number.isFinite(Date.parse(time)),
+    );
   return {
-    canceled: serviceCanceled || call.notServiced,
+    canceled: serviceCanceled || (call.notServiced ?? (timedCall ? false : undefined)),
     contributors: swissContributors(
       runtime,
       "ojp",

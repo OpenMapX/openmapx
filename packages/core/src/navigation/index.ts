@@ -142,6 +142,7 @@ export {
   type ProjectEventsOptions,
   projectEventsToRoute,
 } from "./incidentProjection";
+export { needsTrainSectionCheck } from "./interline";
 export {
   findJunctionCandidates,
   findJunctionDecisionPoints,
