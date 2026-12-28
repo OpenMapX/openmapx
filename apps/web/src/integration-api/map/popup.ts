@@ -34,15 +34,9 @@ export function popupLinks(links: PopupContent["links"]): { label: string; href:
   });
 }
 
-/**
- * A map popup as HTML for `Popup.setHTML`. Every popup that is not a list of
- * road incidents is built here (or with `PopupCard`, its React twin), so they
- * share one look, follow the colour scheme and escape what sources supply.
- * `creditsHtml` is the result of `buildPopupCreditsHtml`, already escaped.
- */
-export function buildPopup(content: PopupContent, creditsHtml = ""): string {
+function contentHtml(content: PopupContent): string {
   const tags = (content.tags ?? []).filter((tag) => tag.text);
-  const parts = [
+  return [
     `<div class="omx-overlay-popup__header">${figureHtml(content.figure)}<div>${element("title", content.title)}${
       content.subtitle ? element("subtitle", content.subtitle) : ""
     }</div></div>`,
@@ -64,7 +58,31 @@ export function buildPopup(content: PopupContent, creditsHtml = ""): string {
       ({ label, href }) =>
         `<a class="omx-overlay-popup__link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`,
     ),
-    creditsHtml ? `<div class="omx-overlay-popup__footer">${creditsHtml}</div>` : "",
-  ];
-  return `<div class="omx-overlay-popup">${parts.join("")}</div>`;
+  ].join("");
+}
+
+/**
+ * A map popup as HTML for `Popup.setHTML`. Every popup that is not a list of
+ * road incidents is built here (or with `PopupCard`, its React twin), so they
+ * share one look, follow the colour scheme and escape what sources supply.
+ * `creditsHtml` is the result of `buildPopupCreditsHtml`, already escaped.
+ */
+export function buildPopup(content: PopupContent, creditsHtml = ""): string {
+  const footer = creditsHtml ? `<div class="omx-overlay-popup__footer">${creditsHtml}</div>` : "";
+  return `<div class="omx-overlay-popup">${contentHtml(content)}${footer}</div>`;
+}
+
+/**
+ * `buildPopup` for a spot with one or more entries, in the order given. Several
+ * are listed in one card under `countLabel`, such as "3 alerts". The list takes
+ * the focus that MapLibre would give to the first link, which scrolled it past
+ * its beginning.
+ */
+export function buildPopupStack(contents: readonly PopupContent[], countLabel: string): string {
+  const [only] = contents;
+  if (only && contents.length === 1) return buildPopup(only);
+  const sections = contents.map(
+    (content) => `<div class="omx-overlay-popup__section">${contentHtml(content)}</div>`,
+  );
+  return `<div class="omx-overlay-popup omx-overlay-popup--stack" role="group" aria-label="${escapeHtml(countLabel)}" tabindex="0">${element("count", countLabel)}${sections.join("")}</div>`;
 }
