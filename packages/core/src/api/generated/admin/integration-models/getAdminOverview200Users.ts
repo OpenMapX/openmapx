@@ -11,7 +11,7 @@ export type GetAdminOverview200Users = {
    * @minimum 0
    * @maximum 9007199254740991
    */
-  active24h: number;
+  activeSessions: number;
   /**
    * @minimum 0
    * @maximum 9007199254740991

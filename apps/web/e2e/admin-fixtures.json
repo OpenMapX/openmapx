@@ -44,7 +44,7 @@
     },
     "users": {
       "total": 128,
-      "active24h": 17,
+      "activeSessions": 17,
       "banned": 2
     },
     "integrations": {

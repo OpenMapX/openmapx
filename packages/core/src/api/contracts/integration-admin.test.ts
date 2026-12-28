@@ -163,7 +163,7 @@ const audit = {
 };
 const overview = {
   systemHealth: { status: "degraded", unhealthyCount: 1 },
-  users: { total: 2, active24h: 1, banned: 0 },
+  users: { total: 2, activeSessions: 1, banned: 0 },
   integrations: { total: 3, enabled: 2, unhealthy: 1, unconfigured: 0 },
   services: { running: 1, stopped: 2, unhealthy: 0, unknown: 0 },
   attention: [

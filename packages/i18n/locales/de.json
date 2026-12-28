@@ -7047,7 +7047,7 @@
     "systemHealth": "Systemzustand",
     "unhealthyCount": "{count, number} gestört",
     "users": "Benutzer",
-    "activeCount": "{count, plural, one {# aktive Sitzung (24 Std.)} other {# aktive Sitzungen (24 Std.)}}",
+    "activeCount": "{count, plural, one {# aktive Sitzung} other {# aktive Sitzungen}}",
     "bannedCount": "{count, number} gesperrt",
     "integrations": "Integrationen",
     "enabledCount": "{count, number} aktiviert",
