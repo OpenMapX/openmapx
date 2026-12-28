@@ -1,5 +1,6 @@
 import {
   classifyProviderFailure,
+  compareByPriority,
   type HostIntegrationContext,
   type RideProvider,
   type RideQuoteRequest,
@@ -61,7 +62,8 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
     const resolved: ResolvedRideProvider[] = [];
     for (const integration of ctx.getIntegrationsByDomain("ride-hailing")) {
       const registered = (integration.providers.get("ride-hailing") ?? []) as RideProvider[];
-      for (const provider of registered) {
+      // GOFS feeds register as they answer; their priority is their place in the catalogue.
+      for (const provider of registered.toSorted(compareByPriority)) {
         resolved.push({ provider, integrationId: integration.id });
       }
     }

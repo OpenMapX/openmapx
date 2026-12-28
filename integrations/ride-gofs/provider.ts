@@ -170,7 +170,7 @@ export function createGofsRideProvider(
   ctx: IntegrationContext,
   config: GofsFeedConfig,
   fetchJson?: GofsFetchJson,
-): RideProvider {
+): RideProvider & Pick<GofsFeedConfig, "priority"> {
   const sourceId = `gofs-${config.id}`;
 
   /**
@@ -255,6 +255,7 @@ export function createGofsRideProvider(
 
   return {
     id: sourceId,
+    priority: config.priority,
     meta: {
       name: config.name,
       homepage: config.url,
