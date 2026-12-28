@@ -539,6 +539,38 @@ describe("planCharges", () => {
     expect(new Set(cb.searchedKm).size).toBe(cb.searchedKm.length);
   });
 
+  it("can top up at the last charger before a gap even when arriving above the target", async () => {
+    // At km 50 the car still has 66.8 kWh. Reaching km 400 needs 71.2 kWh.
+    const input = trip(600, 100);
+    const cb = onRoad([atKm(50), atKm(400)]);
+    const estimate = await planCharges(input, cb);
+    expect(estimate.stops.map((s) => s.site.id)).toEqual(["km50", "km400"]);
+    expect(estimate.stops[0]?.arriveSocKwh).toBeGreaterThan(input.socTargetKwh);
+    expect(estimate.stops[0]?.departSocKwh).toBeCloseTo(350 * KWH_PER_KM + 0.05 * 77, 1);
+    expect(estimate.stops[1]?.arriveSocKwh).toBeCloseTo(0.05 * 77, 1);
+    const route = withLegs(input.route, [50, 400, 600]);
+    const plan = await planOnRoute(estimate, { ...input, route }, undefined);
+    expect(plan.arrivalSocKwh).toBeGreaterThanOrEqual(input.socArrivalMinKwh);
+    expect(cb.searchedKm.length).toBeLessThanOrEqual(24);
+  });
+
+  it("skips an early top-up when a normal stop works or the top-up cannot bridge the gap", async () => {
+    const input = trip(600, 100);
+    const find = async (secondKm: number) => {
+      const { stops } = await planCharges(input, onRoad([atKm(50), atKm(secondKm)]));
+      return stops.map((s) => s.site.id);
+    };
+    expect(await find(320)).toEqual(["km320"]);
+    expect(await find(450)).toEqual([]);
+  });
+
+  it("keeps an open early charger when a later one is closed at arrival", async () => {
+    const cb = onRoad([atKm(50), atKm(60, { openingHours: "off" }), atKm(400)]);
+    cb.isOpenThroughout.mockImplementation(async (site) => site.openingHours !== "off");
+    const estimate = await planCharges(trip(600, 100), cb);
+    expect(estimate.stops.map((s) => s.site.id)).toEqual(["km50", "km400"]);
+  });
+
   it("uses the later arrival time when checking the next charger's hours", async () => {
     const cb = onRoad([atKm(150), atKm(390, { openingHours: "Mo 00:00-14:30" })]);
     cb.isOpenThroughout.mockImplementation(
