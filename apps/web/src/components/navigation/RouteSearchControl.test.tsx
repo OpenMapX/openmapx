@@ -3,6 +3,7 @@
 import {
   type AlongRoutePoi,
   type CategoryPlace,
+  MAX_DIRECTIONS_WAYPOINTS,
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
@@ -136,6 +137,36 @@ describe("route stop fuel price", () => {
 });
 
 describe("route stop confidence", () => {
+  it("explains the stop limit before offering to add another stop", () => {
+    const previous = useNavigationStore.getState().journey;
+    const waypoints = Array.from({ length: MAX_DIRECTIONS_WAYPOINTS }, (_, i) => ({
+      lng: i / 1000,
+      lat: 0,
+    }));
+    const journey = { version: 2, mode: "driving", waypoints } as const;
+    useNavigationStore.setState({ journey });
+    try {
+      render(view());
+      fireEvent.click(screen.getByText("Select stop"));
+      expect(screen.getByText(en.navigation.rsPlanStopLimit)).toBeInTheDocument();
+      const add = screen.getByRole("button", { name: "Add" });
+      expect(add).toBeDisabled();
+      fireEvent.click(add);
+      expect(fixture.addStop).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+
+      act(() =>
+        useNavigationStore.setState({
+          journey: { ...journey, waypoints: waypoints.slice(1) },
+        }),
+      );
+      expect(screen.queryByText(en.navigation.rsPlanStopLimit)).toBeNull();
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    } finally {
+      act(() => useNavigationStore.setState({ journey: previous }));
+    }
+  });
+
   it("credits only selected-card name, access and displayed detour metrics", () => {
     const name = { sourceId: "poi", name: "Stop name" };
     const coordinate = { sourceId: "coords", name: "Coordinate access" };
