@@ -150,6 +150,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload.tickState,
       currentWalkStepIndex: 0,
       walkRevision: (session.payload.tickState.walkRevision ?? 0) + 1,
+      repairedWalkLegIndex: legIndex,
       reachedStepEnd: false,
       distanceToNextStepMeters: route.steps[0]?.distance,
       offPlan: false,
@@ -381,7 +382,9 @@ function adoptRefresh(
     current,
     storedItinerary(parsed.data.itinerary),
     tickState.currentLegIndex,
-    tickState.walkRevision ?? 0,
+    tickState.repairedWalkLegIndex === tickState.currentLegIndex
+      ? (tickState.walkRevision ?? 0)
+      : 0,
   );
   if (!merged) return null;
 
@@ -446,6 +449,7 @@ function adoptRefresh(
     reachedStepEnd: false,
     distanceToNextStepMeters: undefined,
     walkRevision: (tickState.walkRevision ?? 0) + 1,
+    repairedWalkLegIndex: undefined,
   };
   const progress = transitProgressFromTick(
     {

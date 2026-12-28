@@ -651,7 +651,12 @@ describe("a shared trip", () => {
     });
     expect(reply.type).toBe("session.updated");
     expect(trip.snapshots.at(-1)).toMatchObject({
-      transitProgress: { phase: "walking", offPlan: false, walkRevision: 1 },
+      transitProgress: {
+        phase: "walking",
+        offPlan: false,
+        walkRevision: 1,
+        repairedWalkLegIndex: 2,
+      },
     });
     await trip.elapse(20_000);
     expect(trip.told.at(-1)?.progress).toMatchObject({

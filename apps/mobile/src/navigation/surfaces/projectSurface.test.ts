@@ -147,6 +147,10 @@ it("withdraws the final walk countdown after getting off elsewhere and repairing
   expect(requireProjection(s).eventAtMs).toBeNull();
   tick.offPlan = false;
   tick.walkRevision = 1;
+  tick.repairedWalkLegIndex = 0;
+  walk.durationSeconds = 240;
+  expect(requireProjection(s).eventAtMs).toBe(now + 300_000);
+  tick.repairedWalkLegIndex = 2;
   walk.durationSeconds = 2400;
   expect(requireProjection(s).eventAtMs).toBeNull();
 });

@@ -19,7 +19,10 @@ const late = {
 function arrival(
   legs: object[],
   captures: TransitLegCapture[] = [],
-  progress?: Pick<TransitProgress, "currentLegIndex" | "phase" | "walkRevision">,
+  progress?: Pick<
+    TransitProgress,
+    "currentLegIndex" | "phase" | "walkRevision" | "repairedWalkLegIndex"
+  >,
 ) {
   const itinerary = { plannedAt: at(0), refreshedAt: at(5), endTime: at(25), legs };
   const estimate = tripArrival(itinerary as unknown as TripItinerary, captures, progress);
@@ -41,10 +44,30 @@ it("keeps the planned end of a walk, and of a ride that nothing is known about",
 
 it("withholds the old end of a repaired final walk while keeping estimates before a ride", () => {
   const walk = { mode: "walking", startTime: at(20), endTime: at(25), durationSeconds: 2400 };
-  const progress = { currentLegIndex: 1, phase: "walking", walkRevision: 1 } as const;
+  const progress = {
+    currentLegIndex: 1,
+    phase: "walking",
+    walkRevision: 1,
+    repairedWalkLegIndex: 1,
+  } as const;
   expect(arrival([ride, walk], [], progress)).toBeNull();
   expect(arrival([ride, walk, ride], [], progress)).toEqual([25, 0]);
-  expect(arrival([ride, { ...walk, durationSeconds: 300 }], [], progress)).toEqual([25, 0]);
+  // An equal duration does not make the old clock times reliable after rerouting.
+  expect(arrival([ride, { ...walk, durationSeconds: 300 }], [], progress)).toBeNull();
+});
+
+it("keeps a buffered final walk after repairing the access walk", () => {
+  const walk = { mode: "walking", startTime: at(20), endTime: at(25), durationSeconds: 240 };
+  const progress = {
+    currentLegIndex: 2,
+    phase: "walking",
+    walkRevision: 1,
+    repairedWalkLegIndex: 0,
+  } as const;
+  expect(arrival([walk, ride, walk], [], progress)).toEqual([25, 0]);
+  expect(arrival([walk, ride, { ...walk, durationSeconds: undefined }], [], progress)).toEqual([
+    25, 0,
+  ]);
 });
 
 it("withholds the estimate for a cancelled ride only while the rider still needs it", () => {

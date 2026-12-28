@@ -12,7 +12,10 @@ import { isTransitRide } from "./transitStopAreas";
 export function tripArrival(
   itinerary: Pick<TripItinerary, "legs" | "endTime"> & ItineraryDates,
   captures: readonly TransitLegCapture[],
-  progress?: Pick<TransitProgress, "currentLegIndex" | "phase" | "offPlan" | "walkRevision"> | null,
+  progress?: Pick<
+    TransitProgress,
+    "currentLegIndex" | "phase" | "offPlan" | "repairedWalkLegIndex"
+  > | null,
 ): { arrivalMs: number; delayMs: number } | null {
   if (progress?.offPlan) return null;
   const current = progress?.currentLegIndex ?? 0;
@@ -28,16 +31,14 @@ export function tripArrival(
     if (skippedRideStop(itinerary, index, captures, aboard ? "riding" : "waiting-to-board"))
       return null;
   }
-  // A walk repair replaces the duration but keeps the original times. An earlier
-  // walk can also have raised the revision, so check the active leg itself.
-  if (progress?.phase === "walking" && progress.walkRevision && current > lastRideIndex) {
-    const walk = itinerary.legs[current];
-    if (
-      walk?.mode === "walking" &&
-      walk.durationSeconds !== (Date.parse(walk.endTime) - Date.parse(walk.startTime)) / 1000
-    )
-      return null;
-  }
+  // Rerouting the final walk invalidates its original timetable, even if the
+  // new duration happens to match. An earlier repair does not affect it.
+  if (
+    progress?.phase === "walking" &&
+    progress.repairedWalkLegIndex === current &&
+    current > lastRideIndex
+  )
+    return null;
   const lastRide = itinerary.legs[lastRideIndex];
   // Against the plan, not the timetable: the plan's times already hold what was
   // late when it was made.
