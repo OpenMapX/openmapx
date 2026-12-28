@@ -1,9 +1,10 @@
 "use client";
 
 import DialogContent from "@mui/material/DialogContent";
-import { useDirectionsStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import type { VoiceTiming } from "@openmapx/core/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import {
@@ -11,6 +12,7 @@ import {
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
+import { useRoadAvoidance } from "@/lib/navigation/trip/useRoadAvoidance";
 import { speakOnce, useAvailableVoices } from "@/lib/navigation/useNavigationVoice";
 import { ActionRow, ChoiceRow, Section, SwitchRow } from "./settingsPrimitives";
 
@@ -57,103 +59,114 @@ export function NavigationSettingsDialog({
   const mapNorthUp = useSettingsStore((s) => s.mapNorthUp);
   const setMapNorthUp = useSettingsStore((s) => s.setMapNorthUp);
 
-  const avoidHighways = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidHighways);
-  const setAvoidHighways = useDirectionsStore((s) => s.setAvoidHighways);
-  const avoidTolls = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidTolls);
-  const setAvoidTolls = useDirectionsStore((s) => s.setAvoidTolls);
-  const avoidFerries = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidFerries);
-  const setAvoidFerries = useDirectionsStore((s) => s.setAvoidFerries);
+  const { choice, failed, dismissFailure } = useRoadAvoidance();
+  const avoidanceRow = (option: Parameters<typeof choice>[0], label: string) => {
+    const { avoided, changing, disabled, change } = choice(option);
+    return (
+      <SwitchRow
+        label={label}
+        description={changing ? tnav("rerouting") : undefined}
+        checked={avoided}
+        disabled={disabled}
+        onChange={(avoid) => void change(avoid)}
+      />
+    );
+  };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="xs"
-      fullWidth
-      fullScreen={fullScreen}
-      slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
-    >
-      <DialogHeader title={tn("title")} onClose={onClose} />
-      <DialogContent dividers sx={{ px: 0, pt: 0 }}>
-        <Section title={tn("sectionVoice")}>
-          <SwitchRow label={tn("voiceGuidance")} checked={voiceEnabled} onChange={toggleVoice} />
-          <ChoiceRow
-            label={ts("voiceGuidanceTiming")}
-            value={voiceGuidanceTiming}
-            choices={VOICE_TIMING_OPTIONS.map((o) => ({ value: o.value, label: ts(o.labelKey) }))}
-            onChange={setVoiceTiming}
-          />
-          {/* The installed app speaks with the voice of the phone. */}
-          {features.browserSpeech && (
-            <>
-              <ChoiceRow
-                label={tn("voice")}
-                value={voiceName ?? ""}
-                choices={[
-                  { value: "", label: tn("voiceDefault") },
-                  ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` })),
-                ]}
-                onChange={(next) => setVoiceName(next || null)}
-              />
-              <ActionRow
-                label={tn("voiceTest")}
-                onClick={() => speakOnce(tn("voiceTestSample"), locale, voiceName)}
-              />
-            </>
-          )}
-        </Section>
+    <>
+      <Dialog
+        open={open}
+        onClose={onClose}
+        maxWidth="xs"
+        fullWidth
+        fullScreen={fullScreen}
+        slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
+      >
+        <DialogHeader title={tn("title")} onClose={onClose} />
+        <DialogContent dividers sx={{ px: 0, pt: 0 }}>
+          <Section title={tn("sectionVoice")}>
+            <SwitchRow label={tn("voiceGuidance")} checked={voiceEnabled} onChange={toggleVoice} />
+            <ChoiceRow
+              label={ts("voiceGuidanceTiming")}
+              value={voiceGuidanceTiming}
+              choices={VOICE_TIMING_OPTIONS.map((o) => ({ value: o.value, label: ts(o.labelKey) }))}
+              onChange={setVoiceTiming}
+            />
+            {/* The installed app speaks with the voice of the phone. */}
+            {features.browserSpeech && (
+              <>
+                <ChoiceRow
+                  label={tn("voice")}
+                  value={voiceName ?? ""}
+                  choices={[
+                    { value: "", label: tn("voiceDefault") },
+                    ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` })),
+                  ]}
+                  onChange={(next) => setVoiceName(next || null)}
+                />
+                <ActionRow
+                  label={tn("voiceTest")}
+                  onClick={() => speakOnce(tn("voiceTestSample"), locale, voiceName)}
+                />
+              </>
+            )}
+          </Section>
 
-        <Section title={tn("sectionAlerts")}>
-          <SwitchRow
-            label={ts("incidentAlerts")}
-            description={ts("incidentAlertsHint")}
-            checked={incidentAlerts}
-            onChange={setIncidentAlerts}
-          />
-          <SwitchRow
-            label={ts("speedCameraAlerts")}
-            description={ts("speedCameraAlertsHint")}
-            checked={speedCameraAlerts}
-            onChange={setSpeedCameraAlerts}
-          />
-        </Section>
+          <Section title={tn("sectionAlerts")}>
+            <SwitchRow
+              label={ts("incidentAlerts")}
+              description={ts("incidentAlertsHint")}
+              checked={incidentAlerts}
+              onChange={setIncidentAlerts}
+            />
+            <SwitchRow
+              label={ts("speedCameraAlerts")}
+              description={ts("speedCameraAlertsHint")}
+              checked={speedCameraAlerts}
+              onChange={setSpeedCameraAlerts}
+            />
+          </Section>
 
-        <Section title={tn("sectionRouting")}>
-          <SwitchRow
-            label={tn("avoidClosures")}
-            checked={avoidIncidents}
-            onChange={setAvoidIncidents}
-          />
-          <SwitchRow
-            label={tn("fasterRoutes")}
-            description={tn("fasterRoutesHint")}
-            checked={fasterRoutes}
-            onChange={setFasterRoutes}
-          />
-          <SwitchRow
-            label={tn("autoSwitchFasterRoutes")}
-            description={tn("autoSwitchFasterRoutesHint")}
-            checked={autoSwitchFasterRoutes}
-            onChange={setAutoSwitchFasterRoutes}
-          />
-          <SwitchRow
-            label={tn("avoidMotorways")}
-            checked={avoidHighways}
-            onChange={setAvoidHighways}
-          />
-          <SwitchRow label={tn("avoidTolls")} checked={avoidTolls} onChange={setAvoidTolls} />
-          <SwitchRow label={tn("avoidFerries")} checked={avoidFerries} onChange={setAvoidFerries} />
-        </Section>
+          <Section title={tn("sectionRouting")}>
+            <SwitchRow
+              label={tn("avoidClosures")}
+              checked={avoidIncidents}
+              onChange={setAvoidIncidents}
+            />
+            <SwitchRow
+              label={tn("fasterRoutes")}
+              description={tn("fasterRoutesHint")}
+              checked={fasterRoutes}
+              onChange={setFasterRoutes}
+            />
+            <SwitchRow
+              label={tn("autoSwitchFasterRoutes")}
+              description={tn("autoSwitchFasterRoutesHint")}
+              checked={autoSwitchFasterRoutes}
+              onChange={setAutoSwitchFasterRoutes}
+            />
+            {avoidanceRow("avoidHighways", tn("avoidMotorways"))}
+            {avoidanceRow("avoidTolls", tn("avoidTolls"))}
+            {avoidanceRow("avoidFerries", tn("avoidFerries"))}
+          </Section>
 
-        <Section title={tn("sectionDuringNav")}>
-          <SwitchRow label={tn("mapNorthUp")} checked={mapNorthUp} onChange={setMapNorthUp} />
-          <SwitchRow
-            label={tnav("keepScreenOn")}
-            checked={keepScreenOn}
-            onChange={toggleKeepScreenOn}
-          />
-        </Section>
-      </DialogContent>
-    </Dialog>
+          <Section title={tn("sectionDuringNav")}>
+            <SwitchRow label={tn("mapNorthUp")} checked={mapNorthUp} onChange={setMapNorthUp} />
+            <SwitchRow
+              label={tnav("keepScreenOn")}
+              checked={keepScreenOn}
+              onChange={toggleKeepScreenOn}
+            />
+          </Section>
+        </DialogContent>
+      </Dialog>
+      <BottomNotice
+        open={failed}
+        autoHideDuration={6000}
+        onClose={dismissFailure}
+        message={tn("routeNotChanged")}
+      />
+    </>
   );
 }

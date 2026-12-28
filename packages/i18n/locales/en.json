@@ -3413,6 +3413,7 @@
     "avoidMotorways": "Avoid motorways",
     "avoidTolls": "Avoid tolls",
     "avoidFerries": "Avoid ferries",
+    "routeNotChanged": "The route could not be changed and stays as it is.",
     "mapNorthUp": "Keep map north-up"
   },
   "settings": {
