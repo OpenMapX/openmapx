@@ -40,24 +40,28 @@ function wireReview(input: {
   iat?: number;
   osmId?: string;
   nickname?: string;
-  opinion?: string;
+  opinion?: string | null;
   rating?: number | null;
   action?: "edit" | "delete" | "report_abuse" | "equivalence";
   originalSub?: string;
   images?: { src: string; label?: string }[];
   license?: string;
+  experience?: string;
+  isAffiliated?: boolean;
 }): MangroveWireReview {
   const payload: MangroveWirePayload = {
     sub: input.sub,
     iat: input.iat ?? 1_775_485_449,
     rating: input.rating === null ? undefined : (input.rating ?? 25),
-    opinion: input.opinion ?? "Fries, fries, fries.",
+    opinion: input.opinion === null ? undefined : (input.opinion ?? "Fries, fries, fries."),
     action: input.action,
     images: input.images,
     metadata: {
       nickname: input.nickname ?? "Schreini",
       osm_id: input.osmId,
       license: input.license,
+      experience_context: input.experience,
+      is_affiliated: input.isAffiliated,
     },
   };
 
@@ -277,9 +281,189 @@ describe("mangroveProvider place matching", () => {
       targetId: undefined,
       rating: 100,
       opinion: "Edited lighthouse review.",
-      images: [{ src: "https://files.mangrove.reviews/photo", label: "photo.jpg" }],
       metadata: { license: "CC-BY-SA-4.0" },
     });
+  });
+
+  it.each([
+    ["text", { rating: 100, opinion: null }],
+    ["rating", { rating: null, opinion: "Edited lighthouse review." }],
+  ])("drops the %s, photos and details an edit no longer contains", async (_removed, kept) => {
+    const originalSub = "geo:-21.808294,114.110371?q=Vlamingh%20Head%20Lighthouse&u=30";
+    const edit = wireReview({
+      signature: "edit-sig",
+      sub: "urn:maresi:original-sig",
+      action: "edit",
+      originalSub,
+      ...kept,
+    });
+    const original = wireReview({
+      signature: "original-sig",
+      sub: originalSub,
+      osmId: "node/1",
+      rating: 80,
+      opinion: "Original lighthouse review.",
+      images: [{ src: "https://files.mangrove.reviews/photo" }],
+      experience: "family",
+      isAffiliated: true,
+    });
+    mockedGetReviews
+      .mockResolvedValueOnce({ reviews: [edit] })
+      .mockResolvedValueOnce({ reviews: [original, edit] });
+
+    const [review] = await mangroveProvider.getReviews({
+      lat: -21.808294,
+      lng: 114.110371,
+      name: "Vlamingh Head Lighthouse",
+      osmId: "node/1",
+    });
+
+    expect(review?.rating).toBe(kept.rating ?? undefined);
+    expect(review?.opinion).toBe(kept.opinion ?? undefined);
+    expect(review?.images).toBeUndefined();
+    expect(review?.metadata).toEqual({ osmId: "node/1" });
+  });
+
+  it.each([
+    ["last", ["edit-a", "edit-b"]],
+    ["first", ["edit-b", "edit-a"]],
+  ])("shows the same one of two edits from one second when it comes %s", async (_place, order) => {
+    const originalSub = "geo:-21.808294,114.110371?q=Vlamingh%20Head%20Lighthouse&u=30";
+    const edits = order.map((signature) =>
+      wireReview({
+        signature,
+        sub: "urn:maresi:original-sig",
+        action: "edit",
+        originalSub,
+        opinion: signature,
+      }),
+    );
+    const original = wireReview({ signature: "original-sig", sub: originalSub });
+    mockedGetReviews
+      .mockResolvedValueOnce({ reviews: edits })
+      .mockResolvedValueOnce({ reviews: [original, ...edits] });
+
+    const [review] = await mangroveProvider.getReviews({
+      lat: -21.808294,
+      lng: 114.110371,
+      name: "Vlamingh Head Lighthouse",
+    });
+
+    expect(review?.opinion).toBe("edit-b");
+  });
+
+  it.each([
+    ["before", ["a-delete", "b-edit"], true],
+    ["after", ["a-edit", "b-delete"], true],
+    ["before", ["a-delete", "b-edit"], false],
+  ])(
+    "keeps a review deleted %s an edit of the same second hidden",
+    async (_order, signatures, readable) => {
+      const originalSub = "geo:-21.808294,114.110371?q=Vlamingh%20Head%20Lighthouse&u=30";
+      const actions = signatures.map((signature) =>
+        wireReview({
+          signature,
+          sub: "urn:maresi:original-sig",
+          action: signature.endsWith("edit") ? "edit" : "delete",
+          originalSub,
+        }),
+      );
+      const original = wireReview({ signature: "original-sig", sub: originalSub });
+      mockedGetReviews.mockResolvedValueOnce({ reviews: actions });
+      if (readable) mockedGetReviews.mockResolvedValueOnce({ reviews: [original, ...actions] });
+      else mockedGetReviews.mockRejectedValueOnce(new Error("companion unavailable"));
+
+      const reviews = await mangroveProvider.getReviews({
+        lat: -21.808294,
+        lng: 114.110371,
+        name: "Vlamingh Head Lighthouse",
+      });
+
+      expect(reviews).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["edit", ["New text."]],
+    ["delete", []],
+  ] as const)(
+    "applies the %s of a review that names a renamed place only by its old name",
+    async (action, shown) => {
+      const originalSub = "geo:-21.808294,114.110371?q=Old%20Lighthouse&u=30";
+      const change = wireReview({
+        signature: "change-sig",
+        sub: "urn:maresi:original-sig",
+        action,
+        originalSub,
+        opinion: "New text.",
+      });
+      const original = wireReview({
+        signature: "original-sig",
+        sub: originalSub,
+        osmId: "node/1",
+        opinion: "Removed text.",
+      });
+      mockedGetReviews
+        .mockResolvedValueOnce({ reviews: [change] })
+        .mockResolvedValueOnce({ reviews: [original, change] });
+
+      const reviews = await mangroveProvider.getReviews({
+        lat: -21.808294,
+        lng: 114.110371,
+        name: "Vlamingh Head Lighthouse",
+        osmId: "node/1",
+      });
+
+      expect(reviews.map((review) => review.opinion)).toEqual(shown);
+    },
+  );
+
+  it.each([
+    ["leaves out the place", undefined],
+    ["names another place", "node/2"],
+  ])("keeps a review at the place of its original when an edit %s", async (_edit, osmId) => {
+    const originalSub = "geo:-21.808294,114.110371?q=Lighthouse&u=30";
+    const edit = wireReview({
+      signature: "edit-sig",
+      sub: "urn:maresi:original-sig",
+      action: "edit",
+      originalSub,
+      osmId,
+      opinion: "New text.",
+    });
+    const original = wireReview({ signature: "original-sig", sub: originalSub, osmId: "node/1" });
+    mockedGetReviews.mockImplementation(async (_sub, options) => ({
+      reviews: options?.latestEditsOnly === false ? [original, edit] : [edit],
+    }));
+    const at = (id: string) =>
+      mangroveProvider.getReviews({ lat: -21.8083, lng: 114.1104, name: "Lighthouse", osmId: id });
+
+    // Another place of the same name stands right beside it.
+    expect(await at("node/2")).toEqual([]);
+    expect(await at("node/1")).toEqual([
+      expect.objectContaining({
+        id: "original-sig",
+        opinion: "New text.",
+        metadata: expect.objectContaining({ osmId: "node/1" }),
+      }),
+    ]);
+  });
+
+  it("takes the place from an edit when its original names none", async () => {
+    const originalSub = "geo:-21.808294,114.110371?q=Old%20Lighthouse&u=30";
+    const edit = { sub: "urn:maresi:original-sig", action: "edit" as const, originalSub };
+    const original = wireReview({ signature: "original-sig", sub: originalSub });
+    const own = wireReview({ ...edit, signature: "own", osmId: "node/1", opinion: "New text." });
+    const foreign = wireReview({ ...edit, signature: "foreign", osmId: "node/2", kid: OTHER_KID });
+    mockedGetReviews.mockResolvedValue({ reviews: [original, own, foreign] });
+    const at = (id: string) =>
+      mangroveProvider.getReviews({ lat: -21.8083, lng: 114.1104, name: "Lighthouse", osmId: id });
+
+    expect(await at("node/1")).toEqual([
+      expect.objectContaining({ id: "original-sig", opinion: "New text." }),
+    ]);
+    // Only the author of a review can say where it belongs.
+    expect(await at("node/2")).toEqual([]);
   });
 
   it("falls back to a latest edit when the original companion read is unavailable", async () => {
