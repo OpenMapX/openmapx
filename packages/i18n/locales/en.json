@@ -583,10 +583,9 @@
   "cycling": {
     "cyclingInfrastructure": "Cycling infrastructure",
     "toggleOverlay": "Toggle cycling overlay",
-    "dedicatedCycleway": "Dedicated cycleway",
-    "bikeLane": "Bike lane",
-    "bicycleDesignated": "Bicycle road",
-    "bicyclePermitted": "Bicycle permitted",
+    "cyclePath": "Cycle path",
+    "signedRoad": "Road signed for bikes",
+    "bicyclePermitted": "Cycling allowed",
     "bikeParking": "Bike parking",
     "bikeShop": "Bike shop",
     "repairStation": "Repair station",

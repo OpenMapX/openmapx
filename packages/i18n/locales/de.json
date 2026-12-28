@@ -583,10 +583,9 @@
   "cycling": {
     "cyclingInfrastructure": "Radinfrastruktur",
     "toggleOverlay": "Radwege-Overlay umschalten",
-    "dedicatedCycleway": "Radweg",
-    "bikeLane": "Radstreifen",
-    "bicycleDesignated": "Fahrradstraße",
-    "bicyclePermitted": "Fahrrad erlaubt",
+    "cyclePath": "Radweg",
+    "signedRoad": "Für Radverkehr ausgewiesene Straße",
+    "bicyclePermitted": "Radfahren erlaubt",
     "bikeParking": "Fahrradstellplatz",
     "bikeShop": "Fahrradladen",
     "repairStation": "Reparaturstation",
