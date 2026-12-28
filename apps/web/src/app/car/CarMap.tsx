@@ -3,7 +3,7 @@ import { TrafficFlowLayer } from "@integrations/overlay-traffic-flow/map-layer";
 import { RoadConditionsLayer } from "@integrations/road-conditions/map-layer";
 import Box from "@mui/material/Box";
 import { useColorScheme } from "@mui/material/styles";
-import { geoJsonBBox, isOverSpeed, type LngLat, useNavigationStore } from "@openmapx/core";
+import { geoJsonBBox, isOverSpeed, useNavigationStore } from "@openmapx/core";
 import { supportsStaticCarCredit } from "@openmapx/core/attribution";
 import type { CarPosition, CarPreview, CarViewport } from "@openmapx/core/navigation";
 import { parseContributors } from "@openmapx/mobility-core/contributors";
@@ -24,6 +24,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useMeasuredSpeed } from "@/lib/navigation/useMeasuredSpeed";
 import { useNavCamera } from "@/lib/navigation/useNavCamera";
+import { lineInView, lineOnMap } from "@/lib/routeOnMap";
 import { useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import {
   BADGE_PX,
@@ -250,22 +251,28 @@ export function CarMap({
       map.off("style.load", apply);
     };
   }, [mapRef, mapReady, styleVersion]);
+  // Alternatives can snap to opposite sides of the date line at the same origin.
+  const previewRoutes = useMemo(() => {
+    const routes = preview?.routes ?? [];
+    const origin = routes[0]?.coordinates[0];
+    return routes.map((route) => ({ ...route, geometry: lineOnMap(route.coordinates, origin) }));
+  }, [preview]);
   // Placed like the directions map's route pills: on visible geometry, apart from each
   // other, recomputed whenever the view settles (framing or a zoom from the controls).
   useEffect(() => {
     const map = mapRef.current;
-    const routes = preview?.routes ?? [];
-    if (!map || !mapReady || routes.length === 0) {
+    if (!map || !mapReady || previewRoutes.length === 0) {
       setLabelAnchors([]);
       return;
     }
     const selected = preview && "selected" in preview ? preview.selected : 0;
-    const place = () =>
+    const place = () => {
+      const center = map.getCenter().lng;
       setLabelAnchors(
         routePillAnchors(
-          routes.map((route, routeIndex) => ({
+          previewRoutes.map((route, routeIndex) => ({
             routeIndex,
-            geometry: route.coordinates as LngLat[],
+            geometry: lineInView(route.geometry, center),
             width: BADGE_PX,
           })),
           selected,
@@ -277,12 +284,13 @@ export function CarMap({
           },
         ),
       );
+    };
     place();
     map.on("moveend", place);
     return () => {
       map.off("moveend", place);
     };
-  }, [preview, mapReady, mapRef, viewport, s]);
+  }, [preview, previewRoutes, mapReady, mapRef, viewport, s]);
   const group = useMemo(
     () => ({
       sources: {
@@ -307,11 +315,10 @@ export function CarMap({
           type: "geojson" as const,
           data: {
             type: "FeatureCollection" as const,
-            features: (preview?.routes ?? []).flatMap((route, index) =>
-              routeGeometryFeatures(
-                { ...route, geometry: route.coordinates },
-                { selected: preview && "selected" in preview && preview.selected === index },
-              ),
+            features: previewRoutes.flatMap((route, index) =>
+              routeGeometryFeatures(route, {
+                selected: preview && "selected" in preview && preview.selected === index,
+              }),
             ),
           },
         },
@@ -381,7 +388,7 @@ export function CarMap({
         },
       ],
     }),
-    [preview, labelAnchors],
+    [preview, previewRoutes, labelAnchors],
   );
   useMapLayerGroup(preview ? group : null);
   useRenderedMapAttributions(
@@ -391,14 +398,14 @@ export function CarMap({
   );
   useEffect(() => {
     const map = mapRef.current;
-    if (panned || !mapReady || !map || !preview?.routes.length || !reserved) return;
+    if (panned || !mapReady || !map || !previewRoutes.length || !reserved) return;
     const bounds = geoJsonBBox({
       type: "MultiLineString",
-      coordinates: preview.routes.map((route) => route.coordinates),
+      coordinates: previewRoutes.map((route) => route.geometry),
     });
     // Framing a preview is not a user zoom; follow mode keeps its own zoom afterwards.
     if (bounds) fitCarBounds(map, bounds, s, 0);
-  }, [panned, preview, mapReady, mapRef, s, reserved]);
+  }, [panned, previewRoutes, mapReady, mapRef, s, reserved]);
   return (
     <>
       <div

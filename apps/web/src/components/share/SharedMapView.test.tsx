@@ -177,6 +177,38 @@ it("projects captured geometry spans and credits line-only viewport content loca
   expect(fake.state.handlers.get("render")?.size ?? 0).toBe(0);
 });
 
+it("draws and frames a shared route with its waypoints across the date line", async () => {
+  const points = [
+    { lng: 179.5, lat: 10 },
+    { lng: -179.5, lat: 10 },
+  ];
+  const geometry: [number, number][] = [
+    [179.75, 10],
+    [-179.875, 11],
+    [-179.75, 10],
+  ];
+  const route = { geometry, contributors: [] };
+  const view = render(<SharedMapView points={points} route={route} />);
+  await waitFor(() => expect(fake.map.getSource("shared-route-source")).toBeDefined());
+  const data = fake.state.sources.get("shared-route-source")?.data as GeoJSON.FeatureCollection;
+  expect.soft(data.features[0]?.geometry).toEqual({
+    type: "LineString",
+    coordinates: [
+      [179.75, 10],
+      [180.125, 11],
+      [180.25, 10],
+    ],
+  });
+  expect(fake.state.cameraTransitions.at(-1)?.options.bounds).toEqual([
+    [179.5, 10],
+    [180.5, 11],
+  ]);
+  expect(geometry[1]).toEqual([-179.875, 11]);
+  const fit = vi.spyOn(fake.map, "fitBounds");
+  view.rerender(<SharedMapView points={points} route={{ ...route, contributors: [] }} />);
+  expect(fit).not.toHaveBeenCalled();
+});
+
 it("frames changed share content while source tiles are pending", async () => {
   const view = render(<SharedMapView points={[{ lat: 50, lng: 8 }]} />);
   await act(async () => {
