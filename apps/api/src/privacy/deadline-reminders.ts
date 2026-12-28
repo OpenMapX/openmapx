@@ -13,7 +13,9 @@ export const DEADLINE_REMINDER_WINDOW_MS = 72 * 60 * 60 * 1_000;
  * request that is due soon or overdue. The outbox key includes the recipient
  * and the deadline, so every administrator gets one reminder per deadline
  * however often this runs; an extension sets a new deadline, which gets its
- * own reminder. The payload carries no subject content or identifiers.
+ * own reminder. A reminder that was canceled before its delivery, because the
+ * case was closed for a while, is queued again. The payload carries no subject
+ * content or identifiers.
  */
 export async function schedulePrivacyDeadlineReminders(
   input: { database?: typeof defaultDb; now?: Date } = {},

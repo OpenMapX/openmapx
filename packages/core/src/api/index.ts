@@ -46,6 +46,7 @@ export {
   EXPORT_IN_PROGRESS,
   getPrivacyDataRequest,
   getPrivacyDataRequests,
+  PRIVACY_CONFIGURATION_INCOMPLETE,
   PRIVACY_SERVICE_UNAVAILABLE,
   type PrivacyRequestDetail,
   type PrivacyRequestKind,

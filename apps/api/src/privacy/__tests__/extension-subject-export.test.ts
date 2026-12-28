@@ -52,6 +52,7 @@ vi.mock("../report-settings.js", () => ({
   }),
 }));
 
+vi.mock("../../services/attention.js", () => ({ resolveAttention: async () => undefined }));
 vi.mock("../openmapx-collectors.js", () => ({
   collectOpenMapxDataSnapshot: async () => ({
     disposeSources: collectors.disposePlatform,

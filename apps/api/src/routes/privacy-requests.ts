@@ -6,7 +6,7 @@ import z from "zod/v4";
 import { auth } from "../auth.js";
 import { db } from "../db/index.js";
 import { dataSubjectRequestTask } from "../db/schema.js";
-import { PrivacyRequestError, privacyErrorReply } from "../privacy/errors.js";
+import { exportFailureReason, PrivacyRequestError, privacyErrorReply } from "../privacy/errors.js";
 import { acquireExportSlot, privacyExportAdmission } from "../privacy/export-admission.js";
 import {
   type ExportStreamLimits,
@@ -136,7 +136,7 @@ export const privacyRequestsRoute: FastifyPluginAsync<PrivacyRequestsRouteOption
       await prepared?.dispose().catch(() => undefined);
       if (requestId)
         await service
-          .recordExportFailure(requestId, "export-preparation-failed")
+          .recordExportFailure(requestId, exportFailureReason(error))
           .catch(() => undefined);
       slot?.release();
       return privacyErrorReply(reply, error);

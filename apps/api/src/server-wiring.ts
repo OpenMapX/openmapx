@@ -451,6 +451,9 @@ export function corsOptions(trustedWebOrigins: readonly string[] = configuredTru
       "Content-Range",
       "ETag",
       "Retry-After",
+      // The contracts of the administration's downloads check these two.
+      "X-Content-Type-Options",
+      "Referrer-Policy",
       "X-OpenMapX-Fetched-At",
       "X-OpenMapX-Stale",
       "X-OpenMapX-Truncated",

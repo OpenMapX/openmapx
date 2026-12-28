@@ -4,6 +4,7 @@ import {
   EXPORT_IN_PROGRESS,
   FRESH_SIGN_IN_REQUIRED,
   getPrivacyDataRequests,
+  PRIVACY_CONFIGURATION_INCOMPLETE,
   PRIVACY_SERVICE_UNAVAILABLE,
   type PrivacyRequestView,
   requestPrivacyExport,
@@ -154,6 +155,8 @@ export function usePrivacyData() {
           let message: string | undefined;
           if (body?.code === SUBJECT_LOCATOR_CONFLICT)
             message = t("privacyData.exportContactOperator");
+          else if (body?.code === PRIVACY_CONFIGURATION_INCOMPLETE)
+            message = t("privacyData.exportSetupIncomplete");
           else if (body?.code === EXPORT_IN_PROGRESS) message = t("privacyData.exportInProgress");
           else if (body?.code === PRIVACY_SERVICE_UNAVAILABLE)
             message = t("privacyData.exportUnavailable");
