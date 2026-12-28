@@ -59,7 +59,7 @@ Use explicit IDs to prepare an engine outside your selection. Run `openmapx serv
 
 ### Search index and Overture Places
 
-Build the OpenStreetMap code and alias index for a downloaded region. A new extract makes the previous index stale without starting a rebuild.
+Build the OpenStreetMap code and alias index for a downloaded region. A new extract makes the previous index stale. Only the [scheduled refresh](#refresh-the-extract-on-a-schedule) rebuilds it by itself.
 
 ```bash
 openmapx data search-index build europe/monaco
@@ -140,6 +140,32 @@ openmapx check
 ```
 
 A region argument requests a street download. `--countries DE,AT` requests a timetable sync. Leave both out to use the applied defaults for the selected services. If the preview includes transit, check that the MOTIS street region matches and that staging can run. Schedule a maintenance window and pass `--allow-transit-restart` to the update. Promotion restarts the live timetable server even after a successful staging test. For a timetable-only refresh with an existing extract use `openmapx data sync`. See [MOTIS operations](../administration/motis-operations-profiles.md).
+
+## Refresh the extract on a schedule
+
+Data Manager can keep the street extract for `OPENMAPX_REGION` current. The schedule is off until you set it in `infra/docker/.env`. This example checks for a new extract every Sunday at 08:00 UTC.
+
+```dotenv
+OSM_REFRESH_CRON=0 8 * * 0
+```
+
+Apply it with `openmapx services start data-manager` and then `openmapx system converge`. The Data Manager log shows `osm-refresh: scheduled`. To turn the schedule off, remove the line or set it to `off` and apply again.
+
+Each run downloads the extract only if the server has a newer one. It then links the extract to the services that use it and rebuilds the [search index](#search-index-and-overture-places) if you have built one for this region and it is out of date. Follow the jobs in **Activity**.
+
+| Data                                            | After a scheduled download                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Search index                                    | Rebuilt in the same run                                                                                        |
+| regol and geors                                 | Build their replacements in the background                                                                     |
+| MOTIS streets                                   | Used by the next timetable sync if MOTIS has the same region                                                   |
+| Overture links                                  | Matched again by the next retry with `OVERTURE_ENABLED=true`                                                   |
+| OSRM, OpenTripPlanner, TileServer GL and Pelias | **Unchanged** until you [build them on the host](#building-prepared-artifacts)                                 |
+| Valhalla                                        | **Unchanged** until you [approve a new graph](../guides/routing-engines.md#prepare-or-replace-a-managed-graph) |
+| Nominatim and Overpass                          | **Unchanged**. They update through [their own replication](#other-engines-and-formats)                         |
+
+If you use Nominatim or regol, keep only this region's extract in `infra/docker/data/osm/`. With a second PBF there, linking fails and regol keeps its previous data.
+
+Data Manager runs one data job at a time. Choose a time well away from the daily timetable sync at 03:00 UTC, because a large index build can take longer than the hour another scheduled job waits. If the refresh itself waits that long, it logs an error and tries again on its next date. A host operation such as an engine build can postpone linking to the next run, which links the extract even if it has not changed.
 
 ## Refreshing data in Admin
 

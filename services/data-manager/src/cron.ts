@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { setTimeout as durableDelay } from "node:timers/promises";
 import { manageWorld, worldHealth } from "@openmapx/cli/openfreemap";
 import {
+  type DataExecutionInput,
   type DataExecutionStatus,
   DEFAULT_CATALOG_BRANCH,
   isDataExecutionTerminal,
@@ -18,7 +19,7 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
-import { appliedRegion } from "./data-operations.js";
+import { appliedRegion, readUpdateFacts } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import {
   assertDataMutationAdmission,
@@ -31,6 +32,7 @@ import { createGithubIssueSink, type GithubIssueSink } from "./jobs/github-issue
 import { discoverLatestOvertureRelease } from "./jobs/overture/pull.js";
 import { overtureLinksOutstanding } from "./jobs/overture/rebuild-links.js";
 import { compareOvertureReleases } from "./jobs/overture/retention.js";
+import { createSearchIndexRuntimeState, getSearchIndexStatus } from "./jobs/search-index/state.js";
 import {
   type BakePredictedDeps,
   type BakePredictedResult,
@@ -213,6 +215,8 @@ interface CronJobs {
   stalenessCheckCron: Cron | null;
   overtureCron: Cron | null;
   overtureConflationRetryCron: Cron | null;
+  /** Street extract refresh; null unless `OSM_REFRESH_CRON` is set (opt-in). */
+  osmRefreshCron: Cron | null;
   /** Slow guard cron that rebuilds the Valhalla traffic.tar when it's stale. */
   trafficExtractCron: Cron | null;
   /** Live-traffic writer cron; null when no road-conditions feed is installed. */
@@ -251,6 +255,8 @@ export interface CronHandles extends CronJobs {
    * retries link rebuilding.
    */
   runOvertureStartupNow: () => Promise<void>;
+  /** Test seam: directly invoke the street extract refresh as if the cron fired. */
+  runOsmRefreshNow: () => Promise<void>;
   /**
    * Run once at data-manager startup (before any job that depends on
    * traffic.tar existing, e.g. the live-speed writer cron below). Callers
@@ -362,9 +368,9 @@ const transitFailureSchema = z.object({
 /**
  * Wire up the data-manager's scheduled jobs: the Transitous sync, feed-proxy
  * heartbeat, staleness alerts and auto-bump, the Overture sync and link retry,
- * and the traffic extract guard, live writer and predicted bake. They are owned
- * by the data-manager process so that they share its inflight lock (one sync at
- * a time, no matter the trigger).
+ * the street extract refresh, and the traffic extract guard, live writer and
+ * predicted bake. They are owned by the data-manager process so that they share
+ * its inflight lock (one sync at a time, no matter the trigger).
  */
 export function setupCron(options: CronSetupOptions): CronHandles {
   const log = asCronLogger(options.logger);
@@ -389,6 +395,9 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   );
 
   const shutdown = new AbortController();
+  const assertNotStopping = (job: string): void => {
+    if (shutdown.signal.aborted) throw new ScheduledJobDeferred(job, "Data Manager is stopping");
+  };
   const pendingJobs = new Set<string>();
   const admitInTurn: CronHandles["admitInTurn"] = async (job, admit) => {
     // Taken before the first attempt: while a run waits for its next one, a later
@@ -399,6 +408,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     let waiting = false;
     try {
       for (;;) {
+        // Also before the first attempt: a run of several jobs can reach its next one here.
+        assertNotStopping(job);
         try {
           return await admit();
         } catch (err) {
@@ -413,9 +424,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
             `Another data job or host update was still running after ${SCHEDULED_RUN_MAX_WAIT_MINUTES} minutes`,
           );
         await durableDelay(SCHEDULED_RUN_RETRY_MS, undefined, { signal: shutdown.signal }).catch(
-          () => {
-            throw new ScheduledJobDeferred(job, "Data Manager is stopping");
-          },
+          () => {},
         );
       }
     } finally {
@@ -426,6 +435,11 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const receiver = () => {
     if (!options.executionReceiver) throw Error("Durable data execution receiver is unavailable");
     return options.executionReceiver;
+  };
+  /** Checks for a stop itself, because a job can read a database or a network source first. */
+  const admitJob = async (input: DataExecutionInput): Promise<DataExecutionStatus> => {
+    assertNotStopping(input.kind);
+    return receiver().admitLocal(input, { trigger: "cron" });
   };
   const observeOwned = async (status: DataExecutionStatus) => {
     let current = status;
@@ -456,10 +470,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const runSync = async (): Promise<void> => {
     try {
       const admitted = await admitInTurn("transit-sync", () =>
-        receiver().admitLocal(
-          { kind: "transit-sync", countries: options.countries },
-          { trigger: "cron" },
-        ),
+        admitJob({ kind: "transit-sync", countries: options.countries }),
       );
       log.info("transitous-cron: queued durable sync", { jobId: admitted.id });
       const result = await observeOwned(admitted);
@@ -562,7 +573,21 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     options.overtureEnabled ?? (process.env.OVERTURE_ENABLED || "").trim().toLowerCase() === "true";
 
   // Compose passes an unset region as an empty string.
-  const overtureRegion = options.overtureRegion ?? envString("OPENMAPX_REGION", "").trim();
+  const configuredRegion = envString("OPENMAPX_REGION", "").trim();
+  /**
+   * Data Manager keeps its region until it is recreated. Until then, a job for it
+   * would replace the places of the new region, or add an extract beside its own.
+   */
+  const assertRegionApplied = (job: string, region: string): void => {
+    const applied = appliedRegion(options.configurationInfraDir);
+    if (applied !== undefined && applied !== region)
+      throw new ScheduledJobDeferred(
+        job,
+        "the region has changed. Run openmapx system converge to start Data Manager with it",
+      );
+  };
+
+  const overtureRegion = options.overtureRegion ?? configuredRegion;
   const installedOvertureRelease =
     options.getInstalledOvertureRelease ?? getInstalledOvertureRelease;
 
@@ -576,10 +601,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       const admitted = await admitInTurn("overture-conflate", async () => {
         if (!(await installedOvertureRelease(overtureRegion))) return null;
         if (!(await linksOutstanding(overtureRegion))) return null;
-        return receiver().admitLocal(
-          { kind: "overture-conflate", region: overtureRegion },
-          { trigger: "cron" },
-        );
+        return admitJob({ kind: "overture-conflate", region: overtureRegion });
       });
       if (admitted) await requireSuccessful(admitted);
     } catch (err) {
@@ -597,19 +619,9 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       const admitted = await admitInTurn("overture-sync", async () => {
         const installed = await installedOvertureRelease(overtureRegion);
         // Read after everything this run waited for, which leaves time to change it.
-        // Data Manager keeps its region until it is recreated, and an import then
-        // would replace the places of the new one.
-        const applied = appliedRegion(options.configurationInfraDir);
-        if (applied !== undefined && applied !== overtureRegion)
-          throw new ScheduledJobDeferred(
-            "overture-sync",
-            "the region has changed. Run openmapx system converge to start Data Manager with it",
-          );
+        assertRegionApplied("overture-sync", overtureRegion);
         if (installed && compareOvertureReleases(latest, installed) <= 0) return null;
-        return receiver().admitLocal(
-          { kind: "overture-sync", region: overtureRegion },
-          { trigger: "cron" },
-        );
+        return admitJob({ kind: "overture-sync", region: overtureRegion });
       });
       if (!admitted) {
         await runOvertureConflationRetry();
@@ -638,6 +650,48 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       return;
     }
     await runOvertureConflationRetry();
+  };
+
+  const runOsmRefresh = async (): Promise<void> => {
+    const { result } = await requireSuccessful(
+      await admitInTurn("download-osm", async () => {
+        assertRegionApplied("download-osm", configuredRegion);
+        return admitJob({ kind: "download-osm", region: configuredRegion });
+      }),
+    );
+    const osm = result?.kind === "download-osm" ? result.sourceIdentity : undefined;
+    // Before the index build, which can outlast the time the short link job
+    // waits. An unchanged extract is linked too, in case an earlier run could not.
+    try {
+      const linking = await admitInTurn("link-current", async () => {
+        const applied = readUpdateFacts(options.configurationInfraDir);
+        if (!applied?.facts.streetConsumer || applied.facts.region !== configuredRegion)
+          return null;
+        return admitJob({
+          kind: "link-current",
+          revisionId: applied.revisionId,
+          sources: ["osm"],
+          expectedSources: { osm },
+        });
+      });
+      if (linking) await requireSuccessful(linking);
+    } catch (err) {
+      // The index is built from the download itself, so it does not need the links.
+      if (err instanceof ScheduledJobDeferred) log.info(err.message);
+      else log.error("osm-refresh: linking the extract failed", { err: (err as Error).message });
+    }
+    const indexing = await admitInTurn("search-index-build", async () => {
+      const index = await getSearchIndexStatus({
+        dataDir: options.dataDir,
+        store: options.store,
+        sql,
+        runtimeState: createSearchIndexRuntimeState(),
+      });
+      if (!index?.stale || index.region !== configuredRegion) return null;
+      assertRegionApplied("search-index-build", configuredRegion);
+      return admitJob({ kind: "search-index-build", region: configuredRegion });
+    });
+    if (indexing) await requireSuccessful(indexing);
   };
 
   const roadConditionsFeed =
@@ -821,6 +875,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         OVERTURE_SYNC_CRON_DEFAULT,
       )
     : null;
+  const osmRefreshExpr = pickOptInCronExpression(undefined, "OSM_REFRESH_CRON");
   const trafficLiveExpr = pickCronExpression(
     options.trafficLiveCronExpression,
     "TRAFFIC_LIVE_CRON",
@@ -937,6 +992,16 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       scheduled: "overture-conflation: independent retry scheduled",
       disabled: "overture-conflation: independent retry cron disabled",
     },
+    osmRefreshCron: {
+      name: "osm-refresh",
+      expression: configuredRegion ? osmRefreshExpr : null,
+      run: runOsmRefresh,
+      onReject: { level: "error", message: "osm-refresh: run failed" },
+      scheduled: "osm-refresh: scheduled",
+      disabled: !osmRefreshExpr
+        ? "osm-refresh: disabled (opt-in; set OSM_REFRESH_CRON)"
+        : "osm-refresh: disabled (no region; set OPENMAPX_REGION to the region to download)",
+    },
     trafficExtractCron: {
       name: "valhalla-traffic-extract-guard",
       expression: pickCronExpression(
@@ -993,6 +1058,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     autoBumpCron: startJob(schedule.autoBumpCron, log),
     overtureCron: startJob(schedule.overtureCron, log),
     overtureConflationRetryCron: startJob(schedule.overtureConflationRetryCron, log),
+    osmRefreshCron: startJob(schedule.osmRefreshCron, log),
     trafficExtractCron: startJob(schedule.trafficExtractCron, log),
     trafficLiveCron: startJob(schedule.trafficLiveCron, log),
     trafficPredictedCron: startJob(schedule.trafficPredictedCron, log),
@@ -1019,6 +1085,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     runOvertureNow: runOvertureSync,
     runOvertureConflationRetryNow: runOvertureConflationRetry,
     runOvertureStartupNow: runOvertureStartup,
+    runOsmRefreshNow: runOsmRefresh,
     runTrafficExtractStartupNow: runTrafficExtractStartup,
     runTrafficExtractGuardNow: runTrafficExtractGuard,
     runWaysToEdgesRefreshNow: runWaysToEdgesRefresh,
