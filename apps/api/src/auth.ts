@@ -400,14 +400,14 @@ function createPolicyAuth(
             PASSWORD_TOO_LONG: "Passwort zu lang",
             USER_ALREADY_EXISTS: "Benutzer existiert bereits.",
             USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
-              "Benutzer existiert bereits. Verwenden Sie eine andere E-Mail-Adresse.",
+              "Benutzer existiert bereits. Verwende eine andere E-Mail-Adresse.",
             EMAIL_CAN_NOT_BE_UPDATED: "E-Mail-Adresse kann nicht geändert werden",
             CREDENTIAL_ACCOUNT_NOT_FOUND: "Anmeldekonto nicht gefunden",
-            SESSION_EXPIRED: "Sitzung abgelaufen. Melden Sie sich erneut an.",
+            SESSION_EXPIRED: "Sitzung abgelaufen. Melde dich erneut an.",
             FAILED_TO_UNLINK_LAST_ACCOUNT: "Letztes Konto kann nicht getrennt werden",
             ACCOUNT_NOT_FOUND: "Konto nicht gefunden",
             USER_ALREADY_HAS_PASSWORD:
-              "Benutzer hat bereits ein Passwort. Geben Sie dieses an, um das Konto zu löschen.",
+              "Benutzer hat bereits ein Passwort. Gib es an, um das Konto zu löschen.",
             EMAIL_ALREADY_VERIFIED: "E-Mail-Adresse ist bereits bestätigt",
             EMAIL_MISMATCH: "E-Mail-Adressen stimmen nicht überein",
             SESSION_NOT_FRESH: "Sitzung ist nicht aktuell",
@@ -430,12 +430,12 @@ function createPolicyAuth(
             INVALID_BACKUP_CODE: "Ungültiger Wiederherstellungscode",
             INVALID_CODE: "Ungültiger Code",
             TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE:
-              "Zu viele Versuche. Bitte fordern Sie einen neuen Code an.",
+              "Zu viele Versuche. Bitte fordere einen neuen Code an.",
             INVALID_TWO_FACTOR_COOKIE: "Ungültiges Zwei-Faktor-Cookie",
 
             // Admin
-            YOU_CANNOT_BAN_YOURSELF: "Sie können sich nicht selbst sperren",
-            BANNED_USER: "Sie wurden von dieser Anwendung gesperrt",
+            YOU_CANNOT_BAN_YOURSELF: "Du kannst dich nicht selbst sperren",
+            BANNED_USER: "Du wurdest von dieser Anwendung gesperrt",
 
             // Generic OAuth
             SESSION_REQUIRED: "Sitzung ist erforderlich",
