@@ -42,7 +42,9 @@ OpenMapX is founder-led. Florian Rachmann is the project steward and makes the f
 
 Propose major architectural or licensing changes in [Discussions](https://github.com/OpenMapX/openmapx/discussions) or a public issue before starting work. Describe who would be affected and what alternatives you considered. Maintainers invite feedback and record the decision and its reasons in the public thread. Report [security issues](SECURITY.md) privately.
 
-If you regularly contribute to a component and want to maintain it, start a discussion with examples of your work and the responsibilities you’d like to take on. If the steward invites you to maintain the component, agree on the scope together and record it publicly. Maintaining a component does not transfer stewardship. If stewardship changes, the outgoing steward will explain why in the repository, name the successor and give the effective date. The successor must accept the CLA obligations in writing.
+If you’d like to maintain a component you regularly work on, start a discussion with examples of your contributions and the responsibilities you want to take on. If the steward invites you to maintain it, agree on those responsibilities together and record them publicly.
+
+Maintaining a component doesn’t make you the project steward. Before a voluntary handover, the outgoing steward will explain the change in the repository, name the successor and give the effective date. The successor must accept the CLA obligations in writing.
 
 ### Interoperability and independent projects
 
@@ -256,7 +258,7 @@ OpenMapX uses a two-license split: the product is AGPL-3.0-or-later and the reus
 
 Read the [individual Contributor License Agreement v3](CLA.md) before signing. You keep ownership and your moral rights. You can discuss an idea, share a draft or review a PR without signing. Tell us when a draft is ready for inclusion.
 
-The steward may license your work commercially, including under proprietary terms. [Section 2](CLA.md#open-source-commitment) requires the steward to publish the contributed source by the first merge, distribution, license grant or external network use, even for an unmerged PR. It protects the material used. Private adaptations can stay private where the applicable licenses allow.
+The steward can offer proprietary licenses for your work. Under [Section 2](CLA.md#open-source-commitment), the steward must publish the source of the parts they use by the first merge, distribution, license grant or use in a service offered to others. That includes a patch used in a hosted service even if the PR never merges. Other changes can stay private where the applicable licenses allow.
 
 ### Signing once
 
@@ -266,17 +268,17 @@ When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/o
 I have read and agree to the OpenMapX CLA v3 (5e86451923a3).
 ```
 
-Your comment and signature record are public. Sign once per repository and version. Opening a PR alone does not sign the CLA. Signing covers intentional submissions in your open PRs, subject to the reopening rule below. Each change you voluntarily submit for inclusion afterwards, including later commits, separately accepts these terms for that change. You never commit to future work.
+Your comment and signature record are public. Opening a PR alone doesn’t sign the CLA. You sign once per repository and version. Your signature covers the changes you’ve submitted for inclusion in your open PRs, subject to the rule for reopened PRs below. Each time you choose to submit another change, including a later commit, you accept the terms for that change. You don’t have to contribute again.
 
-If you signed an earlier version, sign v3 before an open PR merges, even if its old check is green. If the check stays red, comment `recheck` or ask the maintainer for help.
+If you signed an earlier version, sign v3 before your open PRs merge, even if the old check is green. If the check stays red, comment `recheck` or ask a maintainer for help.
 
-Earlier signatures stay with their own agreements. Once you sign publicly, earlier versions no longer apply between you and the steward to later submissions or communications. The steward will no longer rely on earlier moral-rights waivers, including for pending and previously accepted work. From your v3 signature, the steward also owes you the publication, availability and succession promises for your previously accepted work. You grant no new rights over that work.
+Once you sign v3 publicly, earlier versions stop applying between you and the steward to anything you submit or discuss afterwards. The steward agrees to stop relying on earlier moral-rights waivers, including for pending and previously accepted work. From then on, the steward’s promises about publishing your source, keeping it available and passing on responsibility for the project also cover your previously accepted work. You grant no new rights over that work. Earlier signatures stay with their original agreements.
 
 ### Whose work is in the PR?
 
 - List co-authors and identify third-party material, its source, license, attribution and restrictions. Obtain any employer permission first. Contact the maintainer before submitting work that needs a corporate agreement.
-- Before applying someone’s review suggestion, ask them to submit the change themselves or link the exact suggestion in a PR comment and explicitly submit it under v3. They also need a signature. If the bot cannot see a co-author or reviewer, ask them for a commit under their own account or a separate PR.
-- If a PR was closed without merging, confirm in the reopened PR which work you resubmit under v3, or send a new PR. Each contributor must do this for their work, even if someone else reopened the PR. An existing v3 signature still counts.
+- Before applying a review suggestion, ask the reviewer to submit the change themselves. They can also link to the exact suggestion in a PR comment and explicitly submit it under v3. Check that they’ve signed. If the bot misses a reviewer or co-author, ask them to make a commit under their own account or open a separate PR.
+- If someone reopens a PR that closed without merging, each contributor must confirm in a comment which changes they’re resubmitting under v3. You can also submit the work in a new PR. If you’ve signed v3, you don’t need to sign again.
 - For a confidential security fix, follow [SECURITY.md](SECURITY.md). Even for an emailed patch, record your acceptance privately with the steward before use. Identify the fix, the archived agreement and the public revision you started from. Agree on any disclosure delay in writing.
 
 ## Reporting security issues

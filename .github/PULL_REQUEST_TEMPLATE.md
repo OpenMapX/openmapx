@@ -1,8 +1,8 @@
 <!-- Use a Conventional Commit title. See CONTRIBUTING.md, CLA.md and LICENSING.md. For security fixes, follow SECURITY.md before opening a public PR. Combine or omit sections that do not apply. -->
 
-[CLA v3](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#licensing-and-the-cla) · Sign once per repository and version. After signing, you accept v3 separately for each change you voluntarily submit for inclusion. Opening a PR alone does not sign it.
+Opening a PR alone doesn’t sign [CLA v3](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#licensing-and-the-cla). You sign once per repository and version. After that, you accept the terms for each change you choose to submit for inclusion.
 
-<!-- List co-authors and third-party material with sources and licenses. Before applying a reviewer’s suggestion, get their explicit submission and signature. If reopened, each contributor should identify and confirm their resubmitted work under v3 in a comment. -->
+<!-- List co-authors and the sources and licenses of third-party material. Before applying a suggestion, ask the reviewer to submit it explicitly and check that they’ve signed. If this PR was reopened, each contributor should confirm in a comment which changes they’re resubmitting under v3. -->
 
 ## What changed and why
 

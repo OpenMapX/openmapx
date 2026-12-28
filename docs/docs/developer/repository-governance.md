@@ -39,10 +39,13 @@ Record the head SHA and the evidence for each author in the review. Repeat the c
 
 1. Inspect the diff, review suggestions and commit authors, including co-authors and people behind automated submissions. Use `gh pr view NUMBER --json headRefOid,commits,reviews` and check the PR timeline for closures and reopenings. The assistant looks at the first 100 commits, uses the linked author or a fallback committer and reads only the first page of PR comments. Split larger submissions and correct unlinked identities.
 2. Match each contributor’s GitHub account ID to the current ledger and check the signing comment against the archived terms. A co-author trailer or a bot exception cannot establish consent. If the assistant misses someone, ask for a commit authored through their account or a separate PR. Wait for their signature before including their work.
-3. For a draft, check that the author indicated it was ready for inclusion. A maintainer changing the PR status alone is insufficient. For an applied suggestion, link the reviewer’s own submission or their comment identifying the suggestion and explicitly submitting it under this version. For a reopened PR, require each contributor’s own confirmation of resubmission under this version or a new PR. The reopen event and an existing signature alone are insufficient. Leave out work without that evidence.
+3. Check how each author submitted their work. Leave out changes if you can’t confirm the author’s intent.
+   - If the PR started as a draft, look for the author’s own indication that it was ready for inclusion. A maintainer can change the PR status on someone else’s behalf.
+   - For an applied suggestion, link to the reviewer’s own submission or their comment identifying the exact suggestion and explicitly submitting it under this version.
+   - For a reopened PR, link to each contributor’s confirmation of resubmission under this version or to their new PR. Reopening a PR with a valid signature doesn’t establish consent to resubmit.
 4. Check the licenses at the base revision for each part. Record permissions, attribution and any agreed license for new or conflicting notices. Verify that the current head passed `check / record signature` under the current workflow before queueing.
 
-For a confidential fix, use the private security process. For a patch sent by email or in a private PR, record the author, exact fix, public base revision, archived agreement and explicit written acceptance privately before use. Agree any disclosure date individually in writing. Keep that evidence private and limited to the fix. Do not copy it into the public ledger or rely on Actions running in a private advisory fork.
+Handle confidential fixes through the private security process, including patches sent by email. Before using a patch, record who submitted it, the exact change, the public base revision, the archived terms and the author’s explicit written acceptance for that fix. Agree on any disclosure date individually in writing. Keep the record private. Don’t copy it into the public ledger or rely on Actions running in a private advisory fork.
 
 ### Changing the agreement
 
