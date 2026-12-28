@@ -22,10 +22,11 @@ import { ExitSignStrip } from "./signs/ExitSignStrip";
  * starts with a capitalized verb, e.g. "Take exit 21.") reads naturally when
  * embedded mid-sentence after "Then …". Only a normal Capitalized word is
  * lowercased; refs/acronyms like "B 477" (no lowercase second letter) are left
- * alone. Handles German umlauts.
+ * alone, and so are the nouns that begin the German texts for a stop. Handles
+ * German umlauts.
  */
 export function lowercaseFirstWord(instruction: string): string {
-  if (/^[A-ZÄÖÜ][a-zäöüß]/.test(instruction)) {
+  if (/^(?!Zwischenstopp |Ankunft )[A-ZÄÖÜ][a-zäöüß]/.test(instruction)) {
     return instruction.charAt(0).toLowerCase() + instruction.slice(1);
   }
   return instruction;

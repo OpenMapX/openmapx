@@ -17,6 +17,7 @@ import {
   worstSupport,
 } from "@openmapx/core";
 import type { Route, RoutingOptions } from "@openmapx/provider-kit/routing";
+import { wordStopArrivals } from "./arrival-wording.js";
 import { captureRoutingResult, type ResolvedProvider } from "./orchestrator.js";
 import { routingChainError } from "./provider-admission.js";
 import { concatenateRoutes } from "./route-concat.js";
@@ -254,7 +255,10 @@ export async function runSchedulePlan(
   // No leg has a route. There is no geometry to draw, but the schedule still
   // carries the `unreachable` violation that explains why, and the caller needs
   // that far more than it needs an exception.
-  const routes = legRoutes.length > 0 ? [concatenateRoutes(legRoutes)] : [];
+  const routes =
+    legRoutes.length > 0
+      ? [wordStopArrivals(concatenateRoutes(legRoutes), request.routingOptions.lang)]
+      : [];
   return finish(routes, retained, planned.schedule);
 }
 

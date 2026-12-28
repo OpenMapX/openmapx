@@ -446,11 +446,13 @@ export function valhallaManeuverType(t: number): { type: string; modifier?: stri
     case 2:
     case 3:
       return { type: "depart" };
-    // 4-6 kDestination{,Right,Left}
+    // 4-6 kDestination{,Right,Left}. The modifier is the side of the road.
     case 4:
-    case 5:
-    case 6:
       return { type: "arrive" };
+    case 5:
+      return { type: "arrive", modifier: "right" };
+    case 6:
+      return { type: "arrive", modifier: "left" };
     // Turns (9-16). NB Valhalla's left family is 14 kSharpLeft, 15 kLeft,
     // 16 kSlightLeft — mirror of the right family, NOT shifted.
     case 9:

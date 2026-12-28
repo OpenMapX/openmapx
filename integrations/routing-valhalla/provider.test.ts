@@ -28,8 +28,8 @@ describe("valhallaManeuverType", () => {
     [2, { type: "depart" }], // kStartRight
     [3, { type: "depart" }], // kStartLeft
     [4, { type: "arrive" }], // kDestination
-    [5, { type: "arrive" }], // kDestinationRight
-    [6, { type: "arrive" }], // kDestinationLeft
+    [5, { type: "arrive", modifier: "right" }], // kDestinationRight
+    [6, { type: "arrive", modifier: "left" }], // kDestinationLeft
     [7, { type: "turn", modifier: "straight" }], // kBecomes
     [8, { type: "turn", modifier: "straight" }], // kContinue
     [9, { type: "turn", modifier: "slight right" }], // kSlightRight

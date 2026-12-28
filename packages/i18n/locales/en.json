@@ -1445,6 +1445,7 @@
     "electricEfficiency": "Higher electric efficiency",
     "avoidsConsumption": "Avoids higher-consumption segments",
     "viaRoad": "via {road}",
+    "stopArrival": "{side, select, left {Your stop is on the left} right {Your stop is on the right} other {Arrive at your stop}}",
     "driveManeuvers": {
       "depart": "{named, select, true {Head onto {road}} other {Start driving}}",
       "arrive": "Arrive at your destination",

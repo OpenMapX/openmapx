@@ -15,6 +15,7 @@
   "dependencies": {
     "@openmapx/core": "workspace:^",
     "@openmapx/ev-charge-planner": "workspace:^",
+    "@openmapx/i18n": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/provider-kit": "workspace:^"

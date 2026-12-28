@@ -1445,6 +1445,7 @@
     "electricEfficiency": "Höhere elektrische Effizienz",
     "avoidsConsumption": "Vermeidet verbrauchsintensive Streckenabschnitte",
     "viaRoad": "über {road}",
+    "stopArrival": "{side, select, left {Zwischenstopp auf der linken Seite} right {Zwischenstopp auf der rechten Seite} other {Ankunft am Zwischenstopp}}",
     "driveManeuvers": {
       "depart": "{named, select, true {Auf {road} losfahren} other {Losfahren}}",
       "arrive": "Ziel erreicht",

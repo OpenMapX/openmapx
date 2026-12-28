@@ -13,6 +13,7 @@ import {
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { captureGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import type { RoutingProvider } from "@openmapx/provider-kit/routing";
+import { withStopArrivals } from "./arrival-wording.js";
 import { createRoutingProviderAdmission } from "./provider-admission.js";
 
 export interface ResolvedProvider {
@@ -48,7 +49,8 @@ export function routingChainFor(
 
 export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
   // Every provider handed out is wrapped, so each engine call on any path
-  // (directions, optimize, schedule, EV, match) passes the shared admission.
+  // (directions, optimize, schedule, EV, match) passes the shared admission,
+  // and every route says at its stops that they are stops.
   const admission = createRoutingProviderAdmission(ctx);
 
   /** Respect an explicit operator order, including an empty selection. */
@@ -66,7 +68,7 @@ export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
     return collectOrderedProviders<RoutingProvider>(ctx, "routing", {
       unlisted: Array.isArray(ctx.config?.providerOrder) ? "exclude" : "append",
     }).map(({ integrationId, provider }) => ({
-      provider: admission.admitted(provider, integrationId),
+      provider: withStopArrivals(admission.admitted(provider, integrationId)),
       ...(integrationId === "routing-valhalla" && provider.id === "overpass-ch-routing"
         ? { hostedMode: hostedMode ?? "off" }
         : {}),
