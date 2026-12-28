@@ -118,6 +118,41 @@ describe("worker core paint", () => {
     });
     expect(response).toEqual({ id: 3, kind: "paint", bytes: null });
   });
+
+  it("clips all 16 z18 subtiles within margin bounds without dropping geometry", async () => {
+    const core = coreWith(fakeFetch());
+    let nonEmptySubtiles = 0;
+    for (let dx = 0; dx < 4; dx++) {
+      for (let dy = 0; dy < 4; dy++) {
+        const { response } = await core.handle({
+          id: 100 + dx * 4 + dy,
+          kind: "paint",
+          z: 18,
+          x: X * 4 + dx,
+          y: Y * 4 + dy,
+          streetTemplate: TEMPLATE,
+        });
+        const raw = paintBytes(response) ?? null;
+        expect(raw).not.toBeNull();
+        const tile = new VectorTile(new PbfReader(new Uint8Array(raw as ArrayBuffer)));
+        const layer = tile.layers.paint;
+        if (!layer) continue;
+        nonEmptySubtiles++;
+        for (let i = 0; i < layer.length; i++) {
+          for (const ring of layer.feature(i).loadGeometry()) {
+            expect(ring.length).toBeGreaterThanOrEqual(4);
+            for (const p of ring) {
+              expect(p.x).toBeGreaterThanOrEqual(-64);
+              expect(p.x).toBeLessThanOrEqual(8192 + 64);
+              expect(p.y).toBeGreaterThanOrEqual(-64);
+              expect(p.y).toBeLessThanOrEqual(8192 + 64);
+            }
+          }
+        }
+      }
+    }
+    expect(nonEmptySubtiles).toBeGreaterThan(8);
+  });
 });
 
 function pendingTiles() {

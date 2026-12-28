@@ -7,9 +7,11 @@ import { authClient, useSession } from "@openmapx/core";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
+import { useEmailText } from "@/lib/accountEmail";
 
 export function ImpersonationBanner() {
   const t = useTranslations("impersonation");
+  const emailText = useEmailText();
   const { data: session } = useSession();
   const router = useRouter();
   const [stopping, setStopping] = useState(false);
@@ -64,7 +66,7 @@ export function ImpersonationBanner() {
       >
         {t.rich("impersonating", {
           name: session.user.name,
-          email: session.user.email,
+          email: emailText(session.user.email, session.user.id),
           strong: (chunks) => <strong>{chunks}</strong>,
         })}
       </Alert>

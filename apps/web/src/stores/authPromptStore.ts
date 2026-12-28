@@ -2,7 +2,9 @@ import { create } from "zustand";
 
 interface AuthPromptState {
   open: boolean;
-  show: () => void;
+  /** Why the person has to sign in, shown above the form. */
+  notice?: string;
+  show: (notice?: string) => void;
   close: () => void;
 }
 
@@ -13,6 +15,6 @@ interface AuthPromptState {
  */
 export const useAuthPromptStore = create<AuthPromptState>((set) => ({
   open: false,
-  show: () => set({ open: true }),
+  show: (notice) => set({ open: true, notice }),
   close: () => set({ open: false }),
 }));

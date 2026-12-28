@@ -6,9 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
 import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
+import type {
+  LiveWriterRequest,
+  LiveWriterResponse,
+} from "../jobs/traffic/live-writer-protocol.js";
 import { recoverTrafficWriterLock } from "../jobs/traffic/supervision.js";
+import { entryExecArgv } from "../utils/entry-module.js";
 import { trafficFixture } from "./live-writer-fixture.js";
 
 it("keeps the parent responsive while a worker is stalled and awaits termination on close", async () => {
@@ -150,3 +156,72 @@ it.skipIf(process.env.OPENMAPX_RUN_BUILT_WORKER_TESTS !== "1")(
   },
   10000,
 );
+
+it("fails closed when a direct reuseGraphDataKey request does not match worker cache", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openmapx-writer-mismatch-"));
+  const tarPath = join(dir, "traffic.tar");
+  const statePath = join(dir, "state.json");
+  writeFileSync(tarPath, trafficFixture());
+  const entry = new URL("../jobs/traffic/live-writer-worker.ts", import.meta.url);
+  const worker = new Worker(entry, { execArgv: entryExecArgv(entry) });
+  const call = (request: LiveWriterRequest): Promise<LiveWriterResponse> =>
+    new Promise((resolve, reject) => {
+      const onMsg = (msg: LiveWriterResponse) => {
+        if (msg.id !== request.id || msg.type === "warning") return;
+        worker.off("message", onMsg);
+        worker.off("error", onErr);
+        resolve(msg);
+      };
+      const onErr = (err: Error) => {
+        worker.off("message", onMsg);
+        reject(err);
+      };
+      worker.on("message", onMsg);
+      worker.on("error", onErr);
+      worker.postMessage(request);
+    });
+  try {
+    const baseDeps = {
+      tarPath,
+      statePath,
+      csv: "way_id,dir,current_kph,free_flow_kph,los\n1,f,30,50,queuing\n",
+    };
+    const ways = new Map([[1, [{ forward: true, level: 2, tile: 0, index: 1 }]]]);
+
+    // Cold worker rejects reuseGraphDataKey
+    const cold = await call({ id: 1, deps: baseDeps, reuseGraphDataKey: "k1" });
+    expect(cold.type).toBe("error");
+    if (cold.type === "error") expect(cold.error.message).toMatch(/graph cache mismatch/i);
+
+    // Populate worker cache with k1
+    const seeded = await call({
+      id: 2,
+      deps: { ...baseDeps, waysToEdges: ways },
+      cacheGraphDataKey: "k1",
+    });
+    expect(seeded.type).toBe("result");
+
+    // Wrong key fails closed without mutating cached k1
+    const wrong = await call({ id: 3, deps: baseDeps, reuseGraphDataKey: "k2" });
+    expect(wrong.type).toBe("error");
+    if (wrong.type === "error") expect(wrong.error.message).toMatch(/graph cache mismatch/i);
+
+    // Matching key k1 still works
+    const reused = await call({ id: 4, deps: baseDeps, reuseGraphDataKey: "k1" });
+    expect(reused.type).toBe("result");
+    if (reused.type === "result") expect(reused.result.written).toBe(1);
+
+    // Unkeyed write clears worker cache
+    const unkeyed = await call({ id: 5, deps: { ...baseDeps, waysToEdges: ways } });
+    expect(unkeyed.type).toBe("result");
+
+    // Reusing k1 after unkeyed write fails closed
+    const afterClear = await call({ id: 6, deps: baseDeps, reuseGraphDataKey: "k1" });
+    expect(afterClear.type).toBe("error");
+    if (afterClear.type === "error")
+      expect(afterClear.error.message).toMatch(/graph cache mismatch/i);
+  } finally {
+    await worker.terminate();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 15000);

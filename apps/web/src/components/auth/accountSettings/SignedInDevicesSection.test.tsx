@@ -70,7 +70,11 @@ function renderSection(locale: "en" | "de" = "en") {
   return render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de} timeZone="UTC">
       <Queries>
-        <PasswordSection setMessage={setMessage} />
+        <PasswordSection
+          credentials={{ hasPassword: true, accountsFailed: false, reloadAccounts: vi.fn() }}
+          email="ada@example.test"
+          setMessage={setMessage}
+        />
         <SignedInDevicesSection setMessage={setMessage} />
         <MutationErrorNotice />
       </Queries>

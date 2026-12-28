@@ -158,7 +158,7 @@ it("asks for the password length this instance requires", async () => {
 });
 it("does not close or celebrate a rejected ban", async () => {
   const close = vi.fn();
-  mount(<BanUserDialog user={{ id: "subject-a", name: "Synthetic account" }} onClose={close} />);
+  mount(<BanUserDialog user={subject} onClose={close} />);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(close).not.toHaveBeenCalled();
@@ -222,6 +222,36 @@ it("leaves the selected deletion open and row intact after a resolved deletion e
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText(subject.email)).toBeInTheDocument();
   expect(mocks.push).not.toHaveBeenCalled();
+});
+it("names the user ID of accounts without an address, also before a deletion", async () => {
+  const users = ["11", "12"].map((id) => ({
+    ...subject,
+    id: `mapper-${id}`,
+    email: `${id}@osm.invalid`,
+  }));
+  mocks.list.mockResolvedValue({ data: { users, total: 2 }, error: null });
+  mount(<UserList />);
+  expect(await screen.findByText("No email address, user ID mapper-11")).toBeVisible();
+  expect(screen.getByText("No email address, user ID mapper-12")).toBeVisible();
+  fireEvent.click(screen.getAllByLabelText("User actions")[1] as HTMLElement);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Permanently delete Synthetic account (No email address, user ID mapper-12)?",
+  );
+});
+it("names the user ID of an account without an address before it is banned or deleted from its page", async () => {
+  const mapper = { ...subject, id: "mapper-11", email: "11@osm.invalid" };
+  mocks.list.mockResolvedValue({ data: { users: [mapper], total: 1 }, error: null });
+  mount(<UserDetail userId={mapper.id} />);
+  const identity = "No email address, user ID mapper-11";
+  fireEvent.click(await screen.findByRole("button", { name: "Ban" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(identity);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    `Permanently delete Synthetic account (${identity})?`,
+  );
 });
 it("says that an installed extension keeps the account from being deleted", async () => {
   goodList();

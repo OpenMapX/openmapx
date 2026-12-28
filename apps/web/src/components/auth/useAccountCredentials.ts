@@ -21,6 +21,7 @@ function initialState(ownerId: string | null) {
     lifetime: { active: false, busy: false, passkeysRevision: 0, accountsRevision: 0 },
     passkeys: [] as Passkey[],
     linkedAccounts: [] as { id: string; providerId: string }[],
+    accountsRead: false,
     confirmUnlinkProvider: null as string | null,
     loadingPasskeys: ownerId !== null,
     loadingAccounts: ownerId !== null,
@@ -87,7 +88,9 @@ export function useAccountCredentials(
         if (error) onMessage({ type: "error", text: loadFailureText });
         else if (data && accountsRevision === lifetime.accountsRevision) {
           const linkedAccounts = data.map(({ id, providerId }) => ({ id, providerId }));
-          setState((prev) => (prev.lifetime === lifetime ? { ...prev, linkedAccounts } : prev));
+          setState((prev) =>
+            prev.lifetime === lifetime ? { ...prev, linkedAccounts, accountsRead: true } : prev,
+          );
         }
       } catch {
         if (current()) onMessage({ type: "error", text: loadFailureText });
@@ -149,7 +152,7 @@ export function useAccountCredentials(
     const { data } = await authClient.listAccounts();
     if (data) {
       const linkedAccounts = data.map(({ id, providerId }) => ({ id, providerId }));
-      update((prev) => ({ ...prev, linkedAccounts }));
+      update((prev) => ({ ...prev, linkedAccounts, accountsRead: true }));
     } else notify({ type: "error", text: loadFailureText });
     return data;
   };
@@ -167,6 +170,17 @@ export function useAccountCredentials(
     notify(
       added ? { type: "success", text: t("passkeyAdded") } : { type: "error", text: failureText },
     );
+  };
+
+  const reloadAccounts = async () => {
+    if (!begin("accountsRevision")) return;
+    try {
+      await readAccounts();
+    } catch {
+      notify({ type: "error", text: loadFailureText });
+    } finally {
+      finish("accountsRevision");
+    }
   };
 
   const linkProviderInBrowser = async (providerId: string, providerName: string) => {
@@ -297,6 +311,12 @@ export function useAccountCredentials(
   return {
     passkeys: state.passkeys,
     linkedAccounts: state.linkedAccounts,
+    /** Null until the sign-in methods have been read. */
+    hasPassword: state.accountsRead
+      ? state.linkedAccounts.some((account) => account.providerId === "credential")
+      : null,
+    accountsFailed:
+      ownerId !== null && !state.pending && !state.loadingAccounts && !state.accountsRead,
     confirmUnlinkProvider: state.confirmUnlinkProvider,
     setConfirmUnlinkProvider: (providerId: string | null) => {
       if (!lifetime.busy) update((prev) => ({ ...prev, confirmUnlinkProvider: providerId }));
@@ -307,5 +327,6 @@ export function useAccountCredentials(
     deletePasskey,
     linkProvider,
     unlinkProvider,
+    reloadAccounts,
   };
 }

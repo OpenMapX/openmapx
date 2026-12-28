@@ -415,6 +415,7 @@ describe("crash-point engine database reads and release plans", () => {
   async function withEngine(
     running: boolean,
     test: (input: {
+      url: string;
       fenceSessions: string[][];
       invoke(
         args: string[],
@@ -447,6 +448,7 @@ describe("crash-point engine database reads and release plans", () => {
     const url = await engine.listen();
     try {
       await test({
+        url,
         queries,
         fenceSessions,
         invoke: async (args, caller = "agent") => {
@@ -575,6 +577,23 @@ describe("crash-point engine database reads and release plans", () => {
       expect(queries).toHaveLength(1);
       expect(queries[0]?.sql).toContain("drizzle.__drizzle_migrations");
       expect(queries[0]?.timeZone).toBe("UTC");
+    });
+  });
+
+  it("runs the restore's psql -Atc check while the launcher keeps stdin open", async () => {
+    await withEngine(true, async ({ url, queries }) => {
+      const shim = resolve(root, suite, "support/docker-shim.mjs");
+      const sql = "SELECT datname FROM pg_database WHERE datname = 'openmapx__previous'";
+      const psql = ["psql", "-X", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"];
+      await promisify(execFile)(
+        process.execPath,
+        [shim, "compose", "-p", "openmapx", "exec", "-T", "postgis", ...psql, "-Atc", sql],
+        {
+          env: { OPENMAPX_CRASH_DOCKER_ENGINE: url, OPENMAPX_CRASH_ROLE: "launcher" },
+          timeout: 5_000,
+        },
+      );
+      expect(queries).toEqual([{ sql }]);
     });
   });
 

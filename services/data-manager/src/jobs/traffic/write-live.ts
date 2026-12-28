@@ -210,6 +210,13 @@ export interface WriteLiveTrafficDeps {
    * search travelling a shortcut would be turned away from it.
    */
   shortcuts?: readonly ShortcutEdges[] | null;
+  /**
+   * Optional immutable cache key identifying `waysToEdges` and `shortcuts`.
+   * When provided and unchanged across consecutive worker writes with the same
+   * object references, the worker client reuses the worker's copy instead of
+   * structured-cloning both maps again.
+   */
+  graphDataKey?: string;
   /** Where the write-state (successfully-written edge identities) is persisted. Defaults under `DATA_DIR`. */
   statePath?: string;
   /** Versioned dashboard evidence path. Defaults beside `statePath`. */
