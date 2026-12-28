@@ -163,6 +163,11 @@ describe("transitCueEffect", () => {
     expect(transitCueEffect(continuing, approaching())?.effect.text).toBe(
       "Stay on board at Messe, this service continues as the S8",
     );
+
+    nth(legs, 2).intermodal = { transferType: "changeWithinVehicle" };
+    expect(transitCueEffect(continuing, approaching())?.effect.text).toBe(
+      "At Messe, check that you’re in the section continuing as the S8",
+    );
   });
 
   it("announces a platform change after the prompt being spoken", () => {

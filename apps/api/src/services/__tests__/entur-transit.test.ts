@@ -377,6 +377,39 @@ describe("Entur boards and trip planning", () => {
     ]);
   });
 
+  it("keeps the duration Entur gives a walk separately from the whole trip", async () => {
+    const fromPlace = { latitude: 59.915, longitude: 10.728 };
+    const toPlace = { latitude: 59.911, longitude: 10.753 };
+    const walk = {
+      mode: "foot",
+      ride: false,
+      expectedStartTime: "2026-04-21T08:00:00+02:00",
+      expectedEndTime: "2026-04-21T08:03:00+02:00",
+      fromPlace,
+      toPlace,
+      duration: 180,
+    };
+    const ride = {
+      mode: "rail",
+      ride: true,
+      expectedStartTime: "2026-04-21T08:05:00+02:00",
+      expectedEndTime: "2026-04-21T08:10:00+02:00",
+      fromPlace: toPlace,
+      toPlace: { latitude: 59.924, longitude: 10.77 },
+      duration: 300,
+      line: { id: "RUT:Line:1", publicCode: "1" },
+    };
+    mockFetch.mockResolvedValueOnce(
+      mockOk({ data: { trip: { tripPatterns: [{ legs: [walk, ride], duration: 600 }] } } }),
+    );
+    const { planTrip } = await loadModule();
+    const plan = await planTrip({
+      from: { lat: 59.915, lng: 10.728 },
+      to: { lat: 59.924, lng: 10.77 },
+    });
+    expect(plan?.itineraries[0]?.legs.map((leg) => leg.durationSeconds)).toEqual([180, undefined]);
+  });
+
   it("keeps a flight leg in the itinerary as another mode instead of a bus", async () => {
     const place = (name: string, latitude: number, longitude: number) => ({
       name,

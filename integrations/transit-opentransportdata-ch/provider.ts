@@ -1308,7 +1308,15 @@ async function getVehicleJourney(
       includeTrackSections: false,
     }).catch(() => null);
     const tripInfo = result?.response.tripInfo;
-    if (!tripInfo) continue;
+    // Never attribute another service's calls to the requested trip, even on the same line.
+    const service = tripInfo?.service;
+    if (
+      !tripInfo ||
+      !service?.operatingDayRef ||
+      !service.journeyRef ||
+      `${service.operatingDayRef}|${service.journeyRef}` !== result?.rawTripId
+    )
+      continue;
 
     const calls = dedupeJourneyCalls([...tripInfo.previousCalls, ...tripInfo.onwardCalls]);
     const operatorMetadata = mapSwissOperatorMetadata(tripInfo.service, businessDatasets);

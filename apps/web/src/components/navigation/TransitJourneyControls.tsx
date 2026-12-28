@@ -13,6 +13,10 @@ import { haversineDistance, useNavigationStore } from "@openmapx/core";
 import { continuingRideFor, selectLegPlatform } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import {
+  canConfirmContinuation,
+  continuationLabels,
+} from "@/components/panels/directions/transitSummary";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
@@ -87,7 +91,7 @@ export function TransitJourneyControls({
     p?.position &&
     p.deviationMeters < 75 &&
     haversineDistance(p.position, [ride.from.lng, ride.from.lat]) > 150;
-  const continuing = riding && !!continuingRideFor(itinerary.legs, current);
+  const continuing = riding ? continuingRideFor(itinerary.legs, current) : null;
   const nearStop =
     riding && leg && p?.position && haversineDistance(p.position, [leg.to.lng, leg.to.lat]) < 75;
   const alightNudge = nearStop && !continuing;
@@ -95,6 +99,10 @@ export function TransitJourneyControls({
   const walking = leg?.mode === "walking";
   const recovering = !riding && (!!ride?.cancelled || !!p?.offPlan);
   if (arrived && !undoAvailable) return null;
+  const showContinuation =
+    continuing &&
+    p &&
+    canConfirmContinuation(continuing, p, { itinerary, captures, now, nearStop: !!nearStop });
   return (
     <Box
       component="section"
@@ -220,14 +228,14 @@ export function TransitJourneyControls({
           {t("transitActionFailed")}
         </Alert>
       )}
-      {continuing && (
+      {showContinuation && (
         <Button
           variant={nearStop ? "contained" : "outlined"}
           disabled={pending || !supported}
           onClick={() => void run("continue")}
           sx={{ minHeight: 44 }}
         >
-          {t("stayOnBoard")}
+          {t(continuationLabels(continuing).confirmation)}
         </Button>
       )}
       <Box sx={{ display: "flex", gap: 1, alignItems: "stretch", flexWrap: "wrap" }}>
