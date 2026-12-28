@@ -960,13 +960,31 @@ export function tripReachPrepared(
 }
 
 /**
- * Whether two rows are one destination to go to, whatever each is called: a
- * square and its station, the Louvre museum and palace, a gate and the stop
- * named after it all lie within a short walk of each other.
+ * A square and its station, the Louvre museum and palace, a gate and the stop
+ * named after it can count as one destination within a short walk.
  */
 export function isSameDestination(a: AutocompleteResult, b: AutocompleteResult): boolean {
   if (!a.coordinates || !b.coordinates) return false;
-  return haversineDistance(a.coordinates, b.coordinates) < SAME_PLACE_MAX_METERS;
+  const nearby = haversineDistance(a.coordinates, b.coordinates) < SAME_PLACE_MAX_METERS;
+  // Two branches of a business can share a name even across the street.
+  // Only count them as one if the suggestions would also merge.
+  if (
+    nearby &&
+    a.type === "poi" &&
+    b.type === "poi" &&
+    transitKind(a) !== "transit" &&
+    transitKind(b) !== "transit" &&
+    matchKey(a.label) === matchKey(b.label) &&
+    compatibleCategories(a, b) &&
+    needsEntityEvidence(a, b)
+  ) {
+    // A notable-place row and a geocoder can name the same destination.
+    // Two shops sharing a brand's secondary Wikidata reference still compete.
+    if (a.id.startsWith("wikidata:") || b.id.startsWith("wikidata:"))
+      return !hasConflictingWikidata(a, b);
+    return sameSuggestion(a, b);
+  }
+  return nearby;
 }
 
 /**
@@ -1304,7 +1322,11 @@ function compatibleBusinessSources(a: AutocompleteResult, b: AutocompleteResult)
   const aSource = sourceDomain(a);
   const bSource = sourceDomain(b);
   if (!aSource || !bSource || aSource === bSource) return false;
-  // Different OSM nodes/ways can represent one entity, so inequality is not a veto.
+  return compatibleCategories(a, b);
+}
+
+// A car park can share the mall's name without being another branch.
+function compatibleCategories(a: AutocompleteResult, b: AutocompleteResult): boolean {
   const aCategory = categoryKey(a);
   const bCategory = categoryKey(b);
   return !aCategory || !bCategory || aCategory === bCategory;
