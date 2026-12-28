@@ -1,7 +1,14 @@
 import type { AdminActivityJobDetail } from "@openmapx/core/api-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { downloadFile } from "@/lib/downloadFile";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@/test";
+import {
+  createNativeShellScope,
+  NATIVE_SHELL_HELLO_PAYLOAD,
+  waitForNativeShellNegotiated,
+} from "@/test/nativeShell";
 import { summary } from "../../integrations/__tests__/fixtures";
 import { AppLogViewer } from "../AppLogViewer";
 import { AuditLog } from "../AuditLog";
@@ -10,6 +17,10 @@ import { JobList } from "../JobList";
 import { FakeEventSource, job, log, stage, timestamp } from "./fixtures";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+vi.mock("@/lib/downloadFile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/downloadFile")>()),
+  downloadFile: vi.fn(async () => true),
+}));
 let apiUrl = "http://api.test";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
 const clients: QueryClient[] = [];
@@ -48,6 +59,44 @@ describe("Activity generated SDK consumers", () => {
     expect(await screen.findByText("Couldn't load this. Try again.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.queryByText(/No audit events|No log entries/)).toBeNull();
+  });
+  it.each(["ios", "android"])("exports the audit log in the %s app", async (platform) => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      requests.push(input);
+      if (!input.includes("/audit/export")) return Response.json({ entries: [], total: 0 });
+      return new Response("id\n", {
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="audit-log-2026-12-10.csv"',
+        },
+      });
+    });
+    const shell = createNativeShellScope(() => ({ ...NATIVE_SHELL_HELLO_PAYLOAD, platform }));
+    mount(
+      <MobileRuntimeProvider webBuildId="web-build-1" scope={shell.scope}>
+        <AuditLog />
+      </MobileRuntimeProvider>,
+    );
+    await waitForNativeShellNegotiated(shell.sent);
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export as CSV" }));
+    if (platform === "android") {
+      expect(click).toHaveBeenCalledOnce();
+      expect(requests.some((url) => url.includes("/audit/export"))).toBe(false);
+      return;
+    }
+    // The iPhone app would take the file for a new page.
+    expect(click).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Blob),
+        "audit-log-2026-12-10.csv",
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(requests).toContain("http://api.test/api/admin/audit/export?format=csv");
   });
   it("rejects list HTTP failure rather than displaying an error envelope as jobs", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ error: "Denied" }, { status: 403 }));
