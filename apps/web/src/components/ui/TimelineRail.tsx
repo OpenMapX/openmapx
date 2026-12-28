@@ -68,6 +68,7 @@ export function TimelineRow({
   node,
   nodeY = NODE_Y,
   time,
+  footer,
   divider = false,
   dense = false,
   children,
@@ -78,6 +79,8 @@ export function TimelineRow({
   node?: ReactNode;
   nodeY?: number;
   time?: ReactNode;
+  /** Full-width content below the name and time. */
+  footer?: ReactNode;
   divider?: boolean;
   /** A tighter row, for the stops a ride passes. */
   dense?: boolean;
@@ -90,7 +93,7 @@ export function TimelineRow({
   } as const;
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: `${RAIL_WIDTH}px minmax(0, 1fr) auto` }}>
-      <Box aria-hidden sx={{ position: "relative" }}>
+      <Box aria-hidden sx={{ position: "relative", gridRow: footer ? "span 2" : undefined }}>
         {through ? (
           <RailLine segment={through} top={0} bottom={0} />
         ) : (
@@ -115,6 +118,7 @@ export function TimelineRow({
       </Box>
       <Box sx={{ ...cell, pl: 0.5, minWidth: 0 }}>{children}</Box>
       <Box sx={{ ...cell, pl: 1, textAlign: "right", whiteSpace: "nowrap" }}>{time}</Box>
+      {footer && <Box sx={{ gridColumn: "2 / -1", pl: 0.5 }}>{footer}</Box>}
     </Box>
   );
 }

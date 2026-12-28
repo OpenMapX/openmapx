@@ -719,7 +719,7 @@ export interface AttributionStripProps {
   variant?: AttributionStripVariant;
   /** Visible label for `panel-header`, accessible label for `plain`. */
   label?: string;
-  /** Link each chip to the source's own page, else to the instance's licences page (default true). */
+  /** Link each chip to the source's own safe URL when present (default true). */
   navigable?: boolean;
   /** Limits optional provenance chips; mandatory notices always render. */
   maxVisible?: number;

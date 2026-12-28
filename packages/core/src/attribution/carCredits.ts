@@ -4,6 +4,7 @@ import { isSafeAttributionUrl } from "@openmapx/mobility-core/licensing";
 import {
   type AttributionPresentation,
   buildAttributionPresentation,
+  buildRuntimeAttributionHtml,
   parseAttributionHtml,
 } from "./attribution";
 import { serializeAttributionDetail } from "./attribution-detail";
@@ -44,6 +45,31 @@ export const OPENFREEMAP_ATTRIBUTION: Attribution = {
   sourceId: "openfreemap",
   name: "OpenFreeMap",
   url: "https://openfreemap.org/",
+  licensing: {
+    version: 1,
+    bindings: [
+      {
+        scope: "service",
+        subject: "OpenFreeMap",
+        license: {
+          kind: "custom",
+          namespace: "publisher:openfreemap",
+          id: "LicenseRef-OpenFreeMap-Terms",
+          name: "OpenFreeMap Terms of Service",
+          url: "https://openfreemap.org/tos/",
+        },
+        attribution: {
+          placement: "details",
+          surfaces: ["map", "content"],
+          basis: "provider-terms",
+          reviewedAt: "2026-12-28",
+          evidenceUrls: ["https://openfreemap.org/#attribution", "https://openfreemap.org/tos/"],
+          reason:
+            "OpenFreeMap makes its own acknowledgement optional. Credit OpenMapTiles and OpenStreetMap separately.",
+        },
+      },
+    ],
+  },
 };
 
 /**
@@ -101,8 +127,8 @@ export function osmRow(receipt: Attribution): string | undefined {
     : staticAttributionText(wording);
 }
 
-// Exact static products only. OpenMapTiles permits the literal site name,
-// OpenFreeMap specifies the static credit alongside OSM and OpenMapTiles.
+// Exact static products only. OpenMapTiles permits the literal site name.
+// The car retains the optional OpenFreeMap acknowledgement without a dialog.
 // Changes to these grants require review before using them on a head unit.
 const staticProducts = new Set(
   [OPENSTREETMAP_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION].map(
@@ -165,6 +191,11 @@ export function carCreditText(
   const group = projectAttributionPresentations(projected);
   const fragments = group.details.map((entry) => {
     const source = entry.attribution;
+    // Head units have no dialog. Keep the existing name and URL for this
+    // exact static product without adding the optional service terms.
+    if (source && contributorKey(source) === contributorKey(OPENFREEMAP_ATTRIBUTION)) {
+      return buildRuntimeAttributionHtml({ ...source, licensing: undefined });
+    }
     const grant = source?.licensing;
     if (!source || !grant) return entry.html;
     // Plain software distribution terms go in Licenses. A captured policy,

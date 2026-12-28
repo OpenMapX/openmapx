@@ -1,6 +1,8 @@
 import type { EvDirectionsResult } from "@openmapx/core";
 import { usePlaceStore } from "@openmapx/core";
+import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { describe, expect, it, vi } from "vitest";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { createQueryWrapper, fireEvent, nth, render, screen } from "@/test";
 import { EvPlanCard } from "./EvPlanCard";
 
@@ -349,4 +351,32 @@ it("projects actual visible stop fields and captured totals independently", () =
   );
   expect(screen.getAllByText("Visible notice").length).toBe(2);
   expect(screen.queryByText("Hidden model")).toBeNull();
+});
+
+it("shows one OSM notice for totals and multiple stops without collecting the tariff notice", () => {
+  const local = {
+    sourceId: "tariff",
+    name: "Tariff",
+    attributionText: "Current tariff from operator",
+  };
+  const route = OPENSTREETMAP_ATTRIBUTION;
+  const stop = nth(baseResult.stops, 0);
+  const result = {
+    ...baseResult,
+    routes: baseResult.routes.map((item) => ({ ...item, contributors: [route] })),
+    stops: ["Alpha", "Beta", "Gamma"].map((name, i) => ({
+      ...stop,
+      station: { ...stop.station, id: name, name },
+      contributors: i === 1 ? [route, local] : [route],
+    })),
+  };
+  render(
+    <AttributionDetailsGroup shareNotices="journey" placement="footer">
+      <EvPlanCard result={result} />
+    </AttributionDetailsGroup>,
+    { wrapper: createQueryWrapper() },
+  );
+  expect(screen.getAllByRole("link", { name: /OpenStreetMap/ })).toHaveLength(1);
+  expect(screen.getByText("Current tariff from operator")).toBeVisible();
+  expect(screen.getByText("Gamma")).toBeVisible();
 });

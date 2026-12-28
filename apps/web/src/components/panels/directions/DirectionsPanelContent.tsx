@@ -17,6 +17,7 @@ import { useExpandOnBackgroundTap, useMobileSheet } from "@/components/panels/sh
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BottomNotice } from "@/components/ui/BottomNotice";
+import { additionalCredits } from "@/lib/attributionCredits";
 import { DirectionsPanelHeader } from "./DirectionsPanelHeader";
 import { DirectionsResults } from "./DirectionsResults";
 import { GroundRouteDetails } from "./GroundRouteResults";
@@ -110,14 +111,16 @@ export function DirectionsPanelContent() {
   const detailed = ground.evTrip ? ground.ev.data : ground.displayed;
   if (details.routeIndex !== null && detailed?.routes[details.routeIndex]) {
     return (
-      <GroundRouteDetails
-        displayed={detailed}
-        routeIndex={details.routeIndex}
-        waypoints={ground.evTrip?.waypoints ?? waypoints}
-        stopAttributions={ground.evTrip?.stopAttributions}
-        allowAlternatives={!ground.scheduleRequest && !ground.multiStop}
-        onBack={details.closeRoute}
-      />
+      <AttributionDetailsGroup shareNotices="journey" placement="footer" label={tc("dataSources")}>
+        <GroundRouteDetails
+          displayed={detailed}
+          routeIndex={details.routeIndex}
+          waypoints={ground.evTrip?.waypoints ?? waypoints}
+          stopAttributions={ground.evTrip?.stopAttributions}
+          allowAlternatives={!ground.scheduleRequest && !ground.multiStop}
+          onBack={details.closeRoute}
+        />
+      </AttributionDetailsGroup>
     );
   }
 
@@ -129,10 +132,6 @@ export function DirectionsPanelContent() {
     locale,
   });
   const modeCredits = snapshotContributors(...modeButtons.map((b) => b.contributors));
-  // These results share the panel with the always-mounted duration row. Suppress
-  // only a complete match, including retrieval time, while that row is shown.
-  const covered = new Set(modeCredits.map((credit) => JSON.stringify(credit)));
-  const additional = (credit: (typeof modeCredits)[number]) => !covered.has(JSON.stringify(credit));
   // Rows that describe driving the route yourself (time picker, avoid options,
   // share, optimize) do not apply when someone else is doing the driving.
   const hidesRouteControls = mode === "flying" || mode === "ride";
@@ -224,14 +223,21 @@ export function DirectionsPanelContent() {
         )}
         {showOptions && !hidesRouteControls && <RouteOptions />}
         <Divider />
-        <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>
+        <AttributionDetailsGroup
+          shareNotices="journey"
+          placement="footer"
+          label={tc("dataSources")}
+        >
           <AttributionStrip inset attributions={modeCredits} />
           <DirectionsResults
             ground={{
               ...ground,
-              routingAttributions: ground.routingAttributions.filter(additional),
+              routingAttributions: additionalCredits(ground.routingAttributions, modeCredits),
             }}
-            transit={{ ...transit, attributions: transit.attributions.filter(additional) }}
+            transit={{
+              ...transit,
+              attributions: additionalCredits(transit.attributions, modeCredits),
+            }}
             recovery={recovery}
             details={details}
             onNotify={setSnackbar}

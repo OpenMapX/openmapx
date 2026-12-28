@@ -348,6 +348,7 @@ export function SharedMapView({ points, route, destination, selection, onSelectP
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
       <Box ref={containerRef} sx={{ position: "absolute", inset: 0 }} />
       <MapCredits
+        shareWithContent
         attributions={snapshotContributors(baseMapVectorCredits(env), renderedAttributions)}
       />
     </Box>

@@ -7,14 +7,14 @@ import {
   staticAttributionText,
 } from "@openmapx/core/attribution";
 import { prepareManeuverPositions, upcomingManeuverIndex } from "@openmapx/core/navigation";
-import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
+  contributorKey,
   contributorsForNestedRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { captureGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import { ATTRIBUTION_LOGO_ASSETS } from "../attributionLogoAssets";
-import { offlineMapCredits } from "../map";
+import { OPENMAPTILES_ATTRIBUTION, OSM_ATTRIBUTION, offlineMapCredits } from "../map";
 
 type Labels = AttributionDetailLabels & { credits: string; close: string };
 /** What the screen shows of a trip, whose sources it has to credit. */
@@ -112,6 +112,15 @@ function cueCredits(view: OfflineTrip | null) {
   );
 }
 
+// The bundled page cannot navigate. Use the reviewed non-link wording for
+// these exact products only. The dialog retains the original links and terms.
+// https://osmfoundation.org/wiki/Licence/Attribution_Guidelines
+// https://github.com/openmaptiles/openmaptiles/blob/master/LICENSE.md
+const offlineNotices = new Map([
+  [contributorKey(OSM_ATTRIBUTION), "© OpenStreetMap (ODbL)"],
+  [contributorKey(OPENMAPTILES_ATTRIBUTION), "© OpenMapTiles.org"],
+]);
+
 /** The style composites every accepted area. The area selector only moves the camera.
  * A navigation cue can still be displayed on a device with no downloaded map. */
 export function offlineCredits(
@@ -124,13 +133,17 @@ export function offlineCredits(
     drawn && view?.route?.geometry
       ? captureGeometryContributors(view.route).flatMap((span) => span.contributors ?? [])
       : [];
-  const present = (receipts: readonly Attribution[], surface: "map" | "content") =>
-    receipts.map((receipt) => buildAttributionPresentation(receipt, surface, labels));
-  const map = present(
-    snapshotContributors(packages.length ? offlineMapCredits(packages) : [], geometry),
-    "map",
+  const map = snapshotContributors(
+    packages.length ? offlineMapCredits(packages) : [],
+    geometry,
+  ).map((receipt) => {
+    const entry = buildAttributionPresentation(receipt, "map", labels);
+    const visibleHtml = offlineNotices.get(contributorKey(receipt));
+    return visibleHtml ? { ...entry, visibleHtml } : entry;
+  });
+  const cue = cueCredits(view).map((receipt) =>
+    buildAttributionPresentation(receipt, "content", labels),
   );
-  const cue = present(cueCredits(view), "content");
   const group = projectAttributionPresentations([...map, ...cue]);
   // Optional integration logos are online-only. Every policy logo must
   // have a reviewed asset and a corresponding file in this binary.
