@@ -1,4 +1,10 @@
-import type { EvDirectionsRequest, EvVehicleSpec, LngLat } from "@openmapx/core";
+import {
+  type EvDirectionsRequest,
+  type EvVehicleSpec,
+  evDirectionsQueryKey,
+  type LngLat,
+} from "@openmapx/core";
+import { hashKey } from "@tanstack/react-query";
 
 /** Prefix marking a `vehicleId` that names a garage vehicle rather than a dataset preset. */
 export const GARAGE_VEHICLE_PREFIX = "garage:";
@@ -44,8 +50,8 @@ export interface EvDirectionsRequestInput {
   avoidedNetworks: string[];
   /** Persisted hard-whitelist preference. */
   exclusiveNetworks: boolean;
-  /** Transient one-shot override from the "route without the network restriction" recovery action. */
-  forceNonExclusive: boolean;
+  /** The exception applies only to the same vehicle, trip and planning options. */
+  networkRetry: EvDirectionsRequest | null;
   preferCheaper: boolean;
   homePricePerKwh: number | null;
   homeCurrency: string;
@@ -61,7 +67,7 @@ export function buildEvDirectionsRequest(
   // A garage selection that resolves to nothing — the vehicle was deleted, or
   // its spec is incomplete — must not silently plan with another car.
   if (isGarage && !input.garageVehicle) return null;
-  return {
+  const request: EvDirectionsRequest = {
     waypoints: input.waypoints,
     ...(isGarage && input.garageVehicle
       ? { vehicle: input.garageVehicle }
@@ -77,11 +83,19 @@ export function buildEvDirectionsRequest(
     avoidFerries: input.avoidFerries,
     preferredNetworks: input.preferredNetworks,
     avoidedNetworks: input.avoidedNetworks,
-    exclusiveNetworks: input.forceNonExclusive ? false : input.exclusiveNetworks,
+    exclusiveNetworks: input.exclusiveNetworks,
     preferCheaper: input.preferCheaper,
     homePricePerKwh: input.homePricePerKwh ?? undefined,
     homeCurrency: input.homeCurrency,
     units: input.units,
     lang: input.lang,
   };
+  // A garage vehicle's spec can change without changing its id.
+  if (
+    input.networkRetry &&
+    hashKey(evDirectionsQueryKey(input.networkRetry)) === hashKey(evDirectionsQueryKey(request))
+  ) {
+    return { ...request, exclusiveNetworks: false };
+  }
+  return request;
 }

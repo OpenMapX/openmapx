@@ -22,7 +22,7 @@ import { type JourneyDraft, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyI
 import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
 import { coordinateId } from "../types/placeIds";
-import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
+import type { EvDirectionsRequest, TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
 import { isTimedGroundMode } from "../utils/timedGroundMode";
 import { transitItineraryKey } from "../utils/transitItineraryKey";
 
@@ -139,14 +139,8 @@ export interface DirectionsState {
   evSocArrivalMinPct: number;
   /** Transient (not persisted) outside temperature in °C; null leaves the planner's default. */
   evAmbientTempC: number | null;
-  /**
-   * Transient one-shot override for the "no-allowed-network" recovery
-   * action ("route without the network restriction") — forces the next EV
-   * request's `exclusiveNetworks` to `false` regardless of the persisted
-   * setting. Lives here (not component state) so the panel's plan card and
-   * the map's independent `useEvDirections` query (RouteLayer) stay in sync.
-   */
-  evForceNonExclusive: boolean;
+  /** The restricted request the driver chose to retry, shared by the panel and map. */
+  evNetworkRetry: EvDirectionsRequest | null;
   activeRouteIndex: number;
   avoidHighways: boolean;
   avoidTolls: boolean;
@@ -231,7 +225,7 @@ export interface DirectionsState {
   setEvSocStartPct: (v: number) => void;
   setEvSocArrivalMinPct: (v: number) => void;
   setEvAmbientTempC: (v: number | null) => void;
-  setEvForceNonExclusive: (v: boolean) => void;
+  setEvNetworkRetry: (request: EvDirectionsRequest | null) => void;
   setActiveRouteIndex: (index: number) => void;
   setAvoidHighways: (v: boolean) => void;
   setAvoidTolls: (v: boolean) => void;
@@ -325,7 +319,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     "evSocStartPct",
     "evSocArrivalMinPct",
     "evAmbientTempC",
-    "evForceNonExclusive",
+    "evNetworkRetry",
   ]);
   const tripTimeKeys = new Set(["timeMode", "tripTime"]);
   const update = (patch: Partial<DirectionsState>) => {
@@ -339,13 +333,10 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     );
     const unpin =
       current.routingProvider !== null && routeEdits.some(([key]) => pinnedRequestKeys.has(key));
-    const reselect =
-      !("activeRouteIndex" in patch) &&
-      routeEdits.some(
-        ([key, value]) =>
-          groundRouteKeys.has(key) &&
-          !sameRequestValue(current[key as keyof DirectionsState], value),
-      );
+    const routeChanged = routeEdits.some(
+      ([key, value]) =>
+        groundRouteKeys.has(key) && !sameRequestValue(current[key as keyof DirectionsState], value),
+    );
     set({
       ...patch,
       ...(release && {
@@ -355,7 +346,10 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         activeItineraryIndex: 0,
       }),
       ...(unpin && { routingProvider: null }),
-      ...(reselect && { activeRouteIndex: 0 }),
+      ...(routeChanged && !("activeRouteIndex" in patch) && { activeRouteIndex: 0 }),
+      ...(routeChanged &&
+        current.evNetworkRetry &&
+        !("evNetworkRetry" in patch) && { evNetworkRetry: null }),
     });
   };
 
@@ -373,7 +367,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     evSocStartPct: 80,
     evSocArrivalMinPct: 10,
     evAmbientTempC: null,
-    evForceNonExclusive: false,
+    evNetworkRetry: null,
     activeRouteIndex: 0,
     routingProvider: null,
     setRoutingProvider: (routingProvider) => set({ routingProvider, activeRouteIndex: 0 }),
@@ -540,7 +534,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         evSocStartPct: 80,
         evSocArrivalMinPct: 10,
         evAmbientTempC: null,
-        evForceNonExclusive: false,
+        evNetworkRetry: null,
         transitChainPreview: null,
         transitItineraries: [],
         activeItineraryIndex: 0,
@@ -641,13 +635,13 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         isEvMode,
         mode: "driving",
         activeRouteIndex: 0,
-        evForceNonExclusive: false,
+        evNetworkRetry: null,
       });
     },
     setEvSocStartPct: (evSocStartPct) => update({ evSocStartPct }),
     setEvSocArrivalMinPct: (evSocArrivalMinPct) => update({ evSocArrivalMinPct }),
     setEvAmbientTempC: (evAmbientTempC) => update({ evAmbientTempC }),
-    setEvForceNonExclusive: (evForceNonExclusive) => update({ evForceNonExclusive }),
+    setEvNetworkRetry: (evNetworkRetry) => update({ evNetworkRetry }),
     setTimeMode: (timeMode) =>
       update(timeMode === "now" ? { timeMode, tripTime: null } : { timeMode }),
     setTripTime: (tripTime) => update({ tripTime }),

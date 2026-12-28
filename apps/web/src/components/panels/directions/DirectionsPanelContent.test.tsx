@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   act,
   createQueryWrapper,
@@ -1357,6 +1357,58 @@ describe("the panel and the map plan the same journey", () => {
     useDrawnDirectionsRoutes();
     return null;
   }
+
+  it.each([
+    ["destination", () => useDirectionsStore.getState().setWaypoint(1, [9.99, 53.55], "Hamburg")],
+    ["vehicle", () => useSettingsStore.getState().setEvVehicleId("another-vehicle")],
+    ["starting charge", () => useDirectionsStore.getState().setEvSocStartPct(55)],
+  ] as const)("limits a network exception to the retried trip after changing the %s", (_, edit) => {
+    seedOriginDestination();
+    const previous = useSettingsStore.getState();
+    onTestFinished(() => useSettingsStore.setState(previous));
+    useSettingsStore.setState({
+      evVehicleId: "test-vehicle",
+      evPreferredNetworks: ["IONITY"],
+      evExclusiveNetworks: true,
+    });
+    useDirectionsStore.getState().setEvMode(true);
+    useEvDirectionsMock.mockReturnValue({
+      data: {
+        routes: [
+          {
+            distance: 580_000,
+            duration: 21_600,
+            geometry: [
+              [13.3, 52.5],
+              [11.5, 48.1],
+            ],
+            legs: [],
+            steps: [],
+          },
+        ],
+        stops: [],
+        totals: { driveSeconds: 21_600, chargeSeconds: 0, energyKwh: 110 },
+        warnings: [{ kind: "no-allowed-network", afterStopIndex: 0 }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    renderPanel();
+    expect(lastArg(useEvDirectionsMock)).toMatchObject({ exclusiveNetworks: true });
+    fireEvent.click(screen.getByRole("button", { name: "directions.ev.routeWithoutRestriction" }));
+    const retry = lastArg(useEvDirectionsMock);
+    expect(retry).toMatchObject({ exclusiveNetworks: false });
+    expect(useSettingsStore.getState().evExclusiveNetworks).toBe(true);
+    useEvDirectionsMock.mockClear();
+    render(<DrawnRoute />, { wrapper: createQueryWrapper() });
+    expect(lastArg(useEvDirectionsMock)).toEqual(retry);
+    useEvDirectionsMock.mockClear();
+    act(edit);
+    expect(useEvDirectionsMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const [request] of useEvDirectionsMock.mock.calls) {
+      expect(request).toMatchObject({ exclusiveNetworks: true, preferredNetworks: ["IONITY"] });
+    }
+  });
 
   it("uses the chosen departure for both the EV plan and its charge pins", () => {
     seedOriginDestination();

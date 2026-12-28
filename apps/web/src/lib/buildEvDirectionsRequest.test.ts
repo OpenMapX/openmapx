@@ -36,7 +36,7 @@ function input(patch: Partial<EvDirectionsRequestInput> = {}): EvDirectionsReque
     preferredNetworks: [],
     avoidedNetworks: [],
     exclusiveNetworks: false,
-    forceNonExclusive: false,
+    networkRetry: null,
     preferCheaper: true,
     homePricePerKwh: null,
     homeCurrency: "EUR",
@@ -72,6 +72,26 @@ describe("buildEvDirectionsRequest", () => {
         input({ vehicleId: garageVehicleId("deleted"), garageVehicle: null }),
       ),
     ).toBeNull();
+  });
+
+  it("only retries the same garage spec and planning options without the network restriction", () => {
+    const trip = input({
+      vehicleId: garageVehicleId("v1"),
+      garageVehicle: SPEC,
+      preferredNetworks: ["IONITY"],
+      exclusiveNetworks: true,
+    });
+    const networkRetry = buildEvDirectionsRequest(trip);
+    const retry = { ...trip, networkRetry };
+    expect(
+      buildEvDirectionsRequest({ ...retry, garageVehicle: { ...SPEC } })?.exclusiveNetworks,
+    ).toBe(false);
+    expect(
+      buildEvDirectionsRequest({ ...retry, garageVehicle: { ...SPEC, batteryKwh: 75 } })
+        ?.exclusiveNetworks,
+    ).toBe(true);
+    expect(buildEvDirectionsRequest({ ...retry, socTargetPct: 90 })?.exclusiveNetworks).toBe(true);
+    expect(networkRetry?.exclusiveNetworks).toBe(true);
   });
 
   it("returns null when no vehicle is selected", () => {
