@@ -457,7 +457,6 @@ it.each([
     "openseamap",
     "https://depth.openseamap.org/geoserver/openseamap/wms?service=WMS&request=GetCapabilities",
   ],
-  ["overlay-nautical", "openseamap", "https://harbour.openseamap.org/getHarbours.php"],
   [
     "overlay-nautical",
     "gebco",
@@ -472,11 +471,6 @@ it.each([
     "overlay-nautical",
     "kartverket-sjokart",
     "https://wms.geonorge.no/skwms1/wms.sjokartraster2?service=WMS&request=GetCapabilities",
-  ],
-  [
-    "overlay-nautical",
-    "emodnet-physics",
-    "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=EMODnet:ERD_EP_SLEV_NRT_60m&outputFormat=application/json&count=5000",
   ],
   [
     "overlay-nautical",

@@ -5,14 +5,13 @@ import LocationOnIcon from "@mui/icons-material/LocationOn";
 import MapIcon from "@mui/icons-material/Map";
 import SailingIcon from "@mui/icons-material/Sailing";
 import WavesIcon from "@mui/icons-material/Waves";
-import Box from "@mui/material/Box";
-import Tooltip from "@mui/material/Tooltip";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import {
   LegendChoice,
   LegendKey,
   LegendSection,
+  LegendStatus,
   LegendSwitch,
 } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
@@ -28,7 +27,12 @@ export function NauticalLegend() {
   const t = useTranslations("nautical");
   const panelOpen = useNauticalStore((s) => s.panelOpen);
   const layerVisible = useNauticalStore((s) => s.layerVisible);
-  const loading = useNauticalStore((s) => s.loading);
+  const harborsStatus = useNauticalStore((s) =>
+    s.layerVisible && s.showHarbors ? s.harborsStatus : null,
+  );
+  const stationsStatus = useNauticalStore((s) =>
+    s.layerVisible && s.showTideStations ? s.stationsStatus : null,
+  );
   const showSeamarks = useNauticalStore((s) => s.showSeamarks);
   const showDepth = useNauticalStore((s) => s.showDepth);
   const showNoaaCharts = useNauticalStore((s) => s.showNoaaCharts);
@@ -48,7 +52,7 @@ export function NauticalLegend() {
       title={t("title")}
       panelOpen={panelOpen}
       layerVisible={layerVisible}
-      loading={loading}
+      loading={harborsStatus === "loading" || stationsStatus === "loading"}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
     >
@@ -67,27 +71,25 @@ export function NauticalLegend() {
           checked={showDepth}
           onChange={setShowDepth}
         />
-        <Tooltip title={t("outsideUsWaters")} placement="left" enterDelay={500}>
-          <Box>
-            <LegendSwitch
-              icon={<MapIcon fontSize="small" />}
-              label={`${t("noaaCharts")} (${t("noaaChartsRegion")})`}
-              description={t("noaaChartsDescription")}
-              checked={showNoaaCharts}
-              onChange={setShowNoaaCharts}
-            />
-          </Box>
-        </Tooltip>
+        <LegendSwitch
+          icon={<MapIcon fontSize="small" />}
+          label={t("charts")}
+          description={t("chartsDescription")}
+          checked={showNoaaCharts}
+          onChange={setShowNoaaCharts}
+        />
         <LegendSwitch
           icon={<AnchorIcon fontSize="small" />}
           label={t("harbors")}
           description={t("harborsDescription")}
           checked={showHarbors}
           onChange={setShowHarbors}
-        />
+        >
+          {harborsStatus && <LegendStatus state={harborsStatus} />}
+        </LegendSwitch>
         <LegendSwitch
           icon={<LocationOnIcon fontSize="small" />}
-          label={`${t("tideStations")} (${t("noaaChartsRegion")})`}
+          label={t("tideStations")}
           description={t("tideStationsDescription")}
           checked={showTideStations}
           onChange={setShowTideStations}
@@ -110,6 +112,7 @@ export function NauticalLegend() {
               color,
             }))}
           />
+          {stationsStatus && <LegendStatus state={stationsStatus} />}
         </LegendSwitch>
       </LegendSection>
     </OverlayLegend>

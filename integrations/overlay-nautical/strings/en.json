@@ -1,16 +1,16 @@
 {
   "name": "Nautical Charts",
-  "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, optional NOAA charts in US waters, and harbours/marinas with facility details. Click a harbour to open its place panel.",
+  "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, official charts of the USA and Norway, tide stations, and harbours/marinas with facility details. Click a harbour to open its place panel.",
   "dataSources": {
     "openseamap": {
-      "purpose": "Show OpenSeaMap seamarks, depth contours and harbours in the visible map area.",
-      "dataSent": "Tile coordinates, depth tile bounds, and the viewport bounds and zoom level for harbour lists.",
-      "dataReceived": "Seamark and depth contour tiles, plus harbour names, IDs, coordinates and categories."
+      "purpose": "Show OpenSeaMap seamarks and depth contours in the visible map area.",
+      "dataSent": "Tile coordinates and depth tile bounds.",
+      "dataReceived": "Seamark and depth contour tiles."
     },
     "openstreetmap": {
-      "purpose": "Find facilities within 500 m of a harbour using local OpenStreetMap data. Without a self-hosted OSM query engine this lookup is skipped.",
-      "dataSent": "Harbour coordinates, search radius and facility filters go only to a self-hosted engine, even when public fallback is enabled.",
-      "dataReceived": "Nearby berths, moorings, fuel stations and other facilities for small craft."
+      "purpose": "Show harbours in the visible map area and the facilities within 500 m of a harbour, from local OpenStreetMap data. Without a self-hosted OSM query engine neither is shown.",
+      "dataSent": "The visible map area, harbour coordinates, search radius and filters go only to a self-hosted engine, even when public fallback is enabled.",
+      "dataReceived": "Names, kinds and coordinates of harbours, marinas and anchorages, and what boats find nearby, such as guest berths, fuel, a slipway or repair."
     },
     "gebco": {
       "purpose": "Show shaded seafloor relief from the GEBCO grid.",
@@ -51,11 +51,6 @@
       "purpose": "Provide observed sea-level data from the global IOC tide-gauge monitoring network. Published data and products are available for non-commercial use; commercial use requires permission from the relevant data originators. Permission for this operator is unverified.",
       "dataSent": "A station code and a time period in days for observations.",
       "dataReceived": "Station catalog (code, location, coordinates) and per-station sea-level observations."
-    },
-    "emodnet-physics": {
-      "purpose": "Surface near-real-time sea-level monitoring stations across Europe as map markers.",
-      "dataSent": "A request for the near-real-time sea-level station layer; no location or query parameters derived from the user are sent.",
-      "dataReceived": "Sea-level station locations (platform code, coordinates) with last-observation timestamps."
     }
   }
 }

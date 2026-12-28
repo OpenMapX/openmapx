@@ -2,10 +2,9 @@
  * Multi-network tide-gauge / water-level catalog loaders + dedup, shared by
  * the `/stations` route in `index.ts`.
  *
- * Adds five non-US networks alongside the existing NOAA catalog:
+ * Adds four non-US networks alongside the existing NOAA catalog:
  *
  *  - **IOC** Sea Level Station Monitoring Facility (UNESCO) — global observations
- *  - **EMODnet Physics** near-real-time sea level (`ERD_EP_SLEV_NRT_60m`) — pan-Europe
  *  - **DFO IWLS** (Canada) — predictions + observations
  *  - **Kartverket** Sehavnivå (Norway) — predictions + observations
  *  - **WSV Pegelonline** (Germany) — coastal/estuarine observations
@@ -15,13 +14,12 @@
  * unverified for this operator. Other networks retain their own terms.
  *
  * Dedup priority when stations overlap within ~500m, highest first:
- *   NOAA > Canada (IWLS) > Norway (Kartverket) > Pegelonline > EMODnet > IOC
+ *   NOAA > Canada (IWLS) > Norway (Kartverket) > Pegelonline > IOC
  *
- * National hydrographic offices outrank EMODnet/IOC because they hold the
- * authoritative tide-prediction harmonics; EMODnet outranks IOC because it
- * normalises its data through national QC pipelines.
+ * National hydrographic offices outrank IOC because they hold the
+ * authoritative tide-prediction harmonics.
  */
-import { fetchJson, haversineKm } from "@openmapx/core";
+import { haversineKm } from "@openmapx/core";
 import {
   type CacheClient,
   type ContributingRecord,
@@ -43,7 +41,6 @@ export function stationContributors(network: TideNetwork) {
     "ca-iwls": "dfo-iwls",
     kartverket: "kartverket-sehavniva",
     pegel: "wsv-pegelonline",
-    emodnet: "emodnet-physics",
     ioc: "ioc-sealevel",
   };
   return snapshotContributors(
@@ -51,7 +48,7 @@ export function stationContributors(network: TideNetwork) {
   );
 }
 
-export type TideNetwork = "noaa" | "ca-iwls" | "kartverket" | "pegel" | "emodnet" | "ioc";
+export type TideNetwork = "noaa" | "ca-iwls" | "kartverket" | "pegel" | "ioc";
 
 export type TideStationCapability = "tide-predictions" | "water-level" | "currents";
 
@@ -76,22 +73,10 @@ const NETWORK_RANK: Record<TideNetwork, number> = {
   "ca-iwls": 1,
   kartverket: 2,
   pegel: 3,
-  emodnet: 4,
-  ioc: 5,
+  ioc: 4,
 };
 
 const CATALOG_TTL = 7 * 24 * 60 * 60; // 7d
-const FETCH_TIMEOUT_MS = 20_000;
-
-async function fetchJsonWithTimeout<T>(url: string, ua: string): Promise<T | null> {
-  return fetchJson<T>(url, {
-    timeoutMs: FETCH_TIMEOUT_MS,
-    nullOnError: true,
-    userAgent: ua,
-    headers: { Accept: "application/json" },
-  });
-}
-
 type CatalogStation = Omit<MergedTideStation, "network" | "contributors">;
 
 /**
@@ -178,59 +163,6 @@ export function iso3to2(code: string | undefined): string | undefined {
   return map[code.toUpperCase()];
 }
 
-// EMODnet Physics — ERD_EP_SLEV_NRT_60m
-interface EmodnetFeature {
-  geometry: { coordinates: [number, number] };
-  properties: {
-    platformcode: string;
-    platformTypeDescription?: string;
-    parametersgroupdescr?: string;
-    last_date_observation?: string;
-  };
-}
-
-const EMODNET_WFS_URL =
-  "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/ows" +
-  "?service=WFS&version=2.0.0&request=GetFeature" +
-  "&typeNames=EMODnet:ERD_EP_SLEV_NRT_60m" +
-  "&outputFormat=application/json&count=5000";
-
-async function loadEmodnetStations(
-  cache: CacheClient,
-  log: Logger,
-  ua: string,
-): Promise<MergedTideStation[]> {
-  return loadNetwork("emodnet", "EMODnet", cache, log, async () => {
-    const raw = await fetchJsonWithTimeout<{ features: EmodnetFeature[] }>(EMODNET_WFS_URL, ua);
-    if (!raw?.features?.length) throw new Error("EMODnet station list unavailable");
-    const stations: CatalogStation[] = [];
-    const now = Date.now();
-    const HORIZON_DAYS = 365;
-    for (const f of raw.features) {
-      const [lng, lat] = f.geometry?.coordinates ?? [];
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-      const code = f.properties.platformcode;
-      if (!code) continue;
-      // Filter to gauges with observations in the last year — the layer contains
-      // some legacy entries with `last_date_observation` decades in the past.
-      const lastObs = f.properties.last_date_observation
-        ? Date.parse(f.properties.last_date_observation)
-        : 0;
-      if (!Number.isFinite(lastObs)) continue;
-      const ageDays = (now - lastObs) / (1000 * 60 * 60 * 24);
-      if (ageDays < 0 || ageDays > HORIZON_DAYS) continue;
-      stations.push({
-        id: code,
-        name: code, // EMODnet doesn't ship a friendly name on this layer
-        lat: lat as number,
-        lng: lng as number,
-        types: ["water-level"],
-      });
-    }
-    return stations;
-  });
-}
-
 // Top-level: load everything in parallel + dedup
 /** The merged non-NOAA catalogs, and the networks whose catalog could not be loaded. */
 export interface TideStationCatalogs {
@@ -242,7 +174,6 @@ export async function loadAllTideStations(
   http: HttpClient,
   cache: CacheClient,
   log: Logger,
-  ua: string,
 ): Promise<TideStationCatalogs> {
   const loaders: Array<[TideNetwork, () => Promise<MergedTideStation[]>]> = [
     [
@@ -260,7 +191,6 @@ export async function loadAllTideStations(
           })),
         ),
     ],
-    ["emodnet", () => loadEmodnetStations(cache, log, ua)],
     [
       "ca-iwls",
       () =>

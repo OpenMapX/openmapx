@@ -1,4 +1,4 @@
-import { fetchJson } from "@openmapx/core";
+import { type BoundingBox, fetchJson, snapBboxOutward } from "@openmapx/core";
 import {
   type ContributingRecord,
   captureCacheWriter,
@@ -229,34 +229,13 @@ interface ProviderRead {
   outcome: "ok" | "partial" | "failed" | "skipped";
 }
 
-/** Cache cell step in degrees: the key and the upstream request both use this grid. */
-const BBOX_STEP_TENTHS = 10;
-
-interface Bbox {
-  south: number;
-  west: number;
-  north: number;
-  east: number;
-}
-
 /**
- * The 0.1° grid box enclosing the request. The cache key names this box and
- * the upstream fetch asks for exactly it, so every viewport sharing a key is
- * served from the same complete area.
+ * Cache cells per degree. The cache key names the box of cells enclosing the request
+ * and the upstream fetch asks for exactly that box.
  */
-function snapBboxOutward(south: number, west: number, north: number, east: number): Bbox {
-  const down = (v: number) =>
-    Number((Math.floor(v * BBOX_STEP_TENTHS) / BBOX_STEP_TENTHS).toFixed(1));
-  const up = (v: number) => Number((Math.ceil(v * BBOX_STEP_TENTHS) / BBOX_STEP_TENTHS).toFixed(1));
-  return {
-    south: Math.max(-90, down(south)),
-    west: down(west),
-    north: Math.min(90, up(north)),
-    east: up(east),
-  };
-}
+const BBOX_CELLS_PER_DEGREE = 10;
 
-function bboxKey(b: Bbox): string {
+function bboxKey(b: BoundingBox): string {
   return `${b.south.toFixed(1)},${b.west.toFixed(1)},${b.north.toFixed(1)},${b.east.toFixed(1)}`;
 }
 
@@ -298,7 +277,7 @@ export function setup(ctx: IntegrationContext): void {
       return;
     }
 
-    const cell = snapBboxOutward(s, w, n, e);
+    const cell = snapBboxOutward({ south: s, west: w, north: n, east: e }, BBOX_CELLS_PER_DEGREE);
     // v2: entries now hold the whole snapped cell; v1 entries held one caller's exact bbox.
     // v3: entries hold only checked readings; v2 entries held every value and unit as reported.
     const cacheKey = `env:contributors-v3:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;

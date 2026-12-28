@@ -138,6 +138,18 @@ function isExplicitOutdoorPlace(place: Place): boolean {
   );
 }
 
+/** A harbour or anchorage, opened from the nautical layer or found another way. */
+function isHarbor(place: Place): boolean {
+  const tags = place.osmTags;
+  return (
+    Boolean(place.rawCategory?.startsWith("nautical/")) ||
+    tags?.leisure === "marina" ||
+    tags?.harbour === "yes" ||
+    tags?.industrial === "port" ||
+    ["harbour", "anchorage"].includes(tags?.["seamark:type"] ?? "")
+  );
+}
+
 function isVisitBusiness(place: Place): boolean {
   const tags = place.osmTags;
   return (
@@ -297,8 +309,8 @@ export function PlaceOverviewTab({
   const { inSheet } = useMobileSheet();
   const ohText = useOpeningHoursText();
   const isCity = isCityOrSmaller(place);
-  const showGroupedConditions =
-    !isCity && !isExplicitOutdoorPlace(place) && place.primaryScheme !== "openseamap-harbour";
+  const harbor = isHarbor(place);
+  const showGroupedConditions = !isCity && !isExplicitOutdoorPlace(place) && !harbor;
   const promotePracticalDetails =
     !isCity && !isExplicitOutdoorPlace(place) && isVisitBusiness(place);
   const hours = place.openingHoursInfo?.status ?? null;
@@ -1066,15 +1078,7 @@ export function PlaceOverviewTab({
           attributions={contributorsForRecordFields(place, ["airport"])}
         />
       )}
-      {/* Harbor detail — facilities, OSM link. Surfaces for OpenSeaMap harbour click-throughs. */}
-      {place.primaryScheme === "openseamap-harbour" && (
-        <PlaceHarborFacilities
-          harbourId={place.ids["openseamap-harbour"] ?? ""}
-          lat={place.coordinates[1]}
-          lng={place.coordinates[0]}
-          name={place.name}
-        />
-      )}
+      {harbor && <PlaceHarborFacilities lat={place.coordinates[1]} lng={place.coordinates[0]} />}
     </>
   );
 }

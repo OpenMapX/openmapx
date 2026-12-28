@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bboxAroundPoint, bboxCacheKey } from "./bbox";
+import { bboxAroundPoint, bboxCacheKey, snapBboxOutward } from "./bbox";
 
 describe("bboxAroundPoint", () => {
   it("returns a box centered on the point", () => {
@@ -50,5 +50,28 @@ describe("bboxCacheKey", () => {
     expect(key).not.toMatch(/NaN|Infinity/);
     expect(key).not.toBe(bboxCacheKey({ south: 6, west: 6, north: 6, east: 6 }));
     expect(key.split("@")[0]?.split(",").map(Number)).toEqual([5, 5, 5, 5]);
+  });
+});
+
+describe("snapBboxOutward", () => {
+  it("encloses the area in whole cells", () => {
+    expect(snapBboxOutward({ south: 54.31, west: -0.02, north: 54.52, east: 0.31 }, 10)).toEqual({
+      south: 54.3,
+      west: -0.1,
+      north: 54.6,
+      east: 0.4,
+    });
+  });
+
+  it("keeps an area that is already on the grid", () => {
+    const area = { south: 50, west: 10.1, north: 50.6, east: 10.7 };
+    expect(snapBboxOutward(area, 10)).toEqual(area);
+  });
+
+  it("stays within the poles", () => {
+    expect(snapBboxOutward({ south: -92, west: 0, north: 91, east: 1 }, 10)).toMatchObject({
+      south: -90,
+      north: 90,
+    });
   });
 });

@@ -82,6 +82,22 @@ export function bboxCacheKey(bbox: BoundingBox): string {
   return `${snap(bbox.south)},${snap(bbox.west)},${snap(bbox.north)},${snap(bbox.east)}@${bucket}`;
 }
 
+/**
+ * The box on a grid of `1 / divisions` degrees that encloses the area. Where the
+ * cache key names this box and the upstream is asked for exactly it, every
+ * viewport that shares a key gets a complete answer.
+ */
+export function snapBboxOutward(bbox: BoundingBox, divisions: number): BoundingBox {
+  const down = (value: number) => Math.floor(value * divisions) / divisions;
+  const up = (value: number) => Math.ceil(value * divisions) / divisions;
+  return {
+    south: Math.max(-90, down(bbox.south)),
+    west: down(bbox.west),
+    north: Math.min(90, up(bbox.north)),
+    east: up(bbox.east),
+  };
+}
+
 export function bboxAroundPoint(center: LngLat, radiusMetres: number): BoundingBox {
   const [lng, lat] = center;
   const latDelta = radiusMetres / METRES_PER_DEGREE_LAT;

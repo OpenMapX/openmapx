@@ -1,5 +1,14 @@
+import { usePlaceStore } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createFakeMap, createQueryWrapper, type FakeMap, nth, render } from "@/test";
+import {
+  act,
+  createFakeMap,
+  createQueryWrapper,
+  type FakeMap,
+  nth,
+  render,
+  renderedFeature,
+} from "@/test";
 
 let fake: FakeMap;
 const mapRef = {
@@ -101,5 +110,111 @@ describe("nautical chart coverage", () => {
     panTo(CHESAPEAKE);
     expect(fake.map.getLayer(NOAA_LAYER)).toBeUndefined();
     view.unmount();
+  });
+});
+
+describe("nautical marker status", () => {
+  const station = {
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [3, 53] },
+    properties: { id: "a" },
+  };
+  const show = async (answer?: Response) => {
+    if (answer) vi.mocked(fetch).mockImplementation(async () => answer.clone());
+    useNauticalStore.setState({ showHarbors: true, showTideStations: true });
+    render(<NauticalLayer />, { wrapper: createQueryWrapper() });
+    await act(async () => {});
+    const { harborsStatus, stationsStatus } = useNauticalStore.getState();
+    return { harborsStatus, stationsStatus };
+  };
+
+  it("says that it is loading", async () => {
+    expect(await show()).toEqual({ harborsStatus: "loading", stationsStatus: "loading" });
+  });
+
+  it("says that the markers are not available", async () => {
+    expect(await show(new Response(null, { status: 502 }))).toEqual({
+      harborsStatus: "unavailable",
+      stationsStatus: "unavailable",
+    });
+  });
+
+  it("takes the markers of the last view off the map when a request fails, and asks again", async () => {
+    await show(Response.json({ type: "FeatureCollection", features: [station] }));
+    const drawn = () =>
+      ["harbor", "station"].map(
+        (kind) =>
+          (
+            fake.state.sources.get(`openmapx-nautical-${kind}-source`)
+              ?.data as GeoJSON.FeatureCollection
+          ).features.length,
+      );
+    expect(drawn()).toEqual([1, 1]);
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 502 }));
+    await act(async () => panTo(OSLOFJORD));
+    expect(drawn()).toEqual([0, 0]);
+    vi.mocked(fetch).mockClear();
+    await act(async () => panTo(OSLOFJORD));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("requests harbours again when they are shown again before the answer", async () => {
+    await show();
+    vi.mocked(fetch).mockClear();
+    act(() => useNauticalStore.setState({ showHarbors: false }));
+    act(() => useNauticalStore.setState({ showHarbors: true }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that nothing is in this area, or nothing at all beside markers", async () => {
+    expect(await show(Response.json({ type: "FeatureCollection", features: [] }))).toEqual({
+      harborsStatus: "empty",
+      stationsStatus: "empty",
+    });
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ type: "FeatureCollection", features: [station] }),
+    );
+    await act(async () => panTo(OSLOFJORD));
+    expect(useNauticalStore.getState()).toMatchObject({
+      harborsStatus: null,
+      stationsStatus: null,
+    });
+  });
+
+  it("says that a gauge network did not answer", async () => {
+    const answer = { type: "FeatureCollection", features: [station], partial: true };
+    expect((await show(Response.json(answer))).stationsStatus).toBe("partial");
+  });
+
+  it("asks to zoom in instead of requesting markers that are not drawn", async () => {
+    fake.state.zoom = 5.9;
+    expect(await show()).toEqual({ harborsStatus: "zoom", stationsStatus: "zoom" });
+    expect(fetch).not.toHaveBeenCalled();
+    fake.state.zoom = 8.9;
+    await act(async () => panTo(OSLOFJORD));
+    expect(useNauticalStore.getState()).toMatchObject({
+      harborsStatus: "zoom",
+      stationsStatus: "loading",
+    });
+  });
+});
+
+describe("harbour click", () => {
+  it.each([
+    [{ id: "way/1", type: "marina", name: "Olympiahafen" }, "Olympiahafen", "harborMarina"],
+    [{ id: "node/2", type: "anchorage" }, "nautical.harborAnchorage", "harborAnchorage"],
+  ])("opens the OpenStreetMap place of %o", (properties, name, label) => {
+    useNauticalStore.setState({ showHarbors: true });
+    render(<NauticalLayer />, { wrapper: createQueryWrapper() });
+    fake.setRenderedFeatures("openmapx-nautical-harbor-icons", [
+      renderedFeature({ geometry: { type: "Point", coordinates: [3, 53] }, properties }),
+    ]);
+    act(() => fake.emit("click", { point: { x: 0, y: 0 } }));
+    expect(usePlaceStore.getState().selectedPlace).toMatchObject({
+      id: `osm:${properties.id}`,
+      name,
+      categoryLabel: `nautical.${label}`,
+      coordinates: [3, 53],
+    });
   });
 });

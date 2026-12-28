@@ -2,24 +2,7 @@ import { createOverlayStore } from "@openmapx/core";
 
 export type TideStationFilter = "all" | "tide" | "water-level" | "currents";
 
-export interface HarborMarker {
-  id: number;
-  name: string;
-  lng: number;
-  lat: number;
-  category: number;
-  type: "marina" | "port" | "yacht_harbour" | "anchorage" | "fishing" | "harbour";
-  wikiUrl?: string;
-}
-
-export interface HarborFeatureCollection {
-  type: "FeatureCollection";
-  features: Array<{
-    type: "Feature";
-    geometry: { type: "Point"; coordinates: [number, number] };
-    properties: HarborMarker;
-  }>;
-}
+export type MarkerStatus = "loading" | "empty" | "zoom" | "partial" | "unavailable";
 
 export const useNauticalStore = createOverlayStore({
   overlayId: "nautical",
@@ -33,11 +16,9 @@ export const useNauticalStore = createOverlayStore({
     showTideStations: false,
     /** Sub-filter for which station types to display. */
     tideStationFilter: "all" as TideStationFilter,
-    /** Last-fetched harbor markers for the current viewport. */
-    harbors: null as HarborFeatureCollection | null,
-    /** Last harbors-fetch error, if any (used to render a quiet legend hint). */
-    harborsError: false,
-    loading: false,
+    /** Why the map shows the markers it shows; null when they are all there. */
+    harborsStatus: null as MarkerStatus | null,
+    stationsStatus: null as MarkerStatus | null,
   },
   actions: (set) => ({
     setShowSeamarks: (v: boolean) => set({ showSeamarks: v }),
@@ -46,8 +27,7 @@ export const useNauticalStore = createOverlayStore({
     setShowHarbors: (v: boolean) => set({ showHarbors: v }),
     setShowTideStations: (v: boolean) => set({ showTideStations: v }),
     setTideStationFilter: (f: TideStationFilter) => set({ tideStationFilter: f }),
-    setHarbors: (h: HarborFeatureCollection | null) => set({ harbors: h }),
-    setHarborsError: (e: boolean) => set({ harborsError: e }),
-    setLoading: (loading: boolean) => set({ loading }),
+    setHarborsStatus: (status: MarkerStatus | null) => set({ harborsStatus: status }),
+    setStationsStatus: (status: MarkerStatus | null) => set({ stationsStatus: status }),
   }),
 });

@@ -67,12 +67,6 @@
         "type": "string",
         "default": "all",
         "title": "Kartverket Sjøkart layer name"
-      },
-      "harbourApiUrl": {
-        "x-openmapx-private-endpoint": true,
-        "type": "string",
-        "default": "https://harbour.openseamap.org/getHarbours.php",
-        "title": "OpenSeaMap harbour list API URL"
       }
     }
   },
@@ -104,11 +98,6 @@
       "url": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer?f=json"
     },
     {
-      "name": "OpenSeaMap harbour API",
-      "type": "http",
-      "url": "https://harbour.openseamap.org/getHarbours.php"
-    },
-    {
       "name": "NOAA CO-OPS MDAPI",
       "type": "http",
       "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8518750.json"
@@ -137,11 +126,6 @@
       "name": "IOC Sea Level Monitoring",
       "type": "ping",
       "url": "https://www.ioc-sealevelmonitoring.org/service.php"
-    },
-    {
-      "name": "EMODnet Physics tide gauges",
-      "type": "http",
-      "url": "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/wfs?service=WFS&version=2.0.0&request=GetCapabilities"
     }
   ],
   "quality": "built-in",
@@ -527,39 +511,6 @@
       "usageConditions": [
         "Published IOC data and products are available for non-commercial use; commercial use requires permission from the relevant data originators. Originator permissions for this operator are unverified."
       ]
-    },
-    {
-      "sourceId": "emodnet-physics",
-      "name": "EMODnet Physics",
-      "url": "https://emodnet.ec.europa.eu/en/physics",
-      "apiHosts": ["prod-geoserver.emodnet-physics.eu"],
-      "commercialUse": "yes",
-      "providerCountry": "BE",
-      "providerPrivacyUrl": "https://emodnet.ec.europa.eu/en/privacy-statement",
-      "endUserExposure": "server-only",
-      "personalData": false,
-      "cookies": false,
-      "dpaAvailable": false,
-      "licensing": {
-        "version": 1,
-        "bindings": [
-          {
-            "scope": "data",
-            "subject": "EMODnet Physics material",
-            "license": {
-              "kind": "spdx",
-              "expression": "CC-BY-4.0",
-              "url": "https://creativecommons.org/licenses/by/4.0/"
-            }
-          }
-        ],
-        "declarations": [
-          {
-            "text": "CC-BY-4.0",
-            "url": "https://creativecommons.org/licenses/by/4.0/"
-          }
-        ]
-      }
     }
   ]
 }

@@ -308,7 +308,6 @@ const sharedReads: [string, string, string, RegExp][] = [
   ["poi-search", "wikimedia-commons-logos", "commons.wikimedia.org", /^\/w\/api\.php$/],
   ["overlay-nautical", "openseamap", "tiles.openseamap.org", /^\/seamark\/\d+\/\d+\/\d+\.png$/],
   ["overlay-nautical", "openseamap", "depth.openseamap.org", /^\/geoserver\/openseamap\/wms$/],
-  ["overlay-nautical", "openseamap", "harbour.openseamap.org", /^\/getHarbours\.php$/],
   ["overlay-nautical", "gebco", "wms.gebco.net", /^\/mapserv$/],
   [
     "overlay-nautical",
@@ -317,12 +316,6 @@ const sharedReads: [string, string, string, RegExp][] = [
     /^\/arcgis\/rest\/services\/MCS\/NOAAChartDisplay\/MapServer(\/exts\/MaritimeChartService\/WMSServer)?$/,
   ],
   ["overlay-nautical", "kartverket-sjokart", "wms.geonorge.no", /^\/skwms1\/wms\.sjokartraster2$/],
-  [
-    "overlay-nautical",
-    "emodnet-physics",
-    "prod-geoserver.emodnet-physics.eu",
-    /^\/geoserver\/EMODnet\/ows$/,
-  ],
   ["overlay-nautical", "dfo-iwls", "api-iwls.dfo-mpo.gc.ca", /^\/api\/v1\/stations$/],
   ["overlay-nautical", "ioc-sealevel", "www.ioc-sealevelmonitoring.org", /^\/service\.php$/],
   ["overlay-nautical", "kartverket-sehavniva", "vannstand.kartverket.no", /^\/(tideapi\.php)?$/],

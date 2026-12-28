@@ -87,7 +87,6 @@ const independentOfUser = new Set([
   "entur-geocoder-kartverket-place-names",
   "entur-geocoder-custom-poi",
   "osm-street-detail",
-  "emodnet-physics",
   "gofs-registry",
   "jsdelivr",
   "github",

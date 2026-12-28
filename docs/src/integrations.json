@@ -3046,7 +3046,7 @@
   {
     "id": "overlay-nautical",
     "name": "Nautical Charts",
-    "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, optional NOAA charts in US waters, and harbours/marinas with facility details. Click a harbour to open its place panel.",
+    "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, official charts of the USA and Norway, tide stations, and harbours/marinas with facility details. Click a harbour to open its place panel.",
     "domains": [
       "map-overlay"
     ],
@@ -3069,7 +3069,7 @@
           }
         ],
         "credit": null,
-        "sent": "Tile coordinates, depth tile bounds, and the viewport bounds and zoom level for harbour lists.",
+        "sent": "Tile coordinates and depth tile bounds.",
         "exposure": "proxied",
         "commercial": "yes",
         "privacy": "https://www.openseamap.org/index.php?id=imprint",
@@ -3084,7 +3084,7 @@
           }
         ],
         "credit": "© OpenStreetMap contributors",
-        "sent": "Harbour coordinates, search radius and facility filters go only to a self-hosted engine, even when public fallback is enabled.",
+        "sent": "The visible map area, harbour coordinates, search radius and filters go only to a self-hosted engine, even when public fallback is enabled.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
@@ -3209,21 +3209,6 @@
         "commercial": "conditional",
         "privacy": "https://www.unesco.org/en/legal-affairs/privacy-policy",
         "terms": "https://www.ioc-sealevelmonitoring.org/disclaimer.php"
-      },
-      {
-        "name": "EMODnet Physics",
-        "licenses": [
-          {
-            "text": "CC-BY-4.0",
-            "url": "https://creativecommons.org/licenses/by/4.0/"
-          }
-        ],
-        "credit": null,
-        "sent": "A request for the near-real-time sea-level station layer; no location or query parameters derived from the user are sent.",
-        "exposure": "server-only",
-        "commercial": "yes",
-        "privacy": "https://emodnet.ec.europa.eu/en/privacy-statement",
-        "terms": null
       }
     ]
   },

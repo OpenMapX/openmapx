@@ -1,16 +1,16 @@
 {
   "name": "Seekarten",
-  "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, optional NOAA-Seekarten in US-Gewässern und Häfen/Marinas mit Einrichtungsdetails. Klick auf einen Hafen öffnet die Detailansicht.",
+  "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, amtliche Seekarten der USA und Norwegens, Gezeitenstationen und Häfen/Marinas mit Einrichtungsdetails. Ein Klick auf einen Hafen öffnet die Detailansicht.",
   "dataSources": {
     "openseamap": {
-      "purpose": "Seezeichen, Tiefenlinien und Häfen von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",
-      "dataSent": "Kachelkoordinaten, Grenzen der Tiefenlinienkacheln sowie Kartenausschnitt und Zoomstufe für die Hafenliste.",
-      "dataReceived": "Kacheln mit Seezeichen und Tiefenlinien sowie Namen, IDs, Koordinaten und Kategorien der Häfen."
+      "purpose": "Seezeichen und Tiefenlinien von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",
+      "dataSent": "Kachelkoordinaten und Grenzen der Tiefenlinienkacheln.",
+      "dataReceived": "Kacheln mit Seezeichen und Tiefenlinien."
     },
     "openstreetmap": {
-      "purpose": "Hafeneinrichtungen im Umkreis von 500 m in lokalen OpenStreetMap-Daten suchen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt die Abfrage.",
-      "dataSent": "Hafenkoordinaten, Suchradius und Filter für Einrichtungen gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
-      "dataReceived": "Liegeplätze, Moorings, Tankstellen und weitere Einrichtungen für Sportboote in der Nähe."
+      "purpose": "Häfen im sichtbaren Kartenausschnitt und Einrichtungen im Umkreis von 500 m um einen Hafen aus lokalen OpenStreetMap-Daten anzeigen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt beides.",
+      "dataSent": "Kartenausschnitt, Hafenkoordinaten, Suchradius und Filter gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
+      "dataReceived": "Namen, Arten und Koordinaten von Häfen, Marinas und Ankerplätzen sowie Angebote für Boote in der Nähe, etwa Gastliegeplätze, Tankstellen, Slipanlagen oder Reparatur."
     },
     "gebco": {
       "purpose": "Schattiertes Meeresbodenrelief aus dem GEBCO-Raster anzeigen.",
@@ -51,11 +51,6 @@
       "purpose": "Gemessene Meeresspiegeldaten aus dem globalen IOC-Pegelmessnetz bereitstellen. Veröffentlichte Daten und Produkte sind für die nichtkommerzielle Nutzung verfügbar; kommerzielle Nutzung erfordert die Genehmigung der jeweiligen Datenurheber. Eine Genehmigung für diesen Betreiber ist nicht verifiziert.",
       "dataSent": "Ein Stationscode und ein Zeitraum in Tagen für die Messwerte.",
       "dataReceived": "Stationskatalog (Code, Standort, Koordinaten) sowie je Station gemessene Meeresspiegelwerte."
-    },
-    "emodnet-physics": {
-      "purpose": "Pegelstationen mit Meeresspiegeldaten nahezu in Echtzeit europaweit als Kartenmarker anzeigen.",
-      "dataSent": "Eine Anfrage für die Echtzeit-Meeresspiegel-Stationsebene; es werden keine vom Nutzer abgeleiteten Standort- oder Abfrageparameter gesendet.",
-      "dataReceived": "Standorte der Pegelstationen (Plattform-Code, Koordinaten) mit Zeitstempeln der letzten Messung."
     }
   }
 }
