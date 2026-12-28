@@ -1694,7 +1694,33 @@ describe("estimateSessionCost", () => {
       facts({ arrivalLocal: monday("17:30"), addedKwh: 40, chargeSeconds: 3600 }),
     );
     expect(cost?.amount).toBeCloseTo(20 * 0.5 + 20 * 0.2);
-    expect(cost?.price).toEqual(eurPer(0.5, "kWh"));
+    expect(cost?.price).toEqual({ ...eurPer(0.5, "kWh"), range: [0.2, 0.5] });
+  });
+
+  it("reports the hourly rates paid with VAT, excluding other fees and unused tiers", () => {
+    const hourly = (price: number, minDurationSec: number) => ({
+      components: [{ type: "time" as const, price, vatPct: 20 }],
+      restrictions: { minDurationSec },
+    });
+    const s = site("s", 1, {
+      tariffs: [
+        tariff(
+          "t",
+          [
+            hourly(30, 3600),
+            hourly(15, 600),
+            hourly(5, 0),
+            { components: [{ type: "flat", price: 2 }] },
+          ],
+          { priceIncludesVat: false },
+        ),
+      ],
+    });
+    const cost = estimateSessionCost(s, pickOn(s), facts({ chargeSeconds: 1800 }));
+    expect(cost?.price).toEqual({ ...eurPer(6, "h"), range: [6, 18] });
+    expect(cost?.amount).toBeCloseTo(9);
+    const short = estimateSessionCost(s, pickOn(s), facts({ chargeSeconds: 600 }));
+    expect(short?.price).toEqual(eurPer(6, "h"));
   });
 
   it("does not cost a tariff that prices only part of the session", () => {
