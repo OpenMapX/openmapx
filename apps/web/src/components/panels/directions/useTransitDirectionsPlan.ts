@@ -44,6 +44,8 @@ interface TransitPagingOwner {
   identity: string;
   token?: string;
   direction: "previous" | "next";
+  /** The token at the other end of the list, which this page did not move. */
+  otherEnd?: string;
 }
 
 /** Raw (undebounced) value of the time the active mode edits, so edits retire paging at once. */
@@ -119,13 +121,6 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   }
   const transitPageToken = paging.token;
   const transitPageDirection = paging.direction;
-  const loadPage = (direction: "previous" | "next", token: string | undefined) => {
-    if (!planningActive || reference || !token) return;
-    // Only the rendered owner may advance; callbacks from an earlier query or page no-op.
-    setStoredPaging((current) =>
-      current === paging ? { identity: paging.identity, token, direction } : current,
-    );
-  };
 
   const queryForTime = (time: string, arriveBy: boolean): TransitPlanQuery | null =>
     reference
@@ -186,6 +181,26 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     pageToken: transitPageToken,
   });
   const { data: transitPlanData, freshness } = transitPlanQuery;
+  // A page continues the list at its own end only.
+  const pageTokens = {
+    previous:
+      transitPageToken && transitPageDirection === "next"
+        ? paging.otherEnd
+        : transitPlanData?.previousPageToken,
+    next:
+      transitPageToken && transitPageDirection === "previous"
+        ? paging.otherEnd
+        : transitPlanData?.nextPageToken,
+  };
+  const loadPage = (direction: "previous" | "next") => {
+    const token = pageTokens[direction];
+    if (!planningActive || reference || !token) return;
+    const otherEnd = pageTokens[direction === "next" ? "previous" : "next"];
+    // Only the rendered owner may advance; callbacks from an earlier query or page no-op.
+    setStoredPaging((current) =>
+      current === paging ? { identity: paging.identity, token, direction, otherEnd } : current,
+    );
+  };
   // Earlier and later pages share a list. Retain the envelope that supplied
   // each record without passing UI metadata into navigation or saved trips.
   const [freshnessByItinerary] = useState(() => new WeakMap<TripItinerary, Freshness>());
@@ -325,11 +340,10 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     attributions,
     paging: {
       isPage: Boolean(transitPageToken),
-      previousToken:
-        reference || waitingForSelection ? undefined : transitPlanData?.previousPageToken,
-      nextToken: reference || waitingForSelection ? undefined : transitPlanData?.nextPageToken,
-      loadPrevious: () => loadPage("previous", transitPlanData?.previousPageToken),
-      loadNext: () => loadPage("next", transitPlanData?.nextPageToken),
+      previousToken: reference || waitingForSelection ? undefined : pageTokens.previous,
+      nextToken: reference || waitingForSelection ? undefined : pageTokens.next,
+      loadPrevious: () => loadPage("previous"),
+      loadNext: () => loadPage("next"),
     },
   };
 }

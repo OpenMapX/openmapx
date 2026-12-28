@@ -421,7 +421,7 @@ describe("transit planning controller", () => {
     expect(view.result.current.freshnessByItinerary.get(credited)).toEqual(first);
     expect(view.result.current.freshnessByItinerary.get(b)).toEqual(next);
     act(() => view.result.current.paging.loadPrevious());
-    expect(lastPlan().pageToken).toBe("back");
+    expect(lastPlan().pageToken).toBe("previous");
     mocks.plan.mockReturnValue({ data: undefined, isLoading: true, isError: false });
     useDirectionsStore.getState().setWaypoint(1, [15, 54], "New destination");
     view.rerender(snapshot());
@@ -749,8 +749,9 @@ describe("transit paging through the real query cache and signed tokens", () => 
   const SECRET = "synthetic-signing-secret-for-controller-tests-only";
   const pages: Record<string, { items: TripItinerary[]; previous?: string; next?: string }> = {
     initial: { items: [b], previous: "p0", next: "n0" },
-    n0: { items: [itinerary("c")], previous: "p1", next: "n1" },
-    p1: { items: [a], previous: "p2", next: "n2" },
+    n0: { items: [itinerary("c")], previous: "inside", next: "n1" },
+    p0: { items: [a], previous: "p1", next: "inside" },
+    n1: { items: [itinerary("d")] },
   };
   type Request = {
     params: Record<string, string>;
@@ -840,11 +841,17 @@ describe("transit paging through the real query cache and signed tokens", () => 
       await release(2);
       await waitFor(() => expect(ids(view)).toEqual(["a", "b", "c"]));
 
+      act(() => view.result.current.paging.loadNext());
+      await waitFor(() => expect(requests.length).toBe(4));
+      await release(3);
+      await waitFor(() => expect(ids(view)).toEqual(["a", "b", "c", "d"]));
+
       expect(requests.map((request) => request.params.time)).toEqual(
-        Array(3).fill("2026-10-23T05:20:00Z"),
+        Array(4).fill("2026-10-23T05:20:00Z"),
       );
       expect(requests.map((request) => request.params.page_token !== undefined)).toEqual([
         false,
+        true,
         true,
         true,
       ]);
