@@ -46,8 +46,9 @@ export interface NavProgress extends ProgressResult {
   onFerry?: boolean;
   deviationMeters: number;
   /**
-   * Only while off the route: where the traveller really is, and the direction
-   * of travel, null while standing or unknown.
+   * Only beside the route, off it or aboard a ferry that keeps to its own course:
+   * where the traveller really is, and the direction of travel, null while standing
+   * or unknown.
    */
   strayed?: { coords: LngLat; heading: number | null };
   /**

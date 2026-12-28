@@ -4,7 +4,7 @@ import type { Route, RouteStep } from "../types/routing";
 import { isOnFerry } from "./ferry";
 import { navOptionsForMode } from "./options";
 import { processFix } from "./processFix";
-import type { NavTickState } from "./types";
+import type { NavProgress, NavTickState } from "./types";
 
 const METERS_PER_DEGREE = 111_195;
 /** `along` metres east of the start, `north` metres beside the line. */
@@ -44,7 +44,7 @@ function follow(route: Route, positions: LngLat[], startOffsetMeters = 0, offRou
   let offRoute = 0;
   let reroutes = 0;
   let stillOff = false;
-  let onFerry: boolean | undefined;
+  let progress: NavProgress | null = null;
   const prompts: string[] = [];
   for (const [i, coords] of positions.entries()) {
     const fix = { coords, accuracy: 8, speed: 10, timestampMs: i * 1_000 };
@@ -54,10 +54,11 @@ function follow(route: Route, positions: LngLat[], startOffsetMeters = 0, offRou
     if (result.needsReroute) reroutes++;
     if (result.voiceCue) prompts.push(result.voiceCue.step.instruction);
     stillOff = result.offRoute;
-    onFerry = result.progress?.onFerry;
+    progress = result.progress;
   }
   const visitedMeters = Math.round(state.visitedMeters ?? 0);
-  return { offRoute, reroutes, stillOff, onFerry, prompts, visitedMeters };
+  const { onFerry, strayed } = progress ?? {};
+  return { offRoute, reroutes, stillOff, onFerry, strayed, prompts, visitedMeters };
 }
 
 const metres = (from: number, to: number) =>
@@ -96,6 +97,19 @@ describe("a crossing by ferry", () => {
     // Where it was asked for says nothing about the landing.
     const landed = metres(700, 800).map((north) => at(6_000, north));
     expect(follow(rest, [...positions, ...landed], 400).stillOff).toBe(true);
+  });
+
+  it("shows the ship where it is, a kilometre beside the line", () => {
+    const pier = metres(0, 1_000).map((along) => at(along));
+    const north = metres(5_000, 7_000).map((along) => at(along, 1_000));
+    const aboard = follow(crossing, [...pier, ...north]);
+    expect(aboard).toMatchObject({ ...kept, onFerry: true, strayed: { coords: north.at(-1) } });
+    // East, as the ship sails, and no prompt for the landing that the line would count down to.
+    expect(aboard.strayed?.heading).toBeCloseTo(90);
+    expect(aboard.prompts).toEqual(follow(crossing, pier).prompts);
+    // On the line and on the road behind it, the position is the one on the route again.
+    const landed = metres(13_000, 13_100).map((along) => at(along));
+    expect(follow(crossing, [...pier, ...north, ...landed]).strayed).toBeUndefined();
   });
 
   it("takes no stop for visited by a position beside the line", () => {
