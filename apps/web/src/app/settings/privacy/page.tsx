@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
-import { PrivacyDataSection } from "@/components/auth/PrivacyDataSection";
 import { SettingsPageBody, SettingsPageHeader } from "../SettingsPageHeader";
+import { PrivacySettingsClient } from "./PrivacySettingsClient";
 
 export default async function PrivacySettingsPage() {
   const t = await getTranslations("account.privacyData");
@@ -8,7 +8,7 @@ export default async function PrivacySettingsPage() {
     <>
       <SettingsPageHeader title={t("title")} />
       <SettingsPageBody>
-        <PrivacyDataSection showTitle={false} />
+        <PrivacySettingsClient />
       </SettingsPageBody>
     </>
   );

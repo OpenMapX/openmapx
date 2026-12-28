@@ -15,27 +15,20 @@ import ListItemText from "@mui/material/ListItemText";
 import Typography from "@mui/material/Typography";
 import { acceptsWithdrawal } from "@openmapx/core/privacy";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, forwardRef } from "react";
+import { forwardRef } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { downloadPrivacyDeviceData } from "@/lib/privacyDeviceData";
-import { useSettledSessionAuthority } from "@/providers/SessionAuthorityBoundary";
 import { PENDING_EXPORT_KEY, usePrivacyData } from "./usePrivacyData";
 
 export { PENDING_EXPORT_KEY };
 
-/** The section of whoever is signed in, read again once it is known who that is. */
-export function PrivacyDataSection(props: ComponentProps<typeof AccountPrivacyData>) {
-  const { authorityKey } = useSettledSessionAuthority();
-  return <AccountPrivacyData key={authorityKey} {...props} />;
-}
-
-const AccountPrivacyData = forwardRef<
+export const PrivacyDataSection = forwardRef<
   HTMLHeadingElement,
   {
     /** Off on the privacy page, whose own header already names the section. */
     showTitle?: boolean;
   }
->(function AccountPrivacyData({ showTitle = true }, headingRef) {
+>(function PrivacyDataSection({ showTitle = true }, headingRef) {
   const t = useTranslations("account");
   const format = useDateTimeFormat();
   const dateLabel = (value: string | null | undefined) => {
