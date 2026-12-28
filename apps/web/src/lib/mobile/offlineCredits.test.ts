@@ -203,3 +203,21 @@ it("keeps a displayed transit leg independent of map coverage and ignores hidden
   Object.assign(leg.to, { contributors: [credit("Destination")] });
   expect(offlineCredits([], view, false, labels).visible).toEqual(["Destination"]);
 });
+
+it("shortens only reviewed offline notices and keeps full licence destinations in the local dialog", () => {
+  const attribution = [
+    "© OpenStreetMap contributors",
+    "© OpenMapTiles",
+    "OpenFreeMap",
+    "© OpenMapTiles with changes https://local.example/",
+  ];
+  const result = offlineCredits([{ manifest: { attribution } }], null, false, labels);
+  expect(result.visible).toEqual(["© OpenStreetMap (ODbL)", "© OpenMapTiles.org", attribution[3]]);
+  const details = result.details.join(" ");
+  for (const url of [
+    "https://www.openstreetmap.org/copyright",
+    "https://openmaptiles.org/",
+    "https://openfreemap.org/",
+  ])
+    expect(details).toContain(url);
+});

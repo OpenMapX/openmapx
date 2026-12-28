@@ -7,12 +7,7 @@ import {
 import { serializeAttributionDetail } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { PopupCreditsOptions } from "@openmapx/web-sdk";
-import {
-  creditHref,
-  creditLabel,
-  dedupeCreditsForDisplay,
-  linkPlainNotice,
-} from "@/lib/attributionCredits";
+import { creditLabel, dedupeCreditsForDisplay, linkPlainNotice } from "@/lib/attributionCredits";
 import {
   type AttributionLogoAsset,
   hostAttributionLogo,
@@ -24,18 +19,19 @@ export type { PopupCreditsOptions };
 const INFO_ICON =
   '<svg class="omx-credits__info" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8"/></svg>';
 
-function link(href: { href: string; external: boolean }, inner: string): string {
-  const target = href.external ? ' target="_blank" rel="noopener noreferrer"' : "";
-  return `<a href="${escapeHtml(href.href)}"${target}>${inner}</a>`;
+function link(url: string | undefined, inner: string): string {
+  const href = safeHref(url);
+  return href
+    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+    : inner;
 }
 
 function logosHtml(logos: readonly { asset: AttributionLogoAsset }[], dark: boolean): string {
   return logos
     .map(({ asset: logo }) => {
       const src = dark ? (logo.darkSrc ?? logo.src) : logo.src;
-      const href = safeHref(logo.href);
       const img = `<img class="omx-credits__logo" src="${escapeHtml(src)}" alt="${escapeHtml(logo.name)}">`;
-      return href ? link({ href, external: true }, img) : img;
+      return link(logo.href, img);
     })
     .join("");
 }
@@ -68,7 +64,7 @@ export function renderPopupCredits(
     // A notice that names its source without linking it links as a whole, as in panels.
     const html =
       mode === "chips" && attr && !notice.html.includes("<a ") && logos.length === 0
-        ? link(creditHref(attr), notice.html)
+        ? link(attr.url, notice.html)
         : notice.html;
     const prominent = notice.prominence === "normal" ? " omx-credits__notice--prominent" : "";
     return `<span class="omx-credits__notice${prominent}">${html}${logosHtml(logos, dark)}</span>`;
@@ -80,7 +76,7 @@ export function renderPopupCredits(
     if (!optional.has(key)) optional.set(key, attr);
   }
   const sources = [...optional.values()].map((attr) =>
-    link(creditHref(attr), escapeHtml(creditLabel(attr))),
+    link(attr.url, escapeHtml(creditLabel(attr))),
   );
   const visible = [...notices, ...sources].join(
     '<span class="omx-credits__sep" aria-hidden="true"> | </span>',

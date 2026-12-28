@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { OPENFREEMAP_ATTRIBUTION } from "@/lib/baseMapAttributions";
 import { OPENMAPTILES_ATTRIBUTION } from "@/lib/map";
+import { useVisibleMapCredits, VisibleMapCreditsProvider } from "@/lib/visibleMapCredits";
 import { MapCredits } from "./MapCredits";
 
 vi.mock("next-intl", () => ({
@@ -83,4 +87,81 @@ it("links distinct captured terms in details with a short label and keeps raw UR
   const links = screen.getAllByRole("link").filter((link) => link.getAttribute("href") === url);
   expect(links.map((link) => link.textContent)).toEqual(["CC-BY-4.0", "Repeated declaration"]);
   expect(screen.queryByText(url)).toBeNull();
+});
+
+it("keeps OpenFreeMap in details and uses an accessible icon at narrow component widths", () => {
+  let resize: (width: number) => void = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(fn: (entries: unknown[]) => void) {
+        resize = (width) => fn([{ contentRect: { width } }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    render(<MapCredits attributions={[...CREDITS, OPENFREEMAP_ATTRIBUTION]} />);
+    const strip = screen.getByTestId("map-credits");
+    const button = screen.getByRole("button", { name: "credits" });
+    act(() => resize(390));
+    expect(button.textContent).toBe("");
+    expect(button).toHaveAccessibleName("credits");
+    expect(strip).toHaveTextContent("OpenStreetMap");
+    expect(strip).toHaveTextContent("OpenMapTiles");
+    expect(strip).not.toHaveTextContent("OpenFreeMap");
+    act(() => resize(650));
+    expect(button).toHaveTextContent("credits");
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog")).toHaveTextContent("OpenFreeMap");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it("borrows only a fully visible paired map, restoring the list if clipped or unmounted", () => {
+  let visibility: (ratio: number) => void = () => {};
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(fn: (entries: unknown[]) => void) {
+        visibility = (ratio) =>
+          fn([
+            { isIntersecting: true, intersectionRatio: ratio, intersectionRect: { height: 17 } },
+          ]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const content = (map: boolean) => (
+    <VisibleMapCreditsProvider>
+      {map && <MapCredits shareWithContent attributions={[...CREDITS, OPENFREEMAP_ATTRIBUTION]} />}
+      <section aria-label="List">
+        <AttributionDetailsGroup>
+          <AttributionStrip
+            placeList
+            attributions={[OPENSTREETMAP_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION]}
+          />
+        </AttributionDetailsGroup>
+      </section>
+    </VisibleMapCreditsProvider>
+  );
+  try {
+    const view = render(content(true));
+    const list = screen.getByRole("region", { name: "List" });
+    expect(list).toHaveTextContent("OpenStreetMap");
+    act(() => visibility(1));
+    expect(list).not.toHaveTextContent("OpenStreetMap");
+    expect(list).not.toHaveTextContent("OpenFreeMap");
+    expect(list.querySelector("button")).toBeNull();
+    expect(useVisibleMapCredits.getState().credits).toBeNull();
+    act(() => visibility(0.7));
+    expect(list).toHaveTextContent("OpenStreetMap");
+    act(() => visibility(1));
+    view.rerender(content(false));
+    expect(list).toHaveTextContent("OpenStreetMap");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

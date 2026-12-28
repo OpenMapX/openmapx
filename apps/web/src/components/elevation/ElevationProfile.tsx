@@ -105,12 +105,12 @@ function AvailableElevationProfile({ route, units }: ElevationProfileProps) {
         )}
       </ClickableRow>
       {hasData && (
-        <Box sx={{ px: 2, pb: 1 }}>
-          <AttributionStrip
-            attributions={snapshotContributors(profile.contributors ?? [])}
-            variant="plain"
-          />
-        </Box>
+        <AttributionStrip
+          attributions={snapshotContributors(profile.contributors ?? [])}
+          variant="plain"
+          inset
+          keepVisibleWithContent
+        />
       )}
       {expanded && hasData && (
         <Box sx={{ px: 1, pb: 1 }}>

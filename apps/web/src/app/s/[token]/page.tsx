@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { loadPublicShare } from "@/lib/loadPublicShare";
+import { VisibleMapCreditsProvider } from "@/lib/visibleMapCredits";
 import { InviteClient } from "./InviteClient";
 import { SharedTripClient } from "./SharedTripClient";
 import { SharedViewClient } from "./SharedViewClient";
@@ -49,5 +50,9 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
   const share = result.status === "ok" ? result.share : null;
   if (share?.type === "invite") return <InviteClient token={token} invite={share} />;
   if (share?.type === "trip") return <SharedTripClient token={token} />;
-  return <SharedViewClient token={token} share={share} />;
+  return (
+    <VisibleMapCreditsProvider>
+      <SharedViewClient token={token} share={share} />
+    </VisibleMapCreditsProvider>
+  );
 }

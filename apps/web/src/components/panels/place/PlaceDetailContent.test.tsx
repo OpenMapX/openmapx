@@ -1,4 +1,9 @@
 import { createPlace, type Place, type PlacePhoto, usePlaceStore } from "@openmapx/core";
+import {
+  buildAttributionPresentation,
+  projectAttributionPresentations,
+} from "@openmapx/core/attribution";
+import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { MergedDeparture } from "@openmapx/mobility-core/transit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -6,6 +11,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { offlineMapCredits } from "@/lib/map";
+import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
 import { DetailChromeContext } from "../DetailShell";
 import { MobileSheetContext } from "../sheet/sheetState";
 import type { PlaceDeparturesViewProps } from "../transit/PlaceDeparturesView";
@@ -519,6 +526,84 @@ describe("PlaceDetailContent brand header", () => {
 });
 
 describe("persistent header attribution", () => {
+  it("shares the offline place credit across the header and tab, restoring it if the map disappears", () => {
+    const contributors = offlineMapCredits([{ manifest: { attribution: ["Town survey"] } }]);
+    // Both the basemap and the selected pin contribute the same OSM licence.
+    const map = projectAttributionPresentations(
+      [...contributors, OPENSTREETMAP_ATTRIBUTION].map((credit) =>
+        buildAttributionPresentation(credit, "map"),
+      ),
+    );
+    const { container } = renderAtDetent("peek", { ...place, contributors });
+    const osm = () => screen.queryByRole("link", { name: "OpenStreetMap contributors" });
+    const credits = () => screen.queryByRole("button", { name: "attributions" });
+    expect(osm()).toHaveAttribute("href", OPENSTREETMAP_ATTRIBUTION.url);
+    expect(container.querySelector("[data-omx-peek] [data-attribution-row]")).toBeNull();
+    expect(screen.getByText("Town survey").closest("[data-attribution-row]")).toContainElement(
+      credits(),
+    );
+    try {
+      // The visible names match, but the map lacks the offline style's terms.
+      const partial = {
+        ...map,
+        details: map.details.filter((entry) => entry.attribution?.sourceId !== "openmaptiles"),
+      };
+      act(() => useVisibleMapCredits.setState({ credits: partial }));
+      expect(osm()).toBeNull();
+      expect(credits()).toBeVisible();
+      act(() => useVisibleMapCredits.setState({ credits: map }));
+      expect(osm()).toBeNull();
+      expect(screen.queryByText("Town survey")).toBeNull();
+      expect(credits()).toBeNull();
+    } finally {
+      act(() => useVisibleMapCredits.setState({ credits: null }));
+    }
+    expect(osm()).toBeVisible();
+    expect(screen.getByText("Town survey")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "attributions" }));
+    expect(within(screen.getByRole("dialog")).getByText("Town survey")).toBeVisible();
+  });
+
+  it("updates the shared footer with the active tab and keeps a required notice in the header", () => {
+    const osm = OPENSTREETMAP_ATTRIBUTION;
+    const required = {
+      sourceId: "provider",
+      name: "Provider",
+      attributionText: "Place by Provider",
+    };
+    const { container } = renderAtDetent("full", {
+      ...place,
+      ids: {},
+      address: "Market Square 2",
+      wikipediaExtract: "A local shop.",
+      fieldContributors: {
+        name: [osm, required],
+        coordinates: [osm],
+        address: [{ sourceId: "addresses", name: "Address book" }],
+        wikipediaExtract: [{ sourceId: "history", name: "Town history" }],
+      },
+    } as Place);
+    const header = container.querySelector("[data-omx-peek]") as HTMLElement;
+    const footer = () =>
+      screen.getByRole("button", { name: "attributions" }).closest("[data-attribution-row]");
+    expect(within(header).getByText("Place by Provider")).toBeVisible();
+    expect(footer()).toContainElement(
+      screen.getByRole("link", { name: "OpenStreetMap contributors" }),
+    );
+    expect(footer()).toHaveTextContent("Address book");
+    fireEvent.click(screen.getByRole("tab", { name: "info" }));
+    expect(screen.queryByText("Address book")).toBeNull();
+    expect(footer()).toHaveTextContent("Town history");
+    expect(footer()).toContainElement(
+      screen.getByRole("link", { name: "OpenStreetMap contributors" }),
+    );
+    expect(within(header).getByText("Place by Provider")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "attributions" }));
+    const details = within(screen.getByRole("dialog"));
+    expect(details.getByText("Town history")).toBeVisible();
+    expect(details.queryByText("Address book")).toBeNull();
+  });
+
   const receipt = (name: string) => ({ sourceId: name, name, url: `https://example.com/${name}` });
   const headerPlace = {
     ...place,
@@ -650,12 +735,13 @@ describe("address header locality", () => {
     expect(within(screen.getByRole("dialog")).getByText("Locality source")).toBeVisible();
   });
 });
-it("keeps the transit stop name supplier with the stop header", () => {
+it("shares the transit stop name supplier in the stop panel footer", () => {
   renderAtDetent("mid", {
     ...place,
     rawCategory: "transit_stop",
     fieldContributors: { name: [{ sourceId: "station", name: "Station gazetteer" }] },
   } as Place);
-  expect(screen.getByText("Station gazetteer")).toBeVisible();
-  expect(screen.getAllByRole("button", { name: "attributions" })).toHaveLength(1);
+  expect(screen.getByText("Station gazetteer").closest("[data-attribution-row]")).toContainElement(
+    screen.getByRole("button", { name: "attributions" }),
+  );
 });

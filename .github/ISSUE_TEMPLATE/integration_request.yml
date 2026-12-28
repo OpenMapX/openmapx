@@ -1,15 +1,14 @@
-name: 🧩 New integration / provider
-description: Suggest a data source, provider or backend service
+name: Integration request
+description: Suggest a data source, provider or backend service.
 type: Feature
 labels: [integration, needs-triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Suggest one source or service per request and link any [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue).
-        Share the details you know; access, licensing and implementation details can remain unknown.
-        Maintainers check these before implementation. See the [integration guide](https://docs.openmapx.org/developer/integration-system/).
-        Do not paste API keys, account details or personal locations.
+        Suggest one source or service per request and link any [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue). Share the details you know. Access, licensing and implementation details can remain unknown.
+
+        Maintainers check reuse rights, attribution, rate limits and access conditions before implementation. See the [integration guide](https://docs.openmapx.org/developer/integration-system/). Leave out API keys, account details and personal locations.
   - type: input
     id: provider-name
     attributes:
@@ -52,7 +51,7 @@ body:
     id: coverage
     attributes:
       label: Geographic coverage (if known)
-      description: Public regions or countries are enough; no personal coordinates needed.
+      description: Give public regions or countries. Omit personal coordinates.
   - type: dropdown
     id: access
     attributes:
