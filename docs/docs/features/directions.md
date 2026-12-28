@@ -55,6 +55,8 @@ Search covers the first 1,000 km. A partial result can omit places. Check the de
 
 Choose the electric vehicle option for driving. Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve. Enter the **Outside temperature** when it is cold or hot. Without it, the plan assumes 20 °C and can promise too much range in winter.
 
+If several tariffs apply to the same charge in different currencies, OpenMapX leaves out the estimate for that stop and the trip total. Check the tariffs in the station details. If you enter a home electricity price and every stop has a known price, the plan shows a total for each currency.
+
 Use one start and one destination. The planner selects charging stops. It needs Valhalla and a charging-site provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions). If no charger data appears, check coverage with the operator before changing your reserve.
 
 The plan leaves out chargers that are private or need a permit, and those with parking kept for others, such as employees or taxis. It also leaves out chargers that by their stated hours are closed at any time while you would charge. A stop marked **Customers only** belongs to a place such as a shop or hotel. Check that you may charge there before you rely on it. The way through the stops can take longer than first planned. A stop marked **May be closed while you charge** may then no longer be open.
