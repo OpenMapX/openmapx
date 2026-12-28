@@ -85,10 +85,12 @@ export function TransitJourneyControls({
     showDeparture && itinerary
       ? capturedPrediction(itinerary, captures, rideIndex, "departure")
       : null;
-  // The expanded journey and its credits can be unmounted while this time stays visible.
+  // A boarding time or skip warning stays visible even when the timeline is unmounted.
   useMapAttributions(
-    "nav-boarding-time",
-    prediction ? contributorsForRecordFields(prediction.stop, prediction.fields) : [],
+    "nav-boarding",
+    prediction
+      ? contributorsForRecordFields(prediction.stop, prediction.fields)
+      : (skipped?.contributors ?? []),
   );
   if (!itinerary) return null;
   const departureTime = prediction?.time ?? (ride ? legTransitTime(ride) : {});

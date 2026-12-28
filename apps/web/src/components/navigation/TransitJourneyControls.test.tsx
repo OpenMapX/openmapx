@@ -124,6 +124,7 @@ it.each([
           {
             stopId: "board",
             canceled: skipped,
+            fieldContributors: { canceled: [{ sourceId: "calls", name: "Live calls" }] },
             name: "Stop",
             lat: 0,
             lng: 0.02,
@@ -145,6 +146,8 @@ it.each([
   });
   render(controls());
   expect(screen.queryByText("navigation.boardPrompt")).toBeNull();
+  const credits = JSON.stringify(useMapAttributionStore.getState().byLayer);
+  expect(credits.includes("Live calls")).toBe(skipped);
   if (skipped) {
     expect(screen.getByRole("alert")).toHaveTextContent("navigation.rideStopSkipped");
     expect(screen.queryByText("transit.platform 3")).toBeNull();

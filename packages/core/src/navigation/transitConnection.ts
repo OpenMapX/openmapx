@@ -79,12 +79,14 @@ export function skippedRideStop(
   const { legs } = itinerary;
   const first = legs[legIndex];
   if (!first || first.mode === "walking" || first.cancelled) return null;
-  if (
-    phase === "waiting-to-board" &&
-    selectLegPlatform(itinerary, first, legIndex, captures, "departure").skipped
-  ) {
+  const departure =
+    phase === "waiting-to-board"
+      ? selectLegPlatform(itinerary, first, legIndex, captures, "departure")
+      : null;
+  if (departure?.skipped) {
     return {
       event: "departure" as const,
+      contributors: departure.skipContributors,
       stop: first.from.name,
       line: first.route?.shortName || first.route?.longName || "",
     };
@@ -92,9 +94,12 @@ export function skippedRideStop(
   let end = legIndex;
   while (continuingRideFor(legs, end)) end++;
   const last = legs[end];
-  if (!last || !selectLegPlatform(itinerary, last, end, captures, "arrival").skipped) return null;
+  if (!last) return null;
+  const arrival = selectLegPlatform(itinerary, last, end, captures, "arrival");
+  if (!arrival.skipped) return null;
   return {
     event: "arrival" as const,
+    contributors: arrival.skipContributors,
     stop: last.to.name,
     line: last.route?.shortName || last.route?.longName || "",
   };

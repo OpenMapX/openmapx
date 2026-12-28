@@ -425,7 +425,7 @@ export function selectLegPlatform(
   legIndex: number,
   captures: readonly TransitLegCapture[],
   event: "arrival" | "departure",
-): ReturnType<typeof selectStopPlatform> & { skipped?: true } {
+): ReturnType<typeof selectStopPlatform> & { skipped?: true; skipContributors?: Attribution[] } {
   const endpoint = event === "departure" ? leg.from : leg.to;
   const planned = selectStopPlatform(
     { platform: endpoint?.platformCode, scheduledPlatform: endpoint?.scheduledPlatformCode },
@@ -438,7 +438,11 @@ export function selectLegPlatform(
   if (!capture || !stop) return planned;
   // A newer itinerary can move a platform without confirming that the train calls here again.
   if (stop.canceled && stop.stopId === endpoint?.stopId) {
-    return { ...selectStopPlatform({}, event), skipped: true };
+    return {
+      ...selectStopPlatform({}, event),
+      skipped: true,
+      skipContributors: contributorsForField(stop, "canceled"),
+    };
   }
   if (planned.code && !stopsAreCurrent(capture, itinerary)) return planned;
   const captured = selectStopPlatform(stop, event);
