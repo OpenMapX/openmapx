@@ -489,7 +489,7 @@ export async function runEvPlan(
     // the matrix; the route through the chosen stops says what it really takes.
     const onRoute = (route: Route, plan = estimate) =>
       planOnRoute(plan, { ...planInput, route }, isOpenThroughout);
-    let chosen = base;
+    let chosen: PlannedRoute | undefined = base;
     if (estimate.stops.length > 0) {
       const origin = args.waypoints[0];
       const destination = args.waypoints.at(-1);
@@ -499,17 +499,17 @@ export async function runEvPlan(
         ...estimate.stops.map((s) => s.coordinates),
         destination,
       ];
-      const routed = await routeThrough(wps, { charging: { estimate, onRoute } });
-      if (!routed) throw new Error("Routing via the charging stops returned no route");
-      chosen = routed;
+      chosen = await routeThrough(wps, { charging: { estimate, onRoute } });
+      if (!chosen || (chosen.charge && runsEmpty(chosen.charge))) {
+        // A stop planned to keep the reserve may be inaccessible or too far
+        // off the route. Keep the original route only if the car can finish it.
+        const direct = await onRoute(baseRoute, { ...estimate, stops: [], totalChargeSeconds: 0 });
+        if (direct.arrivalSocKwh !== undefined) chosen = { ...base, charge: direct };
+      }
+      if (!chosen) throw new Error("Routing via the charging stops returned no route");
     }
 
-    let plan = chosen.charge ?? (await onRoute(baseRoute));
-    if (runsEmpty(plan)) {
-      // A stop is no gain when the car gets to the destination only without it.
-      const direct = await onRoute(baseRoute, { ...estimate, stops: [], totalChargeSeconds: 0 });
-      if (!runsEmpty(direct)) [plan, chosen] = [direct, base];
-    }
+    const plan = chosen.charge ?? (await onRoute(baseRoute));
     const { route: finalRoute, closures: closureOutcome } = chosen;
     const { arrivalSocKwh } = plan;
     // The route the sessions were worked out on: the base route when the final one lacks legs.
