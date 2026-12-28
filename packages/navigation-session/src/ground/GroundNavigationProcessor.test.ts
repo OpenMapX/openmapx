@@ -156,14 +156,31 @@ describe("arrival during a planned charging stop", () => {
     },
   );
 
-  it("counts down in a charging bay beside the road and ends the stay on a clear departure", () => {
+  function driveToBay(offset: number) {
     const trip = drive();
-    const bay = pointAt(6_000, 40);
+    const bay = pointAt(6_000, offset);
     const { destinationWaypoints, journey } = trip.payload.startPackage;
     destinationWaypoints[1] = bay;
     if (!journey) throw new Error("Missing journey");
     journey.waypoints[1] = { lng: bay[0], lat: bay[1] };
-    const inBay = (minutes: number) => ({ ...fix(minutes), coords: bay });
+    return { trip, inBay: (minutes: number) => ({ ...fix(minutes), coords: bay }) };
+  }
+
+  it.each([40, 60])(
+    "keeps the original arrival on a slow approach to a bay %i m off the route",
+    (offset) => {
+      const { trip, inBay } = driveToBay(offset);
+      const approaching = advance(
+        trip,
+        { ...fix(0, 5_966), speed: 3 },
+        { ...fix(1 / 60, 5_969), speed: 3 },
+      );
+      expect(minutesLeft(advance(approaching, inBay(5)))).toBeCloseTo(25);
+    },
+  );
+
+  it("counts down in a charging bay beside the road and ends the stay on a clear departure", () => {
+    const { trip, inBay } = driveToBay(40);
     expect(minutesLeft(advance(trip, inBay(0), inBay(5)))).toBeCloseTo(25);
     const parked = advance(trip, fix(0), inBay(5));
     expect(minutesLeft(parked)).toBeCloseTo(25);

@@ -81,14 +81,20 @@ function currentStays(
     const stop = stops[index - first];
     return !stop || stop.alongMeters <= visited;
   });
-  // Keep the combined countdown while still near any of the stops reached
-  // together. Measure from the actual place, even on a new route, and allow
-  // the same room for drift as the on-route check.
+  // Arrival can be measured on the road before the car reaches a bay.
+  // Keep the stay near either position. A new route may omit the visited stop.
+  const limit = options.reroute.thresholdMeters + fix.accuracy;
   const stillHere = stays.some(({ index }) => {
+    const stop = stops[index - first];
+    if (
+      stop &&
+      Math.abs(progress.alongMeters - stop.alongMeters) + progress.deviationMeters <= limit
+    )
+      return true;
     const point = journey.waypoints[index];
     if (!point) return false;
     const target: LngLat = point.place?.routingEntrance ?? [point.lng, point.lat];
-    return haversineDistance(fix.coords, target) <= options.reroute.thresholdMeters + fix.accuracy;
+    return haversineDistance(fix.coords, target) <= limit;
   });
   if (!stillHere) stays.length = 0;
   const before = previous ? visitedRouteMeters(previous) : -1;
