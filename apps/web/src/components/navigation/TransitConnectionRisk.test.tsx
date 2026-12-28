@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
-import { afterEach, expect, it, vi } from "vitest";
-import { render, screen } from "@/test";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, render, screen } from "@/test";
 import { showTransitTrip } from "@/test/trips";
 import { TransitConnectionRisk } from "./TransitConnectionRisk";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
-
-afterEach(() => useNavigationStore.getState().clearTrip());
 
 const time = (minute: number) => `2026-03-10T10:${minute}:00Z`;
 const stop = { name: "Central", lat: 51.5, lng: -0.12 };
@@ -21,6 +19,27 @@ const ride = {
   endTime: time(20),
 } as TripLeg;
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(time(18)));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  useNavigationStore.getState().clearTrip();
+});
+
+function showRisk(alternatives: TripLeg["alternatives"]) {
+  showTransitTrip({
+    legs: [
+      ride,
+      { mode: "walking", durationSeconds: 180, from: stop, to: stop },
+      { ...ride, startTime: time(21), endTime: time(34), alternatives },
+    ],
+  } as TripItinerary);
+  render(<TransitConnectionRisk legIndex={0} />);
+  return screen.getByRole("status");
+}
+
 it.each([
   [300, 24, "Later"],
   [60, 22, "Sooner"],
@@ -29,18 +48,27 @@ it.each([
 ] as const)(
   "checks the walk to the alternative departure (%s seconds)",
   (accessSeconds, minute, expected) => {
-    const alternatives = [
+    const warning = showRisk([
       { routeShortName: "Sooner", startTime: time(minute), endTime: time(35), accessSeconds },
       { routeShortName: "Later", startTime: time(27), endTime: time(40) },
-    ];
-    showTransitTrip({
-      legs: [
-        ride,
-        { mode: "walking", durationSeconds: 180, from: stop, to: stop },
-        { ...ride, startTime: time(21), endTime: time(34), alternatives },
-      ],
-    } as TripItinerary);
-    render(<TransitConnectionRisk legIndex={0} />);
-    expect(screen.getByRole("status")).toHaveTextContent(expected);
+    ]);
+    expect(warning).toHaveTextContent(expected);
   },
 );
+
+it("updates the next option without waiting for a new arrival forecast", () => {
+  const warning = showRisk([
+    { routeShortName: "Sooner", startTime: time(22), endTime: time(35), accessSeconds: 60 },
+    { routeShortName: "Later", startTime: time(27), endTime: time(40) },
+  ]);
+  expect(warning).toHaveTextContent("Sooner");
+  // At 10:21 the minute to the platform still fits exactly.
+  act(() => vi.advanceTimersByTime(180_000));
+  expect(warning).toHaveTextContent("Sooner");
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(warning).toHaveTextContent("Later");
+  // At 10:24:05 there is no longer time for the three-minute transfer either.
+  act(() => vi.advanceTimersByTime(180_000));
+  expect(warning).not.toHaveTextContent(/Sooner|Later/);
+  expect(warning).toBeVisible();
+});
