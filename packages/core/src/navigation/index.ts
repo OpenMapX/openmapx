@@ -435,7 +435,7 @@ export {
   windowGeometry,
 } from "./trafficSignals";
 export { transitAlternativeOrigin } from "./transitAlternatives";
-export { expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
+export { capturedLegTime, expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
 export {
   type ConnectionRisk,
   type ConnectionRiskLevel,

@@ -178,6 +178,44 @@ it("replaces a skipped endpoint's time with the warning and credits the live sou
   expect(screen.getByText("08:53")).toBeVisible();
 });
 
+it("uses fresh endpoint predictions after a stop refresh and credits their source", () => {
+  const ride = { ...leg, from: { ...leg.from, stopId: "a" }, to: { ...leg.to, stopId: "b" } };
+  const trip = { ...itinerary, legs: [ride], plannedAt: time("08:40") };
+  const source = [{ sourceId: "prediction", name: "Live forecasts" }];
+  const transitCaptures = captureTransitLegStops(
+    trip.legs,
+    {
+      "bus-21": [
+        {
+          ...ride.from,
+          scheduledDeparture: time("08:44"),
+          expectedDeparture: time("08:48"),
+          fieldContributors: { expectedDeparture: source },
+        },
+        {
+          ...ride.to,
+          scheduledArrival: time("08:52"),
+          delaySeconds: 120,
+          fieldContributors: { delaySeconds: [{ sourceId: "delays", name: "Arrival delays" }] },
+        },
+      ],
+    },
+    Date.parse(time("08:42")),
+  );
+  showTransitTrip(trip, { transitCaptures });
+  const props = { currentLegIndex: 0, transitProgress: null };
+  const { rerender } = render(<TransitJourneySheet itinerary={trip} {...props} />);
+  expect(screen.getByText("08:48")).toBeVisible();
+  expect(screen.getByText("08:54")).toBeVisible();
+  expect(screen.getByText("Live forecasts")).toBeVisible();
+  expect(screen.getByText("Arrival delays")).toBeVisible();
+  rerender(<TransitJourneySheet itinerary={{ ...trip, refreshedAt: time("08:43") }} {...props} />);
+  expect(screen.queryByText("Live forecasts")).toBeNull();
+  expect(screen.queryByText("Arrival delays")).toBeNull();
+  expect(screen.getByText("08:45")).toBeVisible();
+  expect(screen.getByText("08:53")).toBeVisible();
+});
+
 it("shows captured stop delays without delaySeconds and anchors endpoints to the leg", () => {
   const stops = [
     { name: "Bushof", scheduledDeparture: time("08:44"), expectedDeparture: time("08:46") },

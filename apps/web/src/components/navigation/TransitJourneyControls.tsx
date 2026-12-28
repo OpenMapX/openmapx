@@ -18,6 +18,7 @@ import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
+import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
 import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
@@ -70,7 +71,9 @@ export function TransitJourneyControls({
       setPending(false);
     }
   };
-  const departureTime = ride ? legTransitTime(ride) : {};
+  const departureTime =
+    capturedPrediction(itinerary, captures, rideIndex, "departure")?.time ??
+    (ride ? legTransitTime(ride) : {});
   const boarding = ride
     ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
     : undefined;
@@ -80,7 +83,7 @@ export function TransitJourneyControls({
       : null;
   const showDeparture = !riding && canBoard && !skipped;
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
-  const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
+  const departure = Date.parse(departureTime.expectedAt ?? departureTime.scheduledAt ?? "");
   const departurePassed = showDeparture && Number.isFinite(departure) && now > departure + 120000;
   const uncertain = p?.confidence === "uncertain" || p?.confidence === "stale";
   const boardedNudge =

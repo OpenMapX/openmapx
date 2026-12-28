@@ -212,6 +212,58 @@ it.each([
 );
 
 it.each([
+  { prediction: "expected", current: true, passed: false },
+  { prediction: "delay", current: true, passed: false },
+  { prediction: "schedule", current: true, passed: true },
+  { prediction: "expected", current: false, passed: true },
+])(
+  "checks a passed departure against the $prediction update (current=$current)",
+  ({ prediction, current, passed }) => {
+    const now = Date.now();
+    const startTime = new Date(now - 5 * 60_000).toISOString();
+    const from = { name: "Central", stopId: "a", lat: 0, lng: 0 };
+    const to = { name: "Museum", stopId: "b", lat: 0, lng: 0.01 };
+    const itinerary = {
+      refreshedAt: new Date(now).toISOString(),
+      legs: [
+        {
+          mode: "bus",
+          tripId: "bus",
+          route: { shortName: "12" },
+          from,
+          to,
+          scheduledStartTime: startTime,
+          startTime,
+        },
+      ],
+    } as TripItinerary;
+    const boarding = {
+      ...from,
+      scheduledDeparture: startTime,
+      expectedDeparture:
+        prediction === "expected" ? new Date(now + 4 * 60_000).toISOString() : undefined,
+      delaySeconds: prediction === "delay" ? 540 : undefined,
+    };
+    showTransitTrip(itinerary, {
+      itineraryLive: false,
+      transitCaptures: [
+        {
+          legIndex: 0,
+          tripId: "bus",
+          status: "captured",
+          capturedAtMs: current ? now : now - 1,
+          stops: [boarding, to],
+        },
+      ],
+    });
+    render(controls());
+    expect(!!screen.queryByText("navigation.departurePassed")).toBe(passed);
+    expect(!!screen.queryByText("navigation.delayMinutes")).toBe(!passed);
+    expect(screen.queryByText("navigation.departureLive")).toBeNull();
+  },
+);
+
+it.each([
   { realtime: true, unavailable: true, label: "navigation.departureLastKnown" },
   { realtime: false, unavailable: false, label: "navigation.departureLastKnown" },
   { realtime: true, unavailable: false, label: "navigation.departureLive" },

@@ -46,10 +46,40 @@ export function stopsAreCurrent(
 
 type Ride = Pick<TripItinerary, "legs"> & ItineraryDates;
 
-/**
- * When a ride ends or starts for the rider: as its stop's source says, or by the
- * delay it gives instead, then by the itinerary, then by the timetable.
- */
+/** Match the ridden stop and keep its prediction paired with its own timetable. */
+export function capturedLegTime(
+  itinerary: Ride,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+  end: "arrival" | "departure",
+) {
+  const leg = itinerary.legs[legIndex];
+  if (!leg) return null;
+  const capture = captures.find(
+    (c) =>
+      c.legIndex === legIndex &&
+      c.status === "captured" &&
+      (!leg.tripId || c.tripId === leg.tripId),
+  );
+  const stop = capture?.stops.at(end === "arrival" ? -1 : 0);
+  const endpoint = end === "arrival" ? leg.to : leg.from;
+  if (!capture || !stop || (endpoint?.stopId && stop.stopId !== endpoint.stopId)) return null;
+  const scheduled = end === "arrival" ? "scheduledArrival" : "scheduledDeparture";
+  const expected = end === "arrival" ? "expectedArrival" : "expectedDeparture";
+  const scheduledMs = parseTimeMs(stop[scheduled]);
+  const current = !stop.canceled && stopsAreCurrent(capture, itinerary);
+  const explicit = current ? parseTimeMs(stop[expected]) : null;
+  const delayedMs =
+    current && explicit === null && scheduledMs !== null && stop.delaySeconds != null
+      ? new Date(scheduledMs + stop.delaySeconds * 1_000).getTime()
+      : NaN;
+  const predictedMs = explicit ?? (Number.isFinite(delayedMs) ? delayedMs : null);
+  const fields: string[] = scheduledMs !== null ? [scheduled] : [];
+  if (predictedMs !== null) fields.push(explicit !== null ? expected : "delaySeconds");
+  return { scheduledMs, predictedMs, fields };
+}
+
+/** Prefer a current stop prediction, then the itinerary, then the timetable. */
 function expectedMs(
   itinerary: Ride,
   captures: readonly TransitLegCapture[],
@@ -57,29 +87,12 @@ function expectedMs(
   end: "arrival" | "departure",
 ): number | null {
   const leg = itinerary.legs[legIndex];
-  const capture = captures.find((c) => c.legIndex === legIndex && c.status === "captured");
-  const stop = capture?.stops.at(end === "arrival" ? -1 : 0);
-  const [expected, scheduled, legTime, legScheduled] =
-    end === "arrival"
-      ? [stop?.expectedArrival, stop?.scheduledArrival, leg?.endTime, leg?.scheduledEndTime]
-      : [
-          stop?.expectedDeparture,
-          stop?.scheduledDeparture,
-          leg?.startTime,
-          leg?.scheduledStartTime,
-        ];
-  const scheduledMs = parseTimeMs(scheduled);
-  const delayedMs =
-    scheduledMs === null || stop?.delaySeconds === undefined
-      ? null
-      : scheduledMs + stop.delaySeconds * 1_000;
+  const stop = capturedLegTime(itinerary, captures, legIndex, end);
   return (
-    (capture && stopsAreCurrent(capture, itinerary)
-      ? (parseTimeMs(expected) ?? delayedMs)
-      : null) ??
-    parseTimeMs(legTime) ??
-    scheduledMs ??
-    parseTimeMs(legScheduled)
+    stop?.predictedMs ??
+    parseTimeMs(end === "arrival" ? leg?.endTime : leg?.startTime) ??
+    stop?.scheduledMs ??
+    parseTimeMs(end === "arrival" ? leg?.scheduledEndTime : leg?.scheduledStartTime)
   );
 }
 
