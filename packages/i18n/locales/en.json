@@ -290,6 +290,7 @@
     "useTransitJourney": "Use this journey",
     "refreshTransitAlternatives": "Search again",
     "closeTransitAlternatives": "Close",
+    "transitAlternativesSkipped": "This service skips {stop}. After getting off, search again from your current location.",
     "transitAlternativesNeedLocation": "A fresh location is needed to find alternatives from where you are.",
     "transitAlternativesFailed": "Alternatives are unavailable. Your selected journey is unchanged. Try again when connected.",
     "transitAlternativesRefresh": "Your position or journey changed. Search again before choosing an alternative.",

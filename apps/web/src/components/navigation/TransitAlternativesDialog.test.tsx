@@ -112,6 +112,80 @@ it("keeps the selected journey while querying and displaying alternatives", asyn
   expect(capture.prepare).not.toHaveBeenCalled();
   expect(sentToPageTrip).toEqual([]);
 });
+it("previews connections from the forecast arrival at the alighting stop", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-04T10:05:00Z"));
+  const expectedArrival = "2026-11-04T10:18:00.000Z";
+  showTransitTrip(trip(), {
+    journey: {
+      version: 2,
+      mode: "transit",
+      waypoints: [
+        { lng: 0, lat: 0 },
+        { lng: 0.04, lat: 0 },
+      ],
+    },
+    transitProgress: { ...waiting(), phase: "riding" },
+    transitCaptures: [
+      {
+        legIndex: 0,
+        tripId: "selected",
+        status: "captured",
+        capturedAtMs: Date.now(),
+        stops: [
+          { stopId: "a", name: "A", lat: 0, lng: 0 },
+          { stopId: "b", name: "B", lat: 0, lng: 0.02, expectedArrival },
+        ],
+      },
+    ],
+  });
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { itineraries: [trip()] } });
+  openDialog();
+  expect(
+    await screen.findByRole("button", { name: "navigation.useTransitJourney" }),
+  ).toBeDisabled();
+  expect(get.mock.calls[0]?.[1]).toMatchObject({
+    from_lng: "0.02",
+    to_lng: "0.04",
+    time: expectedArrival,
+  });
+});
+it("withdraws an open preview when its stop is skipped and waits for a new origin", async () => {
+  const itinerary = trip();
+  const ride = itinerary.legs[0];
+  if (!ride) throw new Error("Missing ride");
+  ride.to.stopId = "b";
+  const progress = { ...waiting(), phase: "riding" as const };
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { itineraries: [trip()] } });
+  showTransitTrip(itinerary, { transitProgress: progress });
+  openDialog();
+  await screen.findByText("navigation.transitAlternativesPreview");
+  const skipped = {
+    transitProgress: progress,
+    transitCaptures: [
+      {
+        legIndex: 0,
+        tripId: "selected",
+        status: "captured" as const,
+        capturedAtMs: 0,
+        stops: [{ stopId: "b", name: "B", lat: 0, lng: 0.02, canceled: true }],
+      },
+    ],
+  };
+  act(() => showTransitTrip(itinerary, skipped));
+  expect(await screen.findByText("navigation.transitAlternativesSkipped")).toBeInTheDocument();
+  expect(screen.queryByText("navigation.transitAlternativesPreview")).toBeNull();
+  expect(screen.queryByRole("button", { name: "navigation.useTransitJourney" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "navigation.refreshTransitAlternatives" }),
+  ).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
+  act(() =>
+    showTransitTrip(itinerary, { ...skipped, transitProgress: { ...waiting(), phase: "walking" } }),
+  );
+  expect(await screen.findByRole("button", { name: "navigation.useTransitJourney" })).toBeEnabled();
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 it("offers only connections with something to ride, however late they come in the answer", async () => {
   start();
   const onFoot = trip();

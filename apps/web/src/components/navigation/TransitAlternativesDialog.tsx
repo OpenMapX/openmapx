@@ -19,7 +19,7 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
-import { transitAlternativeOrigin } from "@openmapx/core/navigation";
+import { skippedRideStop, transitAlternativeOrigin } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -41,6 +41,17 @@ import { transitClockText } from "@/lib/transitTime";
 function identity(s: FollowedPlan = useNavigationStore.getState()) {
   return `${s.tripSessionId}:${s.tripPlanId}`;
 }
+
+function originFor({
+  itinerary,
+  transitProgress,
+  transitCaptures,
+}: ReturnType<typeof useNavigationStore.getState>) {
+  return (
+    itinerary && transitAlternativeOrigin(transitProgress, itinerary, Date.now(), transitCaptures)
+  );
+}
+
 /** Querying never mutates the followed journey. Only explicit, guarded adoption can do so. */
 export function TransitAlternativesDialog({
   open,
@@ -57,7 +68,15 @@ export function TransitAlternativesDialog({
   const fmt = useDateTimeFormat();
   const { commands } = useMobileRuntimeContext();
   const trip = useNavigationStore(identity);
-  const [results, setResults] = useState<TripItinerary[]>([]);
+  // A refresh can invalidate the preview without changing the followed plan's identity.
+  const skippedStop = useNavigationStore(({ itinerary, transitProgress, transitCaptures }) =>
+    open && itinerary && transitProgress?.phase === "riding"
+      ? (skippedRideStop(itinerary, transitProgress.currentLegIndex, transitCaptures, "riding")
+          ?.stop ?? null)
+      : null,
+  );
+  const [connections, setConnections] = useState<TripItinerary[]>([]);
+  const results = skippedStop === null ? connections : [];
   const [loading, setLoading] = useState(false);
   const [adopting, setAdopting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,12 +94,12 @@ export function TransitAlternativesDialog({
     if (!open) return;
     const store = useNavigationStore.getState();
     if (!store.itinerary) return;
-    const from = transitAlternativeOrigin(store.transitProgress, store.itinerary, Date.now());
-    setResults([]);
+    const from = originFor(store);
+    setConnections([]);
     setError(null);
     setPreview(from?.preview ? (from.name ?? "") : null);
     if (!from) {
-      setError("transitAlternativesNeedLocation");
+      if (skippedStop === null) setError("transitAlternativesNeedLocation");
       setLoading(false);
       return;
     }
@@ -111,7 +130,7 @@ export function TransitAlternativesDialog({
     )
       .then((env) => {
         if (!run.controller.signal.aborted && identity() === identity(run.trip))
-          setResults((env.data?.itineraries ?? []).filter(hasRide).slice(0, 5));
+          setConnections((env.data?.itineraries ?? []).filter(hasRide).slice(0, 5));
       })
       .catch(() => {
         if (!run.controller.signal.aborted) setError("transitAlternativesFailed");
@@ -123,13 +142,11 @@ export function TransitAlternativesDialog({
       run.controller.abort();
       if (flight.current === run) flight.current = null;
     };
-  }, [open, trip, nonce, locale]);
+  }, [open, trip, nonce, locale, skippedStop]);
   const adopt = async (next: TripItinerary) => {
     const run = flight.current;
     const store = useNavigationStore.getState();
-    const current = store.itinerary
-      ? transitAlternativeOrigin(store.transitProgress, store.itinerary, Date.now())
-      : null;
+    const current = originFor(store);
     if (
       !run ||
       run.controller.signal.aborted ||
@@ -158,9 +175,7 @@ export function TransitAlternativesDialog({
       if (!built.ok) throw Error("capture");
       if (run.controller.signal.aborted || identity() !== identity(run.trip)) return;
       const latest = useNavigationStore.getState();
-      const latestOrigin = latest.itinerary
-        ? transitAlternativeOrigin(latest.transitProgress, latest.itinerary, Date.now())
-        : null;
+      const latestOrigin = originFor(latest);
       if (
         !latestOrigin ||
         latestOrigin.preview ||
@@ -190,24 +205,28 @@ export function TransitAlternativesDialog({
     >
       <DialogTitle>{t("findTransitAlternatives")}</DialogTitle>
       <DialogContent dividers sx={{ bgcolor: "background.default" }}>
-        <Typography variant="body2" sx={{ mb: 2 }}>
-          {t("transitAlternativesKeepJourney")}
-        </Typography>
-        {preview !== null && (
+        {skippedStop !== null ? (
+          <Alert severity="warning">{t("transitAlternativesSkipped", { stop: skippedStop })}</Alert>
+        ) : (
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            {t("transitAlternativesKeepJourney")}
+          </Typography>
+        )}
+        {preview !== null && skippedStop === null && (
           <Alert severity="info" sx={{ mb: 2 }}>
             {t("transitAlternativesPreview", { stop: preview })}
           </Alert>
         )}
-        {error && (
+        {error && skippedStop === null && (
           <Alert severity="warning" sx={{ mb: 2 }}>
             {t(error)}
           </Alert>
         )}
-        {loading ? (
+        {loading && skippedStop === null ? (
           <Box sx={{ display: "flex", justifyContent: "center", p: 3 }}>
             <CircularProgress aria-label={t("findingTransitAlternatives")} />
           </Box>
-        ) : results.length === 0 && !error ? (
+        ) : results.length === 0 && !error && skippedStop === null ? (
           <Typography>{t("transitAlternativesEmpty")}</Typography>
         ) : null}
         {results.map((trip, index) => {
@@ -292,13 +311,15 @@ export function TransitAlternativesDialog({
         })}
       </DialogContent>
       <DialogActions>
-        <Button
-          startIcon={<RefreshIcon />}
-          disabled={loading || adopting}
-          onClick={() => setNonce((n) => n + 1)}
-        >
-          {t("refreshTransitAlternatives")}
-        </Button>
+        {skippedStop === null && (
+          <Button
+            startIcon={<RefreshIcon />}
+            disabled={loading || adopting}
+            onClick={() => setNonce((n) => n + 1)}
+          >
+            {t("refreshTransitAlternatives")}
+          </Button>
+        )}
         <Button disabled={adopting} onClick={onClose}>
           {t("closeTransitAlternatives")}
         </Button>

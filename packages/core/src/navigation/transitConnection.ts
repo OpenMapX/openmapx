@@ -69,6 +69,13 @@ export function nextTransferFor(legs: TripLeg[], currentIndex: number): TransitT
 
 type LiveItinerary = Pick<TripItinerary, "legs"> & ItineraryDates;
 
+/** The leg where the rider leaves the vehicle, including any changes of line on board. */
+export function alightLegIndex(legs: readonly TripLeg[], index: number): number {
+  let end = index;
+  while (continuingRideFor(legs, end)) end++;
+  return end;
+}
+
 /** Only the stops where the rider boards and leaves matter, even on a through train. */
 export function skippedRideStop(
   itinerary: LiveItinerary,
@@ -91,8 +98,7 @@ export function skippedRideStop(
       line: first.route?.shortName || first.route?.longName || "",
     };
   }
-  let end = legIndex;
-  while (continuingRideFor(legs, end)) end++;
+  const end = alightLegIndex(legs, legIndex);
   const last = legs[end];
   if (!last) return null;
   const arrival = selectLegPlatform(itinerary, last, end, captures, "arrival");
