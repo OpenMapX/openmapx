@@ -134,6 +134,46 @@ async function failure(task: () => Promise<unknown>): Promise<Error> {
 }
 
 describe("LocalPmtilesReader", () => {
+  it.each(["header", "root", "leaf"] as const)(
+    "shares an in-flight %s read and retries it on the next request after a storage failure",
+    async (part) => {
+      const tileData = new Uint8Array([0x1a, 0x00]);
+      const file = fixture({
+        tileData,
+        tileCompression: 1,
+        leafEntries: [{ tileId: 0, offset: 0, length: tileData.byteLength, runLength: 1 }],
+      });
+      const { read } = file;
+      const header = new DataView((await read(0, 127)).buffer);
+      const offsets = {
+        header: 0,
+        root: Number(header.getBigUint64(8, true)),
+        leaf: Number(header.getBigUint64(40, true)),
+      };
+      const target = offsets[part];
+      const reads: number[] = [];
+      file.read = async (offset, length) => {
+        const fail = offset === target && !reads.includes(offset);
+        reads.push(offset);
+        if (fail) throw new Error("storage interrupted");
+        return read(offset, length);
+      };
+
+      const reader = new LocalPmtilesReader(file);
+      const tile = () => reader.tile(0, 0, 0);
+      const errors = await Promise.all([failure(tile), failure(tile)]);
+      expect(errors.map((error) => error.message)).toEqual([
+        "storage interrupted",
+        "storage interrupted",
+      ]);
+      expect(await tile()).toEqual(tileData);
+      expect(await tile()).toEqual(tileData);
+      for (const offset of Object.values(offsets)) {
+        expect(reads.filter((start) => start === offset)).toHaveLength(offset === target ? 2 : 1);
+      }
+    },
+  );
+
   it("decodes metadata using the header's PMTiles internal compression", async () => {
     const reader = new LocalPmtilesReader(fixture({ metadata: { name: "OpenMapX", minzoom: 0 } }));
 
