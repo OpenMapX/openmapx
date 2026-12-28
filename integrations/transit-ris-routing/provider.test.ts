@@ -1,3 +1,4 @@
+import { itineraryTransferRisk, onwardConnection } from "@openmapx/core/navigation";
 import {
   type FakeHttpClient,
   type FakeHttpRequest,
@@ -75,6 +76,7 @@ describe("mapLeg", () => {
 
     expect(leg).toMatchObject({
       mode: "walking",
+      durationSeconds: 300,
       startTime: "2026-03-10T10:00:00Z",
       endTime: "2026-03-10T10:05:00Z",
       from: { name: "A", lat: 50, lng: 6 },
@@ -229,6 +231,36 @@ describe("mapTrip", () => {
     });
     expect(itinerary?.duration).toBe(93600);
     expect(itinerary?.walkDistance).toBe(84);
+  });
+
+  it("counts a stated walk against a change without treating the whole gap as walking", () => {
+    const change = (duration?: string) =>
+      mapTrip({
+        legs: [
+          {
+            type: "JOURNEY",
+            departure: at("2026-03-10T10:00:00Z"),
+            arrival: at("2026-03-10T10:30:00Z"),
+            transport: { line: "RE5" },
+          },
+          { type: "WALK", duration },
+          {
+            type: "JOURNEY",
+            departure: at("2026-03-10T10:34:00Z"),
+            arrival: at("2026-03-10T10:55:00Z"),
+            transport: { line: "RE6" },
+          },
+        ],
+      });
+
+    const legs = change("PT5M")?.legs ?? [];
+    expect(itineraryTransferRisk(legs)).toEqual({ level: "missed", bufferSeconds: -60 });
+    expect(onwardConnection({ legs }, [], 0)?.risk.level).toBe("missed");
+
+    const untimed = change();
+    expect(untimed?.legs).toHaveLength(3);
+    expect(untimed?.legs[1]?.durationSeconds).toBeUndefined();
+    expect(itineraryTransferRisk(untimed?.legs ?? [])).toBeNull();
   });
 
   it("places and times walking legs from the request, their neighbours and their duration", () => {

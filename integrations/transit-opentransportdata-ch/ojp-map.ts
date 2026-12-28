@@ -443,6 +443,8 @@ function mapOjpTripLeg(
     ...(cancelled ? { cancelled: true } : {}),
     alightNameSuffix: leg.alightCall?.nameSuffix,
     boardNameSuffix: leg.boardCall?.nameSuffix,
+    durationSeconds:
+      leg.kind === "timed" ? undefined : (leg.walkDurationSeconds ?? leg.durationSeconds),
     endTime,
     formation: mapOjpFormation(leg.service?.datedTrainNumberRefs),
     from: {

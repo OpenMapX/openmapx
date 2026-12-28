@@ -186,6 +186,7 @@ fragment JourneyCallFields on EstimatedCall {
 fragment TripLegFields on Leg {
   mode
   ride
+  duration
   expectedStartTime
   expectedEndTime
   distance

@@ -4,6 +4,7 @@ import {
   parseProviderPayload,
   parseProviderRecords,
 } from "@openmapx/integration-framework";
+import { elapsedSecondsBetween } from "@openmapx/mobility-core/duration";
 import type {
   Departure,
   TransitStop,
@@ -502,6 +503,7 @@ function walkingLeg(from: StopPlace, to: StopPlace, startTime: string, endTime: 
     mode: "walking",
     startTime,
     endTime,
+    durationSeconds: elapsedSecondsBetween(startTime, endTime),
     from,
     to,
     geometry: {

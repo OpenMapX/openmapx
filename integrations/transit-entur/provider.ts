@@ -590,6 +590,8 @@ function normalizeTripLeg(leg: TripLegFieldsFragment): TripLeg | null {
     mode: leg.ride ? (toTransportMode(leg.mode) ?? "other") : "walking",
     startTime: leg.expectedStartTime,
     endTime: leg.expectedEndTime,
+    durationSeconds:
+      !leg.ride && Number.isFinite(leg.duration) && leg.duration >= 0 ? leg.duration : undefined,
     from: {
       name: leg.fromPlace?.name ?? "",
       lat: fromLatitude,

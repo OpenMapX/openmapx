@@ -13,6 +13,7 @@ import {
   parseProviderPayload,
   parseProviderRecords,
 } from "@openmapx/integration-framework";
+import { elapsedSecondsBetween } from "@openmapx/mobility-core/duration";
 import { upstreamDataAsOf } from "@openmapx/mobility-core/freshness";
 import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type {
@@ -115,6 +116,8 @@ interface FptfLeg {
   plannedArrival?: string | null;
   line?: FptfLine | null;
   walking?: boolean | null;
+  transfer?: boolean;
+  checkin?: boolean;
   distance?: number | null;
   tripId?: string | null;
   stopovers?: FptfStopover[] | null;
@@ -494,6 +497,12 @@ function legToTripLeg(leg: FptfLeg, entry: RegistryEntry): TripLeg | null {
     mode,
     startTime: leg.departure ?? leg.plannedDeparture ?? "",
     endTime: leg.arrival ?? leg.plannedArrival ?? "",
+    // hafas-client also marks transfers and check-ins as walking.
+    durationSeconds:
+      leg.walking === true && !leg.transfer && !leg.checkin
+        ? (elapsedSecondsBetween(leg.departure, leg.arrival) ??
+          elapsedSecondsBetween(leg.plannedDeparture, leg.plannedArrival))
+        : undefined,
     from: {
       name: leg.origin?.name ?? "",
       lat: fromLat,

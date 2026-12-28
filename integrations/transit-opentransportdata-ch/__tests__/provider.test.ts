@@ -933,6 +933,7 @@ describe("transit-opentransportdata-ch provider", () => {
     );
     const itinerary = nth(plan?.itineraries ?? [], 0);
     expect(itinerary.walkDistance).toBe(250);
+    expect(itinerary.legs[0]?.durationSeconds).toBe(180);
     expect(itinerary.legs[1]).toEqual(
       expect.objectContaining({
         alightNameSuffix: "Gleis 3",
@@ -1674,7 +1675,7 @@ it("does not let a delayed shared observation overwrite newer local data", async
   expect((await second.getRoute("otdch:ojp:91006:H"))?.shortName).toBe("IC99");
 });
 
-describe("OJP cancellations without a GTFS-RT update", () => {
+describe("OJP without a GTFS-RT update", () => {
   function serveOjp(rewrite: { stopEvent?: string; trip?: string; tripInfo?: string }) {
     const defaultImpl = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
@@ -1697,6 +1698,25 @@ describe("OJP cancellations without a GTFS-RT update", () => {
       return defaultImpl(input, init);
     });
   }
+
+  it("counts only the walk when a transfer includes a buffer", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      trip: TRIP_RESPONSE_XML.replaceAll("ContinuousLeg", "TransferLeg").replace(
+        "<Length>250</Length>",
+        "<WalkDuration>PT2M</WalkDuration><BufferTime>PT1M</BufferTime>",
+      ),
+    });
+    const plan = await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      departureTime: "2025-02-03T14:45:00Z",
+    });
+    expect(plan?.itineraries[0]?.legs[0]).toMatchObject({
+      durationSeconds: 120,
+      intermodal: { durationSeconds: 180, bufferTimeSeconds: 60 },
+    });
+  });
 
   it("names where an arriving service comes from", async () => {
     const provider = await loadProvider();
