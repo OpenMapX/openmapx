@@ -139,6 +139,14 @@ describe("rewriteHostedFeedProxy", () => {
     expect(result.text).toContain("other:\n  proxy: https://rt.triptix.tech");
   });
 
+  it("trims only trailing slashes and whitespace from both proxy targets", () => {
+    const config =
+      "gbfs:\n  proxy: https://rt.triptix.tech\n  url: https://rt.triptix.tech/feed/one\n";
+    const proxy = "https://local.example/region//proxy";
+    const result = rewriteHostedFeedProxy(config, `  ${proxy}///  `);
+    expect(result.text).toBe(`gbfs:\n  proxy: ${proxy}\n  url: ${proxy}/feed/one\n`);
+  });
+
   it("preserves nested proxies, CRLF and feed-id scoping", () => {
     const config = [
       "gbfs:",

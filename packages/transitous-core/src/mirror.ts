@@ -122,7 +122,10 @@ export function rewriteHostedFeedProxy(
   feedProxyUrl: string,
   feedIds?: ReadonlySet<string>,
 ): { text: string; counts: HostedFeedProxyRewriteCounts } {
-  const target = feedProxyUrl.trim().replace(/\/+$/, "");
+  const trimmed = feedProxyUrl.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === "/") end--;
+  const target = trimmed.slice(0, end);
   let realtimeUrls = 0;
   let text = configText.replace(RT_FEED_URL_RE, (match, rawId: string) => {
     if (feedIds) {
