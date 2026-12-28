@@ -7,6 +7,7 @@ import {
   MOBILE_PROTOCOL_UNSUPPORTED,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
+import { TWO_FACTOR_REQUIRED } from "@openmapx/core/server-api";
 import type {
   FastifyBaseLogger,
   FastifyError,
@@ -417,13 +418,16 @@ export function uniformErrorHandler(
       .send({ error: "Internal Server Error" });
   }
   const message = readField(error, "message");
-  return reply
-    .status(statusCode)
-    .send({ error: typeof message === "string" ? message : "Request failed" });
+  const code = readField(error, "code");
+  return reply.status(statusCode).send({
+    error: typeof message === "string" ? message : "Request failed",
+    // The web app acts on this code. Others, such as Fastify's own, are not part of the API.
+    ...(code === TWO_FACTOR_REQUIRED ? { code } : {}),
+  });
 }
 
 /** `error[key]`, or undefined when reading it throws. */
-function readField(error: unknown, key: "statusCode" | "message"): unknown {
+function readField(error: unknown, key: "statusCode" | "message" | "code"): unknown {
   try {
     return (error as Record<string, unknown> | null)?.[key];
   } catch {

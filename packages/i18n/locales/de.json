@@ -8334,6 +8334,10 @@
     "invalidArchivesMore": "Ungültige Archive — {archives}; +{hidden, number} weitere",
     "fieldInvalidFormat": "{field} hat ein ungültiges Format",
     "fieldInvalidJson": "{field} muss gültiges JSON sein",
+    "signInRequired": {
+      "title": "Zweiter Faktor erforderlich",
+      "body": "Dieses Konto nutzt die Zwei-Faktor-Authentifizierung. Für die Verwaltung ist eine neue Anmeldung mit Passwort und zweitem Faktor oder mit einem Passkey nötig. Eine Anmeldung über einen anderen Dienst wie OpenStreetMap reicht nicht aus."
+    },
     "accountErrors": {
       "mailRateLimited": "Zu viele E-Mail-Anfragen. Warten Sie eine Stunde, bevor Sie eine weitere anfordern.",
       "emailChanged": "Die E-Mail-Adresse dieses Kontos hat sich geändert. Aktualisieren Sie die Ansicht und bestätigen Sie die aktuelle Adresse.",

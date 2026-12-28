@@ -1,3 +1,4 @@
+import { TWO_FACTOR_REQUIRED } from "@openmapx/core/server-api";
 import { httpError } from "@openmapx/integration-framework";
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyRequest } from "fastify";
@@ -54,10 +55,11 @@ export async function requireAdmin(
   roles: string[] = ["admin"],
 ): Promise<AdminSession> {
   const r = await resolveAdmin(request, roles);
+  if ("message" in r) throw Object.assign(httpError(403, r.message), { code: TWO_FACTOR_REQUIRED });
   if ("error" in r) {
     throw r.error === 401
       ? httpError(401, "Authentication required")
-      : httpError(403, "message" in r ? r.message : "Admin access required");
+      : httpError(403, "Admin access required");
   }
   return r.session;
 }
