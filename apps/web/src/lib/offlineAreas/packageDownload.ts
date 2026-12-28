@@ -9,6 +9,7 @@ import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./package
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
+  OfflineArchiveFile,
   OfflinePackageDownloadProgress,
   OfflinePackageRecord,
   OfflinePackageStorage,
@@ -255,26 +256,36 @@ async function downloadOfflinePackageImpl(
     byteLength: manifest.archive.byteLength,
     retry: record.verifiedPrefixBytes > 0,
   });
-  const file = await storage.openPartial(manifest.packageId);
-  const existingSize = await file.size();
-  let prefix = Math.min(record.verifiedPrefixBytes, existingSize, manifest.archive.byteLength);
-  if (existingSize !== prefix || prefix !== record.verifiedPrefixBytes) {
-    await file.truncate(prefix);
-    record.verifiedPrefixBytes = prefix;
-    record.bytesReceived = prefix;
-  }
-  if (prefix > 0) {
-    metric({
-      event: "resume",
-      packageId: manifest.packageId,
-      status: "started",
-      byteLength: manifest.archive.byteLength,
-      retry: true,
-    });
-  }
-  attemptStartBytes = prefix;
+  let file: OfflineArchiveFile | undefined;
+  let pendingBytes = 0;
+  const flushProgress = async (archive: OfflineArchiveFile) => {
+    // Closing an OPFS writer can fail and leave the next flush with no
+    // writer. Only count these bytes if this flush succeeds.
+    const bytes = pendingBytes;
+    pendingBytes = 0;
+    await archive.flush();
+    record.verifiedPrefixBytes += bytes;
+    record.bytesReceived = record.verifiedPrefixBytes;
+  };
 
   try {
+    file = await storage.openPartial(manifest.packageId);
+    const existingSize = await file.size();
+    let prefix = Math.min(record.verifiedPrefixBytes, existingSize, manifest.archive.byteLength);
+    record.verifiedPrefixBytes = prefix;
+    record.bytesReceived = prefix;
+    attemptStartBytes = prefix;
+    if (existingSize !== prefix) await file.truncate(prefix);
+    if (prefix > 0) {
+      metric({
+        event: "resume",
+        packageId: manifest.packageId,
+        status: "started",
+        byteLength: manifest.archive.byteLength,
+        retry: true,
+      });
+    }
+
     const estimate = await storage.estimate();
     const remainingArchiveBytes = manifest.archive.byteLength - prefix;
     if (estimate.available !== undefined && estimate.available < remainingArchiveBytes) {
@@ -284,8 +295,6 @@ async function downloadOfflinePackageImpl(
       );
     }
     let hash = await hashPrefix(file, prefix);
-    record.bytesReceived = prefix;
-    record.verifiedPrefixBytes = prefix;
     if (prefix < manifest.archive.byteLength) {
       let response = await api.openArchive(
         manifest.packageId,
@@ -303,11 +312,11 @@ async function downloadOfflinePackageImpl(
       if (prefix > 0 && !resumeAccepted && [200, 206, 416].includes(response.status)) {
         await response.body?.cancel();
         await file.truncate(0);
-        await file.flush();
         prefix = 0;
         record.bytesReceived = 0;
         record.verifiedPrefixBytes = 0;
         attemptStartBytes = 0;
+        await file.flush();
         await storage.put(record);
         hash = sha256.create();
         response = await api.openArchive(manifest.packageId, undefined, options.signal);
@@ -330,7 +339,6 @@ async function downloadOfflinePackageImpl(
       }
 
       let lastPersistedAt = Date.now();
-      let lastPersistedBytes = prefix;
       report("downloading", startedAt);
       if (!response.body) throw new Error("offline package archive response has no body");
       const reader = response.body.getReader();
@@ -340,28 +348,35 @@ async function downloadOfflinePackageImpl(
           const item = await reader.read();
           if (item.done) break;
           const chunk = item.value instanceof Uint8Array ? item.value : new Uint8Array(item.value);
+          if (
+            record.bytesReceived + pendingBytes + chunk.byteLength >
+            manifest.archive.byteLength
+          ) {
+            throw new Error("offline package archive length mismatch");
+          }
           await file.append(chunk);
           hash.update(chunk);
-          record.bytesReceived += chunk.byteLength;
-          record.verifiedPrefixBytes = record.bytesReceived;
+          pendingBytes += chunk.byteLength;
           if (
-            record.bytesReceived - lastPersistedBytes >= PROGRESS_BYTES ||
+            pendingBytes >= PROGRESS_BYTES ||
             Date.now() - lastPersistedAt >= PROGRESS_INTERVAL_MS
           ) {
-            await file.flush();
+            await flushProgress(file);
             record.status = "downloading";
             record.updatedAt = Date.now();
             await storage.put(record);
-            lastPersistedBytes = record.bytesReceived;
             lastPersistedAt = Date.now();
             report("downloading", startedAt);
           }
         }
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
       } finally {
         reader.releaseLock();
       }
     }
-    await file.flush();
+    await flushProgress(file);
     if (record.bytesReceived !== manifest.archive.byteLength) {
       throw new Error("offline package archive length mismatch");
     }
@@ -413,12 +428,10 @@ async function downloadOfflinePackageImpl(
     report("ready", startedAt);
     return record;
   } catch (error) {
-    try {
-      await file.flush();
-    } catch {
-      // Preserve the last successfully persisted prefix below.
+    if (file) {
+      if (pendingBytes > 0) await flushProgress(file).catch(() => {});
+      await file.close().catch(() => {});
     }
-    await file.close().catch(() => {});
     const code = offlineErrorCode(error);
     const message = errorMessage(error);
     if (isAbort(error)) {
