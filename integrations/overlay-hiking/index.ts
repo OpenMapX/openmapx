@@ -17,15 +17,45 @@ const CACHE_TTL_LONG = 3600;
 
 import manifest from "./manifest.json";
 
-export function classifyShelterType(rawType: string): string {
-  const t = rawType.toLowerCase();
-  if (t.includes("cabane") || t.includes("bivouac") || t.includes("abri")) return "cabane";
-  if (t.includes("refuge") || t.includes("gardé")) return "refuge";
-  if (t.includes("gîte") || t.includes("gite")) return "gite";
-  if (t.includes("eau") || t.includes("water") || t.includes("source")) return "pt_eau";
-  if (t.includes("passage") || t.includes("col") || t.includes("pass")) return "pt_passage";
-  if (t.includes("hut") || t.includes("shelter")) return "cabane";
-  return "cabane";
+/**
+ * The kinds of point on Refuges.info that the map shows, by the source's type
+ * id. Missing on purpose is 28, a building still to be looked at: nearly all of
+ * them have turned out to be unusable.
+ */
+const SHELTER_TYPES: Record<number, string> = {
+  3: "pt_passage",
+  7: "cabane",
+  9: "gite",
+  10: "refuge",
+  23: "pt_eau",
+  29: "abri",
+};
+
+interface RefugesInfoPoint {
+  type: string;
+  id: number;
+  properties: {
+    nom: string;
+    type?: { id: number };
+    coord?: { alt: number };
+    /** An empty list when the source does not know. */
+    etat?: { valeur: string } | [] | null;
+    /** Places to sleep. Without a name the figure means nothing for this kind of point. */
+    places?: { nom: string; valeur: number | null };
+    lien: string;
+  };
+  geometry: { type: string; coordinates: [number, number] };
+}
+
+/** What the source says about a point's condition; nothing for one in normal use. */
+function shelterStatus({ etat }: RefugesInfoPoint["properties"]): string | undefined {
+  const state = etat && "valeur" in etat ? etat.valeur : "";
+  if (/^(?:Détruit|Tari)/.test(state)) return "gone";
+  if (state.startsWith("Fermé")) return "closed";
+  if (state.startsWith("Clés")) return "collectKey";
+  if (state.startsWith("Ouverture sur contact")) return "onRequest";
+  if (state === "Débit intermittent") return "intermittent";
+  return undefined;
 }
 
 export function setup(ctx: IntegrationContext): void {
@@ -179,54 +209,38 @@ export function setup(ctx: IntegrationContext): void {
       const writer = await captureCacheWriter(ctx.cache);
 
       const bbox = `${west},${south},${east},${north}`;
-      let url = `https://www.refuges.info/api/bbox?bbox=${bbox}&format=geojson&detail=simple&nb_points=200`;
+      let url = `https://www.refuges.info/api/bbox?bbox=${bbox}&format=geojson&detail=simple&nb_points=all`;
       if (typeFilter) {
         url += `&type_points=${encodeURIComponent(typeFilter)}`;
       }
 
-      const raw = await fetchJson<{
-        features: Array<{
-          type: string;
-          id: number;
-          properties: {
-            nom: string;
-            type: { valeur: string } | string;
-            coord: { alt: number };
-            places: { valeur: number } | number;
-          };
-          geometry: { type: string; coordinates: [number, number] };
-        }>;
-      }>(url, {
+      const raw = await fetchJson<{ features: RefugesInfoPoint[] }>(url, {
         errorMessage: ({ status }) => `Refuges.info returned ${status}`,
       });
+      const attributions = serializeContributors(
+        manifest.dataSources
+          .filter((s) => s.sourceId === "refuges-info")
+          .map(dataSourceToAttribution),
+      );
 
       const result = {
         type: "FeatureCollection",
-        features: (raw.features ?? []).map((f) => {
-          const propType = f.properties.type;
-          const rawType =
-            propType != null && typeof propType === "object"
-              ? ((propType as { valeur: string }).valeur ?? "")
-              : String(propType ?? "");
-          const propPlaces = f.properties.places;
-          const rawPlaces =
-            propPlaces != null && typeof propPlaces === "object"
-              ? (propPlaces as { valeur: number }).valeur
-              : Number(propPlaces ?? 0);
+        features: (raw.features ?? []).flatMap(({ id, geometry, properties }) => {
+          const type = SHELTER_TYPES[properties.type?.id ?? 0];
+          const status = shelterStatus(properties);
+          if (!type || status === "gone") return [];
           return {
             type: "Feature",
-            geometry: f.geometry,
+            geometry,
             properties: {
-              id: f.id,
-              _mapAttributions: serializeContributors(
-                manifest.dataSources
-                  .filter((s) => s.sourceId === "refuges-info")
-                  .map(dataSourceToAttribution),
-              ),
-              name: f.properties.nom ?? "",
-              type: classifyShelterType(rawType),
-              altitude: f.properties.coord?.alt ?? null,
-              capacity: rawPlaces || null,
+              id,
+              _mapAttributions: attributions,
+              name: properties.nom,
+              type,
+              status,
+              altitude: properties.coord?.alt,
+              capacity: (properties.places?.nom && properties.places.valeur) || null,
+              url: properties.lien,
             },
           };
         }),
