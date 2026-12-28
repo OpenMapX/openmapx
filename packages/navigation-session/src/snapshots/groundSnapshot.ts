@@ -19,8 +19,10 @@ import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
  * Neither carries the raw last fix. The page needs the *snapped* position to
  * draw a puck on a route, and it is already inside `progress`; the raw
  * coordinate adds nothing it can use and is the most sensitive value the session
- * holds. The original journey returns to the page for the arrival handoff.
- * Live reroute points and engine options stay with the session.
+ * holds. Only off the route does `progress` tell where the traveller really is,
+ * as the puck then belongs there. The original journey returns to the page for
+ * the arrival handoff. Live reroute points and engine options stay with the
+ * session.
  *
  * Values are shared with the session rather than copied: a committed session
  * never changes, and a route that is the same object is the same route. The

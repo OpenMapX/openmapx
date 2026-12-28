@@ -63,12 +63,17 @@ describe("privacy browser supplement", () => {
       updatedAtMs: now,
       expiresAtMs: now + 60_000,
     });
+    session.payload.progress = { strayed: { coords: [8.7, 50.1], heading: 90 } };
     kept.trip = { ownerId: "me", session };
     const exportFor = async (id: string, isPending = false) => {
       auth.current = { data: { user: { id } }, isPending };
       return (await collectPrivacyDeviceData()).activeNavigation;
     };
-    await expect(exportFor("me")).resolves.toMatchObject({ kind: "ground", status: "active" });
+    await expect(exportFor("me")).resolves.toMatchObject({
+      kind: "ground",
+      status: "active",
+      trip: { progress: { strayed: { coordinates: [8.7, 50.1], heading: 90 } } },
+    });
     await expect(exportFor("you")).resolves.toBeNull();
     await expect(exportFor("me", true)).resolves.toBeNull();
   });

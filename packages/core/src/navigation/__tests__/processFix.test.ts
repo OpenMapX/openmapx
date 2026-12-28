@@ -295,6 +295,24 @@ describe("processFix", () => {
     expect(rerouteFlags.some(Boolean)).toBe(true);
   });
 
+  it("tells where the traveller really is only while off the route", () => {
+    const at = (coords: LngLat, timestampMs: number, state = emptyState) =>
+      processFix(route, { coords, accuracy: 5, speed: 10, timestampMs }, state, opts);
+    const first = at([0.001, 0.0001], 0);
+    expect(first.progress).not.toHaveProperty("strayed");
+
+    const beside = at([0.001, 0.002], 1_000, first.nextState);
+    expect(beside.progress).toMatchObject({
+      snapped: [0.001, expect.closeTo(0)],
+      strayed: { coords: [0.001, 0.002] },
+    });
+    // North, as from the last position to this one, and not east like the road.
+    expect(beside.progress?.strayed?.heading).toBeCloseTo(0);
+
+    const back = at([0.0011, 0], 2_000, beside.nextState);
+    expect(back.progress).not.toHaveProperty("strayed");
+  });
+
   it("suppresses voice cues while off the route (phantom distance)", () => {
     // ~222 m north of the start: off the route, but it snaps to the start so the
     // distance-to-maneuver would otherwise be in voice-cue range.
