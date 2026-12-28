@@ -17,21 +17,16 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorKey } from "@openmapx/mobility-core/contributors";
 import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
-import { type JSX, useState } from "react";
+import { type JSX, useContext, useState } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import {
-  creditHref,
-  creditLabel,
-  dedupeCreditsForDisplay,
-  linkPlainNotice,
-} from "@/lib/attributionCredits";
+import { creditLabel, dedupeCreditsForDisplay, linkPlainNotice } from "@/lib/attributionCredits";
 import { useAttributionLabels } from "@/lib/attributionLabels";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
 import { AttributionRow } from "./AttributionRow";
-import { useGroupedAttributionDetails } from "./attributionGroupContext";
-import { canSharePlaceNotice } from "./placeListNotices";
+import { AttributionGroupContext, useGroupedAttributionDetails } from "./attributionGroupContext";
+import { canShareNotice } from "./sharedNotices";
 
 /**
  * Visual variant for the AttributionStrip.
@@ -39,8 +34,9 @@ import { canSharePlaceNotice } from "./placeListNotices";
  * - `inline`: small chips inline with surrounding text (~11px, muted).
  * - `panel-header`: top of a panel, with optional label and a divider underneath.
  * - `plain`: wrapping linked text for compact result headers.
+ * - `widget`: in a two-column grid, put the details icon beside the reading and notices across the next row.
  */
-export type AttributionStripVariant = "inline" | "panel-header" | "plain";
+export type AttributionStripVariant = "inline" | "panel-header" | "plain" | "widget";
 
 export interface AttributionStripProps {
   /** Attributions to render, typically from MobilityResult.attributions. */
@@ -49,11 +45,7 @@ export interface AttributionStripProps {
   variant?: AttributionStripVariant;
   /** Optional visible label for `panel-header` and accessible label for `plain`. */
   label?: string;
-  /**
-   * When true (default), each chip is a link:
-   *   - Prefer the attribution's own `url` (canonical homepage / data portal)
-   *   - Fall back to the in-app `/licenses` page anchored to this sourceId.
-   */
+  /** Link to a safe source URL when supplied. Credits always opens the captured terms. */
   navigable?: boolean;
   /**
    * Limits eligible optional provenance chips; mandatory notices always render.
@@ -121,11 +113,18 @@ export function AttributionStrip({
     ? mergeAttributionDetails([...group.details, ...additionalDetails])
     : group.details;
   const allLogos = [...logos, ...additionalLogos];
+  const owner = useContext(AttributionGroupContext);
+  const contentGroup = surface === "content" ? owner : null;
+  const scope = contentGroup?.shareNotices ?? (contentGroup && placeList ? "place" : undefined);
+  // Compare only visible wording here. The footer checks all details, including
+  // optional acknowledgements, before deferring to a map's disclosure.
+  const candidates = scope ? presentations.filter((entry) => entry.visibleHtml) : [];
   const shared =
-    placeList && surface === "content" && provenanceDisplay === "details" && !keepVisibleWithContent
-      ? presentations.filter(
+    scope && provenanceDisplay === "details" && !keepVisibleWithContent
+      ? candidates.filter(
           (entry) =>
-            canSharePlaceNotice(entry) && !resolveAttributionLogos(entry.logos, resolveLogo).length,
+            canShareNotice(entry, scope) &&
+            !resolveAttributionLogos(entry.logos, resolveLogo).length,
         )
       : [];
   const { grouped } = useGroupedAttributionDetails(
@@ -133,32 +132,40 @@ export function AttributionStrip({
       entries,
       logos: allLogos,
       ...(shared.length && {
-        listNotices: shared.map((entry) => entry.visibleHtml),
+        sharedNotices: shared.map((entry) => entry.visibleHtml),
         mapEligible:
-          shared.length === presentations.length &&
+          shared.length === candidates.length &&
           !additionalDetails.length &&
           !additionalLogos.length,
       }),
     },
-    surface === "content",
+    contentGroup,
   );
   if (!entries.length && !resolveAttributionLogos(allLogos, resolveLogo).length) return null;
   if (provenanceDisplay === "details") {
     const delegated = grouped && shared.length > 0;
-    if (delegated && shared.length === presentations.length) return null;
+    if (delegated && shared.length === candidates.length) return null;
     const notices = delegated
       ? projectAttributionPresentations(presentations.filter((entry) => !shared.includes(entry)))
           .visible
       : group.visible;
+    const widget = variant === "widget";
+    const action = grouped ? null : (
+      <AttributionDetails entries={entries} logos={allLogos} iconOnly={widget} />
+    );
     return (
-      <AttributionRow
-        notices={notices}
-        color={color}
-        label={label}
-        inset={inset ?? isPanelHeader}
-        divider={divider}
-        action={grouped ? null : <AttributionDetails entries={entries} logos={allLogos} />}
-      />
+      <>
+        {widget && action}
+        <AttributionRow
+          notices={notices}
+          color={color}
+          label={label}
+          inset={inset ?? isPanelHeader}
+          divider={divider}
+          action={widget ? null : action}
+          sx={widget ? { gridColumn: "1 / -1", typography: "overline", py: 0 } : undefined}
+        />
+      </>
     );
   }
 
@@ -232,7 +239,7 @@ export function AttributionStrip({
       {visibleItems.map(({ attr, notice, key }, idx) => {
         const mandatory = notice !== undefined;
         const labelText = attr ? creditLabel(attr) : "";
-        const link = attr ? creditHref(attr) : undefined;
+        const link = safeHref(attr?.url);
         const tooltip = (
           <Box
             component="span"
@@ -277,9 +284,9 @@ export function AttributionStrip({
             <Link
               key={key}
               onClick={(event) => event.stopPropagation()}
-              href={link.href}
-              target={link.external ? "_blank" : undefined}
-              rel={link.external ? "noopener noreferrer" : undefined}
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
               underline="always"
               sx={{
                 color: "inherit",

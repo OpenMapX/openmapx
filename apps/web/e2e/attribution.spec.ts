@@ -1,3 +1,4 @@
+import brightSky from "../../../integrations/weather-bright-sky/manifest.json";
 import { DIRECTIONS_URL, expect, test } from "./support";
 
 const sources = [
@@ -187,4 +188,68 @@ test("globe sky attribution follows the rendered texture", async ({ page }) => {
   await map.getByRole("button", { name: "Map credits" }).click();
   const dialog = page.getByRole("dialog", { name: "Map credits" });
   await expect(dialog).toContainText("resized");
+});
+
+test("the weather card fits its linked German credit and source action in two lines", async ({
+  page,
+}) => {
+  await page
+    .context()
+    .addCookies([{ name: "NEXT_LOCALE", value: "de", url: "http://127.0.0.1:4311" }]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const provider = brightSky.dataSources[0];
+  if (!provider) throw new Error("Missing Bright Sky fixture");
+  await page.route("**/api/integrations/weather/current**", (route) =>
+    route.fulfill({
+      json: {
+        source: provider.sourceId,
+        contributors: [
+          {
+            sourceId: provider.sourceId,
+            name: provider.name,
+            url: provider.url,
+            licensing: provider.licensing,
+            attributionText: provider.attribution,
+            modified: true,
+          },
+        ],
+        location: [13.4, 52.5],
+        current: {
+          temperature: 6,
+          windSpeed: 22,
+          windDirection: 225,
+          humidity: 97,
+          weatherCode: 63,
+          isDay: true,
+          time: "2026-06-01T12:00:00Z",
+        },
+      },
+    }),
+  );
+  await page.goto("/?map=52.52,13.4,12,0,0");
+  const source = page.getByRole("link", { name: "Deutscher Wetterdienst" });
+  const card = page.locator(".MuiPaper-root").filter({ has: source });
+  await expect(card).toContainText("Daten verändert");
+  await expect(card.getByText("Regen", { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const credits = card.getByRole("button", { name: "Quellen", exact: true });
+  expect(await card.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(56);
+  await expect(credits).toHaveText("");
+  await expect(source).toHaveAttribute("href", "https://www.dwd.de/");
+  await expect(card.getByRole("link", { name: "Bright Sky" })).toHaveAttribute(
+    "href",
+    "https://brightsky.dev/",
+  );
+  const target = await credits.boundingBox();
+  expect(target?.height).toBeGreaterThanOrEqual(24);
+  expect(target?.width).toBeGreaterThanOrEqual(24);
+  await credits.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Quellen" })).toContainText("CC-BY-4.0");
+  await page.keyboard.press("Escape");
+  await expect(credits).toBeFocused();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await expect(source).toBeVisible();
+  expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });

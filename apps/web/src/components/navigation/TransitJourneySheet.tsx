@@ -147,7 +147,7 @@ export function TransitJourneySheet({
   );
   return (
     <Box sx={scroll ? { maxHeight: "56vh", overflowY: "auto" } : undefined}>
-      <AttributionDetailsGroup placement="footer">
+      <AttributionDetailsGroup shareNotices="journey" placement="footer">
         {isTransitLeg && (
           <Box sx={{ px: 2, py: 0.5, "&:empty": { display: "none" } }}>
             <TransitDataStatus

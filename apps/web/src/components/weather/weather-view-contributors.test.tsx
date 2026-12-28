@@ -185,6 +185,7 @@ it("keeps the weather credit below the displayed reading until its replacement a
   response = { ...response, contributors: [] };
   rerender(<WeatherWidget />);
   expect(screen.getByText("20°C")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "attributions" })).toBeNull();
   expect(credit()).toBeNull();
   expect(useMapAttributionStore.getState().byLayer).toEqual({});
 });
@@ -217,7 +218,10 @@ it("links both DWD and Bright Sky beside the reading and keeps full terms in det
     "href",
     "https://brightsky.dev/",
   );
-  fireEvent.click(screen.getByRole("button"));
+  const credits = screen.getByRole("button", { name: "attributions" });
+  expect(credits).toHaveTextContent(/^$/);
+  expect(credits).toHaveAttribute("title", "attributions");
+  fireEvent.click(credits);
   expect(screen.getByRole("dialog")).toHaveTextContent("CC-BY-4.0");
   const presentation = buildAttributionPresentation(nth(response.contributors, 0), "content");
   expect(presentation.fullHtml).toContain("Bright Sky access/passed-through DWD policy terms");
@@ -248,7 +252,8 @@ it.each(["light", "dark"] as const)(
 it("retains the complete MET Norway grants in the associated details", () => {
   setSource(nth(metNorwayManifest.dataSources, 0), true);
   render(<WeatherWidget />);
-  fireEvent.click(screen.getByRole("button"));
+  expect(screen.queryByRole("group", { name: "attributions" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "attributions" }));
   const dialog = screen.getByRole("dialog");
   for (const label of ["MET Norway", "CC-BY-4.0", "NLOD-2.0"])
     expect(dialog).toHaveTextContent(label);

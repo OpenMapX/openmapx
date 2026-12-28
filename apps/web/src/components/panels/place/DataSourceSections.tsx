@@ -178,16 +178,6 @@ export function translateStructuredSection(
   };
 }
 
-function AttributionFooter({ detail }: { detail: DataSourceDetail }) {
-  const captured = detail.contributors ?? [];
-  if (captured.length === 0) return null;
-  return (
-    <Box sx={{ px: 2, py: 1.25 }}>
-      <AttributionStrip attributions={[...captured]} variant="plain" surface="content" />
-    </Box>
-  );
-}
-
 export function pickRentalActionUrl(
   action: NonNullable<NonNullable<DataSourceDetail["actions"]>["primaryRental"]>,
   userAgent: string,
@@ -407,8 +397,7 @@ export function DataSourceSections({ detail, domain }: Props) {
       {/* Park+Ride: list nearby transit lines. Silent when no routes found. */}
       {detail.parkAndRide && <DataSourceNearbyTransit coordinates={detail.coordinates} />}
       {/* Attribution footer */}
-      <Divider sx={{ mx: 2 }} />
-      <AttributionFooter detail={detail} />
+      <AttributionStrip attributions={[...(detail.contributors ?? [])]} inset divider />
     </Box>
   );
 }

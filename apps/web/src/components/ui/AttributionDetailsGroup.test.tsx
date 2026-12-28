@@ -3,12 +3,16 @@ import {
   projectAttributionPresentations,
 } from "@openmapx/core/attribution";
 import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
+import { dataSourceToAttribution } from "@openmapx/mobility-core/contributors";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { memo, StrictMode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
+import { nth } from "@/test";
+import motis from "../../../../../integrations/transit-motis/manifest.json";
+import swiss from "../../../../../integrations/transit-opentransportdata-ch/manifest.json";
 import en from "../../../../../packages/i18n/locales/en.json";
 import { AttributionDetailsGroup } from "./AttributionDetailsGroup";
 import { AttributionStrip } from "./AttributionStrip";
@@ -207,9 +211,12 @@ describe("grouped content credits", () => {
   it("keeps widget-required notices adjacent and shares their details without repeating the notice below", () => {
     render(
       intl(
-        <AttributionDetailsGroup placement="footer">
+        <AttributionDetailsGroup placement="footer" shareNotices="place">
           <section aria-label="Weather">
-            <AttributionStrip attributions={[source]} keepVisibleWithContent />
+            <AttributionStrip
+              attributions={[source, { sourceId: "station", name: "Weather station" }]}
+              keepVisibleWithContent
+            />
           </section>
           <section aria-label="Ordinary section">
             <AttributionStrip attributions={[optional]} />
@@ -221,6 +228,9 @@ describe("grouped content credits", () => {
       within(screen.getByRole("region", { name: "Weather" })).getByText("Required adjacent notice"),
     ).toBeTruthy();
     expect(screen.getAllByText("Required adjacent notice")).toHaveLength(1);
+    expect(
+      within(screen.getByRole("region", { name: "Weather" })).getByText("Weather station"),
+    ).toBeVisible();
     const footer = screen.getAllByRole("group").at(-1);
     if (!footer) throw new Error("Panel footer missing");
     expect(within(footer).queryByText("Required adjacent notice")).toBeNull();
@@ -523,4 +533,52 @@ it("keeps per-strip disclosure controls during SSR where layout effects do not r
     ),
   );
   expect(markup).toContain("Credits");
+});
+
+it("shares the direct Swiss link across journey segments but retains distinct retrievals", () => {
+  const data = dataSourceToAttribution(nth(swiss.dataSources, 0));
+  render(
+    intl(
+      <AttributionDetailsGroup placement="footer" shareNotices="journey">
+        {["10", "11"].map((hour) => (
+          <section key={hour}>
+            <AttributionStrip
+              attributions={[{ ...data, retrievedAt: `2026-10-16T${hour}:00:00Z` }]}
+            />
+          </section>
+        ))}
+      </AttributionDetailsGroup>,
+    ),
+  );
+  const link = screen.getByRole("link", { name: "opentransportdata.swiss" });
+  expect(link).toHaveAttribute("href", "https://opentransportdata.swiss/");
+  expect(link.closest("section")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+  expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(2);
+});
+it("keeps a changed journey notice, operator conditions and explicit adjacency in their own sections", () => {
+  const transit = dataSourceToAttribution(nth(motis.dataSources, 0));
+  const local = { ...transit, attributionText: "Operator notice for this service" };
+  const bindings =
+    transit.licensing?.bindings.map((b) => ({ ...b, notice: "Operator credit" })) ?? [];
+  const restricted = { ...transit, licensing: { version: 1 as const, bindings } };
+  render(
+    intl(
+      <AttributionDetailsGroup placement="footer" shareNotices="journey">
+        <section aria-label="Custom">
+          <AttributionStrip attributions={[local]} />
+        </section>
+        <section aria-label="Operator">
+          <AttributionStrip attributions={[restricted]} />
+        </section>
+        <section aria-label="Adjacent">
+          <AttributionStrip keepVisibleWithContent attributions={[transit]} />
+        </section>
+      </AttributionDetailsGroup>,
+    ),
+  );
+  for (const name of ["Custom", "Operator", "Adjacent"])
+    expect(
+      screen.getByRole("region", { name }).querySelector("[data-attribution-row]"),
+    ).toBeVisible();
 });

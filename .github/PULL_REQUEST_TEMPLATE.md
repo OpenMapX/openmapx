@@ -1,34 +1,21 @@
-<!-- Use a Conventional Commits title. See CONTRIBUTING.md, CLA.md and LICENSING.md.
-For security fixes, follow SECURITY.md before opening a public PR.
-Keep this concise; combine or omit sections that add nothing for a small change. -->
+<!-- Use a Conventional Commit title. See CONTRIBUTING.md, CLA.md and LICENSING.md. For security fixes, follow SECURITY.md before opening a public PR. Combine or omit sections that do not apply. -->
 
 ## What changed and why
 
-<!-- Explain the problem and what someone can do or observe after this change.
-A concrete before/after example often helps. Include relevant scope or trade-offs. -->
+<!-- Explain the problem and what someone can observe after this change. Update affected instructions and remove obsolete steps. -->
 
-<!-- Does this change leave any instructions inaccurate, incomplete or duplicated? Update the existing guide and remove obsolete steps. -->
-
-<!-- For changes that visibly affect the OpenMapX application UI, put real, inspected
-screenshots beside the explanation: labeled comparable before/after views for existing
-behavior, or contextual after views for a new surface. Cover affected states/viewports.
-Documentation-only changes do not require screenshots. See CONTRIBUTING.md for guidance. -->
+<!-- For visible changes to the OpenMapX application, put inspected screenshots here. Label comparable before and after views, or show a new screen in context. Cover affected states and viewports. Documentation and configuration changes with no visible UI effect need no screenshots. -->
 
 ## Related work
 
-<!-- Link relevant issues, discussions or designs. Use a closing keyword such as
-"Fixes #123" only if this PR completes the issue. Omit this section if unnecessary. -->
+<!-- Link relevant issues, discussions or designs. Use a closing keyword such as "Fixes #123" only if this PR completes the issue. -->
 
 ## Verification
 
-<!-- List the checks you ran and their results. For behavior changes, include steps and
-relevant setup so a reviewer can repeat the manual checks. Note material checks not performed. -->
+<!-- Give the checks, setup and results so a reviewer can repeat them. Distinguish local checks from hosted CI and runtime observations. Note important gaps. -->
 
 ## Release and upgrade impact
 
-<!-- State any breaking changes, migrations or operator action, including what users need to do.
-For qualified package edits without a Changeset, write `No package release: <specific reason>`.
-For important product changes, write `Product impact: migration, operator-action` (use the
-applicable categories) and commit a release-notes fragment. Ordinary product/internal work
-needs no bookkeeping note. Generated version PRs use `Package release: version` and receive
-canonical validation. Follow CONTRIBUTING.md for details. -->
+<!-- Describe any breaking changes, migrations, configuration or operator action and what users need to do. -->
+
+<!-- For qualified package edits without a Changeset, write `No package release: <specific reason>`. For important product changes, write `Product impact: migration, operator-action` with the applicable categories and commit a release-notes fragment. Ordinary product or internal changes need no marker. Generated version PRs use `Package release: version` and receive canonical validation. See CONTRIBUTING.md. -->
