@@ -48,7 +48,7 @@ interface LegLike {
   mode?: string;
   route?: unknown;
   tripId?: string;
-  to?: { name?: string; platformCode?: string };
+  to?: { stopId?: string; name?: string; platformCode?: string };
   cancelled?: boolean;
   interlineWithPrevious?: boolean;
 }
@@ -140,7 +140,8 @@ export function computeAlightAlert(
   if (nowMs >= session.expiresAtMs || trigger.atMs >= session.expiresAtMs) return null;
 
   const { itinerary, captures } = session.payload.startPackage;
-  const { code } = selectLegPlatform(itinerary, leg, legIndex, captures, "arrival");
+  const { code, skipped } = selectLegPlatform(itinerary, leg, legIndex, captures, "arrival");
+  if (skipped) return null;
   const platform = boundedName(code, 64);
 
   const alert: AlightAlert = {

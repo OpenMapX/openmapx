@@ -331,7 +331,7 @@ describe("refreshing two rides", () => {
     return saved.session;
   }
 
-  it.each(["failed", "empty", "wrong stops", "stale", "partial"])(
+  it.each(["failed", "empty", "wrong stops", "wrong trip", "stale", "partial"])(
     "keeps the first ride's last times and warning when its response is %s",
     async (problem) => {
       const current = twoRides();
@@ -343,6 +343,7 @@ describe("refreshing two rides", () => {
           if (path.endsWith("trip-2")) return { data: { stops } };
           if (problem === "failed") throw Error("unavailable");
           if (problem === "empty") return { data: { stops: [] } };
+          if (problem === "wrong trip") return { data: { id: "another-trip", stops } };
           if (problem === "wrong stops") return { data: { stops: stops.slice(1) } };
           return {
             data: { stops },

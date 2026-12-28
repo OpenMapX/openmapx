@@ -1,9 +1,11 @@
 import {
   continuingRideFor,
   formatMeasurementDistance,
+  isTransitRide,
   type MobileNavigationSession,
   needsTrainSectionCheck,
   REROUTE_UPDATE_REQUIRED,
+  skippedRideStop,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
 import { SURFACE_FRESH_MS, type SurfaceModel, surfaceCopy, surfaceText } from "./surfaceModel";
@@ -119,6 +121,22 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
+    // A canceled ride or skipped boarding stop also invalidates the walk to it.
+    const rideIndex = tick.phase === "walking" ? tick.currentLegIndex + 1 : tick.currentLegIndex;
+    const ride = legs[rideIndex];
+    if (isTransitRide(ride) && tick.phase !== "arrived") {
+      const skipped = skippedRideStop(
+        { legs },
+        rideIndex,
+        captures,
+        tick.phase === "riding" ? "riding" : "waiting-to-board",
+      );
+      if (ride.cancelled || skipped) {
+        instruction = skipped ? `${copy.skipped}: ${surfaceText(skipped.stop)}` : copy.cancelled;
+        eventAtMs = null;
+        detail = "";
+      }
+    }
     if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
     else if (shareUpdate) detail = shareUpdate;

@@ -2,7 +2,7 @@ import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { continuingRideFor, nextTransferFor } from "./transitConnection";
-import { transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
+import { transitAlightPrompt, transitRidePrompt } from "./transitPrompt";
 
 function ride(shortName: string, to: string, overrides: Partial<TripLeg> = {}): TripLeg {
   return {
@@ -28,9 +28,9 @@ const walk: TripLeg = {
   geometry: { type: "LineString", coordinates: [] },
 };
 
-describe("transitBoardPrompt", () => {
+describe("transitRidePrompt", () => {
   const promptFor = (leg: TripLeg, captures: TransitLegCapture[] = [], refreshedAt?: string) =>
-    transitBoardPrompt({ legs: [leg], refreshedAt } as TripItinerary, 0, captures);
+    transitRidePrompt({ legs: [leg], refreshedAt } as TripItinerary, 0, captures);
 
   it("names the line, its destination sign and the platform", () => {
     expect(promptFor(ride("S1", "Messe"))).toEqual({
@@ -66,6 +66,51 @@ describe("transitBoardPrompt", () => {
     });
   });
 
+  it("only warns of a skipped boarding stop for the current ride and stop", () => {
+    const leg = ride("S1", "Messe");
+    leg.from.stopId = "a";
+    const captures = stopsFrom("7");
+    const stop = captures[0]?.stops[0];
+    if (!stop) throw new Error("Missing boarding stop");
+    stop.canceled = true;
+    expect(promptFor(leg, captures)).toEqual({
+      kind: "skipped",
+      line: "S1",
+      stop: "Hauptbahnhof",
+      event: "departure",
+    });
+    expect(promptFor(leg, captures, "2026-06-18T12:00:00Z")?.kind).toBe("skipped");
+    expect(promptFor({ ...leg, tripId: "other" }, captures)?.kind).toBe("board");
+    stop.stopId = "another";
+    expect(promptFor(leg, captures)?.kind).toBe("board");
+  });
+
+  it("checks where the rider leaves a through train, not the junction", () => {
+    const first = ride("S1", "Messe");
+    const next = ride("S2", "Zoo", { interlineWithPrevious: true });
+    first.to.stopId = "b";
+    next.to.stopId = "c";
+    const trip = { legs: [first, next] } as TripItinerary;
+    const captures = stopsFrom("7");
+    const stop = captures[0]?.stops.at(-1);
+    if (!stop) throw new Error("Missing junction");
+    stop.canceled = true;
+    expect(transitRidePrompt(trip, 0, captures)?.kind).toBe("board");
+    captures.push({
+      legIndex: 1,
+      tripId: "trip-S2",
+      status: "captured",
+      capturedAtMs: 0,
+      stops: [stop, { ...stop, name: "Zoo", stopId: "c" }],
+    });
+    expect(transitRidePrompt(trip, 0, captures)).toEqual({
+      kind: "skipped",
+      line: "S2",
+      stop: "Zoo",
+      event: "arrival",
+    });
+  });
+
   it.each([
     ["3", undefined],
     ["7", undefined],
@@ -76,14 +121,18 @@ describe("transitBoardPrompt", () => {
     (stops, platform) => {
       const moved = ride("S1", "Messe");
       moved.from = { ...moved.from, platformCode: "4", scheduledPlatformCode: "3" };
-      expect(promptFor(moved, stopsFrom(stops))?.platform).toBe(platform);
+      const prompt = promptFor(moved, stopsFrom(stops));
+      expect(prompt?.kind).toBe("board");
+      if (prompt?.kind === "board") expect(prompt.platform).toBe(platform);
     },
   );
 
   it("names the platform of a trip that is newer than its stops", () => {
     const moved = ride("S1", "Messe");
     moved.from = { ...moved.from, platformCode: "4", scheduledPlatformCode: "3" };
-    expect(promptFor(moved, stopsFrom("3"), "2026-06-18T12:00:00Z")?.platform).toBe("4");
+    expect(promptFor(moved, stopsFrom("3"), "2026-06-18T12:00:00Z")).toMatchObject({
+      platform: "4",
+    });
   });
 
   it("has nothing to say for a walk, a cancelled ride, or a missing name", () => {

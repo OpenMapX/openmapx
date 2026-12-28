@@ -445,10 +445,13 @@ export {
   connectionRisk,
   continuingRideFor,
   itineraryTransferRisk,
+  liveTransferFor,
   nextTransferFor,
   onwardConnection,
   SEVERITY_PRIORITY,
+  skippedRideStop,
   type TransitTransfer,
+  upcomingSkippedRide,
 } from "./transitConnection";
 export {
   type BuildTransitPackageInput,
@@ -464,7 +467,7 @@ export {
   prepareTransitProgress,
   type TransitProgress,
 } from "./transitProgress";
-export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
+export { type TransitPrompt, transitAlightPrompt, transitRidePrompt } from "./transitPrompt";
 export { mergeTransitRefresh } from "./transitRefresh";
 export {
   convexHull,

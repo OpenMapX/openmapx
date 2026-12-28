@@ -43,6 +43,55 @@ describe("TransitAlertBanner", () => {
     expect(screen.queryByText("Unknown severity")).toBeNull();
   });
 
+  it("does not direct the rider to a new platform if the train will skip their stop", () => {
+    const leg = ride({ platformCode: "7", scheduledPlatformCode: "3" });
+    const itinerary = { legs: [leg] } as TripItinerary;
+    showTransitTrip(itinerary, {
+      transitCaptures: [
+        {
+          legIndex: 0,
+          tripId: "t:1",
+          status: "captured",
+          capturedAtMs: CAPTURED_MS,
+          stops: [leg.from, leg.to].map(({ name, stopId = "", lat, lng }, index) => ({
+            stopId,
+            name,
+            lat,
+            lng,
+            canceled: index === 1,
+          })),
+        },
+      ],
+    });
+    render(
+      <TransitAlertBanner itinerary={itinerary} currentLegIndex={0} transitProgress={waiting} />,
+    );
+    expect(screen.queryByText("RE1: platform 7 (was 3)")).toBeNull();
+  });
+
+  it("warns about a skipped stop on a later ride, except a junction where the rider stays aboard", () => {
+    const next = { ...ride(), tripId: "t:2", route: { shortName: "S2", longName: "" } };
+    const itinerary = { legs: [ride(), next] } as TripItinerary;
+    showTransitTrip(itinerary, {
+      transitCaptures: [
+        {
+          legIndex: 1,
+          tripId: "t:2",
+          status: "captured",
+          capturedAtMs: CAPTURED_MS,
+          stops: [{ stopId: "s0", name: "Board", lat: 0, lng: 0, canceled: true }],
+        },
+      ],
+    });
+    const view = (trip: TripItinerary) => (
+      <TransitAlertBanner itinerary={trip} currentLegIndex={0} transitProgress={waiting} />
+    );
+    const { rerender } = render(view(itinerary));
+    expect(screen.getByText("S2 skips Board")).toBeInTheDocument();
+    rerender(view({ ...itinerary, legs: [ride(), { ...next, interlineWithPrevious: true }] }));
+    expect(screen.queryByText("S2 skips Board")).toBeNull();
+  });
+
   it("names the same platform as the ride's banner when only the itinerary was refreshed", () => {
     const leg = ride({ platformCode: "7", scheduledPlatformCode: "3" });
     const itinerary = { refreshedAt: "2026-10-07T08:01:00Z", legs: [leg] } as TripItinerary;

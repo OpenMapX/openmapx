@@ -25,6 +25,7 @@ import {
   composeWalkInstruction,
   continuingRideFor,
   nextTransferFor,
+  selectLegPlatform,
   walkStepInfo,
 } from "@openmapx/core/navigation";
 import { readableTextOn } from "@openmapx/core/theme";
@@ -290,6 +291,13 @@ export function visibleJourneyContributors(
     return c.stops.flatMap((stop, i) => {
       const firstStop = i === 0;
       if (firstStop || i === c.stops.length - 1) {
+        const event = firstStop ? "departure" : "arrival";
+        if (
+          stop.canceled &&
+          leg &&
+          selectLegPlatform(itinerary, leg, c.legIndex, captures, event).skipped
+        )
+          return contributorsForRecordFields(stop, ["canceled"]);
         const key = firstStop ? "departurePlatform" : "arrivalPlatform";
         return stop[key] || stop.platform
           ? contributorsForRecordFields(stop, [key, "platform", "scheduledPlatform"])
@@ -396,6 +404,8 @@ export function TransitLegTimeline({
         const startPlatform = !isWalk
           ? legPlatform(leg, i, "departure")
           : previous?.route && legPlatform(previous, i - 1, "arrival");
+        const endPlatform =
+          !isWalk && i === legs.length - 1 ? legPlatform(leg, i, "arrival") : undefined;
         // On foot or by bike to the next ride, which has rows of its own.
         const movesOn = !legs[i + 1]?.route;
 
@@ -412,6 +422,7 @@ export function TransitLegTimeline({
               below={segment}
               divider={i > fromLegIndex}
               node={pointNode(previous, leg, i === 0 && !leg.from.stopId)}
+              skipped={startPlatform?.skipped}
               time={legTransitTime(leg)}
               event={isWalk && i > 0 ? "arrival" : "departure"}
               tripId={liveTrip(!isWalk ? leg.tripId : legs[i - 1]?.tripId)}
@@ -643,6 +654,7 @@ export function TransitLegTimeline({
                 above={segment}
                 divider
                 node={<DestinationNode />}
+                skipped={endPlatform?.skipped}
                 time={legTransitTime(leg, "arrival")}
                 event="arrival"
                 tripId={liveTrip(!isWalk ? leg.tripId : undefined)}
@@ -652,7 +664,7 @@ export function TransitLegTimeline({
                 <StopRow onClick={onStopClick && (() => onStopClick(leg.to))}>
                   <PointName
                     name={tripPlaceName(leg.to, destinationLabel)}
-                    platform={!isWalk ? legPlatform(leg, i, "arrival") : undefined}
+                    platform={endPlatform}
                     level={!isWalk ? leg.to.level : undefined}
                   />
                 </StopRow>
@@ -753,6 +765,7 @@ interface LegPlatformInfo {
   code?: string;
   scheduledCode?: string;
   changed?: boolean;
+  skipped?: true;
 }
 
 function plannedPlatform(

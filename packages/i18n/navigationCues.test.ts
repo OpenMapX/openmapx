@@ -29,6 +29,7 @@ const ALL_INTENTS: NavigationCueIntent[] = [
   { kind: "walk", action: "Turn left", street: "Kaiserstraße" },
   { kind: "walk", action: "Take the elevator", level: 2 },
   { kind: "board", line: "S8", destination: "Wiesbaden" },
+  { kind: "skipped", line: "S8", stop: "Hauptwache" },
   { kind: "board", line: "S8", destination: "Wiesbaden", platform: "3" },
   { kind: "alight", stop: "Hauptbahnhof" },
   { kind: "alight", stop: "Hauptbahnhof", next: true },

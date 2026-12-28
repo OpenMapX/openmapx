@@ -85,6 +85,33 @@ it.each([
     expect(projectSurface(s, now)?.instruction).toContain("outdated");
   },
 );
+it.each([
+  ["walking", 0, "Stop skipped: Hauptbahnhof"],
+  ["waiting-to-board", 0, "Stop skipped: Hauptbahnhof"],
+  ["waiting-to-board", -1, "Stop skipped: Messe"],
+  ["riding", -1, "Stop skipped: Messe"],
+] as const)(
+  "withdraws %s guidance and its countdown for skipped stop %i",
+  (phase, stopIndex, instruction) => {
+    const s = transitSessionFixture();
+    const itinerary = transitItineraryFixture();
+    const ride = nth(itinerary.legs, 1);
+    ride.startTime = ride.endTime = new Date(now + 40_000).toISOString();
+    s.payload.startPackage.itinerary = itinerary;
+    s.payload.tickState.currentLegIndex = phase === "walking" ? 0 : 1;
+    s.payload.tickState.phase = phase;
+    s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now };
+    nth(nth(s.payload.startPackage.captures, 0).stops, stopIndex).canceled = true;
+    expect(requireProjection(s)).toMatchObject({ instruction, eventAtMs: null, detail: "" });
+
+    Object.assign(ride, { cancelled: true });
+    expect(requireProjection(s)).toMatchObject({
+      instruction: "Service canceled",
+      eventAtMs: null,
+      detail: "",
+    });
+  },
+);
 it("bounds feed text in UTF-16 without splitting an astral character", () => {
   expect(surfaceText("😀".repeat(160))).toBe("😀".repeat(80));
   expect(surfaceText(`${"a".repeat(159)}😀`)).toBe("a".repeat(159));
