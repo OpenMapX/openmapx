@@ -469,7 +469,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
               },
             }}
           />
-          <VoiceSearchButton ref={voice} onResult={handleVoiceResult} />
+          <VoiceSearchButton ref={voice} onStart={cancelLookup} onResult={handleVoiceResult} />
           <SearchBarTrailing
             fullScreen={fullScreen}
             nearbyMode={nearbyMode}

@@ -15,6 +15,7 @@ export interface VoiceSearchHandle {
 
 export interface VoiceSearchButtonProps {
   ref?: Ref<VoiceSearchHandle>;
+  onStart?: () => void;
   /**
    * Called as dictation produces text. `isFinal` marks the terminal result of
    * an utterance — the caller typically fills the query on every call and
@@ -31,7 +32,7 @@ export interface VoiceSearchButtonProps {
  * server — which has no `window` — and avoids a hydration mismatch; the button
  * appears immediately after mount). Dictation is reported through `onResult`.
  */
-export function VoiceSearchButton({ onResult, ref }: VoiceSearchButtonProps) {
+export function VoiceSearchButton({ onResult, onStart, ref }: VoiceSearchButtonProps) {
   const t = useTranslations("search");
   // Browser capture remains forbidden in the shell, even before negotiation.
   const allowBrowserMicrophone = shellFeatureBoundary().microphone;
@@ -51,7 +52,10 @@ export function VoiceSearchButton({ onResult, ref }: VoiceSearchButtonProps) {
     <>
       <IconButton
         size="small"
-        onClick={toggleVoiceSearch}
+        onClick={() => {
+          if (!listening) onStart?.();
+          toggleVoiceSearch();
+        }}
         onMouseDown={(e) => e.preventDefault()}
         aria-label={t("voiceSearchAriaLabel")}
         aria-pressed={listening}

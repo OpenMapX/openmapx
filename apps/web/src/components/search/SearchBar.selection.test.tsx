@@ -596,6 +596,40 @@ describe("choosing a search suggestion", () => {
     };
   };
 
+  it("lets a new dictation supersede Enter before the first transcript", async () => {
+    answerWith({});
+    const answer = globalThis.fetch;
+    const pending = Promise.withResolvers<void>();
+    const lookup = vi.fn(async () => {
+      await pending.promise;
+      return Response.json(suggestions(KOELN));
+    });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
+      String(input).includes(SUGGEST) ? lookup() : answer(input),
+    );
+    const abort = vi.fn();
+    vi.stubGlobal(
+      "SpeechRecognition",
+      class {
+        start = vi.fn();
+        abort = abort;
+      },
+    );
+
+    const search = renderSearch();
+    const mic = await screen.findByLabelText("search.voiceSearchAriaLabel");
+    search.type("Köln");
+    search.submit();
+    await waitFor(() => expect(lookup).toHaveBeenCalled());
+    fireEvent.click(mic);
+    expect(mic).toHaveAttribute("aria-pressed", "true");
+    pending.resolve();
+    await screen.findByRole("option", { name: /Nordrhein-Westfalen/ });
+    expect(outcome().place).toBeNull();
+    expect(abort).not.toHaveBeenCalled();
+    expect(mic).toHaveAttribute("aria-pressed", "true");
+  });
+
   it.each(["type", "stop then type", "escape", "submit"])(
     "keeps a late voice result from taking over after %s",
     async (action) => {
