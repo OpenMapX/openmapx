@@ -38,6 +38,15 @@ const places: [Poi, Poi, Poi] = [
 ];
 let searchedArea: BoundingBox | null = null;
 let categoryPlaces: (Poi & { routingEntrance?: [number, number] })[] = places;
+const edge: Poi = { id: "edge", name: "Boundary", coordinates: [180, 10] };
+const east: Poi[] = [{ id: "east", name: "East", coordinates: [179.995, 10] }, edge];
+const west: Poi[] = [edge, { id: "west", name: "West", coordinates: [-179.995, 10] }];
+let westStatus: "pending" | "failed" | "ready" = "ready";
+const acrossDateLine = (box: BoundingBox | null) => {
+  if (box?.east === 180) return east;
+  if (box?.west === -180) return west;
+  return null;
+};
 
 // A deliberately different-shaped fixture for the filter search response —
 // different ids, names, coordinates, *and* length (2 vs 3) from `places`. If
@@ -69,10 +78,20 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     ...actual,
     fetchDirections: directions,
     useCategorySearch: (_category: string | null, bbox: BoundingBox | null) => {
-      searchedArea = bbox;
-      return { data: { results: categoryPlaces }, isLoading: false, isError: false };
+      if (bbox) searchedArea = bbox;
+      if (bbox?.west === -180 && westStatus !== "ready") {
+        return { isLoading: westStatus === "pending", isError: westStatus === "failed" };
+      }
+      return {
+        data: { results: acrossDateLine(bbox) ?? categoryPlaces },
+        isLoading: false,
+        isError: false,
+      };
     },
-    useFilterSearch: () => filterSearchResult,
+    useFilterSearch: (_filter: OverpassFilter | null, bbox: BoundingBox | null) => {
+      const results = acrossDateLine(bbox);
+      return results ? { data: { results }, isLoading: false, isError: false } : filterSearchResult;
+    },
   };
 });
 
@@ -284,6 +303,50 @@ describe("useRouteSearch route index ownership", () => {
     const { result } = renderHook(() => useRouteSearch({ category: "drinking_water" }));
     expect((searchedArea?.north ?? 0) * 110_540).toBeCloseTo(meters, 0);
     expect(result.current.results.map((poi) => poi.place.id)).toEqual(found);
+  });
+
+  function crossDateLine() {
+    const route = freshRoute();
+    route.geometry = [
+      [179.99, 10],
+      [179.995, 10],
+      [-179.995, 10],
+      [-179.99, 10],
+    ];
+    follow(route, {
+      journey: {
+        ...journey,
+        waypoints: [
+          { lng: 179.99, lat: 10 },
+          { lng: -179.99, lat: 10 },
+        ],
+      },
+    });
+  }
+
+  it.each(["category", "brand"])("searches both sides of the date line by %s", (source) => {
+    crossDateLine();
+    const filter: OverpassFilter = {
+      selectors: [{ tags: [{ key: "brand:wikidata", op: "=", value: "Q1" }] }],
+    };
+    const { result } = renderHook(() =>
+      useRouteSearch(source === "brand" ? { filter } : { category: "cafes" }),
+    );
+    expect(result.current.results.map((poi) => poi.place.id)).toEqual(["east", "edge", "west"]);
+  });
+
+  it("keeps the first date line answer if the second fails and evaluates detours once", () => {
+    crossDateLine();
+    westStatus = "pending";
+    const { result, rerender } = renderHook(() => useRouteSearch({ category: "cafes" }));
+    expect(result.current.isLoading).toBe(true);
+    expect(directions).not.toHaveBeenCalled();
+    westStatus = "failed";
+    rerender();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isError).toBe(true);
+    expect(result.current.results.map((poi) => poi.place.id)).toEqual(["east", "edge"]);
+    expect(directions).toHaveBeenCalled();
   });
 
   it("publishes network deltas and keeps provider/options on every comparison", async () => {
@@ -620,6 +683,7 @@ describe("useRouteSearch route index ownership", () => {
   });
 
   afterEach(() => {
+    westStatus = "ready";
     setRouteMatcherCounting(false);
     resetRouteMatcherCounters();
     useNavigationStore.getState().clearTrip();

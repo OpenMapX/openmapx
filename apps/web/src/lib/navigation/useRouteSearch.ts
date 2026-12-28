@@ -2,6 +2,7 @@
 
 import {
   type AlongRoutePoi,
+  type BoundingBox,
   type BrandSummary,
   brandToFilter,
   type CategoryId,
@@ -93,6 +94,27 @@ export interface UseRouteSearch {
   cancelAddStop: () => void;
 }
 
+function useSearchBox(
+  query: RouteSearchQuery | null,
+  box: BoundingBox | undefined,
+  locale: string,
+) {
+  // Keep the hooks stable and disable each unused search with a null box.
+  // The endpoint also accepts preset:* keys in place of a category ID.
+  const category = useCategorySearch(
+    (query?.category as CategoryId | undefined) ?? null,
+    query?.category ? (box ?? null) : null,
+    locale,
+  );
+  const filter = useFilterSearch(
+    query?.filter ?? null,
+    query?.filter ? (box ?? null) : null,
+    locale,
+  );
+  if (!box || !query) return null;
+  return query.filter ? filter : category;
+}
+
 /**
  * POIs matching a chosen category or brand along the route ahead, plus an
  * `addStop` that re-plans the trip through a selected POI. A category (or
@@ -150,36 +172,29 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   // both search paths below, so a brand search issues corridor requests at the
   // same cadence a category search does.
   const bboxAlong = Math.floor(alongMeters / BBOX_STEP_M) * BBOX_STEP_M;
-  const bbox = useMemo(
+  const [firstBox, secondBox] = useMemo(
     () =>
-      geometry
-        ? (paddedRouteAheadBounds(
-            geometry,
-            bboxAlong,
-            LOOKAHEAD_M + BBOX_STEP_M,
-            corridorMeters,
-          )?.[0] ?? null)
-        : null,
+      (geometry &&
+        paddedRouteAheadBounds(geometry, bboxAlong, LOOKAHEAD_M + BBOX_STEP_M, corridorMeters)) ??
+      [],
     [geometry, bboxAlong, corridorMeters],
   );
 
   const categoryKey = query?.category ?? null;
   const filter = query?.filter ?? null;
 
-  // Both hooks are always called (never skipped), each gated to a `null`
-  // argument — which each hook treats as disabled — by whichever half of
-  // `query` isn't active, so hook order stays stable across renders.
-  // preset:* keys aren't CategoryIds but the search endpoint resolves them;
-  // the hook only forwards the string, so the cast is safe.
-  const categorySearch = useCategorySearch(
-    categoryKey ? (categoryKey as CategoryId) : null,
-    categoryKey ? bbox : null,
-    locale,
-  );
-  const filterSearch = useFilterSearch(filter, filter ? bbox : null, locale);
-  const active = filter ? filterSearch : categorySearch;
-
-  const places = active.data?.results;
+  // A corridor crossing the date line has two boxes. Keep either answer
+  // usable on its own and count places on their shared edge only once.
+  const first = useSearchBox(query, firstBox, locale);
+  const second = useSearchBox(query, secondBox, locale);
+  const isLoading = !!(first?.isLoading || second?.isLoading);
+  const firstPlaces = first?.data?.results;
+  const secondPlaces = second?.data?.results;
+  const places = useMemo(() => {
+    if (!firstPlaces || !secondPlaces) return firstPlaces ?? secondPlaces;
+    const seen = new Set(firstPlaces.map((place) => place.id));
+    return [...firstPlaces, ...secondPlaces.filter((place) => !seen.has(place.id))];
+  }, [firstPlaces, secondPlaces]);
   const projections = useMemo(
     () => (matcher && places ? projectRoutePois(places, matcher) : []),
     [matcher, places],
@@ -216,7 +231,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const scope = categoryKey ?? JSON.stringify(filter);
   const enabled = query !== null;
   const evaluation = useMemo(() => {
-    if (!matcher || !route || !enabled || !options || !live) return null;
+    // Rank the candidates from both boxes before spending the detour request budget.
+    if (!matcher || !route || !enabled || !options || !live || isLoading) return null;
     const reference = bucket * ROUTE_STOP_PROGRESS_METERS;
     const from = positionAt(route.geometry, cumulative, reference);
     const tail = [
@@ -243,6 +259,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     route,
     options,
     live,
+    isLoading,
     bucket,
     projections,
     owner,
@@ -431,8 +448,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
 
   return {
     results,
-    isLoading: active.isLoading,
-    isError: active.isError,
+    isLoading,
+    isError: !!(first?.isError || second?.isError),
     fuelPrices,
     addStop,
     cancelAddStop,

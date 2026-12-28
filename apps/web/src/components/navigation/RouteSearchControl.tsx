@@ -160,8 +160,14 @@ export function RouteSearchControl() {
     const coords = results.map((r) => r.place.coordinates);
     const { progress } = useNavigationStore.getState();
     if (progress) coords.push(travellerPosition(progress));
-    if (coords.length === 0) return;
-    const box = geoJsonBBox({ type: "MultiPoint", coordinates: coords } as GeoJSON.MultiPoint);
+    const anchor = coords[0];
+    if (!anchor) return;
+    // Keep nearby stops and the traveller in one world copy, even across ±180°.
+    const coordinates = coords.map(([lng, lat]) => [
+      lng + 360 * Math.round((anchor[0] - lng) / 360),
+      lat,
+    ]);
+    const box = geoJsonBBox({ type: "MultiPoint", coordinates });
     if (box) {
       // North-up and level again, not "wherever the reset ease has reached":
       // cached results can arrive while it is still running, and this framing
@@ -196,11 +202,11 @@ export function RouteSearchControl() {
   // update, which would keep yanking the camera while the user pans).
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit once per search session.
   useEffect(() => {
-    if (searching && !fittedRef.current && results.length > 0) {
+    if (searching && !isLoading && !fittedRef.current && results.length > 0) {
       fittedRef.current = true;
       fitToResults();
     }
-  }, [searching, results]);
+  }, [searching, isLoading, results]);
 
   const reset = () => {
     selectionIntent.current++;
@@ -213,6 +219,8 @@ export function RouteSearchControl() {
   };
 
   const handleSelect = (poi: AlongRoutePoi<CategoryPlace>) => {
+    // A later search response must not reframe the map over this selection.
+    fittedRef.current = true;
     selectionIntent.current++;
     cancelAddStop();
     setSelectedId(poi.place.id);

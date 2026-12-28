@@ -16,6 +16,8 @@ import { nth } from "@/test";
 
 const fixture = vi.hoisted(() => ({
   results: [] as AlongRoutePoi<CategoryPlace>[],
+  isLoading: false,
+  fitBounds: vi.fn(),
   addStop: vi.fn(),
   cancel: vi.fn(),
   photo: undefined as unknown,
@@ -26,7 +28,7 @@ vi.mock("@/lib/navigation/useRouteSearch", () => ({
   routeSearchQueryFor: (value: unknown) => value,
   useRouteSearch: () => ({
     results: fixture.results,
-    isLoading: false,
+    isLoading: fixture.isLoading,
     fuelPrices: fixture.fuelPrices,
     addStop: fixture.addStop,
     cancelAddStop: fixture.cancel,
@@ -38,7 +40,9 @@ vi.mock("@/components/panels/place/useDataSourceI18nResolver", () => ({
       ? `${integrationId}:${String(value.$t)}`
       : "",
 }));
-vi.mock("@/integration-api/map/MapContext", () => ({ useMapOptional: () => null }));
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMapOptional: () => ({ fitBounds: fixture.fitBounds, resetBearing: vi.fn(), flyTo: vi.fn() }),
+}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useBrandSuggest: () => ({ data: { matches: fixture.matches } }),
@@ -80,11 +84,13 @@ const poi = () =>
   }) as AlongRoutePoi<CategoryPlace>;
 beforeEach(() => {
   fixture.results = [poi()];
+  fixture.isLoading = false;
   fixture.photo = undefined;
   fixture.matches = [];
   fixture.fuelPrices = null;
   fixture.cancel.mockReset();
   fixture.addStop.mockReset();
+  fixture.fitBounds.mockClear();
   useRouteSearchStore.getState().reset();
   useRouteSearchStore.getState().setCategoryKey("preset:amenity/fuel");
 });
@@ -206,6 +212,38 @@ describe("route stop confidence", () => {
     expect(fixture.cancel).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Add" }).hasAttribute("disabled")).toBe(false);
   });
+  it("frames stops across the date line in the same copy of the map", () => {
+    const stop = (lng: number): AlongRoutePoi<CategoryPlace> => ({
+      ...poi(),
+      place: { ...poi().place, id: String(lng), coordinates: [lng, 10] },
+    });
+    fixture.results = [stop(179.995), stop(-179.995)];
+    render(view());
+    const [[west], [east]] = fixture.fitBounds.mock.calls[0]?.[0];
+    expect(east - west).toBeCloseTo(0.01);
+  });
+
+  it("waits for the second date line search area before framing once", () => {
+    fixture.isLoading = true;
+    const { rerender } = render(view());
+    expect(fixture.fitBounds).not.toHaveBeenCalled();
+    fixture.isLoading = false;
+    rerender(view());
+    expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
+    fixture.results = [poi()];
+    rerender(view());
+    expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not leave a selected stop when the second date line area arrives", () => {
+    fixture.isLoading = true;
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByText("Select stop"));
+    fixture.isLoading = false;
+    rerender(view());
+    expect(fixture.fitBounds).not.toHaveBeenCalled();
+  });
+
   it("labels approximation and coordinate fallback", () => {
     render(view());
     fireEvent.click(screen.getByText("Select stop"));
