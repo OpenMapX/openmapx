@@ -174,7 +174,8 @@ export async function findCategoryPlaces(
     const matches: TilePoi[] = [];
     const failed = new Set<string>();
     let readAny = false;
-    for (const tile of parts.flatMap((part) => tilesOf(part, nameZoom))) {
+    const tiles = parts.flatMap((part) => tilesOf(part, nameZoom));
+    for (const [i, tile] of tiles.entries()) {
       signal?.throwIfAborted();
       let pois: TilePoi[];
       try {
@@ -184,6 +185,11 @@ export async function findCategoryPlaces(
       } catch {
         signal?.throwIfAborted();
         failed.add(tileKey(tile));
+        if (!(await reader.canReadHeader())) {
+          // Unread tiles must also allow fallback to an overlapping download.
+          for (const unread of tiles.slice(i + 1)) failed.add(tileKey(unread));
+          break;
+        }
         continue;
       }
       readAny = true;

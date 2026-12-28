@@ -253,6 +253,33 @@ describe("findCategoryPlaces", () => {
     expect(result).toMatchObject({ areas: "some", total: undefined });
   });
 
+  it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      id === "berlin" ? Promise.resolve(reader) : open(id),
+    );
+    const tile = vi
+      .spyOn(reader, "tile")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error("storage unavailable"));
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+      total: undefined,
+    });
+    expect(tile).toHaveBeenCalledTimes(2);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    tile.mockRestore();
+    header.mockRestore();
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({ areas: "all", places: [] });
+  });
+
   it("discards places from a download removed during the search", async () => {
     const { resolver } = downloadedAreas([
       area([poi("pharmacy/pharmacy", "Adler")]),
