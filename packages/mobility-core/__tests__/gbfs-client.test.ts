@@ -65,6 +65,7 @@ describe("fetchGbfsSystem", () => {
     });
 
     expect(system?.vehicles).toMatchObject([{ bikeId: "x", rentalUris: rental_uris }]);
+    expect(system?.incomplete).toBe(false);
   });
 
   it("sends credentials to a sub-feed on the discovery host", async () => {
@@ -130,6 +131,7 @@ describe("fetchGbfsSystem", () => {
     const result = await fetchGbfsSystem("https://feed.test/gbfs.json", undefined, { transport });
 
     expect(result?.stations).toEqual([]);
+    expect(result?.incomplete).toBe(true);
   });
 
   it("gates credentials on the discovery request with credentialHosts", async () => {
