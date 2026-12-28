@@ -30,9 +30,11 @@ import { homeAndWork, openLabeledPlace } from "@/components/panels/saved/openLab
 import { useMap } from "@/integration-api/map/MapContext";
 import { transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
+import { OFFLINE_CATEGORIES } from "@/lib/offlineSearch";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { FINE_POINTER_QUERY } from "@/lib/useFinePointer";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { FLOATING_CHIP_HEIGHT, floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { useHorizontalScrollEdges } from "./useHorizontalScrollEdges";
 
@@ -57,8 +59,11 @@ const TRANSPORT_SOURCE_IDS = [
   "fuel",
 ] as const;
 
-function discoveryChips(sources: SourceChip[]): DiscoveryChip[] {
-  const categories = CATEGORY_DEFINITIONS.filter((category) => category.showInChipBar);
+function discoveryChips(
+  sources: SourceChip[],
+  definitions: readonly CategoryDefinition[],
+): DiscoveryChip[] {
+  const categories = definitions.filter((category) => category.showInChipBar);
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const sourceById = new Map<string, SourceChip>();
   for (const source of sources) {
@@ -118,6 +123,7 @@ export function CategoryChips() {
   const zoomedOut = useMapStore((s) => s.zoom < 9);
   const activeSource = useDataSourceStore((s) => s.activeSource);
   const { data: sourcesData } = useDataSources();
+  const { online } = useNetworkStatus();
   const registry = useIntegrationRegistry();
   const categoryName = useCategoryName();
   const searchCategoryName = useSearchCategoryName();
@@ -128,7 +134,10 @@ export function CategoryChips() {
   const chipBarSources = (sourcesData?.sources ?? []).filter(
     (source) => integrationOf(source.id)?.frontend?.searchCategory?.showInChipBar !== false,
   );
-  const chips = discoveryChips(chipBarSources);
+  // Without a connection only what the downloaded maps show can be found.
+  const chips = online
+    ? discoveryChips(chipBarSources, CATEGORY_DEFINITIONS)
+    : discoveryChips([], OFFLINE_CATEGORIES);
 
   const handleSourceClick = useCallback((sourceId: string, label: string, isActive: boolean) => {
     const { toggleSource } = useDataSourceStore.getState();

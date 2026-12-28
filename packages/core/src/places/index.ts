@@ -54,6 +54,7 @@ export type { OsmFilter, OverpassPoiOutcome } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
+  needsName,
   operatorName,
   POI_CATEGORY_KEYS,
   searchByCategory,

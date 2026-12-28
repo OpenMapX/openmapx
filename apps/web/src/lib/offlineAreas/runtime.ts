@@ -70,6 +70,17 @@ export function resetOfflinePackageRuntime(): void {
   initialization = undefined;
 }
 
+/**
+ * Looks at the device again, whose areas another window can have changed. The
+ * areas known so far stay while they cannot be listed.
+ */
+export async function refreshOfflinePackageRuntime(): Promise<void> {
+  const last = initialization;
+  const resolver = await last;
+  if (resolver) await resolver.refresh().catch(() => {});
+  else if (initialization === last) resetOfflinePackageRuntime();
+}
+
 export function currentOfflinePackageResolver(): OfflinePackageResolver | undefined {
   return getDefaultOfflinePackageResolver();
 }

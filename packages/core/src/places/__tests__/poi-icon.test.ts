@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AD_HOC_ICON_PATH, poiCategoryIconPath, resolvePoiCategoryId } from "../poi-icon";
+import {
+  AD_HOC_ICON_PATH,
+  poiCategoryIconPath,
+  resolvePoiCategoryId,
+  resolvePoiIconPath,
+} from "../poi-icon";
 
 describe("poiCategoryIconPath", () => {
   it("returns AD_HOC_ICON_PATH for the sentinel nlp:filter id", () => {
@@ -8,6 +13,15 @@ describe("poiCategoryIconPath", () => {
 
   it("returns AD_HOC_ICON_PATH for an arbitrary unknown category id", () => {
     expect(poiCategoryIconPath("totally_unknown_category_xyz")).toBe(AD_HOC_ICON_PATH);
+  });
+
+  it.each([
+    ["fuel", "fuel"],
+    ["charging_station", "ev_charging"],
+  ])("has an icon for %s, which only data sources add to search", (raw, id) => {
+    expect(resolvePoiCategoryId(raw)).toBe(id);
+    expect(poiCategoryIconPath(id)).not.toBe(AD_HOC_ICON_PATH);
+    expect(resolvePoiIconPath(raw)).toBe(poiCategoryIconPath(id));
   });
 });
 
