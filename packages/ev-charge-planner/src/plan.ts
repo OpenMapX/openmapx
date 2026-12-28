@@ -1116,7 +1116,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       { length: Math.ceil((stretchEndM - stretchM) / ROUTE_STEP_M) + 1 },
       (_, i) => routePoint(Math.min(stretchEndM, stretchM + i * ROUTE_STEP_M)),
     );
-    let candidates: Candidate[] = compatible.flatMap(({ site, pick }) => {
+    const candidates: Candidate[] = compatible.flatMap(({ site, pick }) => {
       const closest = closestTo(site.coordinates, stretch);
       if (!closest) return [];
       const offRouteM = haversineDistance(closest.point, site.coordinates);
@@ -1126,7 +1126,11 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     const firstM = candidates.reduce((min, { alongM }) => Math.min(min, alongM), centreM);
     const fromM = Math.max(0, firstM - APPROACH_LEAD_M);
     const fromPoint = routePoint(fromM).point;
-    if (candidates.length > MAX_ROUTED_SITES) {
+    // The public and customer-only options share the same road distance.
+    // Keep both, public first, to check their hours at the actual arrival time.
+    const bySite = Map.groupBy(candidates, ({ site }) => site);
+    let routedSites = [...bySite.keys()];
+    if (routedSites.length > MAX_ROUTED_SITES) {
       const straightLine = (from: LngLat, to: LngLat): MatrixCell => {
         const km = haversineDistance(from, to) / 1000;
         return { km, seconds: (km / STRAIGHT_LINE_KMH) * 3600 };
@@ -1138,20 +1142,23 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         return visitTo(candidate, fromM, approach, onward.seconds, true) ?? [];
       });
       // The others come last: by road the car may get there at another time.
-      const choices: Candidate[] = [];
-      const others: Candidate[] = [];
+      const options = Map.groupBy(visits, ({ candidate }) => candidate.site);
+      const choices: ChargingSite[] = [];
+      const others: ChargingSite[] = [];
       for (const visit of bestFirst(visits)) {
         if (choices.length === MAX_ROUTED_SITES) break;
-        ((await isChoice(visit, visits)) ? choices : others).push(visit.candidate);
+        const { site } = visit.candidate;
+        const open = await isChoice(visit, options.get(site) ?? []);
+        (open ? choices : others).push(site);
       }
-      candidates = [...choices, ...others].slice(0, MAX_ROUTED_SITES);
+      routedSites = [...new Set([...choices, ...others])].slice(0, MAX_ROUTED_SITES);
     }
-    if (candidates.length === 0) {
+    if (routedSites.length === 0) {
       misses.push("unreachable");
       continue;
     }
     // Only the ways to and from each site matter, never those between sites.
-    const siteCoordinates = candidates.map(({ site }) => site.coordinates);
+    const siteCoordinates = routedSites.map((site) => site.coordinates);
     let approach: (MatrixCell | null)[][];
     let onward: (MatrixCell | null)[][];
     try {
@@ -1164,10 +1171,13 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       break;
     }
 
-    const visits = candidates.flatMap((candidate, i) => {
+    const visits = routedSites.flatMap((site, i) => {
       const toSite = approach[0]?.[i];
       const fromSite = onward[i]?.[0];
-      return toSite && fromSite ? (visitTo(candidate, fromM, toSite, fromSite.seconds) ?? []) : [];
+      if (!toSite || !fromSite) return [];
+      return (bySite.get(site) ?? []).flatMap(
+        (candidate) => visitTo(candidate, fromM, toSite, fromSite.seconds) ?? [],
+      );
     });
     let best: Visit | undefined;
     for (const visit of bestFirst(visits)) {

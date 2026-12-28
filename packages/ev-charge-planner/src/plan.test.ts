@@ -1140,6 +1140,49 @@ describe("planCharges", () => {
     },
   );
 
+  it.each([1, 100, 101])(
+    "routes each of %i sites once and rechecks both charge points on arrival",
+    async (count) => {
+      const mixed = atKm(240, {
+        openingHours: "Mo 08:00-13:23",
+        evses: [
+          evse("public", { connectors: [connector("p", { maxPowerKw: 50 })] }),
+          evse("customers", { parkingRestrictions: ["customers"] }),
+        ],
+      });
+      // At 80 km/h on the estimated approach the public session ends shortly
+      // after closing. The actual road is faster and the car finishes at 13:22.
+      const slow = evse("slow", { connectors: [connector("slow/1", { maxPowerKw: 11 })] });
+      const others = Array.from({ length: count - 1 }, (_, i) =>
+        atKm(241 + i / 10, { evses: [slow] }),
+      );
+      const road = onRoad([mixed, ...others]);
+      const requestMatrix = vi.fn(async (from: LngLat[], to: LngLat[]) => {
+        const cells = await road.requestMatrix(from, to);
+        // Only the mixed site is connected to this road.
+        return cells.map((row, i) =>
+          row.map((cell, j) =>
+            from[i]?.[0] === mixed.coordinates[0] || to[j]?.[0] === mixed.coordinates[0]
+              ? cell
+              : null,
+          ),
+        );
+      });
+      const plan = await planCharges(trip(500, 80), {
+        ...road,
+        requestMatrix,
+        isOpenThroughout: async (_site, _from, until) => until.getTime() <= NOW + 203 * 60_000,
+      });
+      expect(plan.stops.map((s) => s.evse.key)).toEqual(["public"]);
+      expect(requestMatrix).toHaveBeenCalledTimes(2);
+      for (const [i, [from, to]] of requestMatrix.mock.calls.entries()) {
+        const sites = i === 0 ? to : from;
+        expect(sites).toHaveLength(Math.min(100, count));
+        expect(new Set(sites.map(([lng]) => lng)).size).toBe(sites.length);
+      }
+    },
+  );
+
   it("asks for the opening hours of exactly the session it plans", async () => {
     // The rest of the trip needs more than the preferred 80 %, so the session is longer.
     const cb = onRoad([atKm(200, { openingHours: "Mo-Fr 08:00-18:00" })]);
