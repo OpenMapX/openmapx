@@ -17,6 +17,10 @@ export function isMapToolActive(tool: MapToolId): boolean {
   return MAP_TOOLS[tool].getState().isActive;
 }
 
+export function isAnyMapToolActive(): boolean {
+  return Object.values(MAP_TOOLS).some((store) => store.getState().isActive);
+}
+
 /** Which tools run, kept up to date. */
 export function useActiveMapTools(): Record<MapToolId, boolean> {
   return {
