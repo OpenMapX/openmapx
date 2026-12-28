@@ -887,9 +887,6 @@ web-to-native:sharing.update/|0/sharing/ownerId {"maxLength":128,"minLength":1,"
 web-to-native:sharing.update/|1 {"type":"object"}
 web-to-native:sharing.update/|1/action {"const":"end","type":"string"}
 web-to-native:sharing.update/|1/token {"maxLength":128,"minLength":1,"type":"string"}
-web-to-native:sharing.update/|2 {"type":"object"}
-web-to-native:sharing.update/|2/action {"const":"forget","type":"string"}
-web-to-native:sharing.update/|2/token {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:snapshot.request {"type":"object"}
 web-to-native:session.stop {"type":"object"}
 web-to-native:session.complete {"type":"object"}

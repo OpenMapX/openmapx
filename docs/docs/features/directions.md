@@ -85,7 +85,7 @@ While you follow a trip on the road or by public transport, sign in, open the na
 
 A sign next to the button that ends navigation shows that you are sharing. Open **Your arrival is being shared** in the menu to find the link again or to choose **Stop sharing**. Sharing also ends when you arrive, end the trip, sign out or share another trip. If you change accounts during a trip, sharing ends and the trip goes on. If OpenMapX offers to resume an interrupted trip that you shared, resuming shares it again and discarding it ends sharing.
 
-Your device sends its position about every 20 seconds, in the installed app also with the screen locked. If it loses its connection, people with the link see your last known position and its time for up to an hour. The server keeps only the latest position, in memory, and never writes it down. If the server restarts, sharing ends, and OpenMapX asks whether you want to share again.
+Your device sends its position about every 20 seconds, in the installed app also with the screen locked. If it loses its connection, people with the link see your last known position and its time for up to an hour. The same applies if you choose **Stop sharing** while the server cannot be reached: your device sends nothing more, and OpenMapX tells you that the server has not confirmed it. The server keeps only the latest position, in memory, and never writes it down. If the server restarts, sharing ends, and OpenMapX asks whether you want to share again.
 
 ## Sharing a route
 

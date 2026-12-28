@@ -59,6 +59,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
   const signals: (AbortSignal | undefined)[] = [];
   const snapshots: NativeSnapshot[] = [];
   const ended: SessionEnded[] = [];
+  const recorded: unknown[] = [];
   const store = new MemorySessionStore("https://openmapx.example");
   const client = {
     get: async (path: string) => {
@@ -126,7 +127,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       },
     },
     keepAwake: { activate: async () => {}, deactivate: async () => {} },
-    diagnostics: { record: () => {} },
+    diagnostics: { record: (_type, { scope }) => recorded.push(scope) },
     simulated: () => device.simulated,
     clock: clock.now,
     schedule: clock.schedule,
@@ -142,6 +143,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
     clock,
     snapshots,
     ended,
+    recorded,
     store,
     /** Lets everything that is under way finish. */
     async settle() {
@@ -558,8 +560,8 @@ describe("a shared trip", () => {
   const SHARING = { publishKey: "K".repeat(43), token: "T".repeat(43), ownerId: "me" };
   const { publishKey: _key, ...SHOWN } = SHARING;
   const share = () => trip.command("sharing.update", { action: "start", sharing: SHARING });
-  const takeBack = (action: "end" | "forget", token = SHARING.token) =>
-    trip.command("sharing.update", { action, token });
+  const takeBack = (token = SHARING.token) =>
+    trip.command("sharing.update", { action: "end", token });
   const statuses = () => trip.told.map(({ progress }) => progress.status);
 
   async function onTheRoad(overrides: object = {}) {
@@ -789,7 +791,7 @@ describe("a shared trip", () => {
     await trip.drive(30, 20_000);
     expect(trip.told).toHaveLength(1);
     // The page can still take it back, and share anew.
-    await takeBack("forget");
+    await takeBack();
     expect(trip.snapshots.at(-1)).not.toHaveProperty("sharing");
   });
 
@@ -843,20 +845,27 @@ describe("a shared trip", () => {
   });
 
   it.each([
-    ["end", ["active", "ended"]],
-    ["forget", ["active"]],
-  ] as const)("takes only the named share back on %s", async (action, expected) => {
+    ["hears of it", 200],
+    ["has ended it already", 404],
+    ["cannot be reached", 503],
+  ])("takes only the named share back, for good also when the server %s", async (_how, status) => {
     await onTheRoad();
     await share();
-    expect((await takeBack(action, "an-earlier-link")).type).toBe("session.updated");
+    expect((await takeBack("an-earlier-link")).type).toBe("session.updated");
     expect(statuses()).toEqual(["active"]);
     expect(trip.snapshots.at(-1)?.sharing).toEqual(SHOWN);
 
-    await takeBack(action);
-    expect(statuses()).toEqual(expected);
+    trip.device.sharing = status;
+    expect((await takeBack()).type).toBe("session.updated");
+    expect(statuses()).toEqual(["active", "ended"]);
     expect(trip.snapshots.at(-1)).not.toHaveProperty("sharing");
+    expect(JSON.stringify(await trip.store.loadActive())).not.toContain(SHARING.publishKey);
+    expect(trip.recorded.includes("share-end")).toBe(status === 503);
+
+    // The connection is back, and the trip has a new position.
+    trip.device.sharing = 200;
     await trip.drive(30, 20_000);
-    expect(statuses()).toEqual(expected);
+    expect(statuses()).toEqual(["active", "ended"]);
   });
 
   it("does not share a simulated trip, and stops sharing one that becomes simulated", async () => {

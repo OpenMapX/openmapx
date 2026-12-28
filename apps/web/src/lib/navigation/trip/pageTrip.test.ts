@@ -9,10 +9,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { useNavSimStore } from "../navSimStore";
+import { stopSharingArrival } from "./arrivalShare";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { PageTripChannel } from "./pageTripChannel";
 import { replayTrip } from "./replayTrip";
-import type { SavedTrip } from "./tripCheckpoint";
+import { offerOf, readSavedTrip, type SavedTrip } from "./tripCheckpoint";
 import { TripCommands } from "./tripCommands";
 import { endTrip, showTrip } from "./tripSnapshots";
 
@@ -251,6 +252,31 @@ describe("a trip that the page guides itself", () => {
       expect(told().map(({ credentials }) => credentials)).toEqual(["omit", "omit", "omit"]);
     });
 
+    it("tells nothing more once it was stopped without the server, also after a reload", async () => {
+      answers = { "/progress": { ok: true } };
+      const before = openPage();
+      await before.start(road(0, 20, "Main Street"));
+      await before.drive(0, 2);
+      await before.commands.share(start);
+      const { tripSessionId } = shown();
+      answers = {};
+      await expect(stopSharingArrival(before.commands, link)).resolves.toBe("unconfirmed");
+      expect(shown().sharing).toBeNull();
+      const updates = await Promise.all(told().map((request) => request.json()));
+      expect(updates.map(({ progress }) => progress.status)).toEqual(["active", "ended"]);
+
+      answers = { "/progress": { ok: true } };
+      const after = openPage();
+      expect(JSON.stringify([...kept.values()])).not.toContain(sharing.publishKey);
+      const saved = await readSavedTrip();
+      if (!saved) throw new Error("no trip");
+      expect(offerOf(saved)).toMatchObject({ sessionId: tripSessionId, shared: false });
+      await after.trip.resume(saved.session, () => true);
+      await after.drive(1, 25);
+      expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
+      expect(told()).toHaveLength(2);
+    });
+
     it("shares neither a simulated nor a replayed trip", async () => {
       const page = openPage();
       await page.start(road(0, 20, "Main Street"));
@@ -431,7 +457,6 @@ describe("a trip that the page guides itself", () => {
     const { tripSessionId } = shown();
 
     const after = openPage();
-    const { readSavedTrip } = await import("./tripCheckpoint");
     const saved = await readSavedTrip();
     expect(saved).toMatchObject({ ownerId: "me", session: { sessionId: tripSessionId } });
     if (!saved) return;

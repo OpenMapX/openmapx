@@ -86,16 +86,17 @@ function ShareArrivalDialog({ onClose }: { onClose: () => void }) {
   const tripSessionId = useNavigationStore((s) => s.tripSessionId);
   const sharing = useOwnSharing();
 
-  const { mutate, isPending, isError, variables } = useMutation({
+  const { mutate, isPending, isError, data, variables } = useMutation({
     // One after the other, also when the dialog was closed and opened again meanwhile.
     scope: { id: "trip-share" },
     // Without a connection it fails now instead of sharing the trip later.
     networkMode: "always",
     gcTime: 0,
     mutationFn: async (asked: { tripSessionId: string | null; stop: SharedLink | null }) => {
-      if (!commands || !ownerId) return;
-      if (asked.stop) await stopSharingArrival(commands, asked.stop);
-      else await shareArrival(commands, { ...asked, ownerId });
+      if (!commands || !ownerId) return null;
+      if (asked.stop) return stopSharingArrival(commands, asked.stop);
+      await shareArrival(commands, { ...asked, ownerId });
+      return null;
     },
   });
   const change = (stop: SharedLink | null) => mutate({ tripSessionId, stop });
@@ -104,6 +105,18 @@ function ShareArrivalDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <DialogTitle>{t("title")}</DialogTitle>
       <DialogContent>
+        {data === "unconfirmed" && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t("stopUnconfirmed")}
+            <Button
+              color="inherit"
+              onClick={() => change(variables.stop)}
+              sx={{ display: "block", ml: -2, mt: 0.5 }}
+            >
+              {tCommon("retry")}
+            </Button>
+          </Alert>
+        )}
         <Typography variant="body2" sx={{ mb: 2 }}>
           {t("explanation")}
         </Typography>

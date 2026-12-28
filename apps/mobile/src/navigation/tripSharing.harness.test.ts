@@ -102,6 +102,23 @@ describe("a shared trip on the phone", () => {
     expect(heard[0]?.credentials).toBe("omit");
   });
 
+  it("tells nothing more once it was stopped without a connection, also behind a locked screen", async () => {
+    const { app, sessionId } = await sharedTrip();
+    app.phone.network.respond = async () => {
+      throw new TypeError("Network request failed");
+    };
+    const end = { action: "end", token: SHARING.token };
+    const reply = await app.command("sharing.update", end, { sessionId });
+    expect(reply?.type).toBe("session.updated");
+    const heard = listen(app);
+    await driveStraightRoute(app, 2, 25);
+    headless = await app.relaunchHeadless();
+    const { phone } = headless;
+    phone.clock.advance(20_000);
+    await headless.deliver([rawFix(phone.clock, straightRoutePoint(27))]);
+    expect(heard).toEqual([]);
+  });
+
   it("tells the server it was shared on that it is over", async () => {
     const phone = createFakePhone();
     const origin = "https://trip.example";

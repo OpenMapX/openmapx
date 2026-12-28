@@ -51,7 +51,7 @@ const calls: Call[] = [];
 const routes = () => calls.map(({ route }) => route);
 /** How the server answers instead of doing what it is asked. */
 let refusing: Record<string, number> = {};
-/** What happens while the server makes the link. */
+/** What happens while the server makes or ends the link. */
 let meanwhile: () => void | Promise<void> = () => {};
 
 const showing = (token: string | null, more = {}) =>
@@ -111,7 +111,7 @@ beforeEach(async () => {
       credentials: init.credentials ?? "same-origin",
       body: init.body && JSON.parse(String(init.body)),
     });
-    if (route === CREATE) await meanwhile();
+    if (route !== END) await meanwhile();
     if (refusing[route]) return Response.json({ error: "refused" }, { status: refusing[route] });
     return Response.json(route === CREATE ? { publishKey: KEY, token: TOKEN } : { ok: true }, {
       status: route === CREATE ? 201 : 200,
@@ -235,8 +235,12 @@ describe("the dialog", () => {
     expect(session).not.toHaveBeenCalled();
   });
 
+  const end = { action: "end", token: TOKEN };
+  const told = () => session.mock.calls.map(([, change]) => change);
+  const lost = () => screen.queryByText("Your arrival is no longer shared.");
+
   it.each([
-    ["ends the share that it shows on the server first, and then the session forgets it", 0],
+    ["ends the share that it shows in the session and on the server", 0],
     ["has nothing left to stop when the server does not know the share", 404],
   ])("%s", async (_what, status) => {
     refusing[STOP] = status;
@@ -244,21 +248,63 @@ describe("the dialog", () => {
     openDialog();
     await press("Stop sharing");
     expect(calls).toMatchObject([{ route: STOP, user: "me" }]);
-    expect(session.mock.calls.map(([, change]) => change)).toEqual([
-      { action: "forget", token: TOKEN },
-    ]);
+    expect(told()).toEqual([end]);
     expect(button("Create link")).toBeEnabled();
-    expect(screen.queryByText("Your arrival is no longer shared.")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lost()).toBeNull();
   });
 
-  it("goes on sharing, and says so, while the server cannot end it", async () => {
+  it("has the session send nothing more while the server is still asked", async () => {
+    let answer = () => {};
+    meanwhile = () => new Promise<void>((resolve) => (answer = resolve));
+    await showing(TOKEN);
+    openDialog();
+    fireEvent.click(button("Stop sharing"));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(told()).toEqual([end]);
+    expect(button("Create link")).toBeDisabled();
+    answer();
+    await waitFor(() => expect(button("Create link")).toBeEnabled());
+  });
+
+  it("says that the last position can still be seen when only the session has stopped", async () => {
     refusing[STOP] = 503;
+    await showing(TOKEN);
+    openDialog();
+    await press("Stop sharing");
+    expect(told()).toEqual([end]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /device has stopped sharing.*last position for up to an hour/,
+    );
+    expect(lost()).toBeNull();
+
+    refusing = {};
+    await press("Retry");
+    expect(routes()).toEqual([STOP, STOP]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is content with the server when the session cannot be reached", async () => {
+    session.mockRejectedValue(new Error("no bridge"));
+    await showing(TOKEN);
+    openDialog();
+    await press("Stop sharing");
+    expect(routes()).toEqual([STOP]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The server refuses the next update, and the session forgets the share.
+    await showing(null);
+    expect(lost()).toBeNull();
+  });
+
+  it("goes on sharing, and says so, while neither the session nor the server ends it", async () => {
+    refusing[STOP] = 503;
+    session.mockRejectedValue(new Error("no bridge"));
     await showing(TOKEN);
     openDialog();
     await press("Stop sharing");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not stop sharing");
     expect(screen.getByRole("textbox")).toBeInTheDocument();
-    expect(session).not.toHaveBeenCalled();
     // A later loss of this share is news again.
     expect(endedByPage.token).toBeNull();
   });

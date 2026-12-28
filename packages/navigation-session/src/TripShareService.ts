@@ -7,6 +7,9 @@ import {
 } from "@openmapx/core/navigation/api";
 import { RemoteRequests } from "./remoteRequests";
 
+/** The server does not know the share, or has ended it. */
+const isOver = (error: unknown) => isApiClientError(error) && error.status === 404;
+
 /** Not longer than until the next update. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -36,7 +39,7 @@ export class TripShareService {
         await sendTripProgress(update, this.deps.client, { signal });
         return { over: false };
       } catch (error) {
-        if (isApiClientError(error) && error.status === 404) return { over: true };
+        if (isOver(error)) return { over: true };
         throw error;
       }
     });
@@ -45,7 +48,11 @@ export class TripShareService {
   }
 
   async end(publishKey: string): Promise<null> {
-    await endSharedTrip(publishKey, this.deps.client, { timeoutMs: REQUEST_TIMEOUT_MS });
+    try {
+      await endSharedTrip(publishKey, this.deps.client, { timeoutMs: REQUEST_TIMEOUT_MS });
+    } catch (error) {
+      if (!isOver(error)) throw error;
+    }
     return null;
   }
 }

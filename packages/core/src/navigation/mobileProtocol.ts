@@ -686,16 +686,12 @@ const webToNativeMessages = z.discriminatedUnion("type", [
       units: unitsSchema.optional(),
     }),
   ),
-  /**
-   * `end` has the session tell the server, and `forget` says that the server
-   * knows already. Both name the link, so that they never touch a newer one.
-   */
+  /** `end` names the link, so that it never touches a newer one. */
   envelope(
     "sharing.update",
     z.discriminatedUnion("action", [
       z.object({ action: z.literal("start"), sharing: tripSharingSchema }),
       z.object({ action: z.literal("end"), token: boundedId }),
-      z.object({ action: z.literal("forget"), token: boundedId }),
     ]),
   ),
   envelope("snapshot.request", z.object({})),

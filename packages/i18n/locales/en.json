@@ -123,6 +123,7 @@
       "linkReady": "This is your link. You can open it here again during the trip.",
       "stop": "Stop sharing",
       "stopFailed": "Could not stop sharing. Please try again.",
+      "stopUnconfirmed": "Your device has stopped sharing, but the server has not confirmed it. People with the link may still see your last position for up to an hour.",
       "lost": "Your arrival is no longer shared.",
       "outdated": "Your shared arrival is no longer updated. To share it, update the app or the server.",
       "resumes": "If you resume, your arrival is shared again.",

@@ -123,6 +123,7 @@
       "linkReady": "Das ist dein Link. Solange du unterwegs bist, findest du ihn hier wieder.",
       "stop": "Teilen beenden",
       "stopFailed": "Das Teilen konnte nicht beendet werden. Bitte versuche es erneut.",
+      "stopUnconfirmed": "Dein Gerät teilt nichts mehr, aber der Server hat das nicht bestätigt. Alle mit dem Link sehen deinen letzten Standort vielleicht noch bis zu einer Stunde lang.",
       "lost": "Deine Ankunft wird nicht mehr geteilt.",
       "outdated": "Deine geteilte Ankunft wird nicht mehr aktualisiert. Um sie zu teilen, aktualisiere die App oder den Server.",
       "resumes": "Wenn du die Route fortsetzt, wird deine Ankunft wieder geteilt.",

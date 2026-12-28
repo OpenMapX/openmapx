@@ -411,7 +411,11 @@ async function handleTransitAction(
   return commitUpdate(deps, ops, current, outcome, now);
 }
 
-/** The commit after a start asks for the first update at once if the trip has a position. */
+/**
+ * The commit after a start asks for the first update at once if the trip has a
+ * position. The one after an end holds no key any more, so whether the server
+ * hears of it or not, this trip tells it nothing further.
+ */
 function updateSharing(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
@@ -429,10 +433,9 @@ function updateSharing(
     const { sharing } = current;
     // Its share is another one or none, so what the page asks for is already so.
     if (sharing?.token !== change.token) return null;
-    const { publishKey } = sharing;
     return {
       session: sharingChanged(current, undefined, now),
-      effects: change.action === "end" ? [{ kind: "end-share", publishKey }, shown] : [shown],
+      effects: [{ kind: "end-share", publishKey: sharing.publishKey }, shown],
     };
   });
 }

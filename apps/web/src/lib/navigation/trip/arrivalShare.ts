@@ -33,21 +33,31 @@ export async function shareArrival(
   }
 }
 
-/** Rejects while the server may still show the trip to the people with the link. */
+async function endOnServer(token: string, ownerId: string): Promise<void> {
+  const response = await stopSharingTrip(token, expectedOwner(ownerId));
+  // The server knows no such share of the account, so there is nothing left to stop.
+  if (response.status !== 404) unwrapSharingResponse(response);
+}
+
+/**
+ * Has the trip's session send nothing more and the server end the share, neither
+ * waiting for the other. `unconfirmed` when only the session did: the people with
+ * the link may then see the last position until the server forgets it. Rejects
+ * when neither did, because the trip is then still shared.
+ */
 export async function stopSharingArrival(
   commands: TripCommands,
   { token, ownerId }: { token: string; ownerId: string },
-): Promise<void> {
+): Promise<"ended" | "unconfirmed"> {
   const before = endedByPage.token;
   endedByPage.token = token;
-  try {
-    const response = await stopSharingTrip(token, expectedOwner(ownerId));
-    // The server knows no such share of the account, so there is nothing left to stop.
-    if (response.status !== 404) unwrapSharingResponse(response);
-  } catch (error) {
-    endedByPage.token = before;
-    throw error;
-  }
-  // A session that does not hear of it learns so with its next update.
-  await commands.share({ action: "forget", token }).catch(() => undefined);
+  const [session, server] = await Promise.allSettled([
+    commands.share({ action: "end", token }),
+    endOnServer(token, ownerId),
+  ]);
+  // The server refuses the next update of a session that did not hear of it, which then stops too.
+  if (server.status === "fulfilled") return "ended";
+  if (session.status === "fulfilled") return "unconfirmed";
+  endedByPage.token = before;
+  throw session.reason;
 }

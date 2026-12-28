@@ -39,9 +39,9 @@ export class CommandError extends Error {
 export type TripSettingsPatch = WebToNativePayload<"settings.update">;
 
 /**
- * That there is no session is an outcome for a stop or a settings change, not a
- * failure: there is nothing left to end, and the next start reads the stored
- * preference.
+ * That there is no session is an outcome for a stop, the end of a share or a
+ * settings change, not a failure: there is nothing left to end, and the next
+ * start reads the stored preference.
  */
 function unlessNoSession(error: unknown): void {
   if (!(error instanceof CommandError) || error.nativeCode !== "no-session") throw error;
@@ -224,7 +224,8 @@ export class TripCommands {
    * names back, if `wanted` still says so by the time its turn comes.
    */
   share(change: WebToNativePayload<"sharing.update">, wanted?: () => boolean): Promise<void> {
-    return this.change("sharing.update", change, wanted);
+    const changed = this.change("sharing.update", change, wanted);
+    return change.action === "end" ? changed.catch(unlessNoSession) : changed;
   }
 
   /** Applies a settings change to the trip, if there is one by the time its turn comes. */
