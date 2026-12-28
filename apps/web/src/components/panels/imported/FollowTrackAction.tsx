@@ -34,10 +34,14 @@ const NOTHING_AVOIDED = {
 export function FollowTrackAction({
   track,
   heights,
+  starting,
+  onStarting,
   onResult,
 }: {
   track: ImportedTrack;
   heights: ElevationStats | undefined;
+  starting: boolean;
+  onStarting: (starting: boolean) => void;
   /** Called with null while a trip starts and once it has, and with why it could not. */
   onResult: (failure: StartFailure | null) => void;
 }) {
@@ -47,7 +51,6 @@ export function FollowTrackAction({
   const { isInstalledShell, capabilities } = useMobileRuntime();
   const { startGround } = useStartNavigation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [starting, setStarting] = useState(false);
 
   const way = useMemo(() => trackWay(track), [track]);
 
@@ -61,7 +64,7 @@ export function FollowTrackAction({
     setAnchor(null);
     onResult(null);
     const route = trackRoute(way, { mode, duration: durationOf(mode), endLabel: t("end") });
-    setStarting(true);
+    onStarting(true);
     const result = await startGround({
       route,
       followsTrack: true,
@@ -72,7 +75,7 @@ export function FollowTrackAction({
       locale: tripLocale(locale),
       units,
     });
-    setStarting(false);
+    onStarting(false);
     if (!result.ok) onResult(result.code);
   };
 

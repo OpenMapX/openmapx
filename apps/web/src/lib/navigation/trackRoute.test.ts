@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { trackDuration, trackRoute, trackWay } from "./trackRoute";
 
 const plan = { mode: "walking", duration: 3_600, endLabel: "End of the track" } as const;
-const way = (...lines: GeoJSON.Position[][]) => trackWay({ name: "Hike", lines });
+const way = (...lines: GeoJSON.Position[][]) => trackWay({ lines });
 
 describe("trackWay", () => {
   it("leads through every line to the end of the track", () => {

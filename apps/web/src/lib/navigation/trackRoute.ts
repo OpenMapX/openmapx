@@ -24,7 +24,7 @@ const MAX_GAP_METERS = 500;
 /** The one way through every line of a track. Null for a track that cannot be followed. */
 export function trackWay({
   lines,
-}: ImportedTrack): { geometry: LngLat[]; distance: number } | null {
+}: Pick<ImportedTrack, "lines">): { geometry: LngLat[]; distance: number } | null {
   const geometry: LngLat[] = [];
   let gaps = 0;
   for (const line of lines) {

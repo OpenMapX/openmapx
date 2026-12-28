@@ -53,6 +53,42 @@ it("does not republish or reframe an import on 100 style events and restores a r
   view.unmount();
 });
 
+it("turns the arrows of a reversed track round without moving the map", () => {
+  const coordinates = [
+    [8, 50],
+    [9, 51],
+  ];
+  const feature: GeoJSON.Feature = {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "LineString", coordinates },
+  };
+  const { setImported, reverse } = useImportedGeometryStore.getState();
+  setImported({ name: "line", geojson: { type: "FeatureCollection", features: [feature] } });
+  const view = render(<ImportedGeometryLayer />);
+  fitBounds.mockClear();
+  const arrows = () => fake.state.sources.get("imported-geometry-track-source")?.data;
+  expect(arrows()).toMatchObject({ features: [{ geometry: { coordinates: [coordinates] } }] });
+  act(() => reverse(feature));
+  const isDrawnTurned = () => {
+    expect(arrows()).toMatchObject({
+      features: [{ geometry: { coordinates: [coordinates.toReversed()] } }],
+    });
+    expect(fake.map.getLayer("imported-geometry-arrow")).toMatchObject({
+      source: "imported-geometry-track-source",
+      // Turned upright like a name, the arrows would point the other way on half the tracks.
+      layout: { "symbol-placement": "line", "text-keep-upright": false },
+    });
+  };
+  isDrawnTurned();
+  act(() => {
+    fake.map.setStyle({} as never);
+  });
+  isDrawnTurned();
+  expect(fitBounds).not.toHaveBeenCalled();
+  view.unmount();
+});
+
 afterEach(() => vi.useRealTimers());
 it("credits imported coordinates and names only while they are painted", () => {
   vi.useFakeTimers();
