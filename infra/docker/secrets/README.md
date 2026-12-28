@@ -115,7 +115,7 @@ It is mounted read-only into exactly two containers: `data-manager`, which signs
 one short-lived capability token per upstream Transitous run, and
 `transitous-runner`, which verifies that signature and refuses a token it has
 already honoured. Nothing else in the stack holds it, and no token or key value
-belongs in Compose environment values, URLs, labels, commands, or logs — only
+belongs in Compose environment values, URLs, labels, commands, or logs. Only
 the file path does.
 
 Rotation is a two-container maintenance event: stop `data-manager` and

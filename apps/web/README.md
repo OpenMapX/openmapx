@@ -10,13 +10,13 @@ To run only this app, use `pnpm --filter @openmapx/web dev --hostname 127.0.0.1`
 
 ## Useful paths
 
-- `src/app/` — App Router pages, layouts, admin surfaces, and legal pages
-- `src/components/map/` — MapLibre map shell, layers, viewers, and controls
-- `src/components/navigation/` — ground and transit navigation UI
-- `src/components/panels/` — directions, places, saved places, and detail panels
-- `src/lib/` — environment parsing, map helpers, navigation logic, and caches
-- `src/sw.ts` — Serwist service worker
-- `public/` — static and generated runtime assets
+- `src/app/`: App Router pages, layouts, admin surfaces, and legal pages
+- `src/components/map/`: MapLibre map shell, layers, viewers, and controls
+- `src/components/navigation/`: ground and transit navigation UI
+- `src/components/panels/`: directions, places, saved places, and detail panels
+- `src/lib/`: environment parsing, map helpers, navigation logic, and caches
+- `src/sw.ts`: Serwist service worker
+- `public/`: static and generated runtime assets
 
 Built-in integration frontends are imported from the repository-level `integrations/` workspace. See [map overlays](../../docs/docs/developer/integration-system.md#map-overlays) for built-in slots and the [web SDK](../../docs/docs/developer/building-an-external-extension.md#web-code) for installed extensions. Shared state, API hooks, and domain types live in `@openmapx/core`; translations live in `@openmapx/i18n`.
 

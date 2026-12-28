@@ -6,7 +6,7 @@ can adopt them freely.
 
 | What                                                                 | License               | Why                                                                                                                           |
 | -------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| The product — the deployable app, its integrations, and its services | **AGPL-3.0-or-later** | Keeps OpenMapX and any hosted derivative open. Anyone who runs a modified version as a network service must offer its source. |
+| The product (the deployable app, its integrations, and its services) | **AGPL-3.0-or-later** | Keeps OpenMapX and any hosted derivative open. Anyone who runs a modified version as a network service must offer its source. |
 | Reusable libraries and the plugin SDK (selected `packages/*`)        | **Apache-2.0**        | These have value outside OpenMapX. A permissive license (with an explicit patent grant) lets any project depend on them.      |
 | Vendored third-party code                                            | Its upstream license  | Not ours to relicense.                                                                                                        |
 
@@ -23,12 +23,12 @@ on the license of OpenMapX's own source.
 
 Apache-2.0 is one-directionally compatible with the AGPL: the AGPL application
 may include the Apache-2.0 libraries, but not the other way around. That is why
-the SDK and shared libraries — the parts we want others to reuse — are the
+the SDK and shared libraries (the parts we want others to reuse) are the
 permissive ones, and the product that ties them together is copyleft.
 
 ## The mobile shell
 
-`apps/mobile/` — the native shell around the web UI — is currently
+`apps/mobile/` (the native shell around the web UI) is currently
 **AGPL-3.0-or-later**, like the rest of the product.
 
 The intent is for it to become Apache-2.0, so that the shell is as reusable as
@@ -38,7 +38,7 @@ AGPL-3.0-or-later. An Apache-2.0 `apps/mobile` linking them would be a combined
 work distributable only under the AGPL, so the label would be wrong rather than
 merely early.
 
-Relicensing both packages to Apache-2.0 would clear it — the code is ours and
+Relicensing both packages to Apache-2.0 would clear it. The code is ours and
 the CLA supports it, and the AGPL product could keep consuming them unchanged. But
 that changes the terms third parties receive, so it is a maintainer decision
 rather than a refactor. See
@@ -51,7 +51,7 @@ The code licenses above cover the **code**. They do not grant any right to the
 **OpenMapX name or logo**, which are trademarks held by the Project and licensed
 separately under the [Trademark Policy](https://openmapx.org/trademark).
 
-In short — and the policy, not this summary, is what governs:
+The policy takes precedence over this summary.
 
 | You may                                                                                    | You may not                                                                                                                                           |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -79,7 +79,7 @@ itself derived from Mapbox Open Styles. OSM Bright is dual-licensed:
 
 OpenMapX satisfies the CC-BY design attribution through the map's attribution
 control (`BaseAttributions` / `baseMapVectorCredits` in `apps/web`), which shows
-“© OpenMapTiles” and “© OpenStreetMap contributors” on every vector base map —
+“© OpenMapTiles” and “© OpenStreetMap contributors” on every vector base map,
 plus “© MapTiler” or “OpenFreeMap” when that provider's hosted tiles are used. The full upstream
 notice text is reproduced on the `/licenses` page.
 
