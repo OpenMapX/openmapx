@@ -14,6 +14,7 @@ import {
   type TransitNavigationStartPackage,
   type TransitRiderAction,
   transitProgressFromTick,
+  transitRidePrompt,
   transitStartPackageSchema,
   type WalkRoute,
   type WalkRouteStep,
@@ -33,7 +34,7 @@ import {
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
-import { transitBoardCueEffect, transitConnectionCueEffect } from "./transitCue";
+import { transitConnectionCueEffect, transitRideCueEffect } from "./transitCue";
 import {
   createTransitPreparingSession,
   refreshTokenOf,
@@ -242,7 +243,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
     // of a cancelled ride that runs after all, or of a delay that costs the connection.
     const { spoken } = session.cueLedger;
     const cues = [
-      transitBoardCueEffect(next, payload.tickState),
+      transitRideCueEffect(next, payload.tickState),
       transitConnectionCueEffect(next, payload.tickState),
     ]
       .filter((cue) => cue !== null)
@@ -397,9 +398,17 @@ function adoptRefresh(
       )
     : [];
   if (outcome.capturesOnly && !refreshedLegIndices.length) return null;
+  const updated = captured.success ? captured.data : refreshed;
+  // A reinstated stop needs a new boarding cue, just like a reinstated service.
+  const { currentLegIndex } = tickState;
+  const reinstated =
+    merged.reinstated ||
+    (tickState.phase === "waiting-to-board" &&
+      transitRidePrompt(current, currentLegIndex, startPackage.captures)?.kind === "skipped" &&
+      transitRidePrompt(merged.itinerary, currentLegIndex, updated.captures)?.kind === "board");
   const payload: TransitMobileSession["payload"] = {
     ...session.payload,
-    startPackage: captured.success ? captured.data : refreshed,
+    startPackage: updated,
     navigationDataRevision: (session.payload.navigationDataRevision ?? 0) + 1,
     refreshToken: outcome.capturesOnly
       ? session.payload.refreshToken
@@ -410,7 +419,7 @@ function adoptRefresh(
       // An answer that was on its way when the connection was lost ages from then on.
       ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },
-    ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
+    ...(reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
   };
   if (!merged.resetWalk) return payload;
 

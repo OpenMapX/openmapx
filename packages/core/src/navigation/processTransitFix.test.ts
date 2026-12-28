@@ -148,6 +148,25 @@ describe("rider-owned ride boundaries", () => {
     expect(r.state.phase).toBe("riding");
     expect(r.events.some((e) => e.type === "alight")).toBe(false);
   });
+  it("only prompts to get off once the service calls there again", () => {
+    const last = { stopId: "b", name: "Alight", lat: 0, lng: 0.02, canceled: true };
+    const captures = [
+      {
+        legIndex: 1,
+        tripId: "trip-1",
+        status: "captured" as const,
+        capturedAtMs: NOW,
+        stops: [{ stopId: "a", name: "Board", lat: 0, lng: 0.002 }, last],
+      },
+    ];
+    const skipped = tick({ captures, state: atRide(), fix: fix(0.018) });
+    expect(skipped.state.approachingAlight).toBe(false);
+    expect(skipped.events).toEqual([]);
+    last.canceled = false;
+    const nowMs = NOW + 10_000;
+    const restored = tick({ captures, state: skipped.state, nowMs, fix: fix(0.019, 0, nowMs) });
+    expect(restored.events).toMatchObject([{ type: "approaching-alight" }]);
+  });
   describe("without the ride's stop list", () => {
     /** Rides from place to place, a minute apart, and says where the prompt to get off came. */
     const promptedAt = (trip: TripItinerary, places: [lng: number, lat: number][]) => {
@@ -370,6 +389,14 @@ describe("no-fix and rejected callbacks", () => {
     const waiting = { ...atRide(), phase: "waiting-to-board" as const };
     const told = tick({ itinerary: trip, captures, state: waiting, nowMs: NOW + 31_000 });
     expect(told.events).toMatchObject([{ type: "platform-change", platform: "7" }]);
+    const skipped = captures.map((capture) => ({
+      ...capture,
+      capturedAtMs: NOW + 30_000,
+      stops: capture.stops.map((stop) => ({ ...stop, canceled: stop.stopId === "a" })),
+    }));
+    expect(
+      tick({ itinerary: trip, captures: skipped, state: waiting, nowMs: NOW + 31_000 }).events,
+    ).toEqual([]);
   });
   it.each(["walking", "waiting-to-board", "riding"] as const)(
     "holds %s through an arbitrary schedule gap",

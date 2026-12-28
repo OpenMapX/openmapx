@@ -2,13 +2,13 @@ import {
   collectActiveAlerts,
   continuingRideFor,
   isTransitRide,
-  nextTransferFor,
+  liveTransferFor,
   onwardConnection,
   type TransitMobileSession,
   type TransitNavigationEvent,
   type TransitTickState,
   transitAlightPrompt,
-  transitBoardPrompt,
+  transitRidePrompt,
   type VoiceCue,
 } from "@openmapx/core/navigation";
 import {
@@ -106,9 +106,8 @@ function cueEffect(
 }
 
 /**
- * The cue to board the current ride, for while the rider waits for it; nothing in
- * any other phase, or off the plan after getting off early, when the rider is not
- * at the ride's stop.
+ * A boarding cue while the rider waits, or news of a skipped stop before or
+ * during the ride. After getting off early the rider is off the plan.
  *
  * Its identifier belongs to the leg rather than to an event, because the prompt
  * is due as soon as the ride is the current leg: after the walk to the stop,
@@ -116,22 +115,47 @@ function cueEffect(
  * of it, so the prompt is due again when an undone tap or a replaced trip leads
  * the rider to the ride anew.
  */
-export function transitBoardCueEffect(
+export function transitRideCueEffect(
   session: TransitMobileSession,
   {
     currentLegIndex: legIndex,
     legEnteredAtMs,
+    lastAction,
     phase,
     offPlan,
-  }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs" | "phase" | "offPlan">,
+  }: Pick<
+    TransitTickState,
+    "currentLegIndex" | "legEnteredAtMs" | "lastAction" | "phase" | "offPlan"
+  >,
 ): TransitCueEffect | null {
-  if (phase !== "waiting-to-board" || offPlan) return null;
+  if ((phase !== "waiting-to-board" && phase !== "riding") || offPlan) return null;
   const { itinerary, captures } = session.payload.startPackage;
-  const prompt = transitBoardPrompt(itinerary as unknown as TripItinerary, legIndex, captures);
+  const prompt = transitRidePrompt(
+    itinerary as unknown as TripItinerary,
+    legIndex,
+    captures,
+    phase,
+  );
   const line = boundedName(prompt?.line);
-  const destination = boundedName(prompt?.destination);
-  if (!line || !destination) return null;
-  const platform = boundedName(prompt?.platform, 64);
+  if (!prompt || !line) return null;
+  if (prompt.kind === "skipped") {
+    const stop = boundedName(prompt.stop);
+    if (!stop) return null;
+    // Confirming boarding starts a new phase, but the same warning may have
+    // already been spoken while waiting for this ride.
+    const entered =
+      lastAction?.type === "board" && lastAction.previous.currentLegIndex === legIndex
+        ? (lastAction.previous.legEnteredAtMs ?? legEnteredAtMs)
+        : legEnteredAtMs;
+    return cueEffect(session, `skipped:${prompt.event}:${legIndex}:${entered}`, {
+      kind: "skipped",
+      line,
+      stop,
+    });
+  }
+  const destination = boundedName(prompt.destination);
+  if (!destination) return null;
+  const platform = boundedName(prompt.platform, 64);
   return cueEffect(session, `boarding:${legIndex}:${legEnteredAtMs}`, {
     kind: "board",
     line,
@@ -174,11 +198,12 @@ export function transitCueEffect(
     case "approaching-alight": {
       const legs = legsOf(session);
       const leg = legs[event.legIndex];
+      const { itinerary, captures } = session.payload.startPackage;
       const prompt =
         leg &&
         transitAlightPrompt(
           leg,
-          nextTransferFor(legs, event.legIndex),
+          liveTransferFor(itinerary as unknown as TripItinerary, captures, event.legIndex),
           continuingRideFor(legs, event.legIndex),
         );
       const stop = boundedName(prompt?.stop);

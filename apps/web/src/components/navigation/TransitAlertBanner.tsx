@@ -2,7 +2,7 @@
 
 import Box from "@mui/material/Box";
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
-import { collectActiveAlerts, selectLegPlatform } from "@openmapx/core/navigation";
+import { collectActiveAlerts, selectLegPlatform, skippedRideStop } from "@openmapx/core/navigation";
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
@@ -57,7 +57,13 @@ export function TransitAlertBanner({
     currentLeg?.route && !departed
       ? selectLegPlatform(itinerary, currentLeg, currentLegIndex, captures, "departure")
       : undefined;
-  if (currentLeg?.route && boarding?.changed && boarding.code && boarding.scheduledCode) {
+  if (
+    currentLeg?.route &&
+    boarding?.changed &&
+    boarding.code &&
+    boarding.scheduledCode &&
+    !skippedRideStop(itinerary, currentLegIndex, captures)
+  ) {
     cards.push({
       id: `platform:${currentLeg.tripId ?? currentLeg.route.shortName}`,
       providers: [],

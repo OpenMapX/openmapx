@@ -3,7 +3,7 @@ import type { TransitLegCapture } from "./mobileProtocol";
 import { navOptionsForMode } from "./options";
 import { snapPreparedRoute } from "./routeMatcher";
 import { advanceStepGate } from "./stepGate";
-import { continuingRideFor } from "./transitConnection";
+import { continuingRideFor, skippedRideStop } from "./transitConnection";
 import {
   isApproachingTransitAlight,
   isOnLastStretch,
@@ -308,6 +308,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           !leg.cancelled &&
           progress.trusted &&
           isApproachingTransitAlight(stops, progress.cursor, accepted.coords) &&
+          !skippedRideStop(itinerary, index, input.captures, "riding") &&
           (!!capture || !indexed || isOnLastStretch(indexed, progress.alongMeters));
         if (state.approachingAlight)
           emit({
@@ -382,7 +383,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
       input.captures,
       "departure",
     );
-    if (changed && code)
+    if (changed && code && !skippedRideStop(itinerary, state.currentLegIndex, input.captures))
       emit({ type: "platform-change", legIndex: state.currentLegIndex, platform: code });
   }
   if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > 30000)

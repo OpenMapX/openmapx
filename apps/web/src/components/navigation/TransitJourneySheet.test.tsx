@@ -1,4 +1,5 @@
 import { useNavigationStore } from "@openmapx/core";
+import { captureTransitLegStops } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -148,6 +149,33 @@ it("credits nested stop and route leaves from indexed and leg overrides", () => 
   };
   rerender(<TransitJourneySheet {...props} itinerary={indexed} />);
   expect(screen.getByText("Indexed line")).toBeVisible();
+});
+
+it("replaces a skipped endpoint's time with the warning and credits the live source", () => {
+  const ride = { ...leg, from: { ...leg.from, stopId: "a" }, to: { ...leg.to, stopId: "b" } };
+  const trip = { ...itinerary, legs: [ride], plannedAt: time("08:40") };
+  const source = [{ sourceId: "cancellations", name: "Network updates" }];
+  const transitCaptures = captureTransitLegStops(
+    trip.legs,
+    {
+      "bus-21": [
+        ride.from,
+        { ...ride.to, canceled: true, fieldContributors: { canceled: source } },
+      ],
+    },
+    Date.parse(time("08:42")),
+  );
+  showTransitTrip(trip, { transitCaptures });
+  const props = { currentLegIndex: 0, transitProgress: null };
+  const { rerender } = render(<TransitJourneySheet itinerary={trip} {...props} />);
+  expect(screen.getByText("navigation.stopSkipped")).toBeVisible();
+  expect(screen.queryByText("08:53")).toBeNull();
+  expect(screen.getByText("08:45")).toBeVisible();
+  expect(screen.getByText("Network updates")).toBeVisible();
+  rerender(<TransitJourneySheet itinerary={{ ...trip, refreshedAt: time("08:43") }} {...props} />);
+  expect(screen.queryByText("navigation.stopSkipped")).toBeNull();
+  expect(screen.queryByText("Network updates")).toBeNull();
+  expect(screen.getByText("08:53")).toBeVisible();
 });
 
 it("shows captured stop delays without delaySeconds and anchors endpoints to the leg", () => {

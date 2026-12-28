@@ -411,6 +411,7 @@ function matchingOccurrence(
  * The platform of a ride's departure or arrival. The captured stops know more
  * about it, but the itinerary counts where it is newer or alone names one.
  * Capture endpoints already identify the ridden occurrence, including loops.
+ * A service skipping a stop has no platform there.
  */
 export function selectLegPlatform(
   itinerary: ItineraryDates,
@@ -418,7 +419,7 @@ export function selectLegPlatform(
   legIndex: number,
   captures: readonly TransitLegCapture[],
   event: "arrival" | "departure",
-) {
+): ReturnType<typeof selectStopPlatform> & { skipped?: true } {
   const endpoint = event === "departure" ? leg.from : leg.to;
   const planned = selectStopPlatform(
     { platform: endpoint?.platformCode, scheduledPlatform: endpoint?.scheduledPlatformCode },
@@ -429,6 +430,9 @@ export function selectLegPlatform(
   );
   const stop = event === "departure" ? capture?.stops[0] : capture?.stops.at(-1);
   if (!capture || !stop || (planned.code && !stopsAreCurrent(capture, itinerary))) return planned;
+  if (stop.canceled && stop.stopId === endpoint?.stopId && stopsAreCurrent(capture, itinerary)) {
+    return { ...selectStopPlatform({}, event), skipped: true };
+  }
   const captured = selectStopPlatform(stop, event);
   return captured.code ? captured : planned;
 }

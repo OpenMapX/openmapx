@@ -178,7 +178,8 @@ it("prompts again when the ride just announced is cancelled and then runs after 
     current = stored.session;
     return (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e] : []));
   };
-  const refresh = (next: typeof itinerary) =>
+  const stops = nth(transitStartPackageFixture().captures, 0).stops;
+  const refresh = (next: typeof itinerary, skip?: "boarding" | "alighting" | "none") =>
     step((before) => {
       before.payload.refresh = { status: "in-flight", generation: 4, requestId: "r", attempts: 1 };
       return processor().applyRefresh(
@@ -188,7 +189,17 @@ it("prompts again when the ride just announced is cancelled and then runs after 
           generation: 4,
           requestId: "r",
           itinerary: next,
-          journeys: {},
+          journeys:
+            skip === undefined
+              ? {}
+              : {
+                  "trip-1": stops.map((stop, i) => ({
+                    ...stop,
+                    canceled:
+                      (skip === "boarding" && i === 0) ||
+                      (skip === "alighting" && i === stops.length - 1),
+                  })),
+                },
         },
         nowMs,
       );
@@ -209,7 +220,14 @@ it("prompts again when the ride just announced is cancelled and then runs after 
   expect(second?.cueId).not.toBe(first?.cueId);
 
   expect(refresh(itinerary)).toEqual([]);
+  expect(refresh(itinerary, "boarding").map((e) => e.text)).toEqual(["S1 skips Hauptbahnhof"]);
+  expect(refresh(itinerary, "boarding")).toEqual([]);
+  expect(refresh(itinerary, "none").map((e) => e.text)).toEqual([first?.text]);
+  expect(refresh(itinerary, "none")).toEqual([]);
   expect([act("board"), act("undo")]).toEqual([[], []]);
+  expect(refresh(itinerary, "alighting").map((e) => e.text)).toEqual(["S1 skips Messe"]);
+  expect(act("board")).toEqual([]);
+  expect(refresh(itinerary, "alighting")).toEqual([]);
 });
 
 describe("TransitNavigationProcessor.replace", () => {

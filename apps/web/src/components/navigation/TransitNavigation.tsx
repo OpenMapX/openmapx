@@ -8,7 +8,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { geoJsonBBox, useNavigationStore, useSettingsStore, useSidebarStore } from "@openmapx/core";
-import { continuingRideFor, nextTransferFor } from "@openmapx/core/navigation";
+import { continuingRideFor, liveTransferFor } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { TransitLegChain } from "@/components/panels/directions/TransitLegChain";
@@ -43,6 +43,7 @@ export function TransitNavigation() {
   const status = useNavigationStore((s) => s.status);
   const kind = useNavigationStore((s) => s.kind);
   const itinerary = useNavigationStore((s) => s.itinerary);
+  const captures = useNavigationStore((s) => s.transitCaptures);
   const transitProgress = useNavigationStore((s) => s.transitProgress);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
   const { completeArrival } = useNavigationMutations();
@@ -79,7 +80,7 @@ export function TransitNavigation() {
   const legs = itinerary.legs;
   const currentLegIndex = Math.min(transitProgress?.currentLegIndex ?? 0, legs.length - 1);
   const currentLeg = legs[currentLegIndex];
-  const transfer = nextTransferFor(legs, currentLegIndex);
+  const transfer = liveTransferFor(itinerary, captures, currentLegIndex);
   // A walk leg with step-level directions gets turn-by-turn guidance; other legs
   // (and detail-less walks) use the standard leg banner.
   const isGuidedWalk =

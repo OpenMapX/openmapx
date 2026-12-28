@@ -83,7 +83,7 @@ it("requires explicit boarding, then provides alighting and undo", async () => {
   act(() => showTransitTrip(itinerary, { transitProgress: at("waiting-to-board") }));
   expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
 });
-it("shows the captured boarding platform while walking toward a distant stop", () => {
+it.each([false, true])("shows the platform on the walk unless skipped (%s)", (skipped) => {
   const itinerary = {
     legs: [
       {
@@ -102,7 +102,7 @@ it("shows the captured boarding platform while walking toward a distant stop", (
         mode: "bus",
         tripId: "bus",
         route: { shortName: "12" },
-        from: { name: "Stop", lat: 0, lng: 0.02, platformCode: "37" },
+        from: { stopId: "board", name: "Stop", lat: 0, lng: 0.02, platformCode: "37" },
         to: { name: "End", lat: 0, lng: 0.03 },
       },
     ],
@@ -117,6 +117,7 @@ it("shows the captured boarding platform while walking toward a distant stop", (
         stops: [
           {
             stopId: "board",
+            canceled: skipped,
             name: "Stop",
             lat: 0,
             lng: 0.02,
@@ -138,7 +139,16 @@ it("shows the captured boarding platform while walking toward a distant stop", (
   });
   render(controls());
   expect(screen.queryByText("navigation.boardPrompt")).toBeNull();
-  expect(screen.getByText("transit.platform 3")).toBeInTheDocument();
+  if (skipped) {
+    expect(screen.getByRole("alert")).toHaveTextContent("navigation.rideStopSkipped");
+    expect(screen.queryByText("transit.platform 3")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "navigation.findTransitAlternatives" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
+  } else {
+    expect(screen.getByText("transit.platform 3")).toBeInTheDocument();
+  }
   expect(screen.queryByText("transit.platform 37")).toBeNull();
 });
 

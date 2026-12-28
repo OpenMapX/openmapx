@@ -350,6 +350,25 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect(await context.rows()).toEqual([{ ...before, triggerAtMs }]);
   });
 
+  it("withdraws a reminder when the service skips the stop and restores it when served", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    const skipStop = (canceled: boolean) =>
+      context.update((session) => {
+        nth(nth(session.payload.startPackage.captures, 0).stops, -1).canceled = canceled;
+      });
+    await skipStop(true);
+    await context.reconcile();
+    expect(context.held.size).toBe(0);
+    expect(await context.rows()).toEqual([]);
+    await skipStop(false);
+    await context.reconcile();
+    expect(context.held.has(first.alertId)).toBe(true);
+    expect(await context.rows()).toEqual([first]);
+  });
+
   it("reminds once of a ride that was cancelled before the reminder and runs after all", async () => {
     const context = await harness();
     await context.repository.createPreparing(riding());

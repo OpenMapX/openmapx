@@ -75,6 +75,8 @@
     "departuresAt": "Abfahrten: {stop}",
     "boardAt": "Einsteigen an {place}",
     "legCancelled": "{line} fällt aus",
+    "rideStopSkipped": "{line} lässt den Halt {stop} aus",
+    "thisService": "Diese Fahrt",
     "lineDisrupted": "Es gibt eine Störung bei {line}. Einzelheiten stehen auf dem Bildschirm.",
     "platformChanged": "{line}: Gleis {platform} (statt {scheduled})",
     "voiceBoard": "Steig in die {line} Richtung {destination}",
