@@ -72,6 +72,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   return { ...actual, useSession: () => session.current, useParkedLocations: () => parked.current };
 });
 
+import { importGeoFromFile } from "@/lib/importGeoFile";
 import { HamburgerMenu } from "./HamburgerMenu";
 
 afterEach(() => {
@@ -126,6 +127,23 @@ describe("HamburgerMenu dialogs load on first open", () => {
       expect(dialogMounts[key]).toBe(1);
     },
   );
+});
+
+it("keeps the menu open and says why a file is not shown on the map", async () => {
+  const user = userEvent.setup();
+  const { container } = openMenu();
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+  expect(input).not.toBeNull();
+  if (!input) return;
+  const file = new File([], "day.gpx");
+  vi.mocked(importGeoFromFile).mockResolvedValueOnce("importTooLarge");
+  await user.upload(input, file);
+  expect(await screen.findByRole("alert")).toHaveTextContent("menu.importTooLarge");
+  expect(useMenuStore.getState().isOpen).toBe(true);
+
+  vi.mocked(importGeoFromFile).mockResolvedValueOnce(null);
+  await user.upload(input, file);
+  expect(useMenuStore.getState().isOpen).toBe(false);
 });
 
 describe("HamburgerMenu personal timeline navigation", () => {

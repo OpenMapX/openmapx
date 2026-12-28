@@ -4312,6 +4312,7 @@
     "shareMap": "Share map",
     "importFile": "Import file (GPX, GeoJSON, KML)",
     "importFailed": "Couldn't read that file. Supported: GPX, GeoJSON, KML.",
+    "importTooLarge": "This file is too large. The limit is 50 MB, 10,000 objects and 100,000 points.",
     "offlineMaps": "Offline maps",
     "storage": "Storage",
     "commandPalette": "Command palette",

@@ -57,6 +57,8 @@ Choose **Follow** to be guided along a track on foot or by bike. Navigation show
 
 The file stays on this device, also while you follow it.
 
+A file can have up to 50 MB and 100,000 points, enough for a day recorded every second.
+
 ## Align to streets
 
 Zoom to level 13 or closer and choose the grid button to rotate the map to nearby streets. Try another location if the streets have no clear common direction. Alignment uses loaded roads and is unavailable during navigation. Use the compass to return to north.
