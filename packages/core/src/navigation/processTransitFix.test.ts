@@ -231,9 +231,9 @@ describe("rider-owned ride boundaries", () => {
     const { state } = tick({ state: atRide(), fix: fix(0.019) });
     expect(state.approachingAlight).toBe(true);
     const off = tick({ state, action: { type: "alight", legIndex: 1 } }).state;
-    expect(off.approachingAlight).toBeUndefined();
+    expect(off.approachingAlight).toBe(false);
     const undone = tick({ state: off, action: { type: "undo", legIndex: 1 } }).state;
-    expect(undone).toMatchObject({ phase: "riding", approachingAlight: undefined });
+    expect(undone).toMatchObject({ phase: "riding", approachingAlight: false });
   });
   it("keeps the final walk after alighting and emits a transfer", () => {
     const r = tick({ state: atRide(), action: { type: "alight", legIndex: 1 }, fix: fix(0.02) });

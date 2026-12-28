@@ -167,7 +167,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     state.stopCursor = 1;
     state.alongMeters = 0;
     state.stopTracking = undefined;
-    state.approachingAlight = undefined;
+    state.approachingAlight = false;
     state.legEnteredAtMs = nowMs;
   };
   if (
@@ -215,7 +215,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         if (emittedEventIds) state.emittedEventIds = [...emittedEventIds];
         state.lastAction = undefined;
         state.stopTracking = undefined;
-        state.approachingAlight = undefined;
+        state.approachingAlight = false;
         state.offPlan = restored.offPlan ?? false;
         // The get-off reminder of a ride resumed starts over; waiting for one just goes on.
         if (state.phase === "riding") state.legEnteredAtMs = nowMs;

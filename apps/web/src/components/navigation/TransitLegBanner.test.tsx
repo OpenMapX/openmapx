@@ -179,6 +179,24 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
   });
 });
 
+it.each([
+  ["counts the stops for an older app that does not say so itself", undefined, 3, 1],
+  ["hears an older app with stops left to go as not there yet", undefined, 2, 0],
+  ["believes the trip that it is not there yet", false, 3, 0],
+])("%s", (_case, approachingAlight, stopCursor, alarms) => {
+  vi.clearAllMocks();
+  const position: [number, number] = [0.0035, 0];
+  render(
+    <TransitLegBanner
+      leg={freshLeg()}
+      legIndex={0}
+      transitProgress={{ ...progressAt(0.0035), position, stopCursor, approachingAlight }}
+    />,
+  );
+  expect(playAlarmTone).toHaveBeenCalledTimes(alarms);
+  expect(screen.queryAllByText("alightNext")).toHaveLength(alarms);
+});
+
 it("never sounds an alight alarm for a cancelled current service, even with riding progress", () => {
   vi.clearAllMocks();
   const leg = freshLeg();

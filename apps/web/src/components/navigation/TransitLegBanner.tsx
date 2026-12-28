@@ -12,6 +12,7 @@ import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
 import {
   expectedArrivalMs,
+  isApproachingTransitAlight,
   JOURNEY_OCCUPANCY_MAX_AGE_MS,
   selectLegPlatform,
 } from "@openmapx/core/navigation";
@@ -88,7 +89,10 @@ export function TransitLegBanner({
     departed &&
     transitProgress?.confidence === "gps" &&
     !leg.cancelled &&
-    transitProgress.approachingAlight === true;
+    // An older app sends no answer; a ride whose stops are known then gets it from them.
+    (transitProgress.approachingAlight ??
+      (!!transitProgress.position &&
+        isApproachingTransitAlight(legStops, cursor, transitProgress.position)));
   const boarding = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "departure");
   const alighting = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "arrival");
   const boardingPlatform = boarding.code;

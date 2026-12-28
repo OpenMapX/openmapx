@@ -8,7 +8,10 @@ export type TransitPhase = "walking" | "waiting-to-board" | "riding" | "transfer
 export interface TransitProgress {
   currentLegIndex: number;
   confidence?: "gps" | "uncertain" | "stale";
-  /** Whether the last position was close to where the rider gets off. */
+  /**
+   * Whether the last position was close to where the rider gets off. Missing in
+   * the snapshots of apps from before this field.
+   */
   approachingAlight?: boolean;
   stopCursor?: number;
   currentWalkStepIndex?: number;
