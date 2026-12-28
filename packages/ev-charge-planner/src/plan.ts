@@ -9,12 +9,12 @@ import {
   connectorStandardOf,
   cumulativeDistances,
   haversineDistance,
-  isoWithOffsetInZone,
   itemAt,
   matchesAnyOperator,
   normalizeOperator,
   placeTimeZone,
   positionAt,
+  tzOffsetMinutes,
 } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import {
@@ -70,12 +70,6 @@ type Component = TariffElement["components"][number];
 
 /** Weekdays in `Date.getUTCDay()` order; an invalid date has none. */
 const WEEK: readonly Day[] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
-/** Midnight UTC of a `YYYY-MM-DD` date, moved by whole days. */
-function utcDate(date: string, plusDays = 0): Date {
-  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + plusDays));
-}
 
 /**
  * Standards that carry direct current when the source does not say. NACS and
@@ -152,6 +146,10 @@ export interface LocalArrival {
   /** `HH:MM`, 24-hour. */
   time: string;
   day: Day;
+  /** Seconds into the arrival minute. Tariff windows start on the minute. */
+  second?: number;
+  /** When the station clock changes during the charge, and by how many minutes. */
+  change?: { afterSeconds: number; minutes: number };
 }
 
 /** A planned charging session, as tariff restrictions read it. */
@@ -300,9 +298,10 @@ function sessionAt(
     ...powerCaps(pick, vehicle),
     taperSocPct: vehicle.vehicleTaperSocPct,
   });
+  if (!site.tariffs.length) return { chargeSeconds, cost: null };
   const cost = estimateSessionCost(site, pick, {
     powerKw: chargingKw(pick, vehicle),
-    arrivalLocal: localArrival(site, arrivalMs),
+    arrivalLocal: localArrival(site, arrivalMs, chargeSeconds),
     addedKwh: departKwh - arriveKwh,
     chargeSeconds,
   });
@@ -321,13 +320,40 @@ function chargesInTime(pick: EvsePick, vehicle: PlanInput["vehicle"]): boolean {
   return chargingKw(pick, vehicle) > 0 && fullSec <= MAX_FULL_CHARGE_SEC;
 }
 
-/** The station's wall clock at an instant: the site's own zone, else the zone at its location. */
-function localArrival(site: ChargingSite, atMs: number): LocalArrival {
+/** Read the station's clock from a timestamp already shifted by its UTC offset. */
+function clockAt(localMs: number): LocalArrival {
+  const local = new Date(localMs);
+  const iso = local.toISOString();
+  return {
+    date: iso.slice(0, 10),
+    time: iso.slice(11, 16),
+    day: itemAt(WEEK, local.getUTCDay(), "weekday"),
+    second: local.getUTCSeconds() + local.getUTCMilliseconds() / 1000,
+  };
+}
+
+/** The station's local clock for this charge, using the site's zone or its location. */
+function localArrival(site: ChargingSite, atMs: number, chargeSeconds: number): LocalArrival {
   const [lng, lat] = site.coordinates;
   const zone = placeTimeZone(lat, lng, site.timeZone) ?? "UTC";
-  const iso = isoWithOffsetInZone(new Date(atMs), zone);
-  const date = iso.slice(0, 10);
-  return { date, time: iso.slice(11, 16), day: itemAt(WEEK, utcDate(date).getUTCDay(), "weekday") };
+  const offset = (ms: number) => tzOffsetMinutes(new Date(ms), zone) ?? 0;
+  const start = offset(atMs);
+  const arrival = clockAt(atMs + start * 60_000);
+  const endMs = atMs + chargeSeconds * 1000;
+  const end = offset(endMs);
+  if (start === end) return arrival;
+
+  // Sessions are capped at a week. Find the first minute on the new offset
+  // once per visit, even when several tariffs and daily windows apply.
+  let low = Math.floor(atMs / 60_000);
+  let high = Math.floor(endMs / 60_000);
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (offset(mid * 60_000) === start) low = mid;
+    else high = mid;
+  }
+  arrival.change = { afterSeconds: (high * 60_000 - atMs) / 1000, minutes: end - start };
+  return arrival;
 }
 
 /** `min` inclusive, `max` exclusive, as tariff restrictions bound a value. */
@@ -446,19 +472,12 @@ function minutesOf(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-/** The station's wall clock `seconds` after `start`, taking the clock not to change in between. */
+/** The station's wall clock after this much elapsed charging time. */
 function localAfter(start: LocalArrival, seconds: number): LocalArrival {
-  const total = minutesOf(start.time) + Math.floor(seconds / 60);
-  const days = Math.floor(total / MINUTES_PER_DAY);
-  const minute = total - days * MINUTES_PER_DAY;
-  const date = utcDate(start.date, days);
-  const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-  const mm = String(minute % 60).padStart(2, "0");
-  return {
-    date: date.toISOString().slice(0, 10),
-    time: `${hh}:${mm}`,
-    day: itemAt(WEEK, date.getUTCDay(), "weekday"),
-  };
+  const change = start.change;
+  const shift = change && seconds >= change.afterSeconds ? change.minutes : 0;
+  const minute = Date.parse(`${start.date}T${start.time}:00Z`);
+  return clockAt(minute + ((start.second ?? 0) + seconds + shift * 60) * 1000);
 }
 
 /**
@@ -467,18 +486,30 @@ function localAfter(start: LocalArrival, seconds: number): LocalArrival {
  * applying while the vehicle charges.
  */
 function clockCuts(elements: readonly TariffElement[], session: SessionFacts): number[] {
-  const span = session.chargeSeconds / 60;
+  const span = session.chargeSeconds;
   if (!(span > 0)) return [];
   const edges = new Set([0]);
   for (const { restrictions: r } of elements) {
     if (r?.startTime) edges.add(minutesOf(r.startTime));
     if (r?.endTime) edges.add(minutesOf(r.endTime));
   }
-  const start = minutesOf(session.arrivalLocal.time);
+  const { time, second = 0, change } = session.arrivalLocal;
+  const day = MINUTES_PER_DAY * 60;
   const cuts: number[] = [];
-  for (const edge of edges) {
-    const first = (((edge - start) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-    for (let at = first; at < span; at += MINUTES_PER_DAY) if (at > 0) cuts.push(at / span);
+  // On each side of a clock change, a wall-clock edge can be reached once
+  // per day. A skipped hour has no edges and a repeated hour can have two.
+  const addEdges = (from: number, until: number, shift: number) => {
+    const start = (minutesOf(time) + shift) * 60 + second;
+    for (const edge of edges) {
+      const first = edge * 60 - start;
+      const next = first + Math.ceil((from - first) / day) * day;
+      for (let at = next; at < until; at += day) if (at > from) cuts.push(at / span);
+    }
+  };
+  addEdges(0, change?.afterSeconds ?? span, 0);
+  if (change && change.afterSeconds < span) {
+    cuts.push(change.afterSeconds / span);
+    addEdges(change.afterSeconds, span, change.minutes);
   }
   return cuts;
 }

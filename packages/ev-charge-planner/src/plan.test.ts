@@ -1282,6 +1282,42 @@ describe("planOnRoute", () => {
       isOpenThroughout,
     );
 
+  it.each([
+    ["2026-01-11T02:59:30+01:00", "03:00", 30],
+    // The clock jumps from 01:59 to 03:00, or back from 02:59 to 02:00.
+    ["2026-03-29T01:55:00+01:00", "03:00", 300],
+    ["2026-10-25T02:55:00+02:00", "03:00", 3900],
+    // The early rate ends in the skipped hour, or resumes for ten minutes in the repeated hour.
+    ["2026-03-29T01:55:00+01:00", "02:10", 300],
+    ["2026-10-25T02:55:00+02:00", "02:10", 600],
+  ] as const)(
+    "prices a charge starting at %s across the station's %s rate change",
+    async (at, endTime, earlySeconds) => {
+      const station = atKm(250, {
+        timeZone: "Europe/Paris",
+        tariffs: [
+          tariff("hourly", [
+            { components: [{ type: "time", price: 6 }], restrictions: { endTime } },
+            { components: [{ type: "time", price: 18 }] },
+          ]),
+        ],
+      });
+      const journey = { ...trip(500, 80), tripStartMs: Date.parse(at) - 250 * 36_000 };
+      const estimate = await planCharges(journey, onRoad([station]));
+      const plan = await planOnRoute(
+        estimate,
+        { ...journey, route: withLegs(journey.route, [250, 500]) },
+        undefined,
+      );
+      const [stop] = plan.stops;
+      if (!stop) throw new Error("expected a charge at km 250");
+      const early = Math.min(earlySeconds, stop.chargeSeconds);
+      expect(stop.estimatedCost?.amount).toBeCloseTo(
+        (6 * early + 18 * (stop.chargeSeconds - early)) / 3600,
+      );
+    },
+  );
+
   it("leaves the sessions as they are on the road they were planned on", async () => {
     const estimate = await estimated();
     const plan = await onLegs([247, 515, 750]);
