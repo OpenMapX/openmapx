@@ -31,9 +31,9 @@ export type RoadConditionRouteNotice = "notApplied" | "outdated" | "checkFailed"
 
 /**
  * Reasons that describe the request or the deployment rather than any reported
- * road condition: no provider configured, nothing currently reported, or live
- * traffic whose application the engine cannot prove. On their own they leave
- * nothing a traveller could act on.
+ * road condition: no provider configured, nothing currently reported, a
+ * closure the route goes around, or live traffic whose application the engine
+ * cannot prove. On their own they leave nothing a traveller could act on.
  */
 const NOTHING_REPORTED_REASONS = new Set([
   "no_road_condition_provider",
@@ -41,7 +41,17 @@ const NOTHING_REPORTED_REASONS = new Set([
   "unverified_engine_application",
   "unsupported_future_shared_traffic",
   "ev_matrix_unprotected",
+  "planned_closures_avoided",
+  "planned_closures_unavailable",
 ]);
+
+/** A check that did not answer. */
+function checkFailed({ reasons }: RoadConditionRouteImpact): boolean {
+  return (
+    reasons.includes("road_condition_provider_unavailable") ||
+    reasons.includes("planned_closures_unavailable")
+  );
+}
 
 /**
  * The road-condition notice worth showing on a route, or `null` when there is
@@ -54,16 +64,15 @@ export function roadConditionRouteNotice(
 ): RoadConditionRouteNotice | null {
   if (!impact) return null;
   switch (impact.availability) {
-    case "current":
-      return null;
     case "expired":
       return "outdated";
     case "limited":
       return "notApplied";
+    case "current":
     case "unavailable":
     case "unsupported":
-      if (impact.reasons.includes("road_condition_provider_unavailable")) return "checkFailed";
-      if (impact.availability === "unavailable") return null;
+      if (checkFailed(impact)) return "checkFailed";
+      if (impact.availability !== "unsupported") return null;
       return impact.reasons.every((reason) => NOTHING_REPORTED_REASONS.has(reason))
         ? null
         : "notApplied";

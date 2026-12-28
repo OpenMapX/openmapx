@@ -67,7 +67,12 @@ import {
   type ResolvedProvider,
   routingChainFor,
 } from "./orchestrator.js";
-import { avoidPlannedClosures, plannedClosureImpact } from "./planned-closures.js";
+import {
+  avoidPlannedClosures,
+  type PlannedClosureOutcome,
+  plannedClosureImpact,
+  tripClosures,
+} from "./planned-closures.js";
 import {
   endsRoutingChain,
   isRoutingOutage,
@@ -573,7 +578,7 @@ export function setup(ctx: HostIntegrationContext): void {
             ? await avoidPlannedClosures(ctx, {
                 first: result,
                 waypoints,
-                travelAt: closureRefTime,
+                parts: ({ routes }) => [{ paths: routes, at: closureRefTime }],
                 options: routingOptions,
                 plan: (options) =>
                   planWith(
@@ -1149,7 +1154,7 @@ export function setup(ctx: HostIntegrationContext): void {
         request.anchor.kind === "arriveBy" ? request.anchor.wallClock : undefined,
       );
       const requestedLiveTraffic = Boolean(request.routingOptions.useLiveTraffic);
-      const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact } =
+      const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact, localAccess } =
         await applyClosureExclusions(
           ctx,
           request.waypoints,
@@ -1162,6 +1167,9 @@ export function setup(ctx: HostIntegrationContext): void {
         request.routingOptions.excludePolygons = exclusions.polygons;
       }
       if (closureRefTime) request.routingOptions.useLiveTraffic = false;
+      // Live closures hold for the leg that starts now, so only the trip's origin is relaxed.
+      const origin = closureRefTime ? undefined : localAccess?.plan.origin;
+      if (origin) request.routingOptions.localAccess = { origin };
 
       let candidates = getRoutingProviders(request.travelMode);
       if (hasExclusions) {
@@ -1187,6 +1195,11 @@ export function setup(ctx: HostIntegrationContext): void {
         conditionResponse,
         closureRefTime,
       );
+      const closures = tripClosures();
+      const closureOutcomes: PlannedClosureOutcome[] = [];
+      const weighsPlannedClosures =
+        request.avoidClosures &&
+        (request.travelMode === "driving" || request.travelMode === "motorcycle");
       try {
         const result = await withOptionalCache(
           ctx,
@@ -1207,14 +1220,36 @@ export function setup(ctx: HostIntegrationContext): void {
                   durationMs,
                 );
               },
+              ...(weighsPlannedClosures && {
+                avoidClosures: async (input) => {
+                  const { result, outcome } = await avoidPlannedClosures(ctx, input, closures);
+                  closureOutcomes.push(outcome);
+                  return result;
+                },
+              }),
             }),
         );
+        const [route] = result.routes;
+        const [firstLeg] = result.schedule.legs;
+        if (
+          origin &&
+          route &&
+          firstLeg &&
+          Date.parse(firstLeg.departure) <= Date.now() &&
+          routeUsesLocalAccessRoad(route.legs[0]?.geometry ?? [], localAccess?.lines ?? [])
+        )
+          route.usesLocalAccessRoad = true;
         if (responseRoadConditionImpact)
           result.roadConditionImpact = await verifyRouteTraffic(
             ctx,
             result.routes,
             responseRoadConditionImpact,
             result.provider,
+          );
+        if (closureOutcomes.length > 0)
+          result.roadConditionImpact = plannedClosureImpact(
+            result.roadConditionImpact,
+            ...closureOutcomes,
           );
 
         reply.header("Cache-Control", "no-store");
@@ -1242,7 +1277,7 @@ export function setup(ctx: HostIntegrationContext): void {
    *
    * Body shape:
    *   {
-   *     waypoints?: [lng, lat][],                 // or originLng/originLat/destLng/destLat
+   *     waypoints?: [[lng, lat], [lng, lat]],     // or originLng/originLat/destLng/destLat; no stops between
    *     vehicleId?: string, vehicle?: EvVehicleSpec,
    *     socStartPct: number,                      // required, 0-100
    *     socArrivalMinPct?, socTargetPct?, ambientTempC?, departAt?,
@@ -1260,6 +1295,11 @@ export function setup(ctx: HostIntegrationContext): void {
       let planArgs: Parameters<typeof runEvPlan>[2];
       try {
         const waypoints = parseBodyWaypoints(body);
+        if (waypoints.length !== 2) {
+          throw new Error(
+            "An EV route needs one start and one destination; stops on the way are not supported",
+          );
+        }
         const socStartPct = Number(body?.socStartPct);
         if (!Number.isFinite(socStartPct) || socStartPct < 0 || socStartPct > 100) {
           throw Object.assign(new Error("socStartPct is required and must be between 0 and 100"), {
@@ -1315,6 +1355,7 @@ export function setup(ctx: HostIntegrationContext): void {
         let partial = false;
         let noRoute: EvNoRouteError | undefined;
         let lastError: unknown;
+        const closures = tripClosures();
         for (const resolved of chain) {
           if (resolved.partial && noRoute) break;
           partial = Boolean(resolved.partial);
@@ -1322,7 +1363,7 @@ export function setup(ctx: HostIntegrationContext): void {
             // Re-run the entire plan for the next provider. This makes the base
             // route, charger matrix, and final route use one provider and one
             // freshly evaluated road-condition request contract.
-            result = await runEvPlan(ctx, () => [resolved], planArgs);
+            result = await runEvPlan(ctx, () => [resolved], planArgs, closures);
             break;
           } catch (error) {
             if (error instanceof EvNoRouteError) {

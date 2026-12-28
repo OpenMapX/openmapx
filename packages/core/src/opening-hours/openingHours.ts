@@ -3,7 +3,6 @@
 // `../types/openingHoursInfo.ts` (re-exported below) so client code can refer
 // to the shapes without pulling in this runtime.
 
-import tzLookup from "@photostructure/tz-lookup";
 import { LRUCache } from "lru-cache";
 import type { nominatim_object } from "opening_hours";
 import opening_hours from "opening_hours";
@@ -15,6 +14,7 @@ import type {
   OpeningHoursStatus,
   OpeningInterval,
 } from "../types/openingHoursInfo";
+import { placeTimeZone } from "../utils/placeTimeZone";
 
 export type {
   DaySchedule,
@@ -54,12 +54,7 @@ function buildNominatim(
 }
 
 function timeZoneOf(location: LocationContext | undefined): string | undefined {
-  if (!location) return undefined;
-  try {
-    return tzLookup(location.lat, location.lon);
-  } catch {
-    return undefined; // invalid coordinates
-  }
+  return location && (placeTimeZone(location.lat, location.lon, location.timeZone) ?? undefined);
 }
 
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
@@ -83,9 +78,9 @@ function clockFormat(timeZone: string): Intl.DateTimeFormat {
 }
 
 /**
- * "Now" expressed in the place's local wall-clock, encoded so that the
- * `opening_hours` library — which reads a Date's *local* fields (getHours/
- * getDay) — sees the place's time rather than the server's.
+ * An instant, "now" by default, in the place's local wall-clock, encoded so
+ * that the `opening_hours` library — which reads a Date's *local* fields
+ * (getHours/getDay) — sees the place's time rather than the server's.
  *
  * The server runs in UTC, but we don't rely on that: the returned Date's local
  * fields equal the place's wall-clock regardless of the runtime timezone,
@@ -93,10 +88,9 @@ function clockFormat(timeZone: string): Intl.DateTimeFormat {
  * library derives from this value (next-change, intervals) stay in the same
  * frame, so `fmt()` and day comparisons remain internally consistent.
  *
- * Falls back to the real `new Date()` when the timezone can't be resolved.
+ * Falls back to the real instant when the timezone can't be resolved.
  */
-function placeNow(timeZone: string | undefined): Date {
-  const real = new Date();
+function placeNow(timeZone: string | undefined, real = new Date()): Date {
   if (!timeZone) return real;
   const parts = clockFormat(timeZone).formatToParts(real);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
@@ -509,6 +503,47 @@ export function isOpenNow(
   try {
     const now = placeNow(timeZone);
     return !hours || hours.getUnknown(now) ? undefined : hours.getState(now);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a place stays open from one instant until another in its own local
+ * time: false when it is closed at any point in between, undefined without
+ * hours or when they cannot be stated for part of that time.
+ */
+export function isOpenThroughout(
+  raw: string | undefined,
+  from: Date,
+  until: Date,
+  location?: LocationContext,
+): boolean | undefined {
+  if (!raw) return undefined;
+  const { hours, timeZone } = scheduleFor(raw, location);
+  if (!hours) return undefined;
+  try {
+    const end = placeNow(timeZone, until);
+    let openUntil = placeNow(timeZone, from);
+    const lasts = until.getTime() - from.getTime();
+    // The place's clock is changed in between: each side on its own, down to the second it happens.
+    if (Math.abs(end.getTime() - openUntil.getTime() - lasts) >= MINUTE_MS) {
+      if (lasts < 2_000) return true;
+      const middle = new Date(from.getTime() + lasts / 2);
+      const halves = [
+        isOpenThroughout(raw, from, middle, location),
+        isOpenThroughout(raw, middle, until, location),
+      ];
+      return halves.includes(false) ? false : halves.includes(undefined) ? undefined : true;
+    }
+    let unknown = false;
+    for (const [start, stop, isUnknown] of hours.getOpenIntervals(openUntil, end)) {
+      if (start > openUntil) return false;
+      openUntil = stop;
+      unknown ||= isUnknown;
+    }
+    if (openUntil < end) return false;
+    return unknown ? undefined : true;
   } catch {
     return undefined;
   }

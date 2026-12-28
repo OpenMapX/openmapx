@@ -1,7 +1,7 @@
 // Server-only context resolution. Keep the boundary data and the LGPL
 // opening_hours parser out of browser imports.
 import type { LocationContext, OpeningHoursInfo } from "../types/openingHoursInfo";
-import { buildOpeningHoursInfo, isOpenNow } from "./openingHours";
+import { buildOpeningHoursInfo, isOpenNow, isOpenThroughout } from "./openingHours";
 
 const VALID_FOR_MS = 60_000;
 
@@ -64,4 +64,18 @@ export async function currentlyOpen(
 ): Promise<boolean | undefined> {
   if (!raw) return undefined;
   return isOpenNow(raw, await withHolidayRegion(raw, location));
+}
+
+/**
+ * Whether a place stays open by its raw hours from one instant until another;
+ * undefined without hours or when they cannot be stated for part of that time.
+ */
+export async function openThroughout(
+  raw: string | undefined,
+  from: Date,
+  until: Date,
+  location: LocationContext,
+): Promise<boolean | undefined> {
+  if (!raw) return undefined;
+  return isOpenThroughout(raw, from, until, await withHolidayRegion(raw, location));
 }

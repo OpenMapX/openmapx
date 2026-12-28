@@ -137,6 +137,8 @@ export interface DirectionsState {
   evSocStartPct: number;
   /** Transient (not persisted) minimum arrival-reserve state of charge, 0–100. */
   evSocArrivalMinPct: number;
+  /** Transient (not persisted) outside temperature in °C; null leaves the planner's default. */
+  evAmbientTempC: number | null;
   /**
    * Transient one-shot override for the "no-allowed-network" recovery
    * action ("route without the network restriction") — forces the next EV
@@ -228,6 +230,7 @@ export interface DirectionsState {
   hasScheduleConstraints: () => boolean;
   setEvSocStartPct: (v: number) => void;
   setEvSocArrivalMinPct: (v: number) => void;
+  setEvAmbientTempC: (v: number | null) => void;
   setEvForceNonExclusive: (v: boolean) => void;
   setActiveRouteIndex: (index: number) => void;
   setAvoidHighways: (v: boolean) => void;
@@ -321,6 +324,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     "bikeSpeedKmh",
     "evSocStartPct",
     "evSocArrivalMinPct",
+    "evAmbientTempC",
     "evForceNonExclusive",
   ]);
   const tripTimeKeys = new Set(["timeMode", "tripTime"]);
@@ -368,6 +372,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     tripTime: null,
     evSocStartPct: 80,
     evSocArrivalMinPct: 10,
+    evAmbientTempC: null,
     evForceNonExclusive: false,
     activeRouteIndex: 0,
     routingProvider: null,
@@ -534,6 +539,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         tripTime: null,
         evSocStartPct: 80,
         evSocArrivalMinPct: 10,
+        evAmbientTempC: null,
         evForceNonExclusive: false,
         transitChainPreview: null,
         transitItineraries: [],
@@ -640,6 +646,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     },
     setEvSocStartPct: (evSocStartPct) => update({ evSocStartPct }),
     setEvSocArrivalMinPct: (evSocArrivalMinPct) => update({ evSocArrivalMinPct }),
+    setEvAmbientTempC: (evAmbientTempC) => update({ evAmbientTempC }),
     setEvForceNonExclusive: (evForceNonExclusive) => update({ evForceNonExclusive }),
     setTimeMode: (timeMode) =>
       update(timeMode === "now" ? { timeMode, tripTime: null } : { timeMode }),

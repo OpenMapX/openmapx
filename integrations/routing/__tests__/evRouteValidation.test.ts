@@ -93,6 +93,16 @@ describe("POST /directions/ev — input hardening", () => {
     expect(reply.code).toBe(400);
   });
 
+  it("refuses a stop on the way instead of leaving it out", async () => {
+    const [origin, destination] = VALID_BODY.waypoints;
+    const reply = await invokeEvRoute({
+      ...VALID_BODY,
+      waypoints: [origin, [1.3, 50], destination],
+    });
+    expect(reply.code).toBe(400);
+    expect(reply.body).toEqual({ error: expect.stringContaining("one start and one destination") });
+  });
+
   it("plans for a caller's own vehicle and networks", async () => {
     const reply = await invokeEvRoute({
       ...VALID_BODY,
