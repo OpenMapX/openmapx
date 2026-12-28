@@ -20,7 +20,7 @@ jobs:
       github.event_name == 'merge_group' ||
       (github.event.issue.pull_request &&
        (github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).'))
+        github.event.comment.body == 'I have read and agree to the OpenMapX CLA v3 (24259520e010).'))
     name: check / record signature
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -41,9 +41,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           # Use a new archive, signature path and statement for every change in terms.
-          path-to-document: https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md
-          path-to-signatures: signatures/cla/v2-970ddc282f9c3cca37b274c08112128a98c4eddcefb09e7fe42bb958aea70b8b.json
+          path-to-document: https://github.com/OpenMapX/openmapx/blob/0efcfc14e4b58218330a27382cef955dbcda90e4/agreements/v3.md
+          path-to-signatures: signatures/cla/v3-24259520e0109160dc59ae88f398cd8ad36f6cae2d6069a9a6460158e8acaa3c.json
           branch: cla-signatures
-          custom-pr-sign-comment: I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).
-          custom-allsigned-prcomment: "OpenMapX CLA v2 check passed."
+          custom-pr-sign-comment: I have read and agree to the OpenMapX CLA v3 (24259520e010).
+          custom-allsigned-prcomment: "OpenMapX CLA v3 check passed."
           allowlist: Medformatik,dependabot[bot],renovate[bot],web-flow,*[bot]

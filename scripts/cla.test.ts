@@ -10,19 +10,24 @@ const job = jobs.cla;
 const assistant = job.steps.at(-1);
 const document = contents("CLA.md");
 const digest = createHash("sha256").update(document).digest("hex");
-const statement = `I have read and agree to the OpenMapX CLA v2 (${digest.slice(0, 12)}).`;
+const statement = `I have read and agree to the OpenMapX CLA v3 (${digest.slice(0, 12)}).`;
 
 describe("contributor agreement", () => {
   it("binds the signature statement and ledger to this repository's archived terms", () => {
     const archive =
-      "https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md";
-    expect(document.startsWith("# OpenMapX Individual Contributor License Agreement v2\n")).toBe(
+      "https://github.com/OpenMapX/openmapx/blob/0efcfc14e4b58218330a27382cef955dbcda90e4/agreements/v3.md";
+    expect(document.startsWith("# OpenMapX Individual Contributor License Agreement v3\n")).toBe(
       true,
+    );
+    expect(digest).toBe("24259520e0109160dc59ae88f398cd8ad36f6cae2d6069a9a6460158e8acaa3c");
+    expect(document).toContain(
+      "https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md",
     );
     expect(assistant.with).toMatchObject({
       "path-to-document": archive,
-      "path-to-signatures": `signatures/cla/v2-${digest}.json`,
+      "path-to-signatures": `signatures/cla/v3-${digest}.json`,
       "custom-pr-sign-comment": statement,
+      "custom-allsigned-prcomment": "OpenMapX CLA v3 check passed.",
       branch: "cla-signatures",
     });
     expect(contents("CONTRIBUTING.md")).toContain(archive);
@@ -58,6 +63,9 @@ describe("contributor agreement", () => {
     expect(comment(statement, false)).toBe(false);
     expect(comment("recheck", false)).toBe(false);
     expect(comment("I have read the CLA Document and I hereby sign the CLA")).toBe(false);
+    expect(comment("I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).")).toBe(false);
+    expect(comment(statement.replace("v3", "v2"))).toBe(false);
+    expect(comment(statement.replace(digest.slice(0, 12), "000000000000"))).toBe(false);
     expect(comment("unrelated")).toBe(false);
     expect(permissions).toEqual({ contents: "read" });
     expect(job.name).toBe("check / record signature");

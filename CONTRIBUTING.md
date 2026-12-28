@@ -36,6 +36,20 @@ Maintainers check the following before scheduling implementation.
 
 An open issue can remain in the backlog while these details are incomplete. Keep `needs-triage` until the initial review is complete; removing it does not by itself mean the issue is ready for implementation. Resolve or assign blocking decisions before starting the work. Large efforts should be split into linked tasks with independently verifiable outcomes.
 
+## Project governance
+
+OpenMapX is founder-led. Florian Rachmann is the project steward and makes the final decisions on project direction, licensing and releases. The goal is to keep a fully functional, self-hostable open-source edition available alongside any commercial offerings. The [CLA](CLA.md#open-source-commitment) sets out the steward’s specific obligations to contributors.
+
+Propose major architectural or licensing changes in [Discussions](https://github.com/OpenMapX/openmapx/discussions) or a public issue before starting work. Describe who would be affected and what alternatives you considered. Maintainers invite feedback and record the decision and its reasons in the public thread. Report [security issues](SECURITY.md) privately.
+
+If you regularly contribute to a component and want to maintain it, start a discussion with examples of your work and the responsibilities you’d like to take on. If the steward invites you to maintain the component, agree on the scope together and record it publicly. Maintaining a component does not transfer stewardship. If stewardship changes, the outgoing steward will explain why in the repository, name the successor and give the effective date. The successor must accept the CLA obligations in writing.
+
+### Interoperability and independent projects
+
+For a change to the [extension contracts](packages/extension-contracts), show an example manifest and how a host should handle it. Explain what happens to existing extensions and invite extension authors to try the example. Follow the [compatibility policy](docs/docs/developer/extension-compatibility.md) and update the affected schemas and tests with the implementation.
+
+For an independent implementation, see the [reuse terms for schemas and tests](LICENSING.md#reusing-the-extension-contracts). We welcome independently maintained libraries under compatible licenses. Link to the upstream project and its terms when proposing a dependency. Contribute upstream under its own rules. If several projects depend on a shared specification, anyone can propose joint governance in Discussions, including who would review changes and decide compatibility questions.
+
 ## Development setup
 
 Follow [Development setup](docs/docs/developer/development-setup.md) for the pinned Node and pnpm versions, environment files, local database, and API/web processes. The [self-hosting guide](docs/docs/install/getting-started.md) covers running the managed Docker deployment through the `openmapx` launcher, without a checkout; it is a separate workflow.
@@ -240,15 +254,17 @@ Branches do not have to be updated after every merge to `main`. Choose **Merge w
 
 OpenMapX uses a two-license split: the product is AGPL-3.0-or-later and the reusable libraries are Apache-2.0. See [LICENSING.md](LICENSING.md) for the full breakdown.
 
-Read the [individual Contributor License Agreement v2](CLA.md) before signing. You keep ownership of your work. The project steward can license it under other terms, including proprietary ones. Recipients get no separate copyright license from the CLA’s Section 2.
+Read the [individual Contributor License Agreement v3](CLA.md) before signing. You keep ownership and your moral rights. You can discuss an idea, review a PR or share a draft design without signing. The agreement covers original material you intentionally submit for inclusion as a change in a PR.
 
-When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
+The steward may also license your work on proprietary terms. [Section 2](CLA.md#open-source-commitment) requires the steward to publish the contributed source under the license that applied to the component when you submitted the change. Publication is due at the first merge, distribution, license grant or use in a network service. This applies even if the PR never merges.
+
+When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/0efcfc14e4b58218330a27382cef955dbcda90e4/agreements/v3.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
 
 ```text
-I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).
+I have read and agree to the OpenMapX CLA v3 (24259520e010).
 ```
 
-Your comment and signature record are public. Sign once per repository and version. This covers your contributions in open PRs and later submissions under the same version. A v1 signature stays with v1. If your PR is still open when v2 takes effect, read and sign v2 before merge. If the check stays red, comment `recheck` or ask the maintainer for help.
+Your comment and signature record are public. Sign once per repository and version. Signing covers your contributions in PRs open when you sign and later submissions under that version. Earlier grants and signatures stay with their own versions. If you have an open PR when v3 takes effect, sign v3 before merge even if the old check is green. If the check stays red, comment `recheck` or ask the maintainer for help.
 
 List co-authors and identify third-party material, its source, license and attribution. If your employer holds rights, obtain permission first. Contact the maintainer before submitting work that needs a corporate agreement.
 

@@ -45,6 +45,10 @@ rather than a refactor. See
 [the mobile release runbook](docs/docs/developer/mobile-release.md) for the full
 audit.
 
+## Reusing the extension contracts
+
+You can use the [extension schemas](packages/extension-contracts/schemas), validators and [compatibility tests](packages/extension-contracts/src/platform.test.ts) under [Apache-2.0](packages/extension-contracts/LICENSE) to build independent tools. The [integration SDK](packages/integration-sdk) and [web SDK](packages/web-sdk) also use Apache-2.0. The host application remains AGPL-3.0-or-later. Third-party material retains its own terms.
+
 ## Trademarks
 
 The code licenses above cover the **code**. They do not grant any right to the
@@ -85,4 +89,8 @@ notice text is reproduced on the `/licenses` page.
 
 ## Contributing and relicensing
 
-Under the [individual CLA](CLA.md), you retain ownership. The steward may sublicense and relicense your contributions, including on commercial terms. Recipients rely on the applicable distribution license for copyright permissions. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material. See [how to sign](CONTRIBUTING.md#licensing-and-the-cla).
+You retain ownership of your work. The [individual CLA](CLA.md) allows the steward to sublicense and relicense it, including on proprietary terms. Recipients get copyright permissions from the applicable distribution license. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material.
+
+Under [v3’s open-source commitment](CLA.md#open-source-commitment), the steward must publish the source of the parts they use, free of charge, under each component’s license at submission. For example, a patch to an Apache-2.0 library must remain available under Apache-2.0 even if the steward also licenses it as part of a proprietary product. A public source archive can satisfy this duty. The commitment covers the contributor’s work and leaves all obligations under the distribution licenses intact.
+
+See [how to sign](CONTRIBUTING.md#licensing-and-the-cla) and [how project decisions are made](CONTRIBUTING.md#project-governance).
