@@ -242,7 +242,7 @@ function ProductShell({
   // Shell states follow the composition, which reports each guidance change
   // once and every end once, whoever caused it. A recomposed runtime reloads
   // the page so that it handshakes with the fresh bridge.
-  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort } =
+  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort, files } =
     useShellRuntime(
       {
         config,
@@ -315,6 +315,7 @@ function ProductShell({
       if (loadAttempt !== currentAttempt.current) return;
       documentInFlight.current = false;
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.invalidate();
       shell.bridge.discardQueue();
@@ -329,7 +330,7 @@ function ProductShell({
           : { type: "document-load-started" },
       );
     },
-    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice],
+    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice, files],
   );
 
   const handleLoadFailure = useCallback(() => {
@@ -413,9 +414,10 @@ function ProductShell({
       documentInFlight.current = true;
       // A real top-level navigation or reload.
       //
-      // Navigation and its location driver survive a reload. Voice input is
-      // owned by this document and must be cancelled before channel replacement.
+      // Navigation and its location driver survive a reload. Voice input and a
+      // file being handed over belong to this document and end with it.
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.adoptDocument(publishedNonce, Date.now(), bundled);
       shell.bridge.discardQueue();
@@ -427,6 +429,7 @@ function ProductShell({
       shell,
       incomingLinks,
       voice,
+      files,
       bundled,
       loadAttempt,
       handleLoadFailure,
@@ -498,6 +501,7 @@ function ProductShell({
             outcome.type === "web.hello" &&
             shell.registry.handshake()
           ) {
+            files.discard();
             if (bundled) {
               setOfflineReady(true);
               return;
@@ -509,7 +513,7 @@ function ProductShell({
         })
         .catch(() => undefined);
     },
-    [shell, incomingLinks, announceIntake, bundled, loadAttempt],
+    [shell, incomingLinks, announceIntake, bundled, loadAttempt, files],
   );
 
   const openExternally = useCallback((url: string) => {

@@ -93,7 +93,7 @@ The link has no automatic expiry and counts toward your limit of 100 stored link
 
 Open the **Details** of a driving, motorcycle, cycling or walking route and choose **Export as GPX** to take it to a GPS device or another app. The file holds the path as a track, which the device follows as planned, and every stop as a waypoint. It includes heights where the routing provider supplies them. The map data is credited in the file. You can also [open the file in OpenMapX](./map-layers.md#your-own-files).
 
-The phone app cannot save files yet. Open OpenMapX in the phone's browser for the export.
+In the phone app, [choose where to save the file](../overview/using-openmapx.md#save-files-from-the-phone-app) or which app opens it.
 
 ## Flights and rides {/* #flights-a-deep-link-not-live-data */}
 

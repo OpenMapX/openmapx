@@ -32,6 +32,8 @@ class IncomingIntentTest {
   @Test fun fileInputMustBeForeignContentAndVisibilityNullDoesNotRefuseIt() {
     assertTrue(IncomingIntent.isForeignContent(Uri.parse("content://foreign.provider/file"), setOf("our.provider"), null, 123))
     assertFalse(IncomingIntent.isForeignContent(Uri.parse("content://our.provider/file"), setOf("our.provider"), null, 123))
+    assertFalse(IncomingIntent.isForeignContent(Uri.parse("content://0@our.provider/file"), setOf("our.provider"), null, 123))
+    assertTrue(IncomingIntent.isForeignContent(Uri.parse("content://10@foreign.provider/file"), setOf("our.provider"), null, 123))
     assertFalse(IncomingIntent.isForeignContent(Uri.parse("content://alias.provider/file"), emptySet(), 123, 123))
     assertFalse(IncomingIntent.isForeignContent(Uri.parse("file:///private/route.gpx"), emptySet(), null, 123))
   }

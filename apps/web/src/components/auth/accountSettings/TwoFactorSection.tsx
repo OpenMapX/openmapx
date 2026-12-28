@@ -59,7 +59,7 @@ function BackupCodeActions({
 
   const download = () => {
     const content = `OpenMapX Backup Codes\n${"=".repeat(22)}\n\n${codes.join("\n")}\n\nEach code can only be used once.\nStore these codes in a safe place.\n`;
-    downloadFile(new Blob([content], { type: "text/plain" }), "openmapx-backup-codes.txt");
+    void downloadFile(new Blob([content], { type: "text/plain" }), "openmapx-backup-codes.txt");
   };
 
   return (

@@ -22,7 +22,7 @@ import {
   dataSubjectRequestTask,
 } from "../db/schema.js";
 import { privacyCaseProjection as projection } from "../privacy/admin-projections.js";
-import { PrivacyRequestError, privacyErrorReply } from "../privacy/errors.js";
+import { exportFailureReason, PrivacyRequestError, privacyErrorReply } from "../privacy/errors.js";
 import { exportResponseHeaders, pumpExport } from "../privacy/export-response.js";
 import {
   EXTENSION_LOGICAL_ID_PREFIX,
@@ -361,7 +361,7 @@ export const privacyAdminRoute: FastifyPluginAsync<PrivacyAdminRouteOptions> = a
         await prepared?.dispose();
         if (started)
           await service
-            .recordExportFailure(request.params.requestId, "export-preparation-failed")
+            .recordExportFailure(request.params.requestId, exportFailureReason(error))
             .catch(() => undefined);
         return privacyErrorReply(reply, error);
       }

@@ -31,6 +31,13 @@ export interface PrivacyReportLegalFacts {
  * Any other error, such as a database failure, is not this. */
 export class PrivacyLegalConfigurationError extends Error {
   override name = "PrivacyLegalConfigurationError";
+  constructor(
+    message: string,
+    /** The key of the setting that has no value. */
+    readonly setting?: string,
+  ) {
+    super(message);
+  }
 }
 
 const LEGAL_REPORT_SETTINGS = {
@@ -80,6 +87,7 @@ export async function resolvePrivacyReportLegalFacts(
     if (!value)
       throw new PrivacyLegalConfigurationError(
         `Missing privacy report legal configuration: ${fact}`,
+        LEGAL_REPORT_SETTINGS[fact],
       );
     return value;
   };
@@ -93,6 +101,7 @@ export async function resolvePrivacyReportLegalFacts(
   if (!contact)
     throw new PrivacyLegalConfigurationError(
       "Missing privacy report legal configuration: dataRequestEmail",
+      LEGAL_REPORT_SETTINGS.dataRequestEmail,
     );
   const jurisdiction = required("deploymentJurisdiction");
   const supervisoryAuthority = required("supervisoryAuthority");

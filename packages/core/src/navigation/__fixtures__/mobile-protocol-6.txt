@@ -103,6 +103,13 @@ web-to-native:archive.glyph-write/eof {"type":"boolean"}
 web-to-native:archive.glyph-delete {"type":"object"}
 web-to-native:archive.glyph-delete/version {"pattern":"^[A-Za-z0-9_-]{1,256}$","type":"string"}
 web-to-native:archive.glyph-delete/assetKey? {"pattern":"^[0-9a-f]{64}$","type":"string"}
+web-to-native:export.append {"type":"object"}
+web-to-native:export.append/offset {"maximum":9007199254740991,"minimum":0,"type":"integer"}
+web-to-native:export.append/data {"maxLength":32768,"pattern":"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$","type":"string"}
+web-to-native:export.append/byteLength {"maximum":24576,"minimum":1,"type":"integer"}
+web-to-native:export.save {"type":"object"}
+web-to-native:export.save/name {"maxLength":512,"minLength":1,"type":"string"}
+web-to-native:export.save/byteLength {"maximum":52428800,"minimum":1,"type":"integer"}
 web-to-native:destinations.update {"type":"object"}
 web-to-native:destinations.update/account {}
 web-to-native:destinations.update/account/|0 {"maxLength":128,"minLength":1,"type":"string"}
@@ -1107,6 +1114,11 @@ native-to-web:archive.glyph-chunk/eof {"type":"boolean"}
 native-to-web:archive.glyph-chunk/forMessageId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:archive.ok {"type":"object"}
 native-to-web:archive.ok/forMessageId {"maxLength":128,"minLength":1,"type":"string"}
+native-to-web:export.appended {"type":"object"}
+native-to-web:export.appended/forMessageId {"maxLength":128,"minLength":1,"type":"string"}
+native-to-web:export.saved {"type":"object"}
+native-to-web:export.saved/status {"enum":["saved","cancelled"],"type":"string"}
+native-to-web:export.saved/forMessageId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:destinations.updated {"type":"object"}
 native-to-web:destinations.updated/forMessageId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:intake.changed {"type":"object"}
@@ -1137,6 +1149,7 @@ native-to-web:native.hello/capabilities/localNotifications {"type":"boolean"}
 native-to-web:native.hello/capabilities/speech {"type":"boolean"}
 native-to-web:native.hello/capabilities/nativeIntake? {"type":"boolean"}
 native-to-web:native.hello/capabilities/nativeArchiveStore? {"type":"boolean"}
+native-to-web:native.hello/capabilities/fileSave? {"type":"boolean"}
 native-to-web:native.hello/capabilities/carDestinations? {"type":"boolean"}
 native-to-web:native.hello/permission {"enum":["not-determined","foreground","background","denied","limited"],"type":"string"}
 native-to-web:native.hello/locationDriver {"enum":["expo","native"],"type":"string"}
@@ -1412,6 +1425,7 @@ native-to-web:refused-hello/payload/capabilities/localNotifications {"type":"boo
 native-to-web:refused-hello/payload/capabilities/speech {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/nativeIntake? {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/nativeArchiveStore? {"type":"boolean"}
+native-to-web:refused-hello/payload/capabilities/fileSave? {"type":"boolean"}
 native-to-web:refused-hello/payload/capabilities/carDestinations? {"type":"boolean"}
 native-to-web:refused-hello/payload/permission {"enum":["not-determined","foreground","background","denied","limited"],"type":"string"}
 native-to-web:refused-hello/payload/locationDriver {"enum":["expo","native"],"type":"string"}

@@ -260,6 +260,7 @@ export {
   type TransitMobileSession,
 } from "./mobileSession";
 export * from "./nativeArchive";
+export * from "./nativeFile";
 export * from "./nativeIntake";
 export {
   type ActiveRouteAlert,

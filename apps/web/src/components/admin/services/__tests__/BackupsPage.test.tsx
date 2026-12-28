@@ -5,8 +5,10 @@ import type {
   AdminServiceBackup,
   AdminServiceBackups,
 } from "@openmapx/core/api-contracts";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, render, screen, userEvent, within } from "@/test";
+import { act, createQueryWrapper, render, screen, userEvent, within } from "@/test";
+import { createNativeShellScope, NATIVE_SHELL_HELLO_PAYLOAD } from "@/test/nativeShell";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -32,6 +34,7 @@ vi.mock("@openmapx/core/api-admin-sdk", async (original) => ({
 }));
 
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 
 import { BackupsPage } from "../BackupsPage";
 
@@ -167,11 +170,13 @@ function serve(
   });
 }
 
-function mount() {
+function mount(wrap: (page: ReactNode) => ReactNode = (page) => page) {
   return render(
-    <AdminJobEffectsProvider>
-      <BackupsPage />
-    </AdminJobEffectsProvider>,
+    wrap(
+      <AdminJobEffectsProvider>
+        <BackupsPage />
+      </AdminJobEffectsProvider>,
+    ),
     { wrapper: createQueryWrapper() },
   );
 }
@@ -415,6 +420,40 @@ describe("BackupsPage", () => {
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it.each(["ios", "android"])(
+    "offers no download in the iPhone app, nor before the app says which one it is: %s",
+    async (platform) => {
+      let answer = (_: object) => {};
+      const shell = createNativeShellScope(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      serve([scheduled]);
+      mount((page) => (
+        <MobileRuntimeProvider webBuildId="web-build-1" scope={shell.scope}>
+          {page}
+        </MobileRuntimeProvider>
+      ));
+      const button = await screen.findByRole("button", { name: /^Download backup: / });
+      expect(await screen.findByLabelText("Download backup")).toContainElement(button);
+      expect(button).toBeDisabled();
+      expect(screen.queryByText(/iPhone app/)).toBeNull();
+      expect(screen.getByRole("button", { name: /^Restore instructions: / })).toBeEnabled();
+
+      await act(async () => answer({ ...NATIVE_SHELL_HELLO_PAYLOAD, platform }));
+      if (platform === "android") {
+        expect(button).toBeEnabled();
+        expect(screen.queryByText(/iPhone app/)).toBeNull();
+      } else {
+        expect(button).toBeDisabled();
+        expect(screen.getByText(/iPhone app can’t save backups/)).toBeVisible();
+        expect(screen.getByLabelText(/iPhone app can’t save backups/)).toContainElement(button);
+      }
+    },
+  );
 
   it("blocks both exports while status is pending even with a listed target", async () => {
     serve([scheduled], {

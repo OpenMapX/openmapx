@@ -25,6 +25,7 @@ vi.mock("./car/CarProviders", () => ({ CarProviders: passThrough("car") }));
 vi.mock("@/components/admin/AdminDraftProvider", () => ({ AdminDraftRoot: passThrough("phone") }));
 vi.mock("../components/admin/ImpersonationBanner", () => ({ ImpersonationBanner: empty }));
 vi.mock("../components/auth/AuthPromptHost", () => ({ AuthPromptHost: empty }));
+vi.mock("../components/FileSaveNotice", () => ({ FileSaveNotice: passThrough("file-save") }));
 vi.mock("../components/MutationErrorNotice", () => ({ MutationErrorNotice: empty }));
 vi.mock("../components/pwa/SavedPlacesMirror", () => ({ SavedPlacesMirror: empty }));
 vi.mock("../components/pwa/ThemeColorSync", () => ({ ThemeColorSync: empty }));
@@ -133,6 +134,10 @@ describe("Providers", () => {
     expect(await screen.findByText("app")).toBeVisible();
     expect(
       container.querySelector('[data-provider="phone"] [data-provider="integrations"]'),
+    ).not.toBeNull();
+    // A file that waits to be saved must not outlive the account it belongs to.
+    expect(
+      container.querySelector('[data-provider="session"] [data-provider="file-save"]'),
     ).not.toBeNull();
   });
 });

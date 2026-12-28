@@ -30,6 +30,13 @@ export function privacyErrorResponse(error: unknown): { statusCode: number; code
   return UNAVAILABLE;
 }
 
+/** What the case records about an export that could not be prepared. */
+export function exportFailureReason(error: unknown): string {
+  return privacyErrorResponse(error).code === "PRIVACY_CONFIGURATION_INCOMPLETE"
+    ? "privacy-setup-incomplete"
+    : "export-preparation-failed";
+}
+
 export function privacyErrorReply(
   reply: { status(code: number): { send(payload: unknown): unknown } },
   error: unknown,

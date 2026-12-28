@@ -21,18 +21,23 @@ import TableRow from "@mui/material/TableRow";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import {
+  exportAdminAuditLog,
   getExportAdminAuditLogUrl,
   listAdminAuditLog,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
 import type { AuditAction, AuditTargetType } from "@openmapx/core/api-contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Menu from "@/components/ui/Menu";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useActivityClient } from "@/lib/admin/activityQueries";
+import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
+import { attachmentName, downloadFile } from "@/lib/downloadFile";
+import { useOpensAttachments } from "@/lib/mobile/useOpensAttachments";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAuditActionLabel } from "../shared/auditActionLabel";
@@ -117,8 +122,26 @@ export function AuditLog() {
       .href;
   }
 
+  const opensAttachments = useOpensAttachments();
+  const saveExport = useMutation({
+    retry: false,
+    mutationFn: async (format: "csv" | "json") => {
+      const signal = fileSaveSignal();
+      const response = await exportAdminAuditLog(
+        { format, ...filters },
+        { client, signal, timeoutMs: 60_000 },
+      );
+      const file = unwrapAdminResponse(response);
+      await downloadFile(file, attachmentName(response.headers, `audit-log.${format}`), signal);
+    },
+  });
+
   function handleExport(format: "csv" | "json") {
     setExportAnchor(null);
+    if (!opensAttachments) {
+      saveExport.mutate(format);
+      return;
+    }
     // Top-level navigation to the download endpoint sends the admin session
     // cookie and lets the server-set Content-Disposition drive the download —
     // no client-side serialization of the rows here.
@@ -211,6 +234,7 @@ export function AuditLog() {
             size="small"
             variant="outlined"
             startIcon={<DownloadIcon fontSize="small" />}
+            disabled={saveExport.isPending}
             onClick={(e) => setExportAnchor(e.currentTarget)}
           >
             {t("export")}
@@ -232,6 +256,9 @@ export function AuditLog() {
         </Stack>
       }
     >
+      {saveExport.isError && (
+        <ErrorState message={adminErrorText(saveExport.error, t("exportFailed"))} />
+      )}
       {isError && (
         <ErrorState
           message={tCommon(data ? "refreshFailed" : "loadFailed")}

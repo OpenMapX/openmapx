@@ -1,0 +1,60 @@
+name: Mobile native code
+
+# Compiles the committed Kotlin and Swift modules of the phone app and runs
+# their tests, which the CI workflow does not do. Pull requests run it only when
+# they change something that ends up in the native project.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mobile-native.yml"
+      - "apps/mobile/**"
+      - "!apps/mobile/qa/**"
+      - "!apps/mobile/src/**"
+      - "packages/core/src/theme.ts"
+      - "packages/core/src/travel-plans/__fixtures__/**"
+      - "patches/**"
+      - "pnpm-lock.yaml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/mobile-native.yml"
+      - "apps/mobile/**"
+      - "!apps/mobile/qa/**"
+      - "!apps/mobile/src/**"
+      - "packages/core/src/theme.ts"
+      - "packages/core/src/travel-plans/__fixtures__/**"
+      - "patches/**"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-native-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.language }} modules
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: kotlin
+            runner: ubuntu-latest
+          - language: swift
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
+
+      - name: Compile and test
+        run: pnpm --filter @openmapx/mobile test:native "$LANGUAGE"
+        env:
+          LANGUAGE: ${{ matrix.language }}

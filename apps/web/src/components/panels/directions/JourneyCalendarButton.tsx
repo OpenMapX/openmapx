@@ -11,7 +11,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { requestDeepLinkUpdate } from "@/lib/deepLink";
 import { downloadFile } from "@/lib/downloadFile";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { trainLabel } from "@/lib/trainLabel";
 import { transitClockZone } from "@/lib/transitTime";
 import { STREET_LEG } from "./TransitLegTimeline";
@@ -34,11 +33,9 @@ export function JourneyCalendarButton({
   const tTransit = useTranslations("transit");
   const locale = useLocale();
   const fmt = useDateTimeFormat();
-  // The phone app's web view has no downloads.
-  const { isInstalledShell } = useMobileRuntime();
   const { legs } = itinerary;
   const first = legs[0];
-  if (isInstalledShell || !first || legs.some((leg) => leg.cancelled)) return null;
+  if (!first || legs.some((leg) => leg.cancelled)) return null;
 
   const zoneAt = (place: TripLeg["from"], at: string) => ({
     timeZone: transitClockZone(place, at).timeZone,
@@ -96,7 +93,7 @@ export function JourneyCalendarButton({
         .join("\n\n"),
       url,
     });
-    downloadFile(new Blob([file], { type: "text/calendar;charset=utf-8" }), `${summary}.ics`);
+    void downloadFile(new Blob([file], { type: "text/calendar;charset=utf-8" }), `${summary}.ics`);
   };
 
   return (

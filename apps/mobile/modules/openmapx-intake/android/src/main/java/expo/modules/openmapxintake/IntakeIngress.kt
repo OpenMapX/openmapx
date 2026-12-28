@@ -58,7 +58,7 @@ object IntakeIngress {
         val ownAuthorities = manager.getPackageInfo(context.packageName, PackageManager.GET_PROVIDERS).providers.orEmpty().flatMap { it.authority.orEmpty().split(';') }.toSet()
         // Preflight every attachment before committing any; mixed unsupported shares are rejected.
         val files = uris.map { uri ->
-          val resolved = manager.resolveContentProvider(uri.authority.orEmpty(), 0)
+          val resolved = manager.resolveContentProvider(IncomingIntent.authority(uri), 0)
           if (!IncomingIntent.isForeignContent(uri, ownAuthorities, resolved?.applicationInfo?.uid, android.os.Process.myUid())) throw IntakeFailure("unsupported")
           val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, signal)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
