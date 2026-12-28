@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { downloadFile } from "@/integration-api/runtime/downloadFile";
 import { render, screen, userEvent } from "@/test";
 
 import { TravelTimeToolbar } from "../legend";
@@ -13,6 +14,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useTransitReachability: () => reachability(),
   useTransitIsochrone: () => isochrone(),
 }));
+vi.mock("@/integration-api/runtime/downloadFile", () => ({ downloadFile: vi.fn() }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 function capabilities(exportableIsochrones: boolean) {
@@ -83,7 +85,7 @@ describe("travel-time legend polygon controls", () => {
     expect(useTravelTimeStore.getState().transitPolygonBbox).toEqual([13.3, 52.45, 13.5, 52.55]);
   });
 
-  it("offers the download once a sampled result exists", async () => {
+  it("saves a sampled result as a file", async () => {
     isochrone.mockReturnValue({
       data: {
         queryTime: "2026-09-01T08:00:00.000Z",
@@ -95,7 +97,11 @@ describe("travel-time legend polygon controls", () => {
     });
     render(<TravelTimeToolbar />);
     await userEvent.click(screen.getByText("travelTime.surfaceKindPolygons"));
-    expect(screen.getByText("travelTime.downloadGeoJson")).toBeVisible();
+    await userEvent.click(screen.getByText("travelTime.downloadGeoJson"));
+    expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "application/geo+json" }),
+      "transit-isochrone-2026-09-01T08-00-00-000.geojson",
+    );
   });
 
   it("warns when the requested area was clipped, so a cut edge is not read as a boundary", async () => {

@@ -12,9 +12,12 @@ import {
   createBlobSink,
   createFileSink,
   type DownloadSink,
+  FileNotSavedError,
   fileSinkSupported,
 } from "@/lib/admin/downloadSink";
 import type { PrivacyCaseClient } from "@/lib/admin/privacyAdmin";
+import { isInstalledShell } from "@/lib/mobile/mobileShellEnvironment";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 
 /** True when this tab holds a sign-in ceremony for exporting this case, so
@@ -64,6 +67,7 @@ export function PrivacyExportDownload({
 
   const save = async () => {
     if (!proof) return;
+    const signal = fileSaveSignal();
     let sink: DownloadSink | undefined;
     if (fileSinkSupported()) {
       try {
@@ -77,26 +81,29 @@ export function PrivacyExportDownload({
     }
     if (!sink) {
       // No picker, or it was refused: the browser saves the archive once it
-      // has arrived. Say so instead of silently starting over.
-      setInBrowser(true);
+      // has arrived. Say so instead of silently starting over. The phone app
+      // asks where to save it instead.
+      setInBrowser(!isInstalledShell());
       sink = createBlobSink(filename, "application/zip");
     }
     setState("downloading");
-    const abort = new AbortController();
     try {
-      await consumeDownloadToSink({ sink, signal: abort.signal }, async (onByteChunk) => {
+      await consumeDownloadToSink({ sink, signal }, async (onByteChunk) => {
         sdk.unwrapAdminResponse(
           await sdk.exportPrivacyAdminCase(
             requestId,
             {},
             { "x-admin-reauth-proof": proof.challengeId },
-            { client: client.binding.client, signal: abort.signal, timeoutMs: 600000, onByteChunk },
+            { client: client.binding.client, signal, timeoutMs: 600000, onByteChunk },
           ),
         );
       });
       setState("done");
     } catch (error) {
-      setState(setupIncomplete(error) ? "setupIncomplete" : "failed");
+      // The export worked. The user closed the app's dialog, or the app said
+      // why it cannot save the file.
+      if (error instanceof FileNotSavedError) setState("idle");
+      else setState(setupIncomplete(error) ? "setupIncomplete" : "failed");
     } finally {
       setProof(null);
       void client.refresh();

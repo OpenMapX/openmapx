@@ -1,6 +1,7 @@
 import { type NavProgress, PREFERENCE_KEYS, type Route, takeLocalGarage } from "@openmapx/core";
 import type { GroundMobileSession, TransitMobileSession } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import { fileSaveSignal } from "@/stores/fileSaveStore";
 import { downloadFile } from "./downloadFile";
 import { readSavedTrip, type SavedTrip } from "./navigation/trip/tripCheckpoint";
 import { settledOwner } from "./navigation/trip/tripOwner";
@@ -275,7 +276,9 @@ export async function collectPrivacyDeviceData(now = new Date()): Promise<Privac
 }
 
 export async function downloadPrivacyDeviceData(): Promise<void> {
+  const signal = fileSaveSignal();
   const data = await collectPrivacyDeviceData();
   const blob = new Blob([`${JSON.stringify(data, null, 2)}\n`], { type: "application/json" });
-  downloadFile(blob, `openmapx-device-data-${new Date().toISOString().slice(0, 10)}.json`);
+  const day = new Date().toISOString().slice(0, 10);
+  await downloadFile(blob, `openmapx-device-data-${day}.json`, signal);
 }

@@ -4787,6 +4787,16 @@
     "runtimeModeUnavailable": "Diese App-Version kann dich bei dieser Art von Fahrt noch nicht führen.",
     "openInBrowser": "Im Browser öffnen"
   },
+  "fileSave": {
+    "question": "„{name}“ speichern?",
+    "ready": "Die Datei ist fertig. Das Smartphone fragt, wohin sie gespeichert werden soll.",
+    "save": "Speichern",
+    "cancelled": "Die Datei wurde nicht gespeichert.",
+    "failed": "Die Datei konnte nicht gespeichert werden. Bitte den freien Speicherplatz prüfen und erneut versuchen.",
+    "tooLarge": "Diese Datei ist zu groß, um sie in der App zu speichern. Im Browser lässt sie sich herunterladen.",
+    "unsupported": "Diese Version der App kann keine Dateien speichern. Das geht nach einem Update der App oder im Browser.",
+    "busy": "Eine andere Datei wird noch gespeichert."
+  },
   "mobilePermissions": {
     "title": "OpenMapX benötigt deinen Standort zur Navigation",
     "purpose": "Während die Navigation läuft, verwendet OpenMapX deinen genauen Standort, um dich weiter zu führen — auch bei gesperrtem Bildschirm oder wenn du zu einer anderen App wechselst.",

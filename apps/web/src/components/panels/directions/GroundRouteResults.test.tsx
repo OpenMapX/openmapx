@@ -87,13 +87,13 @@ describe("exporting a planned route", () => {
     );
   });
 
-  it("is left out of the phone app, whose web view cannot save files", () => {
+  it("is offered in the phone app too", () => {
     const { scope } = createNativeShellScope(() => undefined, "nonce-export");
     renderDetails((view) => (
       <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
         {view}
       </MobileRuntimeProvider>
     ));
-    expect(screen.queryByRole("button", { name: "Export as GPX" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Export as GPX" })).toBeInTheDocument();
   });
 });
