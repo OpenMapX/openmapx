@@ -978,6 +978,10 @@ export function isSameDestination(a: AutocompleteResult, b: AutocompleteResult):
     compatibleCategories(a, b) &&
     needsEntityEvidence(a, b)
   ) {
+    // A notable-place row and a geocoder can name the same destination.
+    // Two shops sharing a brand's secondary Wikidata reference still compete.
+    if (a.id.startsWith("wikidata:") || b.id.startsWith("wikidata:"))
+      return !hasConflictingWikidata(a, b);
     return sameSuggestion(a, b);
   }
   return nearby;

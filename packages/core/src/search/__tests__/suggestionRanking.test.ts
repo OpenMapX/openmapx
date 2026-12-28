@@ -611,6 +611,36 @@ describe("enterAction", () => {
     });
   });
 
+  it("opens a notable place also returned by a geocoder, locally or from afar", () => {
+    const colosseum: [number, number] = [12.492, 41.8902];
+    const rows = [
+      place("wikidata:Q10285", "Colosseum", colosseum, { ids: { wikidata: "Q10285" }, fame: 0.9 }),
+      place("maptiler:poi.123", "Colosseum", [12.4925, 41.8902], {
+        ids: { wikidata: "Q10285" },
+        rawCategory: "architecture",
+        fame: 0.8,
+      }),
+    ];
+    expect(decide(rows, at("Colosseum", colosseum))).toMatchObject({ kind: "open" });
+    expect(decide(rows, at("Colosseum", BERLIN))).toMatchObject({ kind: "open" });
+  });
+
+  it("counts a notable theatre and its geocoder row together unless their identities disagree", () => {
+    const theatre = place("wikidata:Q123", "City Theatre", BERLIN, {
+      ids: { wikidata: "Q123" },
+      fame: 0.34,
+    });
+    const geocoder = place("nominatim:way:2", "City Theatre", [13.406, 52.52], {
+      rawCategory: "amenity/theatre",
+      importance: 0.36,
+    });
+    const context = at("City Theatre", BERLIN);
+    expect(decide([theatre, geocoder], context)).toMatchObject({ kind: "open" });
+    expect(decide([theatre, { ...geocoder, ids: { wikidata: "Q456" } }], context)).toMatchObject({
+      kind: "search",
+    });
+  });
+
   it("counts a landmark and the stop named after it as one destination", () => {
     const rows = [
       place("gate", "Brandenburger Tor", [13.3777, 52.5163], { rawCategory: "historic/monument" }),
