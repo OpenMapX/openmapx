@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { transitClockText } from "@/lib/transitTime";
+import { useNow } from "@/lib/useNow";
 
 /** Earliest alternative the rider can reach, or null. */
 function nextViableAlternative(
@@ -38,6 +39,7 @@ function nextViableAlternative(
 export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const t = useTranslations("navigation");
   const fmt = useDateTimeFormat();
+  const now = useNow(5000);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const connection = itinerary && onwardConnection(itinerary, captures, legIndex);
@@ -45,8 +47,8 @@ export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const { nextLeg, walkSeconds, arrivalMs, risk } = connection;
 
   const missed = risk.level === "missed";
-  // A viable alternative must leave after we can realistically be at the stop.
-  const alt = nextViableAlternative(nextLeg.alternatives, arrivalMs, walkSeconds);
+  // While still on board, the transfer walk cannot start in the past.
+  const alt = nextViableAlternative(nextLeg.alternatives, Math.max(arrivalMs, now), walkSeconds);
 
   return (
     <Box
