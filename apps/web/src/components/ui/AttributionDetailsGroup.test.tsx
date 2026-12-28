@@ -207,9 +207,12 @@ describe("grouped content credits", () => {
   it("keeps widget-required notices adjacent and shares their details without repeating the notice below", () => {
     render(
       intl(
-        <AttributionDetailsGroup placement="footer">
+        <AttributionDetailsGroup placement="footer" sharePlaceNotices>
           <section aria-label="Weather">
-            <AttributionStrip attributions={[source]} keepVisibleWithContent />
+            <AttributionStrip
+              attributions={[source, { sourceId: "station", name: "Weather station" }]}
+              keepVisibleWithContent
+            />
           </section>
           <section aria-label="Ordinary section">
             <AttributionStrip attributions={[optional]} />
@@ -221,6 +224,9 @@ describe("grouped content credits", () => {
       within(screen.getByRole("region", { name: "Weather" })).getByText("Required adjacent notice"),
     ).toBeTruthy();
     expect(screen.getAllByText("Required adjacent notice")).toHaveLength(1);
+    expect(
+      within(screen.getByRole("region", { name: "Weather" })).getByText("Weather station"),
+    ).toBeVisible();
     const footer = screen.getAllByRole("group").at(-1);
     if (!footer) throw new Error("Panel footer missing");
     expect(within(footer).queryByText("Required adjacent notice")).toBeNull();
