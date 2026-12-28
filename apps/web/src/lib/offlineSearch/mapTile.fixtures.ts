@@ -75,7 +75,9 @@ export function downloadedAreas(areas: DownloadedArea[]) {
         read.push(`${packageId}/${z}/${x}/${y}`);
         return mapTile({ z, x, y }, area.layers);
       };
-      return { tile } as Awaited<ReturnType<OfflinePackageResolver["openReader"]>>;
+      return { tile, canReadHeader: async () => true } as Awaited<
+        ReturnType<OfflinePackageResolver["openReader"]>
+      >;
     },
   };
   const isStored = async (packageId: string) => areas.some(({ id }) => id === packageId);
