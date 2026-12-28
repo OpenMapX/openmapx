@@ -142,6 +142,24 @@ describe("OfflineNameIndex", () => {
     expect(read.every((path) => Number(path.split("/")[2]) < 16)).toBe(true);
   });
 
+  it("stops a pass when an open file goes offline and retries it on the next visit", async () => {
+    const { resolver, isStored } = downloadedAreas([rowOfBlocks(3)]);
+    const reader = await resolver.openReader("row");
+    resolver.openReader = async () => reader;
+    const read = vi.spyOn(reader, "tile").mockRejectedValue(new Error("storage unavailable"));
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
+
+    expect(await index.prepare(null)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    read.mockRestore();
+    header.mockRestore();
+    expect(await index.prepare(null)).toBe(true);
+    expect(await index.readyBlocks()).toHaveLength(3);
+  });
+
   it("does not keep reopening an unavailable archive for every block", async () => {
     const { resolver, isStored } = downloadedAreas([rowOfBlocks(3)]);
     const open = vi

@@ -358,7 +358,12 @@ export class OfflineNameIndex {
     for (let y = from(area.y, first.y); y <= to(area.y, last.y); y++)
       for (let x = from(area.x, first.x); x <= to(area.x, last.x); x++) {
         checkWanted();
-        const bytes = await reader.tile(nameZoom, x, y);
+        const bytes = await reader.tile(nameZoom, x, y).catch(async (cause: unknown) => {
+          checkWanted();
+          if (!(await reader.canReadHeader()))
+            throw new OfflinePackageOpenError("offline archive is unavailable", { cause });
+          throw cause;
+        });
         if (!bytes) continue;
         for (const name of readTileNames(bytes, { z: nameZoom, x, y }))
           built[name.type === "region" ? "places" : "names"] += encodeName(name);
