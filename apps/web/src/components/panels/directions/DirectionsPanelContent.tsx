@@ -163,6 +163,7 @@ export function DirectionsPanelContent() {
         onUseMyLocation={fields.onUseMyLocation}
         onEditSchedule={isEvMode || mode === "flying" ? undefined : fields.editSchedule}
         isEvMode={isEvMode}
+        inputProps={inSheet ? undefined : fields.inputProps}
         onFieldPress={inSheet ? fields.openStopSearch : undefined}
         t={t}
       />
@@ -241,6 +242,8 @@ export function DirectionsPanelContent() {
             suggestions={fields.suggestions}
             query={fields.suggestionQuery}
             userLocation={fields.userLocation}
+            highlightedIndex={fields.highlightedIndex}
+            onHighlight={fields.highlightAt}
             onSelect={fields.selectSuggestion}
           />
         )}

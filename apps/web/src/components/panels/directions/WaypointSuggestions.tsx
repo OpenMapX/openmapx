@@ -8,10 +8,15 @@ import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { servedAttributions } from "@/lib/servedAttributions";
 
+/** Ties the list to the stop field it belongs to; one is open at a time. */
+export const STOP_SUGGESTIONS_ID = "stop-suggestions";
+
 interface WaypointSuggestionsProps {
   suggestions: AutocompleteResult[];
   query: string;
   userLocation: LngLat | null;
+  highlightedIndex: number;
+  onHighlight: (index: number) => void;
   onSelect: (result: AutocompleteResult) => void;
 }
 
@@ -20,6 +25,8 @@ export function WaypointSuggestions({
   suggestions,
   query,
   userLocation,
+  highlightedIndex,
+  onHighlight,
   onSelect,
 }: WaypointSuggestionsProps) {
   const registry = useIntegrationRegistry();
@@ -39,6 +46,9 @@ export function WaypointSuggestions({
       <AutocompleteDropdown
         suggestions={suggestions}
         onSelect={onSelect}
+        highlightedIndex={highlightedIndex}
+        onHighlight={onHighlight}
+        idPrefix={STOP_SUGGESTIONS_ID}
         query={query}
         distanceReference={
           userLocation ? { kind: "user_location", coordinates: userLocation } : undefined

@@ -729,7 +729,7 @@ describe("DeepLinkManager directions waypoints", () => {
       { coords: berlin, label: "Berlin", schedule: undefined },
     ]);
     expect(
-      screen.getAllByRole("textbox").map((input) => (input as HTMLInputElement).value),
+      screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value),
     ).toEqual(["Aachen", "Koeln", "Berlin"]);
     expect(
       (screen.getByRole("radio", { name: "directions.cycling" }) as HTMLInputElement).checked,
