@@ -28,6 +28,7 @@ function input(patch: Partial<EvDirectionsRequestInput> = {}): EvDirectionsReque
     socStartPct: 80,
     socArrivalMinPct: 10,
     socTargetPct: 80,
+    ambientTempC: null,
     avoidHighways: false,
     avoidTolls: false,
     avoidFerries: false,
@@ -50,6 +51,11 @@ describe("buildEvDirectionsRequest", () => {
     expect(buildEvDirectionsRequest(input())).toMatchObject({
       vehicleId: "volkswagen:id_4:2024:id_4",
     });
+  });
+
+  it("sends the outside temperature only when one is set", () => {
+    expect(buildEvDirectionsRequest(input())?.ambientTempC).toBeUndefined();
+    expect(buildEvDirectionsRequest(input({ ambientTempC: 0 }))?.ambientTempC).toBe(0);
   });
 
   it("sends a garage vehicle as an inline spec", () => {

@@ -33,6 +33,8 @@ export interface EvDirectionsRequestInput {
   socStartPct: number;
   socArrivalMinPct: number;
   socTargetPct: number;
+  /** Outside temperature in °C; null leaves the planner's default. */
+  ambientTempC: number | null;
   departAt?: string;
   avoidHighways: boolean;
   avoidTolls: boolean;
@@ -67,6 +69,7 @@ export function buildEvDirectionsRequest(
     socStartPct: input.socStartPct,
     socArrivalMinPct: input.socArrivalMinPct,
     socTargetPct: input.socTargetPct,
+    ambientTempC: input.ambientTempC ?? undefined,
     departAt: input.departAt,
     avoidClosures: input.avoidClosures,
     avoidTolls: input.avoidTolls,

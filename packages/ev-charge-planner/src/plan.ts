@@ -46,7 +46,8 @@ const DETOUR_UPLIFT = 1.15; // off-route energy penalty (matrix gives no elevati
 const DETOUR_RESERVE_KWH_FRAC = 0.05; // keep this much battery spare to divert
 const REACH_EPS_KWH = 1e-6; // rounding slack so an "exactly enough" charge counts as enough
 const MIN_PROGRESS_KWH = 0.05; // the same stop differs by less than this between two searches
-const TIGHT_MARGIN_FRAC = 0.05; // less than this above the reserve is tight; of the battery, so that a high reserve is not riskier
+const TIGHT_MARGIN_FRAC = 0.05; // less than this above empty or the reserve is tight; of the battery, so that a high reserve is not riskier
+const RESERVE_SLACK_FRAC = 0.005; // less than half a percent below the reserve does not show
 const MAX_WINDOW_KM = 30; // keeps the search bbox under the 0.6 deg² budget
 const AVAILABILITY_HORIZON_SEC = 45 * 60; // beyond this ETA, current occupancy says nothing about arrival
 const OCCUPANCY_PENALTY_SEC = 12 * 60; // max ranking penalty for a full, imminent charger
@@ -1080,7 +1081,11 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
  * to every stop and to the destination, the sessions stay as they are, and
  * only the charge of the trip as a whole is checked.
  */
-export function planOnRoute(plan: ChargePlan, input: PlanInput): ChargePlan {
+export async function planOnRoute(
+  plan: ChargePlan,
+  input: PlanInput,
+  isOpenThroughout: PlanCallbacks["isOpenThroughout"],
+): Promise<ChargePlan> {
   const { route, vehicle, socStartKwh, socArrivalMinKwh } = input;
   const { batteryKwh } = vehicle;
   const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
@@ -1094,13 +1099,13 @@ export function planOnRoute(plan: ChargePlan, input: PlanInput): ChargePlan {
   /** Warns of what a leg leaves in the battery. The car does not get farther than one it runs empty on. */
   const check = (legIndex: number, leftKwh: number) => {
     if (runsEmpty) return;
+    const reserveKwh = legIndex === toDestination ? socArrivalMinKwh : 0;
     if (leftKwh < -REACH_EPS_KWH) {
       runsEmpty = true;
       warnings.push({ kind: "unreachable", afterStopIndex: legIndex - 1 });
-    } else if (
-      legIndex === toDestination &&
-      leftKwh < socArrivalMinKwh + batteryKwh * TIGHT_MARGIN_FRAC
-    ) {
+    } else if (leftKwh < reserveKwh - batteryKwh * RESERVE_SLACK_FRAC) {
+      warnings.push({ kind: "below-reserve" });
+    } else if (leftKwh < reserveKwh + batteryKwh * TIGHT_MARGIN_FRAC - REACH_EPS_KWH) {
       warnings.push({ kind: "tight-margin", legIndex });
     }
   };
@@ -1140,6 +1145,7 @@ export function planOnRoute(plan: ChargePlan, input: PlanInput): ChargePlan {
     const pick = { evse, connector, standard, powerKw };
     const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs });
     const { chargeSeconds, cost } = session;
+    const untilMs = arrivalMs + chargeSeconds * 1000;
     seconds += chargeSeconds;
     stops.push({
       ...stop,
@@ -1149,13 +1155,16 @@ export function planOnRoute(plan: ChargePlan, input: PlanInput): ChargePlan {
       chargeSeconds,
       addedKwh: departKwh - arriveKwh,
       estimatedCost: cost ?? undefined,
+      mayBeClosed: !(await mayChargeThroughout(site, arrivalMs, untilMs, isOpenThroughout)),
     });
   }
-  if (goesOn) check(toDestination, departKwh - itemAt(legKwh, toDestination, "leg"));
+  const arrivalSocKwh = departKwh - itemAt(legKwh, toDestination, "leg");
+  if (goesOn) check(toDestination, arrivalSocKwh);
   return {
     stops,
     warnings,
     totalChargeSeconds: stops.reduce((sum, stop) => sum + stop.chargeSeconds, 0),
     totalEnergyKwh,
+    ...(goesOn && !runsEmpty ? { arrivalSocKwh } : {}),
   };
 }
