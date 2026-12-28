@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataJobMessage } from "./data-job-failure";
+import { dataJobMessage } from "./scrub";
 
 describe("dataJobMessage", () => {
   it.each([
@@ -25,6 +25,10 @@ describe("dataJobMessage", () => {
   it("shows several lines as one", () => {
     expect(dataJobMessage("curl: (28) Connection timed out\n\n  after 30 s\n")).toBe(
       "curl: (28) Connection timed out after 30 s",
+    );
+    // Marks that reorder text would change what a terminal shows.
+    expect(dataJobMessage("answered 500: \u202e002\u202c\u2066\u061cok\u2069")).toBe(
+      "answered 500: 002 ok",
     );
   });
 });

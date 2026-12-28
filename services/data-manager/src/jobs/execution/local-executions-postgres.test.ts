@@ -181,9 +181,10 @@ describe.skipIf(
     }
     // The live run took no lease of its own beside the exclusive job's.
     expect(leasesDuringLive).toHaveLength(1);
-    await expect(h.admit(runtime, { kind: "data-reload" }, async () => {})).rejects.toThrow(
-      "configuration_maintenance_busy",
-    );
+    await expect(h.admit(runtime, { kind: "data-reload" }, async () => {})).rejects.toMatchObject({
+      message: "configuration_maintenance_busy",
+      code: "DATA_JOB_RUNNING",
+    });
     h.fonts.release.resolve();
     expect((await h.terminal(runtime, fonts.id)).status).toBe("succeeded");
     await expect.poll(() => h.leases(), { timeout: 15_000 }).toEqual([]);

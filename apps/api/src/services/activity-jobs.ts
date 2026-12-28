@@ -6,6 +6,7 @@ import {
   createDataManagerTransport,
   requestDataExecutionCancellation,
 } from "@openmapx/core/data-manager-sdk";
+import { dataJobMessage } from "@openmapx/core/diagnostics";
 import {
   ACTIVE_JOB_STATUSES,
   type DataJobStatus,
@@ -28,7 +29,7 @@ import {
 } from "../db/schema";
 import { type ActorSummary, resolveActors } from "../utils/resolve-actor";
 import { publicAdminJobPayload } from "./admin-job-failure";
-import { dataJobFailureReason, dataJobMessage } from "./data-job-failure";
+import { dataJobFailureReason } from "./data-job-failure";
 import { activityAdminJobResult } from "./diagnostics-report-summary";
 import { hostReceipt, isHostReceipt } from "./host-owned-jobs";
 

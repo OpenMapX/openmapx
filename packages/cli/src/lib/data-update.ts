@@ -19,6 +19,7 @@ import {
   type ServicePreparationResult,
   serviceBatchResultSchema,
 } from "@openmapx/core/ops";
+import { endedJob } from "./data-manager-failure";
 
 type DataStep = "osm" | "transit" | "fonts";
 export interface DataUpdateOptions {
@@ -132,7 +133,7 @@ export async function runDataUpdate(
       });
       await save();
       if (status.status !== "succeeded" || status.publication !== "committed" || !status.result)
-        throw Error(`Prerequisite ${step} did not complete`);
+        throw Error(`Prerequisite ${step} did not complete`, { cause: endedJob(status) });
       if (
         input.kind === "download-osm" &&
         (status.result.kind !== "download-osm" || status.result.region !== input.region)

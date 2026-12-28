@@ -1,4 +1,6 @@
+import { DataManagerHttpError } from "@openmapx/core/data-manager-sdk";
 import kleur from "kleur";
+import { refusedRequest } from "./data-manager-failure";
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -20,7 +22,12 @@ export function failureMessage(error: unknown): string {
   const messages: string[] = [];
   let current = error;
   for (let depth = 0; depth < 5 && current !== undefined; depth += 1) {
-    const message = current instanceof Error ? current.message || current.name : String(current);
+    const message =
+      current instanceof DataManagerHttpError
+        ? refusedRequest(current)
+        : current instanceof Error
+          ? current.message || current.name
+          : String(current);
     if (!messages.some((earlier) => earlier.includes(message))) messages.push(message);
     current = current instanceof Error ? (current.cause ?? undefined) : undefined;
   }
