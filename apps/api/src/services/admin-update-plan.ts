@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { notAllowedInAdmin } from "@openmapx/core/build-artifacts";
 import {
   dataFingerprintSchema,
   dataManagerOperations,
@@ -91,9 +92,16 @@ export function previewUpdatePlan(operation: DataOperation, response: unknown) {
   const plan = restoreUpdatePlan(operation, { applied, policyFingerprint });
   const { region, countries } = plan.update;
   if (region && !allowedRegions.includes(region))
-    throw new UpdateConflict("The selected region is outside the deployment allow-list.");
-  if (countries.some((country) => !allowedCountries.includes(country)))
-    throw new UpdateConflict("Transit countries outside the deployment allow-list.");
+    throw new UpdateConflict(notAllowedInAdmin("OPENMAPX_ALLOWED_REGIONS", [region]));
+  // Data Manager reports only the countries that both settings allow.
+  const outside = countries.filter((country) => !allowedCountries.includes(country));
+  if (outside.length)
+    throw new UpdateConflict(
+      notAllowedInAdmin(
+        "OPENMAPX_ALLOWED_COUNTRIES or the timetable selection (TRANSITOUS_COUNTRIES or MOTIS_FEED_ALLOW_LIST)",
+        outside,
+      ),
+    );
   if (
     region &&
     (applied.facts.enabled.includes("regol-server") ||

@@ -460,6 +460,16 @@ it("blocks a queued update whose policy changed, before creating children", asyn
   expect(ctx.checkpointResult?._dataExecutions).toBeUndefined();
   expect(send).toHaveBeenCalledTimes(1);
 });
+it("names the setting that keeps a region or country out of a refresh", () => {
+  const { evidence } = updateFixture();
+  expect(() => previewUpdatePlan({ kind: "update", countries: ["FR"] }, evidence)).toThrow(
+    "OPENMAPX_ALLOWED_COUNTRIES or the timetable selection (TRANSITOUS_COUNTRIES or MOTIS_FEED_ALLOW_LIST) does not allow FR",
+  );
+  evidence.allowedRegions.length = 0;
+  expect(() => previewUpdatePlan({ kind: "update" }, evidence)).toThrow(
+    "OPENMAPX_ALLOWED_REGIONS does not allow europe/germany",
+  );
+});
 it("observes an earlier attempt with the original identity but blocks a subsequent stale link", async () => {
   const { ctx, send, evidence, facts, completed, execute } = updateFixture();
   send.mockImplementationOnce(facts).mockImplementationOnce(facts);

@@ -112,6 +112,13 @@ const manifest = JSON.parse(
 };
 
 describe("data-manager service environment contract", () => {
+  it("lets an unset region list of Admin follow the region of the instance", () => {
+    expect(manifest.container.environment.OPENMAPX_ALLOWED_REGIONS).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a Compose reference
+      "${OPENMAPX_ALLOWED_REGIONS-${OPENMAPX_REGION:-europe/germany}}",
+    );
+  });
+
   it("does not pass the operator's whole .env into the container", () => {
     expect(
       manifest.container.envFile,
