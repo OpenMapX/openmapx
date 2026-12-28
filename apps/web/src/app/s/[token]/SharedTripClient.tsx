@@ -93,7 +93,7 @@ export function SharedTripClient({ token }: { token: string }) {
     <SharedPageFrame
       title={tShare("sharedTrip")}
       action={
-        <Button variant="contained" size="small" href="/" sx={{ flexShrink: 0 }}>
+        <Button variant="contained" size="small" href="/">
           {tShare("openInApp")}
         </Button>
       }

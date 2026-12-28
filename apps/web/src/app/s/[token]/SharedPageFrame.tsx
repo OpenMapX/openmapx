@@ -38,10 +38,15 @@ export function SharedPageFrame({ title, action, children }: Props) {
         >
           OpenMapX
         </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }} noWrap>
+        {/* A phone has no room for it beside the action. */}
+        <Typography
+          variant="body2"
+          noWrap
+          sx={{ color: "text.secondary", display: { xs: "none", sm: "block" } }}
+        >
           {title}
         </Typography>
-        {action}
+        <Box sx={{ ml: "auto", flexShrink: 0 }}>{action}</Box>
       </Box>
       <Divider />
       {children}
