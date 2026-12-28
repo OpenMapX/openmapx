@@ -58,10 +58,8 @@ interface Props {
   onClose?: () => void;
 }
 
-// Pinned mobile-sheet header shown once the sheet is fully expanded. Only the
-// place name and close affordance travel up here: Directions/Save/Share stay
-// reachable through the inline chips (or the docked action bar once those
-// scroll away), so the pinned bar doesn't need to duplicate them.
+// Only the name and close button need to stay pinned. The inline chips
+// or docked action bar keep Directions, Save and Share within reach.
 function CompactTitleBar({ placeName, onClose }: { placeName: string; onClose?: () => void }) {
   const tc = useTranslations("common");
   return (
@@ -106,11 +104,9 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   const { ref: titleRef, passed: titleScrolledAway } = useSheetSentinel();
   const [tab, setTab] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
-  // Hero photos whose <img> failed to load: e.g. an OSM `image=` tag pointing
-  // at a host the image-proxy doesn't allow (→ 403). Dropping them lets the
-  // hero fall through to the next candidate and ultimately to the no-photo
-  // layout, instead of keeping the photo-mode top spacing with an empty hero
-  // (which hides the title behind the floating search bar).
+  // Skip failed photos, including OSM image URLs that the proxy rejects.
+  // Once all candidates fail, remove the space reserved for the photo so
+  // the floating search bar does not cover the title.
   const [failedHeroUrls, setFailedHeroUrls] = useState<Set<string>>(new Set());
   const [showDepartures, setShowDepartures] = useState(false);
   const [departuresModeFilter, setDeparturesModeFilter] = useState<TransportMode | null>(null);
@@ -240,7 +236,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   // sheet is fully expanded: the pinned title bar then occupies that same band,
   // and floating it would paint the place name across the photo. No-op on
   // desktop and when no photo is showing. Must be called before any conditional
-  // return: hooks rules.
+  // return to preserve hook order.
   useFloatingMobileSheetHandle(showHero && !pinnedTitleShown);
 
   // View priority: TripDetailView > LineDetail > StopBoardView > DeparturesView > StopMode > normal
@@ -294,7 +290,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
 
   if (isStopMode) {
     return (
-      <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
+      <AttributionDetailsGroup key={place.id} placement="footer" shareNotices="place">
         <Box>
           {/* Minimal stop header */}
           <Box
@@ -374,12 +370,9 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   };
 
   return (
-    <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
-      {/* Header photo with "View photos": hidden at peek so the collapsed
-          sheet shows the marked [data-omx-peek] subtree (title + chips)
-          instead of a cropped slice of the photo. The photo sits ABOVE that
-          subtree, so anything rendered here at peek would occupy the visible
-          collapsed window without being counted in its measured height. */}
+    <AttributionDetailsGroup key={place.id} placement="footer" shareNotices="place">
+      {/* The collapsed sheet measures only the title and chips in [data-omx-peek].
+          Hide the photo at peek so it cannot push them out of view. */}
       {showHero ? (
         <PlacePhotoHero
           photos={viableHeroPhotos}
@@ -405,10 +398,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
         lat={place.coordinates[1]}
         lng={place.coordinates[0]}
       />
-      {/* Name / rating / category / actions: marked data-omx-peek: this is
-          exactly what stays visible when the mobile sheet is collapsed to
-          peek, so keep it tight. The rating/category rows drop out at peek
-          (below) to keep that collapsed height small. */}
+      {/* Keep the peek height small by hiding the rating and category at peek. */}
       <Box
         data-omx-peek
         sx={{
@@ -534,15 +524,11 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
             footer takes over. Outside a sheet the Overview tab keeps its own
             copy in the original position. */}
         {inSheet && (
-          // `inert` while the docked copy is up: it drops this row from the
-          // accessibility tree and the tab order, so the same four actions are
-          // not announced twice. It stays mounted because the sentinel that
-          // decides which copy is live observes it (intersection still works
-          // on an inert node. Scrolling back up clears both together.
-          // The row's own padding is symmetric, but the labels sit in a caption
-          // line box whose leading adds empty space under the text and nothing
-          // above the icons) so equal padding reads as bottom-heavy. Nudge the
-          // box gaps apart to bring the visible gaps level.
+          // Keep the inline row mounted so the sentinel can observe it. While
+          // the docked copy is visible, inert keeps duplicate actions out of
+          // the tab order and accessibility tree.
+          // The caption line adds space below the labels. Adjust the padding
+          // so the visible gaps above the icons and below the labels match.
           <Box ref={chipsRef} inert={dockedActionsShown} sx={{ pt: 0.5, mb: -0.25 }}>
             <PlaceActionButtons place={place} layout="pills" />
           </Box>
@@ -556,8 +542,8 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
           position: "sticky",
           // Stick below the floating search bar, not behind it.
           top: searchBarClearance ?? 0,
-          // Light mode: tabs flush with the panel body (#fff on #fff):
-          // separation is handled by the bottom border below.
+          // In light mode the tabs and panel share a white background.
+          // The bottom border separates them.
           // Dark mode: both the SidebarShell rail AND the floating
           // DetailShell card now share background.default (#1c1c1c), so
           // drop the tab strip to the same surface for both contexts.

@@ -288,9 +288,9 @@ function SharedRouteContent({
         </Typography>
       )}
       {routingAttributions.length > 0 && (
-        <Box sx={{ mt: 1 }}>
+        <AttributionDetailsGroup placement="footer" shareNotices="journey" footerSx={{ px: 0 }}>
           <AttributionStrip attributions={routingAttributions} variant="inline" />
-        </Box>
+        </AttributionDetailsGroup>
       )}
     </Box>
   );

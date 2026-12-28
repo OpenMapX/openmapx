@@ -58,7 +58,14 @@ export function MapFooter() {
   }, []);
   const linksRef = useRef<HTMLDivElement>(null);
   const creditsRef = useRef<HTMLDivElement>(null);
-  usePublishVisibleMapCredits(footerEl, creditsRef, credits);
+  const publish = usePublishVisibleMapCredits("main", credits);
+  const setCreditsRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      creditsRef.current = element;
+      publish(element);
+    },
+    [publish],
+  );
   // Read live, docking included: a footer docked into a sheet leaves the map
   // edge clear, whatever its own content does.
   const centerCovered = useCallback(() => {
@@ -197,7 +204,7 @@ export function MapFooter() {
       </Box>
       {credits.fullHtml.length > 0 && (
         <Box
-          ref={creditsRef}
+          ref={setCreditsRef}
           data-testid="map-attributions"
           sx={{
             ...barSx,

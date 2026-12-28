@@ -10,11 +10,12 @@ import Typography from "@mui/material/Typography";
 import { useVehicleJourney } from "@openmapx/core";
 import { sliceJourneyToLeg } from "@openmapx/core/navigation";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { contributorKey, contributorsForRecords } from "@openmapx/mobility-core/contributors";
+import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
+import { additionalCredits } from "@/lib/attributionCredits";
 import { stopTransitTime } from "@/lib/transitTime";
 import { SEVERITY_CONFIG } from "./AlertCard";
 import { DepartureTime } from "./DepartureTime";
@@ -51,10 +52,7 @@ export function TransitLegStops({
   const allStops = journey?.stops ?? [];
   const legStops = sliceJourneyToLeg(allStops, fromStopId, toStopId);
 
-  const represented = new Set(covered?.map(contributorKey));
-  const stopCredits = contributorsForRecords(legStops).filter(
-    (a) => !represented.has(contributorKey(a)),
-  );
+  const stopCredits = additionalCredits(contributorsForRecords(legStops), covered);
   const intermediateStops = legStops.slice(1, -1);
 
   // Use actual intermediate count from journey when available, otherwise fall back to planning.

@@ -399,11 +399,7 @@ function EvPlanStopRow({
           </Typography>
         )}
       </ButtonBase>
-      {attributions.length > 0 && (
-        <Box sx={{ mt: 0.25 }}>
-          <AttributionStrip attributions={attributions} variant="inline" />
-        </Box>
-      )}
+      <AttributionStrip attributions={attributions} />
     </Box>
   );
 }

@@ -23,12 +23,13 @@ import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type { OccupancyLevel, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RemarkChip } from "@/components/panels/transit/RemarkChip";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { TimelineRow } from "@/components/ui/TimelineRail";
 import { BRAND, BRAND_HEX, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
@@ -134,64 +135,59 @@ function LegRemarks({ tripId }: { tripId: string }) {
 function TransitLiveBadge({ tripId }: { tripId: string }) {
   const tc = useTranslations("common");
   const { data: journey } = useVehicleJourney(tripId);
-  const hasRealtime = journey?.stops?.some((s) => s.delaySeconds !== undefined);
-  if (!hasRealtime) return null;
+  const realtime = journey?.stops.filter((stop) => stop.delaySeconds !== undefined);
+  if (!realtime?.length) return null;
   return (
-    <Box
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 0.4,
-        px: 0.75,
-        py: 0.25,
-        borderRadius: RADIUS.full,
-        bgcolor: `${BRAND_HEX}1a`,
-      }}
-    >
-      <AttributionStrip
-        attributions={contributorsForRecords(
-          journey?.stops.filter((stop) => stop.delaySeconds !== undefined) ?? [],
-        )}
-        variant="inline"
-      />
+    <>
       <Box
         sx={{
-          width: 5,
-          height: 5,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 0.4,
+          px: 0.75,
+          py: 0.25,
           borderRadius: RADIUS.full,
-          bgcolor: "success.main",
-          flexShrink: 0,
-        }}
-      />
-      <Typography
-        variant="caption"
-        sx={{
-          fontWeight: 600,
-          color: BRAND,
+          bgcolor: `${BRAND_HEX}1a`,
         }}
       >
-        {tc("live")}
-      </Typography>
-    </Box>
+        <Box
+          sx={{
+            width: 5,
+            height: 5,
+            borderRadius: RADIUS.full,
+            bgcolor: "success.main",
+            flexShrink: 0,
+          }}
+        />
+        <Typography
+          variant="caption"
+          sx={{
+            fontWeight: 600,
+            color: BRAND,
+          }}
+        >
+          {tc("live")}
+        </Typography>
+      </Box>
+      <AttributionStrip attributions={contributorsForRecords(realtime)} />
+    </>
   );
 }
 
-function LiveStopTime({
+function LiveStopRow({
   time,
   event = "departure",
   tripId,
   stopId,
   location,
-  emphasis = false,
-}: {
+  ...row
+}: Omit<ComponentProps<typeof TimelineRow>, "time" | "footer"> & {
   time: TransitTime;
   event?: TransitTimeEvent;
   tripId?: string;
   stopId?: string;
   /** Where the event happens: the time reads in that place's local clock. */
   location?: TransitClockLocation | null;
-  /** Body-sized and in full colour, as the times column of the trip's timeline. */
-  emphasis?: boolean;
 }) {
   const { data: journey } = useVehicleJourney(tripId ?? null);
   const stop = stopId ? journey?.stops.find((s) => s.stopId === stopId) : undefined;
@@ -201,18 +197,17 @@ function LiveStopTime({
   const pair = prediction ?? time;
   const changed = (transitDelayMinutes(pair) ?? 0) !== 0;
   return (
-    <>
-      <DepartureTime
-        {...pair}
-        variant={emphasis ? "body2" : "caption"}
-        canceled={stop?.canceled}
-        muted={!emphasis}
-        location={location}
-      />
-      {changed && prediction && stop && (
-        <AttributionStrip attributions={contributorsForRecords([stop])} variant="inline" />
-      )}
-    </>
+    <TimelineRow
+      {...row}
+      time={
+        <DepartureTime {...pair} variant="body2" canceled={stop?.canceled} location={location} />
+      }
+      footer={
+        changed &&
+        prediction &&
+        stop && <AttributionStrip attributions={contributorsForRecords([stop])} />
+      }
+    />
   );
 }
 
@@ -577,4 +572,4 @@ export function TransitItineraryCard({
 }
 
 // Re-export internal helpers needed by TransitDetailsView
-export { LegRemarks, LiveStopTime, TransitEmissionsBadge, TransitLiveBadge };
+export { LegRemarks, LiveStopRow, TransitEmissionsBadge, TransitLiveBadge };

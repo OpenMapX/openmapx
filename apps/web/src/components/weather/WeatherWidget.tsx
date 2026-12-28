@@ -91,9 +91,14 @@ export function WeatherWidget() {
         elevation={1}
         sx={{
           width: { xs: "100%", sm: 376 },
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) auto",
+          alignItems: "center",
+          columnGap: 0.75,
+          typography: "body2",
           px: 2,
           py: 0.75,
-          borderRadius: RADIUS.full,
+          borderRadius: RADIUS.surface,
           bgcolor: "background.paper",
           cursor: "default",
           userSelect: "none",
@@ -101,7 +106,7 @@ export function WeatherWidget() {
         }}
       >
         <Tooltip title={attrText} placement="bottom-start" describeChild>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75 }}>
             <WeatherIcon
               code={current.weatherCode}
               isDay={current.isDay}
@@ -118,8 +123,9 @@ export function WeatherWidget() {
                 color: "text.secondary",
                 lineHeight: 1,
                 display: { xs: "none", sm: "inline" },
-                flex: 1,
+                flex: "1 1 auto",
                 minWidth: 0,
+                overflowWrap: "anywhere",
               }}
             >
               {condition(current.weatherCode)}
@@ -132,6 +138,7 @@ export function WeatherWidget() {
                 lineHeight: 1,
                 display: { xs: "none", sm: "inline-flex" },
                 gap: 1,
+                flexWrap: "wrap",
                 ml: "auto",
                 whiteSpace: "nowrap",
               }}
@@ -152,7 +159,7 @@ export function WeatherWidget() {
         </Tooltip>
         <AttributionStrip
           keepVisibleWithContent
-          variant="plain"
+          variant="widget"
           attributions={weatherAttributions}
         />
       </Paper>

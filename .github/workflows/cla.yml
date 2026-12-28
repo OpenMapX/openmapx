@@ -36,7 +36,7 @@ jobs:
 
       - name: CLA Assistant
         if: github.event_name != 'merge_group'
-        uses: OpenMapX/cla-assistant-action@3e864d0e9c7ec7a7fc4eb36e78ff857b1db7978c # v2.6.1-node24
+        uses: OpenMapX/cla-assistant-action@bb5ef2cbfc6e03f6b1d415f87895ade0c0d15ba3 # v2.7.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

@@ -89,7 +89,8 @@ const ALLOWED: Record<string, string[]> = {
   "components/panels/place/PlaceAirportInfo.tsx": ["airport.homeLink", "ourAirportsUrl"],
   "components/panels/place/DataSourceSections.tsx": ["rentalUri"],
   "components/admin/integrations/IntegrationDetail.tsx": ["href", "privacyHref"],
-  "components/ui/AttributionStrip.tsx": ["link.href"],
+  // The chip renders an anchor only when safeHref(attr?.url) returns a URL.
+  "components/ui/AttributionStrip.tsx": ["link"],
   // A `safeHref(...)` result held in a const so the Website pill can be conditional.
   "components/ui/PlaceResultRow.tsx": ["website", "phoneHref(phone)"],
   // A `safeHref(...)` result held in a const so the link of an alert can be conditional.
