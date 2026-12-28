@@ -215,6 +215,28 @@ describe("searchNames", () => {
     expect((await labels("rue de rivoli 8"))[0]).toBe("8 Rue de Rivoli");
   });
 
+  it("finds a house when the street has only a localized name on the map", async () => {
+    const local = await indexOf([
+      {
+        id: "localized",
+        bbox: { west: 13.39, south: 52.51, east: 13.41, north: 52.53 },
+        layers: {
+          transportation_name: [
+            { tags: { "name:en": "Main Street", class: "minor" }, at: [at(-100, 0), at(100, 0)] },
+          ],
+          housenumber: [{ id: 992, tags: { housenumber: "12" }, at: at(0, 15) }],
+        },
+      },
+    ]);
+    const { rows } = await searchNames(local, {
+      query: "Main Street 12",
+      locale: "en",
+      proximity: MITTE,
+      zoom: 13,
+    });
+    expect(rows[0]).toMatchObject({ type: "address", id: "osm:way/99", label: "12 Main Street" });
+  });
+
   it.each([
     ["Torstraße 125", "Torstraße 125"],
     ["125 Torstraße", "Torstraße 125"],
