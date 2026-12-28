@@ -242,6 +242,23 @@ describe("route stop confidence", () => {
     expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
   });
 
+  it("still frames the complete search after Center on partial results", () => {
+    fixture.isLoading = true;
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Center" }));
+    expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
+    fake.emit("zoomstart", { programmatic: true, cameraRequest: true });
+
+    fixture.results = [
+      poi(),
+      { ...poi(), place: { ...poi().place, id: "late", coordinates: [0.01, 0.01] } },
+    ];
+    fixture.isLoading = false;
+    rerender(view());
+    expect(fixture.fitBounds).toHaveBeenCalledTimes(2);
+    expect(fixture.fitBounds.mock.calls[1]?.[0]?.[1]).toEqual([0.01, 0.01]);
+  });
+
   it.each(["pan", "zoom button"])(
     "respects a %s while loading and still allows Center",
     (action) => {

@@ -33,6 +33,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import type { MapMovementEvent } from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -206,9 +207,10 @@ export function RouteSearchControl() {
     const movement = map.on("movestart", ({ originalEvent }) => {
       if (originalEvent) fittedRef.current = true;
     });
-    // The map's zoom buttons have no originalEvent. Resetting north leaves zoom alone.
-    const zoom = map.on("zoomstart", () => {
-      fittedRef.current = true;
+    // Zoom buttons have no originalEvent. Center uses a camera request and
+    // should still frame the full set when the remaining results arrive.
+    const zoom = map.on("zoomstart", (event: MapMovementEvent & { cameraRequest?: boolean }) => {
+      if (!event.cameraRequest) fittedRef.current = true;
     });
     return () => {
       movement.unsubscribe();
