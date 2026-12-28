@@ -26,6 +26,9 @@ const SENSITIVE_KEY_PATTERN =
   /(authorization|cookie|token|password|secret|api.?key|credential|session|url|user.?id|email|challenge|nonce)/iu;
 const URL_KEY_PATTERN = /url/iu;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** A call in a file, in Node itself or in a built-in function, as V8 writes it into a stack. */
+const STACK_FRAME_PATTERN =
+  /^ {4}at (?:async )?(?:[^()]+ \()?(?:(?:(?:file:\/\/)?\/|node:)[^()\s]+:\d+:\d+|<anonymous>|index \d+)\)?$/u;
 
 declare const externalUrlSummaryBrand: unique symbol;
 
@@ -130,11 +133,17 @@ function safeOwnDescriptor(value: object, key: PropertyKey): PropertyDescriptor 
   }
 }
 
-function safeErrorData(error: Error, key: "name" | "message" | "stack"): unknown {
+/** Node keeps the stack of every error behind this one accessor. */
+const NODE_STACK_GETTER = Object.getOwnPropertyDescriptor(new Error(), "stack")?.get;
+
+function errorDescriptor(
+  error: Error,
+  key: "name" | "message" | "code",
+): PropertyDescriptor | undefined {
   let current: object | null = error;
   for (let depth = 0; current !== null && depth <= MAX_DEPTH; depth += 1) {
     const descriptor = safeOwnDescriptor(current, key);
-    if (descriptor) return "value" in descriptor ? descriptor.value : undefined;
+    if (descriptor) return descriptor;
     try {
       current = Object.getPrototypeOf(current) as object | null;
     } catch {
@@ -142,6 +151,11 @@ function safeErrorData(error: Error, key: "name" | "message" | "stack"): unknown
     }
   }
   return undefined;
+}
+
+/** Undefined for an accessor, so that no code of the error runs. */
+function safeErrorData(error: Error, key: "name" | "message"): unknown {
+  return errorDescriptor(error, key)?.value;
 }
 
 function isError(value: object): value is Error {
@@ -186,17 +200,45 @@ function sanitizeQueryError(error: Error): Record<string, unknown> | undefined {
   return isQueryError ? output : undefined;
 }
 
-function sanitizeError(error: Error, sanitizePatterns: boolean): Record<string, unknown> {
-  const queryError = sanitizeQueryError(error);
-  if (queryError) return queryError;
-  const output = plainObject();
-  output.name = safeErrorClass(error);
-  for (const key of ["message", "stack"] as const) {
-    const value = safeErrorData(error, key);
-    if (typeof value === "string") {
-      output[key] = sanitizePatterns ? sanitizeLogString(value) : truncateCharacters(value);
+/**
+ * The calls that led to an error, without the message, which can contain
+ * private values and lines that look like calls. Node writes the stack when it
+ * is first read and reads name, message and code for it, so none of them may
+ * run code. File URLs become paths, as every URL is redacted.
+ */
+function stackFrames(error: Error): string | undefined {
+  const message = safeErrorData(error, "message");
+  if (typeof message !== "string" || typeof safeErrorData(error, "name") !== "string") return;
+  const code = errorDescriptor(error, "code");
+  if (code && (!("value" in code) || Object(code.value) === code.value)) return;
+  const descriptor = safeOwnDescriptor(error, "stack");
+  let stack: unknown = descriptor?.value;
+  if (NODE_STACK_GETTER && descriptor?.get === NODE_STACK_GETTER) {
+    try {
+      stack = Reflect.apply(NODE_STACK_GETTER, error, []);
+    } catch {
+      return;
     }
   }
+  if (typeof stack !== "string" || !stack.includes(message)) return;
+  const frames = stack
+    .slice(stack.indexOf(message) + message.length)
+    .split("\n")
+    .filter((line) => STACK_FRAME_PATTERN.test(line));
+  return frames.length > 0 ? frames.join("\n").replaceAll("file://", "") : undefined;
+}
+
+function sanitizeError(error: Error, sanitizePatterns: boolean): Record<string, unknown> {
+  const sanitize = sanitizePatterns ? sanitizeLogString : truncateCharacters;
+  let output = sanitizeQueryError(error);
+  if (!output) {
+    output = plainObject();
+    output.name = safeErrorClass(error);
+    const message = safeErrorData(error, "message");
+    if (typeof message === "string") output.message = sanitize(message);
+  }
+  const stack = stackFrames(error);
+  if (stack) output.stack = sanitize(stack);
   return output;
 }
 
