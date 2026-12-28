@@ -243,15 +243,20 @@ export function useSavePlace(options: MutationHookOptions = {}) {
   });
 }
 
+/** Removes a place only while it is in the list and has the note that the person saw. */
 export function useRemovePlace(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
   return useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: (id: string) =>
-      sdk.deleteSavedPlace(id, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: () => {
+    mutationFn: ({ id, listId, note }: Pick<sdk.SavedPlace, "id" | "listId" | "note">) =>
+      sdk
+        .removeSavedPlace(id, { listId, note }, expectedOwner(owner))
+        .then(sdk.unwrapSavedResponse),
+    onSettled: (_data, error) => {
+      if (error && !(isApiClientError(error) && (error.status === 409 || error.status === 404)))
+        return;
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
@@ -267,8 +272,11 @@ export function useUpdatePlace(options: MutationHookOptions = {}) {
     ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
       sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: () => {
+    onSuccess: (_data, { listId }) => {
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
+      if (listId === undefined) return;
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }

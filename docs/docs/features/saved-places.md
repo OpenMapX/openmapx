@@ -14,6 +14,8 @@ For journeys with several stops or route preferences, [save a trip in Directions
 
 In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to see all its places on the map, add or remove places and write notes. In a note, **Enter** saves and **Shift+Enter** starts a new line. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
 
+In an open list, the overflow (⋮) menu of a place moves the place to another list, with its note, or removes it from this one.
+
 Choose **Add label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
 OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element or an Overture Maps feature ID (GERS). For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. Two branches stay separate even if they share a brand or social account. Pins without a provider ID match by their coordinates.

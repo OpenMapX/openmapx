@@ -11,11 +11,13 @@ import {
   useImportPlaces,
   useIsSaved,
   useLabeledPlaces,
+  useRemovePlace,
   useSavedJourneys,
   useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSaveJourney,
+  useUpdatePlace,
 } from "../useSavedPlaces";
 
 const list = (id = "0193e4a0-0000-7000-8000-000000000001") => ({
@@ -260,6 +262,75 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
+  it("refreshes the lists and the saved state of places only when a place is moved", async () => {
+    respond(() => ({ ok: true }));
+    const client = createTestQueryClient();
+    // Nothing shows these queries here; keep their data all the same.
+    client.setDefaultOptions({ queries: { gcTime: 60_000 } });
+    const keys = [
+      ["savedListPlaces", "u1", list().id],
+      ["savedLists", "u1"],
+      ["savedCheck", "u1", "p1"],
+    ];
+    for (const key of keys) client.setQueryData(key, []);
+    const outdated = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+    const { result, unmount } = renderHook(() => useUpdatePlace(), {
+      wrapper: createQueryWrapper(client),
+    });
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({ id: place.id, note: "By the window" });
+      });
+      expect(outdated()).toEqual([true, false, false]);
+      await act(async () => {
+        await result.current.mutateAsync({ id: place.id, listId: list().id });
+      });
+      expect(outdated()).toEqual([true, true, true]);
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
+  it.each([200, 409, 500])(
+    "sends what the person saw and refreshes unless it failed: %s",
+    async (status) => {
+      const sent: unknown[] = [];
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        sent.push(new URL(url).pathname, init.method, JSON.parse(String(init.body)));
+        return Response.json(
+          status === 200 ? { ok: true } : { error: "changed", code: "SAVED_PLACE_CHANGED" },
+          { status },
+        );
+      });
+      const client = createTestQueryClient();
+      client.setDefaultOptions({ queries: { gcTime: 60_000 } });
+      const keys = [
+        ["savedListPlaces", "u1", place.listId],
+        ["savedLists", "u1"],
+        ["savedCheck", "u1", "p1"],
+      ];
+      for (const key of keys) client.setQueryData(key, []);
+      const { result, unmount } = renderHook(() => useRemovePlace(), {
+        wrapper: createQueryWrapper(client),
+      });
+      try {
+        await act(async () => {
+          await result.current.mutateAsync({ ...place, note: "By the window" }).catch(() => {});
+        });
+        expect(sent).toEqual([
+          `/api/saved/places/${place.id}/remove`,
+          "POST",
+          { listId: place.listId, note: "By the window" },
+        ]);
+        expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
+          keys.map(() => status !== 500),
+        );
+      } finally {
+        unmount();
+        client.clear();
+      }
+    },
+  );
   it.each([{ remaining: [] }, { remaining: ["0193e4a0-0000-7000-8000-000000000002"] }])(
     "refreshes membership to $remaining after deleting its list",
     async ({ remaining }) => {

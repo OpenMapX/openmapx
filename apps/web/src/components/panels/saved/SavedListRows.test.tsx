@@ -91,7 +91,7 @@ function setup(
         <SavedListRows
           places={places}
           onSelect={select}
-          renderNote={(place) => <button type="button">{place.note ?? "Add note"}</button>}
+          renderFooter={(place) => <button type="button">{place.note ?? "Add note"}</button>}
         />
       </NextIntlClientProvider>
     </QueryClientProvider>,

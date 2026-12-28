@@ -31,6 +31,7 @@ const row = {
   sortOrder: 0,
   createdAt: "2026-10-03T00:00:00Z",
 } as SavedPlace;
+const OTHER_LIST = "0193e4a0-0000-7000-8000-000000000003";
 const clients: QueryClient[] = [];
 // The dialog keeps reconciling membership after a test's last assertion and
 // refetches as it does. Unmount it and drop its queries while the fetch mock is
@@ -122,6 +123,14 @@ function setup(initial = false, savedPlace = place) {
     vi.fn().mockImplementation(async (input: unknown, options: unknown) => {
       const init = options as RequestInit;
       const url = new URL(String(input));
+      if (url.pathname.endsWith("/remove")) {
+        const { listId, note } = JSON.parse(String(init.body));
+        const saved = rows.find((row) => url.pathname.includes(row.id));
+        if (saved?.listId !== listId || saved?.note !== note)
+          return Response.json({ error: "changed", code: "SAVED_PLACE_CHANGED" }, { status: 409 });
+        await remove();
+        return Response.json({ ok: true });
+      }
       if (init.method === "POST") {
         const value = (await post(url.pathname, JSON.parse(String(init.body)))) as Record<
           string,
@@ -133,10 +142,6 @@ function setup(initial = false, savedPlace = place) {
         }
         const { sortOrder: _sortOrder, createdAt: _createdAt, ...receipt } = value;
         return Response.json(receipt);
-      }
-      if (init.method === "DELETE") {
-        await remove();
-        return Response.json({ ok: true });
       }
       return Response.json(await get(url.pathname, Object.fromEntries(url.searchParams)));
     }),
@@ -214,7 +219,7 @@ describe("saved-place membership intent", () => {
       if (exact) {
         await waitFor(() => expect(fixture.remove).toHaveBeenCalledOnce());
         expect(
-          String(vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "DELETE")?.[0]),
+          String(vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/remove"))?.[0]),
         ).toContain(row.id);
       } else {
         await screen.findByRole("alert");
@@ -336,6 +341,146 @@ describe("saved-place membership intent", () => {
       });
     },
   );
+  it.each(["cancel", "remove", "leave"])("asks before a note is lost: %s", async (choice) => {
+    const fixture = setup(true);
+    fixture.rows[0] = { ...row, note: "Table by the window" };
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    await userEvent.click(screen.getByText("Trip"));
+
+    const question = await screen.findByText("saved.removePlaceNoteConfirm");
+    expect(screen.getByText("saved.removePlaceTitle")).toBeInTheDocument();
+    expect(fixture.remove).not.toHaveBeenCalled();
+    if (choice === "remove") {
+      await userEvent.click(screen.getByRole("button", { name: "saved.removePlaceAction" }));
+      await waitFor(() => expect(fixture.rows).toHaveLength(0));
+      await waitFor(() => expect(question).not.toBeInTheDocument());
+      expect(screen.getByRole("checkbox")).not.toBeChecked();
+      return;
+    }
+    if (choice === "cancel")
+      await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    else await reopen(fixture);
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
+  it("keeps a note when the dialog closes before the entry is read", async () => {
+    const fixture = setup(true);
+    fixture.rows[0] = { ...row, note: "Table by the window" };
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    let finishLookup: () => void = () => {};
+    fixture.get.mockImplementation(async (url, params) => {
+      if (String(url).endsWith("/places"))
+        await new Promise<void>((resolve) => {
+          finishLookup = resolve;
+        });
+      return fixture.read(url, params);
+    });
+    await userEvent.click(screen.getByText("Trip"));
+    await waitFor(() =>
+      expect(fixture.get.mock.calls.some(([url]) => String(url).endsWith("/places"))).toBe(true),
+    );
+    await reopen(fixture);
+    await act(async () => finishLookup());
+
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    expect(screen.queryByText("saved.removePlaceNoteConfirm")).toBeNull();
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
+  it("starts each question about a note on Cancel", async () => {
+    const fixture = setup(true);
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    const [trip] = fixture.lists;
+    fixture.lists.push({ ...(trip as SavedList), id: OTHER_LIST, name: "Food" });
+    fixture.rows.splice(
+      0,
+      1,
+      { ...row, note: "Table by the window" },
+      {
+        ...row,
+        id: "0193e4a0-0000-7000-8000-000000000103",
+        listId: OTHER_LIST,
+        note: "Try the soup",
+      },
+    );
+    fixture.get.mockImplementation(async (url, params) =>
+      String(url).endsWith("/places")
+        ? { places: fixture.rows.filter((entry) => String(url).includes(entry.listId)) }
+        : fixture.read(url, params),
+    );
+    fixture.remove.mockImplementation(async () => {
+      fixture.rows.shift();
+      return {};
+    });
+    await act(async () => fixture.client.invalidateQueries());
+    await waitFor(() => expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2));
+    // A quick second click lands before the first question covers the lists.
+    act(() => {
+      screen.getByText("Trip").click();
+      screen.getByText("Food").click();
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "saved.removePlaceAction" }));
+    await waitFor(() => expect(fixture.remove).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus(),
+    );
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByText("saved.removePlaceNoteConfirm")).toBeNull());
+    expect(fixture.remove).toHaveBeenCalledOnce();
+    expect(fixture.rows).toHaveLength(1);
+  });
+  it("asks again when the note changes while the question is open", async () => {
+    const fixture = setup(true);
+    fixture.rows[0] = { ...row, note: "Table by the window" };
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    await userEvent.click(screen.getByText("Trip"));
+    const question = await screen.findByText("saved.removePlaceNoteConfirm");
+    fixture.rows[0] = { ...row, note: "From another tab" };
+    await userEvent.click(screen.getByRole("button", { name: "saved.removePlaceAction" }));
+
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    await screen.findByText("saved.removePlaceNoteConfirm");
+    expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus();
+    expect(fixture.remove).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "saved.removePlaceAction" }));
+    await waitFor(() => expect(fixture.rows).toHaveLength(0));
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+  it("asks about a note that is added right after the entry was read", async () => {
+    const fixture = setup(true);
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    fixture.get.mockImplementation(async (url, params) => {
+      const answer = await fixture.read(url, params);
+      if (String(url).endsWith("/places")) fixture.rows[0] = { ...row, note: "From another tab" };
+      return answer;
+    });
+    await userEvent.click(screen.getByText("Trip"));
+
+    await screen.findByText("saved.removePlaceNoteConfirm");
+    await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
+  it("leaves an entry alone that moves to another list while the question is open", async () => {
+    const fixture = setup(true);
+    fixture.rows[0] = { ...row, note: "Table by the window" };
+    fixture.get.mockImplementation(async (url, params) =>
+      String(url).endsWith("/places")
+        ? { places: fixture.rows.filter((entry) => String(url).includes(entry.listId)) }
+        : fixture.read(url, params),
+    );
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+    await userEvent.click(screen.getByText("Trip"));
+    await screen.findByText("saved.removePlaceNoteConfirm");
+    fixture.rows[0] = { ...row, note: "Table by the window", listId: OTHER_LIST };
+    await userEvent.click(screen.getByRole("button", { name: "saved.removePlaceAction" }));
+
+    await waitFor(() => expect(screen.queryByText("saved.removePlaceNoteConfirm")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
+    expect(fixture.remove).not.toHaveBeenCalled();
+    expect(fixture.rows).toHaveLength(1);
+  });
   it("saves again when the user reselects a list during a pending delete", async () => {
     const fixture = setup(true);
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
@@ -521,6 +666,23 @@ describe("saved-place failure and creation reconciliation", () => {
       });
     },
   );
+  it("saves into a new list even if the dialog is closed while the list is created", async () => {
+    const fixture = setup();
+    await screen.findByRole("checkbox");
+    await userEvent.click(screen.getByRole("button", { name: "saved.createNewList" }));
+    expect(screen.getByRole("button", { name: "saved.createListAction" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox"), "New list");
+    // Leaving the field creates nothing; the button does.
+    await userEvent.tab({ shift: true });
+    expect(fixture.post).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "saved.createListAction" }));
+    show(fixture, false);
+    await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+    await act(async () => fixture.finishCreate());
+    await waitFor(() => expect(fixture.post).toHaveBeenCalledTimes(2));
+    await act(async () => fixture.finishPost());
+    expect(fixture.rows).toHaveLength(1);
+  });
   it("discards a stale membership read captured before the final save", async () => {
     const fixture = setup();
     await waitFor(() =>

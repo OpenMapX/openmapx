@@ -157,6 +157,7 @@ describe("saved serialized wire contracts", () => {
       "listSavedLabels",
       "listSavedListPlaces",
       "listSavedLists",
+      "removeSavedPlace",
       "renameSavedJourney",
       "updateSavedList",
       "updateSavedPlace",
@@ -247,6 +248,14 @@ describe("saved serialized wire contracts", () => {
     ).toEqual({
       ok: true,
     });
+    database.queueDelete([]);
+    database.queueSelect([{ id: "0193e4a0-0000-7000-8000-000000000101" }]);
+    const changed = await sdk.removeSavedPlace(
+      "0193e4a0-0000-7000-8000-000000000101",
+      { listId: "0193e4a0-0000-7000-8000-000000000001", note: "Edited" },
+      { client },
+    );
+    expect(changed).toMatchObject({ status: 409, data: { code: "SAVED_PLACE_CHANGED" } });
     const label = {
       id: "0193e4a0-0000-7000-8000-000000000201",
       label: "home / café",

@@ -10,6 +10,7 @@ export type SavedWriteError =
   | { key: "listLimitReached"; values: { count: number } }
   | { key: "placeLimitReached"; values: { count: number } }
   | { key: "listNameTaken"; values?: undefined }
+  | { key: "placeAlreadyInList" | "placeChanged"; values?: undefined }
   | { key: "saveFailed"; values?: undefined };
 
 /** Reads only the declared conflict codes; any other failure gets the generic message. */
@@ -22,6 +23,10 @@ export function savedWriteError(error: unknown): SavedWriteError {
       return { key: "placeLimitReached", values: { count: MAX_SAVED_PLACES_PER_USER } };
     if (conflict.success && conflict.data.code === "SAVED_LIST_NAME_TAKEN")
       return { key: "listNameTaken" };
+    if (conflict.success && conflict.data.code === "SAVED_PLACE_DUPLICATE")
+      return { key: "placeAlreadyInList" };
+    if (conflict.success && conflict.data.code === "SAVED_PLACE_CHANGED")
+      return { key: "placeChanged" };
   }
   return { key: "saveFailed" };
 }

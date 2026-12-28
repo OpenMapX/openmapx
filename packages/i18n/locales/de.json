@@ -4486,7 +4486,18 @@
     "importPlaceLimit": "Der Import wurde am Limit von {count, number} gespeicherten Orten angehalten. Bereits importierte Orte bleiben erhalten.",
     "itemOptions": "Optionen für {name}",
     "changeIcon": "Listensymbol ändern",
-    "addNote": "Notiz hinzufügen"
+    "addNote": "Notiz hinzufügen",
+    "movePlace": "In andere Liste verschieben…",
+    "movePlaceTitle": "„{name}“ verschieben nach",
+    "placeMoved": "In „{list}“ verschoben",
+    "placeAlreadyInList": "Dieser Ort ist schon in der Liste.",
+    "placeChanged": "Dieser Ort hat sich inzwischen geändert und wurde deshalb nicht entfernt.",
+    "removePlace": "Aus der Liste entfernen",
+    "removePlaceTitle": "„{name}“ aus „{list}“ entfernen?",
+    "removePlaceConfirm": "Deine anderen Listen bleiben, wie sie sind.",
+    "removePlaceNoteConfirm": "Damit löschst du auch deine Notiz. Deine anderen Listen bleiben, wie sie sind.",
+    "removePlaceAction": "Entfernen",
+    "createListAction": "Erstellen"
   },
   "share": {
     "sharedList": "Geteilte Liste",
