@@ -2,14 +2,12 @@ import {
   type LngLat,
   type MobileNavigationSession,
   type NavProgress,
-  planTripStops,
-  type Route,
   type SharedLink,
   tripArrival,
-  tripStopsAhead,
 } from "@openmapx/core/navigation";
 import type { TripProgress } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
+import { scheduledArrivalMs } from "./ground/scheduledArrival";
 import type { SessionEffect, SessionMutation } from "./sessionStore";
 import type { ShareRefusal } from "./TripShareService";
 
@@ -31,17 +29,12 @@ function arrivalOf(session: Session): { destination: LngLat; arrivalMs: number }
       ? { destination: [to.lng, to.lat], arrivalMs: tripArrival(itinerary, captures).arrivalMs }
       : null;
   }
-  const { destinationWaypoints, journey, timing } = session.payload.startPackage;
-  const route = session.payload.startPackage.route as unknown as Route;
-  const destination = destinationWaypoints.at(-1);
+  const destination = session.payload.startPackage.destinationWaypoints.at(-1);
   if (!destination) return null;
   const progress = session.payload.progress as unknown as NavProgress | null;
-  // The session counts the drive alone, without the stays planned on the way.
-  const arrivalMs =
-    progress && journey?.schedules
-      ? tripStopsAhead(planTripStops(route, destinationWaypoints, journey, timing), progress).at(-1)
-          ?.arrivalMs
-      : progress?.etaEpochMs;
+  const arrivalMs = progress
+    ? (scheduledArrivalMs(session.payload) ?? progress.etaEpochMs)
+    : undefined;
   return { destination, arrivalMs: arrivalMs ?? Number.NaN };
 }
 
