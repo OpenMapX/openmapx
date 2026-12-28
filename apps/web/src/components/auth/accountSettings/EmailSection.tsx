@@ -3,9 +3,10 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { authClient } from "@openmapx/core";
+import { authClient, refreshSession } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { reachableEmail } from "@/lib/accountEmail";
 import { normalizeEmailCode } from "@/lib/emailCode";
 import { type AccountMessage, useCredentialRefusalMessage } from "../freshSignIn";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
@@ -34,6 +35,7 @@ export function EmailSection({
   const t = useTranslations("account");
   const tc = useTranslations("common");
   const refusalMessage = useCredentialRefusalMessage();
+  const currentEmail = reachableEmail(email);
   const [changingEmail, setChangingEmail] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
@@ -135,6 +137,8 @@ export function EmailSection({
       }
       publishEmailMessage({ type: "success", text: t("emailUpdated") });
       resetEmailFlow(false);
+      // Better Auth's client does not do this for a change confirmed by code.
+      refreshSession();
     } catch {
       if (owned()) publishEmailMessage({ type: "error", text: t("failedChangeEmail") });
     } finally {
@@ -157,10 +161,10 @@ export function EmailSection({
       {!changingEmail ? (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 3 }}>
           <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }}>
-            {email}
+            {currentEmail ?? t("noEmailAddress")}
           </Typography>
           <Button size="small" startIcon={<EditIcon />} onClick={() => resetEmailFlow(true)}>
-            {tc("change")}
+            {currentEmail ? tc("change") : t("addEmailAddress")}
           </Button>
         </Box>
       ) : (

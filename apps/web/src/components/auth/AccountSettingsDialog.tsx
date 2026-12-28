@@ -122,10 +122,11 @@ function AccountSettingsDialogContent({
         <Divider sx={{ mb: 2 }} />
         <EmailSection ref={emailFlow} open={open} email={user.email} setMessage={setMessage} />
         <Divider sx={{ mb: 2 }} />
-        <PasswordSection setMessage={setMessage} />
+        <PasswordSection credentials={credentials} email={user.email} setMessage={setMessage} />
         <Divider sx={{ mb: 2 }} />
         <TwoFactorSection
           initiallyEnabled={Boolean((user as Record<string, unknown>).twoFactorEnabled)}
+          hasPassword={credentials.hasPassword}
           setMessage={setMessage}
         />
         <ConnectedAccountsSection credentials={credentials} />
@@ -142,7 +143,7 @@ function AccountSettingsDialogContent({
         <Divider sx={{ my: 2 }} />
         <MangroveAccountSection />
         <Divider sx={{ mb: 2 }} />
-        <DeletionSection onDeleted={onAccountDeleted} email={user.email} />
+        <DeletionSection onDeleted={onAccountDeleted} user={user} />
       </DialogContent>
     </Dialog>
   );

@@ -35,6 +35,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Menu from "@/components/ui/Menu";
 
+import { useEmailText } from "@/lib/accountEmail";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -111,6 +112,7 @@ function ActionsMenu({
   impersonating: boolean;
 }) {
   const t = useTranslations("adminUsers");
+  const emailText = useEmailText();
   const [anchor, setAnchor] = useState<null | HTMLElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const showToast = useAdminToast();
@@ -221,7 +223,7 @@ function ActionsMenu({
       <ConfirmDialog
         open={confirmDelete}
         title={t("deleteUser")}
-        message={t("deleteUserConfirm", { name: user.name, email: user.email })}
+        message={t("deleteUserConfirm", { name: user.name, email: emailText(user.email, user.id) })}
         confirmLabel={t("delete")}
         confirmColor="error"
         loading={deleteUser.isPending}
@@ -238,6 +240,7 @@ function ActionsMenu({
 
 export function UserList() {
   const t = useTranslations("adminUsers");
+  const emailText = useEmailText();
   const format = useAdminFormat();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterTab>("all");
@@ -462,7 +465,7 @@ export function UserList() {
                           "&:hover": { textDecoration: "underline" },
                         }}
                       >
-                        {user.name || user.email}
+                        {user.name || emailText(user.email, user.id)}
                         {isSelf && (
                           <Chip label={t("you")} size="small" sx={{ ml: 0.5, height: 16 }} />
                         )}
@@ -479,7 +482,7 @@ export function UserList() {
                             variant="caption"
                             sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
                           >
-                            {user.email}
+                            {emailText(user.email, user.id)}
                           </Typography>
                         )}
                         {user.emailVerified && (
