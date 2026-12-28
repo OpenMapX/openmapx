@@ -6,7 +6,7 @@
  *
  * Shared by the client (`resolveOsmMenuUrl`) and the server-side `restaurants`
  * integration (`normalizeWebsite`) so the "add scheme + validate" rule lives in
- * one place. No host allow/deny logic here — SSRF protection is enforced
+ * one place. No host allow/deny logic here: SSRF protection is enforced
  * separately at fetch time (see `assertResolvesToPublicIp`).
  */
 export function toHttpUrl(input: string): string | null {
@@ -22,7 +22,7 @@ export function toHttpUrl(input: string): string | null {
 }
 
 /**
- * Reduce a URL to its bare display domain — host without a leading `www.` (e.g.
+ * Reduce a URL to its bare display domain: host without a leading `www.` (e.g.
  * `https://www.ubereats.com/` → `ubereats.com`). Falls back to a regex strip
  * for inputs `URL` can't parse. Shared by the web UI and the food-delivery
  * integration's `/providers` response.

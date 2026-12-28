@@ -210,7 +210,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                 hasAddress,
               };
 
-              // Registered resolver dispatch — each scheme's owner integration
+              // Registered resolver dispatch: each scheme's owner integration
               // registers a resolver at boot (see `integrations/geocoding`,
               // `integrations/geocoding-db-ris`, and the per-provider data-source
               // resolvers registered via `createDataSourceResolver`).
@@ -242,7 +242,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                   );
                 }
                 // No resolver registered for this scheme. The coord-fallback
-                // below would happily snap to the nearest OSM POI — fine for
+                // below would happily snap to the nearest OSM POI: fine for
                 // freeform UI schemes (basemap POI clicks,
                 // street-level imagery drops) that aren't backed by any integration,
                 // dangerous for an integration whose `setup()` failed and
@@ -269,7 +269,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
 
               // Coord-fallback path for schemes without a registered resolver
               // (coordinate fallbacks, opaque deep-link
-              // ids). Requires lat/lng/name — without them there's nothing to do.
+              // ids). Requires lat/lng/name, without them there's nothing to do.
               const lat = latQ;
               const lng = lngQ;
               const name = placeRequest.identity.name ?? "";

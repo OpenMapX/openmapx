@@ -7,7 +7,7 @@ export const useAirportsOverlayStore = createOverlayStore({
   extra: {
     loading: false,
     /**
-     * Default filter. `scheduled` is the sweet spot for a global overlay —
+     * Default filter. `scheduled` is the sweet spot for a global overlay:
      * shows commercial airports without flooding the map with thousands of
      * unmarked grass strips. The user can broaden via the legend.
      */

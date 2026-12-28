@@ -17,13 +17,13 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Renders an overlay legend entirely from its manifest `frontend.overlay.legend`
- * spec (categorical swatches or a value→color ramp) — no integration-shipped
+ * spec (categorical swatches or a value→color ramp): no integration-shipped
  * legend code. Reuses the shared OverlayLegend chrome (title, toggle) so it
  * looks identical to built-in legends.
  *
  * Credits are not shown here: like every other legend, they belong to the map
  * credits strip, which the integration's own map layer registers into. A legend
- * is the wrong surface for them anyway — legends can be collapsed away entirely
+ * is the wrong surface for them anyway: legends can be collapsed away entirely
  * from `LegendHost`, while the strip is always on.
  */
 export function DeclarativeLegend({ integration }: { integration: IntegrationMetadata }) {

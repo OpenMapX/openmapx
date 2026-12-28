@@ -69,7 +69,7 @@ function groundAreaKm2(bbox: BBox): number {
  * The shrink happens in degrees, not in Mercator metres, so the centre the
  * caller asked for stays exactly where it was. Scaling symmetrically in
  * Mercator would move the centre latitude, because Mercator y is non-linear in
- * latitude — a 20-degree tall box centred on 50N would come back centred near
+ * latitude: a 20-degree tall box centred on 50N would come back centred near
  * 51N. Since Mercator area is not linear in the latitude span either, one
  * scaling pass can overshoot, so this refines until it fits.
  */
@@ -104,7 +104,7 @@ function clampArea(bbox: BBox, maxAreaKm2: number): { bbox: BBox; clipped: boole
  *
  * Two nearby requests with slightly different bboxes would otherwise derive
  * slightly different irrational spacings, land on different lattices, and never
- * share a cached field — which defeats the point of snapping the origin at all.
+ * share a cached field, which defeats the point of snapping the origin at all.
  * Quantising first makes the spacing, and therefore the whole lattice, stable
  * across small viewport changes.
  */

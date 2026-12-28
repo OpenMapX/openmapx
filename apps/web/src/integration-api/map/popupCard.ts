@@ -58,9 +58,9 @@ function attributionText(raw: unknown): string {
 }
 
 /**
- * Renders the card body — header (title), a meta line (severity badge +
+ * Renders the card body (header (title), a meta line (severity badge +
  * chips), label/value rows, full-width text blocks, and a muted attribution
- * footer — as an HTML string with EVERY value and label escaped. Rows whose
+ * footer) as an HTML string with EVERY value and label escaped. Rows whose
  * field is absent/empty (or holds an object) are omitted. Returned WITHOUT the
  * outer `.omx-overlay-popup` wrapper so it can be rendered standalone or stacked.
  * Styled by the `.omx-overlay-popup*` classes in globals.css.
@@ -75,7 +75,7 @@ function renderCardBody(
   let badge = "";
   if (spec.severityField) {
     const sevRaw = properties[spec.severityField];
-    // Skip the badge for an unknown/empty severity — many sources (e.g. the
+    // Skip the badge for an unknown/empty severity: many sources (e.g. the
     // Mobilithek roadworks feed) send `severity=unknown`, and a meaningless
     // "UNKNOWN" pill is just noise. The marker still carries the unknown color.
     if (sevRaw != null && sevRaw !== "" && String(sevRaw).toLowerCase() !== "unknown") {

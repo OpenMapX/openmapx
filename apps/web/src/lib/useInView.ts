@@ -16,7 +16,7 @@ export function useInView<T extends HTMLElement = HTMLDivElement>(
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
-    if (inView) return; // latched — stop observing once seen
+    if (inView) return; // latched: stop observing once seen
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       setInView(true);

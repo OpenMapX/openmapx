@@ -1,7 +1,7 @@
 // Vehicle specs from open-ev-data/open-ev-data-dataset
 // (https://github.com/open-ev-data/open-ev-data-dataset), CDLA-Permissive-2.0,
 // distilled by `pnpm gen-ev-vehicles` into ./vehicles.generated.ts.
-// Values are approximate typical figures for stop-placement, not warranties —
+// Values are approximate typical figures for stop-placement, not warranties:
 // real-world consumption varies with speed, weather, load and driving style.
 import type { EvVehicleSpec } from "./types";
 import { DATASET_VERSION, GENERATED_VEHICLES } from "./vehicles.generated";

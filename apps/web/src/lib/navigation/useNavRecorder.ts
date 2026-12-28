@@ -62,7 +62,7 @@ export function useNavRecorder(): (fix: FixInput) => void {
   }, [recording]);
 
   // Flush any in-progress recording on unmount. Ending navigation ("End", or End
-  // from the arrival card) unmounts the nav view — and this recorder — without
+  // from the arrival card) unmounts the nav view (and this recorder) without
   // ever flipping `recording` to false, so without this the drive recorded right
   // up to the end would be silently lost.
   useEffect(

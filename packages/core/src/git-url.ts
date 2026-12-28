@@ -2,7 +2,7 @@
 // clone on behalf of an admin (community service repos + community
 // integrations). Admin-only endpoints already gate access, but `git clone` of
 // an arbitrary `file:///`, `ssh://`, or intranet URL would let an admin pull
-// host-local content into the install tree or coerce credentialed fetches —
+// host-local content into the install tree or coerce credentialed fetches,
 // so we keep the protocol locked to https and the host locked to a small set
 // of well-known public Git hosts.
 //
@@ -41,8 +41,8 @@ export interface AllowedGitUrl {
  * Validate that `url` is a credential-free https URL pointing at an allowlisted
  * host, and return its canonical form.
  *
- * Errors deliberately state only the rule that failed plus — when it is already
- * known safe — the normalized hostname. The raw input is never echoed: it may
+ * Errors deliberately state only the rule that failed plus. When it is already
+ * known safe: the normalized hostname. The raw input is never echoed: it may
  * carry a token in userinfo, query, or fragment.
  */
 export function assertAllowedGitUrl(url: string): AllowedGitUrl {

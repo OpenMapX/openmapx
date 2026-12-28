@@ -256,7 +256,7 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
 
   return (
     <Box sx={{ pb: 2 }}>
-      {/* Description — Wikipedia extract preferred, Wikidata description as fallback */}
+      {/* Description: Wikipedia extract preferred, Wikidata description as fallback */}
       {hasDescription && (
         <Box sx={{ px: 2, pt: 2, pb: 1.5 }}>
           <Typography

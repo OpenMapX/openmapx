@@ -44,7 +44,7 @@ export interface TravelTimeState {
   /** Anchored mode (e.g. Explore): origin is seeded to a place, so the layer
    * skips click-to-place and the toolbar shows the "only within reach" filter. */
   anchored: boolean;
-  /** Only meaningful in anchored mode — soft-filters consumer results to the contour. */
+  /** Only meaningful in anchored mode: soft-filters consumer results to the contour. */
   onlyWithinReach: boolean;
   /** Stable, minute-normalized departure instant shared by surface and exact checks. */
   queryTime: string | null;

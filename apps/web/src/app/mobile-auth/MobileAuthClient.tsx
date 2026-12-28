@@ -24,7 +24,7 @@ import { OsmPermissions } from "./OsmPermissions";
  *
  * It exists because embedded user agents are not a durable contract for OAuth or
  * WebAuthn. Everything the user does here is ordinary web sign-in on the real
- * origin, with the real URL bar visible — which is the security property that
+ * origin, with the real URL bar visible, which is the security property that
  * makes this worth the complexity in the first place.
  *
  * Someone who came to sign in only confirms it here. For every other purpose the

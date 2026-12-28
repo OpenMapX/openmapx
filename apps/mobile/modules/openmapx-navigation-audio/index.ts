@@ -1,5 +1,5 @@
 /**
- * `openmapx-navigation-audio` — the only project-owned native module in this
+ * `openmapx-navigation-audio`: the only project-owned native module in this
  * app.
  *
  * It speaks a short, already-localised string with navigation-appropriate audio

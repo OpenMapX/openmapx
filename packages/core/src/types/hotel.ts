@@ -1,6 +1,6 @@
 import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 
-/** Serialisable `/providers` row — the shared client/integration contract. */
+/** Serialisable `/providers` row: the shared client/integration contract. */
 export interface HotelProviderInfo {
   id: string;
   name: string;
@@ -33,7 +33,7 @@ export interface HotelSearchParams {
   currency?: string;
   /**
    * ISO-3166-1 alpha-2 guest nationality for live rates, e.g. "DE". Case-
-   * insensitive on input — `useHotelSearchStore.setGuestNationality` upper-cases
+   * insensitive on input: `useHotelSearchStore.setGuestNationality` upper-cases
    * it (unlike `countryCode` above, which is lowercase), so a lowercase value
    * passed here is normalised before it reaches the backend.
    */

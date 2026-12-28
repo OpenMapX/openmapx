@@ -28,7 +28,7 @@ const mediaHostSchema = z
   );
 
 export const dataSourceSchema = z.object({
-  // Source matching — connects this entry to provider source values
+  // Source matching: connects this entry to provider source values
   sourceId: feedIdSchema,
 
   /**
@@ -56,7 +56,7 @@ export const dataSourceSchema = z.object({
    * Actual data-API host(s) this source's requests go to, when they differ from
    * the registrable domain of `url` (which is usually the human-facing dataset /
    * open-data portal page). Lets the `check-data-flows` guard recognise a
-   * legitimate, same-controller data host — e.g. a source whose `url` is
+   * legitimate, same-controller data host: e.g. a source whose `url` is
    * `https://data.public.lu/...` but whose feed is fetched from `www.cita.lu`.
    * Hosts (or registrable domains) only; no scheme/path.
    */
@@ -125,7 +125,7 @@ export const dataSourceOutputSchema = dataSourceSchema.extend({ licensing: licen
  * renders it next to the credential/API-key input so an operator can sign up,
  * follow the steps, and paste the value without leaving the page.
  *
- * Attach it to any credential-bearing property — a vault secret
+ * Attach it to any credential-bearing property: a vault secret
  * (`x-openmapx-secret: true`) or a plain key field (`format: "password"`):
  *
  * ```json
@@ -458,7 +458,7 @@ const integrationManifestShape = {
   dataSources: z.array(z.strictObject(dataSourceSchema.shape)).optional(),
   /**
    * The integration supplies its data sources at runtime through
-   * `ctx.setDataSources()` instead of a static `dataSources` list — for an
+   * `ctx.setDataSources()` instead of a static `dataSources` list: for an
    * integration that fronts an upstream whose feed set changes without an
    * OpenMapX release. Legal-table purpose/data-sent strings are keyed
    * `domain:<domain>` under `strings/<locale>.json` `dataSources`.
@@ -592,7 +592,7 @@ export function validateManifest(
     if (!manifest.domains?.length) {
       errors.push("manifest.domains must contain at least one domain");
     }
-    // dataSources is encouraged for integrations with backend routes but not enforced —
+    // dataSources is encouraged for integrations with backend routes but not enforced:
     // orchestrator integrations aggregate providers that declare their own data sources.
     // Only enforce healthCheck for required (non-optional) service dependencies.
     // Optional capability requirements (e.g. on orchestrator integrations) don't mandate a healthCheck.

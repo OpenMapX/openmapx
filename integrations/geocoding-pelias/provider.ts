@@ -60,7 +60,7 @@ interface PeliasResponse {
 /**
  * Convert a Pelias gid to a canonical `scheme:value` place id.
  *
- * Pelias gids look like `<source>:<layer>:<id>` — e.g.
+ * Pelias gids look like `<source>:<layer>:<id>`: e.g.
  * `openstreetmap:venue:node/123456` or `whosonfirst:locality:85682183`.
  * When the source is openstreetmap and the inner id is a canonical OSM
  * ref, emit `osm:<ref>` so the place route's OSM resolver can enrich it;

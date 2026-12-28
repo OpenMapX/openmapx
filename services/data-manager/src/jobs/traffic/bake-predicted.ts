@@ -27,10 +27,10 @@ import {
  * - A CSV row's `edge_id` column is the GraphId in RAW `level/tileid/index`
  *   string form, e.g. `0/3198/5`.
  * - The per-tile CSV FILE PATH the tool reads is keyed by Valhalla's
- *   `FileSuffix` — the SAME tileid, zero-padded and `/`-split (`tileSuffix`
+ *   `FileSuffix`: the SAME tileid, zero-padded and `/`-split (`tileSuffix`
  *   in `graph-tiles.ts`), e.g. tile 3198 level 0 lives at `<csvdir>/0/003/198.csv`. The
  *   tool derives which tile a row belongs to FROM the file path it was read
- *   from, not from the row content — rows written to the wrong file are
+ *   from, not from the row content: rows written to the wrong file are
  *   silently skipped by the tool, so this grouping must be exact.
  */
 
@@ -115,8 +115,8 @@ export interface BakePredictedResult {
   matched: number;
   /**
    * `matched` as a percentage of `resolvable`. Catches direction-mapping and
-   * graph-shape regressions. It CANNOT catch a narrow map — that drops profiles
-   * from numerator and denominator alike and leaves the ratio near 100 — which
+   * graph-shape regressions. It CANNOT catch a narrow map (that drops profiles
+   * from numerator and denominator alike and leaves the ratio near 100) which
    * is what `coverageRatePct` is for.
    */
   matchRatePct: number;
@@ -138,7 +138,7 @@ function defaultCsvDir(): string {
   // mounts host `data/valhalla/osm-pbf` at `/custom_files` (its `osm-pbf`
   // consume mount), and data-manager reaches that SAME host dir through its own
   // `/data` mount at `/data/valhalla/osm-pbf`. It is NOT a purpose-built shared
-  // bind mount — it's the Valhalla consumer's osm-pbf directory that
+  // bind mount: it's the Valhalla consumer's osm-pbf directory that
   // data-manager happens to also see. data-manager's own produce dir
   // (`/data/osm`) is a separate hardlink target Valhalla never reads without an
   // explicit `POST /link`, so writing there would make the bake a silent no-op.
@@ -157,7 +157,7 @@ const SPEED_FIELD_MIN_KPH = 0;
 /**
  * Defensive upper bound for the freeflow/constrained CSV fields. Real
  * Valhalla behavior for these single-byte fields near/above this value is
- * NOT validated in this test suite — flagged for operator acceptance on a
+ * NOT validated in this test suite: flagged for operator acceptance on a
  * real bake.
  */
 const SPEED_FIELD_MAX_KPH = 250;
@@ -180,7 +180,7 @@ const MIN_HEALTHY_COVERAGE_RATE_PCT = 5;
  * Rounds a freeflow/constrained speed to the CSV's integer field, clamping
  * only the upper bound. `0` is a legitimate "not set" sentinel for these
  * fields (unlike `expandHourlyToBuckets`'s bucket clamp, which floors at 5),
- * so it's never floored away — the caller always ships the field.
+ * so it's never floored away: the caller always ships the field.
  */
 function clampSpeedField(kph: number): number {
   const rounded = Math.round(kph);
@@ -229,7 +229,7 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   // by whichever job last needed one, and is only rewritten on a graph rebuild
   // or a cold boot, so it can be arbitrarily stale. On 2026-07-27 this bake read
   // one that resolved 33 rows where the same matching against a current map
-  // resolves 2,776 — roughly 1% — while the profile feed was already full.
+  // resolves 2,776 (roughly 1%) while the profile feed was already full.
   // (What that map actually was is not recoverable; it was overwritten hours
   // later. The defect is reading a shared artifact this job does not control,
   // not any particular thing that was in it.) Deriving it here also makes "way
@@ -362,7 +362,7 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
 
   // Two independent failure modes. A low match rate means the mapping is wrong;
   // a low coverage rate means the map is too narrow to be a view of the graph.
-  // The second is the one that would have caught 2026-07-27 — the first reads
+  // The second is the one that would have caught 2026-07-27: the first reads
   // ~100% whether the map holds 33 ways or 2,560.
   if (matchRatePct < MIN_HEALTHY_MATCH_RATE_PCT) {
     deps.logger?.warn("bake-predicted: low match rate", counts);

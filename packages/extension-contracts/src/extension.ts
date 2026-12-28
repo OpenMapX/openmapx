@@ -7,10 +7,10 @@ import type { ManifestValidationResult } from "./service";
 
 export { compareSemver, isSemver, semverSchema } from "./semver";
 
-// `extension.json` — the Extension *bundle* primitive. One versioned, pinned,
+// `extension.json` (the Extension *bundle* primitive. One versioned, pinned,
 // atomically-installed unit that ties together N integrations (in-process,
 // `.tar.gz` artifacts) and N services (containers, git repos) plus the config
-// they share. The bundle never re-packages the parts — it points
+// they share. The bundle never re-packages the parts) it points
 // at the authoritative integration artifact (sha256-pinned) and service repo
 // (git ref-pinned). See "Bundle it as an extension" in
 // docs/docs/developer/building-an-external-extension.md.
@@ -18,7 +18,7 @@ export { compareSemver, isSemver, semverSchema } from "./semver";
 // Git tag or commit SHA.
 const REF_REGEX = /^[a-zA-Z0-9._\-/]+$/;
 const SHA256_REGEX = /^[a-f0-9]{64}$/i;
-// `service:<id>` | `integration:<id>` — the component a config value targets.
+// `service:<id>` | `integration:<id>`: the component a config value targets.
 const COMPONENT_TARGET_MESSAGE = "must be 'service:<id>' or 'integration:<id>'";
 const componentTargetSchema = z
   .string()
@@ -246,7 +246,7 @@ export const extensionManifestSchema = z
     "an extension must declare at least one component that is not an optional service",
   )
   // One installed component must belong to exactly one extension, so a manifest
-  // may not name the same component twice — including once as a service and
+  // may not name the same component twice, including once as a service and
   // once as an integration.
   .refine((m) => {
     const ids = [
@@ -272,7 +272,7 @@ export interface ExtensionComponentRef {
 
 /**
  * Flatten a bundle into an ordered component list (services first, then
- * integrations) — the install order, and the shape the catalog card + the
+ * integrations): the install order, and the shape the catalog card + the
  * installed-extension record use.
  */
 export function extensionComponentSummary(m: ExtensionManifest): ExtensionComponentRef[] {

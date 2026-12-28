@@ -22,7 +22,7 @@ import { nth } from "../../testing/nth";
  * location stream, the page, speech and the network.
  *
  * The failures this is here to catch are the ones that only appear when those
- * meet — a token spent twice, a leg that jumps backwards, an alert surviving a
+ * meet: a token spent twice, a leg that jumps backwards, an alert surviving a
  * stop, an itinerary lost because the connection went away.
  */
 

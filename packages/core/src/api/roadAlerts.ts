@@ -42,7 +42,7 @@ export interface AlertBBox {
 /**
  * Fetch approach alerts (speed cameras, level crossings, stop signs, speed
  * bumps) within a bounding box, each with the roads it applies to. Returns null
- * on any error or for a corridor too large for the server to query — this is
+ * on any error or for a corridor too large for the server to query. This is
  * an optional layer that must never break navigation. An alert without an id
  * is left out. One without road information (an answer cached before the server
  * sent it) gets no roads, so it is never attached to a route.

@@ -42,7 +42,7 @@ const TRANSPARENT = "rgba(0,0,0,0)";
 
 /**
  * A `step` progress gradient: `before` up to `progress`, then `after`, with
- * the `[from, to]` span (local fractions) transparent when given — the lane
+ * the `[from, to]` span (local fractions) transparent when given: the lane
  * highlight carries the route there instead.
  */
 function progressGradient(
@@ -130,7 +130,7 @@ export function NavigationRouteLayer() {
   );
 
   // Where along the line (as a `line-progress` fraction, not a naive
-  // geodesic ratio — see navRouteSplit.ts) the traveled/remaining boundary
+  // geodesic ratio: see navRouteSplit.ts) the traveled/remaining boundary
   // sits. This is the only thing that changes per GPS fix.
   const progressFraction = useMemo(
     () => (navLine ? navRouteProgressFraction(navLine, progress?.alongMeters ?? 0) : 0),
@@ -230,7 +230,7 @@ export function NavigationRouteLayer() {
   // Each layer's slot, not its creation order, puts the alternates beneath the
   // active route. The order values deliberately sit above the ones `RouteLayer`
   // uses in the same two slots: equal values would tie, and a tie is resolved by
-  // whichever registered first — the very race the slot registry exists to remove.
+  // whichever registered first: the very race the slot registry exists to remove.
   const group = useMemo<MapLayerGroup>(
     () => ({
       sources: {

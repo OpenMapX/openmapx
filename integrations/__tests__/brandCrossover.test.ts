@@ -5,7 +5,7 @@ import { resolveBrand } from "../../packages/brands/src/index.js";
 
 describe("brand crossover resolution", () => {
   it("resolves a charging network from its network QID", () => {
-    // Ionity — verified against the artifact (packages/brands/src/data/brands-index.json).
+    // Ionity: verified against the artifact (packages/brands/src/data/brands-index.json).
     const entry = resolveBrand({ "network:wikidata": "Q42717773" });
     expect(entry?.name.toLowerCase()).toContain("ionity");
   });

@@ -52,14 +52,14 @@ import {
   resolveVaultSecrets,
   secretAad,
   secretsKeyProblem,
-} from "../secrets.js"; // NOTE: `.js` extension — this package's TS imports use it (see sibling tests)
+} from "../secrets.js"; // NOTE: `.js` extension. This package's TS imports use it (see sibling tests)
 
 const AAD = secretAad.integrationSecret("int", "k");
 
 const KEY_A = Buffer.alloc(32, 1).toString("base64url"); // obviously-fake 32-byte key
 const KEY_B = Buffer.alloc(32, 2).toString("base64url"); // different obviously-fake key
 
-/** Base64-decode, flip one byte, re-encode — used to corrupt a ciphertext/tag/iv field. */
+/** Base64-decode, flip one byte, re-encode: used to corrupt a ciphertext/tag/iv field. */
 function flipByte(base64: string): string {
   const buf = Buffer.from(base64, "base64");
   buf[0] = (buf[0] ?? 0) ^ 0xff;

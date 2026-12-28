@@ -15,7 +15,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Sea-conditions widget for coastal place panels. Mounted by
- * `PlaceOverviewTab` when `useMarineWeather` returns a non-null payload —
+ * `PlaceOverviewTab` when `useMarineWeather` returns a non-null payload:
  * Open-Meteo's marine grid covers the open ocean and most coastal cells,
  * but returns 204 for inland queries, so this component only renders when
  * the upstream actually had data for the point.
@@ -111,7 +111,7 @@ function ConditionBlock({
           <Arrow
             direction={directionDeg}
             // For waves and swell the meteorological convention is "direction
-            // FROM" — flip 180° so the arrow points the way the wave travels.
+            // FROM": flip 180° so the arrow points the way the wave travels.
             flip
           />
         )}

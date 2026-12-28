@@ -4,7 +4,7 @@
  * It is pure and holds only draft state: which fields were chosen, the text in
  * them, what operation each one carries, the person's evidence and comment. It
  * never copies the context's values, never holds a raw tag map, and is never
- * persisted — no storage, no URL, no analytics.
+ * persisted: no storage, no URL, no analytics.
  *
  * Two invariants are enforced here rather than spread across components:
  * clearing a text box is a validation error and never an implicit deletion,

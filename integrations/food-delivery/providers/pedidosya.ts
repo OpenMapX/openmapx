@@ -4,7 +4,7 @@ import type { DeliveryProvider } from "../types.js";
 
 /**
  * PedidosYa country host. Chile is the `.cl` exception; every other market is
- * `pedidosya.com.<cc>`. The bare `pedidosya.com` is a country-picker — avoid.
+ * `pedidosya.com.<cc>`. The bare `pedidosya.com` is a country-picker: avoid.
  */
 function pedidosyaHost(cc?: string): string {
   if (!cc) return "www.pedidosya.com";

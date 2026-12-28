@@ -3,7 +3,7 @@
 // derivative of OSM Bright (openmaptiles/osm-bright-gl-style, BSD-3-Clause);
 // OSM Bright has no official dark twin, so we derive ours by mapping each
 // light color to a dark equivalent. STRUCTURE (layers, order, filters, layout,
-// zoom expressions) is preserved exactly — only color values change.
+// zoom expressions) is preserved exactly, only color values change.
 //
 // Colors are routed by the paint property they appear in:
 //   - text-*color (not halo) -> light text  (textMap)
@@ -21,7 +21,7 @@ const STYLES = fileURLToPath(new URL("../public/styles/", import.meta.url));
 const SRC = `${STYLES}openmapx-streets.json`;
 const OUT = `${STYLES}openmapx-dark.json`;
 
-// Surface colors (land, water, parks, roads, buildings, boundaries) — used in
+// Surface colors (land, water, parks, roads, buildings, boundaries): used in
 // fill / line / background / *outline color properties.
 const surfaceMap = {
   // Land base + landuse fills (light blue-greys -> dark blue-greys)
@@ -35,7 +35,7 @@ const surfaceMap = {
   "#f5eed0": "#2c2a22",
   // Health / amenity (light red -> dark red)
   "#fce8e6": "#34221f",
-  // Road fills — lifted well above the land colour so the street network reads
+  // Road fills: lifted well above the land colour so the street network reads
   // on the dark base (land luma ~32 < minor ~68 < motorway ~85).
   "#c7d5e2": "#434b59", // minor / secondary / tertiary / primary / link fill
   "#8ba5c1": "#5a6476", // trunk / motorway fill (brightest)
@@ -44,7 +44,7 @@ const surfaceMap = {
   "#c8cfd6": "#39414e",
   "#cdd3da": "#39414e",
   "#d0d4d8": "#39414e", // aeroway
-  // Road casings — darker than both the fills and the land so roads get a crisp
+  // Road casings: darker than both the fills and the land so roads get a crisp
   // edge rather than melting into the background.
   "#b8c6d2": "#12161d",
   "#bac8d6": "#12161d",
@@ -147,7 +147,7 @@ style.layers = style.layers.map((layer) => {
   // Road shields render their ref text on fixed-colour sprite backgrounds
   // (yellow Bundes-/Land-/Kreisstraße, blue Autobahn, US route shields) that do
   // not change with the map theme. Recoloring their text to light would put
-  // white on yellow — so leave shield text at its light-mode colour (dark on
+  // white on yellow, so leave shield text at its light-mode colour (dark on
   // yellow, white on blue) for contrast.
   if (/shield/.test(layer.id)) return layer;
   const paint = {};

@@ -4,7 +4,7 @@
  *
  * Two questions this answers that a package manifest does not. First, whether
  * anything bundled carries a licence the store distribution terms cannot
- * accommodate — a GPL-or-AGPL-only dependency inside a signed binary is a
+ * accommodate: a GPL-or-AGPL-only dependency inside a signed binary is a
  * genuine problem, not a formality. Second, whether an SDK has arrived that
  * collects data nobody declared: an analytics library, a crash reporter, an
  * advertising identifier.
@@ -38,7 +38,7 @@ const findings: Finding[] = [];
 /**
  * Licences that cannot ship inside a store binary without a resolved
  * distribution decision. Our own AGPL packages are handled separately, because
- * the CLA makes them relicensable — a third party's are not.
+ * the CLA makes them relicensable: a third party's are not.
  */
 const BLOCKING_LICENSES = [
   "GPL-2.0",

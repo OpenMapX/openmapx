@@ -26,12 +26,12 @@
   --omx-chip-border: transparent;
   --omx-scrollbar: rgba(0, 0, 0, 0.28);
   --omx-shadow-soft: rgba(0, 0, 0, 0.15);
-  /* Map footer (legal links + credits). Deliberately opaque — a translucent
+  /* Map footer (legal links + credits). Deliberately opaque: a translucent
    * bar over map imagery is much harder to read at 10px. */
   --omx-footer-bg: #f2f2f2;
   --omx-footer-text: #1f1f1f;
   /* Traffic-delay text tones. The traffic overlay's map hexes cannot be reused
-   * as text — #ffd500 is 1.42:1 on white, far under the 4.5:1 AA floor. These
+   * as text: #ffd500 is 1.42:1 on white, far under the 4.5:1 AA floor. These
    * are the minimal hue-preserving darkenings that clear it: 4.51, 4.53, 4.62
    * and 10.99 respectively. */
   --omx-traffic-light: #8c7500;
@@ -95,7 +95,7 @@ button.omx-route-map-pill:focus-visible {
   --omx-footer-bg: #2D2D2D;
   --omx-footer-text: #E8EAED;
   /* Lifted for the #2D2D2D overlay surface: 9.69, 5.90, 4.52 and 4.52. The two
-   * darkest map hexes are unusable here — #7e0023 is 1.71:1 on this background. */
+   * darkest map hexes are unusable here: #7e0023 is 1.71:1 on this background. */
   --omx-traffic-light: #ffd500;
   --omx-traffic-moderate: #ff8c00;
   --omx-traffic-heavy: #f46376;

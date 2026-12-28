@@ -60,7 +60,7 @@ export const run: StageFn = async (ctx) => {
 
     // A schedule archive that cannot be imported is a completeness failure:
     // the desired source set would silently shrink, so this is never
-    // "partially_succeeded" — it hard-stops the pipeline before config generation.
+    // "partially_succeeded": it hard-stops the pipeline before config generation.
     const status: StageStatus = invalid.length > 0 ? "failed" : "succeeded";
 
     return {
@@ -97,7 +97,7 @@ export const run: StageFn = async (ctx) => {
  * Translate `archive.id` (e.g. `de_vbb`) into the `(region, name)` natural key
  * used by `data_manager.feed_state`, then push the outcome through the
  * writer. Archives whose id doesn't start with a 2-letter country code are
- * skipped — the staleness cron is region/country-scoped so an unparseable id
+ * skipped: the staleness cron is region/country-scoped so an unparseable id
  * cannot generate a useful alert.
  */
 async function persistValidateOutcomes(
@@ -137,8 +137,8 @@ async function checkZipMember(archivePath: string, member: string): Promise<ZipM
     const { stdout } = await execa("unzip", ["-Z1", archivePath], { stdio: "pipe" });
     return stdout.split(/\r?\n/).some((line) => line.trim() === member) ? "present" : "absent";
   } catch (error) {
-    // A non-zero unzip exit means the tool ran but could not read the archive
-    // — a corrupt zip must fail validation. Every other failure (unzip not
+    // A non-zero unzip exit means the tool ran but could not read the archive:
+    // a corrupt zip must fail validation. Every other failure (unzip not
     // installed, spawn error) is an environment gap and stays a soft pass.
     const exitCode = (error as { exitCode?: unknown }).exitCode;
     return typeof exitCode === "number" && exitCode !== 0 ? "unreadable" : "unavailable";

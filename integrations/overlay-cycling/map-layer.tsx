@@ -255,7 +255,7 @@ export function CyclingLayer() {
   // Auto-enable cycling overlay when user enters cycling directions mode. This
   // runs its writes through runOverlayTransaction, tagged as its own
   // contextual-automation owner, so a userRevision bump never mistakes this
-  // for a user toggle — the same reason ContextualOverlays does for the
+  // for a user toggle: the same reason ContextualOverlays does for the
   // overlays it drives.
   useEffect(() => {
     const prev = prevModeRef.current;

@@ -6,7 +6,7 @@ import { codeOnly, productionSources } from "../../__tests__/support/sourceScan"
 
 /**
  * The overlay registry's exclusion-aware transactions (runOverlayTransaction,
- * toggleOverlay — overlayRegistry.ts) exist so a write can be told apart as
+ * toggleOverlay: overlayRegistry.ts) exist so a write can be told apart as
  * user, contextual-automation, or system intent, and so a peer an automation
  * transaction displaces is captured for later restore. Two invariants keep
  * that promise from silently rotting as the surface grows:
@@ -15,7 +15,7 @@ import { codeOnly, productionSources } from "../../__tests__/support/sourceScan"
  *    their required explicit origin argument;
  *  - every direct openPanel/closePanel/setLayerVisible/closeExclusionPeers
  *    caller outside the registry/store implementation is confined to the
- *    allow-list below, each entry justified — a write that isn't a
+ *    allow-list below, each entry justified: a write that isn't a
  *    transaction and isn't allow-listed here is a write contextual
  *    automation's restore logic can't reason about at all.
  */

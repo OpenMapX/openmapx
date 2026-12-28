@@ -16,7 +16,7 @@ import {
 import { uniqueModes } from "./mode-map.js";
 
 // MOTIS declares array query params (here the geocode `language` list) as
-// `explode: false` — comma-joined in one param — and honours only the FIRST
+// `explode: false` (comma-joined in one param) and honours only the FIRST
 // occurrence of a repeated param. The client-fetch default (`explode: true`)
 // would collapse a multi-value list to its first entry, so serialise arrays
 // comma-joined to match the spec.

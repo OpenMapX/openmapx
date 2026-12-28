@@ -40,7 +40,7 @@ function pngResponseMock() {
   );
 }
 
-describe("GET /tiles/cyclosm — empty-string env regression", () => {
+describe("GET /tiles/cyclosm: empty-string env regression", () => {
   // Compose injects optional vars as "" via `${CYCLOSM_TILE_URL:-}`. A
   // nullish `??` kept that empty string, so the route built `fetch("")` →
   // ERR_INVALID_URL → 502 in production while working in dev (where the var is

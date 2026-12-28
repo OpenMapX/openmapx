@@ -118,7 +118,7 @@ describe("mapConnectors", () => {
 
 describe("pickRange", () => {
   it("takes the entry implying the highest consumption, not a preferred cycle", () => {
-    // wltp 480 * 0.82 = 393.6 effective; epa 400 * 1.0 = 400 effective — wltp is
+    // wltp 480 * 0.82 = 393.6 effective; epa 400 * 1.0 = 400 effective: wltp is
     // the shorter corrected range, so it is the conservative pick here.
     const picked = pickRange(
       raw({
@@ -135,7 +135,7 @@ describe("pickRange", () => {
 
   it("rejects an over-optimistic wltp figure in favour of a sane epa one", () => {
     // The real 2024 Model Y Long Range AWD record: 719 km wltp * 0.82 = 589.6
-    // effective vs 500 km epa * 1.0 = 500 — epa is the conservative candidate.
+    // effective vs 500 km epa * 1.0 = 500: epa is the conservative candidate.
     const picked = pickRange(
       raw({
         range: {

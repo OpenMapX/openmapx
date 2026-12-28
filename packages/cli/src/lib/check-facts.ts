@@ -67,7 +67,7 @@ interface DeepProbe {
  * states (Pelias indexer not finished, MOTIS missing config feeds, etc.).
  *
  * `path` is appended to `http://<service-id>:<port>` and probed from an
- * ephemeral curl container on the openmapx network — no dependency on what
+ * ephemeral curl container on the openmapx network: no dependency on what
  * tooling each service image happens to ship. `expect` is a substring grep on
  * the response body; omit to require any 2xx.
  */
@@ -84,7 +84,7 @@ export const DEEP_PROBES: Record<string, DeepProbe | null> = {
   // service sets OVERPASS_ALLOW_DUPLICATE_QUERIES=yes, without which the
   // dispatcher answers a repeated string with a `duplicate_query` error page
   // (HTTP 200, no `elements`) for about 30 seconds. `[timeout:25]` bounds the
-  // query. `node(1)` is a cheap liveness query — an empty `elements` array is
+  // query. `node(1)` is a cheap liveness query: an empty `elements` array is
   // still a valid 2xx body.
   overpass: {
     port: 80,
@@ -96,7 +96,7 @@ export const DEEP_PROBES: Record<string, DeepProbe | null> = {
   pelias: { port: 4000, path: "/v1/place?ids=whosonfirst:locality:101748479" },
   [CORE_SERVICE_ID.api]: { port: 3001, path: "/health" },
   martin: { port: 3000, path: "/health" },
-  // Services whose engine-level healthcheck is the most useful probe — leave to docker.
+  // Services whose engine-level healthcheck is the most useful probe: leave to docker.
   [CORE_SERVICE_ID.postgis]: null,
   [CORE_SERVICE_ID.redis]: null,
   [CORE_SERVICE_ID.redisControl]: null,
@@ -164,7 +164,7 @@ export const PROBE_IMAGE = "curlimages/curl:8.20.0";
 /**
  * Build the argv (after `docker run`) for an in-network HTTP probe: a one-off
  * curl container attached to the compose network. This must run via `docker
- * run`, not `docker compose run` — the latter rejects `--network` ("unknown
+ * run`, not `docker compose run`: the latter rejects `--network` ("unknown
  * flag") and treats the image as a service name.
  */
 export function buildProbeArgs(network: string, url: string): string[] {

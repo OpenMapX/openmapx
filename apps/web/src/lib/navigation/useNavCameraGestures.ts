@@ -16,7 +16,7 @@ interface NavCameraGestureState {
   userCamActivityUntil: number;
   // True while a finger/mouse button is down on the map. The follow loop yields
   // for the whole interaction so its per-frame jumpTo can't reset MapLibre's
-  // in-progress gesture before it crosses the pan/zoom threshold — the reason a
+  // in-progress gesture before it crosses the pan/zoom threshold: the reason a
   // pinch or drag wouldn't take hold while the puck (and camera) were moving.
   userInteracting: boolean;
 }
@@ -87,8 +87,8 @@ export function useNavCameraGestures({
         if (isProgrammaticCameraEvent(event)) return;
         suspend();
       };
-      // Yield the moment a pointer goes down — before MapLibre has classified the
-      // gesture as a pan or zoom — and for the whole time it stays down. Without
+      // Yield the moment a pointer goes down (before MapLibre has classified the
+      // gesture as a pan or zoom) and for the whole time it stays down. Without
       // this the moving follow loop keeps calling jumpTo and the nascent gesture
       // never crosses its threshold (dragstart/zoomstart never fire).
       const onPointerDown = () => {

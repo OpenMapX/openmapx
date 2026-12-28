@@ -25,7 +25,7 @@ export interface ServicePortMapping {
 
 /**
  * A secondary Traefik route attached to the same backend service. Used when
- * one container needs to handle multiple paths under the same host — e.g.
+ * one container needs to handle multiple paths under the same host: e.g.
  * the `api` service serves `/api/*` (the primary) AND `/health` (an exact-match
  * secondary for external uptime probes).
  */
@@ -83,7 +83,7 @@ export interface ServiceConsumes {
   /**
    * Optional producer-instance id for multi-instance data types (e.g. one
    * OSM PBF per region). When absent, the renderer uses the producer's
-   * default-instance entry — or the only entry for this type, if there is
+   * default-instance entry, or the only entry for this type, if there is
    * exactly one. With multiple producer instances and no `instance` set,
    * rendering fails with an "ambiguous" error.
    */
@@ -120,7 +120,7 @@ export interface ServiceProduces {
  *
  * source:
  *  - Any quality: A relative path under the service's directory (no "..", no
- *    absolute paths). e.g. `config/valhalla.json`, `config/dynamic` — resolved
+ *    absolute paths). e.g. `config/valhalla.json`, `config/dynamic`: resolved
  *    against the service's install location at render time (`services/<slug>/`
  *    for built-ins; `infra/docker/state/host/community/<hash>/<slug>/`
  *    for community).
@@ -133,7 +133,7 @@ export interface ServiceProduces {
  *      is unknown or the path escapes its directory.
  *
  * Community services CANNOT use `@`-special sources (enforced by post-parse
- * validation) — those grant host-level access and are reserved for first-party
+ * validation): those grant host-level access and are reserved for first-party
  * services. Community services CAN bind-mount their own config files, since
  * the source is sandboxed to their install directory and the content is
  * auditable in the admin panel's install preview.
@@ -153,7 +153,7 @@ export interface ServiceBindMount {
    * documented host path. Without this flag, docker-compose would create the
    * missing source as an empty host directory and shadow the container target.
    *
-   * Not supported with Compose-variable (`${VAR}`) sources — the host path is
+   * Not supported with Compose-variable (`${VAR}`) sources: the host path is
    * unknown until stack-up time. Rejected by the manifest schema.
    */
   optional?: boolean;
@@ -242,13 +242,13 @@ export interface ServiceSubjectData {
 /**
  * Capability declaration on a service. Two forms are accepted:
  *
- *   - **Bare string** — `"routing-engine"`. The vast majority of services use
+ *   - **Bare string**: `"routing-engine"`. The vast majority of services use
  *     this; no per-capability metadata.
- *   - **Object** — `{ capability: "routing-engine", metadata: { ... } }`.
+ *   - **Object**: `{ capability: "routing-engine", metadata: { ... } }`.
  *     Reserved for future runtime layers (region-aware routing, capability
  *     selection by mode, etc.). Today nothing in the platform reads
  *     `metadata`; integrations can attach whatever they like and read it
- *     back via the registry. Convention (not enforced) — common keys:
+ *     back via the registry. Convention (not enforced): common keys:
  *
  *     ```jsonc
  *     {
@@ -261,13 +261,13 @@ export interface ServiceSubjectData {
  *     }
  *     ```
  *
- *     `metadata` is `Record<string, unknown>` — totally free-form. The
+ *     `metadata` is `Record<string, unknown>`: totally free-form. The
  *     manifest validator surfaces capability-name warnings against either
  *     form, and `findByCapability` matches on the capability string regardless
  *     of which form was used.
  *
  *     For multi-region deployments, the producer-instance binding lives on
- *     `consumes.instance` — that's where the data flow already gets wired
+ *     `consumes.instance`: that's where the data flow already gets wired
  *     up. Don't duplicate it on `provides.metadata`.
  */
 export interface ServiceProvidesEntry {
@@ -286,7 +286,7 @@ export function normalizeProvides(provides: ServiceProvides[] | undefined): Serv
   return provides.map((p) => (typeof p === "string" ? { capability: p } : p));
 }
 
-/** Convenience wrapper — just the capability strings. */
+/** Convenience wrapper, just the capability strings. */
 export function getProvidedCapabilityNames(provides: ServiceProvides[] | undefined): string[] {
   return normalizeProvides(provides).map((p) => p.capability);
 }
@@ -365,7 +365,7 @@ export interface ServiceManifest {
 /**
  * Where a service manifest came from. This is the platform's authorization
  * signal for host-level container privileges, and it is derived by the caller
- * from the manifest's location on disk — never from anything the manifest says
+ * from the manifest's location on disk, never from anything the manifest says
  * about itself. `firstParty` is true only for manifests shipped in the
  * monorepo's `services/` tree; manifests discovered in the operations agent's
  * community store (cloned extension repos) are always false, whatever their

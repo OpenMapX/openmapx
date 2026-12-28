@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useOpeningHoursText } from "./useOpeningHoursText";
 
-// The real catalogs and the real provider — the point of this hook is that the
+// The real catalogs and the real provider: the point of this hook is that the
 // strings come from next-intl, so mocking it would test nothing.
 const MESSAGES = { en, de } as const;
 
@@ -32,7 +32,7 @@ beforeEach(() => {
   useSettingsStore.setState({ timeFormat: "auto" });
 });
 
-describe("useOpeningHoursText — status detail", () => {
+describe("useOpeningHoursText: status detail", () => {
   it("renders an always-open place in the active locale", () => {
     const status = { isOpen: true };
     expect(textFor("en").detail(status)).toBe("Open 24 hours");
@@ -129,7 +129,7 @@ describe("useOpeningHoursText — status detail", () => {
   });
 });
 
-describe("useOpeningHoursText — week schedule", () => {
+describe("useOpeningHoursText: week schedule", () => {
   it("names weekdays in the active locale", () => {
     expect(textFor("en").weekday(WEDNESDAY)).toBe("Wednesday");
     expect(textFor("de").weekday(WEDNESDAY)).toBe("Mittwoch");
@@ -175,7 +175,7 @@ describe("useOpeningHoursText — week schedule", () => {
   });
 });
 
-describe("useOpeningHoursText — time format preference", () => {
+describe("useOpeningHoursText: time format preference", () => {
   // German defaults to a 24h clock, so an explicit 12h preference has to
   // override the locale for this to prove anything.
   it("lets the Settings 12-hour preference override the locale default", () => {

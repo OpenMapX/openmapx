@@ -3,8 +3,8 @@ import type * as maplibregl from "maplibre-gl";
 
 /**
  * The shared traffic ramp as a MapLibre paint expression. The property names
- * differ per source — the `segment_flow` tiles carry `speed_ratio`/`los`, the
- * route's band GeoJSON carries `speedRatio`/`los` — so the caller names them and
+ * differ per source (the `segment_flow` tiles carry `speed_ratio`/`los`, the
+ * route's band GeoJSON carries `speedRatio`/`los`) so the caller names them and
  * the ramp itself stays in one place.
  */
 export function flowColorExpression(

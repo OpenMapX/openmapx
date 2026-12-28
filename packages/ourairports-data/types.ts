@@ -12,7 +12,7 @@ export interface AirportRecord extends AirportInfo {
   lng: number;
   /** Official airport name (e.g. "Frankfurt am Main Airport"). */
   name: string;
-  /** "AF" | "AN" | "AS" | "EU" | "NA" | "OC" | "SA" — OurAirports continent code. */
+  /** "AF" | "AN" | "AS" | "EU" | "NA" | "OC" | "SA": OurAirports continent code. */
   continent?: string;
   /** Comma-separated alternate names / codes / search terms from the CSV. */
   keywords?: string;

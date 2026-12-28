@@ -16,7 +16,7 @@ const ALLOWED_TRAVEL_MODES: readonly TravelMode[] = [
 /**
  * Validate that `value` is one of the supported travel modes. Returns the
  * narrowed mode on success, throws on unknown input. The caller decides what
- * to do with `transit` — most route handlers reject it with a redirect to
+ * to do with `transit`: most route handlers reject it with a redirect to
  * `/api/transit/plan`, but `parseTravelMode` itself doesn't gate on that.
  */
 export function parseTravelMode(value: string | undefined): TravelMode {
@@ -40,7 +40,7 @@ export function parseHeading(value: string | undefined): number | undefined {
 /**
  * Validate and normalise an ISO-8601 date-time query param to the routing API's
  * `YYYY-MM-DDTHH:mm` wall-clock format. Accepts inputs with optional seconds,
- * milliseconds, and timezone (which are stripped — the API treats the
+ * milliseconds, and timezone (which are stripped: the API treats the
  * supplied wall-clock as local time at the route origin).
  *
  * Throws if the input doesn't begin with a valid date-time prefix or names a
@@ -64,7 +64,7 @@ export function parseDateTime(value: string | undefined, name: string): string |
     throw new Error(`Invalid ${name}: out-of-range date or time component`);
   }
 
-  // Calendar correctness — Date round-trips Feb 30 to Mar 2, etc.
+  // Calendar correctness: Date round-trips Feb 30 to Mar 2, etc.
   // We compare the UTC components we constructed from to catch those.
   const probe = new Date(Date.UTC(year, month - 1, day, hour, minute));
   if (

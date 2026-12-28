@@ -71,7 +71,7 @@ async function fetchAndParseCapabilities(http: HttpClient): Promise<Capabilities
       continue;
 
     // Extract horizontal legend filename from Style > LegendURL
-    // Use PNG instead of SVG — the SVGs contain embedded scripts that browsers
+    // Use PNG instead of SVG: the SVGs contain embedded scripts that browsers
     // block when loaded via <img>, rendering them blank.
     let legend: string | undefined;
     const style = layer.Style;

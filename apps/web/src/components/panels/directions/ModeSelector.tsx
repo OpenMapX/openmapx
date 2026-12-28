@@ -99,7 +99,7 @@ function ModeButton({
             height: 32,
             borderRadius: RADIUS.full,
             bgcolor: active ? "var(--omx-brand-light)" : "background.paper",
-            // `action.hover` is translucent — using it as the full bgcolor
+            // `action.hover` is translucent: using it as the full bgcolor
             // would let the panel background show through and make the pill
             // disappear. Use the opaque theme-aware chip hover.
             "&:hover": active ? {} : { bgcolor: "var(--omx-chip-hover)" },

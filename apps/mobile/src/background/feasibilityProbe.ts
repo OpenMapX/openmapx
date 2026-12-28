@@ -29,7 +29,7 @@ export async function runFeasibilityProbe(batch: {
       text: effect.text,
       locale: effect.locale,
     });
-    // Only the stable result code is recorded — never the spoken text.
+    // Only the stable result code is recorded, never the spoken text.
     await repository.commit((current) => ({
       ...current,
       audioResultCode: result,

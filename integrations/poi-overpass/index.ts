@@ -74,7 +74,7 @@ function provider(dispatch?: typeof overpassQuery): PoiSearchProvider {
     },
     // Overpass tag queries are language-agnostic (results come straight from OSM
     // tags), so the orchestrator's optional `lang` is intentionally not forwarded
-    // here — matching searchByCategoryWithAttributes above.
+    // here, matching searchByCategoryWithAttributes above.
     async searchByFilter(filter, bbox, options) {
       return withAddresses(searchByFilter(filter, bbox, options?.signal, dispatch));
     },

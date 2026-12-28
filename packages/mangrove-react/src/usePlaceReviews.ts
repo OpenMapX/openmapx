@@ -8,7 +8,7 @@ interface PlaceReviewsOpts {
 
 /**
  * Fetch the full list of reviews for a place. The wire-format of an
- * individual review is host-defined — pass it as the `TReview` generic.
+ * individual review is host-defined: pass it as the `TReview` generic.
  */
 export function usePlaceReviews<TReview = unknown>(
   lat: number | undefined,

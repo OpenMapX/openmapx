@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 
 /**
- * Drizzle query-builder stub. Drizzle builders are *thenable* — `await db
- * .select().from(t).where(...)` resolves the query — and every intermediate
+ * Drizzle query-builder stub. Drizzle builders are *thenable* (`await db
+ * .select().from(t).where(...)` resolves the query) and every intermediate
  * method returns the builder. This mirrors that: each chain method returns the
  * same object, and awaiting it resolves to `resolveWith`.
  *
@@ -42,7 +42,7 @@ export function makeQueryChain(resolveWith: unknown): Record<string, unknown> {
 type Op = "select" | "insert" | "update" | "delete";
 
 export interface DbMock {
-  /** Drop-in for the `db` export — pass to `vi.mock("../../db/index.js", …)`. */
+  /** Drop-in for the `db` export: pass to `vi.mock("../../db/index.js", …)`. */
   db: {
     select: ReturnType<typeof vi.fn>;
     insert: ReturnType<typeof vi.fn>;

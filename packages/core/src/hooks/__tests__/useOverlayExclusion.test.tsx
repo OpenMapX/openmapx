@@ -66,7 +66,7 @@ describe("useOverlayExclusion", () => {
     expect(requireEntry(peer).getState().panelOpen).toBe(false);
   });
 
-  it("is a no-op (never bumps the peer's userRevision) once the peer is already closed — the case right after a contextual-automation transaction already handled it", () => {
+  it("is a no-op (never bumps the peer's userRevision) once the peer is already closed: the case right after a contextual-automation transaction already handled it", () => {
     const peer = makeOverlay();
     const target = makeOverlay([peer]);
     const revisionBefore = requireEntry(peer).getState().userRevision;

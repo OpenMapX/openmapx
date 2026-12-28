@@ -209,7 +209,7 @@ export function WeatherLegend() {
                 {condition(currentWeather.weatherCode)}
               </Typography>
             </Box>
-            {/* Detail lines — hidden on mobile for compact mode */}
+            {/* Detail lines: hidden on mobile for compact mode */}
             <Box sx={{ display: { xs: "none", sm: "block" } }}>
               {currentWeather.feelsLike != null && (
                 <Typography
@@ -255,7 +255,7 @@ export function WeatherLegend() {
       {/* Radar time slider + play button */}
       {showRadarControls && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          {/* Play button — hidden on mobile to save battery */}
+          {/* Play button: hidden on mobile to save battery */}
           {!isMobile && (
             <IconButton
               size="small"

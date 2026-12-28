@@ -45,7 +45,7 @@ export function OsmContributionEntry({ osmId }: Props) {
   }
 
   // Returning from the OAuth consent screen reopens the flow. The marker is a
-  // boolean only — the public place link is retained, but no draft enters the URL.
+  // boolean only: the public place link is retained, but no draft enters the URL.
   useContributeCallbackMarker(() => setEditorOpen(true));
 
   if (!osmContributionsEnabled || !ref) return null;

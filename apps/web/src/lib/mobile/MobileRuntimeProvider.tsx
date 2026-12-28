@@ -198,7 +198,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
   }, [inShell, webBuildId, scope]);
 
   // Reconcile whenever the page could have missed something: returning to the
-  // foreground, or coming back online. Native state wins in both directions —
+  // foreground, or coming back online. Native state wins in both directions:
   // the page asks what is true and never uploads its own guess as a recovery.
   useEffect(() => {
     if (!nativeCommands || state !== "native-compatible") return;

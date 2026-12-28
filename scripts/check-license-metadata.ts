@@ -5,7 +5,7 @@
  * and `private` flag required by the policy below, and exits non-zero on drift.
  * Mirrors the other scripts/check-*.ts gates (run in pre-commit).
  *
- * WRITE (`--write`): applies the policy in place — use when onboarding a new
+ * WRITE (`--write`): applies the policy in place. Use when onboarding a new
  * package or after changing the policy. Edits are line-based so the resulting
  * diff is one changed/added line per file; property order is preserved.
  *
@@ -96,7 +96,7 @@ function planFor(
 /**
  * Ensure a top-level `"key": value` exists with the given value. Replaces an
  * existing occurrence (preserving its trailing comma) or inserts after the first
- * anchor key — correctly handling the case where the anchor is the object's LAST
+ * anchor key: correctly handling the case where the anchor is the object's LAST
  * property (no trailing comma), which the previous comma-anchored version could
  * not. Line-based so diffs stay minimal and property order is preserved.
  */
@@ -218,7 +218,7 @@ for (const dir of ["packages", "integrations", "apps", "services"] as const) {
       }
     }
 
-    // 2. LICENSE file — required only for the publishable tier (packages/*).
+    // 2. LICENSE file: required only for the publishable tier (packages/*).
     //    apps/integrations/services are covered by the root AGPL LICENSE.
     if (dir === "packages") {
       const licPath = join(pkgDir, "LICENSE");

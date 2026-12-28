@@ -2,7 +2,7 @@
  * Base64 without `Buffer` or `btoa`.
  *
  * React Native provides neither reliably, and `btoa` would corrupt any non-ASCII
- * character anyway — stop names and cue text are routinely non-ASCII, so the
+ * character anyway: stop names and cue text are routinely non-ASCII, so the
  * encoder works on UTF-8 bytes rather than on code units.
  */
 
@@ -32,7 +32,7 @@ function encode(bytes: Uint8Array, alphabet: string, pad: boolean): string {
   return out;
 }
 
-/** Standard base64 with padding — what the page's `atob` expects. */
+/** Standard base64 with padding: what the page's `atob` expects. */
 export function encodeBase64(bytes: Uint8Array): string {
   return encode(bytes, STANDARD, true);
 }

@@ -344,7 +344,7 @@ describe("spatial index edge cases", () => {
   });
 
   it("skips a closed-loop road when vertex 0 also matches the sign/signal node", () => {
-    // Vertex 0 is at (1000, 1000), vertex 2 is also at (1000, 1000) — original findIndex returns 0.
+    // Vertex 0 is at (1000, 1000), vertex 2 is also at (1000, 1000): original findIndex returns 0.
     const loopRoad: TileFeature = {
       type: 2,
       geometry: [

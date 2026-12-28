@@ -1,7 +1,7 @@
 import type { FlightProvider, FlightSearchQuery } from "../types.js";
 
 /**
- * Kiwi.com `/deep` redirector — the cleanest pure consumer deep link, lands on
+ * Kiwi.com `/deep` redirector: the cleanest pure consumer deep link, lands on
  * a fully pre-filled results page. Schema covers route + dates only; it defaults
  * to 1 adult / economy (passengers & cabin would require the keyed Tequila API).
  */

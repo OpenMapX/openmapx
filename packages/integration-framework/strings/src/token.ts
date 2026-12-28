@@ -15,7 +15,7 @@ export const sharedStrings: LocaleStrings = {
 
 /**
  * Build a translation token. Use this when emitting integration-scoped
- * labels — keys resolve against the emitting integration's strings catalog
+ * labels: keys resolve against the emitting integration's strings catalog
  * (with framework strings as fallback for non-`shared.*` keys).
  *
  * For shared vocabulary, prefer `sharedT.*` typed constants below.
@@ -110,8 +110,8 @@ function humanizeCode(code: string): string {
 }
 
 /**
- * A value of a shared vocabulary — a payment or authentication method, an
- * amenity — as its shared label, or for a value the catalog does not name
+ * A value of a shared vocabulary (a payment or authentication method, an
+ * amenity) as its shared label, or for a value the catalog does not name
  * yet, the value in words, so a new upstream code never shows as a key.
  */
 export function vocabularyLabel(vocabulary: SharedVocabulary, code: string): I18nToken | string {

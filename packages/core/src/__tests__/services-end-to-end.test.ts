@@ -469,7 +469,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     const motisPlanEntry = result.hardlinkPlan.find((entry) => entry.consumerService === "motis");
     expect(motisPlanEntry).toBeUndefined();
 
-    // Writable (no `:ro`) — MOTIS imports in place + writes its compiled
+    // Writable (no `:ro`): MOTIS imports in place + writes its compiled
     // timetable into the dataset its alias names. It mounts the directory
     // that holds the aliases, so it sees an alias change without being
     // recreated.

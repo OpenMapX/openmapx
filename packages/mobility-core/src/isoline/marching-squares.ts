@@ -41,7 +41,7 @@ export function traceContourRings(
 
   // The lattice is walked with one ring of virtual unreachable points around
   // it. A contour that reaches the sampled edge then closes against that border
-  // instead of running off as an open chain the stitcher would have to discard —
+  // instead of running off as an open chain the stitcher would have to discard,
   // which would silently drop the entire polygon whenever the reachable area
   // extends past the requested bbox, the common case for a wide time budget.
   const valueAt = (column: number, row: number): number | null =>

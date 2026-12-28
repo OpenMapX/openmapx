@@ -5,7 +5,7 @@ import type { GeneratedNativeSurface } from "./generatedNativeChecks.ts";
  * Reduces the generated native projects to the values that actually constitute
  * policy, so two clean regenerations can be compared meaningfully.
  *
- * Generated projects are full of legitimate churn — Xcode object UUIDs, file
+ * Generated projects are full of legitimate churn: Xcode object UUIDs, file
  * ordering, absolute paths, timestamps. Comparing them byte-for-byte would fail
  * constantly and teach everyone to ignore the check. Comparing *nothing* would
  * let a permission or an entitlement drift in silently. This normaliser is the

@@ -135,7 +135,7 @@ export function useGlobalKeybindings(opts: Options) {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      // 1. Esc — handle from anywhere, even inputs, unless a control under
+      // 1. Esc: handle from anywhere, even inputs, unless a control under
       // the focus already used it
       if (event.key === "Escape") {
         if (event.defaultPrevented) return;
@@ -146,7 +146,7 @@ export function useGlobalKeybindings(opts: Options) {
       }
       if (!shortcutsEnabled) return;
 
-      // 2. Cmd+K — handle from anywhere, even inputs
+      // 2. Cmd+K: handle from anywhere, even inputs
       if (matchChord(event, PALETTE_TOGGLE_CHORD)) {
         event.preventDefault();
         useCommandPaletteStore.getState().toggle();
@@ -157,7 +157,7 @@ export function useGlobalKeybindings(opts: Options) {
       // 3. Suppress everything else when the user is typing in an input,
       // or when one of our own dialogs (palette, shortcuts help) is open so
       // keystrokes inside those surfaces don't fire global shortcuts.
-      // (Other MUI Dialogs are not currently checked — Esc and ⌘K above
+      // (Other MUI Dialogs are not currently checked: Esc and ⌘K above
       // are the only bindings expected to work over them.)
       if (isTypingTarget(event.target)) {
         clearBuffer();
@@ -168,7 +168,7 @@ export function useGlobalKeybindings(opts: Options) {
         return;
       }
 
-      // 4. Built-in "/" — focus the SearchBar. Plain "/" only; modifier
+      // 4. Built-in "/": focus the SearchBar. Plain "/" only; modifier
       // combos belong to the browser/OS. Inherits the typing-target,
       // dialog-open, and mobile-guard suppression rules above.
       if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -215,7 +215,7 @@ export function useGlobalKeybindings(opts: Options) {
         return;
       }
 
-      // miss — clear any pending sequence
+      // miss: clear any pending sequence
       clearBuffer();
     };
 

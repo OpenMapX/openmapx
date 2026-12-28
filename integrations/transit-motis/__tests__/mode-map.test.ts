@@ -2,7 +2,7 @@ import { motisMode } from "@openmapx/mobility-core/motis-radar";
 import { describe, expect, it } from "vitest";
 import { motisLegMode, uniqueModes } from "../mode-map.js";
 
-describe("motisMode — intermodal access legs render distinctly from walking", () => {
+describe("motisMode: intermodal access legs render distinctly from walking", () => {
   it("maps bike access modes to cycling", () => {
     expect(motisMode("BIKE")).toBe("cycling");
     expect(motisMode("RENTAL")).toBe("cycling");
@@ -26,7 +26,7 @@ describe("motisMode — intermodal access legs render distinctly from walking", 
   });
 });
 
-describe("motisLegMode — refines RENTAL by GBFS form factor", () => {
+describe("motisLegMode: refines RENTAL by GBFS form factor", () => {
   it("treats car-like rentals (CAR/MOPED) as driving", () => {
     expect(motisLegMode({ mode: "RENTAL", rental: { formFactor: "CAR" } })).toBe("driving");
     expect(motisLegMode({ mode: "RENTAL", rental: { formFactor: "MOPED" } })).toBe("driving");

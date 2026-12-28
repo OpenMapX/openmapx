@@ -226,7 +226,7 @@ function markLocalAccessRoutes(routes: readonly Route[], lines: readonly LngLat[
 
 /**
  * Parse waypoints from a JSON request body: either `waypoints` (an array of
- * `[lng, lat]` pairs) or the `originLng/originLat/destLng/destLat` shorthand —
+ * `[lng, lat]` pairs) or the `originLng/originLat/destLng/destLat` shorthand:
  * the same two shapes the GET `/directions` query params accept. Throws when
  * neither shape is present or fewer than 2 waypoints result.
  */
@@ -312,13 +312,13 @@ function parseNetworks(v: unknown, name: string): string[] | undefined {
 /**
  * Cache TTL (seconds), tuned for turn-by-turn-grade freshness. Live traffic is
  * refreshed regularly by providers, so any answer that rides current
- * conditions — an immediate ("now") trip, or one departing within the
- * live-traffic horizon — must stay fresh: a short TTL keeps the ETA within
+ * conditions (an immediate ("now") trip, or one departing within the
+ * live-traffic horizon) must stay fresh: a short TTL keeps the ETA within
  * roughly one traffic cycle instead of serving a pre-jam number for minutes.
  * A *far-future* pinned departure depends only on the deterministic
  * predicted-speed profiles (rebuilt weekly), so it can be cached aggressively.
  *
- * NOTE: the older assumption that any pinned time is "deterministic" is wrong —
+ * NOTE: the older assumption that any pinned time is "deterministic" is wrong:
  * a near-now pinned departure still drives current live traffic, so it gets the
  * short TTL, not the long one.
  *
@@ -795,7 +795,7 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   /**
-   * POST /match — snap a recorded GPS trace to the road network and return
+   * POST /match: snap a recorded GPS trace to the road network and return
    * per-edge attributes (OSM way ids, surface, speed, names). Not cached:
    * traces are unique per request.
    *
@@ -890,7 +890,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   /**
-   * GET /navigation/alerts — approach alerts (speed cameras, level crossings,
+   * GET /navigation/alerts: approach alerts (speed cameras, level crossings,
    * stop signs, speed bumps) from OSM within a bounding box, each with the
    * roads it applies to and in which travel directions (see
    * `navigation-alerts.ts`), for the live navigation alert layer. Static-ish,
@@ -996,7 +996,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   /**
-   * POST /navigation/junctions — per-lane navigation tags for motorway decision
+   * POST /navigation/junctions: per-lane navigation tags for motorway decision
    * points, from OSM `destination:*:lanes` / `turn:lanes` on the approach way.
    * All uncached points of a request share ONE Overpass query (one polyline
    * `around` statement each over its route trace): the public instance allows
@@ -1061,7 +1061,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   /**
-   * POST /navigation/landmarks — landmarks near manoeuvre points that a voice
+   * POST /navigation/landmarks: landmarks near manoeuvre points that a voice
    * prompt may name ("At the Aral petrol station, turn left"). Same flow as the
    * junctions route: one shared Overpass query for the uncached points, a week
    * of cache per point, and `unavailable: true` with nothing cached when
@@ -1114,7 +1114,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   /**
-   * POST /directions/schedule — a ground route planned around per-waypoint time
+   * POST /directions/schedule: a ground route planned around per-waypoint time
    * windows and dwell. Body shape is `ScheduleDirectionsRequest` from
    * `@openmapx/core`. Returns one route plus the canonical trip schedule; a
    * scheduled trip is a chain, so there are no alternates.
@@ -1269,7 +1269,7 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   /**
-   * POST /directions/ev — a driving route with EV charging stops inserted
+   * POST /directions/ev: a driving route with EV charging stops inserted
    * (@openmapx/ev-charge-planner), planned against the selected routing
    * provider, a corridor charger search (charging-sites providers), and its
    * optional time/distance matrix. Not cached at the HTTP layer beyond

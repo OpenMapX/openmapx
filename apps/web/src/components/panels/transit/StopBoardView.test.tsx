@@ -131,7 +131,7 @@ describe("StopBoardView", () => {
 
     expect(markup).toContain("Platform change");
     expect(markup).toContain("Kongsvinger:alert");
-    // AttributionStrip mock renders source names — confirms strip is wired.
+    // AttributionStrip mock renders source names: confirms strip is wired.
     expect(markup).toContain("Row A");
     expect(markup).not.toContain("Entur");
     expect(markup).not.toContain("Hidden B");

@@ -118,7 +118,7 @@ describe("VoiceSearchButton", () => {
     try {
       render(<VoiceSearchButton onResult={vi.fn()} />);
       const micButton = await screen.findByLabelText("search.voiceSearchAriaLabel");
-      fireEvent.click(micButton); // start — getUserMedia now pending
+      fireEvent.click(micButton); // start: getUserMedia now pending
       await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
       fireEvent.click(micButton); // cancel while the preflight is still pending
       // The preflight resolves late; it must be ignored.

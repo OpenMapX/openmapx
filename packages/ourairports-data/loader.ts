@@ -40,7 +40,7 @@ const SPATIAL_FALLBACK_TYPES = new Set<AirportType>([
 /**
  * Per-file conditional-GET state. When an upstream response carries an
  * `ETag` or `Last-Modified` header, we send the value back on the next
- * refresh and treat a 304 as "no change — reuse the previous body".
+ * refresh and treat a 304 as "no change: reuse the previous body".
  */
 interface ConditionalGet {
   etag?: string;
@@ -63,7 +63,7 @@ export interface DataStore {
   spatialBuckets: Map<string, AirportRecord[]>;
   /** Spatial grid index over all airports for fast bbox overlay queries. */
   bboxIndex: BboxSpatialIndex;
-  /** All airport records — used by overlay bbox queries and search. */
+  /** All airport records: used by overlay bbox queries and search. */
   all: AirportRecord[];
   /** IATA / ICAO / name / keyword search index. */
   search: SearchIndex;
@@ -127,7 +127,7 @@ function stopRefreshTimer(): void {
 
 /**
  * Return the currently-loaded store, awaiting a load if one isn't ready yet.
- * Idempotent — multiple callers can race and all get the same Promise.
+ * Idempotent: multiple callers can race and all get the same Promise.
  */
 export async function getStore(log: Logger): Promise<DataStore | null> {
   return store ?? (await ensureLoaded(log));
@@ -437,7 +437,7 @@ function sortFrequencies(
   freqs: AirportFrequencyInfo[] | undefined,
 ): AirportFrequencyInfo[] | undefined {
   if (!freqs?.length) return undefined;
-  // Stable type order — tower/ground/clearance/atis on top, info channels later.
+  // Stable type order: tower/ground/clearance/atis on top, info channels later.
   const priority: Record<string, number> = {
     TWR: 1,
     GND: 2,

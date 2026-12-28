@@ -32,7 +32,7 @@ export interface MangroveProviderProps {
 
 /**
  * Wraps the React tree with the host's Mangrove transport + current user.
- * All hooks in this package read these from context — they have no
+ * All hooks in this package read these from context. They have no
  * dependency on any specific HTTP client, route table, or session library.
  */
 export function MangroveProvider({

@@ -14,7 +14,7 @@ const TINY_GTFS_TEMPLATE_DIR = resolve(HERE, "tiny-gtfs");
 export type TinyGtfsRegion = "de" | "ch" | "at";
 
 export interface TinyGtfsBuildEntry {
-  /** e.g. "de_demo" — matches the fixture subdir and the resulting .zip basename. */
+  /** e.g. "de_demo": matches the fixture subdir and the resulting .zip basename. */
   feedName: string;
   /** Two-letter region code used for the Transitous feed filename. */
   region: TinyGtfsRegion;
@@ -34,7 +34,7 @@ export interface TinyGtfsBuildResult {
  * `fixtures/tiny-gtfs/<feedName>/*.txt` into `<outputDir>/<feedName>.gtfs.zip`.
  *
  * Calendar windows are substituted at build time so the feeds always cover
- * `today ± 30 days` — this keeps MOTIS happy regardless of when CI runs.
+ * `today ± 30 days`: this keeps MOTIS happy regardless of when CI runs.
  *
  * Returns the absolute paths of the resulting zips. The caller is responsible
  * for cleaning `outputDir`.

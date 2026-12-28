@@ -78,7 +78,7 @@ export function formatShortcut(seq: KeySequence, platform: Platform = getPlatfor
 function formatChord(chord: KeyChord, platform: Platform): string {
   const parts: string[] = [];
   // Conventional modifier ordering:
-  // - mac (Apple HIG): Control, Option, Shift, Command — left to right
+  // - mac (Apple HIG): Control, Option, Shift, Command: left to right
   //   (we don't model Control separately, so emitted order is ⌥⇧⌘).
   // - other (Windows/Linux): Ctrl, Shift, Alt.
   if (platform === "mac") {
@@ -147,7 +147,7 @@ export function matchSequence(
   platform: Platform = getPlatform(),
 ): SequenceMatchResult {
   // Reject candidates carrying the non-primary modifier (Ctrl on mac,
-  // Meta on other) — same rule matchChord enforces. Without this, e.g.
+  // Meta on other): same rule matchChord enforces. Without this, e.g.
   // Ctrl+G on mac would normalise to {key:'g'} and incorrectly advance
   // a "g s" sequence.
   const otherMod = platform === "mac" ? event.ctrlKey : event.metaKey;

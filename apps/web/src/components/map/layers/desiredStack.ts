@@ -11,7 +11,7 @@ interface DesiredEntry {
  * What every mounted layer group intends to have on the map right now.
  *
  * The point is to make one failure mode detectable: a layer that should be
- * drawing and is not renders exactly like a layer with nothing to draw — no
+ * drawing and is not renders exactly like a layer with nothing to draw: no
  * error, no warning. Comparing intent against the map tells the two apart.
  */
 const desired = new Map<string, DesiredEntry>();

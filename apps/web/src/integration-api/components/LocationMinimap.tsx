@@ -114,7 +114,7 @@ export function LocationMinimap({
       setCredits(installedCredits);
       creditsCallbackRef.current?.(installedCredits);
     })().catch(() => {
-      // Style load or MapLibre import failed — leave the container empty.
+      // Style load or MapLibre import failed: leave the container empty.
     });
 
     return () => {

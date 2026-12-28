@@ -106,7 +106,7 @@ export function setup(ctx: IntegrationContext): void {
 
   // Searchable surface for the navigation photo prefetch. Panoramax's fov
   // tolerance means "sees the point", not "faces the bearing", and the bbox
-  // fallback has no heading filter at all — so the route applies the heading
+  // fallback has no heading filter at all, so the route applies the heading
   // filter itself, for both modes.
   ctx.registerRoute("GET", "/search", async (req, reply) => {
     const parsed = parseStreetLevelSearchQuery(scalarQueries(req.query));

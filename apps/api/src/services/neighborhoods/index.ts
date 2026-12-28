@@ -25,7 +25,7 @@ interface RawNeighborhood {
   lat: number;
   lng: number;
   tags: Record<string, string>;
-  /** Sort hint — entries with an encyclopaedic reference rank higher. */
+  /** Sort hint: entries with an encyclopaedic reference rank higher. */
   hasWiki: boolean;
 }
 
@@ -49,7 +49,7 @@ function extractRaw(
     if (!tags || !name) continue;
     const center = elementCenter(el);
     if (!center) continue;
-    // De-dupe by name — OSM often carries both a node and a boundary relation
+    // De-dupe by name: OSM often carries both a node and a boundary relation
     // for the same suburb.
     const key = name.toLowerCase();
     if (seen.has(key)) continue;

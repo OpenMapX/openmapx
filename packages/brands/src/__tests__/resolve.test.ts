@@ -55,7 +55,7 @@ describe("resolveBrandByTags", () => {
   it("prefers the network QID over the operator QID when both are present", () => {
     // BRAND_QID_KEYS orders network:wikidata before operator:wikidata; that
     // order is load-bearing (reversing it silently reassigns records to a
-    // different identity — see @openmapx/core's BRAND_QID_KEYS).
+    // different identity: see @openmapx/core's BRAND_QID_KEYS).
     expect(
       resolveBrandByTags(index, {
         "network:wikidata": "Q42717947",

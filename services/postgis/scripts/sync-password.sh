@@ -4,7 +4,7 @@
 # Postgres only consumes POSTGRES_PASSWORD on first init: once the volume has
 # a populated data dir, the password baked into pg_authid is authoritative
 # and any change to POSTGRES_PASSWORD in `.env` silently does nothing. That's
-# a sharp footgun — operators rotate the secret, restart the stack, and
+# a sharp footgun: operators rotate the secret, restart the stack, and
 # API auth fails with no obvious cause.
 #
 # This wrapper runs the upstream postgres entrypoint in the background, waits

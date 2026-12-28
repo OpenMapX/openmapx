@@ -20,7 +20,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 
 // jsdom never decodes images, so a real `Image.onload` would never fire and the
 // map layer's icon-load path would hang forever under test. Stub the global so
-// setting `.src` resolves the load synchronously — copied from map-layer.test.tsx
+// setting `.src` resolves the load synchronously: copied from map-layer.test.tsx
 // because the shared-clock tests below mount SunTimeLayer alongside the legend.
 class StubImage {
   width: number;
@@ -43,7 +43,7 @@ import SunTimeLayer from "../map-layer";
 
 describe("BAND_STOPS", () => {
   it("matches the accumulated alpha the map layer actually paints at each boundary", () => {
-    // 1 - (1 - BAND_OPACITY) ** k for k stacked fills, rounded to 2dp — not the
+    // 1 - (1 - BAND_OPACITY) ** k for k stacked fills, rounded to 2dp, not the
     // stale hand-picked values (0.18/0.36) the strip used to hardcode.
     expect(BAND_STOPS.find((s) => s.key === "day")?.color).toBe("rgba(11, 16, 38, 0)");
     expect(BAND_STOPS.find((s) => s.key === "civil")?.color).toBe("rgba(11, 16, 38, 0.26)");
@@ -107,7 +107,7 @@ describe("SunTimeLegend", () => {
   });
 
   it("reflects a pinned instant in the date field and the time slider", () => {
-    // 23:57 local — past the old 1430-minute slider max, so a regression back
+    // 23:57 local: past the old 1430-minute slider max, so a regression back
     // to that ceiling would clamp this value and fail the assertion below.
     const pinned = new Date(2024, 2, 15, 23, 57, 0, 0).getTime();
     useSunTimeStore.setState({ timeMs: pinned });
@@ -130,7 +130,7 @@ describe("SunTimeLegend", () => {
     vi.setSystemTime(new Date(2024, 2, 15, 9, 0, 0, 0));
     // Layer hidden + terminator off: only the open panel keeps the shared
     // clock alive. Rendering the legend alone (no SunTimeLayer) would leave
-    // `nowMs` frozen at the value seeded in beforeEach — this is the
+    // `nowMs` frozen at the value seeded in beforeEach. This is the
     // regression guard for the legend having previously called Date.now() at
     // render time instead of reading the map layer's shared tick.
     useSunTimeStore.setState({

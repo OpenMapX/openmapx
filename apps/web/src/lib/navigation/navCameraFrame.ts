@@ -98,7 +98,7 @@ export function stepNavCameraFrame({
 
   if (map && marker && line && target && state.displayed !== null) {
     // A marker lives on one map at a time, and MapLibre's addTo() removes
-    // and rebinds the element and its listeners — so it runs on attachment
+    // and rebinds the element and its listeners, so it runs on attachment
     // only. A new map invalidates both published poses.
     const attaching = state.markerMap !== map;
     if (attaching) {
@@ -203,13 +203,13 @@ export function stepNavCameraFrame({
       gestureState.userInteracting
     ) {
       // Released, still settling the enter-ease, or the user is actively
-      // touching/panning/zooming: do NOT run jumpTo — it calls stop() and would
+      // touching/panning/zooming: do NOT run jumpTo. It calls stop() and would
       // cancel the user's gesture or zoom animation. Re-center on a free frame.
       state.lastCam = null;
     } else {
       // Follow center + bearing. Auto-zoom toward the speed-derived target
       // (pushed in to frame the junction inside the maneuver approach
-      // window), unless the user has taken zoom control — then leave zoom
+      // window), unless the user has taken zoom control, then leave zoom
       // untouched so navigation continues at their chosen zoom.
       const commandZoom = !gestureState.userZoomed;
       const approach = state.approach;
@@ -353,7 +353,7 @@ export function stepNavCameraFrame({
   // Going to sleep: drop the frame timestamp, or the first frame after the
   // wake would integrate a dt spanning the whole idle period and jump the
   // dead-reckoned pose forward. That first frame therefore runs at dt = 0
-  // and cannot move anything, so the settled count starts over too —
+  // and cannot move anything, so the settled count starts over too:
   // otherwise the wake frame would immediately put the loop back to sleep.
   state.lastFrame = null;
   state.settledFrames = 0;

@@ -186,7 +186,7 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
   const activeLayer = useLayerStore((s) => s.activeLayer);
   const isDark = useDarkMap();
   // Initialise to false so the zoom-out animation also triggers on page
-  // reload when globeView was persisted — otherwise the map would start at
+  // reload when globeView was persisted, otherwise the map would start at
   // a high zoom (e.g. geolocation zoom 14) where the globe preset already
   // blends to flat mercator and the user wouldn't see the globe.
   const prevGlobeRef = useRef(false);

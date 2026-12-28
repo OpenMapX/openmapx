@@ -42,7 +42,7 @@ describe("address keys", () => {
   });
 
   it("normalizeStreet folds compound (one-token) street suffixes", () => {
-    // Schloßstraße / Schloßstr. are one token — the fold must be global, not word-bounded.
+    // Schloßstraße / Schloßstr. are one token: the fold must be global, not word-bounded.
     expect(normalizeStreet("Schloßstraße")).toBe(normalizeStreet("Schloßstr."));
     expect(normalizeStreet("Hauptstraße")).toBe("hauptstr");
   });
@@ -166,7 +166,7 @@ describe("nameSimilarity", () => {
 
   it("does NOT match a bare brand token against a longer phrase (Tier-3 territory)", () => {
     // "Aral" vs "ARAL Station": one shared token out of {aral} vs {aral, station}.
-    // Token-Dice = 2/3 < 0.8 — left for brand normalization, not over-matched here.
+    // Token-Dice = 2/3 < 0.8: left for brand normalization, not over-matched here.
     expect(nameSimilarity("Aral", "ARAL Station")).toBeLessThan(0.8);
   });
 

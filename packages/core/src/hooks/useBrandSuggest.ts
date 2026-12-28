@@ -13,7 +13,7 @@ export interface BrandSuggestOptions {
 /**
  * Brand autocomplete. `country` is the viewport's ISO 3166-1 alpha-2 code and
  * only affects ranking, so it is part of the query key but never gates the
- * request — a search still works before the country resolves.
+ * request: a search still works before the country resolves.
  */
 export function useBrandSuggest(
   query: string,

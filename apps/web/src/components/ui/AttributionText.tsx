@@ -5,7 +5,7 @@ import type { SxProps, Theme } from "@mui/material/styles";
 
 export interface AttributionTextProps {
   /**
-   * Attribution HTML produced by the shared core builders — `buildAttributionHtml`,
+   * Attribution HTML produced by the shared core builders: `buildAttributionHtml`,
    * `buildRuntimeAttributionHtml`, or `buildAttributionPresentation`. They
    * self-escape text, validate URLs, and sanitize any manifest override, so the
    * string is safe to inject. Never pass
@@ -19,7 +19,7 @@ export interface AttributionTextProps {
 /**
  * The single inline presentation for attribution HTML. Renders an inline span
  * whose links inherit the surrounding text colour. Every non-chip attribution
- * surface — place-panel captions, the data-source footer, overlay legends —
+ * surface (place-panel captions, the data-source footer, overlay legends)
  * renders through this, so the `©`/format live only in the core builder and the
  * link styling is defined once. Placement-aware `AttributionStrip` uses this same renderer for required notices
  * and keeps complete notices in its directly accessible details dialog.

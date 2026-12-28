@@ -4,7 +4,7 @@ import { accuracyBucket, type FeasibilityProbeState } from "../storage/feasibili
 
 /**
  * The body of the global TaskManager callback, extracted so it can be driven
- * deterministically by tests — including the ordering, duplication and process-
+ * deterministically by tests, including the ordering, duplication and process-
  * recreation cases a real device would take hours to reproduce.
  *
  * Contract:

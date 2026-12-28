@@ -12,7 +12,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-// An installed Extension *bundle* — the parent record that ties together the
+// An installed Extension *bundle*: the parent record that ties together the
 // per-component substrate (installed_integration rows + service_repository rows)
 // so a bundle installs/updates/removes as one version-coupled unit. A degenerate
 // single-component extension is the common case (a lone integration or service).

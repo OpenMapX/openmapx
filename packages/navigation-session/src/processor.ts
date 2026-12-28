@@ -18,9 +18,9 @@ export type WalkRepairRoute = Extract<
 /**
  * The mode boundary.
  *
- * Ground and transit differ in almost everything that matters — what a fix
+ * Ground and transit differ in almost everything that matters (what a fix
  * means, when a cue is due, what "off course" is, whether a schedule can stand
- * in for a signal — and nothing about that belongs in the coordinator. A
+ * in for a signal) and nothing about that belongs in the coordinator. A
  * processor decides *what the session becomes*; the coordinator decides *when*
  * and persists the result.
  *
@@ -42,7 +42,7 @@ export interface NavigationProcessor<K extends "ground" | "transit"> {
    *
    * True for transit, where freshness must still change while the rider is
    * underground and producing nothing. False for ground, where position is the
-   * only evidence there is — ticking without one would advance nothing and
+   * only evidence there is: ticking without one would advance nothing and
    * commit a revision saying so.
    */
   readonly needsScheduleTicks: boolean;

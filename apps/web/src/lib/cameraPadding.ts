@@ -11,7 +11,7 @@ import {
 export const PUCK_SCREEN_RATIO = 0.75;
 /**
  * Chrome-derived padding on an axis is scaled down together until it leaves at
- * least this share of the axis — and at least {@link MIN_VISIBLE_PX} — visible.
+ * least this share of the axis (and at least {@link MIN_VISIBLE_PX}) visible.
  * The follow-puck offset is then added on top and is deliberately not
  * re-clamped, so an active puck offset can push the visible strip below this.
  */

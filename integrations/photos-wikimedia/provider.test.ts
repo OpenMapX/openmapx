@@ -70,7 +70,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Wikimedia photo provider — File: tag", () => {
+describe("Wikimedia photo provider: File: tag", () => {
   it("returns no tag photos without contacting Commons when the tag is absent", async () => {
     expect(await searchByTags({ name: "Test" })).toEqual([]);
     expect(mockFetch).not.toHaveBeenCalled();
@@ -244,7 +244,7 @@ describe("Wikimedia photo provider — File: tag", () => {
   });
 });
 
-describe("Wikimedia photo provider — Category tag", () => {
+describe("Wikimedia photo provider: Category tag", () => {
   it("excludes Commons audio and video icons while preserving JPEG attribution", async () => {
     routes = {
       "generator=categorymembers": {
@@ -379,7 +379,7 @@ describe("Wikimedia category request bounds and failures", () => {
   );
 });
 
-describe("Wikimedia photo provider — geosearch", () => {
+describe("Wikimedia photo provider: geosearch", () => {
   it("returns the nearest file first, not the one uploaded first", async () => {
     routes = {
       "generator=geosearch": {
@@ -405,16 +405,16 @@ describe("Wikimedia photo provider — geosearch", () => {
       "generator=geosearch": {
         query: {
           pages: {
-            // kept — normal JPEG.
+            // kept: normal JPEG.
             "1": commonsPage(),
-            // rejected — SVG.
+            // rejected: SVG.
             "2": commonsPage({ title: "File:Map.svg" }),
-            // rejected — exceeds the 50 MB size cap.
+            // rejected: exceeds the 50 MB size cap.
             "3": commonsPage({
               title: "File:Huge.jpg",
               imageinfo: [{ ...commonsPage().imageinfo[0], size: 60 * 1024 * 1024 }],
             }),
-            // rejected — exceeds the 8000 px dimension cap.
+            // rejected: exceeds the 8000 px dimension cap.
             "4": commonsPage({
               title: "File:Wide.jpg",
               imageinfo: [{ ...commonsPage().imageinfo[0], width: 9000 }],

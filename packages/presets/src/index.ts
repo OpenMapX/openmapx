@@ -66,7 +66,7 @@ export function getPresetById(presetId: string): { tags: Record<string, string> 
   return entry ? { tags: entry.tags } : undefined;
 }
 
-// Bounded by ENABLED_LANGS — keys are the narrowed `EnabledLang` type, so the
+// Bounded by ENABLED_LANGS: keys are the narrowed `EnabledLang` type, so the
 // cache cannot grow unbounded even if upstream callers pass arbitrary strings.
 const cachedChipTranslations = new Map<EnabledLang, Record<string, ChipTranslation>>();
 

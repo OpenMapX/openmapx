@@ -88,7 +88,7 @@ describe("useMapDynamicLineState", () => {
   it("reapplies the retained value immediately after a style rebuild that recreates the layer first in the same tick, even though the value never changed (cache invalidation)", () => {
     addLine();
     // Model `useMapLayerGroup`'s own `style.load` listener recreating the
-    // layer synchronously — registered before the Probe mounts, so it runs
+    // layer synchronously: registered before the Probe mounts, so it runs
     // before this hook's own rebuild listener within the same `style.load`
     // emit, same as MapLibre firing listeners in registration order.
     fake.map.on("style.load", () => addLine());
@@ -104,7 +104,7 @@ describe("useMapDynamicLineState", () => {
     // The recreated layer carries no dynamic paint of its own; the fake
     // clears `state.paint` on `setStyle`, so a stale cache would wrongly
     // treat the unchanged gradient as "already applied" and never call
-    // `setPaintProperty` again — but the layer object is new, so it does.
+    // `setPaintProperty` again, but the layer object is new, so it does.
     expect(fake.state.paint.get("line")?.["line-gradient"]).toEqual(gradient);
     expect(fake.state.counts.setPaintPropertyByName.get("line:line-gradient")).toBe(2);
   });
@@ -164,7 +164,7 @@ describe("useMapDynamicLineState", () => {
     unmount();
 
     // The only `addLayer` calls across this whole test came from this test's
-    // own `addLine()` helper, never from the hook — and it never touches
+    // own `addLine()` helper, never from the hook, and it never touches
     // sources at all (no `addSource` call site exists in the hook).
     expect(fake.state.counts.addLayer.get("line")).toBe(2);
     expect(fake.state.counts.removeLayer.get("line")).toBeUndefined();

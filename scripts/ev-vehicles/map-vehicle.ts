@@ -1,7 +1,7 @@
 /**
  * Pure mapping from an open-ev-data record to the seven `EvVehicleSpec` fields
  * the charge planner needs, plus a human display label. No network, no
- * filesystem — `generate.ts` owns the download and the file write so this half
+ * filesystem: `generate.ts` owns the download and the file write so this half
  * stays unit-testable.
  *
  * Dataset: open-ev-data/open-ev-data-dataset, CDLA-Permissive-2.0.
@@ -50,7 +50,7 @@ export type DropReason = "no-battery" | "no-dc" | "no-range" | "no-connectors" |
  * come from battery / range. Rated cycles differ wildly in optimism: EPA is
  * already close to real-world, WLTP is optimistic, CLTC and NEDC more so. These
  * factors bring each cycle back towards a realistic figure. The result is an
- * estimate — the planner's arrival reserve and tight-margin warning absorb the
+ * estimate: the planner's arrival reserve and tight-margin warning absorb the
  * residual error.
  */
 const CYCLE_FACTOR: Record<string, number> = {
@@ -134,7 +134,7 @@ function isEuropean(raw: RawVehicle): boolean {
 /**
  * Vehicle-side connector list. `nacs` fans out to `tesla_ccs` plus the local CCS
  * flavour because charger data collapses every NACS/Tesla plug to the literal
- * "Tesla" (which normalises to `tesla_ccs`) — a NACS-only car would otherwise
+ * "Tesla" (which normalises to `tesla_ccs`): a NACS-only car would otherwise
  * match zero stations. European Teslas are listed as NACS here but physically
  * charge on CCS2.
  */
@@ -153,14 +153,14 @@ export function mapConnectors(raw: RawVehicle): string[] {
   return [...new Set(out)];
 }
 
-/** Realism-corrected range of one rated entry — the distance the derived Wh/km is based on. */
+/** Realism-corrected range of one rated entry: the distance the derived Wh/km is based on. */
 function effectiveRangeKm(entry: RawRatedRange): number {
   return (entry.range_km as number) * (CYCLE_FACTOR[entry.cycle ?? ""] ?? DEFAULT_CYCLE_FACTOR);
 }
 
 /**
  * The rated entry that implies the HIGHEST consumption once its own cycle factor
- * is applied — i.e. the shortest realism-corrected range.
+ * is applied: i.e. the shortest realism-corrected range.
  *
  * Upstream sometimes lists an implausible figure for one cycle next to a sane one
  * for another (the 2024 Model Y Long Range AWD claims 719 km WLTP alongside
@@ -194,9 +194,9 @@ export function estimateMassTonnes(raw: RawVehicle): number {
 
 /**
  * Append a name segment, folding away any overlap with what the label already
- * says. The upstream name fields repeat each other constantly — make "Polestar"
+ * says. The upstream name fields repeat each other constantly (make "Polestar"
  * + model "Polestar 2", model "Cooper SE" + trim "SE", trim "Long Range" +
- * variant "Long Range AWD" — and concatenating them verbatim reads as
+ * variant "Long Range AWD") and concatenating them verbatim reads as
  * "Polestar Polestar 2" or "Model Y Long Range Long Range AWD". Merging on the
  * longest suffix/prefix word overlap keeps whichever segment carries the extra
  * detail without repeating the shared words.
@@ -224,7 +224,7 @@ export function buildLabel(raw: RawVehicle): string {
   return raw.year ? `${name} (${raw.year})` : name;
 }
 
-/** Everything the app actually shows or plans with — two records equal on all of it are the same car. */
+/** Everything the app actually shows or plans with: two records equal on all of it are the same car. */
 function specSignature(vehicle: GeneratedVehicle): string {
   return JSON.stringify([
     vehicle.label,

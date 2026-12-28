@@ -680,7 +680,7 @@ function evPlanCacheKey(
  * Whole-trip cost: known public sessions priced by their own tariff, and all
  * other energy (home + any unpriced public kWh) valued at the home tariff.
  * Public sessions priced in a currency other than `homeCurrency` are NOT
- * FX-converted (we have no rates) — they're reported separately in
+ * FX-converted (we have no rates): they're reported separately in
  * `otherCurrencies` instead of being dropped from the estimate. Null when no
  * home price is given.
  */

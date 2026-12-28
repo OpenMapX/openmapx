@@ -32,8 +32,8 @@ function toParams(request: RideQuoteRequest): Record<string, string> {
 /**
  * Build the absolute URL of the backend redirect that forwards to the chosen
  * provider's app or booking page. Returning the API URL (rather than the final
- * provider URL) keeps every provider's URL-building logic — and any affiliate
- * id — on the server; the UI just `window.open`s this synchronously on click.
+ * provider URL) keeps every provider's URL-building logic (and any affiliate
+ * id) on the server; the UI just `window.open`s this synchronously on click.
  */
 export function buildRideOpenUrl(provider: string, request: RideQuoteRequest): string {
   return apiUrl(

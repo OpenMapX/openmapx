@@ -160,7 +160,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   const [license, setLicense] = useState<"CC-BY-4.0" | "CC-BY-SA-4.0">(
     initial?.metadata?.license ?? "CC-BY-4.0",
   );
-  // Consents must be re-confirmed per submission — every signed JWT is a
+  // Consents must be re-confirmed per submission. Every signed JWT is a
   // fresh publishing action that gets broadcast to Mangrove under the chosen
   // license. We never carry consent forward, even when editing.
   const [acceptedTerms, setAcceptedTerms] = useState(false);

@@ -1,4 +1,4 @@
-// Pure-type module — kept separate from `../opening-hours/openingHours.ts` so the
+// Pure-type module: kept separate from `../opening-hours/openingHours.ts` so the
 // LGPL-3 `opening_hours` runtime never enters the dependency graph of any
 // browser bundle. Server code that needs the builder imports from
 // `../opening-hours/openingHours`; client/shared code only references the types here.
@@ -57,8 +57,8 @@ export interface OpeningHoursChange {
 export interface OpeningHoursStatus {
   isOpen: boolean;
   /**
-   * Absent when nothing changes within a year — i.e. always open or always
-   * closed — and when the closing time is not known (see `openEnd`).
+   * Absent when nothing changes within a year (i.e. always open or always
+   * closed) and when the closing time is not known (see `openEnd`).
    */
   nextChange?: OpeningHoursChange;
   /** Open now and may close later than `nextChange`, or at a time nobody knows without one. */
@@ -70,7 +70,7 @@ export interface OpeningHoursStatus {
   /** True if the schedule is the same every week (no seasonal or date-specific rules). */
   isWeekStable?: boolean;
   /**
-   * True when the hours can't be stated definitively — ambiguous values like
+   * True when the hours can't be stated definitively: ambiguous values like
    * "by appointment", or a value we failed to evaluate at all. Show `text`
    * rather than an open/closed verdict. `weekSchedule` is then set if the
    * week has hours to list.
@@ -93,7 +93,7 @@ export interface LocationContext {
 /**
  * Server-precomputed opening-hours data attached to API responses so the web
  * client can render and filter without bundling the LGPL `opening_hours`
- * library. Always built on the server — see `buildOpeningHoursInfo` in
+ * library. Always built on the server: see `buildOpeningHoursInfo` in
  * `../opening-hours/openingHours.ts`.
  */
 export interface OpeningHoursInfo {

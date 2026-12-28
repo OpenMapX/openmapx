@@ -75,7 +75,7 @@ export interface CoreRouteOptions {
  * on a bare Fastify instance with no database, cache, or integration host.
  *
  * Registering a core route anywhere else makes it invisible to the generated
- * `openapi.json` and therefore to the surface gate — add it here instead.
+ * `openapi.json` and therefore to the surface gate. Add it here instead.
  */
 export async function registerCoreRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: accept any Fastify logger variant

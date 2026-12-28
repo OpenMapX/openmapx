@@ -9,7 +9,7 @@ import type { LegalSection } from "@/components/legal/LegalPageShell";
  * copy of every numbered title. It had drifted: one section was missing from
  * the nav entirely and the last six entries pointed at anchors that no longer
  * existed, because the content had been renumbered without the nav. Deriving
- * both sides from one list makes that class of drift impossible — and the
+ * both sides from one list makes that class of drift impossible, and the
  * colocated test pins the ordering, numbering and anchor uniqueness.
  */
 type Loc = "en" | "de";
@@ -118,7 +118,7 @@ export function termsSectionId(loc: Loc, key: TermsSectionKey): string {
   return entry.id ?? sectionSlug(entry.title);
 }
 
-/** Section titles for a locale, keyed — for the content to render headings. */
+/** Section titles for a locale, keyed: for the content to render headings. */
 export function termsTitles(loc: Loc): Record<TermsSectionKey, string> {
   return Object.fromEntries(KEYS.map((k) => [k, SECTIONS[loc][k].title])) as Record<
     TermsSectionKey,

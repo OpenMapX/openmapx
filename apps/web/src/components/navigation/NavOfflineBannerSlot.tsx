@@ -10,7 +10,7 @@ interface Props {
 
 /**
  * Wraps `OfflineNavigationBanner` in its own subscription to
- * connectivity/reroute/live-data state — none of which is `progress` — so it
+ * connectivity/reroute/live-data state (none of which is `progress`) so it
  * re-renders on those (infrequent) changes without being tied to whatever
  * re-render cadence its parent happens to have.
  */

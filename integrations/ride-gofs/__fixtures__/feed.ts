@@ -189,7 +189,7 @@ export const FEED_DOCUMENTS: Record<string, unknown> = {
  * brand colours have no `#`, every `ttl` is 0, `last_updated` is in
  * milliseconds rather than the schema's seconds, and wait times are scoped by
  * zone pair rather than by brand. There are no fares, no booking rules and no
- * realtime booking — so this feed yields availability and a wait time only.
+ * realtime booking, so this feed yields availability and a wait time only.
  */
 const LEAN_BASE = "https://lean.example/gofs/11";
 

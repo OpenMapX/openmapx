@@ -523,7 +523,7 @@ describe("RouteCard compact traffic explanation", () => {
 /**
  * Renders a card inside a shell runtime whose bridge answers with `reply`.
  *
- * The provider is the real one — the point of these tests is what actually
+ * The provider is the real one: the point of these tests is what actually
  * crosses the bridge, so faking it would test the fake.
  */
 function renderInShell(

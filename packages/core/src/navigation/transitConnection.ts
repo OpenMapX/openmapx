@@ -78,7 +78,7 @@ export interface ConnectionRisk {
  * between arriving on the current leg and the next leg's departure, minus the
  * transfer walk. Uses realtime arrival/departure times so a growing delay eats
  * the buffer live. Returns `ok` with a zero buffer when a time is unknown (can't
- * assess — don't alarm). Pure and unit-tested.
+ * assess: don't alarm). Pure and unit-tested.
  */
 export function connectionRisk(input: {
   currentArrivalMs: number;
@@ -159,7 +159,7 @@ export function itineraryTransferRisk(
 
 /**
  * The scheduled platform, but only when a realtime update has moved boarding to
- * a different track — i.e. both are known and they differ. Returns undefined
+ * a different track: i.e. both are known and they differ. Returns undefined
  * otherwise (no change, or one side unknown), which reads as "no platform
  * change to flag".
  */

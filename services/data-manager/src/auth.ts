@@ -20,8 +20,8 @@ const TOKEN_FILE_VARIABLES: Readonly<Record<DataManagerPrincipal, string>> = {
 
 /**
  * Paths that bypass the bearer-token pre-handler:
- *   - `/live` and `/status` — liveness and readiness probes.
- *   - one exact GET relay-capability path — the 256-bit, run-bound handle is
+ *   - `/live` and `/status`: liveness and readiness probes.
+ *   - one exact GET relay-capability path: the 256-bit, run-bound handle is
  *     the only authority upstream Python receives; malformed paths/methods
  *     still require the ordinary bearer token.
  */

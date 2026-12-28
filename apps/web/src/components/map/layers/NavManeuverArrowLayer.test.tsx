@@ -358,7 +358,7 @@ describe("NavManeuverArrowLayer", () => {
         speedMps: 30,
         alongMeters: 700 + i,
       };
-      // The features memo keys on route, upcoming index and approaching only —
+      // The features memo keys on route, upcoming index and approaching only:
       // a re-render with new progress but the same window must not touch data.
       view.rerender(<NavManeuverArrowLayer />);
     }

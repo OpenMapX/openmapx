@@ -53,7 +53,7 @@ function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Liang–Barsky clipping, retaining the fraction of the real segment on screen. */
+/** Liang-Barsky clipping, retaining the fraction of the real segment on screen. */
 function clipSegment(
   a: Point,
   b: Point,

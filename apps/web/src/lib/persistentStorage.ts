@@ -1,10 +1,10 @@
 /**
  * Persistent-storage helpers.
  *
- * Without persistence, Cache Storage and — critically — the service-worker
+ * Without persistence, Cache Storage and (critically) the service-worker
  * registration are "best-effort": the browser may evict the whole origin under
  * storage pressure or after inactivity. Firefox on Android does this
- * aggressively, which is what breaks offline launch — once the SW registration
+ * aggressively, which is what breaks offline launch. Once the SW registration
  * is reclaimed there's nothing left to serve the cached app shell, so
  * relaunching offline falls through to the network and the browser shows its
  * own connection-error page instead of the map. Requesting persistence exempts

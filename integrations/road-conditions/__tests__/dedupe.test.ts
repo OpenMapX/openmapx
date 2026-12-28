@@ -91,7 +91,7 @@ describe("dedupeRoadConditionEvents", () => {
 
   it("merges a Point against a LineString for the same incident (first-vertices far apart)", () => {
     // The point sits ~33 m off the MIDDLE of the line; the line's first vertex is
-    // ~340 m away, so first-vertex proximity would miss it — segment distance won't.
+    // ~340 m away, so first-vertex proximity would miss it: segment distance won't.
     const out = dedupeRoadConditionEvents([
       ev({
         id: "oc:1",
@@ -184,8 +184,8 @@ describe("dedupeRoadConditionEvents", () => {
 
   describe("road guard", () => {
     it("does NOT merge co-located same-type situations on different named roads", () => {
-      // ~7 m apart, identical generic headline (jaccard 1.0) — would merge on
-      // geometry alone — but they name different roads (an interchange).
+      // ~7 m apart, identical generic headline (jaccard 1.0) (would merge on
+      // geometry alone) but they name different roads (an interchange).
       const out = dedupeRoadConditionEvents([
         ev({ id: "a", ...works, headline: text("Roadworks"), roads: [{ ref: "A3" }] }),
         ev({

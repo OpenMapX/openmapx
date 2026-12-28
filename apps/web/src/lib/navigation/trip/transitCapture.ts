@@ -3,7 +3,7 @@ import pMap from "p-map";
 /**
  * Capturing a transit trip before it starts.
  *
- * A planned itinerary says which train, not which stops that train makes — and
+ * A planned itinerary says which train, not which stops that train makes, and
  * counting stops is how a rider knows when to get off. Underground, that count
  * is the only thing they have. So before the session starts, while the
  * connection still works, each ridden leg's journey is fetched once and sliced
@@ -58,8 +58,8 @@ const STREET_MODES = new Set(["walking", "cycling", "driving"]);
 /**
  * The distinct trips actually ridden.
  *
- * Deduplicated because a trip can legitimately appear twice — a circular route
- * boarded and re-boarded, or a leg split across a stop — and fetching the same
+ * Deduplicated because a trip can legitimately appear twice (a circular route
+ * boarded and re-boarded, or a leg split across a stop) and fetching the same
  * journey twice buys nothing but latency at the worst moment.
  */
 function riddenTripIds(itinerary: TripItinerary): string[] {
@@ -77,8 +77,8 @@ function riddenTripIds(itinerary: TripItinerary): string[] {
 /**
  * Builds a startable transit package from a planned itinerary.
  *
- * The rotating refresh token stays where it already is — inside the itinerary
- * this package carries — and is never lifted out into a field of its own, so
+ * The rotating refresh token stays where it already is (inside the itinerary
+ * this package carries) and is never lifted out into a field of its own, so
  * there is exactly one place it can leak from and the snapshot stripping that
  * runs on every outbound projection already covers it.
  */

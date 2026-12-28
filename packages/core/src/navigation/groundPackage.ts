@@ -15,8 +15,8 @@ import { type GroundNavigationStartPackage, groundStartPackageSchema } from "./m
  * The package crosses a trust boundary, so it is built by projecting named
  * fields rather than by handing over whatever the page happened to be holding.
  * A route object in the browser has been through a router client, a store, and
- * several components; anything incidental still attached to it — a query-cache
- * handle, an auth header, an incident resource — would ride along into a durable
+ * several components; anything incidental still attached to it (a query-cache
+ * handle, an auth header, an incident resource) would ride along into a durable
  * native record if this spread the object instead of naming its parts.
  *
  * Bounds are checked here rather than at the far end. A package that is too

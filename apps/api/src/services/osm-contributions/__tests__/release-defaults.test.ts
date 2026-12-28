@@ -4,8 +4,8 @@
  * Publishing to a public database is opt-in twice over: a master flag and an
  * independent direct-write kill switch, both off unless an operator turns them
  * on. This pins that default in the three places a deployment can inherit it
- * from — the code, the environment examples, and the rendered service manifest
- * — so it cannot drift on accidentally in a future change.
+ * from (the code, the environment examples, and the rendered service manifest)
+ * so it cannot drift on accidentally in a future change.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

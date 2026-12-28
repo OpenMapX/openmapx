@@ -17,8 +17,8 @@
  * locale the pages render, we assert that no resolved cell is empty.
  *
  * The localized per-source strings (`purpose`/`dataSent`) live under a
- * `dataSources` object KEYED BY the manifest source's `sourceId` — never a
- * positional array — so that adding or reordering a manifest source can't
+ * `dataSources` object KEYED BY the manifest source's `sourceId` (never a
+ * positional array) so that adding or reordering a manifest source can't
  * silently shift the strings onto the wrong provider. On top of the emptiness
  * check we therefore enforce two structural guards: `dataSources` must be a
  * keyed object (not an array), and every key must match a real manifest
@@ -283,7 +283,7 @@ function checkStructure(it: DiscoveredIntegration): string[] {
  * i18n catalog (`legal.privacySections.<key>`, `legal.attributionSections.<key>`,
  * `legal.exposure.<value>`). The cell-emptiness checks above only look at row
  * data, and a heading falls back to the raw key when its catalog entry is
- * missing — so assert every contributing domain maps to a section key whose
+ * missing, so assert every contributing domain maps to a section key whose
  * catalog entries exist, and every exposure value used has a catalog label.
  * (check-translations separately guarantees en/de parity for the strings.) A
  * runtime integration can credit a source in any declared domain, so every

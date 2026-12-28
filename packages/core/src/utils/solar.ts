@@ -27,7 +27,7 @@ function julianDaysSinceJ2000(date: Date): number {
 /**
  * Low-precision NOAA solar position. Declination is accurate to roughly 0.01
  * degrees, which puts sunrise and sunset within about a minute below 65 degrees
- * of latitude — far tighter than a shading overlay resolves.
+ * of latitude: far tighter than a shading overlay resolves.
  */
 export function solarPosition(date: Date): SolarPosition {
   const n = julianDaysSinceJ2000(date);
@@ -56,7 +56,7 @@ export function subsolarPoint(date: Date): { lng: number; lat: number } {
   return { lng: normalizeLongitude(-greenwichHourAngleDeg), lat: declinationDeg };
 }
 
-/** The antipode of `subsolarPoint` — the centre every twilight-band cap is built around. */
+/** The antipode of `subsolarPoint`: the centre every twilight-band cap is built around. */
 export function antisolarPoint(date: Date): { lng: number; lat: number } {
   const sub = subsolarPoint(date);
   return { lng: normalizeLongitude(sub.lng + 180), lat: -sub.lat };

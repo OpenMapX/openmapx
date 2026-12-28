@@ -141,7 +141,7 @@ export default function HomePage() {
             <TopRightControls />
           </HideDuringNavigation>
           <StreetLevelViewer />
-          {/* Overlay legends — self-positioned (sheet-aware), hidden behind a
+          {/* Overlay legends: self-positioned (sheet-aware), hidden behind a
               toggle during navigation / when a panel is expanded. */}
           <LegendHost />
           <HideDuringNavigation>

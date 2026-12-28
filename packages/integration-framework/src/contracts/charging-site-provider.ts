@@ -26,7 +26,7 @@ export interface ChargingSiteQuery {
  * package.
  *
  * A provider dedups its own sites; the orchestrator does not dedup across
- * providers. The query is a hint a provider may push into its upstream — the
+ * providers. The query is a hint a provider may push into its upstream: the
  * orchestrator re-applies every filter itself.
  */
 export interface ChargingSiteProvider {

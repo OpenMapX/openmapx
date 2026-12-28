@@ -36,7 +36,7 @@ export interface DeliverySearchParams {
   city?: string;
   /** ISO-3166-1 alpha-2 country code (lowercase). */
   countryCode?: string;
-  /** Restaurant latitude — lets platforms set the delivery location. */
+  /** Restaurant latitude: lets platforms set the delivery location. */
   lat?: number;
   /** Restaurant longitude. */
   lng?: number;

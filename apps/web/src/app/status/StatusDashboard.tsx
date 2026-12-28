@@ -37,7 +37,7 @@ interface StatusResponse {
 }
 
 /**
- * Category display order — derived from the API response order.
+ * Category display order: derived from the API response order.
  * The API returns services grouped by manifest category.
  * We preserve that order but ensure "Infrastructure" always comes first.
  */

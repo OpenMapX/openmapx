@@ -105,7 +105,7 @@ describe("motis-import stage", () => {
       candidateEpoch: "test-epoch",
     });
     // The promote stage relies on this marker as its strong "import done"
-    // signal — assert we drop it whenever the (re)start succeeds.
+    // signal: assert we drop it whenever the (re)start succeeds.
     const markerPath = join(stagingDir, ".data-manager-import.ok.json");
     expect(existsSync(markerPath)).toBe(true);
     const marker = JSON.parse(readFileSync(markerPath, "utf-8"));

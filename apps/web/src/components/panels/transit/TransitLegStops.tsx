@@ -22,11 +22,11 @@ import { DepartureTime } from "./DepartureTime";
 interface TransitLegStopsProps {
   covered?: readonly Attribution[];
   tripId?: string;
-  /** Number of intermediate stops between from/to — shown before expansion. */
+  /** Number of intermediate stops between from/to: shown before expansion. */
   stopCount?: number;
-  /** Stop ID where we board — used to slice the full journey to this leg only. */
+  /** Stop ID where we board: used to slice the full journey to this leg only. */
   fromStopId?: string;
-  /** Stop ID where we alight — used to slice the full journey to this leg only. */
+  /** Stop ID where we alight: used to slice the full journey to this leg only. */
   toStopId?: string;
 }
 
@@ -40,7 +40,7 @@ export function TransitLegStops({
   const tc = useTranslations("common");
   const tNav = useTranslations("navigation");
   const [expanded, setExpanded] = useState(false);
-  // Fetch eagerly — React Query deduplicates with any other useVehicleJourney(tripId) call
+  // Fetch eagerly: React Query deduplicates with any other useVehicleJourney(tripId) call
   const { data: journey } = useVehicleJourney(tripId ?? null);
 
   if (!tripId) return null;
@@ -68,7 +68,7 @@ export function TransitLegStops({
   const label = tc("stopsCount", { count });
   const hasStops = journey != null && intermediateStops.length > 0;
 
-  // Journey hasn't loaded yet but planning reports stops — show non-expandable count.
+  // Journey hasn't loaded yet but planning reports stops: show non-expandable count.
   if (!hasStops) {
     return (
       <Box sx={{ mt: 0.5 }}>

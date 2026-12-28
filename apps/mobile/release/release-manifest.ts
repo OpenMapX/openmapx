@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
  * What was built, from what, on what.
  *
  * The promise this makes is deliberately narrow. A signed archive is not
- * bit-identical between two runs — timestamps, signature nonces and the
- * signing certificate all differ — so claiming reproducibility would be false.
+ * bit-identical between two runs (timestamps, signature nonces and the
+ * signing certificate all differ) so claiming reproducibility would be false.
  * What the manifest does promise is that the *inputs* are recorded: the commit,
  * the dependency locks, the normalized generated native surface, the toolchains,
  * the permission and privacy surfaces, and a hash of each artifact.
@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
  * build something equivalent again?
  *
  * Nothing secret is recorded. No keystore path, no password, no API key, no
- * certificate private material — only public fingerprints, which the app itself
+ * certificate private material, only public fingerprints, which the app itself
  * publishes.
  */
 
@@ -109,7 +109,7 @@ const SECRET_MARKERS = [
  *
  * Runs on the serialized form rather than the object, because the mistake this
  * catches is a path or a password arriving inside a field nobody thought to
- * check — a toolchain string, an artifact path, a git tag.
+ * check: a toolchain string, an artifact path, a git tag.
  */
 export function findSecretsInManifest(manifest: ReleaseManifest): string[] {
   const serialized = JSON.stringify(manifest);

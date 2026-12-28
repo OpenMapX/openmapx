@@ -246,7 +246,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   server.setErrorHandler(uniformErrorHandler);
 
-  // Run database migrations on startup (idempotent — skips already-applied migrations).
+  // Run database migrations on startup (idempotent: skips already-applied migrations).
   // A restored database whose erasures were not replayed would serve deleted
   // accounts. Until `backup replay-erasures` ran, the API refuses before it
   // migrates or binds a socket, and the one-off migration in `migrate.ts`
@@ -339,8 +339,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // Callback style (4 params incl. `done`) on purpose: with `done` invoked
   // synchronously, Fastify never yields to the event loop mid-serialization, so a
   // handler that sends then returns undefined can't race a second send. (An async
-  // hook — or even a 3-arg hook that returns the payload, which Fastify still
-  // awaits by arity — reopens that window and crashes the process.) Reading the
+  // hook (or even a 3-arg hook that returns the payload, which Fastify still
+  // awaits by arity) reopens that window and crashes the process.) Reading the
   // gated set from the eagerly-warmed cache keeps every branch synchronous; the
   // set is kept fresh by startDataUsePolicyRefresh() + invalidation.
   server.addHook("preSerialization", (request, _reply, payload, done) => {
@@ -491,7 +491,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     });
   });
 
-  // Every route that isn't contributed by an integration, in one place — see
+  // Every route that isn't contributed by an integration, in one place. See
   // `routes/index.ts`. The OpenAPI generator mounts this same function on a bare
   // Fastify instance, so a core route registered anywhere else would be missing
   // from the committed `openapi.json`.
@@ -538,7 +538,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     );
   };
 
-  // Service registry — load service manifests from services/ directory
+  // Service registry: load service manifests from services/ directory
   // Must run before initIntegrations so requires: blocks can be resolved
   installOsmQueryFallbackReporter(server.log);
   await initServiceRegistryAtBoot(server.log);
@@ -584,7 +584,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   );
   // Register core-owned id-scheme views (OSM, Wikidata, social platforms,
   // internal handles). Integrations can re-register their own schemes in
-  // their setup functions — registration is idempotent.
+  // their setup functions: registration is idempotent.
   registerBuiltinIdSchemeViews();
 
   await cacheInvalidation.start();
@@ -794,7 +794,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
     // Warm the data-use-policy cache now that integrations are loaded, so the
     // synchronous preSerialization hook has the gated set ready before the first
-    // request — and start the background refresh.
+    // request, and start the background refresh.
     await startDataUsePolicyRefresh();
 
     const port = envInt("PORT", 3000);

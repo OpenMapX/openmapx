@@ -35,11 +35,11 @@ export function splitFilters(
  * Apply client-side filters to data-source results.
  *
  * Handles the well-known client-side filters:
- * - `speed` — matches against `result.variant`
- * - `operator` — matches against `result.operator`
- * - `source` — matches against `result.source`
- * - `available_now` — when `true`, keeps only results with `availability.available > 0`
- * - opening hours — when set to `"open_now"`, keeps only `variant === "open"`
+ * - `speed`: matches against `result.variant`
+ * - `operator`: matches against `result.operator`
+ * - `source`: matches against `result.source`
+ * - `available_now`: when `true`, keeps only results with `availability.available > 0`
+ * - opening hours: when set to `"open_now"`, keeps only `variant === "open"`
  */
 export function applyClientSideFilters(
   results: DataSourceResult[],

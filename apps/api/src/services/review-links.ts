@@ -1,10 +1,10 @@
 /**
  * Builds external review links for a place using three tiers:
- *   1. OSM extratags  — direct link when a platform ID is stored in OSM (e.g. ref:yelp)
- *   2. place.ids      — direct link from Wikidata-sourced external identifiers
+ *   1. OSM extratags: direct link when a platform ID is stored in OSM (e.g. ref:yelp)
+ *   2. place.ids: direct link from Wikidata-sourced external identifiers
  *                       (P3108 = Yelp, P3134 = Tripadvisor, P3749 = Google Maps,
  *                        P2464 = Foursquare, P2003 = Instagram, P2013 = Facebook).
- *   3. Search URL     — fallback using place context. Direct-only platforms
+ *   3. Search URL: fallback using place context. Direct-only platforms
  *                       (Instagram, Facebook) omit this tier because their
  *                       site search is too flaky to be useful as a fallback.
  *
@@ -27,7 +27,7 @@ interface PlatformDef {
   osmTagKeys?: string[];
   /**
    * Fallback search URL. Omit for platforms where the search UI is too flaky
-   * to be useful (Instagram tags, Facebook site search) — such platforms are
+   * to be useful (Instagram tags, Facebook site search), such platforms are
    * treated as "direct-only" and only appear when we actually have a known id.
    */
   searchUrl?: (place: Place) => string | undefined;
@@ -147,7 +147,7 @@ export function buildReviewLinks(place: Place): PlaceReviewLink[] {
       continue;
     }
 
-    // Last: Search URL fallback — only if the platform provides one.
+    // Last: Search URL fallback, only if the platform provides one.
     // Direct-only platforms are omitted entirely when we have no known id.
     if (platform.searchUrl && shouldBuildReviewFallbackSearch(platform.scheme, place)) {
       const searchUrl = platform.searchUrl(place);

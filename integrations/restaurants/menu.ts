@@ -193,7 +193,7 @@ function* anchors(html: string): Generator<{ href: string; text: string }> {
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 /**
- * True when `token` appears in `haystack` as a whole word/phrase — bounded by a
+ * True when `token` appears in `haystack` as a whole word/phrase: bounded by a
  * non-alphanumeric character or a string edge on both sides. Prevents short
  * tokens ("food", "karte") from substring-matching inside larger words
  * ("seafood", "Eintrittskarten").
@@ -270,7 +270,7 @@ async function rootCrawlAllowed(
     const value = rest.join(":").trim();
     if (key === "user-agent") {
       // Consecutive User-agent lines share one group (RFC 9309); a User-agent
-      // line that follows a rule starts a NEW group, so only reset there —
+      // line that follows a rule starts a NEW group, so only reset there:
       // otherwise `User-agent: *` followed by another agent then `Disallow: /`
       // would lose the `*` disallow.
       if (sawRuleInGroup) {
@@ -318,8 +318,8 @@ function asUrl(value: unknown, base: string): string | null {
 
 /**
  * Recursively collect every object node in a parsed JSON-LD value, so a
- * Restaurant nested under a property (e.g. `mainEntity`) — not just top-level
- * entries or `@graph` members — is inspected for `hasMenu`/`menu`. Depth-capped
+ * Restaurant nested under a property (e.g. `mainEntity`) (not just top-level
+ * entries or `@graph` members) is inspected for `hasMenu`/`menu`. Depth-capped
  * to avoid pathological documents.
  */
 function collectJsonLdNodes(value: unknown, out: JsonLdNode[], depth = 0): void {
@@ -373,7 +373,7 @@ function fromHeuristics(html: string, base: string): MenuResult | null {
 
   for (const { href, text } of anchors(html)) {
     // Skip non-navigational hrefs, but keep non-empty same-page fragments
-    // (`#menu`, `#speisekarte`, …) — restaurants often link the menu section in
+    // (`#menu`, `#speisekarte`, …): restaurants often link the menu section in
     // the nav bar via a fragment rather than a separate page.
     if (href === "#" || /^(mailto:|tel:|javascript:)/i.test(href)) continue;
     let url: URL;
@@ -465,7 +465,7 @@ export function extractOrderUrl(html: string, base: string): string | null {
 /**
  * Resolve a restaurant's ordering links and menu URL from its own website. Fetches the homepage
  * (robots.txt permitting), reads schema.org `hasMenu` first, then falls back to
- * scoring menu-like anchor links. We only ever return a LINK — never rehosted
+ * scoring menu-like anchor links. We only ever return a LINK, never rehosted
  * menu content.
  */
 export async function resolveRestaurantLinks(

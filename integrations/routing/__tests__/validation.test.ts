@@ -24,7 +24,7 @@ describe("parseTravelMode", () => {
 
   it("rejects the UI-only modes no ground engine can route", () => {
     // "flying" and "ride" exist as TravelMode values so the directions panel
-    // can offer them, but neither is routed by an engine — flights deep-link
+    // can offer them, but neither is routed by an engine: flights deep-link
     // out, and a ride reuses the driving route. Accepting them here would
     // silently hand the caller a car route under another mode's name.
     expect(() => parseTravelMode("flying")).toThrow(/Invalid mode: "flying"/);
@@ -86,7 +86,7 @@ describe("parseDateTime", () => {
   it("rejects calendar-impossible dates that pass the cheap range check", () => {
     // Feb 31 has month <= 12 and day <= 31, so only the round-trip catches it.
     expect(() => parseDateTime("2026-02-31T08:30", "departAt")).toThrow(/not a real calendar date/);
-    // Apr 31 — same shape: 30-day month.
+    // Apr 31: same shape: 30-day month.
     expect(() => parseDateTime("2026-04-31T08:30", "departAt")).toThrow(/not a real calendar date/);
   });
 

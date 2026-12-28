@@ -4,7 +4,7 @@ import { parseDegapp } from "../be-degapp.js";
 const COOPSTROOM = { sourceId: "be-coopstroom", operator: "CoopStroom" };
 const DEGAGE = { sourceId: "be-degage", operator: "Dégage" };
 
-describe("parseDegapp — CoopStroom shape", () => {
+describe("parseDegapp: CoopStroom shape", () => {
   const body = JSON.stringify([
     {
       geoPosition: { latitude: 51.140066, longitude: 3.332612 },
@@ -74,7 +74,7 @@ describe("parseDegapp — CoopStroom shape", () => {
   });
 });
 
-describe("parseDegapp — Dégage shape", () => {
+describe("parseDegapp: Dégage shape", () => {
   const body = JSON.stringify([
     {
       geoPosition: { latitude: 51.05259, longitude: 3.70554 },
@@ -105,7 +105,7 @@ describe("parseDegapp — Dégage shape", () => {
   });
 });
 
-describe("parseDegapp — resilience", () => {
+describe("parseDegapp: resilience", () => {
   it("skips entries without a geoPosition", () => {
     const body = JSON.stringify([
       { displayName: "no-coords" },

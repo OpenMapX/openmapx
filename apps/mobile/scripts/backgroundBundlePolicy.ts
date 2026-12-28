@@ -129,7 +129,7 @@ export function analyzeBackgroundBundle(input: BundleGraphInput): BundleGraphRep
 
   // The qualification probe sits behind a `__DEV__` branch. In a release bundle
   // that constant folds to `false`, so the branch and its `require` should be
-  // gone entirely — not merely unreachable at runtime. Asserting on the module
+  // gone entirely, not merely unreachable at runtime. Asserting on the module
   // list is what turns "we gated it" into "it is not shipped".
   const probeModules = input.sources.filter((source) => FEASIBILITY_MODULE.test(source));
   if (probeModules.length > 0) {

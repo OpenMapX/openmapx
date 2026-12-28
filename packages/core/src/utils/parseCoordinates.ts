@@ -118,12 +118,12 @@ function readPairs(text: string, letters: Record<string, Axis>): { lat: number; 
 /**
  * Reads a pair of coordinates the way maps, GPS devices, encyclopedias and
  * spreadsheets write them:
- *   "51.396216, 6.758663"             — decimal degrees with a comma or a space
- *   "51,396216; 6,758663"             — with decimal commas
- *   "N51.396216, E6.758663"           — with N/S/E/W before or after the number
- *   "-33.8688, 151.2093"              — negative values
- *   "51°23'46.4\"N 6°45'31.9\"E"      — degrees, minutes and seconds
- *   "N 51° 23.773 E 006° 45.532"      — degrees and decimal minutes
+ *   "51.396216, 6.758663": decimal degrees with a comma or a space
+ *   "51,396216; 6,758663", with decimal commas
+ *   "N51.396216, E6.758663", with N/S/E/W before or after the number
+ *   "-33.8688, 151.2093": negative values
+ *   "51°23'46.4\"N 6°45'31.9\"E": degrees, minutes and seconds
+ *   "N 51° 23.773 E 006° 45.532": degrees and decimal minutes
  * Without hemisphere letters the first number is the latitude. With them the
  * letters decide which number is which. In German an O (Ost) is the east; in
  * several other languages it is the west, so elsewhere it is refused. Input is

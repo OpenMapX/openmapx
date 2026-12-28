@@ -10,7 +10,7 @@ import { NativeBridge, type ShellDescription } from "./nativeBridge";
  * The current native binary against web apps it may meet.
  *
  * The web app deploys continuously and the store binary does not, so a shipped
- * shell will spend its whole life talking to pages it was not built alongside —
+ * shell will spend its whole life talking to pages it was not built alongside:
  * a newer one after a deploy. Every pairing has to either work or fail honestly.
  *
  * "Fail honestly" is the load-bearing half. A shell that quietly accepted a
@@ -107,7 +107,7 @@ async function handshaken(webRange: { min: number; max: number }) {
  * The `native.hello` the shell injected in reply.
  *
  * Outbound messages are base64 inside a small decoder program, so reading one
- * back means undoing exactly that — matching on the raw script text would pass
+ * back means undoing exactly that, matching on the raw script text would pass
  * or fail on the encoder's formatting rather than on the message.
  */
 function helloPayload(injected: string[]): Record<string, unknown> | null {

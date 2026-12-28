@@ -321,7 +321,7 @@ describe("hasRestrictionEvidence", () => {
 
 /**
  * Every effect the producer's checked-in contract goldens publish must read on
- * this host as itself — not fall back to `unsupported` — and format with the
+ * this host as itself (not fall back to `unsupported`) and format with the
  * real catalog. A producer effect shape this host cannot show fails here.
  */
 describe("producer contract goldens", () => {

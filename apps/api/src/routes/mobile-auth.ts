@@ -16,7 +16,7 @@ import { declareRouteAuth } from "../utils/route-auth";
  *
  * `issue` runs in the system browser, on the fixed-origin `/mobile-auth` page,
  * with the session cookie that page just established. `exchange` runs in the
- * WebView, with no session at all — that is the point, it is how the WebView
+ * WebView, with no session at all: that is the point, it is how the WebView
  * gets one.
  *
  * Both are deliberately hostile to their own callers:
@@ -94,8 +94,8 @@ const INVALID_REQUEST = { error: "Invalid handoff request", code: "INVALID_REQUE
 function noStore(reply: FastifyReply): void {
   reply.header("Cache-Control", "no-store");
   reply.header("Pragma", "no-cache");
-  // The page that calls this must not leak its URL — which carries the purpose
-  // and state — to anything it subsequently reaches.
+  // The page that calls this must not leak its URL (which carries the purpose
+  // and state) to anything it subsequently reaches.
   reply.header("Referrer-Policy", "no-referrer");
 }
 
@@ -168,7 +168,7 @@ export const mobileAuthRoute: FastifyPluginAsync = async (fastify) => {
    * Called by the WebView, unauthenticated, with the verifier it kept.
    *
    * Returns the one-time token once. The WebView immediately verifies it through
-   * Better Auth, which is what actually sets the WebView's session cookie — this
+   * Better Auth, which is what actually sets the WebView's session cookie. This
    * endpoint never sets one.
    */
   fastify.post<{ Body: ExchangeBody }>(

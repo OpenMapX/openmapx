@@ -22,7 +22,7 @@ const PROP: Record<keyof WikidataOtaIds, string> = {
 
 interface WdStatement {
   mainsnak?: { datavalue?: { value?: unknown } };
-  /** "preferred" | "normal" | "deprecated" — present on real statements. */
+  /** "preferred" | "normal" | "deprecated": present on real statements. */
   rank?: string;
 }
 interface WdEntities {
@@ -72,9 +72,9 @@ const WIKIDATA_TIMEOUT_MS = 5000;
  * Fetch + parse a Wikidata entity's OTA ids. Distinguishes a GENUINE empty
  * result from a TRANSIENT failure so callers can cache the former but retry the
  * latter:
- *   - invalid qid  → `{}`   (deterministically empty — safe to cache)
+ *   - invalid qid  → `{}`   (deterministically empty: safe to cache)
  *   - success      → parsed ids (possibly `{}` if the entity has no OTA claims)
- *   - network/timeout/non-OK/bad-JSON → `null` (transient — do NOT cache)
+ *   - network/timeout/non-OK/bad-JSON → `null` (transient. Do NOT cache)
  */
 export async function resolveWikidataOtaIds(qid: string): Promise<WikidataOtaIds | null> {
   if (!/^Q\d+$/.test(qid)) return {};

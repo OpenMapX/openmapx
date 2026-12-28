@@ -14,7 +14,7 @@ export interface MdbCatalogFeed {
   licensing: Licensing;
   /** Stable `mdb-XXXX` foreign key. */
   mdbId: string;
-  /** Daily-mirrored snapshot URL on files.mobilitydatabase.org. Rotates per snapshot — never persist. */
+  /** Daily-mirrored snapshot URL on files.mobilitydatabase.org. Rotates per snapshot, never persist. */
   latestDatasetUrl?: string;
   latestDatasetHash?: string;
   latestDatasetDownloadedAt?: string;

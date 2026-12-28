@@ -10,7 +10,7 @@
  *
  * Everything here is plain TypeScript with no imports so it can be loaded by
  * `app.config.ts` under Expo's config loader, by Metro inside the app bundle,
- * and by Vitest — three environments with three different module systems.
+ * and by Vitest: three environments with three different module systems.
  * `config/locales/*.json` mirror the iOS entries for Expo's `locales` field and
  * are kept honest by `nativeCopy.test.ts`.
  */

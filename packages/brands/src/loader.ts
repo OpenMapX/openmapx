@@ -11,7 +11,7 @@ import type { BrandArtifact, BrandEntry } from "./types";
 export interface BrandIndex {
   entries: readonly BrandEntry[];
   byQid: ReadonlyMap<string, BrandEntry>;
-  /** NSI version the artifact was generated from — surfaced in attribution. */
+  /** NSI version the artifact was generated from: surfaced in attribution. */
   source: string;
 }
 
@@ -29,7 +29,7 @@ function deepFreeze<T>(value: T): T {
  * The artifact is deliberately pre-normalized: `matchNames` are already
  * lowercase and diacritic-free, so loading is a parse plus a Map build rather
  * than a per-entry normalization pass. Brands supplied by the same datasets
- * share one frozen set of receipts. Callers should cache the result — see
+ * share one frozen set of receipts. Callers should cache the result. See
  * `index.ts`.
  */
 export function loadBrandIndex(): BrandIndex {

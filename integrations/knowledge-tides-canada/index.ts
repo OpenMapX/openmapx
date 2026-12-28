@@ -31,7 +31,7 @@ import { loadIwlsStations } from "./catalog.js";
  * Timestamps are UTC: "All dates are in ISO 8601 format UTC"
  * (https://api-iwls.dfo-mpo.gc.ca/v3/api-docs).
  *
- * Free + commercial use under Open Government Licence — Canada 2.0.
+ * Free + commercial use under Open Government Licence: Canada 2.0.
  *
  * The place-resolver + `/tides` route shell (nearest-station lookup, per-day
  * `nearest:` cache, `{ notFound: true }` sentinel, `Cache-Control`) lives in
@@ -43,9 +43,9 @@ import { loadIwlsStations } from "./catalog.js";
 const IWLS_BASE = "https://api-iwls.dfo-mpo.gc.ca/api/v1";
 const FETCH_TIMEOUT_MS = 15_000;
 const CATALOG_TTL = 7 * 24 * 60 * 60;
-const TIDES_TTL = 6 * 60 * 60; // 6h — predictions are deterministic
-const OBSERVATION_TTL = 5 * 60; // 5 min — observations refresh more often
-const MAX_STATION_DISTANCE_KM = 20; // Canadian tide stations are sparse — wider radius than NOAA's 2 km
+const TIDES_TTL = 6 * 60 * 60; // 6h: predictions are deterministic
+const OBSERVATION_TTL = 5 * 60; // 5 min: observations refresh more often
+const MAX_STATION_DISTANCE_KM = 20; // Canadian tide stations are sparse: wider radius than NOAA's 2 km
 const M_TO_FT = 3.28084;
 
 interface CachedStation extends ContributingRecord {
@@ -112,7 +112,7 @@ export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
   const { from, to } = tidePredictionWindow("events");
   const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp-hilo&from=${iwlsTime(from)}&to=${iwlsTime(to)}`;
   const raw = await fetchJson<IwlsDataPoint[]>(url);
-  // The IWLS hilo endpoint doesn't tag points as H or L — they alternate
+  // The IWLS hilo endpoint doesn't tag points as H or L. They alternate
   // chronologically. Tag by comparison with adjacent values: a point is H
   // when its value is greater than the next, else L (with the final point
   // tagged by comparing against the previous).
@@ -126,7 +126,7 @@ export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
     } else if (prev) {
       type = p.value > prev.value ? "H" : "L";
     } else {
-      // Only one event — assume high (better default for "next high" UI).
+      // Only one event: assume high (better default for "next high" UI).
       type = "H";
     }
     events.push({
@@ -171,7 +171,7 @@ export async function fetchLatestObservation(
  * Read the 5-min `obs:` cache for a station, refreshing from upstream on miss.
  * Shared so both the cold prediction-build path and the warm fast-path can
  * keep `currentLevel` honest. Passive cache reads alone leave the warm path
- * with whatever observation was cached at build time — once the obs entry
+ * with whatever observation was cached at build time. Once the obs entry
  * expires the prediction response would pin a stale level for the full
  * TIDES_TTL.
  */

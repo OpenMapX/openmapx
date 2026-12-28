@@ -25,7 +25,7 @@ describe("fetchNeighborhoods", () => {
     overpassQuery.mockResolvedValue({
       elements: [
         { type: "node", id: 1, lat: 51.2, lon: 6.8, tags: { name: "Altstadt", place: "suburb" } },
-        // Duplicate name via a relation — should be dropped.
+        // Duplicate name via a relation: should be dropped.
         {
           type: "relation",
           id: 2,
@@ -38,7 +38,7 @@ describe("fetchNeighborhoods", () => {
           center: { lat: 51.3, lon: 6.9 },
           tags: { name: "Oberkassel", place: "neighbourhood" },
         },
-        // No name — skipped.
+        // No name: skipped.
         { type: "node", id: 4, lat: 51.4, lon: 6.7, tags: { place: "quarter" } },
       ],
     });

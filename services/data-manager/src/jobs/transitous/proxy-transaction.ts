@@ -61,7 +61,7 @@ function parseVars(text: string, label: string): FeedProxyVars {
  * Candidate-only routes are added; current-only routes stay live for the
  * still-running primary; a route present in both takes the CANDIDATE value.
  * When a feed's upstream changed (e.g. a rotated `de-CallaBike` key or URL) the
- * primary keeps the same `/feed/<id>` location — now pointing at the refreshed
+ * primary keeps the same `/feed/<id>` location: now pointing at the refreshed
  * upstream for the same logical feed, which is what it wants, since the old
  * value is the stale one. This mirrors upstream Transitous (re-render + reload
  * of the one config); the difference is the pipeline still restores the exact
@@ -83,7 +83,7 @@ const FEED_PROXY_DATA_TYPE = "motis-feed-proxy-config";
  *
  * The container mounts a *hardlinked copy* of the producer dir, not the producer
  * dir itself. Atomic replacement gives each new config a fresh
- * inode, orphaning the previously-linked copy — so without re-linking here nginx
+ * inode, orphaning the previously-linked copy, so without re-linking here nginx
  * keeps serving the stale config no matter how often we `nginx -s reload`. This
  * repairs the link (linkFileAt atomically replaces a stale inode) before every
  * reload request. The generated plan lives in the host's configuration
@@ -97,7 +97,7 @@ function relinkFeedProxyConfig(dataDir: string): void {
     (entry) => entry.dataType === FEED_PROXY_DATA_TYPE,
   );
   if (entries.length === 0) return;
-  // prune: false — never delete container-side files (e.g. an operator resolver
+  // prune: false, never delete container-side files (e.g. an operator resolver
   // drop-in); we only need the config file itself re-pointed at the fresh inode.
   applyHardlinkPlan(entries, { rootDir: dataDir, prune: false });
 }

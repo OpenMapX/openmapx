@@ -4,7 +4,7 @@
  * `brand=cambio_stadtmobil` instead of `brand=Cambio Stadtmobil`).
  *
  * Triggers only when the value is BOTH all-lowercase AND contains an
- * underscore — that's the snake_case signature. Anything with capitals
+ * underscore: that's the snake_case signature. Anything with capitals
  * (`iPhone`, `4Wash`, `BMW`), spaces, single lowercase words (`aldi`),
  * or non-ASCII characters is returned unchanged.
  *

@@ -355,7 +355,7 @@ export interface SecretsClient {
 }
 
 /**
- * Minimal ProviderHealthHandle shape — the actual implementation lives in
+ * Minimal ProviderHealthHandle shape: the actual implementation lives in
  * `apps/api/src/services/provider-health/`. Declared here as a structural
  * interface so the integration framework doesn't depend on apps/api at
  * compile time.
@@ -427,7 +427,7 @@ export interface ProviderHealthHandle {
 }
 
 /**
- * Minimal MetricsRecorder shape — the actual implementation lives in
+ * Minimal MetricsRecorder shape: the actual implementation lives in
  * `apps/api/src/services/metrics/`. Declared here as a structural interface
  * so the integration framework doesn't depend on apps/api at compile time.
  *
@@ -560,7 +560,7 @@ export interface MetricsRecorder {
 }
 
 /**
- * Minimal AttributionIndex shape — the actual implementation lives in
+ * Minimal AttributionIndex shape: the actual implementation lives in
  * `apps/api/src/services/attribution/`. Declared here as a structural
  * interface so the integration framework doesn't depend on apps/api at
  * compile time.
@@ -608,13 +608,13 @@ export interface IntegrationContext {
   readonly upstreamRuntime?: UpstreamRuntime;
 
   /**
-   * Typed registrar for transit providers — enforces the canonical
+   * Typed registrar for transit providers: enforces the canonical
    * `TransitProvider` shape at compile time. Registered providers are stored
    * under the `transit` domain key.
    */
   registerTransitProvider(provider: TransitProvider): void;
   /**
-   * Typed registrar for realtime (live-transit) providers — vehicle
+   * Typed registrar for realtime (live-transit) providers: vehicle
    * positions, alerts, trip updates. Stored under the `live-transit` key.
    */
   registerRealtimeProvider(provider: RealtimeProvider): void;
@@ -842,7 +842,7 @@ export interface HostIntegrationContext extends IntegrationContext {
   /**
    * Optional handle to the host's OpenTelemetry metrics recorder. When
    * present, orchestrators bump a per-call counter + histogram alongside the
-   * provider-health write — same `(providerId, method, outcome)` labels both
+   * provider-health write: same `(providerId, method, outcome)` labels both
    * places. Undefined when the host has not wired OTEL (tests, CLI scripts).
    */
   readonly metricsRecorder?: MetricsRecorder;

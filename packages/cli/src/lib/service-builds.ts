@@ -40,7 +40,7 @@ import { buildTileMbtiles, tileserverBasemapMode } from "./tile-mbtiles";
  * Builds stage into `<dir>.next` and swap at the end, but the consumers still
  * hold the old inodes through their hardlinked mounts until they restart and
  * the post-build link pass runs. Refusing while a consumer (listed per service
- * in {@link BUILD_ARTIFACTS}) is up keeps that window explicit — nothing in
+ * in {@link BUILD_ARTIFACTS}) is up keeps that window explicit. Nothing in
  * this project supports live rebuilds.
  */
 export function consumersBlockingBuild(ids: readonly string[]): string[] {

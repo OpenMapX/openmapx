@@ -78,7 +78,7 @@ const BUILD_STAGES: ReadonlyArray<StageEntry> = [
  * already-cleaned GTFS archives instead of running fetch.py + gtfsclean. The
  * MOTIS config, attribution, and feed-proxy are still generated from the
  * catalog clone, so the result matches build mode (incl. RT routed through our
- * own feed-proxy) — only the slow/fragile fetch step is skipped.
+ * own feed-proxy), only the slow/fragile fetch step is skipped.
  */
 const MIRROR_STAGES: ReadonlyArray<StageEntry> = BUILD_STAGES.flatMap((stage) =>
   stage.name === "fetch"

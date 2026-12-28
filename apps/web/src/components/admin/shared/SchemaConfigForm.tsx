@@ -30,7 +30,7 @@ import { ExtensionManagedChip, ExtensionManagedNote, isExtensionManaged } from "
 // (value + source) map, badges each field's source, disables env-overridden
 // fields, diffs changed keys, and persists via the caller's async callback(s).
 //
-// Secret fields (`x-openmapx-secret: true`) are deliberately excluded here —
+// Secret fields (`x-openmapx-secret: true`) are deliberately excluded here:
 // they live only on the Credentials tab. Each consumer keeps its own save
 // wrapper (integration: PATCH + reload; service: save vs save-and-apply).
 
@@ -190,7 +190,7 @@ export function SchemaConfigForm({
   const fields = useMemo(() => extractConfigFields(schema, excludeKeys), [schema, excludeKeys]);
 
   // Env-overridden fields are dictated by the host, so they are never seeded
-  // into the editable form state — only default/db values are.
+  // into the editable form state, only default/db values are.
   const computeInitialValues = useCallback(() => {
     const initial: Record<string, unknown> = {};
     for (const field of fields) {

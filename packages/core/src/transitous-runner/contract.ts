@@ -7,7 +7,7 @@ import z from "zod/v4";
  * repository. Executing it inside data-manager gave that code the same
  * filesystem, network, and credential reach as the service that owns `/data`.
  * The runner is a separate, private worker whose entrypoint is fixed: callers
- * name one of a closed set of scripts and a bounded, validated argument set —
+ * name one of a closed set of scripts and a bounded, validated argument set:
  * never a command, a path outside the catalog, or arbitrary argv.
  *
  * Every request carries a one-run capability token. The token authorizes
@@ -26,7 +26,7 @@ const countrySchema = z.string().regex(/^[a-z]{2}$/);
 
 /**
  * A catalog-relative feed path. Anchored to `feeds/`, no traversal, no
- * absolute path — the runner resolves it against its read-only catalog mount
+ * absolute path: the runner resolves it against its read-only catalog mount
  * and refuses anything that escapes.
  */
 const feedPathSchema = z
@@ -36,7 +36,7 @@ const feedPathSchema = z
   .regex(/^feeds\/[A-Za-z0-9][A-Za-z0-9._-]*\.json$/);
 
 /**
- * A file name — never a path — inside the operator-metadata staging directory.
+ * A file name (never a path) inside the operator-metadata staging directory.
  * Operator feeds are acquired from metadata this platform writes rather than
  * from the catalog, so the runner resolves the name against that one directory
  * and refuses anything that leaves it.

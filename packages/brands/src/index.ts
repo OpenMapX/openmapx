@@ -40,7 +40,7 @@ export function resolveBrand(tags: Record<string, string> | undefined): BrandEnt
 }
 
 /**
- * Resolves a plain brand name to its catalog entry — exact normalized match
+ * Resolves a plain brand name to its catalog entry: exact normalized match
  * within `opts.tagSet`, disambiguated by `opts.country`. Undefined when the
  * name is unknown or stays ambiguous.
  */

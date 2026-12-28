@@ -47,14 +47,14 @@ describe("simulatePositions", () => {
     expect(fixes.at(-1)?.coords).toEqual([179.999, 0]);
   });
 
-  it("offsets perpendicular to travel — east of a northbound route, not along it", () => {
+  it("offsets perpendicular to travel: east of a northbound route, not along it", () => {
     const north: [number, number][] = [
       [0, 0],
       [0, 0.01],
     ];
     const base = edges(simulatePositions(north, { stepMeters: 2000 })).first;
     const off = edges(simulatePositions(north, { stepMeters: 2000, offsetMeters: 50 })).first;
-    // Latitude (the along-route axis here) stays put — the offset is not applied
+    // Latitude (the along-route axis here) stays put: the offset is not applied
     // along the direction of travel...
     expect(off.coords[1]).toBeCloseTo(base.coords[1], 6);
     // ...it shifts ~50 m east instead. 50 m ≈ 0.000449° of longitude at the equator.

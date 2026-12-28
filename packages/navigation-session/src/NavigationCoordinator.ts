@@ -40,8 +40,8 @@ import { endShareEffects, shareRefused, withSharing } from "./tripSharing";
 /**
  * The single authority over an active navigation session.
  *
- * Every mutating path — a command from the page, a location batch from the
- * operating system, a connectivity change — enters the same FIFO queue and
+ * Every mutating path (a command from the page, a location batch from the
+ * operating system, a connectivity change) enters the same FIFO queue and
  * leaves through the same three steps: check preconditions, commit, then run
  * effects. Nothing observable happens before the commit, so a process killed
  * mid-flight loses a prompt rather than repeating one or, worse, speaking a cue
@@ -175,7 +175,7 @@ export class NavigationCoordinator {
    *
    * A revision conflict here means a command committed while the batch was in
    * flight. Reloading and retrying once is safe precisely because a batch is
-   * commutative with respect to the newer state — unlike a user's stop or route
+   * commutative with respect to the newer state, unlike a user's stop or route
    * replacement, which is never replayed against a revision it did not see.
    */
   async handleLocationBatch(batch: {

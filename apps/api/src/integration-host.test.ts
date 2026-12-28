@@ -1,6 +1,6 @@
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 /**
- * Characterization tests for integration-host.ts — loader, route dispatch, and
+ * Characterization tests for integration-host.ts: loader, route dispatch, and
  * reload/shutdown. These tests pin observable behavior so plan-012 refactors
  * can prove they preserved it.
  *
@@ -109,7 +109,7 @@ afterEach(async () => {
     await shutdownIntegrations();
   } catch {
     // If the host was never initialized, shutdownIntegrations may throw or be
-    // a no-op — either is fine for cleanup.
+    // a no-op: either is fine for cleanup.
   }
   // Reset the fixture setup-order tracker
   globalThis.__fixtureSetupOrder = undefined;
@@ -491,7 +491,7 @@ describe("host and dispatcher request tier ownership", () => {
 
 // Step 2: Loader tests
 
-describe("initIntegrations — loader", () => {
+describe("initIntegrations: loader", () => {
   it.each(["built-in-first", "community-first"] as const)(
     "prefers a built-in integration over a colliding community integration (%s)",
     async (order) => {
@@ -3336,7 +3336,7 @@ describe("initIntegrations — loader", () => {
 
 // Step 3: Route dispatch tests
 
-describe("initIntegrations — route dispatch", () => {
+describe("initIntegrations: route dispatch", () => {
   let app: FastifyInstance;
 
   beforeEach(async () => {
@@ -3480,7 +3480,7 @@ describe("initIntegrations — route dispatch", () => {
 
     expect(res.statusCode).toBe(200);
     // Fastify/Node lowercase incoming header names regardless of how the
-    // client cased them, and pass the value through byte-for-byte —
+    // client cased them, and pass the value through byte-for-byte,
     // including the quotes an ETag comparison depends on.
     expect(res.json()).toMatchObject({ ifNoneMatch: '"abc123"' });
   });
@@ -3965,7 +3965,7 @@ describe("integration health refresh", () => {
 
 // Regression guard for the dynamic-import cache-bust used by trusted built-in
 // backend code during an in-process reload.
-describe("reloadIntegrations — re-imports changed backend code in production", () => {
+describe("reloadIntegrations: re-imports changed backend code in production", () => {
   it("picks up rewritten trusted backend code on reload (no restart)", async () => {
     const prevEnv = process.env.NODE_ENV;
     const parent = mkdtempSync(join(tmpdir(), "omx-reload-probe-"));
@@ -3984,7 +3984,7 @@ describe("reloadIntegrations — re-imports changed backend code in production",
     );
     const bundleFile = join(intgDir, "index.js");
     // Marker is set at MODULE EVALUATION time, so it only changes if the module
-    // is actually re-imported (a fresh URL) — not merely re-`setup()`-ed.
+    // is actually re-imported (a fresh URL), not merely re-`setup()`-ed.
     const writeBundle = (marker: string) =>
       writeFileSync(
         bundleFile,
@@ -4017,7 +4017,7 @@ describe("reloadIntegrations — re-imports changed backend code in production",
 // The reload mutex + atomic contents-swap are exercised end-to-end through the
 // public reloadIntegrations, using a gate fixture whose setup() parks on a
 // test-controlled promise so we can inspect the registry mid-reload.
-describe("reloadIntegrations — concurrency and mid-reload visibility", () => {
+describe("reloadIntegrations: concurrency and mid-reload visibility", () => {
   function writeGateFixture(): string {
     const parent = mkdtempSync(join(tmpdir(), "omx-gate-probe-"));
     const integrationDir = join(parent, "gate-probe");
@@ -4162,7 +4162,7 @@ describe("reloadIntegrations — concurrency and mid-reload visibility", () => {
       const p1 = reloadIntegrations();
       await entered;
 
-      // While the rebuild is parked, the OLD registry is still fully visible —
+      // While the rebuild is parked, the OLD registry is still fully visible:
       // under the previous clear-then-fill this would be empty/partial.
       const midIds = getAllIntegrations().map((i) => i.id);
       expect(midIds).toContain("alpha");

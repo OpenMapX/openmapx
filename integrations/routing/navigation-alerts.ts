@@ -1,15 +1,15 @@
 import { haversineDistance, itemAt, type LngLat, numberAt } from "@openmapx/core";
 
 /**
- * `GET /navigation/alerts` — approach hazards from OpenStreetMap (stop signs,
+ * `GET /navigation/alerts`: approach hazards from OpenStreetMap (stop signs,
  * level crossings, speed bumps, speed cameras) inside a bounding box.
  *
  * A hazard only concerns a driver who travels along the road that carries it,
  * and often only in one direction: a stop sign mapped on a side street a few
  * metres before a junction must not warn the driver on the priority road, and
  * `direction=forward` limits it to traffic following the way's digitisation.
- * So each hazard carries its roads — the OSM ways it sits on, as a short slice
- * of geometry around it — and, per road, whether it applies to traffic
+ * So each hazard carries its roads (the OSM ways it sits on, as a short slice
+ * of geometry around it) and, per road, whether it applies to traffic
  * travelling that way forward and/or backward as it reaches the hazard. The
  * client then accepts a hazard only when the route arrives at it along one of
  * those roads in an applicable direction (`projectRoadAlertsOntoRoute` in
@@ -79,7 +79,7 @@ const OFF_ROAD_SNAP_M = 15;
 const OFF_ROAD_TIE_M = 3;
 
 /**
- * `traffic_calming` values that change the road's height — what the "speed
+ * `traffic_calming` values that change the road's height: what the "speed
  * bump" alert announces. Lateral devices (chicane, choker, island) and painted
  * markings are not announced.
  */

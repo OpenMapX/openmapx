@@ -8,7 +8,7 @@ import type { LocationProfile } from "./LocationDriver";
  * These are *requests*, not promises: both operating systems batch, defer and
  * throttle updates according to their own power policy. Reliability is
  * deliberately preferred over battery in the first field build, and automatic
- * pausing is disabled for every mode — a paused navigation session is
+ * pausing is disabled for every mode: a paused navigation session is
  * indistinguishable from a broken one.
  *
  * Deferred updates are not requested anywhere: they may delay a cue, and no

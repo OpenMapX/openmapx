@@ -23,7 +23,7 @@ describe("snapSlots", () => {
   });
 
   // The ceiling is the surface's own mid detent, so peek can never meet or
-  // overtake it — a fixed fraction would invert the two on a surface whose mid
+  // overtake it: a fixed fraction would invert the two on a surface whose mid
   // sits below that fraction.
   it("clamps a large measured peek below the middle detent", () => {
     expect(snapSlots(PLACE_DETENTS, 2400).at(-1)).toEqual({
@@ -36,8 +36,8 @@ describe("snapSlots", () => {
     });
   });
 
-  // Each marker's `detent` identity stays fixed across a remeasure — only the
-  // `snap` length changes — so a React key built from it never remounts the
+  // Each marker's `detent` identity stays fixed across a remeasure (only the
+  // `snap` length changes) so a React key built from it never remounts the
   // marker the browser is currently snapped to.
   it("keeps each slot's detent identity stable as the measured peek changes", () => {
     for (const px of [null, 96, 2400]) {
@@ -88,7 +88,7 @@ describe("detentFromSnapIndex", () => {
   });
 
   // Index 0 is the library's dismissed position. The sheet is non-dismissable,
-  // so it should never occur — treat it as peek rather than crashing.
+  // so it should never occur: treat it as peek rather than crashing.
   it("treats the dismissed index as peek", () => {
     expect(detentFromSnapIndex(0, PLACE_DETENTS)).toBe("peek");
   });

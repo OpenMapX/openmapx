@@ -74,7 +74,7 @@ describe("createContextualOverlayOwnership", () => {
     expect(isActive(id)).toBe(false);
   });
 
-  it("a second acquire while already held does not re-snapshot — a direct write to the peer in between still wins at release", () => {
+  it("a second acquire while already held does not re-snapshot: a direct write to the peer in between still wins at release", () => {
     const ownership = createContextualOverlayOwnership("session-c");
     const peer = makeOverlay();
     const id = makeOverlay([peer]);
@@ -83,19 +83,19 @@ describe("createContextualOverlayOwnership", () => {
     ownership.acquire(id, "owner-1");
     expect(isActive(peer)).toBe(false); // displaced; snapshot says "was on"
 
-    // A direct write lands on the peer while a second owner still holds `id`
-    // — opened, then explicitly closed again, landing on the OPPOSITE of what
+    // A direct write lands on the peer while a second owner still holds `id`:
+    // opened, then explicitly closed again, landing on the OPPOSITE of what
     // the stale snapshot ("was on") would restore.
     requireEntry(peer).getState().openPanel();
     ownership.acquire(id, "owner-2");
     requireEntry(peer).getState().closePanel();
 
     ownership.release(id, "owner-1");
-    expect(isActive(peer)).toBe(false); // untouched — still owned by owner-2
+    expect(isActive(peer)).toBe(false); // untouched: still owned by owner-2
 
     ownership.release(id, "owner-2");
     // The peer's userRevision moved after the original snapshot was taken, so
-    // the direct write — not the stale "was on" snapshot — wins.
+    // the direct write (not the stale "was on" snapshot) wins.
     expect(isActive(peer)).toBe(false);
   });
 

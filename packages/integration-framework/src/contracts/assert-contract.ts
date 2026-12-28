@@ -9,7 +9,7 @@ import type { TransitCapabilities } from "./transit-provider.js";
  * truthy, the provider object MUST expose `<requiredMethodName>` as a function.
  *
  * Derived directly from the `TransitCapabilities` / `TransitProvider`
- * interfaces in this package — do not add entries that don't correspond to
+ * interfaces in this package: do not add entries that don't correspond to
  * a real capability flag and interface method.
  */
 const TRANSIT_CAPABILITY_METHODS: ReadonlyArray<
@@ -83,7 +83,7 @@ function getCapabilityValue(
  * when one or more capabilities are declared `true` but the corresponding
  * method is absent or not a function.
  *
- * Works for both `TransitProvider` and `RealtimeProvider` — pass the matching
+ * Works for both `TransitProvider` and `RealtimeProvider`: pass the matching
  * `capabilityMethodPairs` table. Use the pre-built exports
  * `assertTransitProviderContract` and `assertRealtimeProviderContract` for the
  * standard cases.

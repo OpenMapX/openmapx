@@ -21,7 +21,7 @@ vi.mock("../../utils/require-auth.js", () => authMock);
 vi.mock("../../db/index.js", () => ({ db: dbMock.db }));
 
 // Distinctive column placeholders so the serialized drizzle where-clause embeds
-// the column name verbatim — that lets a test assert which column a query is
+// the column name verbatim: that lets a test assert which column a query is
 // constrained on (e.g. `saved_list.user_id = <userId>`), which is the whole
 // point of the cross-user isolation checks below.
 vi.mock("../../db/schema.js", () => ({
@@ -94,7 +94,7 @@ afterEach(async () => {
   dbMock.db.delete.mockClear();
 });
 
-describe("saved routes — authentication", () => {
+describe("saved routes: authentication", () => {
   it("returns 401 when the auth guard rejects (unauthenticated)", async () => {
     const { httpError } = await import("@openmapx/integration-framework");
     authMock.requireAuthHook.mockImplementation(async () => {
@@ -291,7 +291,7 @@ describe("POST /api/saved/lists", () => {
     expect(body.isPrivate).toBe(true);
     expect(body.id).toBeTruthy();
 
-    // The inserted row must carry the caller's userId — never a client value.
+    // The inserted row must carry the caller's userId, never a client value.
     expect(dbMock.db.insert).toHaveBeenCalledTimes(1);
     const insertedValues = callArg(
       (

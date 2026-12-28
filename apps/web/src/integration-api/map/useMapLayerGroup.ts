@@ -9,11 +9,11 @@ import { type AppliedGroup, applyGroup, emptyApplied, type MapLayerGroup } from 
 /**
  * Draw a group of sources and layers, and keep drawing it across style changes.
  *
- * `setStyle` — a dark/light swap, a basemap switch, a satellite toggle — destroys
+ * `setStyle` (a dark/light swap, a basemap switch, a satellite toggle) destroys
  * every source and layer the app added. MapLibre fires `style.load` synchronously
  * inside that call, so rebuilding from a listener here puts everything back before
  * `setStyle` returns: no blank frame, and no dependency on a React render landing
- * in time. Gating on `isStyleLoaded()` would be wrong — it also waits for every
+ * in time. Gating on `isStyleLoaded()` would be wrong. It also waits for every
  * tile and image, while adding sources and layers only needs the style parsed.
  * While a replacement stylesheet is still being parsed, passes are skipped and
  * `style.load` performs the rebuild.
@@ -42,7 +42,7 @@ export function useMapLayerGroup(
 
   // One bad descriptor must not take the map down with it. Without this, a spec
   // naming a source the group does not declare throws out of a React effect,
-  // which unmounts the whole tree — every other layer included — rather than
+  // which unmounts the whole tree (every other layer included) rather than
   // leaving one layer blank.
   const apply = useCallback(
     (from: AppliedGroup) => {
@@ -79,7 +79,7 @@ export function useMapLayerGroup(
     if (!map || !mapReady) return;
 
     // Everything this group put on the map is gone, so nothing is "already
-    // applied" — a full recreate from the latest descriptor is the only correct
+    // applied": a full recreate from the latest descriptor is the only correct
     // starting point.
     const rebuild = () => {
       parsedRef.current = true;
@@ -106,7 +106,7 @@ export function useMapLayerGroup(
     return () => {
       // Deregister first, and unconditionally. `MapCanvas` nulls the shared ref
       // in its own cleanup, and it is a sibling of the layers rather than their
-      // parent — so when the tree comes down it can run first and leave every
+      // parent, so when the tree comes down it can run first and leave every
       // layer unmounting with no map. Skipping this on that path would strand
       // the entry, and the next map instance would report it as wrongly missing.
       clearDesired(key);

@@ -15,7 +15,7 @@ export function useWakeLock(active: boolean): void {
     let cancelled = false;
     let requesting = false;
     // Bumped on every acquire attempt. `request()` can take a tick, and a
-    // second `visibilitychange` can fire while the first is still pending —
+    // second `visibilitychange` can fire while the first is still pending:
     // without a generation check both would resolve and store a sentinel,
     // leaking whichever one loses the race (nothing would ever release it).
     let generation = 0;
@@ -40,7 +40,7 @@ export function useWakeLock(active: boolean): void {
         const sentinel = await navigator.wakeLock.request("screen");
         requesting = false;
         // The effect may have been cancelled, the tab hidden again, or a
-        // later acquire already started while this request was in flight —
+        // later acquire already started while this request was in flight:
         // any of those makes this sentinel unwanted. Release it immediately
         // rather than storing it: a lock nobody released would hold the
         // screen awake indefinitely.
@@ -52,7 +52,7 @@ export function useWakeLock(active: boolean): void {
         lockRef.current = sentinel;
       } catch {
         requesting = false;
-        /* request can reject if not visible / denied — ignore */
+        /* request can reject if not visible / denied: ignore */
       }
     };
 

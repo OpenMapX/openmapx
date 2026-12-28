@@ -49,7 +49,7 @@ const LOOKAHEAD_M = 25_000;
 /**
  * Quantize the along-distance that drives the query bounding box. The box only
  * needs to move every few km, so snapping to this step keeps the corridor query
- * cache key stable across the ~1 Hz position fixes — otherwise every fix would
+ * cache key stable across the ~1 Hz position fixes, otherwise every fix would
  * issue a fresh Overpass request and hit rate limits.
  */
 const BBOX_STEP_M = 5_000;
@@ -63,7 +63,7 @@ export type RouteSearchInput = { category: string } | { brand: BrandSummary };
 
 /**
  * What {@link useRouteSearch} actually queries with. Exactly one of the two is
- * ever set — a category is forwarded as-is (resolved server-side); a brand has
+ * ever set: a category is forwarded as-is (resolved server-side); a brand has
  * already been compiled to the `OverpassFilter` that identifies it. Both
  * optional (rather than a discriminated union) so a caller can read
  * `query.filter` straight off the result without narrowing first.
@@ -130,7 +130,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const options = plan?.options;
 
   // One snap index for the active route, so a results refresh projects the whole
-  // POI set — and prunes the waypoints for an added stop — against the same
+  // POI set (and prunes the waypoints for an added stop) against the same
   // index. A position fix alone never rebuilds it, and without a search there is none.
   const geometry = query ? route?.geometry : undefined;
   const matcher = useMemo(() => (geometry ? prepareRouteMatcher(geometry) : null), [geometry]);
@@ -167,7 +167,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const filter = query?.filter ?? null;
 
   // Both hooks are always called (never skipped), each gated to a `null`
-  // argument — which each hook treats as disabled — by whichever half of
+  // argument (which each hook treats as disabled) by whichever half of
   // `query` isn't active, so hook order stays stable across renders.
   // preset:* keys aren't CategoryIds but the search endpoint resolves them;
   // the hook only forwards the string, so the cast is safe.

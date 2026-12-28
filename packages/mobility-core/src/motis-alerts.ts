@@ -2,7 +2,7 @@
  * Shared MOTIS `Alert` → canonical {@link ServiceAlert} mapper. Used by both the
  * baseline planning adapter (to attach alerts to itinerary legs) and the
  * realtime provider (stop-alert lookups), so the two can't drift on which
- * fields survive — MOTIS carries `url`, `cause` and TTS text the old per-provider
+ * fields survive: MOTIS carries `url`, `cause` and TTS text the old per-provider
  * mapper discarded.
  */
 

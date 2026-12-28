@@ -77,7 +77,7 @@ describe("loadStatic", () => {
   it("never writes a ttl-0 feed to the shared cache", async () => {
     // A feed declaring ttl 0 says its data can change at any moment, so a
     // later request (a fresh client) must not be served a stored copy. Within
-    // one client the in-flight memo still applies — that is per-request work,
+    // one client the in-flight memo still applies. That is per-request work,
     // not caching.
     const cache = memoryCache();
     const fetchJson = vi.fn(async (url: string) => {
@@ -100,7 +100,7 @@ describe("loadStatic", () => {
 
   it("loads the static files once per client, even for a ttl-0 feed", async () => {
     // The live Freebee feed sends ttl 0 on every file, so nothing is cached.
-    // A single quote resolves availability, realtime booking and wait times —
+    // A single quote resolves availability, realtime booking and wait times:
     // without a per-client memo that is three full downloads of every file.
     const ctx = createMockIntegrationContext({ id: "ride-gofs", config: {} });
     const fetchJson = vi.fn(async (url: string) => {

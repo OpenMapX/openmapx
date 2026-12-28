@@ -15,7 +15,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
  * The name and description come from the store so the card paints immediately
  * on selection; the detail query only adds the website, which arrives late
  * without shifting the layout. Per-logo Commons attribution (author, licence)
- * resolves later still and just as silently — see `useBrandLogoAttribution`.
+ * resolves later still and just as silently. See `useBrandLogoAttribution`.
  * Every logo carries its own exact-file credit through BrandLogo.
  */
 export function BrandHeaderCard() {

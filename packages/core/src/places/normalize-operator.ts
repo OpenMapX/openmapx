@@ -21,7 +21,7 @@ export function normalizeOperator(name: string | undefined): string {
  * Compare leading whole words instead, in whichever direction is shorter, so
  * "enbw" matches "enbw mobility und" and "tesla" matches "tesla supercharger".
  *
- * Anchoring at the first word is deliberate — operator names lead with the
+ * Anchoring at the first word is deliberate: operator names lead with the
  * brand, and a floating substring would let "go" match "ewe go".
  */
 export function operatorKeyMatches(a: string, b: string): boolean {

@@ -54,7 +54,7 @@ export function setup(ctx: IntegrationContext): void {
     },
     async planTrip(params) {
       // iRail is rail-only with no mode filter on its API, so it can't enforce a
-      // mode allow-list — defer to a provider that can when one is requested.
+      // mode allow-list: defer to a provider that can when one is requested.
       if (isTransitModeRestriction(params.modes)) return wrapRT([]);
       const arriveBy = params.arrivalTime != null;
       const when = arriveBy ? params.arrivalTime : params.departureTime;

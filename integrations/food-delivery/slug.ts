@@ -3,7 +3,7 @@ import type { DeliveryQuery } from "./types.js";
 /** Shorthand for encodeURIComponent. */
 export const enc = encodeURIComponent;
 
-/** `name` (+ city), URL-encoded — for platforms with only a generic text search. */
+/** `name` (+ city), URL-encoded: for platforms with only a generic text search. */
 export function term(q: DeliveryQuery): string {
   return enc([q.name, q.city].filter(Boolean).join(" ").trim());
 }

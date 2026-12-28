@@ -82,7 +82,7 @@ const ALLOWED: Record<string, string[]> = {
   // rendered only when sanitization actually returned a URL. Every input is
   // third-party: `website` comes from the NSI-derived brand catalog, while
   // `authorUrl` is pulled out of Wikimedia Commons' `Artist` HTML blob by
-  // `extractHref` and `licenseUrl` off a Commons `extmetadata` field — an
+  // `extractHref` and `licenseUrl` off a Commons `extmetadata` field: an
   // href parsed out of remote HTML is exactly the shape `safeHref` exists for.
   "components/panels/category/BrandHeaderCard.tsx": ["website", "authorUrl", "licenseUrl"],
   "components/admin/integrations/CredentialSetupGuide.tsx": ["url", "buildMailto(setup.email)"],

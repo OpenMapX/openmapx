@@ -50,7 +50,7 @@ const NON_JUNCTION_TYPES = new Set(["depart", "arrive"]);
  * inside the approach window. Sits in the `route-markers` slot, above the
  * basemap labels, so the arrow is never hidden by shields. The source is
  * republished when the route, the upcoming step index or the approach flag
- * changes — never per fix.
+ * changes, never per fix.
  */
 export function NavManeuverArrowLayer() {
   const status = useNavigationStore((s) => s.status);

@@ -19,7 +19,7 @@ const POINT = "imported-geometry-point";
 const LABEL = "imported-geometry-label";
 const ARROW = "imported-geometry-arrow";
 const LAYERS = [FILL, LINE, POINT, LABEL];
-// Purple — distinct from the route (blue) and admin-boundary (red) overlays.
+// Purple: distinct from the route (blue) and admin-boundary (red) overlays.
 const COLOR = "#7c3aed";
 
 /**

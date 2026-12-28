@@ -206,7 +206,7 @@ function dependencyNames(pkg: PackageJsonShape): string[] {
 
 function resolvePackageJsonPath(name: string, fromDir: string): string | null {
   const req = createRequire(join(fromDir, "package.json"));
-  // Fast path — most packages expose `./package.json` in their `exports` map.
+  // Fast path: most packages expose `./package.json` in their `exports` map.
   try {
     return req.resolve(`${name}/package.json`);
   } catch {

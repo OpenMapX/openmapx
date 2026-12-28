@@ -278,7 +278,7 @@ it("produces identical traffic.tar bytes on repeated keyed writes and updates cl
     const freshBytes = readFileSync(tarFresh);
     expect(cachedBytes.subarray(1536 + 32)).toEqual(freshBytes.subarray(1536 + 32));
 
-    // Cycle 3: omit graphDataKey and mutate the Map in place — must NOT serve stale data
+    // Cycle 3: omit graphDataKey and mutate the Map in place: must NOT serve stale data
     ways.set(1, [{ forward: true, level: 2, tile: 0, index: 3 }]);
     const r3 = await cachedWriter.write({
       tarPath: tarCached,

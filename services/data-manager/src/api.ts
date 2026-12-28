@@ -1002,7 +1002,7 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     };
   });
 
-  // POST /transit/sync — fire-and-forget Transitous pipeline trigger. Honours
+  // POST /transit/sync: fire-and-forget Transitous pipeline trigger. Honours
   // the single-flight lock + idempotency key. apps/api proxies user-facing
   // sync requests here.
   registerDataManagerRoute(app, "inspectTransitSyncPreflight", async (req, reply) => {
@@ -1071,7 +1071,7 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     return reply.code(202).send({ ok: true, jobId: admitted.id, status: "started" });
   });
 
-  // POST /transit/restart-motis — bounce the primary MOTIS container. Used
+  // POST /transit/restart-motis: bounce the primary MOTIS container. Used
   // when a config change requires a full restart rather than the partial
   // reloads the pipeline already performs.
   registerDataManagerRoute(app, "restartMotis", async (req, reply) => {
@@ -1124,7 +1124,7 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     };
   });
 
-  // POST /transit/bump — propose a new pin set. It never activates the lock;
+  // POST /transit/bump: propose a new pin set. It never activates the lock;
   // operators must review diffs/build the inactive slot before approval.
   registerDataManagerRoute(app, "proposeTransitBump", async (req, reply) => {
     if (!opts.catalogReview)

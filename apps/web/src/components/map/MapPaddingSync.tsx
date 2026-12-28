@@ -96,7 +96,7 @@ export function MapPaddingSync() {
     /**
      * The next application jumps rather than eases (a window resize). Consumed
      * by whichever evaluation accounts for that resize, including one that
-     * finds the target already on the map — left set there, it would make the
+     * finds the target already on the map: left set there, it would make the
      * next ordinary panel change jump too.
      */
     let instantNext = false;

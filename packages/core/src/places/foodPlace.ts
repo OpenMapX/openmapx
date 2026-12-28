@@ -30,7 +30,7 @@ const FOOD_CATEGORIES = new Set([
 ]);
 
 /**
- * Whether a place serves food/drink — gates the Menu + delivery rows. Checks
+ * Whether a place serves food/drink: gates the Menu + delivery rows. Checks
  * OSM `amenity`, the presence of a `cuisine` tag, and the resolved category /
  * raw category so it works for POIs from any source.
  */
@@ -42,7 +42,7 @@ export function isFoodPlace(place: Place): boolean {
   if (category && FOOD_CATEGORIES.has(category)) return true;
   // rawCategory is provider-specific, usually `<key>/<value>` (e.g.
   // "amenity/restaurant"). Match whole `/`-, `;`-, `,`- or space-delimited
-  // segments — NOT substrings — so short amenity tokens like "bar"/"pub" don't
+  // segments (NOT substrings) so short amenity tokens like "bar"/"pub" don't
   // misclassify "barber"/"public_building" as food places.
   const rawSegments = (place.rawCategory?.toLowerCase() ?? "").split(/[/;,\s]+/);
   return rawSegments.some((seg) => FOOD_AMENITIES.has(seg));

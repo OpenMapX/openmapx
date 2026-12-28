@@ -201,7 +201,7 @@ describe("applyLiveVersions", () => {
     const e = entry({ manifest: "https://ex/extension.json" });
     delete (e as { version?: string }).version;
     await applyLiveVersions([e], async () => null);
-    // Never invents a version — the catalog needn't carry one; routes guard undefined.
+    // Never invents a version: the catalog needn't carry one; routes guard undefined.
     expect(e.version).toBeUndefined();
   });
 });

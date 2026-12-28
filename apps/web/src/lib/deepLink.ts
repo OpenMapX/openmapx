@@ -261,7 +261,7 @@ function toSearchParams(search: string | URLSearchParams): URLSearchParams {
 }
 
 /**
- * The surfaces a deep link has open, outermost first — what the Back gesture
+ * The surfaces a deep link has open, outermost first: what the Back gesture
  * steps through, one entry per level. The camera, base layer and overlays are
  * deliberately not part of it: panning the map or toggling a layer is not a
  * place to go back to.

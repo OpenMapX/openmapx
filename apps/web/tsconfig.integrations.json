@@ -18,7 +18,7 @@
       // `@/integration-api/<group>/<module>` paths.
       "@/*": ["./src/*"],
       "@integrations/*": ["../../integrations/*"],
-      // An integration package declares no react dependency of its own — Next
+      // An integration package declares no react dependency of its own: Next
       // compiles these files as part of apps/web, through the `@integrations/*`
       // alias. TS instead walks up from integrations/<id>/ looking for
       // `@types/react` and finds none (it is installed under apps/web), so
@@ -33,7 +33,7 @@
   // Integration frontends (map layers, legends, panels). The app can't reach
   // them from its own project: the hosts load them through template-literal
   // dynamic imports (`@integrations/${id}/map-layer`), which TS cannot resolve,
-  // so nothing checked these files against the app's component APIs — a legend
+  // so nothing checked these files against the app's component APIs: a legend
   // passing a prop that no longer existed type-checked clean.
   //
   // The `.ts` modules a component imports (store.ts, config helpers) come in

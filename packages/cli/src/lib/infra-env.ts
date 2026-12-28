@@ -53,7 +53,7 @@ export function loadInfraEnv(rootDir?: string): void {
     }
   } catch {
     // Pre-render calls from outside the repo root (e.g. a global install)
-    // can't resolve the infra dir — that's fine, callers then rely on
+    // can't resolve the infra dir: that's fine, callers then rely on
     // shell env + explicit flags.
   }
 }

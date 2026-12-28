@@ -3,7 +3,7 @@
  *
  * We build the JWT manually rather than using jose's `SignJWT` because
  * Mangrove's protected header carries BOTH a `kid` (single-line PEM) AND a
- * `jwk` (stringified public JWK) — and the `jwk` entry is a string literal,
+ * `jwk` (stringified public JWK), and the `jwk` entry is a string literal,
  * not the JSON object that JOSE's standard schema expects. All cryptography
  * is WebCrypto-backed; we only use plain base64url encoding here.
  */
@@ -24,7 +24,7 @@ export interface MangroveReviewPayload {
     /**
      * Free-form string; the official Mangrove UI sends scheme-specific values.
      * For `geo:` subjects (places) it uses: "business" | "family" | "couple/date"
-     * | "sightseeing" | "friends" — matched by {@link EXPERIENCE_CONTEXT_GEO}.
+     * | "sightseeing" | "friends": matched by {@link EXPERIENCE_CONTEXT_GEO}.
      */
     experience_context?: string;
     is_personal_experience?: boolean;
@@ -122,7 +122,7 @@ function btoaFromBytes(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Short fingerprint of a PEM key — used as a stable display id. */
+/** Short fingerprint of a PEM key: used as a stable display id. */
 export function fingerprintPem(pem: string): string {
   const body = pem
     .replace(/-----BEGIN PUBLIC KEY-----/, "")

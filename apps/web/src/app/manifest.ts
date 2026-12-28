@@ -92,7 +92,7 @@ export default function manifest(): MetadataRoute.Manifest {
       client_mode: ["focus-existing", "auto"],
     },
     // Open GPX / GeoJSON / KML files with OpenMapX (draws them on the map).
-    // `.json` is deliberately excluded — too generic to claim from the OS.
+    // `.json` is deliberately excluded, too generic to claim from the OS.
     file_handlers: [
       {
         action: "/",

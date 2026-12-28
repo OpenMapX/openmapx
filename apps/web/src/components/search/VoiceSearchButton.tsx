@@ -11,7 +11,7 @@ import { useVoiceSearch } from "./useVoiceSearch";
 export interface VoiceSearchButtonProps {
   /**
    * Called as dictation produces text. `isFinal` marks the terminal result of
-   * an utterance — the caller typically fills the query on every call and
+   * an utterance: the caller typically fills the query on every call and
    * submits when `isFinal` is true.
    */
   onResult: (transcript: string, isFinal: boolean) => void;
@@ -22,7 +22,7 @@ export interface VoiceSearchButtonProps {
  * Web Speech API in the browser. The browser path renders
  * nothing until the browser is confirmed to expose SpeechRecognition (resolved
  * in an effect, not during render, so the first client render matches the
- * server — which has no `window` — and avoids a hydration mismatch; the button
+ * server (which has no `window`) and avoids a hydration mismatch; the button
  * appears immediately after mount). Dictation is reported through `onResult`.
  */
 export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {

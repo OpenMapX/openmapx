@@ -81,7 +81,7 @@ it("passes the shared search lifetime through the batch conflation lookup", asyn
   expect(execute.mock.calls[0]?.[2]?.signal).toBe(controller.signal);
 });
 
-describe("(A) Overture absent — optionality guarantee", () => {
+describe("(A) Overture absent: optionality guarantee", () => {
   it("returns overpass output deep-equal unchanged when only overpass is registered", async () => {
     const orch = createPoiSearchOrchestrator(makeCtx([overpassProvider]));
     const result = await orch.search("cafes", BBOX);
@@ -90,7 +90,7 @@ describe("(A) Overture absent — optionality guarantee", () => {
   });
 });
 
-describe("(B) Both registered — fusion", () => {
+describe("(B) Both registered: fusion", () => {
   it("starts augmentation with the base and looks up links before augmentation finishes", async () => {
     const base = Promise.withResolvers<PoiSearchResult[]>();
     const augment = Promise.withResolvers<PoiSearchResult[]>();
@@ -225,8 +225,8 @@ describe("(C3) Partial provider failures", () => {
   });
 });
 
-describe("(D) Link-table wiring — ctx.db integration", () => {
-  // OSM at 52.5100 — Overture at 52.5104 (~45m apart, beyond alwaysMergeM=25m).
+describe("(D) Link-table wiring: ctx.db integration", () => {
+  // OSM at 52.5100: Overture at 52.5104 (~45m apart, beyond alwaysMergeM=25m).
   // Names "HARMANS KFC #189" vs "Starbucks Coffee" have Dice << 0.8, so spatial matching
   // will NOT match. The link table entry forces the fuse.
   const dissimilarOsmProvider: PoiSearchProvider = {

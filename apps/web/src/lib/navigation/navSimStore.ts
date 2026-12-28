@@ -19,7 +19,7 @@ export const SIM_SPEED_PRESETS = [
   { key: "highway", mps: 33 },
 ] as const;
 
-/** Lateral offset (m) applied when the off-route toggle is on — trips reroute. */
+/** Lateral offset (m) applied when the off-route toggle is on: trips reroute. */
 const OFF_ROUTE_OFFSET_METERS = 60;
 
 interface NavSimState {

@@ -3,7 +3,7 @@
  * overlay strokes roads with, and the mapping from a route's live-traffic
  * delay to one of those bands.
  *
- * The hexes are map colours. They are deliberately NOT usable as text — the
+ * The hexes are map colours. They are deliberately NOT usable as text: the
  * lightest two fall well below the 4.5:1 AA floor on a white surface. Text
  * tones live as CSS custom properties (`--omx-traffic-*`) so light/dark
  * switching stays in CSS.
@@ -40,7 +40,7 @@ const MIN_DISPLAY_RATIO = 0.1;
  * Deliberately keyed on delay fraction rather than the overlay's `speed_ratio`:
  * a route-level speed ratio is diluted by every free-flowing kilometre, so a
  * ten-minute jam inside a ninety-minute drive lands near 0.89 and would read as
- * green. `freeFlow` is therefore not in the return type — below the threshold
+ * green. `freeFlow` is therefore not in the return type: below the threshold
  * the caller shows nothing at all, because a green ETA would imply we had
  * verified the route is clear when most segments carry no measurement.
  */

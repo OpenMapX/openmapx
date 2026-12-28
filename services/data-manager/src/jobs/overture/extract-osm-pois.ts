@@ -142,7 +142,7 @@ function sourceIdentity(feature: GeoJsonFeature): {
  * is unnamed, lacks a usable geometry, or has no parseable id. osmium
  * `--add-unique-id=type_id` emits ids like n123 / w123 / r123.
  *
- * Exported for testing only — internal helper used by `extractOsmPois`.
+ * Exported for testing only: internal helper used by `extractOsmPois`.
  */
 export function featureToOsmPoiRecord(feature: GeoJsonFeature): OsmPoiRecord | null {
   const props = Object.fromEntries(
@@ -291,7 +291,7 @@ export async function extractOsmPois(
 }
 
 /**
- * Exported for testing only — internal helper used by `extractOsmPois`.
+ * Exported for testing only: internal helper used by `extractOsmPois`.
  *
  * Computes a representative [lng, lat] point for non-Point geometries.
  * For LineString: mean of all coordinates.
@@ -343,7 +343,7 @@ export function deduplicateOsmPoiRecords(records: OsmPoiRecord[]): OsmPoiRecord[
 
 /**
  * Batch-inserts OSM POI records into the fresh staging table.
- * osm_id is BIGINT in the table; OsmPoiRecord.osmId is a numeric string — we
+ * osm_id is BIGINT in the table; OsmPoiRecord.osmId is a numeric string. We
  * parse it with parseInt and pass as a number so postgres-js can send it.
  * Osmium emits each OSM object once; a duplicate therefore fails the staged
  * extract instead of silently hiding a malformed snapshot.

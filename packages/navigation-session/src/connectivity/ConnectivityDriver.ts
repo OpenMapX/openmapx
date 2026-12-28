@@ -2,7 +2,7 @@
  * Connectivity as an *input*, never as authority.
  *
  * Losing the network does not end a session and does not delete a captured
- * route — that is the whole point of capturing one. All this reports is whether
+ * route: that is the whole point of capturing one. All this reports is whether
  * a request is worth attempting, and whether the page can be told it is offline.
  *
  * Reachability flaps constantly on a moving device: a tunnel, a lift, a cell

@@ -192,7 +192,7 @@ export function useVoiceSearch(
 
     // In installed PWAs on Android, SpeechRecognition.start() can fail with
     // `not-allowed` without ever prompting, whereas getUserMedia reliably raises
-    // the system mic prompt and grants access — so request (and immediately
+    // the system mic prompt and grants access, so request (and immediately
     // release) it first, then start recognition. The preflight is best-effort:
     // if getUserMedia is unavailable or rejected (e.g. blocked by a
     // Permissions-Policy in a context where Web Speech still works), fall through

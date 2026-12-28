@@ -165,7 +165,7 @@ describe("searchBrands", () => {
   });
 
   it("reports matchedOn: name for the display name even when an alias sorts first alphabetically", () => {
-    // "star" sorts before "star market" — the alphabetically-first matchName
+    // "star" sorts before "star market": the alphabetically-first matchName
     // here is an alias, not the canonical display name.
     const result = searchBrands(
       index([entry({ qid: "Q1", name: "Star Market", matchNames: ["star", "star market"] })]),
@@ -198,7 +198,7 @@ describe("searchBrands", () => {
   it("never lets a country match outrank a stronger text tier from a different country", () => {
     // Q1 is only a later-word match ("super star") but sits in the requested
     // country; Q2 is an exact match but in a different country. Text tier
-    // must decide first — country only breaks ties within the same tier.
+    // must decide first: country only breaks ties within the same tier.
     const result = searchBrands(
       index([
         entry({ qid: "Q1", name: "Super Star", countries: ["de"] }),

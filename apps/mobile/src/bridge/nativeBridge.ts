@@ -20,8 +20,8 @@ import { buildOutboundScript } from "./outboundScript";
 /**
  * The only inbound path from the web document.
  *
- * Every message runs the same gauntlet in the same order — origin, channel,
- * bounds, schema, dedupe, protocol, state — and any failure produces a stable
+ * Every message runs the same gauntlet in the same order (origin, channel,
+ * bounds, schema, dedupe, protocol, state) and any failure produces a stable
  * code and no side effect at all. Nothing here interprets a command; that is the
  * coordinator's job, reached only after a message has survived the whole list.
  */
@@ -187,8 +187,8 @@ export class NativeBridge {
   /**
    * Negotiates the version and answers with `native.hello`.
    *
-   * When the ranges do not overlap the shell still answers — with a null
-   * selection — so the page knows which side needs an update and keeps
+   * When the ranges do not overlap the shell still answers (with a null
+   * selection) so the page knows which side needs an update and keeps
    * browser navigation disabled.
    */
   private async handleHello(
@@ -242,7 +242,7 @@ export class NativeBridge {
         channelNonce: channel.nonce,
       },
       // The handshake reply is the one message that must go out before a
-      // handshake exists — including when negotiation failed.
+      // handshake exists, including when negotiation failed.
       { immediate: true, protocolVersion: selected ?? MOBILE_PROTOCOL_MAX },
       command.messageId,
     );
@@ -345,7 +345,7 @@ export class NativeBridge {
    * A superseded snapshot is replaced rather than queued behind its successor:
    * delivering a stale position after a reload would show the user where they
    * used to be, which is worse than showing nothing for one more tick. Under
-   * pressure the same rule decides what gets dropped — snapshots first, and a
+   * pressure the same rule decides what gets dropped: snapshots first, and a
    * queue of nothing but critical messages refuses new work rather than
    * discarding any of it.
    */

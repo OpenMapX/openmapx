@@ -71,8 +71,8 @@ function instantIn(zone: string, wallClock: string): number | null {
 /**
  * Turn user-supplied wall clocks into absolute instants and report every
  * contradiction that can be found without asking a router how long anything
- * takes. The anchor resolves in the zone of the end it names — `departAt` at the
- * origin, `arriveBy` at the destination — matching what a traveller means and
+ * takes. The anchor resolves in the zone of the end it names (`departAt` at the
+ * origin, `arriveBy` at the destination) matching what a traveller means and
  * what time-aware engines document.
  */
 export function resolveScheduleConstraints(input: ResolveScheduleInput): ResolvedSchedule {

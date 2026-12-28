@@ -60,7 +60,7 @@ import {
 import { pickCronExpression, pickOptInCronExpression } from "./utils/cron-expression.js";
 
 /**
- * Default cron expressions. The sync runs once daily at 03:00 UTC — late
+ * Default cron expressions. The sync runs once daily at 03:00 UTC: late
  * enough that European feed publishers have rolled their nightly bundles,
  * early enough that operators see the result before their morning. The
  * feed-proxy reload heartbeat fires every 15 minutes so a freshly-written
@@ -77,7 +77,7 @@ const TRANSITOUS_FEED_PROXY_RELOAD_CRON_DEFAULT = "*/15 * * * *";
  */
 const TRANSITOUS_STALENESS_CHECK_CRON_DEFAULT = "0 4 * * *";
 /**
- * Slow guard cron for the Valhalla traffic.tar extract. Daily at 05:00 UTC —
+ * Slow guard cron for the Valhalla traffic.tar extract. Daily at 05:00 UTC:
  * well past the 03:00 Transitous sync and any operator-triggered Overture/OSM
  * tile rebuild, so a same-day graph rebuild is caught before the next
  * request could hit a stale, edge-count-mismatched extract (see
@@ -87,7 +87,7 @@ const TRAFFIC_EXTRACT_CRON_DEFAULT = "0 5 * * *";
 /**
  * Live-speed writer cron: fetches the OpenConditions speed feed and pokes
  * the current values straight into `traffic.tar`'s mmapped records. Every 2
- * minutes — frequent enough that live speeds feel current. A tick that finds
+ * minutes: frequent enough that live speeds feel current. A tick that finds
  * the previous cycle still running is skipped.
  */
 const TRAFFIC_LIVE_CRON_DEFAULT = "*/2 * * * *";
@@ -95,7 +95,7 @@ const TRAFFIC_LIVE_CRON_DEFAULT = "*/2 * * * *";
  * Predicted-traffic bake cron: fetches OpenConditions' historical speed
  * profiles and bakes them into Valhalla's loose graph tiles, then rebuilds
  * the traffic.tar extract + way-to-edge map and restarts Valhalla. Weekly,
- * Monday 06:00 UTC — after the OpenConditions profile-derive job (Monday
+ * Monday 06:00 UTC, after the OpenConditions profile-derive job (Monday
  * 03:30) has had time to publish a fresh `segments/profiles.json`, and well
  * past the 05:00 daily extract-guard cron so the two rebuild chains don't
  * race the same `traffic.tar`/way-to-edge map. Unlike the every-2-minute live
@@ -170,7 +170,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * The entrypoint wires this to `fetchCoveredWayIds` (the same road-conditions
    * speed feed the writer consumes) when a road-conditions feed is installed; when
    * absent, the startup/guard way-to-edge refresh logs and skips rather than
-   * writing a map filtered down to nothing — the whole live-traffic chain then
+   * writing a map filtered down to nothing: the whole live-traffic chain then
    * stays disabled.
    */
   getCoveredWayIds?: () => Promise<Set<number>>;
@@ -184,7 +184,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * Base URL of the road-conditions feed (`GET {url}/segments/speed.csv`).
    * Defaults to the endpoint of the installed service that provides
    * `road-conditions-feed`; without one the live-traffic cron isn't scheduled
-   * at all — such a service is an optional community extension.
+   * at all, such a service is an optional community extension.
    */
   roadConditionsFeedUrl?: string;
   /**
@@ -202,7 +202,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   bakePredicted?: (deps: BakePredictedDeps) => Promise<BakePredictedResult>;
   /**
    * Override the auto-bump schedule. Auto-bump is OPT-IN: unlike the daily
-   * sync, an unset/empty value leaves it disabled — operators enable it
+   * sync, an unset/empty value leaves it disabled: operators enable it
    * explicitly with `TRANSITOUS_AUTO_BUMP_CRON`.
    */
   autoBumpCronExpression?: string;
@@ -260,7 +260,7 @@ export interface CronHandles extends CronJobs {
   /**
    * Run once at data-manager startup (before any job that depends on
    * traffic.tar existing, e.g. the live-speed writer cron below). Callers
-   * invoke this explicitly right after `setupCron` returns — it is not fired
+   * invoke this explicitly right after `setupCron` returns. It is not fired
    * by `setupCron` itself so construction stays side-effect-free for tests.
    */
   runTrafficExtractStartupNow: () => Promise<void>;
@@ -294,7 +294,7 @@ function asCronLogger(logger: FastifyBaseLogger | CronLogger): CronLogger {
   // FastifyBaseLogger expects `(obj, msg)` ordering; CronLogger uses `(msg, obj)`.
   // Both shapes are common so we normalise to a single call site here.
   if ("info" in logger && typeof (logger as CronLogger).info === "function") {
-    // Detect FastifyBaseLogger by the presence of `.child` — Pino-style.
+    // Detect FastifyBaseLogger by the presence of `.child`: Pino-style.
     const maybePino = logger as FastifyBaseLogger;
     if (typeof maybePino.child === "function") {
       return {
@@ -537,7 +537,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
 
   const runFeedProxyReload = async (): Promise<void> => {
     if (!existsSync(feedProxyConfPath)) {
-      // Feed-proxy isn't deployed yet (fresh stack) — nothing to do.
+      // Feed-proxy isn't deployed yet (fresh stack). Nothing to do.
       return;
     }
     let mtimeMs: number;
@@ -550,7 +550,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       return;
     }
     if (lastFeedProxyReloadAt !== null && mtimeMs <= lastFeedProxyReloadAt) {
-      // No change since last reload — heartbeat is a no-op.
+      // No change since last reload: heartbeat is a no-op.
       return;
     }
     try {
@@ -796,7 +796,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         try {
           const stale = await checkExtractStale();
           if (stale) {
-            // A stale extract doesn't fail soft — Valhalla throws mid-request
+            // A stale extract doesn't fail soft: Valhalla throws mid-request
             // when the traffic tile's directed_edge_count disagrees with the
             // graph tile, so rebuild eagerly rather than wait for a request to
             // surface it. `force` skips the redundant presence check: we
@@ -844,7 +844,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
 
   // Bakes OpenConditions' historical profiles into the loose graph tiles and
   // runs the full downstream rebuild chain (traffic.tar + way-to-edge map +
-  // Valhalla restart) itself — this cron just gates on configuration and logs
+  // Valhalla restart) itself: this cron just gates on configuration and logs
   // the result, mirroring the live-traffic cron's shape.
   const runTrafficPredicted = async (): Promise<void> => {
     if (!roadConditionsFeedUrl) {
@@ -1092,7 +1092,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     runTrafficPredictedNow: runTrafficPredicted,
     runAutoBumpNow: runAutoBump,
     // `activeJobId` is exposed indirectly through singleFlight.getInflight()
-    // for the shutdown helper — no need to surface it here.
+    // for the shutdown helper: no need to surface it here.
   };
 }
 

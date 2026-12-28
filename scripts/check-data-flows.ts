@@ -4,7 +4,7 @@
  * and a server-only source must not actually render media client-side.
  *
  * What it does, per integration under integrations/:
- *   1. Statically extracts the external hosts its runtime code contacts — both
+ *   1. Statically extracts the external hosts its runtime code contacts. Both
  *      from its own files AND from the shared `@openmapx/core` / `@openmapx/mobility-core`
  *      clients it imports (resolved through the barrel/subpath export maps and the
  *      intra-package relative-import graph, so e.g. importing `overpassQuerySafe`
@@ -12,8 +12,8 @@
  *   2. Normalizes every host to its registrable domain (eTLD+1) so cosmetic
  *      `api.`/`data.` subdomain differences don't flag.
  *   3. Diffs against the registrable domains declared in the manifest's
- *      `dataSources[].url`. Anything left over — minus a built-in allowlist of
- *      docs/license/own-infra hosts and a checked-in suppressions file — is an
+ *      `dataSources[].url`. Anything left over (minus a built-in allowlist of
+ *      docs/license/own-infra hosts and a checked-in suppressions file) is an
  *      undisclosed third-party data flow and fails the check.
  *   4. Media-exposure: flags a data source whose `endUserExposure` is "server-only"
  *      while the integration emits image/media URLs for a host that the API
@@ -122,7 +122,7 @@ const ALLOWED_DOMAINS = new Set([
   "overpass-api.de",
   "kumi.systems",
   // Disclosed controllers reached at a sibling host than the declared one (same
-  // org, same privacy policy — eTLD+1 can't see the relationship).
+  // org, same privacy policy: eTLD+1 can't see the relationship).
   "entur.io", // Entur AS API host (sources declare developer.entur.org)
   "transitous.org", // Transitous (sources declare api.transitous.org)
   "staticflickr.com", // Flickr CDN (declared as flickr.com; images go via the proxy)
@@ -149,7 +149,7 @@ interface Finding {
 }
 
 const HOST_RE = /\bhttps?:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)/gi;
-// Follow only *value* imports/exports when walking the shared-package graph — a
+// Follow only *value* imports/exports when walking the shared-package graph: a
 // `import type`/`export type` reaches no runtime host, and following it
 // over-attributes hosts to integrations that merely use a type.
 const REL_IMPORT_RE =
@@ -196,7 +196,7 @@ export function extractHosts(content: string): Set<string> {
   for (const m of src.matchAll(HOST_RE)) {
     const host = m[1]?.toLowerCase();
     if (!host) continue;
-    // Skip template-interpolated hosts — `https://www.x.${country}.com` captures a
+    // Skip template-interpolated hosts: `https://www.x.${country}.com` captures a
     // truncated "www.x" that isn't a real host (these are deep-link URL builders).
     const tail = src.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 2);
     if (/^\.?\$/.test(tail)) continue;
@@ -350,7 +350,7 @@ function sharedHostsForFile(
     const entryFiles: string[] = [];
 
     if (spec === pkg) {
-      // Barrel import — resolve each value symbol to its defining file.
+      // Barrel import: resolve each value symbol to its defining file.
       const symbols = (named ?? "")
         .split(",")
         .map((s) => s.trim())
@@ -361,7 +361,7 @@ function sharedHostsForFile(
         if (file) entryFiles.push(file);
       }
     } else {
-      // Subpath import — resolve via the exports map.
+      // Subpath import: resolve via the exports map.
       const subpath = `.${spec.slice(pkg.length)}`;
       const file = subpathFile(resolver.packageRoot, resolver.exportsMap, subpath);
       if (file) entryFiles.push(file);
@@ -419,7 +419,7 @@ function main(): void {
   // `--audit` lists, per integration, contacted hosts whose registrable domain is
   // already declared but whose exact host isn't the url/apiHost ("sibling" hosts).
   // These are covered by the eTLD+1 match, so adding apiHosts for them is optional
-  // documentation, not required — it confirms nothing necessary is missing.
+  // documentation, not required: it confirms nothing necessary is missing.
   const AUDIT = process.argv.includes("--audit");
   const resolvers = buildSharedResolvers();
   const proxyHosts = imageProxyAllowedHosts();

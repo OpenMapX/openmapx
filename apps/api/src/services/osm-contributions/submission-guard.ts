@@ -7,7 +7,7 @@
  * replays the original sanitized outcome instead of writing twice.
  *
  * Every key is an HMAC-SHA-256 digest under a server-only secret, and every
- * value holds only public result ids, trusted URLs and timestamps — no token,
+ * value holds only public result ids, trusted URLs and timestamps: no token,
  * comment, source detail, note text, tag, place name or coordinate.
  *
  * Redis is used when configured, with a bounded in-memory fallback so a single
@@ -256,7 +256,7 @@ export function createSubmissionGuard(deps: SubmissionGuardDeps): SubmissionGuar
       return JSON.parse(stored) as StoredOutcome;
     } catch {
       // A corrupt record is not a licence to double-write, but it is also
-      // not evidence of a prior success — the lock still has to be taken.
+      // not evidence of a prior success: the lock still has to be taken.
       return null;
     }
   }

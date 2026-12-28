@@ -88,10 +88,10 @@ async function installedBackendImportSpecifier(
 }
 
 // Cache-bust a built-in's dynamic import by the entry file's mtime+size so a
-// reload (`reloadIntegrations` — fired by extension install/update and credential
+// reload (`reloadIntegrations`: fired by extension install/update and credential
 // set/delete) picks up CHANGED backend code WITHOUT restarting the API. ESM
 // `import()` is keyed by URL and process-lifetime cached, so re-importing the
-// same file URL returns the stale module — which is why a store update of an
+// same file URL returns the stale module, which is why a store update of an
 // integration whose bundle path is unchanged otherwise silently keeps running
 // the old code until a restart.
 //
@@ -99,7 +99,7 @@ async function installedBackendImportSpecifier(
 // reuses the same URL → the cached module is returned, no new module is created;
 // only a CHANGED file mints a new URL → a fresh import. The cost is that ESM
 // modules are never garbage-collected, so each new URL leaks its (tiny,
-// self-contained) module graph for the process lifetime — but the leak is now
+// self-contained) module graph for the process lifetime, but the leak is now
 // bounded to one module per actual code change (reloads with no code change,
 // e.g. a credential rotation, reuse the cached URL and leak nothing), which over
 // a process lifetime is negligible and well worth not requiring a restart.

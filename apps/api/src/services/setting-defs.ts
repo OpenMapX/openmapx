@@ -38,7 +38,7 @@ export interface SettingDef {
   /**
    * Show this setting only when another setting in the same group has a
    * matching value. Evaluated client-side against the current local form
-   * state — lets a panel hide fields that don't apply to the current choice.
+   * state: lets a panel hide fields that don't apply to the current choice.
    */
   showWhen?: { key: string; equals: unknown | unknown[] };
   parse?: (raw: string) => unknown;
@@ -138,7 +138,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     type: "number",
     default: 8,
   },
-  // Email — shared field used by every provider.
+  // Email: shared field used by every provider.
   {
     group: "email",
     subgroup: "common",
@@ -423,7 +423,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     env: true,
     default: true,
   },
-  // Legal pages — facts published on /privacy that vary by hosting setup,
+  // Legal pages: facts published on /privacy that vary by hosting setup,
   // read by the public /legal-config endpoint that the privacy page fetches.
   {
     group: "legal",

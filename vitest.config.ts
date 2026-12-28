@@ -8,7 +8,7 @@ import { createRepoVitestAliases } from "./vitest.aliases";
 // (jsdom) for the Next.js app and the React-bound packages. Scope a run with
 // `pnpm test --project 'web*'` / `--project node`, or filter by path/name
 // (`pnpm vitest run <substring>`). There are intentionally no per-package
-// vitest configs — this file owns discovery for every workspace.
+// vitest configs: this file owns discovery for every workspace.
 const alias = createRepoVitestAliases(__dirname);
 
 // Shared by both projects: workspace import aliases + global test APIs, plus the
@@ -22,7 +22,7 @@ const shared = {
   test: {
     globals: true,
     // 5s (the default) is too tight under full-suite CPU saturation for the
-    // legitimately slow tests — real crypto KDFs (mangrove-react keypair
+    // legitimately slow tests: real crypto KDFs (mangrove-react keypair
     // decrypt) and the conformance test's 84 per-integration dynamic imports.
     // 15s keeps headroom while still catching a genuine hang.
     testTimeout: 15_000,
@@ -139,7 +139,7 @@ export default defineConfig({
             "services/valhalla/**/*.test.ts",
             "services/brouter/**/*.test.ts",
           ],
-          // jsdom-owned paths run in the `web` project below — exclude here so
+          // jsdom-owned paths run in the `web` project below: exclude here so
           // they don't run twice.
           exclude: [
             "**/node_modules/**",

@@ -22,7 +22,7 @@ import { decryptHandoffToken, encryptHandoffToken } from "./mobileAuthHandoffCry
  * **Single use, enforced by the database.** Consumption is a conditional UPDATE
  * that only matches an unconsumed, unexpired row. Two racing redemptions of the
  * same code therefore produce exactly one winner, because the loser's UPDATE
- * matches nothing — no read-then-write, no advisory lock, no window.
+ * matches nothing: no read-then-write, no advisory lock, no window.
  *
  * **Uniform failures.** Every rejection returns the same shape. A caller must
  * not be able to tell "no such code" from "wrong verifier" from "already used":
@@ -179,7 +179,7 @@ export class MobileAuthHandoffService {
     const hash = hashCallbackCode(input.callbackCode);
 
     // One conditional UPDATE. Two racing redemptions produce one winner because
-    // the loser's WHERE no longer matches — there is no read-then-write window
+    // the loser's WHERE no longer matches: there is no read-then-write window
     // for them to both pass through.
     const consumed = await this.db
       .update(mobileAuthHandoff)

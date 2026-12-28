@@ -26,9 +26,9 @@ export type {
 } from "@openmapx/core";
 
 /**
- * Pluggable "road conditions" capability. Multiple integrations implement this
- * — installed road-conditions providers, or live third-party APIs
- * (TomTom/HERE/Waze) — and the first-party
+ * Pluggable "road conditions" capability. Multiple integrations implement this:
+ * installed road-conditions providers, or live third-party APIs
+ * (TomTom/HERE/Waze), and the first-party
  * `road-conditions` orchestrator merges them behind one `/events` route consumed
  * by both the map overlay and turn-by-turn navigation.
  *

@@ -3,14 +3,14 @@
  * Translation health checker for OpenMapX.
  *
  * Checks:
- *  1. Key consistency  — keys in en.json missing from other locales and vice versa
- *  2. Unused keys      — keys defined in JSON but never referenced in source
- *  3. Missing keys     — keys referenced in source but not defined in JSON
- *  4. Duplicate values — same English text mapped to multiple keys (info only)
- *  5. Empty values     — keys whose value is an empty string
- *  6. Placeholder consistency — ICU variable names that differ between locales
- *  7. Dots between facts — "a · b", in every catalog above
- *  8. Form of address — German texts say "du", in every catalog above
+ *  1. Key consistency: keys in en.json missing from other locales and vice versa
+ *  2. Unused keys: keys defined in JSON but never referenced in source
+ *  3. Missing keys: keys referenced in source but not defined in JSON
+ *  4. Duplicate values: same English text mapped to multiple keys (info only)
+ *  5. Empty values: keys whose value is an empty string
+ *  6. Placeholder consistency: ICU variable names that differ between locales
+ *  7. Dots between facts: "a · b", in every catalog above
+ *  8. Form of address: German texts say "du", in every catalog above
  *
  * Usage:
  *   pnpm check-translations
@@ -18,7 +18,7 @@
  *
  * Limitations:
  *   Dynamic key references (e.g. t(variable) or t(`prefix.${dynamic}`)) can't be
- *   detected statically. Keys only used dynamically will show as UNUSED — review
+ *   detected statically. Keys only used dynamically will show as UNUSED: review
  *   these manually rather than blindly deleting them.
  */
 
@@ -47,7 +47,7 @@ const SRC_DIRS = [
   join(REPO_ROOT, "apps", "web", "src"),
   join(REPO_ROOT, "apps", "api", "src"),
   // The mobile shell and the headless navigation engine read these catalogs
-  // directly — they have no next-intl runtime — so their sources must be
+  // directly (they have no next-intl runtime) so their sources must be
   // scanned for key usage too, as must this package's own ICU cue formatter.
   join(REPO_ROOT, "apps", "mobile", "src"),
   join(REPO_ROOT, "packages", "core", "src", "navigation"),
@@ -297,7 +297,7 @@ function main() {
       parityTargets.push({ label: entry, dir: stringsDir });
     }
   } catch {
-    // integrations dir missing — skip
+    // integrations dir missing: skip
   }
 
   let extraParityOk = true;
@@ -414,7 +414,7 @@ function main() {
       }
     }
 
-    // react-i18next: const { t } = useTranslation() — uses flat dotted keys like t("ns.key")
+    // react-i18next: const { t } = useTranslation(): uses flat dotted keys like t("ns.key")
     const i18nextPattern = /\{\s*t\s*\}\s*=\s*useTranslation\(\)/;
     if (i18nextPattern.test(content)) {
       // String literal calls: t("ns.key")
@@ -451,11 +451,11 @@ function main() {
         const labelKey = manifest.frontend?.layerSelector?.labelKey;
         if (labelKey) usedKeys.add(`layers.${labelKey}`);
       } catch {
-        // no manifest or unreadable — skip
+        // no manifest or unreadable: skip
       }
     }
   } catch {
-    // integrations dir doesn't exist — skip
+    // integrations dir doesn't exist: skip
   }
 
   // Derive dynamic keys: $-prefixed entity names + namespaces using slice(1) convention

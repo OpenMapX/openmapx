@@ -60,7 +60,7 @@ const TZ_LABEL_LAYER_ID = "sun-time-tz-label";
 const TZ_MAX_ZOOM = 8;
 
 // The tint identifies "what zone am I in", which only matters once it reads
-// through every other area overlay — not just the ambient terminator shading
+// through every other area overlay, not just the ambient terminator shading
 // reserved at BAND_ORDER_BASE. 20/25/16 are each one above the current highest
 // declared order in their slot (area-overlays/overlay-lines/overlay-markers);
 // see layerStack.test.ts for the repo-wide collision guard these have to clear.
@@ -238,7 +238,7 @@ export default function SunTimeLayer() {
   // dependency, so a clock tick can never refire this. Uses the bridge's
   // latest-wins request instead of a hand-rolled cancelled flag: `isLatest()`
   // stays true after the sub-toggle (or the whole overlay) turns off mid-fetch
-  // — only a newer request or unmount flips it — so `tzLoading` still gets
+  // (only a newer request or unmount flips it) so `tzLoading` still gets
   // reset instead of sticking on forever with the legend's progress bar.
   useEffect(() => {
     if (!tzActive || zones) return;
@@ -273,7 +273,7 @@ export default function SunTimeLayer() {
 
   // The legend can be showing a clock (panelOpen) even while the shading
   // itself is hidden or switched off, so the tick has to keep the store's
-  // `nowMs` current for either surface — not just for this layer's own paint.
+  // `nowMs` current for either surface, not just for this layer's own paint.
   // `tzActive` also needs it: without a running clock, zone offsets freeze at
   // whatever `nowMs` held when the store was created instead of rolling over
   // the next hour or DST boundary.
@@ -309,7 +309,7 @@ export default function SunTimeLayer() {
 
   // Cheap per-tick fingerprint of every zone's resolved offset. This recomputes
   // on every 60s clock tick (an Intl offset lookup per zone), but it only
-  // changes at an hour or DST boundary — which is what lets `decoratedZones`
+  // changes at an hour or DST boundary, which is what lets `decoratedZones`
   // below skip rebuilding and re-serializing the whole ~1.3 MB decorated
   // FeatureCollection (a MapLibre worker reparse on setData) on every tick
   // that doesn't actually change anything on the map.
@@ -325,7 +325,7 @@ export default function SunTimeLayer() {
 
   // `instant` has to stay a real dependency below (it's used to build `at`),
   // but the cache keyed on `zoneOffsetSignature` returns the previous result
-  // object — same identity — whenever a tick didn't change any zone's offset,
+  // object (same identity) whenever a tick didn't change any zone's offset,
   // so the layer group sees the same `data` reference and skips the source update.
   const decoratedZonesCache = useRef<{
     zones: TimeZoneFeatureCollection | null;
@@ -344,7 +344,7 @@ export default function SunTimeLayer() {
       type: "FeatureCollection",
       // tzOffsetMinutes/tzOffsetLabel return null for a zone id the platform
       // doesn't recognise. The vendored file is validated at generation time,
-      // so this shouldn't fire — but a stale id must drop that one polygon,
+      // so this shouldn't fire, but a stale id must drop that one polygon,
       // not poison the whole layer with a NaN hue and an invalid hsl() color.
       features: zones.features.flatMap((feature) => {
         const offsetMinutes = tzOffsetMinutes(at, feature.properties.tzid);

@@ -6,23 +6,23 @@
  *
  * Classes describe data-freshness expectations, not API endpoints:
  *
- * - STATIC_ARCHIVE   — feed shapes, route geometry, archival lookups; safe to
+ * - STATIC_ARCHIVE: feed shapes, route geometry, archival lookups; safe to
  *   cache for a day.
- * - PLACE_LINK       — place ↔ stop linking (very stable once derived).
- * - CATALOG_REFRESH  — periodic catalog / registry pulls (transport-apis,
+ * - PLACE_LINK: place ↔ stop linking (very stable once derived).
+ * - CATALOG_REFRESH: periodic catalog / registry pulls (transport-apis,
  *   data-source filters, EV reference lookups); refresh every ~48h.
- * - REFERENCE_DATA   — slowly-changing reference tables (winter-sports
+ * - REFERENCE_DATA: slowly-changing reference tables (winter-sports
  *   resorts, hiking shelters, EV charging stations search results, etc.);
  *   refresh every ~6h.
- * - SCHEDULE         — published timetables, stops, routes (recompute hourly).
- * - CATEGORY_SEARCH  — POI / category search caches (Overpass etc.); refresh
+ * - SCHEDULE: published timetables, stops, routes (recompute hourly).
+ * - CATEGORY_SEARCH: POI / category search caches (Overpass etc.); refresh
  *   every ~30 min.
- * - SHORT_LIVED      — per-place derived lookups, trip plans, facility lists
+ * - SHORT_LIVED: per-place derived lookups, trip plans, facility lists
  *   keyed by stop; refresh every ~5 min.
- * - VEHICLE_STATUS   — GBFS station_status, free-floating vehicles (refresh
+ * - VEHICLE_STATUS: GBFS station_status, free-floating vehicles (refresh
  *   every ~2 min).
- * - REALTIME_WARM    — alerts, arrivals (refresh ~1 min).
- * - REALTIME_HOT     — live departures, vehicle positions (refresh ~30s).
+ * - REALTIME_WARM: alerts, arrivals (refresh ~1 min).
+ * - REALTIME_HOT: live departures, vehicle positions (refresh ~30s).
  */
 export const TTL = {
   STATIC_ARCHIVE: 24 * 3600,

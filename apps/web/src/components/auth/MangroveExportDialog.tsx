@@ -45,7 +45,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   if (!open && revealed) setRevealed(false);
 
   // Decorated with the `alg`/`ext`/`key_ops`/`metadata` fields that
-  // mangrove.reviews' importer requires — otherwise they reject the JWK
+  // mangrove.reviews' importer requires, otherwise they reject the JWK
   // with "does not contain the required metadata field".
   const exportJwk = privateJwk ? toMangroveExportJwk(privateJwk) : null;
   const jwkDisplay = exportJwk ? JSON.stringify(exportJwk, null, 2) : "";
@@ -104,7 +104,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
               }}
             >
               {/* Blur is applied only to this inner content box. The toggle
-                  button is a sibling (not a child) so it stays crisp — CSS
+                  button is a sibling (not a child) so it stays crisp: CSS
                   filters cascade into descendants and there's no escape. */}
               <Box
                 sx={{

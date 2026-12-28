@@ -2,8 +2,8 @@
  * One queue, one task at a time, in submission order.
  *
  * Web commands and location callbacks arrive on independent schedules and both
- * mutate the same session. Serialising them here — rather than relying on each
- * caller to be careful — is what makes the repository's compare-and-swap a
+ * mutate the same session. Serialising them here (rather than relying on each
+ * caller to be careful) is what makes the repository's compare-and-swap a
  * backstop instead of the primary defence.
  */
 export class SerialExecutor {

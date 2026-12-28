@@ -4,7 +4,7 @@ const DEFAULT_MAX_ENTRIES = 256;
  * Small bounded cache keyed by string and scoped to the active constructor
  * reference (e.g. `Intl.DateTimeFormat`) so tests that temporarily replace
  * `Intl.*` with a stub never observe stale instances from the real constructor.
- * Callers only store successfully constructed values — never cache errors.
+ * Callers only store successfully constructed values, never cache errors.
  */
 export interface BoundedIntlCache<T, Ctor> {
   get(ctor: Ctor, key: string): T | undefined;

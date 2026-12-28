@@ -13,7 +13,7 @@ const REFUSAL_KEYS = {
 export type AlignRefusalKey = (typeof REFUSAL_KEYS)[keyof typeof REFUSAL_KEYS];
 
 /**
- * What to tell the user about an align request, or null when the map rotated —
+ * What to tell the user about an align request, or null when the map rotated:
  * a rotation is self-evident on screen, and nothing moving needs a reason.
  */
 export function alignRefusalKey(status: StreetGridAlignment["status"]): AlignRefusalKey | null {
@@ -38,7 +38,7 @@ function emit(): void {
 
 /**
  * Publishes the outcome of an align request for the map chrome to surface,
- * wherever the request came from — the on-map control, the command palette.
+ * wherever the request came from: the on-map control, the command palette.
  */
 export function announceAlign(text: string): void {
   announcement = { text, seq: (announcement?.seq ?? 0) + 1 };
@@ -56,7 +56,7 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
     // The channel outlives any one component. An unread message left behind
-    // would be replayed by the next mount — a toast, and an announcement, about
+    // would be replayed by the next mount: a toast, and an announcement, about
     // a map interaction that is no longer on screen.
     if (listeners.size === 0) announcement = null;
   };

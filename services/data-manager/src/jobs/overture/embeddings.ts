@@ -221,7 +221,7 @@ export async function embedUncached(
 
 /**
  * Ensures the embedding model is available in Ollama by pulling it.
- * Uses `{ model, stream: false }` — NOT `{ name }`.
+ * Uses `{ model, stream: false }`: NOT `{ name }`.
  */
 export async function ensureEmbeddingModel(
   model: string,

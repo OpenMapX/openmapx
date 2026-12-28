@@ -81,7 +81,7 @@ function renderNavigationView() {
 }
 
 /**
- * Whether a wake lock is currently being held — `false` covers both "called
+ * Whether a wake lock is currently being held: `false` covers both "called
  * with false" and "never called at all" (idle and transit navigation do not
  * mount the runtime that calls `useWakeLock` here).
  */
@@ -89,7 +89,7 @@ function wakeLockHeld(): boolean {
   return (requestWakeLock.mock.calls.at(-1)?.[0] as boolean | undefined) ?? false;
 }
 
-describe("NavigationView — wake lock follows live navigation status", () => {
+describe("NavigationView: wake lock follows live navigation status", () => {
   beforeEach(() => {
     requestWakeLock.mockClear();
     useNavigationStore.getState().clearTrip();
@@ -101,7 +101,7 @@ describe("NavigationView — wake lock follows live navigation status", () => {
     useNavigationStore.getState().clearTrip();
   });
 
-  it("releases the wake lock on arrival — the arrival card stays, but live sensors and rendering are done", () => {
+  it("releases the wake lock on arrival: the arrival card stays, but live sensors and rendering are done", () => {
     renderNavigationView();
     expect(wakeLockHeld()).toBe(false);
     act(() => showGroundTrip(route));

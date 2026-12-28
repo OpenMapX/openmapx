@@ -11,8 +11,8 @@ import type {
  * A bus stop is the length of a bus; a station platform can be 400 m long and
  * GPS under its roof is poor. Deciding "the rider is at the stop" by distance to
  * one coordinate fails both. This module answers it against the stop's real
- * shape — the platform, else the whole stop place, else a circle sized for the
- * mode — widened by the fix's own accuracy.
+ * shape: the platform, else the whole stop place, else a circle sized for the
+ * mode: widened by the fix's own accuracy.
  */
 
 type LngLat = [number, number];
@@ -173,7 +173,7 @@ export type TransitStopAreaIndex = Readonly<Record<string, TransitStopArea | und
 /**
  * Which stop area a trip's place needs: its stop id and platform together. A
  * station-level id names every platform of the station, so the train a rider
- * arrives on and the one they change to share it — but not their areas.
+ * arrives on and the one they change to share it, but not their areas.
  */
 export function transitStopAreaKey(place: {
   stopId?: string;
@@ -201,7 +201,7 @@ function placePoint(place: { lat: number; lng: number }): LngLat {
 
 /**
  * The most specific known area for a stop, skipping any that already contains
- * `mustStartOutside` — reaching an area you started in proves nothing, which is
+ * `mustStartOutside`: reaching an area you started in proves nothing, which is
  * exactly a transfer between two platforms of one station.
  */
 function stopTarget(

@@ -326,7 +326,7 @@ it("filters conflation candidates to open/null operating_status and skips empty 
   expect(placeQuery).toContain("h3_r8 = ANY($1::BIGINT[])");
 });
 
-describe("scoreLinkCandidates — differential parity and edge cases", () => {
+describe("scoreLinkCandidates: differential parity and edge cases", () => {
   async function referenceScoreLinkCandidates(
     places: OverturePlacePoint[],
     osmPois: OsmPoiPoint[],

@@ -1,6 +1,6 @@
 import type { LngLat } from "../types/geometry";
 
-// Open Location Code (Plus Codes) — open standard by Google, no API key required.
+// Open Location Code (Plus Codes): open standard by Google, no API key required.
 // Spec: https://github.com/google/open-location-code/blob/main/docs/specification.md
 
 const ALPHABET = "23456789CFGHJMPQRVWX";
@@ -146,7 +146,7 @@ export function decodeShortPlusCode(code: string, refLngLat: LngLat): LngLat | n
 
 /**
  * Attempts to parse user input as a Plus Code and returns the decoded location.
- * Handles full codes and short codes without a city name — the latter uses
+ * Handles full codes and short codes without a city name: the latter uses
  * `refLngLat` (map center) as the area reference.
  * For short codes WITH a city name, use `detectShortPlusCodeCity` + `decodeShortPlusCode`.
  */

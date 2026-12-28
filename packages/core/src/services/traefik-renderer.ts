@@ -5,7 +5,7 @@ import type { ServiceManifest } from "./types";
 // Generated Traefik dynamic (file-provider) configuration.
 //
 // Traefik previously discovered routes by reading the Docker socket, which gave
-// the reverse proxy — an internet-facing component — full host authority. It now
+// the reverse proxy (an internet-facing component) full host authority. It now
 // reads a generated file instead. The file is produced from the same validated,
 // enabled, first-party manifests the Compose renderer uses, so the routing
 // surface is identical while the socket is gone.
@@ -89,7 +89,7 @@ export function renderTraefikServiceConfiguration(
 
   // Additional routes each get their own router but share the one backend, so a
   // service exposing both `/api/*` and `/health` still hits a single container
-  // port — the same behaviour the labels produced.
+  // port: the same behaviour the labels produced.
   const additionalRoutes = proxy.additionalRoutes ?? [];
   for (let index = 0; index < additionalRoutes.length; index += 1) {
     const route = additionalRoutes[index];

@@ -11,7 +11,7 @@ import {
  *
  * The probe exists to prove one thing: a globally-registered TaskManager
  * callback can commit to SQLite while the app is backgrounded. It therefore
- * stores counters, timestamps and coarse accuracy buckets — never coordinates.
+ * stores counters, timestamps and coarse accuracy buckets, never coordinates.
  * That restriction is enforced by the schema, which has no latitude/longitude
  * column, and asserted by tests.
  */
@@ -109,7 +109,7 @@ export class FeasibilityRepository {
   /**
    * Applies a change inside one exclusive transaction, so a process killed
    * mid-callback leaves either the complete previous state or the complete new
-   * one — never a half-counted batch.
+   * one, never a half-counted batch.
    */
   async commit(
     mutate: (current: FeasibilityProbeState) => FeasibilityProbeState,

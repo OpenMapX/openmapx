@@ -53,7 +53,7 @@ function isElectric(powertrain: VehiclePowertrain): boolean {
   return powertrain === "electric" || powertrain === "plugin_hybrid";
 }
 
-/** `kindCar`, `powertrainPluginHybrid` — the locale keys are camel-cased suffixes. */
+/** `kindCar`, `powertrainPluginHybrid`: the locale keys are camel-cased suffixes. */
 function labelKey(prefix: string, value: string): string {
   const camel = value
     .split("_")

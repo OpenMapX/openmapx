@@ -16,7 +16,7 @@ import type { DeliveryProvider, DeliveryProviderConfig, DeliveryQuery } from "./
 const RESOLVE_TTL = 7 * 24 * 60 * 60;
 /**
  * Cache "not on this platform" too, but for a shorter window so a restaurant
- * that later appears still gets picked up — and so a single miss doesn't re-run
+ * that later appears still gets picked up, and so a single miss doesn't re-run
  * the (slow) platform resolve on every subsequent hand-off.
  */
 const RESOLVE_NEGATIVE_TTL = 24 * 60 * 60;
@@ -67,7 +67,7 @@ export function setup(ctx: IntegrationContext): void {
 
   /**
    * Resolve the destination URL: try the provider's async `resolve` first (a
-   * precise restaurant page, cached — including cached negatives), falling back
+   * precise restaurant page, cached, including cached negatives), falling back
    * to the synchronous `build` deep link. Resolution failures never break the
    * hand-off.
    */

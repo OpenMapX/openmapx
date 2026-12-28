@@ -31,7 +31,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 // RoadConditionsLayer now mounts RouteConditionsLayer as a child. That layer
 // calls useDrawnDirectionsRoutes, which reaches into TanStack Query hooks this
-// suite has no QueryClientProvider for — mock it out with an empty route so it
+// suite has no QueryClientProvider for: mock it out with an empty route so it
 // stays inert here; its own behavior is covered by route-layer.test.tsx.
 vi.mock("@/integration-api/map/useDrawnDirectionsRoutes", () => ({
   useDrawnDirectionsRoutes: () => ({
@@ -731,7 +731,7 @@ describe("road-condition display grouping", () => {
 describe("RoadConditionsLayer viewport scheduler", () => {
   // Mirrors VIEWPORT_FRESHNESS_DEADLINE_MS / VIEWPORT_PADDING_FACTOR in
   // ../map-layer.tsx (the server's `/events` cache TTL, and the padding
-  // factor documented there). Not imported — those constants are
+  // factor documented there). Not imported. Those constants are
   // intentionally private to the module under test.
   const FRESHNESS_DEADLINE_MS = 60_000;
   const BASE_BOX = { west: 10, south: 45, east: 11, north: 46 };
@@ -834,7 +834,7 @@ describe("RoadConditionsLayer viewport scheduler", () => {
     // 60 moveend events/second for a simulated minute of continuous,
     // in-bounds camera motion (a followed navigation camera). The scheduler
     // throttles evaluations to at most one per 5s, so ~60s of continuous
-    // motion is ~12-13 evaluations — each reads getBounds() exactly once,
+    // motion is ~12-13 evaluations: each reads getBounds() exactly once,
     // and since the viewport never left the padded last-fetched bbox, none
     // of them fetch. 3600 raw `moveend` events must not translate into
     // anything close to 3600 of any of this.
@@ -891,7 +891,7 @@ describe("RoadConditionsLayer viewport scheduler", () => {
     });
     await flush(6000); // let any evaluation the burst scheduled actually run
 
-    // Only the freshness deadline should still be armed — a repeating 5s
+    // Only the freshness deadline should still be armed: a repeating 5s
     // evaluation timer must not survive motion stopping.
     expect(vi.getTimerCount()).toBe(1);
   });

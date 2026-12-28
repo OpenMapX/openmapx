@@ -14,7 +14,7 @@ import {
 import { spawnWithBufferedLogs } from "../spawn";
 
 /**
- * Gate E — untrusted acquisition (Tracks 7, 13, 14).
+ * Gate E: untrusted acquisition (Tracks 7, 13, 14).
  *
  * Every acquisition path that reaches untrusted bytes must be bounded by a
  * deadline, must kill only its own isolated worker, and must leave no temporary
@@ -35,7 +35,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
 });
 
-describe("Gate E — untrusted acquisition", () => {
+describe("Gate E: untrusted acquisition", () => {
   it("declares every clone budget as a named, testable constant", () => {
     expect(GIT_CLONE_TIMEOUT_MS).toBe(120_000);
     expect(GIT_CLONE_MAX_ENTRIES).toBe(25_000);

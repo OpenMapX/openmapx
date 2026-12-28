@@ -5,12 +5,12 @@ import { useSunTimeStore } from "../store";
 
 let fake: FakeMap;
 
-// The real useMap() hands out a `useRef` — one stable object across every
+// The real useMap() hands out a `useRef`. One stable object across every
 // render of the caller. A fresh `{ current: fake.map }` literal per call (the
 // obvious mock) breaks that contract: the sync effect's dependency array
 // would see a "new" mapRef on every re-render and tear the whole layer down
 // and rebuild it, independent of whether `active`/`tzActive` actually
-// changed — masking exactly the kind of redundant-rebuild regression the
+// changed: masking exactly the kind of redundant-rebuild regression the
 // "skips re-publishing" test below exists to catch.
 const mapRefBox: { current: FakeMap["map"] | null } = { current: null };
 
@@ -165,7 +165,7 @@ describe("SunTimeLayer", () => {
 
     // The retained payload replays through a bridge-internal microtask (see
     // useGeoJsonSourceDataBridge.test.tsx), which a synchronous act() does not
-    // drain — flush it before asserting nothing was lost.
+    // drain: flush it before asserting nothing was lost.
     act(() => {
       fake.map.setStyle({} as never);
     });
@@ -312,7 +312,7 @@ describe("SunTimeLayer lifecycle teardown", () => {
       expect(fake.state.layers.has(id)).toBe(false);
     }
     expect(fake.state.sources.has(TZ_SOURCE_ID)).toBe(false);
-    // Not vi.unstubAllGlobals() — see the same note above. The top-level
+    // Not vi.unstubAllGlobals(): see the same note above. The top-level
     // afterEach resets showTimeZones.
   });
 
@@ -424,7 +424,7 @@ describe("SunTimeLayer time zones", () => {
     });
     const setDataCountBefore = fake.state.counts.setData.get(TZ_SOURCE_ID) ?? 0;
 
-    // One minute later, same day — Europe/Berlin stays at UTC+2 throughout, so
+    // One minute later, same day: Europe/Berlin stays at UTC+2 throughout, so
     // rebuilding and re-publishing the ~1.3 MB decorated FeatureCollection for
     // this tick would be pure waste.
     act(() => {
@@ -484,7 +484,7 @@ describe("SunTimeLayer time zones", () => {
 
     await vi.waitFor(() => expect(useSunTimeStore.getState().tzLoading).toBe(true));
 
-    // Turning the sub-toggle off leaves the fetch itself in flight — only the
+    // Turning the sub-toggle off leaves the fetch itself in flight, only the
     // component's interest in its result is gone. A hand-rolled cancelled
     // flag would make the `finally` below skip the reset and leave the
     // legend's progress bar spinning forever.

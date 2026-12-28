@@ -16,17 +16,17 @@ import { safeEqual } from "../utils/safe-equal.js";
 import { registerDataManagerAdminRoute } from "./data-manager-admin-contract.js";
 
 /**
- * `/api/data-manager/transit/*` — operator-facing surface for the self-hosted
+ * `/api/data-manager/transit/*`: operator-facing surface for the self-hosted
  * Transitous pipeline. Reads pull straight from Postgres (the data-manager
  * writes job + feed_state rows during the pipeline), while mutations proxy to
  * the data-manager because it owns the in-process inflight lock + cron state.
  *
  * Auth model:
- *   - Reads (`GET /state`, `/feeds`, `/jobs[/:id]`) — admin session OR bearer
+ *   - Reads (`GET /state`, `/feeds`, `/jobs[/:id]`): admin session OR bearer
  *     token (the API's own data-manager token, which the data-manager also
  *     presents when it calls back).
- *   - `POST /sync`, `POST /restart-motis` — same dual auth.
- *   - `POST /bump-transitous-ref` — admin session only. Bumps are human
+ *   - `POST /sync`, `POST /restart-motis`: same dual auth.
+ *   - `POST /bump-transitous-ref`: admin session only. Bumps are human
  *     decisions that must be attributable to a logged-in operator, never a
  *     CI runner with a long-lived token.
  */
@@ -484,7 +484,7 @@ export async function dataManagerRoute(app: FastifyInstance): Promise<void> {
     app,
     "postApiDataManagerTransitBumpTransitousRef",
     async (req, reply) => {
-      // Admin-session-only — bumps are explicit human decisions that need
+      // Admin-session-only: bumps are explicit human decisions that need
       // an audit trail. A service token would let a leaked CI credential
       // bump the catalog without anyone noticing.
       const auth = await authenticateDataManager(req);

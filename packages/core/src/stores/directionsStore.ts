@@ -112,12 +112,12 @@ export interface DirectionsState {
    * OSRM/Valhalla); `transit` is served by the transit orchestrator
    * (`integrations/transit/*` → MOTIS). These paths share no code or types.
    * MOTIS street routing must only ever reach the app inside transit
-   * `TripLeg` access legs (intermodal first/last-mile) — never wire MOTIS into
+   * `TripLeg` access legs (intermodal first/last-mile), never wire MOTIS into
    * the `/directions` chain.
    */
   mode: TravelMode;
   /**
-   * EV trip-planning mode. Deliberately NOT folded into `mode` — `"ev"` is not
+   * EV trip-planning mode. Deliberately NOT folded into `mode`: `"ev"` is not
    * a `TravelMode` (that would ripple through the transit/flying guards in
    * `parseTravelMode` and every routing engine). Toggling EV mode leaves
    * `mode` at `"driving"` so the map/base plumbing still sees a driving route;
@@ -128,7 +128,7 @@ export interface DirectionsState {
   /**
    * Trip-level time selection, shared by the ground and transit flows. It lives
    * here rather than in the panel because the map's independent directions
-   * query has to build the same request — otherwise the two split the cache and
+   * query has to build the same request, otherwise the two split the cache and
    * draw different routes.
    */
   timeMode: "now" | "depart" | "arrive";
@@ -141,7 +141,7 @@ export interface DirectionsState {
   evAmbientTempC: number | null;
   /**
    * Transient one-shot override for the "no-allowed-network" recovery
-   * action ("route without the network restriction") — forces the next EV
+   * action ("route without the network restriction"): forces the next EV
    * request's `exclusiveNetworks` to `false` regardless of the persisted
    * setting. Lives here (not component state) so the panel's plan card and
    * the map's independent `useEvDirections` query (RouteLayer) stay in sync.
@@ -222,7 +222,7 @@ export interface DirectionsState {
   setWaypointSchedule: (index: number, schedule: WaypointSchedule | null) => void;
   /**
    * Reorder waypoints by original index, moving each waypoint object whole so
-   * its schedule travels with it. Returns false — leaving the order untouched —
+   * its schedule travels with it. Returns false (leaving the order untouched)
    * when a time window is set, because reordering could break an appointment.
    */
   applyWaypointOrder: (order: number[]) => boolean;
@@ -627,7 +627,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         update({ isEvMode });
         return;
       }
-      // EV re-routing only supports origin + destination (see ev-plan.ts) —
+      // EV re-routing only supports origin + destination (see ev-plan.ts):
       // drop any intermediate waypoints picked up before switching into EV mode.
       const wps = get().waypoints;
       const origin = wps[0];

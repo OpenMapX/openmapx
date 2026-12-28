@@ -10,7 +10,7 @@ import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 /**
  * The blocked-location / coasting / weak-GPS / off-the-track / awaiting-first-fix notice. `awaitingFix` depends
  * on `status` and `progress`, so this subscribes to them directly rather than
- * taking them as props from a cold parent — otherwise every fix that arrives
+ * taking them as props from a cold parent, otherwise every fix that arrives
  * (clearing `awaitingFix`, or simply refreshing an already-null `progress`)
  * would have to re-render that parent too. It selects the derived boolean
  * itself, not the `progress` object: `progress` is a brand-new object on

@@ -5,7 +5,7 @@
  * feature flags and the live account state, validates and version-checks
  * *before* a changeset exists, sends exactly one element update, and closes the
  * changeset in `finally` once its id is known. A lost response is never retried
- * blindly — it is reconciled against the live element and the known changeset.
+ * blindly: it is reconciled against the live element and the known changeset.
  */
 import type {
   OsmCategorySearchQuery,

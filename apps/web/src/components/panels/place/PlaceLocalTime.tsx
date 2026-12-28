@@ -24,7 +24,7 @@ function formatLead(t: (key: string, values?: Record<string, string>) => string,
 
 /**
  * Local clock for a place, shown only when its zone differs from the
- * viewer's — a place around the corner adds no row. `timeZoneAt` is a
+ * viewer's: a place around the corner adds no row. `timeZoneAt` is a
  * synchronous point-in-polygon lookup, so there is no loading state.
  */
 export function PlaceLocalTime({ lat, lng }: Props) {
@@ -42,7 +42,7 @@ export function PlaceLocalTime({ lat, lng }: Props) {
   const label = tzOffsetLabel(now, zone);
   // A null from either of these means the platform did not recognise the
   // zone. diff === 0 means two distinct zones share an offset (Europe/Berlin
-  // and Europe/Paris) — nothing to tell the user either way. Bail before
+  // and Europe/Paris): nothing to tell the user either way. Bail before
   // rendering the Box, so neither case leaves an empty styled row behind.
   //
   // Order matters: resolve the label first. `fmt.time` (unlike the helpers

@@ -1,5 +1,5 @@
 /**
- * Mangrove geo-URI subject builder — shared by client and server so the
+ * Mangrove geo-URI subject builder: shared by client and server so the
  * cache key, sign payload and read query all target the exact same bucket.
  *
  * Spec: `geo:LAT,LON?q=NAME&u=UNCERTAINTY_METERS` (Android-style `?`).
@@ -38,7 +38,7 @@ export const QUERY_UNCERTAINTY_METERS = 100;
  * other clients that follow the same convention.
  *
  * Note: mangrove.reviews uses DIFFERENT option sets for https://, urn:isbn:,
- * urn:lei: and urn:maresi: subjects — if OpenMapX ever reviews non-places it
+ * urn:lei: and urn:maresi: subjects: if OpenMapX ever reviews non-places it
  * should mirror those scheme-specific lists instead.
  */
 export const EXPERIENCE_CONTEXT_GEO = [
@@ -70,7 +70,7 @@ export function buildMangroveSubjectUri(s: MangroveSubject): string {
 }
 
 /**
- * Build a Mangrove subject URI for READ queries — same coordinates, but
+ * Build a Mangrove subject URI for READ queries: same coordinates, but
  * deliberately omits `q=NAME`.
  *
  * Why: Mangrove's `/reviews?sub=geo:...` server-side filter is
@@ -79,7 +79,7 @@ export function buildMangroveSubjectUri(s: MangroveSubject): string {
  * (every "McDonald's" globally), then drowning the response so spatially-
  * close reviews can fall outside the `limit=200` window.
  *
- * Without `q=`, the filter degrades to pure spatial — bounded by
+ * Without `q=`, the filter degrades to pure spatial: bounded by
  * `stored_u + query_u`. We still post-filter locally with our own tighter
  * radius to be robust against reviews submitted with very large `u`.
  */

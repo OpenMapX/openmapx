@@ -1,7 +1,7 @@
 /**
  * Runtime environment configuration for the web app.
  *
- * Server components read process.env directly at request time — no issues.
+ * Server components read process.env directly at request time: no issues.
  * Client components CANNOT read process.env reliably in Docker builds because
  * Next.js inlines NEXT_PUBLIC_* at build time and the minifier dead-code-
  * eliminates fallback branches.

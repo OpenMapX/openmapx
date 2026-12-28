@@ -200,7 +200,7 @@ describe("shouldPreviewNextStep", () => {
   });
 
   it("hides the preview when the next maneuver is far after this one", () => {
-    // Approaching, but the gap to the following maneuver is 90 s — not a chain.
+    // Approaching, but the gap to the following maneuver is 90 s, not a chain.
     expect(shouldPreviewNextStep("driving", 14, 300, 90)).toBe(false);
   });
 

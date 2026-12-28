@@ -22,8 +22,8 @@ import { loadIocStations } from "./catalog.js";
  * Global tide-gauge observation knowledge integration. Wraps the IOC Sea
  * Level Station Monitoring Facility (UNESCO):
  *
- *  - `service.php?query=stationlist&format=json` — ~700 active gauges worldwide
- *  - `service.php?query=data&code=<station>&period=<days>` — observations
+ *  - `service.php?query=stationlist&format=json`: ~700 active gauges worldwide
+ *  - `service.php?query=data&code=<station>&period=<days>`: observations
  *
  * IOC publishes observations only (no harmonic predictions). Its tide
  * response contains the current level, curve, and derived high/low events

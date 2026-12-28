@@ -7,7 +7,7 @@ import { type MobilityEnvelopeQueryResult, wrapMobilityEnvelope } from "./useMob
 
 /**
  * Accessibility-annotated transfers out of a stop (foot/wheelchair durations,
- * elevator usage) from MOTIS. Cached long — transfer geometry is static.
+ * elevator usage) from MOTIS. Cached long: transfer geometry is static.
  */
 export function useStopTransfers(
   stopId: string | null,

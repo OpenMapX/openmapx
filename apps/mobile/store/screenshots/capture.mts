@@ -5,7 +5,7 @@
  * Deliberately not automated end to end. Driving the real UI through five flows
  * in two languages, on two platforms, with a map that must have finished
  * rendering, is a job where a human looking at each frame catches things no
- * assertion would — a half-loaded tile, a debug overlay, a stale route line.
+ * assertion would: a half-loaded tile, a debug overlay, a stale route line.
  *
  * What it does automate is the part worth automating: the exact device, locale,
  * output path and simctl/adb invocation, so captures are consistent and land

@@ -102,7 +102,7 @@ describe("parseRouteFlowBody", () => {
   it("rejects a route whose points are too sparse for the chunk cap", () => {
     // Each hop is ~22.3 km (0.2° of longitude at the equator), over the 20 km
     // chunk length, so every hop starts its own chunk: 600 points → 599
-    // chunks, past the 500-chunk cap — well within the 20,000-point limit,
+    // chunks, past the 500-chunk cap: well within the 20,000-point limit,
     // so only the chunk cap can be rejecting this.
     const sparse: [number, number][] = Array.from({ length: 600 }, (_, i) => [-60 + i * 0.2, 0]);
     expect(parseRouteFlowBody({ routes: [{ id: "r", geometry: sparse }] })).toBeNull();

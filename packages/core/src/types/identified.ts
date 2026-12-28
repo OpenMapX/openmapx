@@ -2,7 +2,7 @@
  * Generic identity shape for domain items that carry multiple external IDs.
  *
  * A thing in the world (a place, a transit stop, a shared-mobility vehicle)
- * typically has several identifiers — OSM node ref, Wikidata Q-id, Yelp
+ * typically has several identifiers: OSM node ref, Wikidata Q-id, Yelp
  * business id, EVA station number, a provider-specific stop id, and so on.
  * `Identified` bundles them into one map and exposes a single stable `id`
  * string so React keys, cache keys, URL params, and dedup logic have a
@@ -10,7 +10,7 @@
  * primary for a given item.
  *
  * The primary scheme is chosen by the *producer* (the code that first
- * constructs the item), not by a global priority list — each source knows
+ * constructs the item), not by a global priority list. Each source knows
  * what's authoritative for its own data. Downstream enrichment layers can
  * add more schemes to `ids` but they never rewrite `primaryScheme`.
  */
@@ -45,7 +45,7 @@ export const ID_SCHEME_PATTERN = /^[a-z][a-z0-9-]*$/;
 /**
  * Build the canonical `scheme:value` string for the given primary scheme.
  * Throws if the scheme breaks the scheme grammar or isn't present in the id
- * map — producers must always populate the primary first.
+ * map: producers must always populate the primary first.
  */
 export function makeId(primaryScheme: string, ids: Ids): string {
   if (!ID_SCHEME_PATTERN.test(primaryScheme))

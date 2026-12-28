@@ -18,7 +18,7 @@ const cacheStore = new Map<string, string>([
   ["int:geocoding:b", "1"],
   ["int:routing:c", "1"],
   ["cache:geocode:d", "1"],
-  ["session:user:1", "1"], // NOT app-owned — must never be touched.
+  ["session:user:1", "1"], // NOT app-owned: must never be touched.
 ]);
 
 function prefixFromGlob(match: string): string {

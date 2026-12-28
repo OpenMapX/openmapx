@@ -64,7 +64,7 @@ const CREDIT_LAYERS = [AREA_LAYERS.line, AREA_LAYERS.marker];
 
 /**
  * The server's own `/events` cache TTL (`index.ts` caches the aggregation for
- * 60s and sends `Cache-Control: max-age=60`) — refetching sooner than this
+ * 60s and sends `Cache-Control: max-age=60`): refetching sooner than this
  * with no viewport change would only replay the same cached response, so 60s
  * is the shortest interval that can actually return newer data while parked.
  */
@@ -73,8 +73,8 @@ const VIEWPORT_FRESHNESS_DEADLINE_MS = 60_000;
 /**
  * Slack added on every side of the last-fetched viewport, as a fraction of
  * its own width/height, before a pan/zoom is judged to have left it. Large
- * enough that a navigation camera-follow — which nudges the viewport by a
- * small fraction of itself per frame — coasts inside it for a while; small
+ * enough that a navigation camera-follow (which nudges the viewport by a
+ * small fraction of itself per frame) coasts inside it for a while; small
  * enough that a deliberate pan (which typically moves by more than half a
  * screen) crosses it on the very next coalesced evaluation.
  */
@@ -180,7 +180,7 @@ export function RoadConditionsLayer() {
   const corridorRef = useRef(corridor);
   const lastFeaturesRef = useRef<RawFeature[] | null>(null);
   // Created once (lazy ref init, same pattern as the GeoJSON bridge below) so
-  // it exists before any effect runs — including the mount-time fetch, which
+  // it exists before any effect runs, including the mount-time fetch, which
   // must be able to record its bbox into the scheduler no matter which effect
   // fires first. See viewport-scheduler.ts for the scheduling policy itself.
   const schedulerRef = useRef<ViewportFetchScheduler | null>(null);
@@ -206,7 +206,7 @@ export function RoadConditionsLayer() {
   useEffect(() => {
     localeRef.current = locale;
   }, [locale]);
-  // Legend filter state — threaded into the events query so filtering runs
+  // Legend filter state: threaded into the events query so filtering runs
   // server-side across every provider, not as client-side hiding.
   const hiddenKinds = useRoadConditionsStore((s) => s.hiddenKinds);
   const minSeverity = useRoadConditionsStore((s) => s.minSeverity);
@@ -359,8 +359,8 @@ export function RoadConditionsLayer() {
     ),
   );
 
-  // A followed navigation camera fires `moveend` on every animation frame —
-  // up to 60/s for the whole length of a drive — so `fetchData` must never
+  // A followed navigation camera fires `moveend` on every animation frame
+  // (up to 60/s for the whole length of a drive) so `fetchData` must never
   // hang directly off it. `fetchDataRef` lets the scheduler's `onDue`, which
   // is wired up once, always reach whichever `fetchData` closure is current.
   const fetchDataRef = useRef(fetchData);
@@ -380,11 +380,11 @@ export function RoadConditionsLayer() {
   }
 
   // bbox-driven refetch on pan/zoom. The `moveend` handler itself only marks
-  // the scheduler dirty — see viewport-scheduler.ts for the coalesced
+  // the scheduler dirty: see viewport-scheduler.ts for the coalesced
   // evaluation that decides whether a refetch is actually due. Declared
   // before the immediate-fetch effect below so that, on a style change, this
   // effect's cleanup (which disposes stale scheduler timers) runs first and
-  // the freshness timer the immediate fetch arms is the one left standing —
+  // the freshness timer the immediate fetch arms is the one left standing,
   // not the other way around.
   useMapStyleEffect(
     mapContext,
@@ -396,7 +396,7 @@ export function RoadConditionsLayer() {
       return () => {
         map.off("moveend", handleMoveEnd);
         // Nothing left to coalesce toward while hidden/unmounted/torn down for a
-        // style swap — an idle map must not keep a scheduler timer alive.
+        // style swap: an idle map must not keep a scheduler timer alive.
         scheduler.dispose();
       };
     },

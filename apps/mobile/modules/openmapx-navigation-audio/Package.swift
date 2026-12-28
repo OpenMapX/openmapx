@@ -6,7 +6,7 @@ import PackageDescription
 /// It compiles only `NavigationAudioPolicy.swift`, which imports nothing beyond
 /// Foundation. The module class that touches AVFoundation and ExpoModulesCore
 /// is built by CocoaPods inside the generated Xcode project and is deliberately
-/// out of scope here — that project is disposable build output and must not own
+/// out of scope here: that project is disposable build output and must not own
 /// committed test targets.
 ///
 /// Run with: `swift test --package-path apps/mobile/modules/openmapx-navigation-audio`

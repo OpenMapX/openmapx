@@ -79,8 +79,8 @@ function clockFormat(timeZone: string): Intl.DateTimeFormat {
 
 /**
  * An instant, "now" by default, in the place's local wall-clock, encoded so
- * that the `opening_hours` library — which reads a Date's *local* fields
- * (getHours/getDay) — sees the place's time rather than the server's.
+ * that the `opening_hours` library (which reads a Date's *local* fields
+ * (getHours/getDay)) sees the place's time rather than the server's.
  *
  * The server runs in UTC, but we don't rely on that: the returned Date's local
  * fields equal the place's wall-clock regardless of the runtime timezone,
@@ -248,13 +248,13 @@ function fmt(d: Date): string {
 /**
  * Upper bound for `getNextChange`. The library's iterator has no natural
  * stopping point for a rule that never changes state but still has recurring
- * date boundaries — `Mo-Su, PH 00:00-24:00` is always open, yet gets
+ * date boundaries: `Mo-Su, PH 00:00-24:00` is always open, yet gets
  * re-evaluated at every public holiday. Unbounded, it walks centuries ahead
  * (~100s of CPU) until the holiday arithmetic gives out and throws, which used
  * to surface as a bogus "Closed".
  *
  * A year is a complete horizon: rules repeat annually, so anything that ever
- * changes state does so within one. Nothing beyond it is worth reporting —
+ * changes state does so within one. Nothing beyond it is worth reporting:
  * "no change within a year" is exactly the always-open/always-closed case.
  */
 function changeHorizon(now: Date): Date {
@@ -298,7 +298,7 @@ const isWholeDay = ({ from, to }: OpeningInterval) => from === "00:00" && to ===
 
 /**
  * Builds a 7-day schedule starting from today using the library's interval API.
- * Spans stay as wall-clock strings — the client turns them into text.
+ * Spans stay as wall-clock strings: the client turns them into text.
  */
 function buildWeekSchedule(schedule: EvaluableSchedule, now: Date): DaySchedule[] {
   const midnight = (offset: number) =>
@@ -562,7 +562,7 @@ export function isAlwaysOpen(raw: string | undefined, location?: LocationContext
   }
 }
 
-/** Open right now with no state change ahead — i.e. 24/7 or equivalent. */
+/** Open right now with no state change ahead: i.e. 24/7 or equivalent. */
 function alwaysOpen(oh: opening_hours, now: Date): boolean {
   return oh.getState(now) && nextChangeWithin(oh, now) === undefined;
 }
@@ -570,7 +570,7 @@ function alwaysOpen(oh: opening_hours, now: Date): boolean {
 /**
  * Builds a 168-bit (7×24) hex-encoded bitmap. Each bit `dayIdx * 24 + hour`
  * is set when the place is open at the NEXT occurrence of (dayIdx, hour)
- * from `now` — slots earlier this week roll forward to next week. Used to
+ * from `now`: slots earlier this week roll forward to next week. Used to
  * satisfy the client-side "open at X" filter without shipping the LGPL
  * `opening_hours` library to the browser.
  *

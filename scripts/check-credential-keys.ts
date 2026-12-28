@@ -2,7 +2,7 @@
  * Pre-commit guard: for the embedded-provider integrations that aggregate
  * multiple third-party data sources behind one integration id, every
  * credential `configSchema` key must be an exact `<sourceId>-<field>`
- * composition written in lowerCamel case, like every integration config key —
+ * composition written in lowerCamel case, like every integration config key:
  * never a bare `apiKey`, never a hand-typed variant that merely starts with a
  * declared sourceId.
  *
@@ -11,7 +11,7 @@
  *      matches `/^[a-z][a-zA-Z0-9]*$/`.
  *   2. That key is `credentialKey(sourceId, field)` for some sourceId the
  *      integration's own `manifest.json` `dataSources[]` declares and some
- *      field in `CREDENTIAL_FIELDS` — `de-nw-mobidrom-scooter` and
+ *      field in `CREDENTIAL_FIELDS`: `de-nw-mobidrom-scooter` and
  *      `client-id` give `deNwMobidromScooterClientId`. It is checked by exact
  *      composition, not `startsWith`, so a sourceId that is itself a prefix of
  *      another (e.g. `dot-ga` vs a hypothetical `dot-g`) can never be
@@ -20,7 +20,7 @@
  *      that integration's own `.ts` files reads a key its `configSchema`
  *      actually declares. `ctx.config` is typed `Record<string, unknown>`
  *      (an unchecked string index), so renaming a manifest key without
- *      updating the accessor passes `tsc` silently — this check is the only
+ *      updating the accessor passes `tsc` silently. This check is the only
  *      thing that catches that drift.
  *   4. None of them sets `runtimeDataSources`: check 2 needs static sourceIds,
  *      so a governed integration that supplies its sources at runtime fails
@@ -136,7 +136,7 @@ export function checkCredentialKey(
 }
 
 /**
- * All `configSchema.properties` keys, secret or not — an accessor reading a
+ * All `configSchema.properties` keys, secret or not: an accessor reading a
  * non-secret key (e.g. `enabled`) is just as much a manifest/accessor
  * mismatch as one reading a secret.
  */
@@ -153,7 +153,7 @@ export function allConfigKeysOf(manifest: IntegrationManifest): Set<string> {
  * though the host injects them rather than the integration's own
  * `configSchema` declaring them (for example, a shared `redis`/`endpoint`
  * handle). None of the four
- * `CREDENTIAL_KEYED_INTEGRATIONS` currently do this — this set exists so a
+ * `CREDENTIAL_KEYED_INTEGRATIONS` currently do this. This set exists so a
  * future one that legitimately needs to can be exempted here, with a comment,
  * instead of the check being weakened.
  */
@@ -191,7 +191,7 @@ function listSourceFiles(dir: string): string[] {
  * Check #3: every `ctx.config` accessor in a governed integration's own
  * source files reads a key its own `configSchema` declares (or an explicitly
  * named exemption). Catches a manifest key rename that forgot to update the
- * `index.ts` (or other) accessor — `ctx.config` is an unchecked string index,
+ * `index.ts` (or other) accessor: `ctx.config` is an unchecked string index,
  * so `tsc` cannot catch this.
  */
 export function collectConfigAccessorViolations(repoRoot: string): string[] {
@@ -222,7 +222,7 @@ export function collectConfigAccessorViolations(repoRoot: string): string[] {
 
 /**
  * Checks #1–3 against the repo at `repoRoot`. Returns a flat list of
- * human-readable violation strings — empty means the gate is clean.
+ * human-readable violation strings: empty means the gate is clean.
  */
 export function collectCredentialKeyViolations(repoRoot: string): string[] {
   const violations: string[] = [];

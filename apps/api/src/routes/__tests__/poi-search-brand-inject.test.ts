@@ -1,5 +1,5 @@
 /**
- * Regression guard for the four brand routes over real HTTP semantics — the
+ * Regression guard for the four brand routes over real HTTP semantics: the
  * gap the earlier handler-level tests (`integrations/poi-search/__tests__/brand-routes.test.ts`)
  * leave open. Those drive the route handlers directly with a hand-built
  * `ctx`/`reply` fake whose cache stub calls `fn()` straight through, so they
@@ -8,7 +8,7 @@
  * `integrations/poi-search` `setup()` onto a real Fastify instance through the
  * production `registerIntegrationRoute` / `registerIntegrationRouteDispatcher`
  * plumbing (`apps/api/src/integration-routes.ts`) and exercises it with
- * `app.inject()` — no Docker, no Postgres, no network.
+ * `app.inject()`: no Docker, no Postgres, no network.
  */
 
 import { readFileSync } from "node:fs";

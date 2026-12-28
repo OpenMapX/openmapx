@@ -159,7 +159,7 @@ describe("dedupStations", () => {
     expect(result).toHaveLength(2);
   });
 
-  it("input order is priority order — first wins", () => {
+  it("input order is priority order: first wins", () => {
     const primary = makeStation({
       id: "live-1",
       name: "Cambio Station",

@@ -76,7 +76,7 @@ async function searchByTags(
     return [];
   }
 
-  // Category — fetch members with full metadata in one call
+  // Category: fetch members with full metadata in one call
   const category = tag.startsWith("Category:") ? tag : `Category:${tag}`;
   const maxPhotos = Math.min(limit ?? MAX_TAG_PHOTOS, MAX_TAG_PHOTOS);
   const url = new URL("https://commons.wikimedia.org/w/api.php");

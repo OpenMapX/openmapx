@@ -51,7 +51,7 @@ export interface MdbClientConfig {
  * SSRF boundary, and the credentials never follow a redirect off that origin.
  *
  * The client is intentionally narrow: it only fetches feed metadata. We
- * never proxy feed bytes (GTFS zips or GTFS-RT protobufs) — the existing
+ * never proxy feed bytes (GTFS zips or GTFS-RT protobufs): the existing
  * GTFS importer downloads zips directly from agency URLs.
  */
 export class MdbClient {
@@ -79,7 +79,7 @@ export class MdbClient {
     return this.listCachedFeeds("gtfs");
   }
 
-  /** Fetch all GTFS-Realtime feeds. URLs only — bytes are never proxied. */
+  /** Fetch all GTFS-Realtime feeds. URLs only: bytes are never proxied. */
   async listGtfsRtFeeds(): Promise<MdbFeed[]> {
     return this.listCachedFeeds("gtfs_rt");
   }
@@ -140,7 +140,7 @@ export class MdbClient {
 
   /**
    * GET with `Authorization: Bearer <access_token>`. On 401, refresh the
-   * access token once and retry. Anything else throws — the caller wraps
+   * access token once and retry. Anything else throws: the caller wraps
    * with cache fallback.
    */
   private async authedJsonGet<T>(url: string): Promise<T> {

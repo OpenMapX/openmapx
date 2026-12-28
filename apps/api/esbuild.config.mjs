@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 // Overpass URL, `@openmapx/integration-framework`'s POI source store). At
 // runtime tsx loads integrations as fresh module instances from
 // /app/integrations/*/index.ts, and those imports follow node_modules symlinks
-// to the canonical /app/packages/* — a different instance than the one
+// to the canonical /app/packages/*: a different instance than the one
 // bundled into dist/server.js. The two never see each other's writes, so an
 // integration's `registerPlaceResolver(...)` call lands in a registry the
 // route handler never reads, and the handler 404s with "no resolver". Same
@@ -22,7 +22,7 @@ const external = [
 ];
 
 // Integrations are loaded at runtime via tsx as separate module instances
-// (see apps/api/src/integration-host.ts — `await import(entryPoint)`).
+// (see apps/api/src/integration-host.ts: `await import(entryPoint)`).
 // A relative import from apps/api/src/ into integrations/ inlines a copy
 // of the target into dist/server.js, so module-level state (e.g. the
 // orchestrators' `_ctx`) lives in two instances: the runtime copy that

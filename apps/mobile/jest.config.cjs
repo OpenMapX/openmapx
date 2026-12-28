@@ -5,7 +5,7 @@ const iosPreset = require("jest-expo/ios/jest-preset");
  * ESM-only dependencies Jest must transform rather than hand to the runtime.
  *
  * jest-expo's allowlist covers pnpm's outer `.pnpm` directory, but pnpm stores a
- * package's real files under a *second* `node_modules` segment — and at that
+ * package's real files under a *second* `node_modules` segment, and at that
  * segment the allowlist no longer matches, so the package is skipped and its
  * `import` statement reaches Node as-is. Naming the packages here is the only
  * part that needs saying; the preset's own reanimated and babel-preset

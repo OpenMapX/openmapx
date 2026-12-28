@@ -581,7 +581,7 @@ export interface SafeFetchRequestOptions {
   allowPrivateHosts?: string[];
   /**
    * Restrict redirect targets to these hosts. Pass this whenever the request
-   * carries a credential header — otherwise a 302 from an otherwise-trusted
+   * carries a credential header, otherwise a 302 from an otherwise-trusted
    * host hands the credential to whatever host the Location names.
    */
   allowedRedirectHosts?: string[];

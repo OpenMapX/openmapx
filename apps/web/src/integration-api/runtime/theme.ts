@@ -2,7 +2,7 @@ import type { DelayBand } from "@openmapx/core";
 import { THEME_MOTION, THEME_RADIUS } from "@openmapx/core/theme";
 
 /**
- * Brand colour palette — matches MUI `primary.main` and the landing page's brand
+ * Brand colour palette: matches MUI `primary.main` and the landing page's brand
  * green. Uses CSS custom properties for automatic light/dark switching.
  */
 export const BRAND = "var(--omx-brand)";

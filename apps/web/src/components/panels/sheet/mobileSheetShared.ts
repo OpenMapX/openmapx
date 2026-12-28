@@ -15,7 +15,7 @@ interface DetailChromeApi {
 // sheet host -> a lazily-looked-up panel -> the actual detail card), so there
 // is no prop path from that content back up to the sheet's pinned header /
 // docked footer slots. This context gives it one. MobileBottomSheet provides
-// it for every sheet it renders — place detail and list panels alike; desktop
+// it for every sheet it renders: place detail and list panels alike; desktop
 // renders the same content inline via Paper and never mounts a sheet, so
 // useDetailChrome is a no-op there.
 //
@@ -24,7 +24,7 @@ interface DetailChromeApi {
 export const DetailChromeContext = createContext<DetailChromeApi | null>(null);
 
 /**
- * Opt the surrounding mobile bottom sheet into a floating handle layout —
+ * Opt the surrounding mobile bottom sheet into a floating handle layout:
  * the drag pill renders absolutely on top of the content (with a soft scrim
  * so it stays legible) instead of in its own band above the content.
  *

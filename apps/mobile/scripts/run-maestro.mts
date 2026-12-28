@@ -2,7 +2,7 @@
 /**
  * Runs the local Maestro smoke flows against an installed build.
  *
- * Maestro is a local binary driving a local simulator or emulator — no hosted
+ * Maestro is a local binary driving a local simulator or emulator: no hosted
  * device farm, no account, no upload. The wrapper exists so the flows document
  * their own prerequisites: an installed app and a chosen application id, which
  * differ between a development build and a release-configured one.

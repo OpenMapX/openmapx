@@ -65,7 +65,7 @@ export function DataSourceDetailBridge() {
       detail.address?.country,
     ].filter(Boolean);
 
-    // Data-source places use the provider id as the primary scheme — each
+    // Data-source places use the provider id as the primary scheme. Each
     // data-source integration registers a resolver under its own id
     // (ev-charging, parking, fuel, …).
     const scheme = selectedItem.sourceId;

@@ -81,7 +81,7 @@ function isValidHostnameTemplate(value: string): boolean {
 // Services loaded from the first-party services/ tree may request a bind mount
 // from one of these special host sources. Manifests from cloned community repos
 // are rejected by post-parse validation and cannot use them. Keep this list
-// tight — each entry is a security boundary.
+// tight: each entry is a security boundary.
 export const SPECIAL_BIND_SOURCES = new Set<string>(["@docker-socket"]);
 
 // `@service:<slug>:<rel-path>` is a parameterized special source: built-in
@@ -231,7 +231,7 @@ const bindMountSchema = z
           return !pathHasParentEscape(path);
         }
         if (isComposeVarReference(s)) {
-          // Compose-variable pass-through — rendered verbatim, no '..'/traversal
+          // Compose-variable pass-through: rendered verbatim, no '..'/traversal
           // analysis possible because the path is resolved at stack-up time.
           return !pathHasParentEscape(s);
         }
@@ -264,7 +264,7 @@ const bindMountSchema = z
     // Limitations: the renderer can only check existence for sources that
     // resolve to a concrete host path at render time. `$VAR`-prefixed sources
     // are substituted by docker-compose at stack-up time, so `optional` on
-    // those is rejected here — there's no host path to stat.
+    // those is rejected here: there's no host path to stat.
     optional: z.boolean().optional(),
     // A file the container rewrites (valhalla.json): it gets a writable copy
     // at this `@infra:data/...` path, seeded from the release's file or an
@@ -405,7 +405,7 @@ export const serviceSubjectDataSchema = z
   });
 export type ServiceSubjectData = z.infer<typeof serviceSubjectDataSchema>;
 
-// Capability declaration — accepts either a bare string (the common case)
+// Capability declaration: accepts either a bare string (the common case)
 // or `{ capability, metadata? }`. The `metadata` slot is reserved for future
 // runtime layers (region routing, per-mode capability selection, etc.); the
 // platform doesn't read it today.
@@ -502,7 +502,7 @@ const serviceManifestShape = {
   envVars: z.array(envVarSchema).optional(),
 
   // Postgres schema this service owns and migrates itself, idempotently, on boot
-  // (CREATE SCHEMA/TABLE IF NOT EXISTS under its own DB role). Declaration only —
+  // (CREATE SCHEMA/TABLE IF NOT EXISTS under its own DB role). Declaration only:
   // the platform applies no migration and grants nothing. The pattern is the one
   // a role's `create-schema` privilege accepts, and it stays within PostgreSQL's
   // 63-byte limit, so the stored name is never silently truncated.
@@ -696,7 +696,7 @@ export function validateServiceManifest(
   // A secret field's key name becomes a filename under the generated-secrets
   // directory, a Docker secret target and a `<KEY>_FILE` env name at render
   // time. Manifests can be third-party, so a path-shaped or otherwise unsafe
-  // key must never load — rejecting here keeps every downstream consumer from
+  // key must never load: rejecting here keeps every downstream consumer from
   // having to re-derive the rule.
   const configProps = m.configSchema ? (m.configSchema.properties as Record<string, unknown>) : {};
   for (const [key, def] of Object.entries(configProps)) {
@@ -716,7 +716,7 @@ export function validateServiceManifest(
 
   // A service can ship multiple `produces` entries for the same `type` only
   // when each carries a distinct `instance` id. Same (type, instance) pair
-  // twice is always a mistake — it'd give two source dirs for the same
+  // twice is always a mistake: it'd give two source dirs for the same
   // logical dataset. The default-instance entry counts as `instance: undefined`
   // and may appear at most once per type.
   const seenProduces = new Set<string>();

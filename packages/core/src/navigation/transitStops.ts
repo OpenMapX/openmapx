@@ -123,7 +123,7 @@ export function journeyStopsWithContributors<T extends JourneyStopLike>(
 
 /**
  * Slices a full vehicle journey's stop list down to the segment a single leg
- * rides — board stop through alight stop, inclusive.
+ * rides: board stop through alight stop, inclusive.
  *
  * On a circular route (Ringlinie) a stop id can appear more than once, so the
  * alight stop is always matched *after* the board stop. Falls back to the whole
@@ -234,7 +234,7 @@ function hasUsableCoordinates(stop: JourneyStopLike): boolean {
  * Builds one capture per ridden transit leg.
  *
  * A leg whose journey could not be fetched produces an explicit `missing`
- * capture rather than fabricated stops — the engine then falls back to the
+ * capture rather than fabricated stops: the engine then falls back to the
  * itinerary's own endpoints and times, and says so.
  */
 export function captureTransitLegStops(

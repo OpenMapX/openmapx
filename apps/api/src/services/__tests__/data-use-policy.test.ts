@@ -494,7 +494,7 @@ describe("synchronous gated getters (preSerialization hook path)", () => {
     expect([...(await getGatedSourceIds())]).toEqual(["nc-src"]);
   });
 
-  it("keeps the last-good set after invalidate — no allow-everything window", async () => {
+  it("keeps the last-good set after invalidate: no allow-everything window", async () => {
     vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "false");
     await refreshDataUsePolicy();
     expect(getGatedSourceIdsSync().has("nc-src")).toBe(true);

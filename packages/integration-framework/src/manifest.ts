@@ -9,7 +9,7 @@ export * from "@openmapx/extension-contracts/integration";
  * `Attribution` shape used by `MobilityResult.attributions` and the map
  * attribution control. Providers should call this on the manifest entries
  * passed through their `setup(ctx)` rather than hand-rolling their own
- * Attribution objects, so all credit metadata lives in one place — the
+ * Attribution objects, so all credit metadata lives in one place: the
  * manifest.
  */
 export { dataSourceToAttribution };

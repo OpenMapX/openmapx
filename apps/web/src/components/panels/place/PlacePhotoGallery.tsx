@@ -481,7 +481,7 @@ function MainImage({ photo, alt }: { photo: PlacePhoto; alt: string }) {
   );
 }
 
-/** Sidebar thumbnail — tries thumbnailUrl, then full url, then placeholder. */
+/** Sidebar thumbnail: tries thumbnailUrl, then full url, then placeholder. */
 function GalleryThumbnail({
   photo,
   label,

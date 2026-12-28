@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Pure filesystem static-analysis guardrail — no DOM. Runs in node even though
+// Pure filesystem static-analysis guardrail: no DOM. Runs in node even though
 // it lives under apps/web (the `web` Vitest project defaults to jsdom, whose
 // `import.meta.url` is not a file: URL and breaks fileURLToPath below).
 import fs from "node:fs";
@@ -228,7 +228,7 @@ function isDynamicIntegrationEntry(specifier: string): boolean {
 
 /**
  * `frontend.<flag>` in a manifest makes the host lazily `import()` a matching
- * module. A missing file is invisible to tsc, the bundler and the test suite —
+ * module. A missing file is invisible to tsc, the bundler and the test suite:
  * it only surfaces as a rejected dynamic import that React `lazy` rethrows at
  * render time, taking the page with it. Assert the files exist.
  */
@@ -267,8 +267,8 @@ function modulePath(dir: string, basename: string): string | null {
 /**
  * The hosts resolve a component as `mod.default ?? first function-valued
  * export`, so a module that exists but exports nothing renders `undefined` and
- * crashes exactly like a missing file. This is a static approximation — it
- * cannot tell a function export from a constant — but it catches empty and
+ * crashes exactly like a missing file. This is a static approximation (it
+ * cannot tell a function export from a constant) but it catches empty and
  * stub modules, which is the realistic failure.
  */
 function exportsSomething(file: string): boolean {

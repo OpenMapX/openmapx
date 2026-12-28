@@ -1,8 +1,8 @@
 /**
  * The exact protected capabilities this app is allowed to ship.
  *
- * Stated positively — the complete permitted set, not a list of things to avoid
- * — because an allowlist fails closed and a denylist fails open. A dependency
+ * Stated positively (the complete permitted set, not a list of things to avoid)
+ * because an allowlist fails closed and a denylist fails open. A dependency
  * that starts declaring a permission nobody asked for shows up as an *extra*
  * against this set, whereas a denylist only catches the ones somebody thought
  * to write down.
@@ -201,7 +201,7 @@ export interface SurfaceViolation {
  *
  * `unexpected` and `forbidden` both mean "this must not ship". They are
  * distinguished because a forbidden entry has a written reason worth printing,
- * while an unexpected one is something nobody has considered at all — which is
+ * while an unexpected one is something nobody has considered at all, which is
  * arguably the more alarming of the two.
  */
 export function diffPermissionSurface(observed: Partial<PermissionSurface>): SurfaceViolation[] {

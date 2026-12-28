@@ -435,7 +435,7 @@ describe("DirectionsPanelContent", () => {
     screen.getByPlaceholderText("directions.chooseOrigin");
     screen.getByPlaceholderText("directions.chooseDestination");
     // Placeholder text lives on the input's `placeholder` attribute, not as
-    // rendered text — only the empty-state prompt (line 784) is found by text.
+    // rendered text, only the empty-state prompt (line 784) is found by text.
     screen.getByText("directions.chooseOrigin");
   });
 
@@ -787,7 +787,7 @@ describe("DirectionsPanelContent", () => {
     // real timeZoneAt (mocked here via importOriginal): waypoint coords are
     // stored as [lng, lat] and the assertion below requires the destination
     // zone to have resolved. Swapping the order for Tokyo's [139.69, 35.68]
-    // calls timeZoneAt(139.69, 35.68) — 139.69 isn't a valid latitude, so
+    // calls timeZoneAt(139.69, 35.68): 139.69 isn't a valid latitude, so
     // tz-lookup throws, timeZoneAt degrades to null, destinationTimeZone
     // stays null, and this assertion fails.
     expect(screen.getByText("directions.arrivalInDestinationTime")).toBeInTheDocument();
@@ -1126,7 +1126,7 @@ describe("DirectionsPanelContent", () => {
 
   it("EV mode hides the add-stop control and drops any existing intermediate waypoint", () => {
     // ev-plan.ts's re-route only splices charge stops between the first and
-    // last waypoint (see the doc comment above its `wps` construction) — an
+    // last waypoint (see the doc comment above its `wps` construction): an
     // intermediate waypoint added before switching to EV mode would silently
     // stop matching what the map draws, so entering EV mode must both trim
     // any existing via and hide the control that would let the user add one.
@@ -1175,7 +1175,7 @@ describe("DirectionsPanelContent", () => {
     });
 
     // A control already does something; expanding as the event bubbles would
-    // undo it — selecting a route collapses the sheet, and an unguarded handler
+    // undo it: selecting a route collapses the sheet, and an unguarded handler
     // would immediately re-expand it.
     it("tapping a control inside the collapsed panel does not expand the sheet", () => {
       const { snapTo } = renderAtPeek();

@@ -46,7 +46,7 @@ vi.mock("../../services/attention.js", () => ({
   acknowledgeAttention: vi.fn(async () => true),
 }));
 
-// DB — multiple tables used across admin.ts
+// DB: multiple tables used across admin.ts
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
 const mockDbDelete = vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) }));

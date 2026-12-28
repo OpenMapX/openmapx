@@ -296,7 +296,7 @@ export { assertProviderShape, PROVIDER_SHAPES } from "./contracts/provider-shape
 // Straight to the leaf, and without the `.js` the type-only re-export above it
 // carries. The type export is erased before anything resolves it, so it can name
 // a file that was never emitted; a value export is resolved for real, and this
-// package is source-only (`main: ./src/index.ts`) — no `.js` exists. Going
+// package is source-only (`main: ./src/index.ts`): no `.js` exists. Going
 // through `./contracts/index` would also pull every contract module into the
 // browser bundle for one error class. `tsc` accepts either form, so only the
 // build catches this.
@@ -343,7 +343,7 @@ export { withKnowledgeContributors } from "./knowledge-contributors";
 // `removeIntegration` / `validateIntegrationDirectory` and their option/result
 // types) intentionally do NOT live in this barrel. `installer.ts` imports
 // node:fs/crypto/os/path, and any barrel that re-exports it taints everyone
-// who imports the barrel — including the client-reachable `@openmapx/core`
+// who imports the barrel, including the client-reachable `@openmapx/core`
 // main entry. Consumers import them from `@openmapx/core/server` instead.
 export type {
   IntegrationLoadError,
@@ -465,7 +465,7 @@ export {
 } from "./site-orchestrator";
 export { isStadiaValhalla } from "./stadia";
 // `useIntegrationRegistry` and `IntegrationRegistryContext` live in the
-// `/react` subpath — pulling them into this barrel would force every
+// `/react` subpath: pulling them into this barrel would force every
 // consumer (CLI, API, server-side code) to ship `react` even when they
 // only need server-safe symbols like `PLATFORM_VERSION` or `validateManifest`.
 export {

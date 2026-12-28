@@ -32,7 +32,7 @@ function redactFailures(failures: FeedDownloadFailure[]): FeedDownloadFailure[] 
 }
 
 function materializeOperatorMetadata(ctx: Parameters<StageFn>[0]): FeedFileEntry[] {
-  // One fixed directory reused per run — a per-job directory would accumulate
+  // One fixed directory reused per run: a per-job directory would accumulate
   // forever in the download cache.
   const directory = join(ctx.downloadsDir, "operator-metadata");
   rmSync(directory, { recursive: true, force: true });

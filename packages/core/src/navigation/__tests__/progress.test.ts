@@ -89,7 +89,7 @@ describe("computeProgress", () => {
 
   it("keeps durationRemaining geometric when the gate forces an earlier step", () => {
     // The gate forcing step 0 at along=150 must not add step 1's full duration
-    // on top of the part of step 1 already driven — ETA stays geometric.
+    // on top of the part of step 1 already driven: ETA stays geometric.
     const forced = computeProgress(route, 150, 0);
     const geometric = computeProgress(route, 150);
     expect(forced.durationRemaining).toBe(geometric.durationRemaining);
@@ -103,7 +103,7 @@ describe("computeProgress", () => {
   });
 });
 
-// A route with geometry but no steps is a real shape — limited providers,
+// A route with geometry but no steps is a real shape: limited providers,
 // malformed responses, or a restored offline session can all produce
 // `steps: []` on an otherwise valid route. `currentStepIndex` stays 0 because
 // there is no step to index into; it is a compatibility value, not a claim

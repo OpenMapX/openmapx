@@ -16,7 +16,7 @@ function entityBody() {
         descriptions: { en: { value: "iron lattice tower in Paris, France" } },
         sitelinks: { enwiki: { title: "Eiffel Tower" } },
         claims: {
-          // Lead image (P18) — a Commons filename.
+          // Lead image (P18): a Commons filename.
           P18: [
             {
               rank: "normal",
@@ -26,7 +26,7 @@ function entityBody() {
               },
             },
           ],
-          // Founded (P571) — time.
+          // Founded (P571): time.
           P571: [
             {
               rank: "normal",
@@ -39,7 +39,7 @@ function entityBody() {
               },
             },
           ],
-          // Height (P2048) — quantity with a metre unit (Q11573).
+          // Height (P2048): quantity with a metre unit (Q11573).
           P2048: [
             {
               rank: "normal",
@@ -52,7 +52,7 @@ function entityBody() {
               },
             },
           ],
-          // Architect (P84) — item resolved via the labels batch call.
+          // Architect (P84): item resolved via the labels batch call.
           P84: [
             {
               rank: "normal",

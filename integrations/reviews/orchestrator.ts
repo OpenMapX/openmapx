@@ -40,7 +40,7 @@ export async function fetchReviews(
   if (providers.length === 0) return [];
 
   // Keep each provider paired with its results so we can stamp `source` (the
-  // provider that actually returned the review) — that's what lets the UI
+  // provider that actually returned the review). That's what lets the UI
   // credit only the sources whose reviews are shown rather than every
   // installed review provider.
   const settled = await Promise.allSettled(

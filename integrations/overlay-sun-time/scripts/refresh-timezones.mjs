@@ -18,7 +18,7 @@ const RELEASE_API =
   "https://api.github.com/repos/evansiroky/timezone-boundary-builder/releases/latest";
 // Ocean zones included so a world-zoom overlay has no holes over water, and the
 // "now" cut because zones that differ only in pre-1970 history render identically
-// today — the smallest complete variant, and the fewest polygons to simplify.
+// today: the smallest complete variant, and the fewest polygons to simplify.
 const ASSET_NAME = "timezones-with-oceans-now.geojson.zip";
 const MAX_BYTES = 2 * 1024 * 1024;
 const SIMPLIFY_PERCENT = "2%";
@@ -27,7 +27,7 @@ const COORDINATE_PRECISION = "0.001";
 const work = mkdtempSync(join(tmpdir(), "omx-tz-"));
 
 try {
-  // Not pinned — a version bump would silently change simplification output —
+  // Not pinned (a version bump would silently change simplification output)
   // but resolved and recorded below so timezones.meta.json stays an honest
   // record of what actually produced the committed file.
   const mapshaperVersion = execFileSync("npx", ["--yes", "mapshaper", "--version"], {
@@ -48,7 +48,7 @@ try {
   if (!inputName) throw new Error("archive contained no .json file");
   const inputPath = join(work, inputName);
 
-  // mapshaper writes into the temp dir, never straight at the committed file —
+  // mapshaper writes into the temp dir, never straight at the committed file:
   // a validation failure below must leave data/timezones.simplified.json
   // exactly as it was, not overwritten with something bad.
   const stagedOutputPath = join(work, "timezones.simplified.json");
@@ -80,7 +80,7 @@ try {
     throw new Error(`output is ${bytes.byteLength} bytes, over the ${MAX_BYTES} budget`);
   }
 
-  // Every check above passed — only now does anything land in the tracked data dir.
+  // Every check above passed, only now does anything land in the tracked data dir.
   const outputPath = join(DATA_DIR, "timezones.simplified.json");
   copyFileSync(stagedOutputPath, outputPath);
 

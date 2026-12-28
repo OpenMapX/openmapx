@@ -50,7 +50,7 @@ describe("toMdbCatalogFeed", () => {
     });
   });
 
-  it("leaves `license` undefined when the URL pattern is unknown — gate decides", () => {
+  it("leaves `license` undefined when the URL pattern is unknown: gate decides", () => {
     const row = toMdbCatalogFeed(
       feed({
         source_info: {

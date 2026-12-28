@@ -54,7 +54,7 @@ const LAYER_ACTIVE_CASING = "route-active-casing";
 const LAYER_ACTIVE_LINE = "route-active-line";
 
 // EV charge-stop pins reuse the same circle-marker style DataSourceLayer uses
-// for EV charging (green/amber availability, neutral default) — do not invent
+// for EV charging (green/amber availability, neutral default). Do not invent
 // a new marker.
 // Neutral grey rather than the brand colour: the brand is itself green, so an
 // unknown-availability pin would otherwise read as "available".
@@ -516,7 +516,7 @@ export function RouteLayer() {
     if (!activeGeom || activeGeom.length < 2) return;
 
     // EV charge-stop coordinates are inserted waypoints, so they should
-    // already lie on `activeGeom` — widen the box anyway in case a stop sits
+    // already lie on `activeGeom`: widen the box anyway in case a stop sits
     // just off the drawn line (rounding/matching slack).
     const stopCoords = isEvMode ? evStops.map((stop) => stop.station.coordinates) : [];
     const gapCoords = gapFeatures.features.flatMap(({ geometry }) => geometry.coordinates);

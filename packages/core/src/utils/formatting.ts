@@ -42,7 +42,7 @@ export function measurementDistanceParts(
   }
   if (safe < 1000) return { value: Math.round(safe), unit: "m", decimals: 0 };
   // Kilometres carry one decimal while single-digit (5.3 km) but none once
-  // double-digit (10 km) — a second decimal is just noise at that scale. The
+  // double-digit (10 km): a second decimal is just noise at that scale. The
   // boundary keys on the rounded value so 9.96 km reads "10 km", not "10.0 km".
   const km = safe / 1000;
   const tenths = Math.round(km * 10) / 10;

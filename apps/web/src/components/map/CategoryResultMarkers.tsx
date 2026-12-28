@@ -78,8 +78,8 @@ function loadMarkerImage(
   });
 }
 
-/** The brand identity of one result — its QID and which `*:wikidata` key
- *  carried it — or undefined when it has none. Delegates to the shared
+/** The brand identity of one result (its QID and which `*:wikidata` key
+ *  carried it) or undefined when it has none. Delegates to the shared
  *  `firstBrandIdentity` so this never disagrees with facet aggregation
  *  (`brandOptions`) about which tag wins. */
 export function placeBrandIdentity(

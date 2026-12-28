@@ -14,7 +14,7 @@ import { getStore, queryAirportsInBbox, startBackgroundLoad } from "@openmapx/ou
 const DEFAULT_BBOX_LIMIT = 1500;
 const MAX_BBOX_LIMIT = 5000;
 
-/** Bbox cache TTL — the airport catalog refreshes every 24 h. */
+/** Bbox cache TTL: the airport catalog refreshes every 24 h. */
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
 
 const VALID_TYPES = new Set<AirportType>([
@@ -38,7 +38,7 @@ interface AirportFeatureProperties {
   elevationFt?: number;
   municipality?: string;
   isoCountry?: string;
-  /** Importance rank (0 = large, 6 = closed) — exposed so the map style can
+  /** Importance rank (0 = large, 6 = closed): exposed so the map style can
    * zoom-filter and size markers without re-deriving it client-side. */
   rank: number;
   _mapAttributions?: string;

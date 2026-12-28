@@ -40,7 +40,7 @@ describe("fetchObservations", () => {
   it("selects the most-populated sensor, drops non-finite levels, and sorts by time", async () => {
     mockFetch.mockResolvedValueOnce(
       mockOk([
-        // prs sensor: only one point — should be discarded as less populated.
+        // prs sensor: only one point: should be discarded as less populated.
         { sensor: "prs", stime: "2026-05-17 22:00:00", slevel: 9.9 },
         // rad sensor: three valid points, supplied out of order.
         { sensor: "rad", stime: "2026-05-17 22:30:00", slevel: 1.2 },

@@ -69,7 +69,7 @@ export const woltProvider: DeliveryProvider = {
   build(q, config) {
     const iso3 = q.countryCode ? ISO2_TO_ISO3[q.countryCode] : undefined;
     const city = q.city ? slugify(q.city) : "";
-    // City-scoped search — without the country/city path Wolt defaults to its
+    // City-scoped search, without the country/city path Wolt defaults to its
     // own last-used city (e.g. Berlin), showing the wrong restaurant.
     const url =
       iso3 && city

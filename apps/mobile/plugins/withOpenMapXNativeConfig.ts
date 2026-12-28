@@ -64,7 +64,7 @@ export function nativeConfigInputFrom(mobile: Readonly<MobileBuildConfig>): Nati
  * domains, transport policy, and the Android location foreground-service type.
  *
  * Every mod is a pure transform over the document it receives, so a second
- * prebuild — or a second application of this plugin — produces identical output.
+ * prebuild (or a second application of this plugin) produces identical output.
  */
 export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
   const input = nativeConfigInputFrom(readMobileConfig(process.env));

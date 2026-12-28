@@ -37,7 +37,7 @@ const BASE_URL = "https://api.maptiler.com/geocoding";
 // "Köln Hbf" returns only addresses (Düren Hbf, …) and never the station POI.
 // Requesting an explicit `types` whitelist that includes `poi` surfaces it
 // ("Köln Hauptbahnhof" at relevance 1.0) while keeping addresses, places, and
-// admin areas. Every name here is a valid MapTiler feature type — an unknown
+// admin areas. Every name here is a valid MapTiler feature type: an unknown
 // one makes the API return 400.
 const SEARCH_TYPES =
   "poi,address,street,neighbourhood,municipality,municipal_district,locality,subregion,region,county,country,postal_code,place";
@@ -230,7 +230,7 @@ export function fameOf(f: MaptilerFeature): number | undefined {
 
 /**
  * The raw category the ranking reads: a POI's category, or an area's rank as
- * `place/<rank>` — the settlement designation when present, else the place
+ * `place/<rank>`: the settlement designation when present, else the place
  * type. Without it Munich (a "county" to MapTiler) and a hamlet named Coffee
  * would look equally prominent.
  */

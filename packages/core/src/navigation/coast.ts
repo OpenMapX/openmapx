@@ -21,7 +21,7 @@ export interface CoastResult {
 /**
  * Extrapolate a route-constrained position through a GPS outage (tunnel, garage,
  * urban canyon). When fixes stop, the traveller is still on the route, so we
- * carry the along-route distance forward from the last fix at its speed —
+ * carry the along-route distance forward from the last fix at its speed:
  * linearly decelerating to a standstill over `maxCoastMs` so a stop in tunnel
  * traffic overshoots gently rather than sailing off, and bounding the total by
  * `maxCoastMeters` and the route length. Pure so it can be unit-tested against

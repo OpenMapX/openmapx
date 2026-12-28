@@ -67,7 +67,7 @@ export interface LoadAttributionIndexOpts {
 
 /**
  * Read MOTIS license.json + integration manifest dataSources and build the
- * sourceId → ResolvedAttribution map. Doesn't cache — that's the index's job.
+ * sourceId → ResolvedAttribution map. Doesn't cache. That's the index's job.
  *
  * Precedence on sourceId collision: integration-manifest entries replace
  * motis-license entries, because manifests are the more-curated source.

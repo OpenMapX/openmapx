@@ -61,7 +61,7 @@ it("leaves out an alert of a type it does not know", () => {
   expect(project([alert([onRoute], { type: "falling_rocks" as never })], route)).toEqual([]);
 });
 
-// A north–south priority road through a junction at (0, 0), as at
+// A north-south priority road through a junction at (0, 0), as at
 // Maubisstraße × Grünstraße: the route drives it northbound.
 const PRIORITY_ROUTE = line([0, -200], [0, -50], [0, 0], [0, 50], [0, 200]);
 // The side street leaves the junction eastward; its stop sign stands 7 m in,

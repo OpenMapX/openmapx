@@ -114,7 +114,7 @@ export function fakeMobilityHttpTransport(
  * Shared test harness for integration code. Deliberately free of any test
  * runner (`vitest`/`vi`) so it can be imported from any test file or the
  * runtime loader without pulling a dev dependency. Spies/assertions are the
- * caller's concern — pass your own `vi.fn()` as an override when you need one.
+ * caller's concern: pass your own `vi.fn()` as an override when you need one.
  *
  * Promotes the per-file fakes (`makeCtx`/`makeCache`/`makeLogger`) that
  * integration tests used to re-invent.
@@ -143,7 +143,7 @@ export type FakeHttpResponder = ((req: FakeHttpRequest) => unknown) | Record<str
 
 /** @hostImplemented */
 export interface FakeHttpClient extends HttpClient {
-  /** Every request seen, in order — assert against this. */
+  /** Every request seen, in order: assert against this. */
   readonly calls: FakeHttpRequest[];
 }
 
@@ -623,7 +623,7 @@ export interface HostMockContextOverrides extends MockContextOverrides {
  * @hostImplemented
  */
 export interface MockIntegrationContext extends IntegrationContext {
-  /** Captured registrations from `setup()` — drives contract conformance. */
+  /** Captured registrations from `setup()`: drives contract conformance. */
   readonly registered: CapturedRegistrations;
   /**
    * Runs the handler of the task `setup()` scheduled under `name` once, as a

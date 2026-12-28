@@ -100,7 +100,7 @@ export function parseGeoFile(filename: string, text: string): GeoJSON.FeatureCol
         node.remove();
       }
       const parsed = lower.endsWith(".gpx") ? gpx(doc) : kml(doc);
-      // togeojson can emit features with null geometry — drop them.
+      // togeojson can emit features with null geometry: drop them.
       const features = parsed.features.filter((f): f is GeoJSON.Feature => f.geometry != null);
       if (lower.endsWith(".gpx")) {
         // togeojson intentionally drops custom GPX extensions. Recover only our namespaced

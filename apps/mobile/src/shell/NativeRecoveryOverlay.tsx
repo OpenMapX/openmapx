@@ -25,7 +25,7 @@ import { SCROLL_SAFE_AREA, topBarInset } from "./systemBars";
  * The native explanation for the states the page cannot render itself.
  *
  * Every one of these is a moment where the user needs to know what is still
- * happening — guidance running behind a dead page, tracking stopped by a
+ * happening: guidance running behind a dead page, tracking stopped by a
  * force-stop, permission removed underneath a trip. None of them is an
  * opportunity to build a second map: the buttons come from `ShellState`, so a
  * state cannot quietly grow a navigation control.

@@ -843,7 +843,7 @@ export async function getRoutesForStop(
     return matches;
   } catch (error) {
     // Rethrow so callers can distinguish "no incident pattern" (empty array)
-    // from a failed lookup — the orchestrator only applies its departures
+    // from a failed lookup: the orchestrator only applies its departures
     // fallback to failures, not to legitimate empty answers.
     coreLog.error("MOTIS routes-for-stop failed", error);
     throw error;
@@ -1043,8 +1043,8 @@ function mapFlex(leg: Leg): TransitFlexInfo | null {
 }
 
 /**
- * Collect the service alerts affecting a leg — from the leg itself plus its
- * board/alight `Place.alerts` — into a deduped list. MOTIS attaches the same
+ * Collect the service alerts affecting a leg (from the leg itself plus its
+ * board/alight `Place.alerts`) into a deduped list. MOTIS attaches the same
  * alert to the leg and its endpoint places, so we key by id and keep the first.
  * It also attaches those of other days, which don't concern this trip.
  */
@@ -1506,7 +1506,7 @@ export async function planTrip(
     if (!data?.itineraries?.length && !data?.direct?.length) return null;
 
     // Transit itineraries first; append `direct` (door-to-door bike/car) options
-    // only when the caller explicitly requested directModes — MOTIS otherwise
+    // only when the caller explicitly requested directModes: MOTIS otherwise
     // always computes a WALK direct trip we don't want cluttering transit results.
     const normalizeItinerary = (it: Itinerary): TripItinerary[] => {
       const mapped = mapItinerary(

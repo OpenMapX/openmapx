@@ -16,7 +16,7 @@ import { useOpeningHoursClock } from "./useOpeningHoursClock";
  *
  * When an ad-hoc OverpassFilter is active (set via setAdHocFilter), results
  * come from useFilterSearch instead of useCategorySearch. In ad-hoc mode only
- * the opening-hours filter is applied client-side — tag/facet narrowing was
+ * the opening-hours filter is applied client-side: tag/facet narrowing was
  * already done server-side in the Overpass QL.
  */
 export function useFilteredCategoryResults(lang?: string) {

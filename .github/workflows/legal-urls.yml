@@ -4,7 +4,7 @@ on:
   schedule:
     # Weekly on Mondays at 05:23 UTC. Dead privacy/license links rot over time
     # independently of code changes, so this runs on a schedule rather than per
-    # commit/PR — a network check is too flaky to gate the dev flow (a provider
+    # commit/PR: a network check is too flaky to gate the dev flow (a provider
     # being briefly down would otherwise block unrelated work). The offline
     # check:policy still runs the offline legal-table guard in regular CI to
     # ensure the URL fields are present at PR time.

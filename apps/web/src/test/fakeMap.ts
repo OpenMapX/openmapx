@@ -8,7 +8,7 @@ import type { MapGeoJSONFeature, Map as MaplibreMap, MissingStyleImageResolver }
  * Promotes the inline fake from `components/map/BaseAttributions.test.tsx` so
  * the ~50 untested `components/map/**` layer files have a shared harness.
  *
- * Unknown methods are not stubbed — add them here (state-backed where it
+ * Unknown methods are not stubbed: add them here (state-backed where it
  * matters) as layer tests need them, rather than silently no-op'ing.
  */
 export interface FakeMapState {
@@ -44,7 +44,7 @@ export interface FakeMapState {
   refreshedTiles: Array<{ sourceId: string; tileIds: unknown[] | undefined }>;
   /** Backing value for `getTerrain()`; null when terrain is off. */
   terrain: Record<string, unknown> | null;
-  /** Backing value for `getZoom()` — mutate then emit("moveend") to simulate a zoom gesture. */
+  /** Backing value for `getZoom()`: mutate then emit("moveend") to simulate a zoom gesture. */
   zoom: number;
   pitch: number;
   maxPitch: number;
@@ -63,7 +63,7 @@ export interface FakeMapState {
     eventData?: Record<string, unknown>;
   }>;
   cameraForBoundsCalls: Array<{ bounds: unknown; options: Record<string, unknown> | undefined }>;
-  /** Backing value for `isMoving()` — set it to stage a camera animation in flight. */
+  /** Backing value for `isMoving()`: set it to stage a camera animation in flight. */
   moving: boolean;
   movedLayers: Array<{ layerId: string; beforeId?: string }>;
   light: Record<string, unknown> | null;
@@ -100,7 +100,7 @@ export interface CreateFakeMapOptions {
   styleLoaded?: boolean;
   /**
    * The base style's own layers. Restored by `setStyle`, which drops everything
-   * else — the app's sources and layers do not survive a style change. Defaults
+   * else: the app's sources and layers do not survive a style change. Defaults
    * to none so existing tests that assert an exact layer list are unaffected.
    */
   baseLayers?: Array<{
@@ -128,8 +128,8 @@ export interface CreateFakeMapOptions {
   bounds?: { west: number; south: number; east: number; north: number };
   /**
    * Reproduce MapLibre's synchronous move-event ordering for the camera
-   * methods: every one of them stops the running animation first — firing that
-   * animation's `moveend` with the event data it was started with — and instant
+   * methods: every one of them stops the running animation first (firing that
+   * animation's `moveend` with the event data it was started with) and instant
    * moves then fire `movestart`/`moveend` back to back. Off by default, since
    * most consumers only read `cameraTransitions` and would see new events.
    */
@@ -309,7 +309,7 @@ export function createFakeMap(options: CreateFakeMapOptions = {}): FakeMap {
     addSource: (id: string, source: Record<string, unknown>) => {
       // GeoJSON layer components call `getSource(id).setData(...)` to push new
       // features. The real GeoJSONSource exposes that method, so back it with the
-      // recorded `data` field here — otherwise every geojson layer's update
+      // recorded `data` field here, otherwise every geojson layer's update
       // effect throws "setData is not a function" the moment it mounts.
       const stored: Record<string, unknown> = { ...source };
       if (source.type === "geojson") {
@@ -347,8 +347,8 @@ export function createFakeMap(options: CreateFakeMapOptions = {}): FakeMap {
       // Shallow-copy, not a reference to the caller's own object: real
       // MapLibre never retains or mutates the spec passed to `addLayer` (it
       // builds its own `StyleLayer`/`Transitionable` state from it), so
-      // `setPaintProperty` below must not silently rewrite a caller's — often
-      // memoized — layer descriptor. Matches the convention `addSource`
+      // `setPaintProperty` below must not silently rewrite a caller's (often
+      // memoized) layer descriptor. Matches the convention `addSource`
       // already uses for `data`.
       if (layer.paint && typeof layer.paint === "object") {
         state.paint.set(layer.id, { ...(layer.paint as Record<string, unknown>) });
@@ -427,7 +427,7 @@ export function createFakeMap(options: CreateFakeMapOptions = {}): FakeMap {
      * A style change is a rebuild, not a repaint: MapLibre's `setStyle` drops
      * every source, layer and image the app added, keeping only the incoming
      * style's own layers. `style.load` then fires synchronously, inside this
-     * call — that is the diff path MapLibre takes for a style object, and a
+     * call: that is the diff path MapLibre takes for a style object, and a
      * listener attached after `setStyle` returns misses it entirely. `styledata`
      * follows. Modelling both facts is the point of this method. A replacement
      * stylesheet announces itself with `styledataloading` first.
@@ -529,7 +529,7 @@ export function createFakeMap(options: CreateFakeMapOptions = {}): FakeMap {
     // MapLibre answers with a `LngLat`-shaped centre, not a tuple; code that
     // reads `.lng` has to work here exactly as it does in a browser. It also
     // frames at `options.bearing || 0` and echoes that bearing back, so a caller
-    // that wants the map's own rotation kept has to say so — modelling anything
+    // that wants the map's own rotation kept has to say so: modelling anything
     // friendlier would hide a caller that never asks.
     cameraForBounds: (bounds: unknown, cameraOptions?: Record<string, unknown>) => {
       state.cameraForBoundsCalls.push({ bounds, options: cameraOptions });

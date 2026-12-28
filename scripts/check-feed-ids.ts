@@ -52,7 +52,7 @@ function loadDataSourceStringKeys(dir: string, locale: string): Set<string> | un
 
 /**
  * Checks #1–2 against the repo at `repoRoot`. Returns a flat list of
- * human-readable violation strings — empty means the gate is clean.
+ * human-readable violation strings: empty means the gate is clean.
  */
 export function collectFeedIdViolations(repoRoot: string): string[] {
   const violations: string[] = [];

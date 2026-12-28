@@ -28,7 +28,7 @@ export interface AttributionRow {
 /**
  * Maps an integration domain to its legal-table section key. The key indexes the
  * localized headings in the shared i18n catalog (`legal.privacySections.<key>`,
- * `legal.attributionSections.<key>`) — so the heading STRINGS live with every
+ * `legal.attributionSections.<key>`), so the heading STRINGS live with every
  * other translation and are covered by `check-translations`' en/de parity check,
  * while only the structural domain→key mapping stays in code. Domains absent here
  * have no section heading; `scripts/check-legal-tables.ts` blocks that.
@@ -78,7 +78,7 @@ export interface LegalSectionStrings {
 // The generators run both in the Next.js pages (where next-intl is available)
 // and in scripts/check-legal-tables.ts (a plain tsx script with no React
 // runtime), so they can't use the next-intl `t()` API. Instead they read the
-// same locale catalogs next-intl loads — keeping a single source of truth — and
+// same locale catalogs next-intl loads (keeping a single source of truth) and
 // resolve by locale. `as unknown` bridges the JSON's literal-keyed type to the
 // open Record shape these helpers index dynamically.
 const ENGLISH_LEGAL_STRINGS = (enCatalog as unknown as { legal: LegalSectionStrings }).legal;
@@ -95,13 +95,13 @@ export function legalSectionStrings(locale: string): LegalSectionStrings {
 /**
  * Resolve a localized per-source string from `integration.strings[locale].dataSources`,
  * which is an object keyed by the manifest source's `sourceId` (NOT a positional
- * array — keying by sourceId is what makes the strings impossible to silently
+ * array: keying by sourceId is what makes the strings impossible to silently
  * misalign with the manifest when sources are added or reordered). A source with no
- * entry of its own — the case for every source a `runtimeDataSources` integration
- * supplies — reads the entry keyed `domain:<domain>` for its legal-section domain.
+ * entry of its own (the case for every source a `runtimeDataSources` integration
+ * supplies) reads the entry keyed `domain:<domain>` for its legal-section domain.
  * Returns "" when the locale, the dataSources map, both entries, or the field is
  * absent; the completeness checker (scripts/check-legal-tables.ts) turns those
- * empties — and any accidental array shape — into commit-blocking errors.
+ * empties (and any accidental array shape) into commit-blocking errors.
  */
 function localizedDataSourceField(
   integration: IntegrationMetadata,

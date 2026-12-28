@@ -5,13 +5,13 @@ export interface PhotoQuery {
   signal?: AbortSignal;
   lat: number;
   lng: number;
-  /** Place name — used by sources that support text search. */
+  /** Place name: used by sources that support text search. */
   name?: string;
-  /** Wikidata QID — used for Wikimedia entity-based lookups. */
+  /** Wikidata QID: used for Wikimedia entity-based lookups. */
   wikidataId?: string;
   /** Maximum number of photos to return from this provider. */
   limit?: number;
-  /** OSM tags — when provided, tag-based lookups (e.g. wikimedia_commons) are included. */
+  /** OSM tags: when provided, tag-based lookups (e.g. wikimedia_commons) are included. */
   osmTags?: Record<string, string>;
 }
 

@@ -11,8 +11,8 @@ export type { HardlinkApplySummary } from "@openmapx/core/ops";
 // through the environment and read-only mounts.
 //
 // Order of preference:
-//   1. `DOCKER_INFRA_DIR` — explicit override.
-//   2. `repoPaths()` — `OPENMAPX_ROOT_DIR` or the checkout found by walking up.
+//   1. `DOCKER_INFRA_DIR`: explicit override.
+//   2. `repoPaths()`: `OPENMAPX_ROOT_DIR` or the checkout found by walking up.
 //   3. Walk up from this file's location.
 
 function findInfraDir(): string {

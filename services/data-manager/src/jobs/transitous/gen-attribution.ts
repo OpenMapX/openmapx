@@ -5,7 +5,7 @@ import type { StageFn, StageResult } from "./types.js";
 /**
  * Run Transitous's `src/generate-attribution.py`, which writes the consolidated
  * per-feed attribution/licensing manifest to `out/license.json`. We assert that
- * file exists afterwards and count its entries — a missing file is a hard stage
+ * file exists afterwards and count its entries: a missing file is a hard stage
  * error rather than a silently-empty success (the old code looked for the wrong
  * filenames and reported `ok` with 0 entries forever).
  */
@@ -48,7 +48,7 @@ export const run: StageFn = async (ctx) => {
         licenseEntries = Object.keys(parsed as Record<string, unknown>).length;
       }
     } catch {
-      // Tolerate a malformed file — the file exists, so the stage still ran.
+      // Tolerate a malformed file: the file exists, so the stage still ran.
     }
 
     return {

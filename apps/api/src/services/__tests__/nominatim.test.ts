@@ -154,7 +154,7 @@ describe("geocode", () => {
 describe("reverseGeocode", () => {
   it("builds a country-aware address from components", async () => {
     // Address formatting is delegated to @fragaria/address-formatter, which
-    // applies local conventions — German addresses place the house number
+    // applies local conventions: German addresses place the house number
     // AFTER the street name and combine postcode with city.
     const reverseResult = {
       display_name: "Alexanderplatz, Berlin, 10178, Germany",
@@ -196,7 +196,7 @@ describe("reverseGeocode", () => {
   it("excludes POI/landmark names and region codes from the address line", async () => {
     // The panel renders `place.name` separately, so repeating it inside the
     // address string is noise. Nominatim's ISO3166-2-lvl* region codes are
-    // likewise dropped — the formatter only sees the whitelisted fields.
+    // likewise dropped: the formatter only sees the whitelisted fields.
     const reverseResult = {
       display_name: "Brandenburg Gate, Pariser Platz, Berlin, Germany",
       address: {

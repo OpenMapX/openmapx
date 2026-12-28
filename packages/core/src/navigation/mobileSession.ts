@@ -345,7 +345,7 @@ interface SessionTimes {
 
 /**
  * Timestamps must be internally consistent, and no session may outlive the
- * 24-hour cap — that cap is what stops a forgotten session from tracking
+ * 24-hour cap: that cap is what stops a forgotten session from tracking
  * indefinitely, so it is enforced on read as well as on write.
  */
 function hasCoherentLifetime(session: SessionTimes): boolean {

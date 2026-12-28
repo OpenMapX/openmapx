@@ -54,7 +54,7 @@ export interface InfoPlistLike {
 /**
  * Usage descriptions bundled Expo modules add speculatively but this app never
  * triggers. `NSLocationAlwaysUsageDescription` is the pre-iOS-11 spelling, and
- * OpenMapX requests no motion authorisation — declaring either would advertise
+ * OpenMapX requests no motion authorisation: declaring either would advertise
  * a protected resource the binary does not use.
  */
 export const UNUSED_IOS_USAGE_DESCRIPTION_KEYS = [
@@ -66,8 +66,8 @@ export const UNUSED_IOS_USAGE_DESCRIPTION_KEYS = [
 export const FORBIDDEN_IOS_ENTITLEMENTS = ["aps-environment"] as const;
 
 /**
- * Flags that would expose the app container — and therefore the active session's
- * SQLite file — through the Files app or iTunes sharing.
+ * Flags that would expose the app container (and therefore the active session's
+ * SQLite file) through the Files app or iTunes sharing.
  */
 export const FORBIDDEN_IOS_SHARING_KEYS = [
   "UIFileSharingEnabled",
@@ -302,7 +302,7 @@ export function applyAndroidApplicationSecurity(
  *
  * Expo's `locales` field is platform-agnostic, so it writes these usage
  * descriptions into Android `values-b+<locale>/strings.xml` as well. Android
- * lint fails a release build over them (`ExtraTranslation`) — correctly, since a
+ * lint fails a release build over them (`ExtraTranslation`): correctly, since a
  * translated string with no default-locale entry crashes when looked up on any
  * other locale. They are stripped rather than given a default, because a default
  * would mean shipping meaningless Android strings. Every key in

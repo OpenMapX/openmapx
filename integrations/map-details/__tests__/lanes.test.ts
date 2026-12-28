@@ -27,7 +27,7 @@ const centroid = (ring: Pt[]): Pt => [
   ring.reduce((s, p) => s + p[1], 0) / ring.length,
 ];
 const markings = (polygons: PaintPolygon[]) => polygons.filter((p) => p.kind === "marking");
-/** Marking pieces whose centroid lies at a lateral offset (y) from a west–east road at y = 50. */
+/** Marking pieces whose centroid lies at a lateral offset (y) from a west-east road at y = 50. */
 const markingPiecesAt = (polygons: PaintPolygon[], y: number) =>
   markings(polygons)
     .flatMap((p) => p.rings)

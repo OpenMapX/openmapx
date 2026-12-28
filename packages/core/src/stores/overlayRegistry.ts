@@ -114,7 +114,7 @@ let overlayRegistryInitialized = false;
 /**
  * Whether the registry has been populated at least once. Until then a
  * synchronous read sees an empty list and cannot tell "this deployment has no
- * overlays" from "integration metadata is still loading" — anything acting on
+ * overlays" from "integration metadata is still loading". Anything acting on
  * overlay ids at startup (deep links, contextual automation) must wait for
  * this to flip instead of treating emptiness as an answer.
  */
@@ -164,7 +164,7 @@ export function initOverlayRegistry(integrations: LoadedIntegrationMeta[]): void
 
     // Stand in for integrations whose store hasn't been registered yet: simple
     // overlays with just a manifest never register one, and lazily loaded
-    // modules register theirs later — at which point the real store adopts
+    // modules register theirs later: at which point the real store adopts
     // whatever state the stand-in accumulated.
     if (!storeHook) {
       storeHook = createPlaceholderOverlayStore(overlayId) as unknown as StoreHook;
@@ -236,7 +236,7 @@ export function isOverlayActive(overlayId: OverlayId): boolean {
  * Who made a change through runOverlayTransaction/toggleOverlay. Every
  * production call site must supply one, so it's always possible to tell
  * contextual automation's own writes apart from a change nothing but the
- * user (or an unrelated system transition) could have made — the distinction
+ * user (or an unrelated system transition) could have made: the distinction
  * restoreOverlaySnapshot depends on to know when a user choice must win.
  */
 export type OverlayChangeOrigin =
@@ -276,7 +276,7 @@ function snapshotOverlay(id: OverlayId): OverlaySnapshotEntry | undefined {
  * The full set of overlays a transaction on `overlayId` can touch: the
  * overlay itself plus every overlay it excludes. Opening it closes those
  * peers, so any snapshot/restore around the change has to cover all of them,
- * not just the target — otherwise a displaced peer is captured incompletely
+ * not just the target, otherwise a displaced peer is captured incompletely
  * (or not at all) and can never be restored.
  */
 export function overlayTransactionClosure(overlayId: OverlayId): OverlayId[] {
@@ -287,16 +287,16 @@ export function overlayTransactionClosure(overlayId: OverlayId): OverlayId[] {
 
 /**
  * Applies a desired panelOpen/layerVisible state to `overlayId` through the
- * public store actions (openPanel/closePanel/setLayerVisible — the same ones
+ * public store actions (openPanel/closePanel/setLayerVisible (the same ones
  * every direct caller uses), while recording a single before/after snapshot
- * of the full exclusion closure — including any peer it closes along the way,
+ * of the full exclusion closure) including any peer it closes along the way,
  * which a caller applying the actions itself one at a time would never think
  * to capture together.
  *
  * Only an "automation" origin suppresses the userRevision bump (via
  * runInOverlayTransaction) on every write this touches. A "user" or "system"
  * origin applies the exact same writes WITHOUT suppression, so each one bumps
- * userRevision exactly like the direct call it's standing in for would —
+ * userRevision exactly like the direct call it's standing in for would:
  * critical for e.g. the layer selector's toggleOverlay: a user turning an
  * auto-enabled overlay off has to read as user intent (bumped revision) so a
  * later contextual restore knows not to turn it back on.
@@ -341,13 +341,13 @@ export function runOverlayTransaction(
 /**
  * Visibility-only counterpart to runOverlayTransaction, for controls (legend
  * checkboxes, Pegman, the street-level coverage switch) that must leave
- * panelOpen untouched — runOverlayTransaction's apply path always resolves to
+ * panelOpen untouched: runOverlayTransaction's apply path always resolves to
  * either "open, closing exclusion peers" or "close", neither of which fits a
  * layer-visible flip with the panel left exactly as it was. It deliberately
  * does NOT call closeExclusionPeers: useOverlayExclusion already reacts to
  * layerVisible turning true and closes peers itself, so doing it here too
  * would double-handle the same peer closure. Records use the same
- * before/after closure shape as runOverlayTransaction purely for uniformity —
+ * before/after closure shape as runOverlayTransaction purely for uniformity,
  * only the target's own entry actually changes.
  */
 export function setOverlayLayerVisible(
@@ -383,9 +383,9 @@ export function setOverlayLayerVisible(
  * Restores each captured entry's panelOpen/layerVisible through the public
  * store actions, but only for entries whose userRevision is still exactly
  * what it was when the snapshot was taken. A changed userRevision means a
- * direct (user/external) write landed on that overlay after the snapshot —
+ * direct (user/external) write landed on that overlay after the snapshot,
  * including one that happened to set the same value the snapshot already
- * had — and per the "a manual change always wins" rule, that write is never
+ * had, and per the "a manual change always wins" rule, that write is never
  * overridden by an automation restore, so it's skipped rather than reapplied.
  */
 export function restoreOverlaySnapshot(entries: OverlaySnapshotEntry[]): void {

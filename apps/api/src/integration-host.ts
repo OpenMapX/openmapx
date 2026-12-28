@@ -346,7 +346,7 @@ export async function initIntegrations(
 
   registerIntegrationRouteDispatcher(fastify, integrations);
 
-  // Reload endpoint — re-discovers and re-initializes integrations (dev only)
+  // Reload endpoint: re-discovers and re-initializes integrations (dev only)
   if (process.env.NODE_ENV !== "production") {
     fastify.post("/api/integrations/reload", async (_request, reply) => {
       try {
@@ -416,13 +416,13 @@ export function getAllIntegrations(): LoadedIntegration[] {
 }
 
 /**
- * True when `scheme` matches the id of an installed integration manifest —
+ * True when `scheme` matches the id of an installed integration manifest:
  * regardless of whether its `setup()` succeeded. The places route uses this
  * to decide whether an unregistered resolver should 404 (the integration
  * owns the scheme but didn't boot) or fall through to the freeform name+
  * coord lookup (the scheme is a UI-side convention like `saved`/`style-poi`,
  * not an integration). Manifest discovery runs before `setup()`, so this
- * stays accurate even when an integration crashes during boot — which is
+ * stays accurate even when an integration crashes during boot, which is
  * the failure mode this gate exists to catch.
  */
 export function isIntegrationScheme(scheme: string): boolean {
@@ -468,7 +468,7 @@ export function getIntegrationProviders<T>(id: string, domain: string): T[] {
 }
 
 // A `type` (not `interface`) so it keeps an implicit index signature and stays
-// assignable to Record<string, unknown> — the integration.reload job handler
+// assignable to Record<string, unknown>: the integration.reload job handler
 // casts the result, and an interface would break that at the call site.
 type ReloadResult = {
   message: string;
@@ -487,7 +487,7 @@ export interface StagedIntegrationGeneration {
 
 /**
  * Serialized reload. If a reload is in flight, callers share ONE trailing full
- * pass that starts after it finishes — a caller that just wrote new integration
+ * pass that starts after it finishes: a caller that just wrote new integration
  * files is guaranteed a discover+setup pass starting at or after its call,
  * while N concurrent callers cause at most one queued rebuild.
  *

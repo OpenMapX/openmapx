@@ -2,7 +2,7 @@ import type { LngLat } from "@openmapx/core";
 
 /**
  * Shared query parsing and heading filter for the street-level-imagery
- * `/search` routes. Helpers only — this module registers no routes.
+ * `/search` routes. Helpers only: this module registers no routes.
  */
 
 /** Radius bounds of the `/search` route, metres. */
@@ -36,7 +36,7 @@ function wgs84(value: unknown): number | null {
 
 /**
  * Parse and validate the `/search` route's query string. Returns null for any
- * malformed field — the route turns that into a 400.
+ * malformed field: the route turns that into a 400.
  */
 export function parseStreetLevelSearchQuery(
   query: Record<string, unknown>,
@@ -77,7 +77,7 @@ function angularDifference(a: number, b: number): number {
 
 /**
  * Keep only images whose heading sits within the tolerance of the target.
- * Images without a heading are dropped — an unknown direction cannot back a
+ * Images without a heading are dropped: an unknown direction cannot back a
  * "approach view" claim. No filter requested: everything passes.
  */
 export function filterImagesByHeading(

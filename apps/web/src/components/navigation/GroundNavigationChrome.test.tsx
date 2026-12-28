@@ -103,7 +103,7 @@ describe("GroundNavigationChrome overview", () => {
     fireEvent.click(view.getByText("overview"));
 
     // A route overview is read like a map, whatever pose the follow camera was
-    // holding — and the framing only straightens and levels when it is asked to.
+    // holding, and the framing only straightens and levels when it is asked to.
     expect(mapCtx.fitBounds).toHaveBeenCalledWith(
       [
         [8, 50],

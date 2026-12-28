@@ -21,7 +21,7 @@ vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({ useNavLaneGuidance: () =
 
 // Mutable so individual tests can flip the pending-session-resume case without
 // re-declaring the whole module mock. Referenced only from inside the factory's
-// returned hook body, which runs on first import of the mocked module — well
+// returned hook body, which runs on first import of the mocked module: well
 // after this `const` has been assigned.
 const sessionMockState: { pending: SavedTrip | null } = { pending: null };
 vi.mock("@/lib/navigation/trip/useTripResume", () => ({
@@ -46,7 +46,7 @@ vi.mock("@mui/material/useMediaQuery", () => ({
 
 // The real Collapse schedules its enter/exit transition on a measured-height
 // timeout, which in jsdom (zero layout) fires asynchronously well after a
-// synchronous act() returns — producing spurious "not wrapped in act"
+// synchronous act() returns: producing spurious "not wrapped in act"
 // warnings with no bearing on what this file measures. A boolean-gated
 // passthrough keeps the real mount/unmount-on-`in` semantics NavigationView
 // relies on without the animation plumbing.
@@ -100,7 +100,7 @@ let lastNavBottomBarProps: NavBottomBarSpyProps | null = null;
 vi.mock("./NavBottomBar", () => ({
   // Forwards `menuToggle` into the DOM (unlike every other spy here, which
   // renders nothing) because the desktop chevron button lives only inside that
-  // prop — tests that need to open the menu must be able to click it.
+  // prop: tests that need to open the menu must be able to click it.
   NavBottomBar: (props: NavBottomBarSpyProps) => {
     countRender("NavBottomBar");
     lastNavBottomBarProps = props;
@@ -150,7 +150,7 @@ vi.mock("@/components/settings/NavigationSettingsDialog", () => ({
 
 vi.mock("./NavMenu", () => ({
   // Renders one real button wired to `onOpenDirections` so tests can open the
-  // directions dialog the same way a driver would — through the menu — without
+  // directions dialog the same way a driver would (through the menu) without
   // depending on NavMenu's real row markup (mocked away like every other child).
   NavMenu: (props: NavMenuProps) => {
     countRender("NavMenu");
@@ -325,7 +325,7 @@ afterEach(() => {
   useNavigationStore.getState().clearTrip();
 });
 
-describe("navigation render boundaries — hot slots update on every accepted fix", () => {
+describe("navigation render boundaries: hot slots update on every accepted fix", () => {
   it("renders ManeuverBanner, NavBottomBar and SpeedLimitBadge exactly once per fix, ending on the final values", () => {
     const route = buildRoute();
     renderNavigationView();
@@ -338,7 +338,7 @@ describe("navigation render boundaries — hot slots update on every accepted fi
     expect(renderCount("NavBottomBar")).toBe(100);
     // SpeedLimitBadge only starts existing once `currentSpeedLimit` goes
     // non-null on the first fix, so its mount is fix #1 and its 100th render
-    // call lands on fix #100 — still an exact delta of 100 from the 0 baseline.
+    // call lands on fix #100: still an exact delta of 100 from the 0 baseline.
     expect(renderCount("SpeedLimitBadge")).toBe(100);
 
     const finalProgress = buildProgress(99);
@@ -361,7 +361,7 @@ describe("navigation render boundaries — hot slots update on every accepted fi
   });
 });
 
-describe("navigation render boundaries — cold components do not rerender per fix", () => {
+describe("navigation render boundaries: cold components do not rerender per fix", () => {
   it("leaves RouteSearchControl, the open NavMenu, and the closed dialogs untouched by 100 progress-only fixes", () => {
     const route = buildRoute();
     renderNavigationView();
@@ -382,7 +382,7 @@ describe("navigation render boundaries — cold components do not rerender per f
   });
 });
 
-describe("navigation render boundaries — ARIA live warnings are immediate", () => {
+describe("navigation render boundaries: ARIA live warnings are immediate", () => {
   it("announces the coasting estimated-position text in the same act() as the state change", () => {
     renderNavigationView();
     startNav(buildRoute());
@@ -414,8 +414,8 @@ describe("navigation render boundaries — ARIA live warnings are immediate", ()
   });
 });
 
-describe("navigation render boundaries — NavStatusSlot subscribes to a derived boolean, not the progress object", () => {
-  it("re-renders exactly once across 100 progress-only fixes — the transition when the first fix clears awaitingFix", () => {
+describe("navigation render boundaries: NavStatusSlot subscribes to a derived boolean, not the progress object", () => {
+  it("re-renders exactly once across 100 progress-only fixes: the transition when the first fix clears awaitingFix", () => {
     const route = buildRoute();
     renderNavigationView();
     startNav(route);
@@ -425,14 +425,14 @@ describe("navigation render boundaries — NavStatusSlot subscribes to a derived
 
     // Exactly 1, not 0: at mount `progress` is still null, so `awaitingFix` is
     // true and NavStatusSlot renders its notice. Fix #1 flips `awaitingFix` to
-    // false — the one selector-value change in the run — and fixes #2-100
+    // false (the one selector-value change in the run) and fixes #2-100
     // leave it false, so no further renders follow. A future reader tightening
     // this to `toBe(0)` would be masking a real, expected transition.
     expect(renderCount("NavStatusSlot")).toBe(1);
   });
 });
 
-describe("navigation render boundaries — static-route fallback before the first fix", () => {
+describe("navigation render boundaries: static-route fallback before the first fix", () => {
   it("shows the route's own distance/duration and the distance to the upcoming turn while progress is still null", () => {
     const route = buildRoute();
     renderNavigationView();
@@ -454,7 +454,7 @@ describe("navigation render boundaries — static-route fallback before the firs
   });
 });
 
-describe("navigation render boundaries — menu/dialog state survives a progress run", () => {
+describe("navigation render boundaries: menu/dialog state survives a progress run", () => {
   it("keeps the directions dialog open on the current route after 100 progress-only fixes", () => {
     const route = buildRoute();
     renderNavigationView();
@@ -477,7 +477,7 @@ describe("navigation render boundaries — menu/dialog state survives a progress
   });
 });
 
-describe("navigation render boundaries — arrival and resume roots", () => {
+describe("navigation render boundaries: arrival and resume roots", () => {
   it("mounts ArrivalCard and stops rendering the hot guidance slots on arrival", () => {
     renderNavigationView();
     startNav(buildRoute());
@@ -501,7 +501,7 @@ describe("navigation render boundaries — arrival and resume roots", () => {
 
     // >= 1 rather than an exact 1: a mount-time effect (the `vh` resize
     // listener setup) triggers one extra post-mount render pass unrelated to
-    // this component's own logic — brittle to pin exactly, per the note above
+    // this component's own logic: brittle to pin exactly, per the note above
     // about Strict-Mode-style mount probes.
     expect(renderCount("NavigationSessionResumeDialog")).toBeGreaterThanOrEqual(1);
     expect(renderCount("ManeuverBanner")).toBe(0);
@@ -511,7 +511,7 @@ describe("navigation render boundaries — arrival and resume roots", () => {
   });
 });
 
-describe("navigation render boundaries — mobile vs desktop chrome", () => {
+describe("navigation render boundaries: mobile vs desktop chrome", () => {
   it("mounts NavSwipeSheet when the mobile breakpoint matches", () => {
     mediaQueryState.isMobile = true;
     renderNavigationView();

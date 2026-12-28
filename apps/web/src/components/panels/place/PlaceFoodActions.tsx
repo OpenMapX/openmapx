@@ -114,7 +114,7 @@ export function PlaceFoodActions({ place }: { place: Place }) {
   const { data: crawledLinks } = useRestaurantLinks(place.website, food && firstPartyWebsite);
   // When the place carries no country, resolve one from its coordinates so the
   // provider list is region-filtered and the deep links target the right
-  // country — otherwise every worldwide platform would show on an un-geocoded
+  // country, otherwise every worldwide platform would show on an un-geocoded
   // POI. Only fires for food places that actually lack a country.
   const { data: resolvedCountry } = useCountryFromCoordinates(
     place.coordinates,

@@ -306,7 +306,7 @@ export function AuthDialog({
       const route = systemAuth.routeFor("passkey");
       if (route === "system-browser") {
         // Platform authenticators are not available inside a WebView at all, so
-        // this is not a degraded path — it is the only one that works.
+        // this is not a degraded path: it is the only one that works.
         const outcome = await systemAuth.runSystemAuth("sign-in");
         if (outcome === "ok") {
           handleAuthenticated();

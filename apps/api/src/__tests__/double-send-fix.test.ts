@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
  *   2. send via a shim, then `return reply` (how the integration dispatcher ends)
  *
  * Both must deliver the correct status + body and never crash. The pattern that
- * does NOT appear here — `reply.send(); return undefined;` — is the one that
+ * does NOT appear here (`reply.send(); return undefined;`) is the one that
  * crashes under an async hook; the structural fixes remove it. Any regression
  * now follows the ordinary fail-fast process policy instead of being suppressed.
  *

@@ -901,7 +901,7 @@ async function resolveEnturGeofencingSystemIds(
 
   const explicit = [...new Set(systemIds ?? [])].sort();
   if (explicit.length > 0) {
-    // Only forward IDs that are actually hosted on Entur — otherwise the
+    // Only forward IDs that are actually hosted on Entur, otherwise the
     // GraphQL endpoint rejects the unknown systemIds and the whole map
     // context call fails.
     return explicit.filter((id) => enturSystemIds.has(id));

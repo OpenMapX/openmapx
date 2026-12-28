@@ -6,7 +6,7 @@ export {
 export { accountActionReceipt, accountMailOutbox } from "./account-provisioning-schema";
 export { adminActionReauthentication } from "./admin-reauthentication-schema";
 export { configurationMigrationPreview } from "./configuration-migration-schema";
-// Capability bindings — explicit (integration, capability) → service mappings
+// Capability bindings: explicit (integration, capability) → service mappings
 
 // Data-manager settings and pipeline observability (Postgres schema "data_manager")
 export {

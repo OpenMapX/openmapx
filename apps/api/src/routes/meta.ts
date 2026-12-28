@@ -11,7 +11,7 @@ import type { FastifyPluginAsync } from "fastify";
  * probe Docker and Traefik poll, and the public ID scheme list.
  *
  * They live in a plugin rather than inline on the server instance so that every
- * route the API serves is reachable through `registerCoreRoutes` — the OpenAPI
+ * route the API serves is reachable through `registerCoreRoutes`: the OpenAPI
  * generator mounts that same function, and a route registered directly on the
  * server object would be invisible to it.
  */

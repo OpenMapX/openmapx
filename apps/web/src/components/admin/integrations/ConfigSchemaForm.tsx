@@ -41,10 +41,10 @@ interface ConfigSchemaFormProps {
 }
 
 /**
- * Integration config tab — a thin wrapper over the shared {@link SchemaConfigForm}.
+ * Integration config tab: a thin wrapper over the shared {@link SchemaConfigForm}.
  * Integration-specific bits: the save is a `PATCH …/config` that reloads the
  * integration, and the `enabled` flag is owned by a dedicated toggle elsewhere
- * so it's excluded here. Secrets are never shown — they live on the Credentials
+ * so it's excluded here. Secrets are never shown. They live on the Credentials
  * tab.
  */
 export function ConfigSchemaForm({

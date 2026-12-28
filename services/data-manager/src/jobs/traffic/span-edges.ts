@@ -74,7 +74,7 @@ export interface ResolveSpanEdgesResult {
  * edge must match the bound way and direction; accepting a subset would hide
  * incomplete coverage. Partial spans without a complete result remain unapplied.
  *
- * `null` is a verdict about the span — traced, nothing acceptable — and is
+ * `null` is a verdict about the span (traced, nothing acceptable) and is
  * safe to cache. `undefined` means the question went unanswered (the routing
  * container was unreachable, slow, or returned something unusable), so the
  * span must be retried rather than remembered as untraceable.
@@ -85,7 +85,7 @@ export async function traceSpanEdges(
 ): Promise<WayEdge[] | null | undefined> {
   if (!span.geometry || span.geometry.length < 2) return null;
   const wayEdges = deps.waysToEdges.get(span.wayId);
-  // Nothing to cross-check against, so nothing could be accepted anyway — do
+  // Nothing to cross-check against, so nothing could be accepted anyway. Do
   // not spend a routing request to learn that.
   if (!wayEdges || wayEdges.length === 0) return null;
 
@@ -163,7 +163,7 @@ export async function traceSpanEdges(
  * transport failure (`unanswered`) and a span dropped for want of budget
  * (`skippedBudget`) are NOT cached, so both are retried on the next cycle
  * instead of being pinned to a negative result by one bad minute. Never
- * throws — unresolved partial spans have no entry in `resolved` and remain
+ * throws: unresolved partial spans have no entry in `resolved` and remain
  * unapplied; only proven whole-way spans can use the caller’s whole-way map.
  */
 export async function resolveSpanEdges(

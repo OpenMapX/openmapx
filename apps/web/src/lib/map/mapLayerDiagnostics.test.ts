@@ -26,7 +26,7 @@ describe("reportMissingLayers", () => {
     errors = captureConsoleErrors();
     reportMissingLayers([{ key: "a", missing: ["layer:l"] }]);
     // The layer recovered. This is the call that has to happen for the dedup set
-    // to clear — reporting only when something is missing would swallow the next
+    // to clear: reporting only when something is missing would swallow the next
     // disappearance entirely.
     reportMissingLayers([]);
     reportMissingLayers([{ key: "a", missing: ["layer:l"] }]);

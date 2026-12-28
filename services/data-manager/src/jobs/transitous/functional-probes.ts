@@ -437,7 +437,7 @@ export interface RunFunctionalProbesOptions {
   /**
    * How long to keep re-polling the `rentals` probe while it enumerates zero
    * providers. MOTIS answers `/health` as soon as the timetable loads, but
-   * fetches GBFS rentals asynchronously afterward — so a freshly (re)started
+   * fetches GBFS rentals asynchronously afterward, so a freshly (re)started
    * instance reports empty rentals for the first few seconds. Default 180s;
    * override with `MOTIS_RENTALS_WARMUP_MS`.
    */

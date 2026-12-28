@@ -20,7 +20,7 @@ const MAX_POINTS_PER_ROUTE = 20_000;
  * further apart than `CHUNK_METERS` produces one chunk per point pair, so a
  * `MAX_POINTS_PER_ROUTE`-sized route could fan out to ~20,000 chunks, each
  * firing its own provider fan-out via `aggregateRoadFlow`. 500 chunks ×
- * 20 km ≈ 10,000 km of route — comfortably past any real driving route —
+ * 20 km ≈ 10,000 km of route (comfortably past any real driving route)
  * while cutting that worst case by 40x.
  */
 const MAX_CHUNKS_PER_ROUTE = 500;

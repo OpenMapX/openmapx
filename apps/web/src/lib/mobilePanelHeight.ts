@@ -121,7 +121,7 @@ export function useMobilePanelHeightTracker(id: string, element: HTMLElement | n
 
 /**
  * Publishes a panel's height directly, for panels whose rendered height is not
- * the box of any single element — the bottom sheet's host is a fixed-height
+ * the box of any single element: the bottom sheet's host is a fixed-height
  * scroll container, so its visible height is derived, not measured.
  */
 export function publishMobilePanelHeight(id: string, px: number | null) {
@@ -137,7 +137,7 @@ export function useMobilePanelFollowCap(id: string, capPx: number | null) {
 }
 
 /**
- * Height (px) that map chrome should clear to sit above the mobile panels —
+ * Height (px) that map chrome should clear to sit above the mobile panels:
  * the tallest registered panel, clamped by the tightest registered cap.
  */
 export function useMobilePanelClearance(viewportHeight: number): number {

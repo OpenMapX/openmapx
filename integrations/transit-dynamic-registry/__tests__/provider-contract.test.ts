@@ -6,7 +6,7 @@ import type { RegistryEntry } from "../registry-types";
 // The catalog fetch is mocked so this runs offline and deterministically. The
 // repo-wide conformance test deliberately registers nothing for this
 // integration (it disables network), so this is where the dynamically-built
-// providers are actually contract-checked — one fixture per supported adapter.
+// providers are actually contract-checked. One fixture per supported adapter.
 vi.mock("../fetcher", () => ({
   fetchRegistryEntries: vi.fn(),
 }));

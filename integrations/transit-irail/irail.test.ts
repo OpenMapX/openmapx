@@ -96,7 +96,7 @@ describe("irail provider", () => {
       ]);
       expect(nth(mockFetch.mock.calls, 0)[0]).toContain("/v1/stations?");
 
-      // Should only fetch once — cache is used for second call
+      // Should only fetch once: cache is used for second call
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
@@ -144,7 +144,7 @@ describe("irail provider", () => {
 
   describe("getDepartures", () => {
     it("maps delay in seconds and canceled flag", async () => {
-      // First call: getAllStations (for the cache — getDepartures doesn't call it but just in case)
+      // First call: getAllStations (for the cache: getDepartures doesn't call it but just in case)
       // Actually getDepartures calls fetchLiveboard directly, no station fetch needed
 
       const epochSeconds = Math.floor(Date.now() / 1000) + 300; // 5 minutes from now

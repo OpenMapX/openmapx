@@ -2,7 +2,7 @@
  * The app's single owner of browser history.
  *
  * Mobile users expect the system Back gesture to step out of whatever they
- * opened — a sheet, a dialog, a place card — before it leaves the app. That
+ * opened (a sheet, a dialog, a place card) before it leaves the app. That
  * only works if opening those surfaces adds history entries. Two kinds are
  * written here:
  * - navigation entries, for the URL-encoded app state (`writeNavigation`);
@@ -11,7 +11,7 @@
  *
  * Closing something never traverses history itself. A `history.back()` from
  * app code is a popstate like any other to the Next.js router, and it cancels
- * a route navigation in flight — a drawer link that closes the drawer and
+ * a route navigation in flight: a drawer link that closes the drawer and
  * opens another page would silently stay on the map. So a closed surface
  * leaves its entry where it is: a closed layer's entry is marked dead, a
  * closed panel's entry is rewritten to what is open now. Entries beneath may
@@ -259,8 +259,8 @@ function onPopState(event: PopStateEvent): void {
   if (samePage) changed = notifyRestore() || changed;
 
   // Back should always visibly do something. Landing on an entry that shows
-  // what was already shown — the one under a dialog closed by its own button,
-  // or under a panel entry rewritten when the panel closed — means this Back
+  // what was already shown (the one under a dialog closed by its own button,
+  // or under a panel entry rewritten when the panel closed) means this Back
   // only crossed leftovers, so it keeps going.
   const leftOurs = left.meta.doc === DOCUMENT_ID;
   if (!changed && samePage && back && leftOurs && reason !== "stale") {
@@ -285,8 +285,8 @@ function ensureListening(): void {
 }
 
 /**
- * Records the app's URL state. `build` runs when the write actually happens —
- * possibly after a step-over in flight lands — so it must read state then.
+ * Records the app's URL state. `build` runs when the write actually happens
+ * (possibly after a step-over in flight lands) so it must read state then.
  */
 export function writeNavigation(build: () => NavigationWrite): void {
   if (typeof window === "undefined") return;

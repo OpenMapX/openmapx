@@ -160,7 +160,7 @@ describe("mergeRegionalStations", () => {
   });
 
   it("keeps both when > 50m apart", () => {
-    // 0.01 degrees lat at 52N ~ 1.11km — well over 50m
+    // 0.01 degrees lat at 52N ~ 1.11km: well over 50m
     const a = makeStation({
       id: "a",
       name: "Station A",
@@ -222,7 +222,7 @@ describe("mergeRegionalStations", () => {
     expect(merged.address).toEqual({ street: "Hauptstr. 5", city: "Berlin" });
     expect(merged.transitInfo).toEqual({ lines: "M10" });
 
-    // Enrichment from third source (openB) — only fields not yet filled by openA
+    // Enrichment from third source (openB), only fields not yet filled by openA
     expect(merged.website).toBe("https://booking.example.com");
     expect(merged.operatorNotes).toBe("Park in marked spaces only");
     expect(merged.vehicleClassNames).toEqual(["Compact", "Estate"]);

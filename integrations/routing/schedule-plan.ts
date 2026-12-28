@@ -303,7 +303,7 @@ const scheduleOf = (resolved: ResolvedSchedule, legSeconds: number[]) =>
  * trip, and the engine's own clock advances across each stop, so later legs are
  * costed for the later hour. Returns `null` when the request or the chain does
  * not qualify, when no engine finds a route through every waypoint, or when the
- * engine did not return one leg per requested segment — in which case the
+ * engine did not return one leg per requested segment: in which case the
  * caller falls through to leg chaining, which finds the leg that cannot be
  * routed, rather than guessing. Closures are checked for the moment each
  * leg starts or is reached, so the trip stays one request.

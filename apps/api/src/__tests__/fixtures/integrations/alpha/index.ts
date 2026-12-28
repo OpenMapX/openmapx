@@ -20,7 +20,7 @@ export function setup(ctx: IntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/no-send", async (_req, _reply) => {
-    // Intentionally returns without calling reply.send() — exercises the
+    // Intentionally returns without calling reply.send(): exercises the
     // no-send safety net in the dispatcher.
   });
 

@@ -176,7 +176,7 @@ describe("cameraForRequest", () => {
     const [x, y] = framedBoxCentre(call, target);
     expect(x).toBeCloseTo(830);
     expect(y).toBeCloseTo(440);
-    // The correction is the bearing-0 one, turned — not the raw vector, and not
+    // The correction is the bearing-0 one, turned, not the raw vector, and not
     // turned the other way.
     expect(call.offset[0]).toBeCloseTo(-200 * Math.cos(Math.PI / 6));
     expect(call.offset[1]).toBeCloseTo(-200 * Math.sin(Math.PI / 6));

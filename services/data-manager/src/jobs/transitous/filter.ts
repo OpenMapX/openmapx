@@ -42,7 +42,7 @@ export const run: StageFn = async (ctx) => {
     // Pre-skip anything upstream can't resolve by RUNNING its own resolver and
     // acting on the "Could not resolve" verdict (see pruneUnresolvableSources)
     // rather than reimplementing transitland.py. MUST run before the fetch
-    // stage — fetch.py also exits on unresolvable sources, per feed file — and
+    // stage (fetch.py also exits on unresolvable sources, per feed file) and
     // after the overlays so operator-supplied keys/url-overrides are respected.
     const prunedUnresolvable = await pruneUnresolvableSources({
       catalogDir,
@@ -87,7 +87,7 @@ export const run: StageFn = async (ctx) => {
         feed.activeScheduleSources.flatMap((source) => [
           source.id.toLowerCase(),
           // The on-disk artifact id (`<region>_<name>`, dots and subdivision
-          // regions preserved) — without it the gc pruner deletes freshly
+          // regions preserved), without it the gc pruner deletes freshly
           // fetched archives whose names the sanitized id cannot match.
           `${source.region}_${source.name}`.toLowerCase(),
         ]),
@@ -209,7 +209,7 @@ function applyFeedsOverlayToCatalog(
   for (const feed of feedFiles) {
     const feedPath = feedPaths.get(feed.region);
     if (!feedPath) continue;
-    // Strip the synthetic `region` key before re-serializing — it isn't
+    // Strip the synthetic `region` key before re-serializing. It isn't
     // part of the Transitous catalog schema and would confuse fetch.py.
     const serialisable = { ...feed } as Record<string, unknown>;
     delete serialisable.region;

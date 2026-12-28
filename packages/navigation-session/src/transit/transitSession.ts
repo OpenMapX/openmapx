@@ -37,7 +37,7 @@ interface LegLike {
 /**
  * Validates a captured package beyond what the wire schema can express.
  *
- * The schema checks shape; this checks that the trip is actually navigable —
+ * The schema checks shape; this checks that the trip is actually navigable:
  * that it ends somewhere, that it contains a ride, and that every capture points
  * at a leg that exists. A capture aimed at the wrong leg would count down the
  * wrong train's stops, which is worse than counting none.
@@ -82,7 +82,7 @@ export interface TransitSessionIdentity {
  * Builds revision 1 of a transit session.
  *
  * The package is deep-copied so a caller that keeps mutating what it passed
- * cannot reach into persisted state — which for transit includes the token.
+ * cannot reach into persisted state, which for transit includes the token.
  */
 export function createTransitPreparingSession(
   startPackage: TransitNavigationStartPackage,

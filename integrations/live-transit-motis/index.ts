@@ -66,8 +66,8 @@ function stripPrefix(id: string): string {
 
 /**
  * Walk an itinerary's legs and return the Place whose stopId matches `target`
- * (after MOTIS prefix strip). Searches `from`, `to`, and `intermediateStops`
- * — the same shape MOTIS returns from its `trip` endpoint.
+ * (after MOTIS prefix strip). Searches `from`, `to`, and `intermediateStops`:
+ * the same shape MOTIS returns from its `trip` endpoint.
  */
 function findPlaceForStop(itinerary: Itinerary, target: string): Place | undefined {
   const stripped = stripPrefix(target);
@@ -87,7 +87,7 @@ function findPlaceForStop(itinerary: Itinerary, target: string): Place | undefin
  * When `stopId` is supplied we resolve the matching Place inside the trip
  * and derive the delta from its `scheduledDeparture`/`departure` (falling
  * back to `scheduledArrival`/`arrival` for terminus stops). Otherwise we
- * use the first leg's departure point as a trip-level summary — this
+ * use the first leg's departure point as a trip-level summary. This
  * matches the convention the orchestrator's enrichment helper expects when
  * the caller only knows the trip id.
  */
@@ -136,7 +136,7 @@ function deltaFromItinerary(
  * Schedule-based (realtime-aware) vehicle positions from MOTIS `map/trips`: for
  * every trip currently between two stops in the viewport, MOTIS returns the leg
  * shape + times and the vehicle is interpolated to "now". These are `interpolated`
- * positions — the overlay renders them distinctly and prefers a real GPS fix for
+ * positions: the overlay renders them distinctly and prefers a real GPS fix for
  * the same trip. On the self-hosted instance (`ms:`), where most feeds publish no
  * GPS at all, this is the only way to show moving vehicles.
  */

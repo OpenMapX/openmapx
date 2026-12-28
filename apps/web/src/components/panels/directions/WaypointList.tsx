@@ -51,7 +51,7 @@ interface WaypointListProps {
   onUseMyLocation?: () => void;
   /** Opens the per-stop time editor. Omitted where schedules do not apply (EV). */
   onEditSchedule?: (index: number) => void;
-  /** EV mode only supports origin + destination (see ev-plan.ts re-route assumption) — hides the add-stop affordance. */
+  /** EV mode only supports origin + destination (see ev-plan.ts re-route assumption): hides the add-stop affordance. */
   isEvMode?: boolean;
   /** What ties each field to its suggestions. */
   inputProps?: (index: number) => ComponentProps<"input">;

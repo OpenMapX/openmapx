@@ -681,7 +681,7 @@ function ProductShell({
               handleNavigationRequest({ url: event.nativeEvent.targetUrl, isTopFrame: false });
             }}
             // The nonce goes in before any page script runs, and only into the main
-            // frame — an iframe never receives it, so it cannot address the channel.
+            // frame: an iframe never receives it, so it cannot address the channel.
             injectedJavaScriptBeforeContentLoaded={buildChannelBootstrapScript(publishedNonce)}
             injectedJavaScriptBeforeContentLoadedForMainFrameOnly
             injectedJavaScriptForMainFrameOnly

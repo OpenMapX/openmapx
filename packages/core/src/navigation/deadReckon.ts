@@ -49,7 +49,7 @@ export function positionAt(
   const total = distanceAtVertex(cum, n - 1);
   const d = Math.min(Math.max(distanceMeters, 0), total);
 
-  // Largest i in [0, n-2] with cum[i] <= d — the segment containing d.
+  // Largest i in [0, n-2] with cum[i] <= d: the segment containing d.
   let lo = 0;
   let hi = n - 2;
   while (lo < hi) {
@@ -81,7 +81,7 @@ export interface DeadReckonTarget {
 export interface DeadReckonOptions {
   /** First-order filter time constant, seconds. Larger = smoother but laggier. */
   tauSeconds: number;
-  /** Cap on how far ahead of a fix we dead-reckon, seconds — limits overshoot. */
+  /** Cap on how far ahead of a fix we dead-reckon, seconds: limits overshoot. */
   maxLeadSeconds: number;
   /** Total route length, metres; the result is clamped to [0, this]. */
   routeLengthMeters: number;
@@ -102,7 +102,7 @@ const SLOW_STOP_AHEAD_S = 2;
  *
  * GPS fixes arrive ~1 Hz, so a position drawn straight from each fix snaps once
  * per second. Instead we carry a `displayed` arc-length that eases toward a
- * *dead-reckoned* target — the last fix's arc-length plus speed × time-since-fix
+ * *dead-reckoned* target: the last fix's arc-length plus speed × time-since-fix
  * (capped at `maxLeadSeconds`). The target itself creeps forward between fixes,
  * so the marker glides continuously; the ease is a frame-rate-independent
  * first-order (exponential) filter, so when the traveller slows the marker

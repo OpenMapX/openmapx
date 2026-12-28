@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import type { FakeMap } from "./fakeMap";
 
 export interface StackSnapshot {
-  /** Layer ids in draw order — bottom first. */
+  /** Layer ids in draw order: bottom first. */
   order: string[];
   layers: Array<[string, string]>;
   sources: Array<[string, string]>;
@@ -37,7 +37,7 @@ export function snapshotStack(fake: FakeMap): StackSnapshot {
 /**
  * A style change must lose nothing. `setStyle` destroys every source and layer
  * the app added, so the only way this passes is if the layer rebuilds all of it
- * *with its data* — recreating empty sources renders nothing, silently, which is
+ * *with its data*: recreating empty sources renders nothing, silently, which is
  * the failure this assertion exists to catch.
  */
 export function expectStyleSwapIsLossless(fake: FakeMap): void {

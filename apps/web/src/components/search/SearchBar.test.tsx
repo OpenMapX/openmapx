@@ -167,7 +167,7 @@ import { useSharedTripStore } from "@/stores/sharedTripStore";
 import { SearchBar } from "./SearchBar";
 
 // The bar's measured map registration observes its element, and jsdom ships no
-// ResizeObserver — without this the hook falls back to its observer-less path
+// ResizeObserver, without this the hook falls back to its observer-less path
 // and the obstruction tests below would exercise something the browser never
 // runs.
 class ResizeObserverStub {
@@ -828,7 +828,7 @@ describe("SearchBar", () => {
     try {
       fireEvent.change(input, { target: { value: "berlin" } });
 
-      // Debounce hasn't fired yet — only the empty-input mount call has landed.
+      // Debounce hasn't fired yet, only the empty-input mount call has landed.
       expect(geocoder).not.toHaveBeenCalledWith("berlin", "en");
 
       act(() => {
@@ -2623,7 +2623,7 @@ describe("SearchBar NLP submission context", () => {
 
 describe("SearchBar map obstruction", () => {
   // jsdom lays nothing out, so an unstubbed `getBoundingClientRect` reports an
-  // all-zero box — and a zero extent is exactly how the registry spells "not on
+  // all-zero box, and a zero extent is exactly how the registry spells "not on
   // screen". Every assertion here would then pass for the wrong reason.
   const BAR_BOTTOM = 56;
 
@@ -2674,7 +2674,7 @@ describe("SearchBar map obstruction", () => {
     expect(getMapObstructionInsets().top).toBe(BAR_BOTTOM);
 
     // The street-level viewer covers the map outright, so its bar registers
-    // nothing — and, sharing the registry with the page's bar, must not take
+    // nothing, and, sharing the registry with the page's bar, must not take
     // that one's entry with it when it goes.
     const viewerBar = render(<SearchBar surface="street-level" />, {
       wrapper: createQueryWrapper(),

@@ -271,7 +271,7 @@ describe("GET /events failure semantics", () => {
   const BBOX = "13.39,52.49,13.41,52.51";
 
   it("responds 503 with no-store when the whole aggregation throws, never a 200 empty collection", async () => {
-    // Nothing about this is a per-provider failure — `Promise.allSettled` never
+    // Nothing about this is a per-provider failure: `Promise.allSettled` never
     // runs because the failure is in the cache layer wrapping it, so this
     // exercises the "everything failed" path navigation must not mistake for
     // "the road ahead is clear".

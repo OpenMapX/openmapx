@@ -48,7 +48,7 @@ describe("useOverlayStoreState hooks under store replacement", () => {
       replacement = createOverlayStore({ overlayId: id, extra: {} });
     });
 
-    // Enabling the layer mutates the CURRENT (replacement) instance — this is
+    // Enabling the layer mutates the CURRENT (replacement) instance. This is
     // the notification that regressed when the hook subscribed to instance A.
     act(() => {
       replacement?.getState().openPanel();
@@ -82,7 +82,7 @@ describe("useOverlayStoreState hooks under store replacement", () => {
     const id = nextId();
     createOverlayStore({ overlayId: id, extra: {} });
 
-    // Mirror the dynamic-lookup entry initOverlayRegistry builds — the exact
+    // Mirror the dynamic-lookup entry initOverlayRegistry builds: the exact
     // path the layer selector's toggleOverlay call goes through.
     registerOverlayEntry({
       id,

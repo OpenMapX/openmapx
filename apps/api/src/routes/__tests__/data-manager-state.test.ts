@@ -72,7 +72,7 @@ vi.mock("../../auth", () => ({
 vi.mock("../../db/index.js", () => {
   function tailBuilder(resolveTo: () => unknown) {
     // The builder is itself thenable, so awaiting any node in the chain
-    // resolves to the same dataset — drizzle uses this trick to support
+    // resolves to the same dataset: drizzle uses this trick to support
     // both `.from(table)` (chainable) and `await db.select().from(table)`
     // (no `where`/`orderBy`) call sites.
     const builder = {

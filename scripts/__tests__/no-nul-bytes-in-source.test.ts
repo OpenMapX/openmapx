@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 /**
  * A NUL byte in a text source file makes git classify it as binary. The file
  * still compiles and its tests still pass, but every diff for it renders as
- * `Bin <n> -> <m> bytes` — so changes to it silently stop being reviewable.
+ * `Bin <n> -> <m> bytes`, so changes to it silently stop being reviewable.
  *
  * This happened twice while building the OSM contribution boundary: an HMAC
  * separator and a map-key separator were both written as raw NUL rather than

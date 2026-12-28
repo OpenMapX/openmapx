@@ -49,7 +49,7 @@ export function useLayerSelectorConfig() {
     const quickDetails: GeneratedLayerEntry[] = [];
 
     // Several integrations can back one overlay (street-level imagery is served
-    // by Panoramax, Mapillary and others). They must yield a single toggle —
+    // by Panoramax, Mapillary and others). They must yield a single toggle:
     // entries are keyed by overlay id, so duplicates would also collide on the
     // React key. First in registry order wins, so provider priority decides.
     const claimedOverlayIds = new Set<string>();

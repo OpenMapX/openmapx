@@ -49,7 +49,7 @@ const defaultFetchJson: GofsFetchJson = (url, headers, options) =>
 
 /**
  * Apply a feed's credential to one request. Header auth is preferred where a
- * feed supports it — a key in a query string ends up in access logs and
+ * feed supports it: a key in a query string ends up in access logs and
  * referrers.
  */
 export function applyGofsAuth(
@@ -71,7 +71,7 @@ function envelopeData(doc: unknown): Record<string, unknown> {
 
 /**
  * Cache lifetime for a fetched file, in seconds. `ttl: 0` means "always
- * refresh" in GOFS and must not be floored into a positive lifetime — the live
+ * refresh" in GOFS and must not be floored into a positive lifetime: the live
  * Freebee feed sends 0 on every file, so flooring it would serve a day-old
  * service area as if it were current. Returns 0 for "do not cache".
  */
@@ -143,8 +143,8 @@ export function createGofsFeedClient(
 
   /**
    * In-flight/settled memo for one request's worth of work. A feed declaring
-   * `ttl: 0` is never written to `ctx.cache`, so without this a single quote —
-   * which resolves availability, then realtime booking, then wait times —
+   * `ttl: 0` is never written to `ctx.cache`, so without this a single quote,
+   * which resolves availability, then realtime booking, then wait times:
    * would re-download every static file three times over.
    */
   let staticFeed: Promise<GofsStaticFeed> | null = null;

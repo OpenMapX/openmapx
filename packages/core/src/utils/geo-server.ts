@@ -40,7 +40,7 @@ function firstHouseNumber(hn: string): string | null {
 /**
  * Address key `postcode|street|housenumber` from separate OSM addr:* tags, or
  * null when any component is missing. Two POIs with the same key are at the same
- * street address — a strong, name-independent same-location signal.
+ * street address: a strong, name-independent same-location signal.
  */
 export function osmAddressKey(
   street?: string | null,
@@ -59,7 +59,7 @@ export function osmAddressKey(
  * the German country/trunk prefixes folded (+49 / 0049 / leading 0 → subscriber
  * part) so "+49 30 318 06 750" and "030 31806750" compare equal. The "49"
  * country code is stripped only when the input carried an explicit international
- * prefix (`+` or `00`) — a bare local number that merely starts with 49 keeps
+ * prefix (`+` or `00`): a bare local number that merely starts with 49 keeps
  * all its digits. Returns null for numbers too short to be a reliable signal.
  * For tag values that may hold multiple numbers, use parsePhones.
  */
@@ -74,9 +74,9 @@ export function normalizePhone(phone?: string | null): string | null {
 }
 
 /**
- * Canonicalizes a phone field that may hold multiple numbers — an Overture
+ * Canonicalizes a phone field that may hold multiple numbers (an Overture
  * `phones[]` array, or an OSM tag using the documented `;`/`,`-separated
- * multi-value convention ("+49 30 1;+49 30 2") — into a deduped set of
+ * multi-value convention ("+49 30 1;+49 30 2")) into a deduped set of
  * canonical numbers. Two POIs are the same business when their phone sets
  * INTERSECT and different businesses when both are non-empty yet disjoint, so a
  * single stale or secondary number on one side never forces a false split.
@@ -94,7 +94,7 @@ export function parsePhones(value?: string | string[] | null): string[] {
 
 /**
  * Extracts the bare host (no scheme, no `www.`, no userinfo, no port, lowercased)
- * from a URL — a brand/site-level signal: an equal domain within the window
+ * from a URL: a brand/site-level signal: an equal domain within the window
  * corroborates a match. Uses the URL parser (so credentials, ports and IDNs are
  * handled consistently) and tolerates scheme-less ("edeka.de/markt") and
  * protocol-relative ("//edeka.de") inputs. Returns null when no host parses.
@@ -124,7 +124,7 @@ export function overtureAddressKey(
 ): string | null {
   if (!freeform || !postcode) return null;
   // Split "<street> <housenumber>" on the LAST whitespace/comma via a linear
-  // scan rather than a regex — the freeform comes from library data, and a
+  // scan rather than a regex: the freeform comes from library data, and a
   // backtracking pattern here is a polynomial-ReDoS vector.
   const trimmed = freeform.trim();
   const sepIdx = Math.max(
@@ -142,7 +142,7 @@ export function overtureAddressKey(
 }
 
 /**
- * Sørensen–Dice over whitespace-delimited token (word) SETS, 0..1. Complements
+ * Sørensen-Dice over whitespace-delimited token (word) SETS, 0..1. Complements
  * character-bigram Dice: it rewards shared distinctive words even when word
  * order or surrounding tokens differ ("U Lindauer Allee" vs "U-Bahnhof Lindauer
  * Allee", "Trattoria La Marina" vs "La Marina Trattoria"). Inputs are assumed

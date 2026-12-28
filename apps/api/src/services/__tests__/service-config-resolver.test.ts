@@ -29,7 +29,7 @@ describe("resolveServiceConfigWithSources", () => {
     const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
     expect(r.MEMORY_LIMIT).toEqual({ value: "1g", source: "default" });
     expect(r.workers).toEqual({ value: 4, source: "default" });
-    // no_default has no default and no override — omitted.
+    // no_default has no default and no override: omitted.
     expect(r.no_default).toBeUndefined();
   });
 

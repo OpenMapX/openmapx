@@ -62,7 +62,7 @@ export type RegionBoundary =
       clip: Extract<OvertureRegionClip, { kind: "geofabrik-poly" }>;
     };
 
-// A region is one or more lowercase "<area>" segments joined by "/" — a
+// A region is one or more lowercase "<area>" segments joined by "/": a
 // Geofabrik download path (e.g. "europe/germany/berlin", "north-america/us/texas").
 // The strict shape is security-load-bearing: the slug is interpolated into
 // DuckDB SQL string literals and filesystem paths, so quotes, semicolons, dots
@@ -336,7 +336,7 @@ export async function fetchRegionBoundary(
   // Defense-in-depth: the region is already constrained to lowercase path
   // segments by assertValidRegion, but pin the fetched host to Geofabrik so a
   // region value can only ever select a path under the fixed boundary host
-  // (no scheme/host injection — SSRF guard). The request uses the validated URL
+  // (no scheme/host injection: SSRF guard). The request uses the validated URL
   // object, so the host allow-list check actually guards the fetched value.
   const polyUrl = new URL(resolveOsmPolyUrl(region));
   if (polyUrl.protocol !== "https:" || polyUrl.hostname !== "download.geofabrik.de") {

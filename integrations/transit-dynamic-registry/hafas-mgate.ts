@@ -646,7 +646,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
       try {
         const client = getClient(entry);
         // client.remarks() fetches all regional service alerts known to the endpoint.
-        // Not all HAFAS endpoints support this method — the catch handles that.
+        // Not all HAFAS endpoints support this method: the catch handles that.
         const result = (await withTimeout(client.remarks(), TIMEOUT_MS)) as
           | FptfRemarksResponse
           | FptfRemark[]

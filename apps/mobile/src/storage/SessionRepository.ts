@@ -189,7 +189,7 @@ export class SessionRepository implements NavigationSessionStore, ScheduledAlert
   /**
    * Writes the first revision of a session.
    *
-   * A live session is never displaced implicitly — that would be a silent way to
+   * A live session is never displaced implicitly. That would be a silent way to
    * lose an in-progress route. A finished one is cleared first, because leaving
    * it would block every subsequent start.
    */
@@ -278,8 +278,8 @@ export class SessionRepository implements NavigationSessionStore, ScheduledAlert
    * Applies a mutation only if the caller's expected revision is still current.
    *
    * The mutation must advance the revision by exactly one. Anything else means
-   * two writers derived state from the same point — precisely what this guards
-   * against — so it throws rather than committing an ambiguous history.
+   * two writers derived state from the same point (precisely what this guards
+   * against) so it throws rather than committing an ambiguous history.
    */
   async compareAndSwap(
     sessionId: string,

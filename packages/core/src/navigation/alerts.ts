@@ -3,7 +3,7 @@ import type { LngLat } from "../types/geometry";
 
 /**
  * Approach alerts surfaced along the route. Sourced from OSM (speed cameras,
- * level crossings, traffic calming, …) — NOT from the routing engine — and
+ * level crossings, traffic calming, …) (NOT from the routing engine) and
  * announced as the driver nears them. Speed-camera handling is region-gated and
  * opt-in upstream (warnings are illegal in some countries); this module is the
  * pure selection/timing logic only.
@@ -45,7 +45,7 @@ export interface ActiveAlert {
   warn: boolean;
 }
 
-/** Priority order — lower is more important and wins when several are in range. */
+/** Priority order: lower is more important and wins when several are in range. */
 const PRIORITY: Record<RoadAlertType, number> = {
   traffic_incident: 0,
   speed_camera: 1,
@@ -95,7 +95,7 @@ const APPROACH: Record<RoadAlertType, { leadSec: number; minM: number; maxM: num
 /**
  * Country codes (lowercase ISO 3166-1 alpha-2) where speed-camera *warnings* are
  * legally restricted; cameras are suppressed there regardless of the user's
- * opt-in. A deliberately conservative list — confirm with the operator before
+ * opt-in. A deliberately conservative list: confirm with the operator before
  * relaxing it. Other alert types (crossings, calming, stops) are unrestricted.
  */
 export const CAMERA_RESTRICTED_COUNTRIES = new Set(["de", "ch", "fr"]);
@@ -134,7 +134,7 @@ function approachMeters(alert: RoadAlert, speedMps: number): number {
  * Choose the single most important alert to surface right now: the highest
  * priority alert that is ahead of the current position, within its
  * speed-scaled approach window, and not already announced (`spoken`). Ties break
- * to the nearest. Pure — the caller adds the returned `alert.id` to `spoken`.
+ * to the nearest. Pure: the caller adds the returned `alert.id` to `spoken`.
  */
 export function selectActiveAlert(
   alerts: RoadAlert[],

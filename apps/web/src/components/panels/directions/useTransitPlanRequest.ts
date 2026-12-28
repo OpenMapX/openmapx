@@ -73,7 +73,7 @@ export function useTransitPlanRequest({
 
   // The Deutschlandticket filter is Germany-only; gate it on both endpoints
   // resolving to DE so we never silently constrain a route that leaves Germany.
-  // Only resolve the endpoints' country when the toggle is actually on —
+  // Only resolve the endpoints' country when the toggle is actually on:
   // bothInGermany is consumed solely by deutschlandticketActive below, so an
   // off toggle must not fire two reverse-geocodes per transit route. (The
   // options panel resolves it separately to decide whether to show the toggle.)
@@ -140,7 +140,7 @@ export function useTransitPlanRequest({
     ],
   );
 
-  // A transit journey with intermediate stops — or with any stop time — is a
+  // A transit journey with intermediate stops (or with any stop time) is a
   // chain of connections, one per segment; the point-to-point planner cannot
   // express it, so exactly one of the two queries runs.
   const isChained =

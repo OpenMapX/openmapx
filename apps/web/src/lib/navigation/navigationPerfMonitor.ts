@@ -9,14 +9,14 @@ import type { Map as MaplibreMap } from "maplibre-gl";
  * Sustained navigation is a battery/heat problem, not a correctness problem:
  * unit tests cannot see a phone throttling after 20 minutes. This controller
  * collects the few counters that make a before/after comparison possible on a
- * real device — frame pacing, browser long tasks, MapLibre event churn,
- * navigation-store publications, and coarse network volume — so an optimization
+ * real device (frame pacing, browser long tasks, MapLibre event churn,
+ * navigation-store publications, and coarse network volume) so an optimization
  * can be judged against a captured baseline instead of a plausible story.
  *
  * It is a measurement aid, never telemetry:
  * - nothing runs until {@link NavigationPerfMonitor.start} is called (the UI
  *   gates that behind the `?navperf=1` flag plus an explicit click);
- * - only bounded aggregates are retained — a resource URL is classified on
+ * - only bounded aggregates are retained: a resource URL is classified on
  *   arrival and immediately discarded, so no coordinates, route geometry, query
  *   strings or API keys can reach an export;
  * - the clock, frame scheduler and observer factory are injected so the maths
@@ -78,7 +78,7 @@ export type NavPerfObserverFactory = (
 /**
  * The navigation store, reduced to the one capability the monitor uses. A single
  * subscription counts how often navigation state is published and how often the
- * progress object identity actually changes — the per-fix publication budget.
+ * progress object identity actually changes: the per-fix publication budget.
  */
 export interface NavPerfNavigationStore {
   subscribe(listener: (state: { progress: unknown }) => void): () => void;

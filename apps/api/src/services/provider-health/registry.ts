@@ -2,7 +2,7 @@ import type { ProviderHealth } from "./index.js";
 
 /**
  * Singleton holder for the host's persistent ProviderHealth tracker. Mirrors
- * the AttributionIndex pattern — initialised in `integration-host.ts` on boot,
+ * the AttributionIndex pattern: initialised in `integration-host.ts` on boot,
  * read by routes and the integration context during request handling.
  */
 let _instance: ProviderHealth | null = null;

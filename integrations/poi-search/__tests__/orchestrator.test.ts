@@ -30,7 +30,7 @@ function fakeResults(n: number): PoiSearchResult[] {
 }
 
 // Provider whose result count is a function of how many `require` predicates the
-// incoming filter still has — lets us drive the relaxation loop deterministically.
+// incoming filter still has: lets us drive the relaxation loop deterministically.
 function makeCountingProvider(countFor: (requireLen: number) => number): PoiSearchProvider {
   return {
     id: "fake-overpass",
@@ -159,7 +159,7 @@ describe("orchestrator searchByFilter progressive relaxation", () => {
 });
 
 // Results spread across the bbox, so the spatial selection has something to
-// spread — coincident points would all land in one grid cell.
+// spread: coincident points would all land in one grid cell.
 function spreadResults(n: number): PoiSearchResult[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `osm:node/${i}`,

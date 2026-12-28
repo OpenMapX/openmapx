@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // `finalizeJobRow` in `runSync`/`runAutoBump`'s finally block). Against the
 // real `postgres-js` pool there is no server in the unit env, so the query
 // never resolves and the test hangs to the 15s timeout. Mock the db module to
-// a chainable thenable that resolves immediately — no query ever executes.
+// a chainable thenable that resolves immediately: no query ever executes.
 
 vi.mock("../src/db/index.js", () => {
   const makeChain = (result: unknown[] = []) => {
@@ -139,7 +139,7 @@ describe("setupCron", () => {
     // out before its own `handles.stop()` runs would otherwise leak its named
     // jobs, and the next `setupCron` fails with "name already taken". Stop
     // everything still registered regardless of how the test ended. Iterate a
-    // copy — `.stop()` mutates `scheduledJobs`.
+    // copy: `.stop()` mutates `scheduledJobs`.
     for (const job of [...scheduledJobs]) job.stop();
     rmSync(dataDir, { recursive: true, force: true });
     vi.restoreAllMocks();
@@ -992,7 +992,7 @@ describe("setupCron", () => {
   });
 
   describe("auto-bump cron", () => {
-    it("is opt-in — an unset schedule leaves the cron disabled", () => {
+    it("is opt-in: an unset schedule leaves the cron disabled", () => {
       const handles = setupCron({
         dataDir,
         countries: [],

@@ -56,7 +56,7 @@ export interface FeedProxyRenderOptions {
   /**
    * nginx `resolver` value emitted in the http context. The per-GBFS server
    * blocks use `proxy_pass $feed_upstream` (a variable), which nginx resolves at
-   * REQUEST time and therefore REQUIRES a `resolver` — without it every GBFS
+   * REQUEST time and therefore REQUIRES a `resolver`, without it every GBFS
    * fetch fails with `502 no resolver defined to resolve <host>`. Defaults to
    * Docker's embedded DNS. Pass an empty string to omit it (e.g. for a host
    * that already sets one at the http level).
@@ -68,7 +68,7 @@ export interface FeedProxyRenderOptions {
 const DEFAULT_RESOLVER = "127.0.0.11 ipv6=off valid=30s";
 
 export interface FeedProxyBuildResult {
-  /** Whether the file was actually written. Always true on success — kept as a
+  /** Whether the file was actually written. Always true on success: kept as a
    * field so future callers can short-circuit on no-op writes. */
   wrote: boolean;
   /** Number of feed entries rendered into the nginx config. */
@@ -501,7 +501,7 @@ export function renderFeedProxyNginxConfig(
 
 /**
  * Render a feed-proxy nginx config from a parsed JSON vars object and write
- * the result to disk. Pure helper — does NOT signal nginx to reload (that's
+ * the result to disk. Pure helper: does NOT signal nginx to reload (that's
  * pipeline orchestration handled by the caller).
  *
  * Throws if any entry's `url` fails the http/https-only protocol check; this

@@ -2,7 +2,7 @@ import { toYYMMDD } from "../dates.js";
 import type { FlightProvider, FlightProviderConfig, FlightSearchQuery } from "../types.js";
 
 /**
- * Plain consumer URL — no account required. Path dates are `YYMMDD`, airport
+ * Plain consumer URL: no account required. Path dates are `YYMMDD`, airport
  * codes lowercase. Passengers/cabin/direct are query params.
  *   /transport/flights/{from}/{to}/{outYYMMDD}[/{inYYMMDD}]/?adults=&cabinclass=&rtn=
  */
@@ -22,7 +22,7 @@ function buildConsumerUrl(q: FlightSearchQuery): string {
 }
 
 /**
- * Affiliate referral (Impact) day-view URL — used only when a mediaPartnerId
+ * Affiliate referral (Impact) day-view URL: used only when a mediaPartnerId
  * is configured so commissions are tracked. Dates are `YYYY-MM-DD`, passengers
  * use the `adultsv2` name. Children require ages (not collected here) so they
  * fall back to the count-only consumer URL is NOT possible here; we simply omit

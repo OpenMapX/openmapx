@@ -67,10 +67,10 @@ export function BulkConfigure() {
   const sortedIntegrations = useMemo(() => {
     const list = integrationsQuery.data ?? [];
     // Until the env-vars query lands, fall back to showing everything so the
-    // page isn't blank — the filter applies once both queries resolve.
+    // page isn't blank: the filter applies once both queries resolve.
     const filtered =
       configurableIds.size > 0 ? list.filter((i) => configurableIds.has(i.id)) : list;
-    // Unconfigured first, then by name — surfaces what needs attention.
+    // Unconfigured first, then by name: surfaces what needs attention.
     return [...filtered].sort((a, b) => {
       if (a.configured !== b.configured) return a.configured ? 1 : -1;
       return a.name.localeCompare(b.name);
@@ -204,7 +204,7 @@ function IntegrationAccordion({ entry }: { entry: IntegrationListEntry }) {
         </Stack>
       </AccordionSummary>
       <AccordionDetails>
-        {/* No loading skeleton — the lazy-load is short enough that the
+        {/* No loading skeleton: the lazy-load is short enough that the
             shimmer is more distracting than waiting briefly on an empty
             panel. Errors and resolved data render normally. */}
         {detailQuery.isError && (

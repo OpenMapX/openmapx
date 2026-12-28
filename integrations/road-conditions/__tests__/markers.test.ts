@@ -111,7 +111,7 @@ describe("representativePoint", () => {
 
 describe("markerPoints", () => {
   it("places one marker at each real MultiPoint endpoint, not their centroid", () => {
-    // Two affected points kilometres apart on a curving road — the centroid
+    // Two affected points kilometres apart on a curving road: the centroid
     // `representativePoint` returns for the same geometry can land off the
     // road entirely, which is exactly why marker placement must not use it
     // for a MultiPoint.

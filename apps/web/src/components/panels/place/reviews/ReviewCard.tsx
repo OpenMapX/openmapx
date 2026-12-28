@@ -26,7 +26,7 @@ import { StarDisplay } from "./StarDisplay";
 
 interface Props {
   review: Review;
-  /** Current user's PEM — marks own reviews + enables edit/delete. */
+  /** Current user's PEM: marks own reviews + enables edit/delete. */
   currentUserPem?: string | null;
   onEdit?: (review: Review) => void;
   onDelete?: (review: Review) => void;

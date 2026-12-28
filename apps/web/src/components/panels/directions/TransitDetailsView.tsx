@@ -73,7 +73,7 @@ export function TransitDetailsView({
   isLowestCo2?: boolean;
   originLabel: string;
   destinationLabel: string;
-  /** Provider id (e.g. "motis", "otp") — kept for legToMergedDeparture context. */
+  /** Provider id (e.g. "motis", "otp"): kept for legToMergedDeparture context. */
   provider?: string;
   /** Trip-plan envelope attributions, rendered at the bottom of the details. */
   attributions?: Attribution[];

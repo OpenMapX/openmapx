@@ -70,7 +70,7 @@ export function maneuverArrowLine(
   return line.length >= 2 ? line : null;
 }
 
-/** Bearing (degrees from north) of the arrow's last segment — the arrowhead's rotation. */
+/** Bearing (degrees from north) of the arrow's last segment: the arrowhead's rotation. */
 export function maneuverArrowTipBearing(line: LngLat[]): number {
   const from = line.at(-2);
   const to = line.at(-1);

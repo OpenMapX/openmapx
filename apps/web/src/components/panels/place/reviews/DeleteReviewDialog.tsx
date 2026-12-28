@@ -12,7 +12,7 @@ interface Props {
   onClose: () => void;
   /** The review to delete. Must belong to the signed-in user. */
   review: Review;
-  /** Subject of the place the review belongs to — passed through so cache
+  /** Subject of the place the review belongs to: passed through so cache
    *  invalidation on success targets the right reviews list. */
   subject: { lat: number; lng: number; name: string; osmId?: string };
 }

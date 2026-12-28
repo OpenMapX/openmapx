@@ -133,7 +133,7 @@ export function despikeSeries(samples: TideSample[], options: DespikeOptions): T
  * the running peak/trough.
  *
  * This replaces a naive ±N-sample local-extremum scan, which on raw gauge data
- * reports dozens of spurious highs/lows — and, because it compared
+ * reports dozens of spurious highs/lows, and, because it compared
  * non-strictly, flagged flat plateaus as both a high AND a low at the same
  * time. The hysteresis output is noise-free and strictly alternates H/L.
  */
@@ -178,7 +178,7 @@ export function findTideExtrema(samples: TideSample[], opts: TideExtremaOptions)
 
     if (lookForMax !== false && v < mx - delta) {
       // Skip index 0: a drop from the first sample means the window opened past
-      // a peak — a window edge, not a real turning point. Still transition.
+      // a peak: a window edge, not a real turning point. Still transition.
       if (mxIdx > 0) {
         extrema.push({ time: mxSample.time, value: mxSample.value, type: "H" });
       }

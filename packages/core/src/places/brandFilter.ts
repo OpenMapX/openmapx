@@ -19,7 +19,7 @@ const KIND_TO_KEY: Record<BrandKind, string> = {
 
 const BRAND_QID_PATTERN = /^Q\d{1,12}$/;
 
-// Each entry in BRAND_QID_KEYS is `${kind}:wikidata` — deriving the kind this
+// Each entry in BRAND_QID_KEYS is `${kind}:wikidata`: deriving the kind this
 // way keeps it tied to the key without a second hand-maintained mapping.
 function keyToBrandKind(key: string): BrandKind {
   return key.slice(0, key.indexOf(":")) as BrandKind;
@@ -28,7 +28,7 @@ function keyToBrandKind(key: string): BrandKind {
 /**
  * Finds a POI's brand identity by walking {@link BRAND_QID_KEYS} in
  * precedence order and returning the first present, well-formed QID and
- * which key carried it. The single definition of "which tag wins" — every
+ * which key carried it. The single definition of "which tag wins". Every
  * consumer that needs to answer "what brand is this place" (map markers,
  * facet chips, …) goes through this so they never disagree.
  */

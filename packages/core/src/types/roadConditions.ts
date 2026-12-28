@@ -216,7 +216,7 @@ export interface RoadConditionRoutingEvidence {
 }
 
 /**
- * One road situation — an incident, works, a closure, a hazard — as a
+ * One road situation (an incident, works, a closure, a hazard) as a
  * road-conditions provider publishes it: classified by the conditions
  * registry (`kind`/`type`/`subtype`), with what it does to traffic as typed
  * `effects`. Consumers read the effects (`closesRoadForCars`, `speedCapKph`,
@@ -227,7 +227,7 @@ export interface RoadConditionEvent extends ContributingRecord {
   id: string;
   /** Upstream feed/source id (e.g. "nl-ndw", "ca-bc-drivebc"). */
   source: string;
-  /** OpenMapX integration id that produced it — stamped by the orchestrator. */
+  /** OpenMapX integration id that produced it: stamped by the orchestrator. */
   provider: string;
   /**
    * Provider-supplied display relationship for situations split from one

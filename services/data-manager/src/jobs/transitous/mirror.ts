@@ -10,14 +10,14 @@ import type { FeedDownloadFailure, StageFn, StageResult, StageStatus } from "./t
 
 /**
  * Mirror-mode replacement for the `fetch` stage. Instead of running fetch.py
- * (download each origin feed + gtfsclean — the slow, fragile step), download
+ * (download each origin feed + gtfsclean: the slow, fragile step), download
  * Transitous's already-cleaned `*.gtfs.zip` / `*.netex.zip` artifacts from its
  * published output. Everything downstream (validate,
  * gen-full-config, gen-attribution, assemble, import, promote) is identical to
  * build mode and runs against the catalog clone + the mirrored archives.
  *
  * The download itself is the shared `mirrorArchives` (direct per-archive by URL,
- * concurrent, gtfs→netex probe) — deterministic and incremental (curlAtomicWithResult
+ * concurrent, gtfs→netex probe): deterministic and incremental (curlAtomicWithResult
  * sends If-Modified-Since for archives already on disk), unlike a recursive wget
  * that has to parse the multi-thousand-entry autoindex and silently fetched
  * nothing. `feed_state` records this attempt's result. A missing desired source

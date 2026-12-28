@@ -113,7 +113,7 @@ function tagsFromAccumulator(acc: TagAccumulator): string[] {
  *
  * MOTIS feed tags can themselves contain underscores (e.g.
  * `au-nsw_Transport-for-New-South-Wales-...`), so we check an exact match first
- * and then walk underscore boundaries right-to-left — mathematically equivalent
+ * and then walk underscore boundaries right-to-left: mathematically equivalent
  * to scanning tags sorted longest-first, in O(#underscores) time.
  */
 function feedTagFromId(id: string | undefined, tagSet: ReadonlySet<string>): string | undefined {

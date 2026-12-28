@@ -280,7 +280,7 @@ function serializeTags(tags: TagPredicate[]): string {
 /**
  * Return a new `OverpassFilter` with all arrays in deterministic order so the
  * same logical filter always serializes to the same JSON string. Used only for
- * cache-key hashing — never for emitting QL.
+ * cache-key hashing, never for emitting QL.
  */
 export function normalizeFilter(filter: OverpassFilter): OverpassFilter {
   const selectors = [...filter.selectors]
@@ -348,7 +348,7 @@ export async function searchByFilter(
 
 /**
  * Return a new `OverpassFilter` with the predicate at `index` removed from
- * `filter[list]`. Pure — the original is never mutated. If removing the
+ * `filter[list]`. Pure: the original is never mutated. If removing the
  * predicate empties the list, the key is omitted entirely so that
  * `normalizeFilter` hashing stays consistent (empty vs absent).
  * An out-of-range index is a no-op.

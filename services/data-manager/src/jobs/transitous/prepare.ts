@@ -118,7 +118,7 @@ const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/;
  * This fails CLOSED. A pin the agent cannot report, a missing or malformed
  * ref, or a ref whose SHA is not an exact 40-hex commit all abort
  * preparation. Continuing would run upstream Transitous code against whatever
- * the catalog's remote HEAD happens to be — code that was never reviewed and is
+ * the catalog's remote HEAD happens to be: code that was never reviewed and is
  * not what any operator pinned.
  */
 async function enforceTransitousLock(

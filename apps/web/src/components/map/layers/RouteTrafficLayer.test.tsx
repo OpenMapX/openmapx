@@ -163,7 +163,7 @@ describe("RouteTrafficLayer", () => {
       routeWidthExpression(ROUTE_WIDTHS.nav.line, 3.2, 50),
     );
 
-    // The static source stays untrimmed — the boundary at `alongMeters` is a
+    // The static source stays untrimmed: the boundary at `alongMeters` is a
     // filter/current-source concern, not something baked into its geometry.
     const staticData = fake.state.sources.get("route-traffic-source")
       ?.data as GeoJSON.FeatureCollection;
@@ -223,7 +223,7 @@ describe("RouteTrafficLayer", () => {
     });
     rerender(<RouteTrafficLayer />);
 
-    // The query is disabled — no more refetching — but the active route is
+    // The query is disabled (no more refetching) but the active route is
     // still "navigating" for drawing purposes, so the bands and widths stay
     // exactly what they were the instant before arrival.
     expect(useRouteFlow.mock.calls.at(-1)?.[1]).toBe(false);
@@ -261,7 +261,7 @@ describe("RouteTrafficLayer", () => {
       for (const route of routes) expect("alongMeters" in route).toBe(false);
     }
     expect(fake.state.counts.setData.get("route-traffic-source")).toBeUndefined();
-    // The current source is expected to update — at most once per progress
+    // The current source is expected to update: at most once per progress
     // change, never more.
     expect(fake.state.counts.setData.get("route-traffic-current-source") ?? 0).toBeLessThanOrEqual(
       100,
@@ -291,8 +291,8 @@ describe("RouteTrafficLayer", () => {
     expect(fake.state.filters.get("route-traffic-active")).toEqual(expectedFilter);
 
     // A second consecutive swap: expectStyleSwapIsLossless snapshots the
-    // current (already-restored) state — including slot ordering and the
-    // live filter — swaps again, and checks it comes back identical.
+    // current (already-restored) state (including slot ordering and the
+    // live filter) swaps again, and checks it comes back identical.
     expectStyleSwapIsLossless(fake);
     expect(fake.state.filters.get("route-traffic-active")).toEqual(expectedFilter);
   });

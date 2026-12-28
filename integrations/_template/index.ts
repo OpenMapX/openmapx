@@ -9,12 +9,12 @@
 //
 // Once you have real data sources, add them to manifest.json > dataSources[]
 // (one entry per upstream API you call). The legal-tables gate requires every
-// data source to be declared there with the full attribution fields — see the
+// data source to be declared there with the full attribution fields. See the
 // docs page above for the complete field list and guidance.
 
 import type { IntegrationContext } from "@openmapx/integration-framework";
 
-const CACHE_TTL = 3600; // seconds — adjust to how quickly your data changes
+const CACHE_TTL = 3600; // seconds: adjust to how quickly your data changes
 
 export function setup(ctx: IntegrationContext): void {
   // Register a GET route. The host serves it at:

@@ -38,7 +38,7 @@ export const LANE_OFFSET_SNAP_M = 0.02;
 /** How much farther than the nearest place on the route the view reaches off the route. */
 export const STRAY_FIT_MARGIN = 0.25;
 
-// Auto-zoom eases gently toward a speed-derived zoom — until the user takes
+// Auto-zoom eases gently toward a speed-derived zoom: until the user takes
 // zoom control. While a user camera gesture is in flight the follow loop is
 // suspended (it must not run jumpTo, which calls stop() and would cancel the
 // gesture) until this long after the last user camera event.

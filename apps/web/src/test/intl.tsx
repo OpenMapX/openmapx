@@ -121,7 +121,7 @@ export async function mockNextIntlServerWithCatalog() {
  * under test.
  *
  * Async because `next-intl` is imported lazily here (it must not be a top-level
- * import of this module — see the note above). Await the result before
+ * import of this module: see the note above). Await the result before
  * asserting: `const { getByText } = await renderWithIntl(<C />, { messages });`.
  */
 export async function renderWithIntl(

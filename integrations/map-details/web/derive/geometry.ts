@@ -283,7 +283,7 @@ function clipEdgeYMax(ring: Ring, max: number): Ring {
   return out;
 }
 
-/** Sutherland–Hodgman clip of one ring to the square [min, max]²; null when empty/degenerate. */
+/** Sutherland-Hodgman clip of one ring to the square [min, max]²; null when empty/degenerate. */
 export function clipRingToSquare(ring: Ring, min: number, max: number): Ring | null {
   let clipped: Ring = clipEdgeXMin(ring, min);
   if (clipped.length === 0) return null;
@@ -295,7 +295,7 @@ export function clipRingToSquare(ring: Ring, min: number, max: number): Ring | n
   return clipped.length >= 3 && Math.abs(ringArea(clipped)) > EPSILON ? clipped : null;
 }
 
-/** Sutherland–Hodgman clip of each ring to the square [min, max]²; empty rings are dropped. */
+/** Sutherland-Hodgman clip of each ring to the square [min, max]²; empty rings are dropped. */
 export function clipRingsToSquare(rings: readonly Ring[], min: number, max: number): Ring[] {
   const out: Ring[] = [];
   for (const ring of rings) {

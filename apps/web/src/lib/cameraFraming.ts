@@ -40,7 +40,7 @@ export type CameraRequest =
       /**
        * Pitch to land at; absent keeps whichever one the map is on. Framing
        * measures a flat map, so a request that wants its box read the way it
-       * was measured asks for 0 here rather than levelling the map separately —
+       * was measured asks for 0 here rather than levelling the map separately:
        * a camera move stops whatever ease was running, halfway or not.
        */
       pitch?: number;
@@ -109,7 +109,7 @@ function rotate([x, y]: [number, number], degrees: number): [number, number] {
 /**
  * The camera a request resolves to when the map carries the request's padding
  * target. `cameraForBounds` measures against the map's *current* padding, so
- * the inner breathing room carries the difference to the target — negative
+ * the inner breathing room carries the difference to the target: negative
  * where the target is the smaller of the two, which is exactly what a closing
  * panel needs.
  *
@@ -140,7 +140,7 @@ export function cameraForRequest(map: maplibregl.Map, request: CameraRequest): C
   };
   const bearing = request.bearing ?? map.getBearing();
   // MapLibre centres the box on the asymmetry of the padding it is handed, but
-  // only the inner asymmetry belongs there — the target half is already carried
+  // only the inner asymmetry belongs there: the target half is already carried
   // by the camera's own centre offset, and counting it twice pushes the box off
   // the visible strip. `offset` cancels the excess. MapLibre turns the padding's
   // own half into the world before it applies it, but takes `offset` as it comes,

@@ -137,7 +137,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
       // Referrer guard: require a Referer or Origin whose *origin* matches one
       // of our frontend origins exactly. Browsers send Referer on <img>
       // loads; third-party sites are rejected. A missing Referer/Origin
-      // (non-browser clients, stripped-referrer policies) is also rejected —
+      // (non-browser clients, stripped-referrer policies) is also rejected:
       // the proxy exists for the web UI, not as a generic open relay.
       //
       // SECURITY: must compare parsed URL origins. A naive
@@ -198,7 +198,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         const panoramaxRedirect = panoramaxRedirectPolicy(parsed);
         let admittedImage = imageUrl;
         try {
-          // Manual redirect handling — each Location target is re-checked against
+          // Manual redirect handling: each Location target is re-checked against
           // the allowlist, so an allowed host cannot redirect out to an arbitrary
           // third-party origin.
           const upstream = await fetchWithRedirects(imageUrl, {

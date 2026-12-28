@@ -103,7 +103,7 @@ describe("GET /maptiler/*", () => {
   it("rewrites MapTiler style asset URLs to the API proxy", async () => {
     vi.stubEnv("MAPTILER_API_KEY", "test-key");
     // The proxy base is taken from configuration (PUBLIC_BASE_URL / DOMAIN),
-    // not from request headers — see `publicBaseUrl()` in maptiler.ts.
+    // not from request headers: see `publicBaseUrl()` in maptiler.ts.
     vi.stubEnv("PUBLIC_BASE_URL", "https://api.example.test");
     const fetchMock = vi.fn(async () =>
       Response.json({

@@ -179,7 +179,7 @@ function segmentIndex(geometry: readonly LngLat[]): Map<string, number[]> {
   return cells;
 }
 
-/** Distance in metres from `p` to the segment `a`–`b`, on a local flat projection. */
+/** Distance in metres from `p` to the segment from `a` to `b`, on a local flat projection. */
 function distanceToSegment(p: LngLat, a: LngLat, b: LngLat): number {
   const k = Math.cos((p[1] * Math.PI) / 180);
   const dx = (b[0] - a[0]) * k;

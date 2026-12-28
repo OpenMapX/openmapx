@@ -4,7 +4,7 @@ import type { DeliveryProvider } from "../types.js";
 
 /**
  * Country (ISO-2) → Talabat URL country segment (e.g. ae → `/uae/`). Iraq is
- * special — it lives on the `iraq.talabat.com` subdomain, handled in build().
+ * special: it lives on the `iraq.talabat.com` subdomain, handled in build().
  */
 const TALABAT_COUNTRY: Record<string, string> = {
   ae: "uae",

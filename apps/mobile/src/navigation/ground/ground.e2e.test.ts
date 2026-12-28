@@ -24,7 +24,7 @@ import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
  * The point of this file is that nothing is stubbed except the outside world:
  * the real coordinator, the real repository over a real SQLite engine, the real
  * processor, the real effect runner and the real snapshot publisher. What is
- * faked is only what a device would provide — the clock, the location stream,
+ * faked is only what a device would provide: the clock, the location stream,
  * the speech synthesiser and the network.
  *
  * It exists to catch the failures that only appear when those pieces meet:
@@ -355,7 +355,7 @@ describe("ground navigation end to end", () => {
         locations: [locationAt(index, context.now())],
       });
       // A restart drops the coordinator, the processor and its prepared route
-      // cache — everything except the database.
+      // cache: everything except the database.
       context = context.restart();
     }
 

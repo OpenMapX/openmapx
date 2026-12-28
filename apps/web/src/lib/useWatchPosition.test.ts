@@ -21,7 +21,7 @@ describe("useWatchPosition", () => {
     expect(watchPosition).not.toHaveBeenCalled();
   });
 
-  it("holds exactly one active watch — an unrelated re-render (a new onFix identity) does not open a second one", () => {
+  it("holds exactly one active watch: an unrelated re-render (a new onFix identity) does not open a second one", () => {
     const watchPosition = vi.fn(() => 1);
     const clearWatch = vi.fn();
     vi.stubGlobal("navigator", { geolocation: { watchPosition, clearWatch } });
@@ -32,14 +32,14 @@ describe("useWatchPosition", () => {
     );
     expect(watchPosition).toHaveBeenCalledTimes(1);
 
-    // `onFix` is read through a ref, not a hook dependency — a fresh function
+    // `onFix` is read through a ref, not a hook dependency: a fresh function
     // identity per render must not tear down and reopen the watch.
     rerender({ onFix: vi.fn() });
     expect(watchPosition).toHaveBeenCalledTimes(1);
     expect(clearWatch).not.toHaveBeenCalled();
   });
 
-  it("passes the exact high-accuracy options — a safety contract, not a tuning knob (see useWatchPosition.ts)", () => {
+  it("passes the exact high-accuracy options: a safety contract, not a tuning knob (see useWatchPosition.ts)", () => {
     const watchPosition = vi.fn<Geolocation["watchPosition"]>(() => 1);
     vi.stubGlobal("navigator", { geolocation: { watchPosition, clearWatch: vi.fn() } });
 
@@ -111,12 +111,12 @@ describe("useWatchPosition", () => {
   });
 
   // NOTE: `useWatchPosition` has no cancellation guard for a callback that
-  // arrives after `clearWatch` — it relies entirely on the platform's
+  // arrives after `clearWatch`: it relies entirely on the platform's
   // contract that `clearWatch(id)` stops further delivery for that id (real
   // browsers honour this). The fake `watchPosition` above can technically be
   // made to invoke its captured callback after the hook has unmounted or
   // deactivated, but doing so would exercise no protective logic in the hook
-  // (there is none, by design) and the callback would still reach `onFix` —
+  // (there is none, by design) and the callback would still reach `onFix`:
   // asserting it is "ignored" would not describe the hook's real contract, so
   // that case is intentionally not asserted here.
 });

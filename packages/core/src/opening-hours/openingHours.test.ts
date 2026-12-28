@@ -18,7 +18,7 @@ vi.mock("opening_hours", { spy: true });
 const BERLIN = { lat: 52.516, lon: 13.388, countryCode: "de" };
 const HOURS = "Mo-Su 06:30-23:00";
 
-describe("parseOpeningHours — place-local timezone", () => {
+describe("parseOpeningHours: place-local timezone", () => {
   afterEach(() => vi.useRealTimers());
 
   it("uses one place-local clock reading for status and the forward week across the DST jump", () => {
@@ -60,8 +60,8 @@ describe("parseOpeningHours — place-local timezone", () => {
     expect(status?.nextChange).toMatchObject({ kind: "closes", at: "23:00", day: "today" });
   });
 
-  it("uses the place timezone, not the server's — a Tokyo place at the same instant", () => {
-    // 23:30 UTC = 08:30 next day in Tokyo (JST, UTC+9) — open.
+  it("uses the place timezone, not the server's: a Tokyo place at the same instant", () => {
+    // 23:30 UTC = 08:30 next day in Tokyo (JST, UTC+9): open.
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-28T23:30:00Z"));
     const tokyo = { lat: 35.68, lon: 139.76, countryCode: "jp" };
@@ -70,7 +70,7 @@ describe("parseOpeningHours — place-local timezone", () => {
   });
 });
 
-describe("parseOpeningHours — status is data, not prose", () => {
+describe("parseOpeningHours: status is data, not prose", () => {
   afterEach(() => vi.useRealTimers());
 
   it("dates the next change so the client can say today/tomorrow/weekday", () => {
@@ -117,7 +117,7 @@ describe("parseOpeningHours — status is data, not prose", () => {
   });
 });
 
-describe("parseOpeningHours — the change's day is counted in calendar days", () => {
+describe("parseOpeningHours: the change's day is counted in calendar days", () => {
   afterEach(() => vi.useRealTimers());
 
   it("does not call a change seven days away today, and dates it", () => {
@@ -184,7 +184,7 @@ describe("parseOpeningHours — the change's day is counted in calendar days", (
 // German public holidays, which needs the country code from the location.
 const AACHEN = { lat: 50.775, lon: 6.084, countryCode: "de", state: "Nordrhein-Westfalen" };
 
-describe("parseOpeningHours — always-open rules with a public-holiday selector", () => {
+describe("parseOpeningHours: always-open rules with a public-holiday selector", () => {
   afterEach(() => vi.useRealTimers());
 
   // `getNextChange` has no natural stopping point when the state never changes
@@ -215,7 +215,7 @@ describe("parseOpeningHours — always-open rules with a public-holiday selector
   });
 }, 10_000);
 
-describe("parseOpeningHours — unevaluable values", () => {
+describe("parseOpeningHours: unevaluable values", () => {
   // A `PH` rule without a country code cannot be resolved at all. Reporting
   // that as a definite "Closed" is worse than admitting we don't know.
   it("does not claim a place is closed when the value cannot be evaluated", () => {
@@ -235,7 +235,7 @@ describe("parseOpeningHours — unevaluable values", () => {
   });
 });
 
-describe("parseOpeningHours — hours without a closing time", () => {
+describe("parseOpeningHours: hours without a closing time", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   // Tuesday 14 July 2026 in Berlin (UTC+2).
@@ -358,7 +358,7 @@ describe("parseOpeningHours — hours without a closing time", () => {
   });
 });
 
-describe("parseOpeningHours — hours that follow the sun", () => {
+describe("parseOpeningHours: hours that follow the sun", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -385,7 +385,7 @@ describe("parseOpeningHours — hours that follow the sun", () => {
   });
 });
 
-describe("parseOpeningHours — the week", () => {
+describe("parseOpeningHours: the week", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-14T16:30:00Z")); // Tuesday 18:30 in Berlin
@@ -450,7 +450,7 @@ describe("parseOpeningHours — the week", () => {
   });
 });
 
-describe("parseOpeningHours — notes", () => {
+describe("parseOpeningHours: notes", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-24T18:00:00Z")); // Thursday 19:00 in Berlin
@@ -575,7 +575,7 @@ describe("isOpenThroughout", () => {
   });
 });
 
-describe("buildOpeningHoursInfo — one evaluation per schedule, place and clock reading", () => {
+describe("buildOpeningHoursInfo: one evaluation per schedule, place and clock reading", () => {
   const SCHEDULE = "Mo-Fr 07:15-18:30";
   const VIENNA = { lat: 48.2082, lon: 16.3738, countryCode: "at" };
 

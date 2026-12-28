@@ -77,7 +77,7 @@ describe("credential-key consistency", () => {
     expect(keys).toContain("apiKey");
 
     // Demonstrate the rule would in fact catch "apiKey" if this integration
-    // were mistakenly added to the governed list — proving the exemption is
+    // were mistakenly added to the governed list: proving the exemption is
     // load-bearing, not just an accidental pass.
     for (const key of keys) {
       expect(checkCredentialKey("geocoding-maptiler", key, sourceIds)).toBeDefined();

@@ -118,7 +118,7 @@ FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f4675
 WORKDIR /app
 
 # curl is required by the container healthcheck (generated from
-# services/api/service.json — docker compose healthcheck runs
+# services/api/service.json: docker compose healthcheck runs
 # `curl -fs http://localhost:3001/health`). Alpine ships wget but not curl,
 # so we install it explicitly. ca-certificates gives node outgoing HTTPS.
 #
@@ -161,7 +161,7 @@ RUN apk add --no-cache curl ca-certificates git tini && \
 
 ENV NODE_ENV=production
 ENV PORT=3001
-# findRepoRoot() walks up for pnpm-workspace.yaml/turbo.json — neither exists
+# findRepoRoot() walks up for pnpm-workspace.yaml/turbo.json: neither exists
 # in the runner image. Short-circuit to /app (where apps/, packages/,
 # integrations/ live, everything the runtime reads from the repo tree).
 ENV OPENMAPX_ROOT_DIR=/app
@@ -172,7 +172,7 @@ COPY --from=prod-deps /app/apps/api/node_modules ./apps/api/node_modules
 
 # Source packages needed at runtime by integration code. We need both the
 # source .ts files (for tsx to load dynamically) AND each package's own
-# node_modules (pnpm symlinks to its declared deps — Node resolves from the
+# node_modules (pnpm symlinks to its declared deps: Node resolves from the
 # .ts file's location upward, so `@better-auth/passkey` imported from
 # packages/core must be reachable via packages/core/node_modules).
 COPY packages/core/ packages/core/
@@ -247,8 +247,8 @@ COPY apps/api/package.json ./apps/api/
 #   - apps/api/tsconfig.json: extends the base + adds api-specific options
 #   - packages/core/tsconfig.json: extends the base, resolved from packages/core
 # These are needed because dist/server.js (bundled) dynamically loads:
-#   - /app/integrations/<id>/index.ts — .ts, often imports from ./provider.js
-#   - /app/packages/core/src/index.ts — .ts, compiled under its own tsconfig
+#   - /app/integrations/<id>/index.ts: .ts, often imports from ./provider.js
+#   - /app/packages/core/src/index.ts: .ts, compiled under its own tsconfig
 COPY tsconfig.base.json ./
 COPY apps/api/tsconfig.json ./apps/api/
 COPY packages/core/tsconfig.json ./packages/core/

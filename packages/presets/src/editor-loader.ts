@@ -19,7 +19,7 @@ export const EDITOR_LANGS: readonly EditorLang[] = ["en", "de"];
 
 /**
  * The only schema fields the v1 editor exposes. A new editable fact requires a
- * deliberate addition here plus server policy, UI and legal copy — it can never
+ * deliberate addition here plus server policy, UI and legal copy. It can never
  * appear by widening a loop over the schema.
  */
 export const EDITOR_FIELD_IDS: readonly string[] = [

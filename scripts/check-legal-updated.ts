@@ -5,14 +5,14 @@
  * YYYY>" (EN) / "Zuletzt aktualisiert: <Monat JJJJ>" (DE). Two failure modes this
  * guards against:
  *
- *   1. Staleness — a legal content file has changes but its date line
+ *   1. Staleness: a legal content file has changes but its date line
  *      wasn't bumped in the same change. Uses the staged diff (`git diff --cached`),
  *      or the committed PR diff when OPENMAPX_POLICY_BASE is supplied by CI.
  *      A second edit on the same calendar day can keep the existing date in CI.
  *      A required CI base that cannot be resolved is a failure. A changed
  *      `privacyNotice` in an integration's `strings/<locale>.json` counts as a
  *      Privacy Policy change, because the page renders it.
- *   2. Locale drift — the EN and DE copies of a page disagree on the date.
+ *   2. Locale drift: the EN and DE copies of a page disagree on the date.
  *
  * Run on demand with `pnpm check-legal-updated`.
  */

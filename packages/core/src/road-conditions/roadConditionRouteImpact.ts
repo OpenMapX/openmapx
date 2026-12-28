@@ -57,7 +57,7 @@ function checkFailed({ reasons }: RoadConditionRouteImpact): boolean {
  * The road-condition notice worth showing on a route, or `null` when there is
  * nothing to say. A route is only flagged when reported conditions nearby may
  * not be reflected in it, when its condition data has gone stale, or when a
- * provider failed to answer — not merely because no conditions exist.
+ * provider failed to answer, not merely because no conditions exist.
  */
 export function roadConditionRouteNotice(
   impact: RoadConditionRouteImpact | null | undefined,

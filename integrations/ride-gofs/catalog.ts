@@ -10,7 +10,7 @@ import supplement from "./systems.supplement.json" with { type: "json" };
 import type { GofsAuth, GofsFeedConfig } from "./types.js";
 
 /**
- * MobilityData's GOFS registry — the GBFS-style `systems.json`. Tracked from
+ * MobilityData's GOFS registry: the GBFS-style `systems.json`. Tracked from
  * `main` rather than pinned: probe-before-offer already contains the blast
  * radius of a bad row, and pinning would mean a release for every new system.
  */
@@ -193,7 +193,7 @@ function namedAuth(ctx: IntegrationContext, id: string): GofsAuth | undefined {
 
 /**
  * The credential for an operator feed bound to a generic slot. The slot's auth
- * scheme lives in the plain `feeds[]` entry — a header name is not a secret —
+ * scheme lives in the plain `feeds[]` entry (a header name is not a secret)
  * while only the key itself goes to the vault.
  */
 function slotAuth(ctx: IntegrationContext, entry: Record<string, unknown>): GofsAuth | undefined {
@@ -234,7 +234,7 @@ function statusFromError(err: unknown): CatalogStatus {
   const status = (err as { status?: number })?.status;
   const message = err instanceof Error ? err.message : String(err);
   // A registry entry that answers with an auth challenge is a real feed we
-  // simply cannot read yet — surface it with its access link rather than
+  // simply cannot read yet: surface it with its access link rather than
   // hiding it, so an operator can go and get a key.
   if (status === 401 || status === 403 || /\b40[13]\b/.test(message)) {
     return "credential-required";
@@ -263,7 +263,7 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
         });
 
   // The cache is an optimisation, not a dependency. A Redis outage must read as
-  // a miss and fall through to a live fetch — treating it as an error would
+  // a miss and fall through to a live fetch: treating it as an error would
   // silently empty the whole catalog, which is exactly what happened the first
   // time this ran against a host with Redis down.
   async function cacheGet<T>(key: string): Promise<T | null> {

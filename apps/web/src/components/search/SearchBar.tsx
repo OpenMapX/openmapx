@@ -59,7 +59,7 @@ export type { SearchBarSurface } from "./searchSubmission";
 
 /**
  * The map-obstruction registry is keyed by id alone, so each surface needs its
- * own — otherwise the second bar to mount overwrites the first's entry and
+ * own, otherwise the second bar to mount overwrites the first's entry and
  * either one's unmount deletes it.
  */
 const OBSTRUCTION_ID: Record<SearchBarSurface, string> = {
@@ -155,7 +155,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   useSettlePendingSubmission(submitReady, submission.settlePending);
 
   // Mobile: when the search is focused, the bar takes over the full viewport
-  // Pure CSS transition — same component,same focus/dropdown state,
+  // Pure CSS transition: same component,same focus/dropdown state,
   // just a different layout.
   const fullScreen = isMobile && isFocused;
 
@@ -170,7 +170,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
 
   const updateQuery = (newValue: string) => {
     cancelSubmission();
-    // In nearby mode keep the anchor (don't clearCategory — that would drop it);
+    // In nearby mode keep the anchor (don't clearCategory. That would drop it);
     // the nearby dropdown re-filters and a selection relaunches the search.
     if (!nearbyMode) {
       // If user modifies the query while a category/data source is active, clear it
@@ -393,7 +393,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
           onDecline={nlp.declineConsent}
         />
       )}
-      {/* Full-screen backdrop on mobile while the search is focused — the
+      {/* Full-screen backdrop on mobile while the search is focused: the
           bar and results panel float on this white surface, hiding the map
           and bottom sheet underneath. */}
       {fullScreen && (

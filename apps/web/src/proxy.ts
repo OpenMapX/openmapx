@@ -5,7 +5,7 @@ import { buildCsp, cspNonce } from "./lib/csp";
  * Per-request security headers and locale detection.
  *
  * The Content-Security-Policy lives here rather than in `next.config.ts` because
- * it now carries a nonce, and a nonce that is not per-request is not a nonce —
+ * it now carries a nonce, and a nonce that is not per-request is not a nonce:
  * it is a shared secret printed in a static header, which an attacker reads off
  * the response before using it. Two policies would also be worse than one: when
  * a static header and a dynamic one disagree, browsers enforce both, and the

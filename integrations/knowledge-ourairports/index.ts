@@ -260,7 +260,7 @@ export function setup(ctx: HostIntegrationContext): void {
         : SEARCH_DEFAULT_LIMIT;
 
     const cacheKey = `search:${limit}:${q.toLowerCase()}`;
-    // Cache 1h — daily refresh of the catalog dominates any stale data risk.
+    // Cache 1h: daily refresh of the catalog dominates any stale data risk.
     const payload = await ctx.cache.withCache(cacheKey, 60 * 60, async () => {
       const records = await searchAirports(ctx.log, q, limit);
       const matches: SearchHit[] = records.map((r) => ({

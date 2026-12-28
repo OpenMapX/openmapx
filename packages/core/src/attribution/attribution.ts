@@ -30,7 +30,7 @@ import { requiresChangeNotice } from "../utils/changeNotice";
  * Build an HTML attribution string for a single data source.
  *
  * If `ds.attribution` is set (custom HTML from the integration manifest),
- * returns it sanitized through the allowlist sanitizer — manifests may
+ * returns it sanitized through the allowlist sanitizer: manifests may
  * embed publisher links, but community-installed extensions feed the same
  * field, so it is never trusted verbatim.
  * Otherwise generates `<a href="{url}">{name}</a> (<a href="{licenseUrl}">{license}</a>)`

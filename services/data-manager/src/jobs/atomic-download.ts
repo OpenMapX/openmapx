@@ -88,7 +88,7 @@ export async function curlAtomicWithResult(
 
   // Probe the total content length up-front so the CLI can render a real
   // percentage and a file that does not fit is not started. Best-effort;
-  // failures are fine — the CLI will just show bytes-downloaded without a total.
+  // failures are fine: the CLI will just show bytes-downloaded without a total.
   let totalBytes: number | undefined;
   let unchanged = false;
   if (opts.onProgress || opts.reserveBytes !== undefined) {
@@ -108,7 +108,7 @@ export async function curlAtomicWithResult(
         answer?.match(/^HTTP\/\S+ 200\b/) && answer.match(/^content-length:\s*(\d+)/im)?.[1];
       if (length) totalBytes = Number(length);
     } catch {
-      // ignore — totalBytes stays undefined
+      // ignore: totalBytes stays undefined
     }
   }
   opts.signal?.throwIfAborted();

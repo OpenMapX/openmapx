@@ -1,5 +1,5 @@
 /**
- * RIS::Routing provider — Deutsche Bahn's official journey planner.
+ * RIS::Routing provider: Deutsche Bahn's official journey planner.
  * The backend powering bahn.de and DB Navigator.
  *
  * Slots into the planTrip chain as a regional provider for Germany.
@@ -310,7 +310,7 @@ export function mapTrip(
  * RIS::Routing's request schema for a mode allow-list or the Deutschlandticket
  * filter is undocumented, so the provider can't enforce either constraint. When
  * a request carries one (the all-transit default is not a restriction), RIS must step aside so a provider that can honour it
- * (MOTIS's mode intersection) serves instead — RIS is
+ * (MOTIS's mode intersection) serves instead: RIS is
  * priority 1, so otherwise it would preempt them and return non-compliant trips.
  */
 export function risCanHonor(params: {

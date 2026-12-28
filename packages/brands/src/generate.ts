@@ -33,7 +33,7 @@ function resolvePackageRoot(packageName: string): string {
 const nsiRoot = resolvePackageRoot("name-suggestion-index");
 
 /**
- * The `*:wikidata` keys, in precedence order — the first one present on an item
+ * The `*:wikidata` keys, in precedence order: the first one present on an item
  * decides its primary kind. Derived from core's `BRAND_QID_KEYS` rather than
  * restated, so there is exactly one definition of the brand-identity keys.
  */

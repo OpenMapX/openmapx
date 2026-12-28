@@ -13,7 +13,7 @@ import { parseWgs84Point, parseWgs84PointList } from "@openmapx/integration-fram
 import { hashKey, round } from "./closure-exclusions.js";
 
 /**
- * `POST /navigation/junctions` — the OSM lane data behind the maneuver arrows. All uncached decision points of a request share one Overpass query
+ * `POST /navigation/junctions`: the OSM lane data behind the maneuver arrows. All uncached decision points of a request share one Overpass query
  * (one polyline `around` statement per point over its route trace, never a fan
  * of extrapolated circles); the merged result is handed back out per point by
  * proximity to that point's trace. Cached per point for a week.

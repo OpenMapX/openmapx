@@ -32,16 +32,16 @@ const MAX_SEGMENT_SAMPLES = 24;
  * slack has to scale with the step rather than being a fixed distance.
  *
  * The bound this must clear: for any single convex bend, arc/chord ≤ π/2 ≈
- * 1.5708 — the semicircle is the extreme case (a 30° turn gives 1.012, 90°
+ * 1.5708: the semicircle is the extreme case (a 30° turn gives 1.012, 90°
  * gives 1.111, 150° gives 1.355, 180° gives 1.571). routeStep/segStep can
  * exceed that ratio only when the segment's geometry does not follow the
- * route's path between the two samples — exactly the shortcut this guard
- * targets — because when segment and route trace the same curve, routeStep
+ * route's path between the two samples: exactly the shortcut this guard
+ * targets, because when segment and route trace the same curve, routeStep
  * is that curve's arc and segStep is its chord, so the ratio is bounded by
  * π/2 regardless of how tight the curve is or how far apart the samples
  * fall. A factor below 1.5708 would therefore split a legitimate contiguous
  * match whenever the route turns more than about 172° between consecutive
- * samples — a hairpin switchback, a cloverleaf loop ramp, a mountain road —
+ * samples (a hairpin switchback, a cloverleaf loop ramp, a mountain road)
  * opening a silent uncovered hole in the middle of a real jam. 2 clears the
  * bound with margin for the route polyline itself being a chord
  * approximation of the real road, and still splits a 100 m chord laid
@@ -61,7 +61,7 @@ const LOS_RANK: Record<string, number> = {
 /**
  * How bad a stretch is, on one scale, so overlapping observations resolve
  * deterministically. A measured ratio outranks the declared level when it is
- * worse — a segment declared `heavy` but measured at 15% of free flow is a
+ * worse: a segment declared `heavy` but measured at 15% of free flow is a
  * standstill, and painting it orange would understate it.
  */
 export function flowSeverityRank(los: string, speedRatio?: number): number {
@@ -75,7 +75,7 @@ export function flowSeverityRank(los: string, speedRatio?: number): number {
  * Stable, short checksum of a route polyline: length plus a djb2-style hash of
  * every coordinate. Shared between the server (`flowSpansForRoutes`'s cache
  * key) and the client (`useRouteFlow`'s query key) so the two can never drift
- * apart into keying the same route differently — a route's identity for
+ * apart into keying the same route differently: a route's identity for
  * traffic-matching purposes is defined exactly once, here.
  */
 export function routeFingerprint(geometry: readonly LngLat[]): string {
@@ -120,17 +120,17 @@ interface AcceptedSample {
  * trips the corridor or bearing test on its own:
  *  - A route that loops back on itself, where a segment's samples all pass
  *    corridor and bearing but snap onto wildly different along-route
- *    distances — caught by the backward guard (`routeStep < -corridor`).
+ *    distances: caught by the backward guard (`routeStep < -corridor`).
  *  - A coarse, straight two-point segment whose endpoints both sit inside
  *    the corridor but whose chord cuts across a route bend, so the segment
- *    looks contiguous yet would claim the whole bend — caught by the forward
+ *    looks contiguous yet would claim the whole bend: caught by the forward
  *    guard below, scaled by `RUN_STEP_SLACK_FACTOR` (see its doc comment).
  *
  * Each sample is matched against the whole route by the prepared matcher, so
  * the nearest carriageway and its route-global distance are exact wherever the
  * route runs. A degree-space candidate box cannot make that promise: the route
  * between two vertices follows a great circle, which at high latitude leaves
- * the box those vertices span entirely — a road at latitude 80 bows about 165 m
+ * the box those vertices span entirely: a road at latitude 80 bows about 165 m
  * poleward of it over two degrees of longitude, far outside any corridor, so
  * traffic sitting exactly on the route was dropped as unmatched.
  */
@@ -241,7 +241,7 @@ export interface FlowOverlapCounters {
  * The interval an observation owns is decided by a left-to-right sweep over the
  * boundaries, with the spans covering the current interval held in a heap
  * ordered by severity and, for equal severity, by the order they were submitted
- * in — a jam reported by two providers is attributed to whichever reported it
+ * in: a jam reported by two providers is attributed to whichever reported it
  * first, exactly as an in-order scan of the spans would have decided. Spans
  * leave the sweep by being marked closed and dropped when they surface, so no
  * boundary costs more than the spans that actually start or end at it.
@@ -260,7 +260,7 @@ export function resolveFlowOverlaps(
 
   /**
    * Whether `a` should own an interval that both cover. Severity first, then
-   * the submission order — never the order a sort happened to leave them in.
+   * the submission order, never the order a sort happened to leave them in.
    */
   const beats = (a: number | undefined, b: number | undefined): boolean => {
     if (a === undefined || b === undefined) return false;

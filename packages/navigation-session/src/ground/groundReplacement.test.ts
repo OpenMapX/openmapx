@@ -76,7 +76,7 @@ describe("validateGroundReplacement", () => {
 
   it("refuses a replacement that changes the travel mode", () => {
     // A new mode changes the location cadence, the off-route sensitivity and
-    // the voice schedule at once — that is a new session, not a replacement.
+    // the voice schedule at once: that is a new session, not a replacement.
     const walking = replacement({
       mode: "walking",
       route: { ...replacement().route, mode: "walking" },

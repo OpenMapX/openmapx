@@ -76,7 +76,7 @@ function flipYamlBoolFromEnv(
  *
  * Upstream Transitous templates the flag as `false` (each RT poll re-applies
  * the full feed against a clean slate). Setting it to `true` preserves the
- * accumulated RT state between polls — lower CPU per cycle but risks
+ * accumulated RT state between polls: lower CPU per cycle but risks
  * carrying stale entities that the upstream feed silently drops. We keep
  * Transitous's default and only honour the override when an operator
  * explicitly sets the env var; otherwise we don't mutate the file at all.
@@ -144,7 +144,7 @@ export function applyElevatorsOverride(configPath: string, logger: JobLogger): b
  *
  * Upstream Transitous templates `osr_footpath: false` (transfers come from the
  * timetable feeds). Setting it to `true` makes MOTIS compute transfer footpaths
- * on the OSM street graph instead — more realistic walking transfers, at the
+ * on the OSM street graph instead: more realistic walking transfers, at the
  * cost of extra import time and RAM (~+2-4 GB; validate on `motis-staging`
  * before promoting). Requires `street_routing: true`, which is already set.
  *
@@ -163,15 +163,15 @@ export function applyOsrFootpathOverride(configPath: string, logger: JobLogger):
  * leg geometry for feeds that ship no GTFS `shapes.txt`. Without it the national
  * `de-DELFI` feed (whose long-distance ICE/IC trips carry no shapes) renders as
  * straight lines between stops, while shaped regional feeds (e.g. `de-VBB`) draw
- * the real track — the discrepancy this override closes.
+ * the real track: the discrepancy this override closes.
  *
  * Off by default. The operator opts in with `MOTIS_ROUTE_SHAPES=missing` (only
- * routes lacking shapes — the common case, preserving feed-provided shapes) or
+ * routes lacking shapes: the common case, preserving feed-provided shapes) or
  * `all` (recompute every route); `true` is treated as `missing`.
  *
- * Requires `with_shapes: true`, `street_routing: true` and an `osm:` extract —
+ * Requires `with_shapes: true`, `street_routing: true` and an `osm:` extract:
  * all already set on this deployment. Computation is scoped to keep it viable at
- * scale: `clasz` disables road classes (`BUS`, `COACH`) — buses roughly follow
+ * scale: `clasz` disables road classes (`BUS`, `COACH`): buses roughly follow
  * roads so stop-connected segments read fine, and they vastly outnumber rail, so
  * matching them all would explode compute (especially beyond a single country).
  * Rail is where a straight cross-country line is egregiously wrong, so only rail
@@ -201,7 +201,7 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
   }
   const text = readConfig(configPath, logger, "apply route_shapes override");
   if (text === null) return false;
-  if (/^\s*route_shapes:/m.test(text)) return false; // already present — idempotent
+  if (/^\s*route_shapes:/m.test(text)) return false; // already present: idempotent
   // Anchor on `with_shapes: true`: route_shapes must nest beside it inside
   // `timetable:`, and the feature is inert unless shapes are enabled.
   const re = /^([ \t]*)with_shapes:\s*true\s*$/m;
@@ -216,7 +216,7 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
   const child = `${indent}  `;
   const grandchild = `${child}  `;
   // Rail-scoped: skip road classes (buses/coaches follow roads and dwarf rail in
-  // count) and cap pathologically long routes. `max_stops` is generous — real
+  // count) and cap pathologically long routes. `max_stops` is generous: real
   // rail lines, even slow all-stations regionals, stay well under it.
   const block = [
     `${indent}route_shapes:`,
@@ -264,7 +264,7 @@ export function applyOsmRegionOverride(
   if (text === null) return false;
   const re = /^(\s*osm:\s*)(\S+)\s*$/m;
   const match = text.match(re);
-  if (!match) return false; // no osm key (transit-only config) — nothing to point
+  if (!match) return false; // no osm key (transit-only config). Nothing to point
   if (match[2] === desired) return false;
   try {
     writeFileSync(configPath, text.replace(re, `$1${desired}`), "utf-8");
@@ -284,7 +284,7 @@ export function applyOsmRegionOverride(
  *
  * Transitous's full (non-`--import-only`) config always emits a `tiles:` section
  * pointing at `/opt/motis/tiles-profiles/full.lua` plus a `land-polygons-*.zip`
- * coastline — assets the upstream Transitous deployment ships but the stock
+ * coastline: assets the upstream Transitous deployment ships but the stock
  * `ghcr.io/motis-project/motis` image does NOT bundle. With them absent the
  * post-promote `/motis import` fails verification ("tiles profile ... does not
  * exist") and the server never starts. OpenMapX serves vector tiles from its

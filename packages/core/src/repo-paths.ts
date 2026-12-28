@@ -27,7 +27,7 @@ function isRepoRoot(dir: string): boolean {
 /**
  * Walk up from `start` looking for the repo root. Throws if no marker is
  * found before hitting `/`. Pass `OPENMAPX_ROOT_DIR` (env) to short-circuit
- * detection — useful when the API is bundled and `import.meta.url` doesn't
+ * detection: useful when the API is bundled and `import.meta.url` doesn't
  * point at a meaningful path.
  */
 export function findRepoRoot(start?: string): string {

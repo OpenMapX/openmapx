@@ -286,7 +286,7 @@ export function CategoryResultsContent() {
   });
   // Mounted cards own their displayed fields and file-specific image credits.
   // Don't register a second union of the same (and offscreen) POI receipts here.
-  // Resolved once here (not per row — see useBrandLogos) so hook count stays
+  // Resolved once here (not per row: see useBrandLogos) so hook count stays
   // fixed no matter how many rows carry a brand identity.
   const brandQids = useMemo(() => distinctBrandQids(results ?? []), [results]);
   const brandLogos = useBrandLogos(brandQids);
@@ -329,7 +329,7 @@ export function CategoryResultsContent() {
   };
 
   return (
-    // Tapping the collapsed sheet opens it to mid — at peek height only the
+    // Tapping the collapsed sheet opens it to mid: at peek height only the
     // top of the results list is visible, so any tap should reveal the rest.
     // Keyboard users change the sheet's height from the focusable sheet itself.
     // biome-ignore lint/plugin/noClickableLayoutElement: background tap, not an action
@@ -387,7 +387,7 @@ export function CategoryResultsContent() {
         {/* The area holds more matches than the result cap returns. `partial`
           already tells the stronger story (something failed), so only one of the
           two notices ever shows. Both phrasings describe the *area*, never "showing
-          N" — the count below is post-filter, so a "showing N" here would contradict
+          N": the count below is post-filter, so a "showing N" here would contradict
           it whenever an hours or facet chip is active. */}
         {!isTransitCategory && !isError && !partial && truncated && (
           <Box sx={{ px: 2, pt: 1.5 }}>

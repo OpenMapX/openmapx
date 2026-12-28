@@ -45,7 +45,7 @@ export const useHotelSearchStore = create<HotelSearchState>((set, get) => ({
   currency: "",
   guestNationality: "",
   // Setting check-in pushes check-out to the next day if it would otherwise be
-  // on/before check-in — enforced in the store so EVERY consumer (the deep-link
+  // on/before check-in: enforced in the store so EVERY consumer (the deep-link
   // builders, useHotelOffers) is safe, not just the date input's onChange.
   setCheckIn: (v) =>
     set((s) => ({

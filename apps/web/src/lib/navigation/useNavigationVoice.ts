@@ -53,7 +53,7 @@ export function getAvailableVoices(): SpeechSynthesisVoice[] {
   return voicesCache;
 }
 
-/** Reactive list of installed voices — updates when the engine populates them late. */
+/** Reactive list of installed voices: updates when the engine populates them late. */
 export function useAvailableVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => getAvailableVoices());
   useEffect(() => {

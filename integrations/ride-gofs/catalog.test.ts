@@ -99,7 +99,7 @@ describe("resolveFeeds", () => {
   });
 
   it("survives a cache outage, still resolving feeds from the live registry", async () => {
-    // Redis being down must read as a cache miss, not as an empty catalog —
+    // Redis being down must read as a cache miss, not as an empty catalog:
     // running this against a host with Redis down was how the bug surfaced.
     const ctx = createMockIntegrationContext({
       id: "ride-gofs",

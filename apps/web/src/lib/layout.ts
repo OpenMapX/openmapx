@@ -73,7 +73,7 @@ export const NAV_CHROME_TOP = topInset(NAV_CHROME_INSET);
  * legends) must clear it by shifting right `PANEL_WIDTH`.
  *
  * False while navigating: turn-by-turn hides the panel even though it stays
- * "open" in the sidebar store (it is restored when navigation ends — see
+ * "open" in the sidebar store (it is restored when navigation ends. See
  * `HideDuringNavigation`), so anything positioned against the panel must treat
  * it as absent. Every consumer shares this one predicate so they can't drift
  * apart on that rule again.

@@ -98,7 +98,7 @@ function sliceSpanFeature(
 }
 
 /**
- * Every span of every route, untrimmed — the whole picture, independent of
+ * Every span of every route, untrimmed: the whole picture, independent of
  * how far the driver has gotten. `startMeters`/`endMeters` on each feature
  * carry the *raw* span offsets (not the clamped slice geometry's own
  * extent), because {@link activeSpanFilter} compares against them to decide
@@ -140,7 +140,7 @@ export function buildStaticSpanFeatures(
  * The one (occasionally more, for overlapping input) span the driver is
  * currently inside, trimmed to start at `alongMeters`. Everything the driver
  * has fully passed, or hasn't reached yet, belongs in {@link
- * buildStaticSpanFeatures} instead — this is only ever a handful of
+ * buildStaticSpanFeatures} instead: this is only ever a handful of
  * features, cheap to re-publish every GPS fix.
  *
  * Mirrors {@link clipSpans}'s own `alongMeters <= 0` early return: at the
@@ -183,7 +183,7 @@ export function buildCurrentSpanFeatures(
 /**
  * The filter for the static active-route layer: everything still ahead of
  * the driver. At `alongMeters <= 0` this must drop the `startMeters` term
- * entirely rather than compare `0 <= startMeters` — {@link clipSpans}'s own
+ * entirely rather than compare `0 <= startMeters`: {@link clipSpans}'s own
  * `alongMeters <= 0` case keeps every span untouched, including one with a
  * negative `startMeters`, and a `<=` comparison would wrongly filter that
  * span out.

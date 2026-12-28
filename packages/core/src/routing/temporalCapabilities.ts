@@ -26,7 +26,7 @@ export const TIME_AWARE_TEMPORAL_DEFAULT: TemporalCapabilities = {
 
 /**
  * A provider whose durations ignore the departure instant still produces a
- * usable schedule — the arithmetic is exact, the travel times are estimates.
+ * usable schedule: the arithmetic is exact, the travel times are estimates.
  */
 export const TIME_AGNOSTIC_TEMPORAL_DEFAULT: TemporalCapabilities = {
   tripDepartAt: "approximate",

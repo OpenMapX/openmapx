@@ -146,7 +146,7 @@ const integrationClosure = requiredPackages(integrationDependencies());
  * Every image checked, with the closure it must stage: the images that bake
  * `integrations/` need the integrations' closure, each bundled image its own.
  * `stagesSource` marks the ones whose runner imports workspace code under tsx
- * and therefore needs the package *source*, not just its manifest — `apps/web`
+ * and therefore needs the package *source*, not just its manifest: `apps/web`
  * and the bundled images do not, because their builds bundle workspace code.
  */
 const IMAGES: { path: string; stagesSource: boolean; required: Set<string> }[] = [

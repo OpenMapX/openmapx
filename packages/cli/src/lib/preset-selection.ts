@@ -6,7 +6,7 @@ import { expandPresets, UnknownPresetError } from "./presets";
  * comma/space-separated. Returns `undefined` when neither was supplied so the
  * caller falls back to its default selection.
  *
- * Throws `UnknownPresetError` for unknown preset names — the caller logs the
+ * Throws `UnknownPresetError` for unknown preset names: the caller logs the
  * available list and exits non-zero.
  */
 export function combineServiceSelection(

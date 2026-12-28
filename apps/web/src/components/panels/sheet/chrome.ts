@@ -15,7 +15,7 @@ import type { Theme } from "@mui/material/styles";
  * var(--sw-keyboard-height, 0px)))`, setting `--sw-keyboard-height` itself from
  * `visualViewport.offsetTop`. On every browser this has been tested against,
  * `env(keyboard-inset-height)` and the library's own inset both resolve to 0,
- * so this shrink and the library's are inert together — but they measure the
+ * so this shrink and the library's are inert together, but they measure the
  * same thing. Do not add a third keyboard-height compensation here or in
  * MobileBottomSheet; if a browser ever makes the library's mechanism resolve
  * non-zero, this one needs to come out rather than gain a sibling.
@@ -35,7 +35,7 @@ export function sheetChromeVars(maxHeight: string, keyboardInset = 0): Record<st
  * the palette slot differs per scheme and `theme.palette.mode` cannot tell us
  * which is active: under this app's CSS-variable theme it always reads
  * "light". `applyStyles` scopes the override to the `.dark` class instead, and
- * `theme.vars` resolves to the custom property that flips with it — an inline
+ * `theme.vars` resolves to the custom property that flips with it: an inline
  * value would also outrank whatever we set here.
  *
  * Dark deliberately takes `background.default` rather than `paper`, so sticky
@@ -65,8 +65,8 @@ export function SHEET_PART_STYLES(theme: Theme) {
       paddingBottom: "var(--omx-safe-bottom)",
       // The library reserves a permanent scrollbar gutter here
       // (`scrollbar-gutter: stable`) while hiding the scrollbar on the host
-      // only. Where scrollbars are classic rather than overlay — a desktop
-      // window narrowed below the mobile breakpoint — that gutter is real
+      // only. Where scrollbars are classic rather than overlay: a desktop
+      // window narrowed below the mobile breakpoint. That gutter is real
       // width, and full-bleed content like the photo hero stops short of the
       // right edge by exactly a scrollbar. Padded rows hide it; the photo does
       // not. A zero-width scrollbar reserves a zero-width gutter, which keeps

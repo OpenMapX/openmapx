@@ -22,7 +22,7 @@ function distanceM(lng1: number, lat1: number, lng2: number, lat2: number): numb
   const dLat = (lat2 - lat1) * toRad;
   const dLng = (lng2 - lng1) * toRad;
   const avgLat = ((lat1 + lat2) / 2) * toRad;
-  // Equirectangular approximation — accurate enough at short distances
+  // Equirectangular approximation: accurate enough at short distances
   const x = dLng * Math.cos(avgLat);
   const y = dLat;
   return Math.sqrt(x * x + y * y) * 6_371_000;
@@ -68,7 +68,7 @@ export function mergeRegionalStations(stations: SharedMobilityStation[]): Shared
     const existing = findNearby(merged, s.coordinates[0], s.coordinates[1]);
 
     if (!existing) {
-      // No nearby match — add as new (clone to avoid mutating input/cached objects)
+      // No nearby match: add as new (clone to avoid mutating input/cached objects)
       merged.push({ ...s });
       continue;
     }

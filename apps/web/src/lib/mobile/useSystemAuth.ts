@@ -19,7 +19,7 @@ import { readAuthResult, redeemSystemAuth } from "./systemAuth";
  *
  * OAuth and passkeys do not stay. Providers increasingly refuse embedded user
  * agents outright, and platform authenticators are not available inside a
- * WebView at all — so an embedded attempt is not a degraded experience, it is a
+ * WebView at all, so an embedded attempt is not a degraded experience, it is a
  * broken one. RFC 8252 says the same thing about native apps generally.
  */
 
@@ -40,7 +40,7 @@ export type AuthRoute =
   | "system-browser"
   /**
    * Cannot be carried back by this shell. The user may still sign in on the
-   * website, but must sign in again in the app afterwards — and the UI has to
+   * website, but must sign in again in the app afterwards, and the UI has to
    * say so rather than imply a transfer that will not happen.
    */
   | "external-browser-only"
@@ -63,7 +63,7 @@ export interface SystemAuthRuntime {
    * to create or enter an account.
    *
    * False in the installed iOS build. There, OSM and Mapillary are link/unlink
-   * operations on an account the user already has — which is a different thing
+   * operations on an account the user already has, which is a different thing
    * from signing in with them, and is what the store guidelines actually permit.
    */
   thirdPartyPrimarySignIn: boolean;

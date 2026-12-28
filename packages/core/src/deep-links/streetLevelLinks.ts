@@ -70,7 +70,7 @@ function compareCandidates(origin: LngLat, a: StreetLevelLink, b: StreetLevelLin
 /**
  * Reduce raw neighbours a step away to at most one arrow per compass sector.
  * Providers that expose no cross-sequence neighbours simply yield fewer
- * arrows — the interaction stays identical.
+ * arrows: the interaction stays identical.
  */
 export function selectArrowLinks(origin: LngLat, links: StreetLevelLink[]): StreetLevelArrow[] {
   const bySector = new Map<DirectionSector, StreetLevelArrow>();

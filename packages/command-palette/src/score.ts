@@ -20,7 +20,7 @@ const GROUP_PRIORITY: Record<CommandGroup, number> = {
 /**
  * Score a Command against a query.
  *
- * Substring/prefix matching plus multi-word token matching — no fuzzy bigram
+ * Substring/prefix matching plus multi-word token matching: no fuzzy bigram
  * dice. With a curated command list (~30-50 items) where users can read full
  * labels, exact substring matching is more predictable than fuzzy similarity,
  * which surfaces unrelated rows for short queries via accidental letter

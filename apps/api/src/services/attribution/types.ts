@@ -12,7 +12,7 @@ export interface MotisLicenseEntry {
   region_name?: string;
   subdivision_code?: string;
   subdivision_name?: string;
-  /** e.g. "de_DELFI.gtfs.zip" — the key used for byMotisFilename lookups. */
+  /** e.g. "de_DELFI.gtfs.zip": the key used for byMotisFilename lookups. */
   filename: string;
   human_name?: string;
   /** Upstream URL (e.g. the canonical feed download). */
@@ -32,10 +32,10 @@ export interface MotisLicenseEntry {
 }
 
 /**
- * Manifest-declared data source — the curated authoritative description from an
+ * Manifest-declared data source: the curated authoritative description from an
  * integration's `manifest.json#dataSources[]`. Derived from the canonical
  * `IntegrationDataSource` (the Zod-validated manifest shape) via `Pick`, so its
- * field types — notably the `commercialUse` / `endUserExposure` enums — can never
+ * field types (notably the `commercialUse` / `endUserExposure` enums) can never
  * drift from the schema. Narrowed to the fields the AttributionIndex surfaces:
  * `sourceId`/`name` stay required; the rest are optional because the index accepts
  * partially-populated rows (see `collectManifestDataSources`).

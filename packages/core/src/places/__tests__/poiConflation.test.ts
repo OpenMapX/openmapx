@@ -33,7 +33,7 @@ function pt(
   return { id, name, lat, lng, category };
 }
 
-describe("conflate — exact-coincident pair", () => {
+describe("conflate: exact-coincident pair", () => {
   it("matches two points at the same coordinates", () => {
     const a = [pt("osm:1", "McDonald's", 52.52, 13.4, "restaurants")];
     const b = [pt("ov:1", "McDonald's", 52.52, 13.4, "restaurants")];
@@ -46,10 +46,10 @@ describe("conflate — exact-coincident pair", () => {
   });
 });
 
-describe("conflate — normalized name match (Tier 1/2)", () => {
+describe("conflate: normalized name match (Tier 1/2)", () => {
   it("matches a case-only name variant within the soft window", () => {
     // ~55 m apart: beyond alwaysMergeM (25), so it must pass via name similarity.
-    // Raw char-Dice for "PENNY" vs "Penny" is 0 — only normalization rescues it.
+    // Raw char-Dice for "PENNY" vs "Penny" is 0, only normalization rescues it.
     const a = [pt("osm:1", "PENNY", 52.52, 13.4, "supermarkets")];
     const b = [pt("ov:1", "Penny", 52.5205, 13.4, "supermarkets")];
     const result = conflate(a, b, T);
@@ -72,7 +72,7 @@ describe("conflate — normalized name match (Tier 1/2)", () => {
   });
 });
 
-describe("conflate — far-apart no-match", () => {
+describe("conflate: far-apart no-match", () => {
   it("does not match points more than softWindowM apart", () => {
     const a = [pt("osm:1", "Cafe Mitte", 52.52, 13.4)];
     const b = [pt("ov:1", "Cafe Mitte", 52.525, 13.4)]; // ~556 m apart
@@ -83,7 +83,7 @@ describe("conflate — far-apart no-match", () => {
   });
 });
 
-describe("conflate — soft window: same distance, different name → no match", () => {
+describe("conflate: soft window: same distance, different name → no match", () => {
   it("does not match when names are too different within soft window", () => {
     // ~50 m apart (within softWindowM=120), but very different names
     const a = [pt("osm:1", "Starbucks", 52.52, 13.4)];
@@ -95,7 +95,7 @@ describe("conflate — soft window: same distance, different name → no match",
   });
 });
 
-describe("conflate — soft window: name variant → match", () => {
+describe("conflate: soft window: name variant → match", () => {
   it("matches when dice similarity is above floor within soft window", () => {
     // Points ~50 m apart, similar names (dice ≥ 0.8)
     const a = [pt("osm:1", "Starbucks Coffee", 52.52, 13.4, "cafes")];
@@ -107,7 +107,7 @@ describe("conflate — soft window: name variant → match", () => {
   });
 });
 
-describe("conflate — category mismatch within soft window → no match", () => {
+describe("conflate: category mismatch within soft window → no match", () => {
   it("does not match category-incompatible points even if name matches and distance is small", () => {
     // In the soft window (>25 m, ≤120 m) the category gate applies: same name
     // but incompatible categories must not match.
@@ -120,9 +120,9 @@ describe("conflate — category mismatch within soft window → no match", () =>
   });
 });
 
-describe("conflate — close band (≤ alwaysMergeM) still needs a name signal", () => {
+describe("conflate: close band (≤ alwaysMergeM) still needs a name signal", () => {
   it("does NOT merge clearly-different names even within alwaysMergeM", () => {
-    // ~15 m apart — well within 25 m. Distance alone must not force a merge:
+    // ~15 m apart: well within 25 m. Distance alone must not force a merge:
     // adjacent different businesses sit this close in dense areas.
     const a = [pt("osm:1", "Smash Your Burger", 52.52, 13.4)];
     const b = [pt("ov:1", "Tron KFZ-Technik", 52.52013, 13.4)];
@@ -139,7 +139,7 @@ describe("conflate — close band (≤ alwaysMergeM) still needs a name signal",
   });
 });
 
-describe("conflate — address corroboration", () => {
+describe("conflate: address corroboration", () => {
   const ap = (
     id: string,
     name: string,
@@ -178,7 +178,7 @@ describe("conflate — address corroboration", () => {
   });
 
   it("does NOT merge a same-address pair lacking both name overlap and category corroboration", () => {
-    // Address alone is insufficient — OSM and Overture map different businesses
+    // Address alone is insufficient: OSM and Overture map different businesses
     // at one building, so a name or same-known-category signal is required.
     const a = [ap("osm:1", "Essi", 52.52, 13.4, "10115|hauptstr|5", "cafes")];
     const b = [ap("ov:1", "Temial", 52.5205, 13.4, "10115|hauptstr|5", undefined)];
@@ -194,7 +194,7 @@ describe("conflate — address corroboration", () => {
   });
 });
 
-describe("conflate — phone/website corroboration", () => {
+describe("conflate: phone/website corroboration", () => {
   const withContact = (
     p: ConflationPoint,
     contact: { phones?: string[]; website?: string; addressKey?: string; wikidata?: string },
@@ -279,7 +279,7 @@ describe("conflate — phone/website corroboration", () => {
   });
 
   it("does NOT merge two different businesses sharing a generic platform host", () => {
-    // Both link facebook.com — a non-identifying shared host, so it must not
+    // Both link facebook.com: a non-identifying shared host, so it must not
     // confirm a match the way a real own-domain would.
     const a = [
       withContact(pt("osm:1", "Shop A", 52.52, 13.4, "shops"), { website: "facebook.com" }),
@@ -309,7 +309,7 @@ describe("conflate — phone/website corroboration", () => {
   });
 });
 
-describe("conflate — empty inputs", () => {
+describe("conflate: empty inputs", () => {
   it("handles empty a", () => {
     const b = [pt("ov:1", "Some Place", 52.52, 13.4)];
     const result = conflate([], b, T);
@@ -334,7 +334,7 @@ describe("conflate — empty inputs", () => {
   });
 });
 
-describe("conflate — bipartite matching (each point matches at most once)", () => {
+describe("conflate: bipartite matching (each point matches at most once)", () => {
   it("does not double-match a single b point to multiple a points", () => {
     // Two OSM points very close to one Overture point
     const a = [
@@ -350,7 +350,7 @@ describe("conflate — bipartite matching (each point matches at most once)", ()
   });
 
   it("global multi-member assignment pairs all mutual members with no duplicate pins", () => {
-    // Three OSM + three Overture all within alwaysMergeM of each other — every
+    // Three OSM + three Overture all within alwaysMergeM of each other. Every
     // cross-side pair mutually matches, so the cluster covers all six points.
     // Greedy pairing must produce min(3,3)=3 pairs, leaving unmatchedB empty.
     const a = [
@@ -374,7 +374,7 @@ describe("conflate — bipartite matching (each point matches at most once)", ()
   });
 });
 
-describe("conflate — scored global assignment", () => {
+describe("conflate: scored global assignment", () => {
   const score = (matchConfidence: number): ConflationPairScore => ({
     matchConfidence,
     method: "spatial-name",
@@ -804,7 +804,7 @@ describe("fusePoiResults", () => {
   });
 });
 
-describe("fusePoiResults — link-first pass", () => {
+describe("fusePoiResults: link-first pass", () => {
   it("keeps canonical gaps separate while residual matching fuses unlinked pairs", () => {
     const neighboring = makePoi("osm:node/2", "Cafe", 52.52, 13.4, { category: "cafes" });
     const residual = makePoi("osm:node/3", "Other cafe", 52.6, 13.5, { category: "cafes" });
@@ -879,7 +879,7 @@ describe("fusePoiResults — link-first pass", () => {
   );
 
   it("fuses via link even when names are too dissimilar for the scored matcher", () => {
-    // OSM: "HARMANS KFC #189" — Overture: "KFC" — Dice similarity << 0.8, far enough apart
+    // OSM: "HARMANS KFC #189", Overture: "KFC", Dice similarity << 0.8, far enough apart
     // that the scored matcher would NOT match, but the link table says they are the same entity.
     const osm: PoiSearchResult[] = [
       makePoi("osm:node/999", "HARMANS KFC #189", 52.52, 13.4, { category: "restaurants" }),

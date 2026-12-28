@@ -52,7 +52,7 @@ type TransitMutation = SessionMutation<TransitMobileSession>;
  * Two things differ from ground, and both come from the nature of the mode. A
  * rider underground produces no position for twenty minutes, so a tick with no
  * fix is normal rather than exceptional. And the itinerary can change under the
- * rider — a delay, a platform change, a cancellation — so the session carries a
+ * rider (a delay, a platform change, a cancellation) so the session carries a
  * rotating token that nothing else uses.
  */
 export class TransitNavigationProcessor implements TransitProcessor {
@@ -200,7 +200,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
     if (!validated.ok) return { ok: false, code: validated.code };
 
     // Everything indexed by the old itinerary goes with it, including the
-    // prepared index and — critically — the rotating token, which belongs to the
+    // prepared index and (critically) the rotating token, which belongs to the
     // journey that produced it and is useless against a different one.
     this.cache.invalidate();
     return applyTransitReplacement(session, validated.startPackage, nowMs);

@@ -13,7 +13,7 @@ interface Call {
 /**
  * A client that answers whatever the test queues, recording every request. Each
  * answer may be a message, an error to throw, or a deferred handle the test
- * settles by hand — the last is how ordering is observed.
+ * settles by hand: the last is how ordering is observed.
  */
 function fakeClient() {
   const calls: Call[] = [];

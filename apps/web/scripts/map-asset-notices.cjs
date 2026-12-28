@@ -3,7 +3,7 @@ const { resolve } = require("node:path");
 
 // Vendored map style. apps/web/public/styles/openmapx-{streets,dark}.json are a
 // recolored derivative of OSM Bright (openmaptiles/osm-bright-gl-style). It is
-// not an npm dependency, so scanLicenses doesn't see it — add its notice by
+// not an npm dependency, so scanLicenses doesn't see it. Add its notice by
 // hand. Dual-licensed BSD-3-Clause (style code) AND CC-BY-4.0 (visual design;
 // the design license requires a visible "© OpenMapTiles" map credit, shown by
 // the map's attribution control).

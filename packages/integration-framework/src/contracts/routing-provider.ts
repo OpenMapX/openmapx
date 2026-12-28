@@ -115,7 +115,7 @@ export interface RoutingProvider {
   ): Promise<DirectionsResult>;
   /**
    * Snap a recorded GPS trace to the road network and return per-edge attributes.
-   * Optional — only providers backed by a real HMM map-matcher implement this.
+   * Optional, only providers backed by a real HMM map-matcher implement this.
    */
   getMatch?(
     trace: MatchTracePoint[],

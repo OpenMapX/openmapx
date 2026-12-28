@@ -90,7 +90,7 @@ const DEFAULT_FAILURES_THRESHOLD = 3;
 /**
  * Scan `data_manager.feed_state` and surface every row that crossed either
  * threshold. A single feed can produce both kinds (very stale AND repeatedly
- * failing) — each kind generates its own `FeedAlert` so downstream
+ * failing): each kind generates its own `FeedAlert` so downstream
  * deduplication operates on `(region, name, kind)`.
  */
 export async function detectStaleFeeds(opts: DetectStaleFeedsOptions = {}): Promise<FeedAlert[]> {
@@ -113,7 +113,7 @@ export async function detectStaleFeeds(opts: DetectStaleFeedsOptions = {}): Prom
   const staleCutoffMs = now.getTime() - staleAfterHours * 3600 * 1000;
 
   for (const row of rows) {
-    // Trigger 1: stale. We only fire when `last_fetched_at` is known — a row
+    // Trigger 1: stale. We only fire when `last_fetched_at` is known: a row
     // that has never recorded a fetch yet is `unknown` rather than stale.
     if (row.lastFetchedAt) {
       const fetchedMs = new Date(row.lastFetchedAt).getTime();
@@ -154,7 +154,7 @@ export async function detectStaleFeeds(opts: DetectStaleFeedsOptions = {}): Prom
  * Emit every alert through the configured sinks. The log sink is mandatory
  * and always runs first so structured warnings show up in centralized
  * logging even when the GitHub credentials are missing. The GitHub sink is
- * optional — without `TRANSITOUS_ALERT_GH_TOKEN` + `TRANSITOUS_ALERT_GH_REPO`
+ * optional, without `TRANSITOUS_ALERT_GH_TOKEN` + `TRANSITOUS_ALERT_GH_REPO`
  * the caller passes no `githubIssue` argument and this function never
  * touches the network.
  */
@@ -198,7 +198,7 @@ export async function emitFeedAlerts(opts: EmitFeedAlertsOptions): Promise<void>
 }
 
 /**
- * A whole pipeline run failed (or ended partial) — distinct from a per-feed
+ * A whole pipeline run failed (or ended partial): distinct from a per-feed
  * staleness alert. This is the signal that catches a canary that keeps
  * rejecting candidates: in mirror mode `feed_state.last_fetched_at` is written
  * before the canary runs, so per-feed staleness never fires even while

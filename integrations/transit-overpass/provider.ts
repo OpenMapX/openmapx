@@ -36,7 +36,7 @@ export async function getStops(bbox: BBox): Promise<TransitStop[]> {
     const tags = node.tags ?? {};
     return {
       // Canonical OSM ref form so the `osm:` place resolver can round-trip
-      // it — transit stops from Overpass are always nodes.
+      // it: transit stops from Overpass are always nodes.
       contributors: snapshotContributors(data.contributors ?? []),
       id: `osm:node/${node.id}`,
       name: tags.name ?? tags["name:en"] ?? "Unknown",

@@ -5,7 +5,7 @@ import { TRANSPORT_APIS_COMMIT } from "./pin";
 import type { ProtocolType, RegistryEntry } from "./registry-types";
 import { UNSERVED_IDS } from "./unserved";
 
-/** Hand-crafted provider equivalents — suppress these dynamic entries */
+/** Hand-crafted provider equivalents: suppress these dynamic entries */
 const SUPPRESSED_IDS = new Set([
   "de/db-hafas-mgate",
   "be/nmbs-sncb-hafas-mgate",

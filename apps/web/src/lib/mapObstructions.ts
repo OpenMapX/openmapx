@@ -35,7 +35,7 @@ function recompute(): boolean {
 }
 
 /**
- * Registers how far a piece of chrome covers the map from one edge — the
+ * Registers how far a piece of chrome covers the map from one edge: the
  * distance from that viewport edge to the chrome's far side. Chrome that is
  * not on screen publishes `null` (or any non-positive value) to drop out.
  */

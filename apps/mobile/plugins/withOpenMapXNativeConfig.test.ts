@@ -390,7 +390,7 @@ describe("withOpenMapXNativeConfig", () => {
 describe("iOS storage protection", () => {
   it("protects the container until first unlock, so background reads still work", () => {
     // `Complete` would make the session database unreadable while the device is
-    // locked — precisely when locked-screen navigation needs it.
+    // locked: precisely when locked-screen navigation needs it.
     expect(applyDataProtection({}).NSFileProtectionKey).toBe(
       "NSFileProtectionCompleteUntilFirstUserAuthentication",
     );

@@ -22,8 +22,8 @@ import { loadPegelonlineStations, type PegelonlineCatalogStation } from "./catal
  * Water-level observations of Germany's coast and tidal rivers from WSV
  * Pegelonline. Wraps:
  *
- *   /webservices/rest-api/v2/stations.json?timeseries=W&…         — catalog
- *   /webservices/rest-api/v2/stations/<uuid>/W/measurements.json  — curve
+ *   /webservices/rest-api/v2/stations.json?timeseries=W&…: catalog
+ *   /webservices/rest-api/v2/stations/<uuid>/W/measurements.json: curve
  *
  * Pegelonline publishes minute-resolution observations in cm above the
  * station's gauge zero (PNP). The integration converts to feet relative to
@@ -32,7 +32,7 @@ import { loadPegelonlineStations, type PegelonlineCatalogStation } from "./catal
  * `gaugeZero` such as `{ "unit": "m. ü. NHN", "value": -5.033 }` (Cuxhaven), and
  * https://www.pegelonline.wsv.de/webservice/dokuRestapi documents the gauge
  * zero resource as "Es handelt sich hierbei um den Pegelnullpunkt". Timestamps
- * carry their UTC offset. Predictions are NOT published —
+ * carry their UTC offset. Predictions are NOT published:
  * the integration derives high/low events from the past 24 h of observations.
  *
  * Free + commercial use under Datenlizenz Deutschland Zero 2.0 (no
@@ -123,7 +123,7 @@ async function buildTidesResponse(
   if (obs.length === 0) return null;
 
   // Drop spike/sentinel outliers (>25 cm off the curve) before plotting
-  // or deriving extrema — one bad reading corrupts the range, threshold and events.
+  // or deriving extrema: one bad reading corrupts the range, threshold and events.
   const curveRaw = despikeSeries(
     obs.map((p) => ({ time: reformatPegelTime(p.timestamp), value: p.value })),
     { maxDeviation: 25, maxBend: 50 },

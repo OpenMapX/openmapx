@@ -177,7 +177,7 @@ function callsFactory(dir: string, exportName: string): boolean {
 
 /**
  * Fails if a framework module registers routes without being declared in
- * `SHARED_ROUTE_FACTORIES` — such routes would be served but missing from the
+ * `SHARED_ROUTE_FACTORIES`, such routes would be served but missing from the
  * generated document.
  */
 export function assertNoUnlistedFrameworkRouteSources(repoRoot: string): void {
@@ -207,8 +207,8 @@ function integrationIdFor(dir: string, dirName: string): string {
 
 /**
  * Reads the integration HTTP surface statically, without executing integration
- * code. Integration routes are not Fastify routes — they live in a private
- * registry dispatched from two wildcards — so they cannot be introspected from a
+ * code. Integration routes are not Fastify routes (they live in a private
+ * registry dispatched from two wildcards) so they cannot be introspected from a
  * running app the way core routes can.
  */
 export function collectIntegrationRoutes(repoRoot: string): IntegrationRouteDescriptor[] {

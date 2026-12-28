@@ -230,7 +230,7 @@ describe("BridgeClient.attach", () => {
   });
 
   it("refuses a descriptor with no transport rather than pretending to be a browser", () => {
-    // A shell whose transport is missing is broken, not absent — and the caller
+    // A shell whose transport is missing is broken, not absent, and the caller
     // must not fall back to browser navigation inside an installed binary.
     const { client } = harness({ scope: { [CHANNEL_GLOBAL]: { nonce: NONCE } } });
 

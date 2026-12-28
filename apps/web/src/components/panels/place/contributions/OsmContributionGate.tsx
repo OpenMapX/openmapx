@@ -79,7 +79,7 @@ interface Props {
 /**
  * Explains, and resolves, why contributing is not possible yet. Every action
  * either calls Better Auth's own link method or follows a trusted URL the
- * server supplied — never one built here. In the installed app the link method
+ * server supplied, never one built here. In the installed app the link method
  * runs in the system browser, and this page stays as it is.
  */
 export function OsmContributionGate({
@@ -197,7 +197,7 @@ export function OsmContributionGate({
 
   // Only meaningful once OSM has actually described the account. Without a
   // usable token the server cannot know the terms/block state, and it reports
-  // the conservative defaults — which would otherwise render a panel whose
+  // the conservative defaults, which would otherwise render a panel whose
   // action button has no URL to point at.
   const accountDescribed =
     capabilities.actions.contributorTermsUrl !== undefined ||

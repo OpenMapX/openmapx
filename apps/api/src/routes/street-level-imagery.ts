@@ -19,7 +19,7 @@ import { declareRouteAuth } from "../utils/route-auth.js";
  * Order and filter provider capabilities by the configured chain.
  *
  * An empty chain means "every provider that registered", in registration
- * order. The opt-in gate is the integration's own `enabled` flag — the one an
+ * order. The opt-in gate is the integration's own `enabled` flag: the one an
  * operator actually sees and toggles in the admin panel. Defaulting this to a
  * single hardcoded provider instead would add a second, invisible gate that
  * silently swallows a provider the operator had just enabled.

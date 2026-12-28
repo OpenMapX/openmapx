@@ -159,7 +159,7 @@ export interface FetchGbfsSystemOptions {
   /**
    * Hostnames (exact or "*.suffix") allowed to receive `extraHeaders`. When
    * omitted, the scope is the discovery document's own hostname. When set, it
-   * is authoritative for the discovery request too — a caller whose credential
+   * is authoritative for the discovery request too: a caller whose credential
    * must never leave a known set of hosts declares that set here.
    */
   credentialHosts?: string[];

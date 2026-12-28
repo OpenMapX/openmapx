@@ -37,11 +37,11 @@ export function NavManeuverSlot() {
 
   // Show the nav chrome from the static route immediately on Start; live
   // position (progress) refines it once GPS fixes arrive. Without this, the
-  // overlay is blank until the first fix — which never comes on devices that
+  // overlay is blank until the first fix, which never comes on devices that
   // deny or can't provide geolocation, so Start would appear to do nothing.
   const stepIndex = progress?.currentStepIndex ?? 0;
   // Surface the UPCOMING maneuver (at the end of the step you're driving), which
-  // is what distanceToNextManeuver counts down to — not the one already done at
+  // is what distanceToNextManeuver counts down to, not the one already done at
   // the start of the current step. Only the first step is shown itself, where it
   // says which way to set off, or where no other follows. `nextStep` is the one after
   // the shown one ("Then …").
@@ -60,7 +60,7 @@ export function NavManeuverSlot() {
     progress?.distanceToNextManeuver ?? route?.steps[stepIndex]?.distance ?? 0;
   const speedMps = progress?.speedMps ?? 0;
   // Detailed guidance becomes relevant only inside the approach window (a lead
-  // time before the maneuver that stretches on the motorway) — so on a long
+  // time before the maneuver that stretches on the motorway), so on a long
   // stretch neither the lanes nor the "Then …" preview clutter the banner.
   const approaching = distanceToManeuver <= guidanceApproachMeters(mode, speedMps);
   const lanesFor = (index: number) =>

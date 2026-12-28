@@ -4,7 +4,7 @@ import type { DeliveryProvider } from "../types.js";
 
 /**
  * Country (ISO-2) → foodpanda country host. The global `foodpanda.com` is a
- * country-router, not a storefront. Thailand is intentionally absent —
+ * country-router, not a storefront. Thailand is intentionally absent:
  * foodpanda exited TH (the domain now redirects to robinhood.co.th).
  */
 const FOODPANDA_HOST: Record<string, string> = {

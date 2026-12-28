@@ -17,14 +17,14 @@ import { type StreetGridAxis, subscribeStreetGridAvailability } from "./streetGr
 const ALIGN_EASE_MS = 300;
 /**
  * Long enough to absorb a double tap, short enough that a retry after the tiles
- * finish painting gets a fresh answer — the camera key alone never changes when
+ * finish painting gets a fresh answer: the camera key alone never changes when
  * the user simply asks again from the same spot.
  */
 const ALIGN_MEMO_MS = 1000;
 
 /**
  * Rotates the map so the local street grid runs up and down the screen, and
- * publishes what to say when it cannot — so every caller surfaces the same
+ * publishes what to say when it cannot, so every caller surfaces the same
  * words without choosing them.
  */
 export function useAlignToStreets(): {

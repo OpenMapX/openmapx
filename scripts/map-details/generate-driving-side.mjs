@@ -10,7 +10,7 @@
  * Malta are their own admin-0 units there; Gibraltar drives on the right like
  * the surrounding Spain, so it needs no entry.
  *
- * Each country is simplified (Douglas–Peucker relative to its size), small
+ * Each country is simplified (Douglas-Peucker relative to its size), small
  * islands are dropped except each country's largest polygon, and coordinates
  * are rounded to 0.01° and encoded as polylines, until the result fits in 12 KB.
  * Coastline vertices then move outward by the simplification tolerance plus a
@@ -253,7 +253,7 @@ function pushCoast(points, distance, onBorder) {
 
 function simplifyRing(ring, relative, maxTolerance, onBorder) {
   const tolerance = Math.min(maxTolerance, Math.max(0.005, relative * bboxDiagonal(ring)));
-  // Split the closed ring in two halves so Douglas–Peucker keeps a far point.
+  // Split the closed ring in two halves so Douglas-Peucker keeps a far point.
   const open = ring.slice(0, -1);
   const half = Math.floor(open.length / 2);
   const first = douglasPeucker(open.slice(0, half + 1), tolerance);

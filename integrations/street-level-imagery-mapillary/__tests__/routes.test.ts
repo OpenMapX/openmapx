@@ -105,7 +105,7 @@ describe("street-level-imagery-mapillary /nearest", () => {
 
   // Mapillary rejects /images bbox queries wider than ~0.0002 deg per side
   // (HTTP 500 "Please reduce the amount of data you're asking for"), so every
-  // attempt — including widened retries — must stay under that ceiling.
+  // attempt (including widened retries) must stay under that ceiling.
   const MAPILLARY_MAX_SPAN = 0.0004 + 1e-9;
 
   it("returns 503 when no access token is configured", async () => {
@@ -227,7 +227,7 @@ describe("street-level-imagery-mapillary /search", () => {
     const latitudeSpan = nth(bbox, 3) - nth(bbox, 1);
     const longitudeSpan = nth(bbox, 2) - nth(bbox, 0);
     // 400 m either side of the centre: ~0.0072° of latitude and ~0.0115° of
-    // longitude at 51° N — a photo 300 m upstream must fall inside.
+    // longitude at 51° N: a photo 300 m upstream must fall inside.
     expect(latitudeSpan).toBeCloseTo(0.00721, 4);
     expect(longitudeSpan).toBeCloseTo(0.01143, 4);
     // Well under the documented 0.01 deg² ceiling for a bbox query.

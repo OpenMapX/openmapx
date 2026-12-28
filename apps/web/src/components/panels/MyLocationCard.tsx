@@ -22,7 +22,7 @@ import { SAVE_PARKING_NOTICE } from "./parking/saveParkingNotice";
 import { useSaveParking } from "./parking/useSaveParking";
 
 /**
- * The card behind the location dot: where you are, and what to do with it —
+ * The card behind the location dot: where you are, and what to do with it:
  * save it as where the vehicle is parked, share it, or route from it. Laid out
  * like a dropped pin's card, so a point on the map always reads the same way.
  */

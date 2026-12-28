@@ -12,7 +12,7 @@ import type { PermissionFlowState } from "./permissionMachine";
  * It has to be native rather than web: on the platform screens that follow, and
  * on a device whose page is suspended, there may be no document to render it.
  * It states what is collected, where it is processed, what leaves the device,
- * how to stop it, and what the limited mode actually costs — before the user is
+ * how to stop it, and what the limited mode actually costs, before the user is
  * asked, not after.
  *
  * The text scales with the system font and every control is a real button with

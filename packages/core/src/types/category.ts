@@ -504,7 +504,7 @@ export interface CategorySearchResponse {
    *  is a selection rather than the complete answer for the area. */
   truncated?: boolean;
   /** How many matches the bbox holds in total. Only present when that number is
-   *  exact — it is omitted once an upstream ceiling made it a lower bound. */
+   *  exact: it is omitted once an upstream ceiling made it a lower bound. */
   total?: number;
 }
 
@@ -627,8 +627,8 @@ export interface PoiSearchResult extends ContributingRecord {
 
 /**
  * Richer provider return that also says whether the provider's own result
- * ceiling cut the set. Providers may keep returning a bare array — callers
- * normalize both shapes — so out-of-tree extensions stay source compatible.
+ * ceiling cut the set. Providers may keep returning a bare array (callers
+ * normalize both shapes) so out-of-tree extensions stay source compatible.
  */
 export interface PoiSearchOutcome {
   results: PoiSearchResult[];

@@ -21,7 +21,7 @@ export function pickCronExpression(
 /**
  * Opt-in variant of {@link pickCronExpression}: an unset OR empty value means
  * DISABLED (returns null), not a built-in default. Used for the auto-bump cron,
- * which stays off unless an operator sets a schedule — the pinned catalog is a
+ * which stays off unless an operator sets a schedule: the pinned catalog is a
  * deliberate safety gate, so tracking upstream is an explicit choice.
  */
 export function pickOptInCronExpression(

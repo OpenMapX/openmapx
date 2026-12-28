@@ -126,7 +126,7 @@ export function createNetworkHandlers(ctx: IntegrationContext, orchestrator: Tra
       // Trip polylines are static (trains always follow the same track), so cache
       // aggressively in Redis to avoid hammering the dbweb endpoint on every request.
       // Throw inside the callback when geometry is null so withCache does not
-      // persist the failure — a transient dbweb timeout would otherwise lock the
+      // persist the failure: a transient dbweb timeout would otherwise lock the
       // trip into a 24h 404.
       const cacheKey = `leg-geo:${tripId}:${fromStopId ?? ""}:${toStopId ?? ""}`;
       let geometry: MobilityEnvelope<GeoJSONLineString> | null = null;
@@ -137,7 +137,7 @@ export function createNetworkHandlers(ctx: IntegrationContext, orchestrator: Tra
           return toEnvelope(res as MobilityResult<GeoJSONLineString>);
         });
       } catch {
-        // geometry remains null — transient failure, not cached
+        // geometry remains null: transient failure, not cached
       }
       if (!geometry?.data) {
         reply.status(404).send({ error: "Geometry not available for this trip" });

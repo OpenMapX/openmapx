@@ -176,7 +176,7 @@ describe("embedUncached", () => {
 });
 
 describe("ensureEmbeddingModel", () => {
-  it("posts { model, stream: false } — not { name }", async () => {
+  it("posts { model, stream: false }, not { name }", async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true }) as Response);
     await ensureEmbeddingModel("mxbai-embed-large", "http://localhost:11434", fetchImpl);
 

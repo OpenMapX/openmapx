@@ -126,7 +126,7 @@ function perpendicularDistance(point: LngLat, start: LngLat, end: LngLat, lat: n
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-/** Ramer–Douglas–Peucker simplification in a local metre projection. */
+/** Ramer-Douglas-Peucker simplification in a local metre projection. */
 function simplifyOpenRing(points: LngLat[], toleranceMetres: number): LngLat[] {
   if (points.length <= 2) return points;
 

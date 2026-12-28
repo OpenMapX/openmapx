@@ -15,7 +15,7 @@ export interface DeliveryQuery {
   city?: string;
   /** ISO-3166-1 alpha-2 country code, lowercase. */
   countryCode?: string;
-  /** Latitude of the restaurant — used to set the platform's delivery location. */
+  /** Latitude of the restaurant: used to set the platform's delivery location. */
   lat?: number;
   /** Longitude of the restaurant. */
   lng?: number;
@@ -75,5 +75,5 @@ export interface DeliveryProvider {
 }
 
 // The serialisable `/providers` response shape (DeliveryProviderInfo) is the
-// shared wire contract — imported from `@openmapx/core/server` so the client
+// shared wire contract: imported from `@openmapx/core/server` so the client
 // and this integration agree on one definition.

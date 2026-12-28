@@ -16,8 +16,8 @@ import { NAVIGATION_LOCATION_TASK } from "./taskName";
  * this callback with no UI at all. `index.ts` therefore imports this file first.
  *
  * Nothing at module scope may reach React, the WebView, a store or a hook: in
- * the headless case none of them exist. Everything the callback needs — the
- * database, the coordinator, the driver — is created lazily inside it.
+ * the headless case none of them exist. Everything the callback needs (the
+ * database, the coordinator, the driver) is created lazily inside it.
  */
 
 interface LocationTaskPayload {
@@ -33,7 +33,7 @@ TaskManager.defineTask<LocationTaskPayload>(NAVIGATION_LOCATION_TASK, async ({ d
       ...(error?.code ? { errorCode: String(error.code) } : {}),
     };
 
-    // The qualification probe is not a second navigation path — it is the only
+    // The qualification probe is not a second navigation path. It is the only
     // path in a build that has no session to advance.
     //
     // `__DEV__` is a compile-time constant, so the whole branch, including the

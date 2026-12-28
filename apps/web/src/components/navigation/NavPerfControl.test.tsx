@@ -29,7 +29,7 @@ const mapContextTest = (mapContext as unknown as { __test: { mapRef: { current: 
 let fake: FakeMap;
 let observerCount: number;
 let blobs: Blob[];
-/** Frame callbacks and intervals still outstanding — the cleanup assertions. */
+/** Frame callbacks and intervals still outstanding: the cleanup assertions. */
 let liveFrames: Set<number>;
 let liveIntervals: Set<number>;
 let createObjectURL: ReturnType<typeof vi.fn>;

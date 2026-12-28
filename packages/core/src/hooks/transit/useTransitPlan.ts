@@ -16,9 +16,9 @@ interface UseTransitPlanParams {
   enabled?: boolean;
   reference?: TransitReferenceParams | null;
   destination: LngLat | null;
-  /** ISO 8601 timestamp — desired departure time. Mutually exclusive with arriveBy. */
+  /** ISO 8601 timestamp: desired departure time. Mutually exclusive with arriveBy. */
   departAt?: string;
-  /** ISO 8601 timestamp — desired arrival time. When set, sends arrive_by=true to the API. */
+  /** ISO 8601 timestamp: desired arrival time. When set, sends arrive_by=true to the API. */
   arriveBy?: string;
   /** Number of itineraries to fetch (1–10, default 3). */
   numItineraries?: number;

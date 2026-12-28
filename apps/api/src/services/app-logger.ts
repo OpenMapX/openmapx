@@ -186,7 +186,7 @@ export class AppLogger {
       // mutate a retained entry into a persistence bypass.
       await this.persistAdapter(sanitizeEntry(entry));
     } catch {
-      // silently fail — DB may not be available during startup
+      // silently fail: DB may not be available during startup
     }
   }
 
@@ -197,7 +197,7 @@ export class AppLogger {
       // mutate a retained entry into a persistence bypass.
       await this.persistBatchAdapter(entries.map(sanitizeEntry));
     } catch (error) {
-      // Other failures are ignored — DB may not be available during startup
+      // Other failures are ignored: DB may not be available during startup
       if (entries.length === 1 || !isRefusedValue(error)) return;
       const middle = entries.length >> 1;
       await this.persistBatch(entries.slice(0, middle));

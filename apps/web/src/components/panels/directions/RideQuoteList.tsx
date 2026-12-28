@@ -37,7 +37,7 @@ function productPill(product: RideQuote["product"], theme: Theme) {
 
 /**
  * The product rows for one provider's quotes. A fare computed locally from a
- * published tariff is always labelled as an estimate — the user must be able
+ * published tariff is always labelled as an estimate: the user must be able
  * to tell it apart from a price the operator actually quoted.
  */
 export function RideQuoteList({

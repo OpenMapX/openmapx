@@ -21,7 +21,7 @@ interface InstallState {
   dismissedAt: number | null;
 }
 
-// Module-level singleton — listeners are attached once on first import so the
+// Module-level singleton: listeners are attached once on first import so the
 // `beforeinstallprompt` event (which fires once, very early) is never missed
 // because the consuming UI hasn't mounted yet. Hooks subscribe to this state.
 const subscribers = new Set<() => void>();
@@ -83,7 +83,7 @@ function bootstrap(): void {
     notify();
   });
 
-  // Cross-tab sync — a dismissal in another tab should hide the entry here too.
+  // Cross-tab sync: a dismissal in another tab should hide the entry here too.
   window.addEventListener("storage", (e) => {
     if (e.key === DISMISS_KEY) {
       state.dismissedAt = readDismissedAt();
@@ -93,8 +93,8 @@ function bootstrap(): void {
 }
 
 // Run as soon as the module is parsed on the client. `beforeinstallprompt`
-// can fire during page load — earlier than any useEffect would attach a
-// listener — so we attach now rather than waiting for a consumer to mount.
+// can fire during page load (earlier than any useEffect would attach a
+// listener) so we attach now rather than waiting for a consumer to mount.
 bootstrap();
 
 /**
@@ -150,7 +150,7 @@ export function useInstallPrompt() {
     !state.installed &&
     ((state.platform === "android" && state.deferred !== null) || state.platform === "ios");
 
-  // Whether to actually surface the entry to the user — also gates on the
+  // Whether to actually surface the entry to the user. Also gates on the
   // dismissal TTL so a user who said "Not now" isn't pestered for two weeks.
   const shouldOfferInstall = canInstallNow && !recentlyDismissed;
 

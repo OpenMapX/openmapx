@@ -9,7 +9,7 @@ import { DEEPLINK_OPEN_EVENT } from "@/lib/deepLink";
 import { openTripFrom } from "@/stores/sharedTripStore";
 import { SharedTripNotice } from "./SharedTripNotice";
 
-// SearchBar isn't a panel — it's a floating bar driven by useSearchStore.
+// SearchBar isn't a panel: it's a floating bar driven by useSearchStore.
 // Setting `isFocused: true` makes the dropdown open as if the user tapped it.
 
 const CONSUMED = [MAP_INTENT_PARAMS.query, MAP_INTENT_PARAMS.geo, MAP_INTENT_PARAMS.action];
@@ -17,10 +17,10 @@ const CONSUMED = [MAP_INTENT_PARAMS.query, MAP_INTENT_PARAMS.geo, MAP_INTENT_PAR
 /**
  * Handles incoming intents from PWA features:
  *
- * - `?query=<text>` — Web Share Target dispatched via /share, or a native map intent;
+ * - `?query=<text>`: Web Share Target dispatched via /share, or a native map intent;
  *   a train connection in it opens in directions
- * - `?geo=<URI>` — `geo:` protocol handler (RFC 5870)
- * - `?action=search|directions` — manifest shortcuts
+ * - `?geo=<URI>`: `geo:` protocol handler (RFC 5870)
+ * - `?action=search|directions`: manifest shortcuts
  *
  * The corresponding params are consumed once on mount and stripped from the
  * URL so they don't leak into the deep-link state encoded by DeepLinkManager.

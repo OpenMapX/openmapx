@@ -7,7 +7,7 @@ import { haversineMeters, normalizeName, parsePhones, websiteDomain } from "../u
  *
  * Deliberately far below the provider fetch ceilings: those bound what we
  * consider, this bounds what we send. Sized so a typical city-level viewport is
- * answered completely rather than sampled — map markers are a single MapLibre
+ * answered completely rather than sampled: map markers are a single MapLibre
  * symbol layer, so the binding cost is list rendering and payload, not the map.
  */
 export const MAX_POI_SEARCH_RESULTS = 200;
@@ -91,7 +91,7 @@ function hasSharedIdentitySignal(
 
 /**
  * Duplicate test for two records already known to share a non-empty normalized
- * name — the name comparison is the caller's job, so it is not repeated here.
+ * name: the name comparison is the caller's job, so it is not repeated here.
  */
 function isDuplicateWithinNameBucket(
   a: PoiSearchResult,
@@ -308,7 +308,7 @@ function selectSpatiallyEven(
     if (!placedAny) break;
   }
 
-  // Restore rank order — the round-robin only decides membership, not sequence.
+  // Restore rank order: the round-robin only decides membership, not sequence.
   return ranked.filter((result) => picked.has(result));
 }
 

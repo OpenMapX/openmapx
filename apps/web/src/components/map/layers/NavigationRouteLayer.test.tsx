@@ -294,7 +294,7 @@ describe("NavigationRouteLayer progress-driven gradients", () => {
 
     // A second consecutive swap: expectStyleSwapIsLossless snapshots the
     // current (already-restored) state, swaps again, and checks it comes
-    // back identical — including the live `line-gradient` paint value.
+    // back identical, including the live `line-gradient` paint value.
     expectStyleSwapIsLossless(fake);
     expect(gradientFraction(REMAINING)).toBeCloseTo(expectedF, 10);
   });

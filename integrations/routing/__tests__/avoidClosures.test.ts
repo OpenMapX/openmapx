@@ -17,7 +17,7 @@ vi.mock("../closures.js", async (importOriginal) => {
 
 const WAYPOINTS_QUERY = "0.1,51.1;0.2,51.2";
 
-describe("/directions handler — avoidClosures=true with active closures", () => {
+describe("/directions handler: avoidClosures=true with active closures", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -205,7 +205,7 @@ describe("/directions handler — avoidClosures=true with active closures", () =
   });
 });
 
-describe("/directions handler — a road closed to all but local access", () => {
+describe("/directions handler: a road closed to all but local access", () => {
   const street: [number, number][] = [
     [13.485, 52.437],
     [13.487, 52.437],
@@ -264,7 +264,7 @@ describe("/directions handler — a road closed to all but local access", () => 
   });
 });
 
-describe("/directions handler — routing metrics", () => {
+describe("/directions handler: routing metrics", () => {
   it("records provider latency and route-level alternate/baseline values", async () => {
     const metricsRecorder = {
       recordProviderCall: vi.fn(),

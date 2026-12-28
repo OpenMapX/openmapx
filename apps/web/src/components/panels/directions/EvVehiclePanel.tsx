@@ -246,7 +246,7 @@ export function EvVehiclePanel() {
         // Wrapping from the last option back to the first would jump the virtual
         // window a thousand rows; MUI's own virtualization guidance disables it.
         disableListWrap
-        // Both render props hand their arguments back untouched — the listbox
+        // Both render props hand their arguments back untouched: the listbox
         // component builds the actual rows once it has flattened them.
         renderGroup={(params) => params as unknown as React.ReactNode}
         renderOption={(props, option) => [props, option] as unknown as React.ReactNode}

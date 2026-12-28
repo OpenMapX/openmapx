@@ -9,7 +9,7 @@ export const useSunTimeStore = createOverlayStore({
     timeMs: null as number | null,
     tzLoading: false,
     /** The shared "now" tick used whenever timeMs is null. map-layer.tsx owns
-     *  the single interval that advances this — the legend reads it instead of
+     *  the single interval that advances this: the legend reads it instead of
      *  keeping a second timer, so the map and the legend can never drift. */
     nowMs: Date.now(),
   },

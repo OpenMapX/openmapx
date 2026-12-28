@@ -22,7 +22,7 @@ export function resolveSwBuildId(env = process.env) {
   const fromEnv = (env.SW_BUILD_ID ?? "").trim();
   if (fromEnv) return fromEnv;
   try {
-    // Fixed argv, no shell — nothing interpolated.
+    // Fixed argv, no shell: nothing interpolated.
     return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
       stdio: ["ignore", "pipe", "ignore"],
     })

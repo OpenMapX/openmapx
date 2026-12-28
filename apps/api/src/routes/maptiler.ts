@@ -121,13 +121,13 @@ function requireMaptilerJsonContentType(response: Response, label: string): void
  * SECURITY: we read this from configuration (`PUBLIC_BASE_URL` or `DOMAIN`),
  * never from request headers. `X-Forwarded-Host` / `X-Forwarded-Proto` are
  * client-controllable through a reverse proxy unless the proxy is configured
- * to strip them — and the only way to know that is to not depend on them.
+ * to strip them, and the only way to know that is to not depend on them.
  * If a downstream CDN ever caches a style.json keyed by upstream host, an
  * attacker setting `X-Forwarded-Host: evil.com` could poison the cached
  * response and redirect tile/sprite/font fetches to attacker-controlled
  * origins for every subsequent user.
  *
- * For local development, falls back to the request's Host header — that path
+ * For local development, falls back to the request's Host header. That path
  * is only reachable when `PUBLIC_BASE_URL` and `DOMAIN` are both unset.
  */
 function publicBaseUrl(req: FastifyRequest): string {

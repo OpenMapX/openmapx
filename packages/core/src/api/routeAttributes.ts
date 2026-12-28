@@ -105,7 +105,7 @@ async function matchWindow(
  * Map-match one route-geometry window and return both the traffic-signal
  * coordinates and the per-point speed limits along it, so navigation gets both
  * road attributes from a single request instead of polling. A failed lookup
- * (no map-matcher, network error, …) resolves to empty results — never throws,
+ * (no map-matcher, network error, …) resolves to empty results, never throws,
  * matching {@link fetchTrafficSignals}. Temporary transport failures get at most
  * three attempts with backoff; valid responses with unknown attributes are not
  * retried. The optional signal cancels both requests and pending retries.

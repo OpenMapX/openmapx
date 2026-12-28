@@ -85,7 +85,7 @@ function getCosMatrix168(): Float64Array {
  * Rounds half away from zero, matching C++ `roundf`/`std::round` (which
  * Valhalla's encoder uses) rather than JS `Math.round` (which rounds half
  * toward +infinity). They diverge only at an exact `x.5` boundary for negative
- * values — `Math.round(-2.5) === -2` but `roundf(-2.5) === -3` — which would
+ * values (`Math.round(-2.5) === -2` but `roundf(-2.5) === -3`) which would
  * flip a coefficient by ±1 and produce a different base64.
  */
 export function roundHalfAwayFromZero(x: number): number {
@@ -98,7 +98,7 @@ export function roundHalfAwayFromZero(x: number): number {
  * falls back to `freeFlowKph`. The bake skips profiles that are not exactly
  * one week of hours long before they reach this function; an hour past the end
  * of a shorter one is still treated as `null` rather than encoded as NaN.
- * Every value is clamped to `[5, 140]` km/h — Valhalla only warns on
+ * Every value is clamped to `[5, 140]` km/h: Valhalla only warns on
  * out-of-range predicted speeds, it never re-clamps them itself, so clamping
  * happens here before encoding.
  */

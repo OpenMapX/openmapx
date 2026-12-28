@@ -80,7 +80,7 @@ export function LayerSelector() {
     BASE_LAYER_OPTIONS.find((option) => option.id === activeLayer) ?? BASE_LAYER_OPTIONS[0];
 
   const handleOpen = () => {
-    // The "Map Details" panel supersedes the quick selector — collapse it right
+    // The "Map Details" panel supersedes the quick selector: collapse it right
     // away. It is usually opened from the quick selector's own "More" tile, so
     // the mouse-leave heuristic below does not fire on its own (the pointer
     // stays on the tile), and the blur one only after a delay.
@@ -96,7 +96,7 @@ export function LayerSelector() {
 
   const openDesktopSelector = () => {
     // Hovering or focusing the dock must not bring the quick selector back
-    // underneath an open panel — the popover has no backdrop on desktop, so
+    // underneath an open panel: the popover has no backdrop on desktop, so
     // pointer events still reach the dock behind it.
     if (anchorEl) return;
     closeTimer.cancel();

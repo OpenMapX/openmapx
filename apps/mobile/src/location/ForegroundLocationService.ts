@@ -20,7 +20,7 @@ import type {
  *
  * It does not open a second stream. When a navigation session is running the
  * driver already has a live subscription, and starting another would be the
- * duplicate producer the whole driver boundary exists to prevent — so a running
+ * duplicate producer the whole driver boundary exists to prevent, so a running
  * session's own latest fix is the answer, provided it is fresh enough.
  */
 

@@ -1,7 +1,7 @@
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 /**
  * Maps RIS::Stations API responses to OpenMapX types.
- * Pure functions — no I/O.
+ * Pure functions: no I/O.
  */
 
 import {

@@ -2,7 +2,7 @@
  * Server-safe exports from @openmapx/core.
  *
  * These re-exports pull in Node-only modules (`node:fs`, `node:child_process`,
- * `node:path`, …) and therefore cannot live in the main `./index.ts` barrel —
+ * `node:path`, …) and therefore cannot live in the main `./index.ts` barrel:
  * Next.js / Turbopack refuses to bundle `node:*` imports into the client
  * chunk, even when the importing component never reaches the server-only
  * symbols at runtime (the module graph is walked eagerly). Apps that need
@@ -86,7 +86,7 @@ export {
   openThroughout,
 } from "./opening-hours/currentOpeningHours";
 // Server-only opening-hours runtime (imports the LGPL-3 `opening_hours`
-// package). Web code never touches this barrel — see `./opening-hours/openingHours`
+// package). Web code never touches this barrel. See `./opening-hours/openingHours`
 // for details on why this is kept out of the main client-facing index.
 export {
   buildOpeningHoursInfo,
@@ -112,7 +112,7 @@ export {
   type RollingStreamBudgetRejection,
   type RollingStreamBudgetRejectionReason,
 } from "./rolling-stream-budget";
-// Service plugin system (manifest loader, compose renderer — all uses node:fs)
+// Service plugin system (manifest loader, compose renderer. All uses node:fs)
 export * as services from "./services";
 export type { DataManagerCoverageEvidencePage } from "./services/data-manager/contracts";
 // Subprocess helper used by git-clone and the community-integration build step

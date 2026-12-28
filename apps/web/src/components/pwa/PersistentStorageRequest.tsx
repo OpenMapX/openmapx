@@ -6,7 +6,7 @@ import { useInstallPrompt } from "./useInstallPrompt";
 
 /**
  * When running as an installed PWA, proactively request persistent storage so
- * the service-worker registration and offline caches survive eviction — the
+ * the service-worker registration and offline caches survive eviction: the
  * root cause of "offline launch shows the browser's connection error" rather
  * than the cached map. Gated on `installed` so a casual browser tab never
  * triggers Firefox's permission prompt unprompted; the explicit

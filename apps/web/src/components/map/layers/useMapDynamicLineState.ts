@@ -28,8 +28,8 @@ interface AppliedFilter {
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  // Paint/filter values are expressions — fresh arrays/objects every render
-  // even when unchanged — so fall back to structural comparison.
+  // Paint/filter values are expressions (fresh arrays/objects every render
+  // even when unchanged) so fall back to structural comparison.
   try {
     return JSON.stringify(a) === JSON.stringify(b);
   } catch {
@@ -42,18 +42,18 @@ function sameValue(a: unknown, b: unknown): boolean {
  * already owns, without going through its descriptor.
  *
  * `useMapLayerGroup` removes and re-adds a layer whenever its serialized spec
- * changes — correct for structural change, catastrophic for high-frequency
+ * changes: correct for structural change, catastrophic for high-frequency
  * updates: navigation progress updates several times a second, and
  * re-creating the route layer on every fix is exactly the waste this hook
  * exists to avoid. It only ever calls `setPaintProperty` / `setFilter` on
  * layers that already exist; it never creates or removes a source or a
  * layer, so it is safe to layer on top of a group without fighting it.
  *
- * Applies on every render, no dependency array — matching `useMapLayerGroup`'s
+ * Applies on every render, no dependency array (matching `useMapLayerGroup`'s
  * deliberate choice: a no-op pass here is a few map lookups and comparisons.
  * A value identical to the last one actually applied *to the layer object
  * currently on the map* is skipped, which is what makes 100 progress updates
- * that don't change the gradient cost zero MapLibre calls — and what makes a
+ * that don't change the gradient cost zero MapLibre calls) and what makes a
  * post-rebuild reapply happen automatically: the recreated layer is a new
  * object, so the identity check treats every retained value as new again
  * without needing a separate "clear the cache" step.
@@ -73,7 +73,7 @@ export function useMapDynamicLineState(state: DynamicLineState): void {
     try {
       for (const [layerId, props] of Object.entries(desired.paint ?? {})) {
         const layer = map.getLayer(layerId);
-        // Not created yet — the group's effect may not have run yet. Leave the
+        // Not created yet: the group's effect may not have run yet. Leave the
         // retained value in `stateRef` alone so a later pass applies it.
         if (!layer) continue;
 
@@ -100,7 +100,7 @@ export function useMapDynamicLineState(state: DynamicLineState): void {
       }
     } catch (error) {
       // One bad layer id or malformed expression must not take the whole map
-      // down — leave the applied caches as they were so a later pass retries.
+      // down: leave the applied caches as they were so a later pass retries.
       reportGroupError(key, error);
       return;
     }
@@ -108,7 +108,7 @@ export function useMapDynamicLineState(state: DynamicLineState): void {
   }, [key, mapRef]);
 
   // No dependency array: `state` can change on every render (a GPS fix), and a
-  // pass over unchanged values is cheap — see the doc comment above.
+  // pass over unchanged values is cheap: see the doc comment above.
   useEffect(() => {
     if (!mapReady) return;
     apply();
@@ -149,7 +149,7 @@ export function useMapDynamicLineState(state: DynamicLineState): void {
   }, [apply, mapReady, mapRef]);
 
   useEffect(() => {
-    // Listeners only — the group's own teardown removes the layers, so there
+    // Listeners only: the group's own teardown removes the layers, so there
     // is nothing here to restore.
     return () => {
       clearGroupError(key);

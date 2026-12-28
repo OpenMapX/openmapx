@@ -22,7 +22,7 @@ export interface OpeningHoursText {
 /**
  * A Date carrying `hh:mm` as its *local* fields, so `formatClockTime` renders
  * exactly that wall-clock in the user's 12h/24h preference. The calendar day is
- * irrelevant — only hour and minute are formatted.
+ * irrelevant, only hour and minute are formatted.
  */
 function wallClock(hhmm: string): Date {
   const [h, m] = hhmm.split(":");

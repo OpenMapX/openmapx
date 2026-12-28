@@ -12,7 +12,7 @@ import { CyclingLayer } from "../map-layer";
 import { useCyclingStore } from "../store";
 
 // runOverlayTransaction resolves "cycling" through the overlay registry, not
-// the store directly — in the real app that entry comes from
+// the store directly: in the real app that entry comes from
 // initOverlayRegistry (IntegrationProvider, run once the integration
 // manifests are fetched, always before a lazy-loaded map-layer chunk like
 // this one can mount). Reproduce that wiring here instead of relying on the
@@ -45,7 +45,7 @@ beforeEach(resetStores);
 afterEach(resetStores);
 
 describe("CyclingLayer auto-enable (contextual automation)", () => {
-  it("enables through an automation-origin transaction — userRevision stays unbumped — when entering cycling directions mode", () => {
+  it("enables through an automation-origin transaction (userRevision stays unbumped) when entering cycling directions mode", () => {
     render(<CyclingLayer />);
     act(() => {
       useDirectionsStore.getState().open();
@@ -54,7 +54,7 @@ describe("CyclingLayer auto-enable (contextual automation)", () => {
 
     expect(isCyclingActive()).toBe(true);
     expect(useCyclingStore.getState().autoEnabled).toBe(true);
-    // The transaction is tagged "automation", not "user" — a real user
+    // The transaction is tagged "automation", not "user": a real user
     // toggle elsewhere must still be able to tell this apart later.
     expect(useCyclingStore.getState().userRevision).toBe(0);
   });
@@ -85,7 +85,7 @@ describe("CyclingLayer auto-enable (contextual automation)", () => {
   });
 
   it("does not auto-disable an overlay the user enabled themselves outside cycling mode", () => {
-    // Direct call — the same thing a legend checkbox would do.
+    // Direct call: the same thing a legend checkbox would do.
     act(() => useCyclingStore.getState().openPanel());
     expect(isCyclingActive()).toBe(true);
 

@@ -25,7 +25,7 @@ export interface BundleOptions {
 export type ExtensionManifestDoc = ExtensionManifest;
 
 /**
- * Pure assembler — turns CLI flags into a validated extension.json document.
+ * Pure assembler: turns CLI flags into a validated extension.json document.
  * Without `platform`, the document targets the protocol this tool supports.
  */
 export function buildExtensionManifest(opts: BundleOptions): ExtensionManifestDoc {

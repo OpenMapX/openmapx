@@ -19,7 +19,7 @@ const feeds = [
   { id: "other", name: "Other Transit", url: "https://other.example/gofs.json" },
 ];
 
-/** No upstream registry in these tests — only the operator's own feeds. */
+/** No upstream registry in these tests, only the operator's own feeds. */
 function ctxWith(config: Record<string, unknown>, cache?: CacheClient) {
   return createMockIntegrationContext({
     id: "ride-gofs",

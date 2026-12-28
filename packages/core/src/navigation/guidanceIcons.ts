@@ -42,7 +42,7 @@ export function normalizeLaneToken(token: string): string {
 }
 
 /**
- * Horizontal center, in the 24-unit Material viewBox, of each arrow glyph's stem —
+ * Horizontal center, in the 24-unit Material viewBox, of each arrow glyph's stem:
  * the straight base representing the lane you occupy. Turn arrows draw the stem
  * offset toward the base side (a right turn's stem sits left of center, a left
  * turn's to the right), so overlaying two indications in one lane leaves their

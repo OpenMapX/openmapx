@@ -12,7 +12,7 @@ export function HotelPriceBadge({ offer }: { offer: HotelOffer }) {
   const locale = useLocale();
   // offer.currency comes straight from the upstream rate; an invalid ISO-4217
   // code makes the Intl.NumberFormat constructor throw, which would crash this
-  // (unguarded) render — degrade to a plain "amount CODE" instead.
+  // (unguarded) render: degrade to a plain "amount CODE" instead.
   const formatPrice = (amount: number): string => {
     try {
       return new Intl.NumberFormat(locale, {

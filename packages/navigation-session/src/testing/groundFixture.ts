@@ -57,7 +57,7 @@ export function groundSessionFixture(
             [8.69, 50.12],
           ],
           // One real step, because a route with none has no maneuver to
-          // announce and no step gate to advance — the engine would report
+          // announce and no step gate to advance: the engine would report
           // progress along a line and never speak.
           steps: [
             {

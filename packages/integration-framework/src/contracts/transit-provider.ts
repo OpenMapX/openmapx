@@ -2,7 +2,7 @@ import type { BBox, TemporalCapabilities } from "@openmapx/core";
 import type { CoveragePolygon } from "@openmapx/core/coverage";
 
 // The chained-plan shapes need both `TripSchedule` (core) and `TripItinerary`
-// (mobility-core), so they are defined in core — which depends on both — and
+// (mobility-core), so they are defined in core (which depends on both) and
 // surfaced here for provider authors.
 export type { ChainedTripPlan, ChainedTripSegment, ChainPlanWarning } from "@openmapx/core";
 
@@ -154,17 +154,17 @@ export interface TripPlanRequest {
   rentalFilters?: TransitRentalFilters;
   capabilityEpoch?: string;
   pageCursor?: string;
-  /** MOTIS `preTransitModes` — first-mile access modes (e.g. ["BIKE"], ["CAR_PARKING"]). */
+  /** MOTIS `preTransitModes`: first-mile access modes (e.g. ["BIKE"], ["CAR_PARKING"]). */
   preTransitModes?: string[];
-  /** MOTIS `postTransitModes` — last-mile egress modes. */
+  /** MOTIS `postTransitModes`: last-mile egress modes. */
   postTransitModes?: string[];
-  /** MOTIS `directModes` — non-transit door-to-door modes; surfaced as `direct` itineraries. */
+  /** MOTIS `directModes`: non-transit door-to-door modes; surfaced as `direct` itineraries. */
   directModes?: string[];
   /** Number of itineraries to request (MOTIS `numItineraries`); the provider default applies when unset. */
   numItineraries?: number;
   /**
    * Restrict results to Deutschlandticket-valid connections (regional/local
-   * transport only). Each provider applies this its own way — MOTIS intersects
+   * transport only). Each provider applies this its own way: MOTIS intersects
    * the mode allow-list with the covered set; a provider that cannot honour it
    * returns no itineraries or steps aside.
    */

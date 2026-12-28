@@ -16,7 +16,7 @@ export interface RecordedReroute {
 /**
  * A captured navigation session: the raw GPS fix stream plus the route(s) it ran
  * against. Because {@link processFix} is pure and {@link FixInput} is its only
- * input, re-feeding `fixes` reproduces the exact engine output — a deterministic
+ * input, re-feeding `fixes` reproduces the exact engine output: a deterministic
  * bug-repro and regression artifact (unlike a state-only replay, which can't
  * re-exercise the engine).
  */
@@ -105,7 +105,7 @@ export const SIGNAL_LOST_GAP_MS = 10_000;
 /**
  * Reduce a replayed drive into a human-readable activity timeline by diffing
  * consecutive steps: navigation start, step advances, reroutes, off/on-route
- * transitions, arrival, and lost-signal gaps. Pure — drives a debug overlay or
+ * transitions, arrival, and lost-signal gaps. Pure: drives a debug overlay or
  * a recording summary.
  */
 export function extractTimeline(
@@ -128,7 +128,7 @@ export function extractTimeline(
     const push = (type: TimelineEventType, label: string) =>
       out.push({ type, fixIndex: i, offsetMs: ts - t0, label });
 
-    // Only meaningful once navigation has started — a gap among the leading
+    // Only meaningful once navigation has started: a gap among the leading
     // accuracy-rejected fixes is startup noise, not a lost signal mid-trip.
     if (started && prevTs !== null && ts - prevTs > gapMs) {
       push("signalLost", `No GPS for ${Math.round((ts - prevTs) / 1000)}s`);

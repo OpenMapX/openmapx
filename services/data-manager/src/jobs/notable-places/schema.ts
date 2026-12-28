@@ -70,8 +70,8 @@ CREATE TABLE "${schema}".index_state (
 }
 
 /**
- * Folds the fetched names into what searches read — each place's distinct
- * names, and its label in each display language — and indexes them.
+ * Folds the fetched names into what searches read (each place's distinct
+ * names, and its label in each display language) and indexes them.
  */
 export function buildNotablePlacesFinishDDL(
   schema: NotablePlacesSchema,

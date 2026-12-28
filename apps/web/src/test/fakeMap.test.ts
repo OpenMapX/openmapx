@@ -103,7 +103,7 @@ describe("fake map operation counters", () => {
 
   it("does not mutate the caller's own layer spec object when setPaintProperty is called", () => {
     // Real MapLibre never retains or mutates the spec object passed to
-    // `addLayer` — it builds its own internal `StyleLayer` state from it.
+    // `addLayer`: it builds its own internal `StyleLayer` state from it.
     // A caller that memoizes its layer descriptor (as several map-layer
     // components do, to avoid rebuilding it every render) relies on that
     // object staying exactly as it was created. If the fake aliased it

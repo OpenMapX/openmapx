@@ -18,7 +18,7 @@ export interface IntegrationLogger {
 /**
  * Build a pino-aware logger for an integration. Picks any `Error` argument
  * out of `args` and merges it as `err` so pino's standard serializer
- * captures the stack — calls like `ctx.log.error("upstream failed", err)`
+ * captures the stack: calls like `ctx.log.error("upstream failed", err)`
  * would otherwise be passed as printf args and silently dropped.
  */
 export function createIntegrationLogger(

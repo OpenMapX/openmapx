@@ -12,7 +12,7 @@ import type { WebView, WebViewNavigation } from "react-native-webview";
  * drives the same history through `allowsBackForwardNavigationGestures`.
  *
  * Returns the WebView's `onNavigationStateChange` handler, which keeps track of
- * whether the page can go back — pushState entries included.
+ * whether the page can go back: pushState entries included.
  */
 export function useHardwareBack(
   webViewRef: RefObject<WebView | null>,

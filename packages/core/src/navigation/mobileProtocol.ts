@@ -122,7 +122,7 @@ export interface ProtocolRange {
 /**
  * Highest version both sides support, or `null` when the ranges do not overlap.
  * A null result must disable installed-app navigation start and ask for an
- * update — never silently fall back to a second navigation engine.
+ * update, never silently fall back to a second navigation engine.
  */
 export function negotiateMobileProtocol(web: ProtocolRange, native: ProtocolRange): number | null {
   const min = Math.max(web.min, native.min);
@@ -974,14 +974,14 @@ const nativeToWebMessages = z.discriminatedUnion("type", [
       requestId: boundedId,
       /** `unsupported`: this device cannot complete the handoff, so retrying cannot help. */
       status: z.enum(["ok", "cancelled", "failed", "unsupported"]),
-      /** Opaque, single-use, and exchanged by the page — never a token. */
+      /** Opaque, single-use, and exchanged by the page, never a token. */
       handoffCode: boundedId.optional(),
       state: boundedId.optional(),
       /**
        * The verifier the shell generated for this one attempt.
        *
        * It crosses only here, only to the compatible top-level document, and
-       * only alongside the code it unlocks — the page needs both to redeem,
+       * only alongside the code it unlocks: the page needs both to redeem,
        * and neither is a credential on its own.
        */
       codeVerifier: boundedId.optional(),
@@ -1106,7 +1106,7 @@ export interface ParseOptions {
 /**
  * The single entry point for untrusted bridge input, in both directions.
  *
- * Timestamps are bounds-checked but never used for ordering — session revisions
+ * Timestamps are bounds-checked but never used for ordering: session revisions
  * are the only ordering mechanism, because a page can set any clock it likes.
  */
 export function parseMobileBridgeMessage(

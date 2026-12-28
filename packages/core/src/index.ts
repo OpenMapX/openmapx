@@ -38,10 +38,10 @@ export { coreLog } from "./diagnostics/coreLog";
 export * from "./domains";
 export * from "./feed-id";
 // Git URL allowlist (shared by community service repos + community integrations).
-// The `gitShallowClone*` helpers that use these live in `./server` — they import
+// The `gitShallowClone*` helpers that use these live in `./server`. They import
 // `node:fs` and would break the client bundle if re-exported here.
 // `repoPaths`, the `services` namespace, and `spawnWithBufferedLogs` use node:fs
-// / node:child_process — they live in `./server`, not this client-reachable barrel.
+// / node:child_process: they live in `./server`, not this client-reachable barrel.
 export {
   ALLOWED_GIT_HOSTS,
   type AllowedGitUrl,

@@ -143,7 +143,7 @@ describe("mobilePanelHeight clearance", () => {
     act(() => publishMobilePanelHeight("nav-sheet", null));
   });
 
-  // With two surfaces registered at once, the tightest cap has to win — chrome
+  // With two surfaces registered at once, the tightest cap has to win: chrome
   // that cleared only the looser one would sit behind the other panel.
   it("applies the tightest cap when several are registered", () => {
     const clearance = renderHook(() => useMobilePanelClearance(1000));

@@ -51,7 +51,7 @@ describe("Transitous runner isolation", () => {
 
   it("mounts the catalog read-only apart from its output directories", () => {
     const byTarget = new Map(manifest.bindMounts.map((mount) => [mount.target, mount]));
-    // The checkout itself — feeds, scripts, pinned git metadata — is immutable.
+    // The checkout itself (feeds, scripts, pinned git metadata) is immutable.
     expect(byTarget.get("/data/.transitous-catalog")?.readOnly).toBe(true);
     // The catalog's `out` and `downloads` entries are symlinks into these two
     // directories, which is where upstream scripts are allowed to write.
@@ -99,7 +99,7 @@ describe("Transitous runner isolation", () => {
   it("carries no platform secret beyond the feed-decryption key", () => {
     const environment = manifest.container.environment ?? {};
     for (const [name, value] of Object.entries(environment)) {
-      // Every value is a literal path or port owned by this manifest — no
+      // Every value is a literal path or port owned by this manifest: no
       // `${...}` interpolation pulls a stack credential into the container.
       expect(value, name).not.toMatch(/\$\{/);
     }

@@ -31,7 +31,7 @@ export type SlottedLayer = maplibregl.AddLayerObject & {
  * A GeoJSON source carries its `data`, which is the whole point: `setStyle`
  * destroys every source the app added, and a source recreated empty renders
  * nothing with no error, no warning and no failing test. Because the data is part
- * of the thing being created, that state cannot occur — the rebuild puts back
+ * of the thing being created, that state cannot occur: the rebuild puts back
  * whatever was last published.
  *
  * `images` is the one imperative escape hatch. Registering an image is
@@ -51,7 +51,7 @@ export interface MapLayerGroup {
  * strings rather than walking expressions.
  */
 export interface AppliedLayer {
-  /** Type, source, slot, order and the rest — a change here means re-add. */
+  /** Type, source, slot, order and the rest: a change here means re-add. */
   structure: string;
   paint: string;
   layout: string;
@@ -70,9 +70,9 @@ type LayerProperties = maplibregl.AddLayerObject & {
 
 /** What was last put on the map, so the next pass can tell what changed. */
 export interface AppliedGroup {
-  /** Source spec minus `data`, serialised — a change here means recreate. */
+  /** Source spec minus `data`, serialised: a change here means recreate. */
   sourceShape: Map<string, string>;
-  /** Last applied `data`, by reference — a change here means `setData`. */
+  /** Last applied `data`, by reference: a change here means `setData`. */
   sourceData: Map<string, unknown>;
   layerSpecs: Map<string, AppliedLayer>;
   /** Images whose loader already ran against this style, loaded or still loading. */
@@ -173,7 +173,7 @@ function updateLayer(
  * on every render: unchanged sources and layers are left alone, so the cost of a
  * no-op pass is a handful of map lookups and reference comparisons.
  *
- * Pass `emptyApplied()` after a style change — everything really is gone, so the
+ * Pass `emptyApplied()` after a style change. Everything really is gone, so the
  * whole group is recreated in one pass. Pass `null` as `desired` to tear down.
  *
  * A layer whose paint, layout, filter or zoom range changed is updated in

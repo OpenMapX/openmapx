@@ -76,7 +76,7 @@ function fullRouteProgressFraction(prepared: NavRouteLine, alongMeters: number):
 
 /**
  * Reconstruct the geographic point a `line-progress` fraction refers to,
- * using only the prepared route's cumulative Mercator table — the same table
+ * using only the prepared route's cumulative Mercator table: the same table
  * `navRouteProgressFraction` produces from, walked in reverse. This is how a
  * `line-gradient` color stop at that fraction would map back to a location on
  * the map, so it is the right independent check for "does the fraction mean

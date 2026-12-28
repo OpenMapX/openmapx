@@ -72,7 +72,7 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
     fastify,
     "resolvePublicShare",
     async (req, reply) => {
-      // Revocation and expiry must be immediate everywhere — never cacheable.
+      // Revocation and expiry must be immediate everywhere, never cacheable.
       reply.header("Cache-Control", "no-store");
       const { token } = req.params;
       const trip = await sharedTrip(token);

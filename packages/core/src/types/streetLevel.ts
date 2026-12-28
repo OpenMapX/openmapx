@@ -49,7 +49,7 @@ export interface StreetLevelImage extends ContributingRecord {
 /** A navigable neighbour of an image. Becomes a clickable arrow. */
 export interface StreetLevelLink {
   id: string;
-  /** May differ from the source image's provider — cross-provider hops are allowed. */
+  /** May differ from the source image's provider: cross-provider hops are allowed. */
   providerId: string;
   lngLat: LngLat;
   rel: "next" | "prev" | "related";

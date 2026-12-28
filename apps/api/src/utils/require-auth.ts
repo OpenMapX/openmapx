@@ -16,7 +16,7 @@ declare module "fastify" {
  * Resolve the authenticated session, or throw a 401 that Fastify's error
  * handler turns into the response. Throwing (rather than sending + returning a
  * nullable) means a caller cannot forget to `return reply` after a failed
- * check — the request can never fall through to a second send.
+ * check: the request can never fall through to a second send.
  */
 async function requireSession(request: FastifyRequest): Promise<AuthSession> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });

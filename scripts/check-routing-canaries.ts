@@ -6,7 +6,7 @@
  * or costing profile. A short control route must return at least one alternate;
  * a longer regression route must still return a primary route. Every returned
  * motorised route must carry a finite baseline duration, but baseline is not
- * required to be <= live duration — unusually light live traffic can reverse
+ * required to be <= live duration: unusually light live traffic can reverse
  * that relationship.
  *
  * Run with:

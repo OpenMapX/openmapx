@@ -97,7 +97,7 @@ export function validateSpeakRequest(request: SpeakRequest): SpeakRequest {
 /**
  * Wraps a native implementation with validation and error mapping. A native
  * exception becomes `"failed"` so a synthesiser problem can never abort a
- * navigation tick — progress and persistence already committed before this ran.
+ * navigation tick: progress and persistence already committed before this ran.
  */
 export function createNavigationAudio(native: NativeNavigationAudio): NavigationAudio {
   return {

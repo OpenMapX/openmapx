@@ -6,7 +6,7 @@ import type { FlightSearchParams } from "../types/flights";
  * Build the absolute URL of the backend redirect endpoint that forwards to the
  * chosen provider's pre-filled flight search. Returning the API URL (rather
  * than the final provider URL) keeps every provider's URL-building logic on the
- * server — the UI just `window.open`s this synchronously on click.
+ * server: the UI just `window.open`s this synchronously on click.
  */
 export function buildFlightOpenUrl(provider: string, p: FlightSearchParams): string {
   const params: Record<string, string> = {

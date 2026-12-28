@@ -8,7 +8,7 @@ const SRC_DIR = fileURLToPath(new URL("../", import.meta.url));
 /**
  * A relative `import`/`export ... from` that is NOT type-only. Type-only ones are
  * erased before anything resolves them, so they are allowed to name a file that
- * was never emitted — which is why this package is full of `.js` specifiers that
+ * was never emitted, which is why this package is full of `.js` specifiers that
  * work. `[^;]*?` spans the multi-line brace lists these barrels are written as.
  */
 const VALUE_SPECIFIER = /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;]*?from\s+"(\.[^"]*)"/g;
@@ -37,7 +37,7 @@ function resolves(fromFile: string, specifier: string): boolean {
 /**
  * This package is source-only (`main: ./src/index.ts`) and reachable from the
  * browser bundle, so every value import it makes is resolved for real by
- * Turbopack — against files that exist, with no extension rewriting. A `.js`
+ * Turbopack: against files that exist, with no extension rewriting. A `.js`
  * specifier names a file this package never emits.
  *
  * `tsc` accepts those happily, which is the trap: `check-types` stays green and

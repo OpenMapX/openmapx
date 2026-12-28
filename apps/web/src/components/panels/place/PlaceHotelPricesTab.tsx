@@ -18,7 +18,7 @@ import { HotelRateOptions } from "./HotelRateOptions";
 import { HotelSearchControls } from "./HotelSearchControls";
 
 /**
- * The "Prices" tab for lodging places — a "Compare prices / All options"
+ * The "Prices" tab for lodging places: a "Compare prices / All options"
  * surface. Date/occupancy state is shared with the Overview block
  * via useHotelSearchStore. Lists OTAs with hand-off links (no prices); when
  * liveEnabled, adds a live "from €X / night" badge and editable currency +

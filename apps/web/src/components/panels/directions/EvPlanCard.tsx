@@ -33,7 +33,7 @@ export function EvPlanCard({
   result: EvDirectionsResult;
   /** Shown under the totals; a plan that ends before the destination has none. */
   actions?: ReactNode;
-  /** Re-requests the plan with `exclusiveNetworks: false` — the "no-allowed-network" recovery action. */
+  /** Re-requests the plan with `exclusiveNetworks: false`: the "no-allowed-network" recovery action. */
   onRetryWithoutNetworkRestriction?: () => void;
 }) {
   const t = useTranslations("directions.ev");

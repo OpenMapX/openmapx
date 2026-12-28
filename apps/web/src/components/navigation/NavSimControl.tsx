@@ -24,7 +24,7 @@ function clock(seconds: number): string {
  * Floating developer control for the navigation simulator. Renders only when
  * the simulator is enabled (`?navsim=1`); lets you pick a ground speed, fast
  * forward, and toggle a deliberate off-route deviation to exercise rerouting.
- * Deliberately unstyled-for-production — this is a QA aid, not a user feature.
+ * Deliberately unstyled-for-production: this is a QA aid, not a user feature.
  *
  * It also names the canonical performance scenarios and the length of a loaded
  * recording, so a before/after measurement pair is driven under identical
@@ -57,7 +57,7 @@ export function NavSimControl() {
     void replayTrip(loaded, commands, pageTrip).catch(() => {});
   };
 
-  // Wall-clock length of the loaded recording, from its own fix timestamps —
+  // Wall-clock length of the loaded recording, from its own fix timestamps:
   // how long a replay run will take, without touching any position.
   const fixes = loaded?.fixes ?? [];
   const firstFix = fixes[0];
@@ -73,7 +73,7 @@ export function NavSimControl() {
       const rec = JSON.parse(await file.text()) as NavRecording;
       // Validate the shape the replayer relies on (a 2+ point route geometry and
       // at least one fix); normalize a missing reroutes list. A truncated/edited
-      // file is ignored rather than crashing replay — this is a dev aid.
+      // file is ignored rather than crashing replay. This is a dev aid.
       const valid =
         Array.isArray(rec?.fixes) &&
         rec.fixes.length > 0 &&
@@ -83,7 +83,7 @@ export function NavSimControl() {
         loadRecording({ ...rec, reroutes: Array.isArray(rec.reroutes) ? rec.reroutes : [] });
       }
     } catch {
-      // Ignore malformed files — this is a dev aid.
+      // Ignore malformed files: this is a dev aid.
     }
   };
 

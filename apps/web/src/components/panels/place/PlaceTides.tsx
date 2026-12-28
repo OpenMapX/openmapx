@@ -122,7 +122,7 @@ export function PlaceTidesContent({ lat, lng, data }: Props) {
         {nextHigh && <NextEventBlock label={t("nextHigh")} event={nextHigh} timeZone={timeZone} />}
         {nextLow && <NextEventBlock label={t("nextLow")} event={nextLow} timeZone={timeZone} />}
       </Box>
-      {/* Met readings — wind / temp / pressure */}
+      {/* Met readings: wind / temp / pressure */}
       {data.met && <MetBlock met={data.met} t={t} />}
       {/* Inline 24h SVG chart */}
       {data.curve && data.curve.length > 1 && (
@@ -154,7 +154,7 @@ export function PlaceTidesContent({ lat, lng, data }: Props) {
           t={t}
         />
       )}
-      {/* Station label — hide the "(0.0 km)" suffix when the place IS the
+      {/* Station label: hide the "(0.0 km)" suffix when the place IS the
           station (e.g. clicking a station marker directly), since the distance
           would round to zero and just adds noise. 50 m feels like a sensible
           threshold for "you're standing on the station". */}
@@ -188,7 +188,7 @@ export function PlaceTidesContent({ lat, lng, data }: Props) {
           <Typography variant="caption">{t("predictionDisclaimer")}</Typography>
         </Box>
       )}
-      {/* Attribution — rendered via the shared builder (SectionAttribution). */}
+      {/* Attribution: rendered via the shared builder (SectionAttribution). */}
       <SectionAttribution attributions={contributorsForRecordFields(data, displayedFields)} />
       <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
         {t(DATUM_NOTE[data.datum])}
@@ -345,9 +345,9 @@ function CurrentLevelBlock({
   t: ReturnType<typeof useTranslations>;
 }) {
   const height = useTideHeight();
-  // Rising vs. falling — compare the current value against the next event:
+  // Rising vs. falling: compare the current value against the next event:
   // if the next event is a High and is later than the next Low (or no Low),
-  // the water is rising; otherwise falling. Heuristic only — accurate enough
+  // the water is rising; otherwise falling. Heuristic only: accurate enough
   // for a single arrow indicator without re-deriving from the curve.
   let trend: "rising" | "falling" | null = null;
   if (nextHigh && nextLow) {

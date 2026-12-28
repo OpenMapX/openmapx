@@ -20,10 +20,10 @@ interface InstallEntryProps {
 }
 
 /**
- * HamburgerMenu entry — only renders when an install path is available
+ * HamburgerMenu entry, only renders when an install path is available
  * (Android/Chrome `beforeinstallprompt` captured, or iOS Safari without an
  * existing install). The iOS hint dialog itself is rendered by the parent
- * (HamburgerMenu) so its lifecycle isn't bound to the drawer subtree — see
+ * (HamburgerMenu) so its lifecycle isn't bound to the drawer subtree. See
  * `IosInstallHintDialog` below.
  */
 export function InstallEntry({ onClick, onIosHintNeeded }: InstallEntryProps) {

@@ -22,8 +22,8 @@ export { CATEGORY_FILTERS };
 /**
  * How many elements a POI query asks Overpass for.
  *
- * Overpass evaluates the whole statement regardless of the `out` limit — the
- * limit only bounds serialization — so a wide ceiling costs transfer, not query
+ * Overpass evaluates the whole statement regardless of the `out` limit (the
+ * limit only bounds serialization) so a wide ceiling costs transfer, not query
  * time. It has to be wide, because `out` truncates in element order (nodes
  * before ways, ascending OSM id), which is uncorrelated with location: a low
  * ceiling silently returns the oldest matches in the bbox and drops the rest.
@@ -31,7 +31,7 @@ export { CATEGORY_FILTERS };
  * relevance and spatial spread.
  *
  * Kept several times the display cap on purpose. The surplus is what lets the
- * spatial selection choose, and what keeps the reported match total exact —
+ * spatial selection choose, and what keeps the reported match total exact:
  * once this ceiling is hit the total degrades to a lower bound and is withheld.
  */
 export const OVERPASS_FETCH_LIMIT = 1000;
@@ -70,7 +70,7 @@ export interface OverpassPoiOutcome extends PoiSearchOutcome {
 /**
  * The trailing `out` statement shared by every POI query. One element beyond
  * {@link OVERPASS_FETCH_LIMIT} is requested so that hitting the ceiling is
- * detectable rather than silent — see {@link overpassPoiSearch}.
+ * detectable rather than silent: see {@link overpassPoiSearch}.
  */
 export function overpassOutStatement(): string {
   return `out center ${OVERPASS_FETCH_LIMIT + 1};`;
@@ -188,7 +188,7 @@ export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox
 
 // OSM tag keys surfaced on results for client-side facet filters (wheelchair,
 // the food/drink facets, etc.). Kept to a small allowlist so the payload stays
-// lean — add a key here when introducing a new facet filter (see CATEGORY_FACETS).
+// lean: add a key here when introducing a new facet filter (see CATEGORY_FACETS).
 const FILTERABLE_TAG_KEYS = [
   "wheelchair",
   // Who may use a place and whether it costs: the arrival card's parking
@@ -465,7 +465,7 @@ const TEXT_SEARCH_KEYS = ["amenity", "shop", "tourism", "leisure", "office", "he
 /**
  * Escape text so it matches literally inside `~"..."`. Overpass decodes the string's
  * own backslashes before it reads the pattern, so a pattern escape is written twice.
- * All metacharacters including `|` are escaped — callers that need alternation must
+ * All metacharacters including `|` are escaped: callers that need alternation must
  * use their own escaper.
  */
 export function escapeOverpassRegex(value: string): string {

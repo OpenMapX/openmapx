@@ -18,7 +18,7 @@ import { deviceMobileLocale } from "./shellCopy";
  *
  * This exists to answer one question during the feasibility phase: does a
  * globally-registered TaskManager callback keep committing to SQLite while the
- * app is backgrounded? It shows counters and buckets — never a coordinate — and
+ * app is backgrounded? It shows counters and buckets (never a coordinate) and
  * is compiled out of any build that was not made with
  * `OPENMAPX_MOBILE_FEASIBILITY_MODE=1`.
  *

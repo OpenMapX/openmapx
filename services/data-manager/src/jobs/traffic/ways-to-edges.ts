@@ -14,7 +14,7 @@ import {
   waysToEdgesDigest,
 } from "./shortcut-edges.js";
 
-/** Hard-coded output filename of `valhalla_ways_to_edges` — no output flag exists. */
+/** Hard-coded output filename of `valhalla_ways_to_edges`: no output flag exists. */
 const WAY_EDGES_FILENAME = "way_edges.txt";
 
 export interface WayEdge {
@@ -27,7 +27,7 @@ export interface WayEdge {
 /**
  * Decodes a Valhalla `GraphId` 64-bit bitfield (source: `graphid.h`):
  * level = bits 0-2 (3 bits), tileid = bits 3-24 (22 bits), index = bits 25-45
- * (21 bits). Pure — no I/O.
+ * (21 bits). Pure: no I/O.
  */
 export function decodeGraphId(raw: bigint): { level: number; tile: number; index: number } {
   const level = Number(raw & 0x7n);
@@ -90,8 +90,8 @@ export function defaultOutputPath(): string {
 }
 
 /**
- * Parses one `way_edges.txt` line — `<osm_way_id>,<forward:0|1>,<graphid>[,
- * <forward>,<graphid>…]` — returning the way id and its decoded edges, or
+ * Parses one `way_edges.txt` line (`<osm_way_id>,<forward:0|1>,<graphid>[,
+ * <forward>,<graphid>…]`) returning the way id and its decoded edges, or
  * `null` when the way id isn't in `coveredWayIds` (the line is skipped
  * without being fully parsed) or the line is blank/malformed.
  */
@@ -116,12 +116,12 @@ function parseWayEdgesLine(
 
 /**
  * Runs `valhalla_ways_to_edges` in the Valhalla container, then stream-parses
- * the resulting `way_edges.txt` (written to `<mjolnir.tile_dir>/way_edges.txt`
- * — a hard-coded name, there is no output flag), keeping only lines whose way
+ * the resulting `way_edges.txt` (written to `<mjolnir.tile_dir>/way_edges.txt`:
+ * a hard-coded name, there is no output flag), keeping only lines whose way
  * id is in `coveredWayIds`.
  *
  * Scale seam: the stream-filter step never materializes the unfiltered
- * planet-scale file (every routable way) in memory — only covered lines are
+ * planet-scale file (every routable way) in memory, only covered lines are
  * parsed and kept. The resulting filtered JSON map is fine to hold fully in
  * memory up to roughly 10^5-10^6 covered ways; past that, swap the on-disk
  * storage for a tile-partitioned or binary keyed store behind the same

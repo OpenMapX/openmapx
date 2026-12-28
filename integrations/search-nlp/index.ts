@@ -263,7 +263,7 @@ async function ensureOllamaModel(
     ctx.log.info(`[search-nlp] pulling Ollama model ${model}`);
     // Deliberately unbounded: pulling a model can take many minutes on a slow
     // connection or a large model, and the response body is never consumed
-    // here (fire-and-forget) — a fetchJson-style timeout would abort a
+    // here (fire-and-forget): a fetchJson-style timeout would abort a
     // still-healthy download.
     await fetch(`${endpoint}/api/pull`, {
       method: "POST",

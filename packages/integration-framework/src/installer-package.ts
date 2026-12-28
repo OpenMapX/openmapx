@@ -77,7 +77,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
   );
   if (metadata === null) throw new Error("Could not build artifact metadata");
   // Ship a license manifest alongside the bundles so OpenMapX's /licenses
-  // page can surface the deps the artifact bundled in. Best-effort — only
+  // page can surface the deps the artifact bundled in. Best-effort, only
   // emits when the source tree has a package.json with reachable deps.
   const licenses = buildArtifactLicenses(directory, manifest, opts.onLog);
 
@@ -96,7 +96,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
   }
 
   if (opts.dryRun) {
-    // The list and the byte total only — never file contents.
+    // The list and the byte total only, never file contents.
     for (const file of files)
       opts.onLog?.(`${file.relativePath} (${file.sizeBytes} bytes)`, "stdout");
     opts.onLog?.(`${files.length} files, ${totalBytes} bytes`, "stdout");

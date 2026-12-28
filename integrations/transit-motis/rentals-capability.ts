@@ -19,7 +19,7 @@ const ROUTABLE_SET = new Set<string>(ROUTABLE);
 
 /**
  * The routable rental form factors present across a MOTIS `/rentals` provider
- * groups response, in a stable order. Pure — unit-tested independently of the
+ * groups response, in a stable order. Pure: unit-tested independently of the
  * network.
  */
 export function routableFormFactorsFromGroups(

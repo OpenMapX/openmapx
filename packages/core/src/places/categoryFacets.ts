@@ -26,7 +26,7 @@ export interface CategoryFacet {
   /** Category ids this facet is offered for. Ignored when `allCategories` is set. */
   categoryIds: ReadonlySet<string>;
   /**
-   * Offered for every category instead of a fixed set — for facets like
+   * Offered for every category instead of a fixed set: for facets like
    * `brand` where the same chain can appear under any category. Preferred
    * over enumerating every category id, which would silently go stale as
    * categories are added.
@@ -253,8 +253,8 @@ export function facetOptions(
  *
  * Walks the same {@link firstBrandIdentity} precedence chain the map markers
  * use (`brand:wikidata` > `network:wikidata` > `operator:wikidata`), so a
- * chain that only tags `network:wikidata` or `operator:wikidata` — as EV
- * charging networks typically do — still gets a chip.
+ * chain that only tags `network:wikidata` or `operator:wikidata` (as EV
+ * charging networks typically do) still gets a chip.
  *
  * The display name prefers `osmTags.brand`, then `osmTags.operator`: whichever
  * matched key produced the QID, the plain-text field closest to what a user

@@ -177,7 +177,7 @@ describe("buildOsrmGraph", () => {
     });
     expect(buildCount).toBe(1);
 
-    // Identical inputs — no rebuild.
+    // Identical inputs: no rebuild.
     await buildOsrmGraph({
       rootDir: tmp,
       region: "europe/germany",
@@ -186,7 +186,7 @@ describe("buildOsrmGraph", () => {
     });
     expect(buildCount).toBe(1);
 
-    // Populate the CSV — should trigger a rebuild because the hash changed.
+    // Populate the CSV: should trigger a rebuild because the hash changed.
     writeFileSync(join(graphDir, OSRM_TRAFFIC_FILENAME), "1,2,30\n");
     await buildOsrmGraph({
       rootDir: tmp,

@@ -53,7 +53,7 @@ describe("formatStageError", () => {
     // This is the exact shape the data-manager stages persist into the jsonb
     // `error` column: { message, stack }. Rendering the object directly as a
     // React child throws "Objects are not valid as a React child" and crashes
-    // the job-detail drawer — this helper exists to prevent that.
+    // the job-detail drawer: this helper exists to prevent that.
     const stored = {
       message: "Command failed with exit code 1: python3 ./src/generate-motis-config.py",
       stack: "ExecaError: Command failed with exit code 1\n  at ...",

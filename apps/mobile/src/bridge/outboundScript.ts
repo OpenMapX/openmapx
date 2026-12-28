@@ -4,7 +4,7 @@ import { encodeBase64, utf8Bytes } from "./base64";
  * Native-to-web delivery.
  *
  * `injectJavaScript` runs a *string* in the page, so any payload interpolated
- * into it is executable. Escaping is the wrong tool — a single missed case in a
+ * into it is executable. Escaping is the wrong tool: a single missed case in a
  * stop name or an operator-supplied label becomes script injection into the
  * product origin. Instead the payload is base64-encoded into a literal that
  * cannot contain a quote, a backtick, `</script>`, `${`, or a line terminator,

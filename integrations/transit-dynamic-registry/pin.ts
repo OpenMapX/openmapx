@@ -8,7 +8,7 @@
  */
 export const TRANSPORT_APIS_REPO = "public-transport/transport-apis";
 
-/** Branch the pinned commit was taken from — recorded for bump diffs only. */
+/** Branch the pinned commit was taken from: recorded for bump diffs only. */
 export const TRANSPORT_APIS_REF = "v1";
 
 /** 40-hex commit SHA. Never hand-edit; use the bump command. */

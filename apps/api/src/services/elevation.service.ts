@@ -16,7 +16,7 @@ interface HeightResponse {
 /** Simplify a coordinate array using Douglas-Peucker to reduce point count. */
 function simplifyCoords(coords: [number, number][], maxPoints: number): [number, number][] {
   if (coords.length <= maxPoints) return coords;
-  // Uniform sampling as a fast approximation — keeps endpoints + evenly spaced interior
+  // Uniform sampling as a fast approximation: keeps endpoints + evenly spaced interior
   const step = (coords.length - 1) / (maxPoints - 1);
   const result: [number, number][] = [];
   // The step spreads maxPoints samples over the array's own indices.

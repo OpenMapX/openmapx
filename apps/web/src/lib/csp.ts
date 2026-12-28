@@ -13,7 +13,7 @@
  * `style-src` keeps `unsafe-inline`. MUI's emotion runtime and MapLibre both
  * write style elements at runtime, and nonce-ing every one of them is not
  * currently possible without replacing the styling engine. Inline *style* is a
- * far weaker capability than inline *script* — it cannot execute — so this is a
+ * far weaker capability than inline *script* (it cannot execute) so this is a
  * real but bounded exception rather than a hole.
  *
  * `connect-src` and `img-src` stay broad. Tiles, overlays, and self-hosted data

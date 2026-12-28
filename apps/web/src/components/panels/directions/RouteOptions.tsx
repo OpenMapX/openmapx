@@ -121,7 +121,7 @@ function TransitRouteOptions() {
   );
 
   // The Deutschlandticket is a German nationwide pass, so the option only makes
-  // sense — and is only shown — when both endpoints resolve to Germany.
+  // sense (and is only shown) when both endpoints resolve to Germany.
   const { bothInGermany } = useRouteInGermany(origin, destination);
 
   return (

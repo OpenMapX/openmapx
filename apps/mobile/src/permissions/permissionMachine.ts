@@ -15,7 +15,7 @@ import type { LocationPermissionState } from "../location/LocationDriver";
  *    turn-by-turn guidance at all.
  *
  * The reducer is pure and never loops a prompt by itself. A controller executes
- * one effect, feeds the result back, and stops if the answer is no — the user
+ * one effect, feeds the result back, and stops if the answer is no: the user
  * saying no must not produce a second dialog.
  */
 

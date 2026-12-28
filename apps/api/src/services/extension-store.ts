@@ -73,7 +73,7 @@ export interface ExtensionCatalogEntry {
   /**
    * Developer-controlled, NOT authored in the catalog: resolved live from the
    * entry's `manifest` (see {@link applyLiveVersions}). Optional so the catalog
-   * doesn't carry — and the catalog manager doesn't maintain — a version. Only
+   * doesn't carry (and the catalog manager doesn't maintain) a version. Only
    * inline entries (no `manifest`) declare it directly. Undefined only when a
    * manifest entry's fetch fails with no declared fallback.
    */
@@ -83,7 +83,7 @@ export interface ExtensionCatalogEntry {
    * binds nothing: the manifest may have moved on since. Assigned only by the store.
    */
   versionFromManifest?: true;
-  /** Developer-controlled — resolved from the manifest's `platform` (fallback only if declared). */
+  /** Developer-controlled: resolved from the manifest's `platform` (fallback only if declared). */
   minPlatform?: string;
   /** The web protocol the extension's browser code needs, resolved like `minPlatform`. */
   minWebPlatform?: string;
@@ -101,7 +101,7 @@ export interface ExtensionCatalogEntry {
   prerelease?: boolean;
   /** Release notes, shown as a link; kept only when it is an https URL, dropped otherwise. */
   changelog?: string;
-  /** Filled in by the resolver — never trusted from the document itself. */
+  /** Filled in by the resolver, never trusted from the document itself. */
   trust?: ExtensionTrust;
   /**
    * When present, resolution accepts only manifest bytes with this SHA-256; on
@@ -185,7 +185,7 @@ export async function listExtensionSources(): Promise<ExtensionCatalogSource[]> 
  * pins exact manifest bytes by their SHA-256; the catalog may be read from a
  * branch. The manifest those bytes give must then pin every service to a
  * commit (`assertCommitPinnedServices`), or resolving it is refused. Everything
- * else — a custom source, or an entry without a manifest digest — is community
+ * else (a custom source, or an entry without a manifest digest) is community
  * trust; nothing falls back to verified.
  */
 export function resolveEntryTrust(
@@ -387,13 +387,13 @@ async function fetchCatalogFromUrl(url: string): Promise<FetchedCatalog> {
 }
 
 /**
- * Fetch the live `{ version, platform }` from an extension's manifest URL — the
+ * Fetch the live `{ version, platform }` from an extension's manifest URL: the
  * source of truth for "what is currently published". Returns null on any failure
  * so the catalog build falls back to the entry's declared values.
  *
  * This is what lets a catalog entry whose `manifest` points at a MOVING url
  * (e.g. `…/releases/latest/download/extension.json`) track the source's latest
- * release without a catalog edit per release — see {@link applyLiveVersions}.
+ * release without a catalog edit per release. See {@link applyLiveVersions}.
  */
 export async function fetchManifestMeta(url: string): Promise<ManifestMeta | null> {
   try {
@@ -436,7 +436,7 @@ export async function applyLiveVersions(
       if (!entry.manifest) return;
       // A verified entry is pinned to exact manifest bytes by the immutable
       // catalog. Letting a moving manifest URL choose its version would hand
-      // version selection — and therefore what gets installed — back to a
+      // version selection (and therefore what gets installed) back to a
       // source that can change at any time.
       if (entry.trust === "verified") return;
       const meta = await fetchMeta(entry.manifest);
@@ -600,7 +600,7 @@ async function buildCatalog(
     throw new ExtensionStoreError("catalog_acquisition_failed");
   }
 
-  // The catalog's declared `version` is only a fallback — the manifest URL is the
+  // The catalog's declared `version` is only a fallback: the manifest URL is the
   // source of truth. An entry pointing `manifest` at a moving "latest release"
   // url therefore surfaces new releases without a catalog edit per release.
   await applyLiveVersions(entries);

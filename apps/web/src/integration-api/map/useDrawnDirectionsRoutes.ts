@@ -10,7 +10,7 @@ import { useGroundRouteQueries } from "@/components/panels/directions/useGroundR
 
 // Stable fallbacks for the "nothing to draw yet" case. A fresh `[]` literal in
 // the return statement would change identity every render, and RouteLayer's
-// effects (map layer/source sync, EV pin sync) depend on `routes`/`evStops` —
+// effects (map layer/source sync, EV pin sync) depend on `routes`/`evStops`:
 // a new reference each render would re-run those effects (tearing down and
 // re-adding map layers and event listeners) even when nothing changed.
 const EMPTY_ROUTES: Route[] = [];
@@ -32,7 +32,7 @@ export interface DrawnDirectionsRoutes {
  * planner: the plain-driving/cycling/walking route, or the EV plan (route +
  * inserted charge-stop legs) in EV mode. Shared by `RouteLayer` (the drawn
  * line + charge-stop pins) and any other consumer that needs the same
- * geometry — both hit the same TanStack query cache entry because the
+ * geometry: both hit the same TanStack query cache entry because the
  * request objects are built identically, so a second caller costs no extra
  * network request.
  *

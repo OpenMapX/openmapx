@@ -10,7 +10,7 @@ import { scrubDiagnosticValue, scrubUrl } from "./utils/scrub-secrets.js";
  *
  * The return type is Fastify's `FastifyBaseLogger` (pino's Logger is a
  * structural superset) so `Fastify({ loggerInstance: rootLogger })` does not
- * over-narrow its logger generic — which would otherwise break the plain
+ * over-narrow its logger generic, which would otherwise break the plain
  * `FastifyInstance` parameters of registerAuth/registerApi.
  * `FastifyBaseLogger` still exposes info/warn/error/debug and `.child()`, i.e.
  * everything the job loggers below need.

@@ -36,7 +36,7 @@ function buildMailto(email: NonNullable<CredentialSetup["email"]>): string {
 /**
  * Operator-facing "how to obtain this API key" helper rendered next to a
  * credential input. Surfaces the registration URL, a pre-written request email,
- * a free-tier/pricing hint, and a collapsible step-by-step guide — all sourced
+ * a free-tier/pricing hint, and a collapsible step-by-step guide. All sourced
  * from the manifest's `x-openmapx-setup` block.
  */
 export function CredentialSetupGuide({
@@ -49,10 +49,10 @@ export function CredentialSetupGuide({
 
   // Run the manifest-authored URL through the shared href sanitiser (blocks
   // javascript:/data: and other unsafe schemes) before it becomes a clickable
-  // link in the admin panel — same treatment as every other data-sourced URL.
+  // link in the admin panel: same treatment as every other data-sourced URL.
   const url = safeHref(setup.url);
 
-  // Nothing actionable — render nothing rather than an empty shell.
+  // Nothing actionable: render nothing rather than an empty shell.
   if (!url && !setup.email && !setup.cost && !setup.notes && !hasSteps) {
     return null;
   }
@@ -147,7 +147,7 @@ export function CredentialSetupGuide({
             }}
           >
             {setup.steps?.map((step, i) => (
-              // Steps are static, manifest-authored, and order-bearing — index keys are correct here.
+              // Steps are static, manifest-authored, and order-bearing: index keys are correct here.
               // biome-ignore lint/suspicious/noArrayIndexKey: ordered static list
               <Typography key={i} component="li" variant="body2" sx={{ color: "text.secondary" }}>
                 {step}

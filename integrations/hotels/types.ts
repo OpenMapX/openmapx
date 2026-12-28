@@ -1,7 +1,7 @@
 /**
  * Shared types for the hotels integration.
  *
- * Like flights/food-delivery, the deep-link path fetches NO live data — each
+ * Like flights/food-delivery, the deep-link path fetches NO live data. Each
  * provider is a pure deep-link builder that turns a normalised HotelQuery into
  * an OTA search URL pre-filled with the hotel name, dates, and occupancy. The
  * LiteAPI path adds a single live "lowest rate" for display only.

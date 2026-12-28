@@ -97,8 +97,8 @@ const ADAPTER_FETCH_TIMEOUT_MS = 15_000;
  * Race a fetch against an independent timer that rejects on expiry. A
  * malformed upstream response can crash undici's HTTP parser and leave the
  * originating fetch permanently unsettled (its own AbortController can't rescue
- * a dead parser); this top-level bound guarantees each adapter — and the MOTIS
- * snapshot — settles regardless of any orphan inside it, so a single flaky feed
+ * a dead parser); this top-level bound guarantees each adapter (and the MOTIS
+ * snapshot) settles regardless of any orphan inside it, so a single flaky feed
  * can't hang the whole shared-mobility request.
  */
 function boundFetch<T>(promise: Promise<T>, ms: number): Promise<T> {

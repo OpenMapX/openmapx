@@ -5,8 +5,8 @@ import type { CategoryPlace } from "../types/category";
 /**
  * Filters category search results by the active opening-hours filter.
  *
- * Operates purely on the server-precomputed `openingHoursInfo` field — no
- * `opening_hours` library import — so it is safe to call from the browser.
+ * Operates purely on the server-precomputed `openingHoursInfo` field (no
+ * `opening_hours` library import) so it is safe to call from the browser.
  */
 export function applyHoursFilter(
   results: CategoryPlace[],

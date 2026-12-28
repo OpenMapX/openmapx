@@ -45,7 +45,7 @@ const CREDIT_LAYERS = [ROUTE_LAYERS.marker, ROUTE_LAYERS.line];
 // Same coarse cadence as the hazards a navigation session looks up.
 const REFRESH_MS = 120_000;
 // Stable reference (not a fresh `[]` literal) so a repeat "nothing to show"
-// call is a no-op for React's setState identity check — `useDrawnDirectionsRoutes`
+// call is a no-op for React's setState identity check: `useDrawnDirectionsRoutes`
 // keeps its own empty fallback stable for the same reason (see its module
 // comment); without this, a caller whose route/geometry reference is not
 // perfectly memoized re-triggers this effect every render, and each run would
@@ -72,7 +72,7 @@ function routeBounds(geometry: [number, number][]): [number, number, number, num
 /**
  * Conditions on the route, drawn in the zoom band the area overlay leaves
  * empty. The overlay is gated at its manifest `minZoom` so a country-sized
- * viewport can't pull thousands of incidents — but that is exactly the zoom
+ * viewport can't pull thousands of incidents, but that is exactly the zoom
  * where a whole planned route is on screen, which left a closure on the route
  * invisible while planning. `maxzoom` here is that same gate, so the two layers
  * never draw together and nothing has to be deduplicated.
@@ -191,7 +191,7 @@ export function RouteConditionsLayer() {
     };
     // This layer only ever draws below the overlay's min zoom (`maxzoom`
     // mirrors that same threshold), so polling at or above it would repeat a
-    // country-scale query for a layer painting nothing — the area overlay is
+    // country-scale query for a layer painting nothing: the area overlay is
     // already running its own, viewport-scoped fetch for the same events up
     // there. Pausing rather than clearing `events` keeps the last known
     // result ready the instant the user zooms back below the threshold,

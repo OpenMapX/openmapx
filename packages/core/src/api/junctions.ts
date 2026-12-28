@@ -3,7 +3,7 @@ import { apiClient } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
 
 /**
- * Client for `POST /api/integrations/routing/navigation/junctions` — the
+ * Client for `POST /api/integrations/routing/navigation/junctions`: the
  * per-lane OSM tags used to enrich maneuver arrows. One request per batch (≤ 40
  * points).
  */

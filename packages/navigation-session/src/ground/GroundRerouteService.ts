@@ -35,7 +35,7 @@ export type RerouteOutcome = { requestId: string } & (
 export interface RerouteRequest {
   requestId: string;
   session: GroundMobileSession;
-  /** The raw accepted fix — never the position snapped to the obsolete route. */
+  /** The raw accepted fix, never the position snapped to the obsolete route. */
   origin: [number, number];
 }
 
@@ -43,7 +43,7 @@ export interface RerouteRequest {
  * Builds the waypoint list for a reroute.
  *
  * The origin is the raw fix. Snapping it to the route being abandoned would ask
- * the server to route from a road the user has left — which is exactly how a
+ * the server to route from a road the user has left, which is exactly how a
  * reroute sends someone back to the turn they just missed. The progress
  * is used only to decide which intermediate stops are already visited; the
  * destination is always kept.

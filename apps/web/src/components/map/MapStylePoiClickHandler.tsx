@@ -40,7 +40,7 @@ const SHOW_DELAY_MS = 120;
 /**
  * How much longer it must rest before the place is looked up. Sweeping the
  * pointer across the map shows cards from the tile alone; only a pause costs a
- * (rate-limited) lookup — the same one a click makes, so a hover that turns
+ * (rate-limited) lookup: the same one a click makes, so a hover that turns
  * into a click opens the panel from cache.
  */
 const LOOKUP_DELAY_MS = 180;
@@ -75,12 +75,12 @@ function openPlace(place: Place, setSelectedPlace: (place: Place) => void) {
   }
   const sidebarId = useSidebarStore.getState().activeSidebarId;
   if (!sidebarId || sidebarId === PANEL.PLACE) {
-    // Sidebar is empty or already showing a place — take it over and close any
+    // Sidebar is empty or already showing a place: take it over and close any
     // floating card so we don't show the same place in two panels at once.
     useSidebarStore.getState().closeDetail();
     useSidebarStore.getState().openSidebar(PANEL.PLACE);
   } else {
-    // Another panel (category results, data source, directions …) is active —
+    // Another panel (category results, data source, directions …) is active:
     // keep it and show just the floating detail card.
     useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
   }
@@ -96,7 +96,7 @@ interface HoveredPoi {
 /**
  * Makes the map style's built-in POI symbols (restaurants, hotels, hospitals,
  * parks, etc.) clickable. Clicking a named POI opens the place details panel
- * via the same flow as search results — name + coordinate lookup against
+ * via the same flow as search results: name + coordinate lookup against
  * Nominatim, followed by knowledge lookup. With a mouse, resting on a POI
  * previews it in a card first.
  */

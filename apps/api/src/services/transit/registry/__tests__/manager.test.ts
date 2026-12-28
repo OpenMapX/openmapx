@@ -107,14 +107,14 @@ describe("RegistryManager (registry singleton)", () => {
     // Vienna bbox: roughly [16.2, 48.1, 16.6, 48.3]
     const viennaBbox: [number, number, number, number] = [16.2, 48.1, 16.6, 48.3];
 
-    // ÖBB covers Austria [9.53, 46.37, 17.16, 49.02] — overlaps Vienna
+    // ÖBB covers Austria [9.53, 46.37, 17.16, 49.02]: overlaps Vienna
     const oebbEntry = makeEntry(
       "at/oebb-hafas-mgate",
       "oebb:",
       "hafasMgate",
       [9.53, 46.37, 17.16, 49.02],
     );
-    // NYC entry covers roughly [-74.3, 40.5, -73.7, 40.9] — does NOT overlap Vienna
+    // NYC entry covers roughly [-74.3, 40.5, -73.7, 40.9]: does NOT overlap Vienna
     const nycEntry = makeEntry(
       "us/nyc-mta-otp-graphql",
       "nyc:",

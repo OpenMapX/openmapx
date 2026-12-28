@@ -15,7 +15,7 @@ const comparison = loadJsonFixture<{
   }>;
 }>(import.meta.dirname, "../__fixtures__/neuss-alerts-old-vs-new.json");
 
-describe("navigation alerts — old/new Overpass oracle in Neuss and Düsseldorf", () => {
+describe("navigation alerts: old/new Overpass oracle in Neuss and Düsseldorf", () => {
   it.each(comparison.cases)("maps identical alerts at $bounds", (fixture) => {
     expect(buildNavigationAlertsQuery(fixture.bounds)).toBe(fixture.newQuery);
     const undirected = fixture.old.elements.filter((element) => {

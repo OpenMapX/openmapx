@@ -58,7 +58,7 @@ function flags(alert: RawRoadAlert | undefined) {
   return alert?.roads.map(({ wayId, forward, backward }) => ({ wayId, forward, backward }));
 }
 
-describe("mapAlertElements — Kaarst, Maubisstraße × Grünstraße / Matthias-Claudius-Straße", () => {
+describe("mapAlertElements: Kaarst, Maubisstraße × Grünstraße / Matthias-Claudius-Straße", () => {
   const alerts = mapAlertElements(kaarst.elements);
 
   it("keeps each side-street stop sign on its own street, for its own approach only", () => {
@@ -97,7 +97,7 @@ describe("mapAlertElements — Kaarst, Maubisstraße × Grünstraße / Matthias-
   });
 });
 
-describe("mapAlertElements — stop signs", () => {
+describe("mapAlertElements: stop signs", () => {
   // A residential street (way 2) ending at a tertiary road (way 1) at node 10.
   const mainRoad = way(
     1,
@@ -308,7 +308,7 @@ describe("mapAlertElements — stop signs", () => {
   });
 });
 
-describe("mapAlertElements — other hazards", () => {
+describe("mapAlertElements: other hazards", () => {
   const street = way(
     1,
     [
@@ -445,7 +445,7 @@ describe("mapAlertElements — other hazards", () => {
   });
 });
 
-describe("mapAlertElements — hazards beside the road", () => {
+describe("mapAlertElements: hazards beside the road", () => {
   /** A position `x` metres east and `y` metres north of (lng, lat) in the projection's frame. */
   function near(lat: number, lng: number, x: number, y: number): { lat: number; lon: number } {
     const kx = Math.cos((lat * Math.PI) / 180) * 111_320;

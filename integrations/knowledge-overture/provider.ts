@@ -93,15 +93,15 @@ function parseOsmRef(ref: string): { type: string; id: bigint } | null {
 /**
  * Resolve a GERS id for the given place.
  *
- * Phase 1 — link-first: query poi_conflation_link using the OSM ref from
+ * Phase 1: link-first: query poi_conflation_link using the OSM ref from
  * context.ids.osm.
  *
- * Phase 2 — spatial+name: find candidates within 150 m of the place
+ * Phase 2: spatial+name: find candidates within 150 m of the place
  * coordinates and filter with Overture's own taxonomy hierarchy; pick the one whose name
  * achieves nameSimilarity >= 0.8 with the place name (normalized fuzzy match).
  *
  * context.ids may be undefined (the neighborhoods call site passes a partial
- * Place with no ids) — falls through to the spatial path without throwing.
+ * Place with no ids): falls through to the spatial path without throwing.
  */
 export async function resolveGers(
   database: DatabaseClient,

@@ -44,7 +44,7 @@ export function PlaceReviewsTab({ place }: Props) {
   const isSignedIn = !!session?.user?.id;
   const { canSign, publicPem, needsSetup, needsUnlock, needsConnection, isLoading } =
     useReviewIdentity();
-  // `ids.osm` is only present when this place is linked to an OSM element —
+  // `ids.osm` is only present when this place is linked to an OSM element:
   // Mangrove's metadata.osm_id is reserved for `node|way|relation/ID[/VERSION]`.
   const subject = { lat, lng, name: place.name, osmId: place.ids?.osm };
 
@@ -158,7 +158,7 @@ export function PlaceReviewsTab({ place }: Props) {
         reviews={reviewsQuery.data}
         isLoading={aggregateQuery.isLoading}
       />
-      {/* Write / edit CTA — logged-out users get the same button but it
+      {/* Write / edit CTA: logged-out users get the same button but it
           opens the auth dialog instead of starting the gated review flow. */}
       <Box sx={{ display: "flex", justifyContent: "center", mb: 2 }}>
         <Button

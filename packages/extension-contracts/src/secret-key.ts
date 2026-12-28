@@ -2,7 +2,7 @@
  * Shape guard for credential-vault key names.
  *
  * A service manifest's `configSchema` may declare fields flagged
- * `x-openmapx-secret: true`. Those key names are not merely labels — the
+ * `x-openmapx-secret: true`. Those key names are not merely labels: the
  * render step turns each one into
  *   - a FILENAME under `<generation>/.generated-secrets/<serviceId>/<key>`,
  *   - a Docker secret target mounted at `/run/secrets/<key>`, and

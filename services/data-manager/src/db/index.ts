@@ -40,7 +40,7 @@ export function connectDatabase(
   });
 }
 
-// `postgres-js` is happy with a small connection pool here — the data-manager
+// `postgres-js` is happy with a small connection pool here: the data-manager
 // is single-tenant and writes are infrequent (one INSERT per stage).
 export const sql = connectDatabase("openmapx-data-manager");
 export const db = drizzle(sql, {

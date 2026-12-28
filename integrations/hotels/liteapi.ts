@@ -6,7 +6,7 @@
  * (radius in metres), and `/hotels/rates` returns
  * `data[].roomTypes[].rates[].retailRate.{total,suggestedSellingPrice}[0].amount`
  * with `cancellationPolicies.refundableTag` (`RFN`/`NRFN`). The unit tests pin
- * this shape. Note: the matched hotel must have availability for the dates — if
+ * this shape. Note: the matched hotel must have availability for the dates. If
  * it doesn't, `searchOffer` correctly returns null (we never show a neighbour's
  * price), which is common in the sparse sandbox but rare in production.
  */

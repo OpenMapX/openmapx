@@ -39,7 +39,7 @@ export interface StructuredSection {
   type: "table" | "list" | "text" | "image" | "embed" | "pricing";
   columns?: string[];
   rows?: (string | number)[][];
-  /** Layout for ≥3-cell rows — see `DataSourceDetailSection.rowLayout`. */
+  /** Layout for ≥3-cell rows: see `DataSourceDetailSection.rowLayout`. */
   rowLayout?: "connector" | "pricing";
   items?: string[];
   content?: string;
@@ -173,7 +173,7 @@ function FormattedValue({ value }: { value: string | number }) {
 }
 
 /**
- * `[label, price, conditions]` — the label (a tariff dimension, or the
+ * `[label, price, conditions]`: the label (a tariff dimension, or the
  * connectors the price applies to) with its conditions as a caption beneath,
  * and the price on the right. A blank label continues the row above it, which
  * is how a tariff with several price components reads as one block.
@@ -657,7 +657,7 @@ function StructuredSectionCard({
           {relativeCaption && ` (${relativeCaption})`}
         </Typography>
       )}
-      {/* Body — indented to align under the title (icon width 24 + gap 16). */}
+      {/* Body: indented to align under the title (icon width 24 + gap 16). */}
       <Box sx={{ pl: 5, mt: expanded ? 0.5 : 0, minWidth: 0 }}>
         {collapsed ? (
           <Collapse

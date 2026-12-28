@@ -27,7 +27,7 @@ import { getSecretFields } from "../utils/validate-config-body";
 import { registerIntegrationAdminRoute } from "./admin-integration-contract";
 
 export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Promise<void> {
-  // GET /admin/credentials — consolidated view across all integrations
+  // GET /admin/credentials: consolidated view across all integrations
   registerIntegrationAdminRoute(app, "listAdminCredentials", async () => {
     const holders = getAllIntegrations().filter(
       (i) => getSecretFields(i.manifest.configSchema).length > 0,
@@ -69,7 +69,7 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     };
   });
 
-  // PUT /admin/credentials/:integrationId/:key — set or rotate a secret
+  // PUT /admin/credentials/:integrationId/:key. Set or rotate a secret
   registerIntegrationAdminRoute(app, "setAdminIntegrationCredential", async (request, reply) => {
     const { integrationId, key } = request.params;
     const integration = getIntegration(integrationId);
@@ -156,7 +156,7 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     return settings.application;
   });
 
-  // POST /admin/credentials/:integrationId/test — test credentials via health check
+  // POST /admin/credentials/:integrationId/test: test credentials via health check
   registerIntegrationAdminRoute(app, "testAdminIntegrationCredentials", async (request, reply) => {
     const { integrationId } = request.params;
     const integration = getIntegration(integrationId);

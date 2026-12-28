@@ -21,7 +21,7 @@ import type { WayEdge } from "./ways-to-edges.js";
 
 /**
  * Writes live OpenConditions speed feed values directly into a running
- * Valhalla `traffic.tar` extract — the binary layout below is VALIDATED
+ * Valhalla `traffic.tar` extract: the binary layout below is VALIDATED
  * against a real Valhalla 3.7.0 output (staging round-trip, 2026-07-09).
  *
  * Layout:
@@ -30,13 +30,13 @@ import type { WayEdge } from "./ways-to-edges.js";
  *   member's tar DATA offset (not the header offset, no +512 needed).
  *   `tile_id` is the tile's BASE GraphId, `(tileid << 3) | level`. `size` is
  *   the tile member's data length, so `(size - 32) / 8` is that tile's
- *   `directed_edge_count` (matches the header's own count — validated).
+ *   `directed_edge_count` (matches the header's own count: validated).
  * - Each tile member's data is a 32-byte `TrafficTileHeader` (`tile_id u64,
  *   last_update u64, directed_edge_count u32, traffic_tile_version u32,
  *   spare u32x2`) followed by `directed_edge_count` 8-byte `TrafficSpeed`
  *   records (see `traffic-speed.ts`).
  * - A given edge's record byte offset is `tile_data_offset + 32 + 8 *
- *   edge_index` — confirmed by a real round-trip write/read on staging.
+ *   edge_index`: confirmed by a real round-trip write/read on staging.
  */
 
 const USTAR_HEADER_SIZE = 512;
@@ -44,10 +44,10 @@ const USTAR_SIZE_FIELD_OFFSET = 124;
 const USTAR_SIZE_FIELD_LENGTH = 12;
 const INDEX_BIN_ENTRY_SIZE = 16;
 const TRAFFIC_TILE_HEADER_SIZE = 32;
-// `last_update` (u64) follows `tile_id` (u64) — offset 8, NOT 16. Offset 16 is
+// `last_update` (u64) follows `tile_id` (u64): offset 8, NOT 16. Offset 16 is
 // `directed_edge_count`; an 8-byte write there corrupts the count (and the
 // version u32 after it) so Valhalla reads a garbage edge count and discards the
-// whole traffic tile — silently dropping every live speed in it.
+// whole traffic tile: silently dropping every live speed in it.
 const TRAFFIC_TILE_LAST_UPDATE_OFFSET = 8;
 const TRAFFIC_SPEED_RECORD_SIZE = 8;
 /** Max untouched-edge gap (32 KiB) to coalesce inside one tile read-modify-write batch. */
@@ -227,7 +227,7 @@ export interface WriteLiveTrafficDeps {
 export interface WriteLiveTrafficResult {
   /**
    * Number of `TrafficSpeed` records actually written this cycle for regular
-   * edges — one per edge, so an edge carrying both a CSV speed and an override
+   * edges: one per edge, so an edge carrying both a CSV speed and an override
    * counts once. Shortcut records are counted in `shortcutEdges`.
    */
   written: number;
@@ -237,7 +237,7 @@ export interface WriteLiveTrafficResult {
   total: number;
   /**
    * Edges (from the CSV or from `overrides`) skipped because `edge.index` fell
-   * outside the tile's `directed_edge_count` — a stale `waysToEdges` relative
+   * outside the tile's `directed_edge_count`: a stale `waysToEdges` relative
    * to a freshly rebuilt `traffic.tar`. Never written; surfaced so the
    * extract-guard cron knows to rebuild.
    */
@@ -259,7 +259,7 @@ export interface WriteLiveTrafficResult {
   closedShortcuts?: number;
   /**
    * Override edges that could NOT be applied because their tile is absent from
-   * this tar or their index is out of range — a closure that silently does
+   * this tar or their index is out of range: a closure that silently does
    * nothing is exactly what an operator needs to see. Kept separate from
    * `outOfBounds` (the tar/way-map version-mismatch signal): a missing tile is
    * an expected way-vintage gap, not a mismatch. An out-of-range override edge
@@ -273,7 +273,7 @@ export interface WriteLiveTrafficResult {
    * One unresolved edge (see `overridesUnresolved`) removes the observation
    * from this list, even when its other edges were written: the consumer drops
    * ALL of an event's per-request exclusions once it sees the id here, so a
-   * partially-applied event must not appear — the graph would be closed on
+   * partially-applied event must not appear: the graph would be closed on
    * some of its edges and wide open on the rest, with nothing excluding them.
    * The same holds for a closed edge whose shortcut record was not written,
    * and for one that may lie under a shortcut while the shortcuts are unknown.
@@ -294,7 +294,7 @@ interface TileEntry {
 }
 
 /**
- * A tar-STABLE edge identifier — the graph coordinates of one directed edge.
+ * A tar-STABLE edge identifier: the graph coordinates of one directed edge.
  * The state file persists these (NOT absolute byte offsets), because a
  * `traffic.tar` rebuild shifts every tile's offset/size while `{level, tile,
  * index}` still names the same edge. Persisting offsets would let the clear
@@ -338,7 +338,7 @@ interface PlannedWrite {
  * Resolves one edge identity to its write target through the CURRENT index
  * map. Returns `null` when the tile is absent from this tar (a way in our
  * spine that isn't in this Valhalla graph) or the index is out of range (a
- * stale way→edge map vs a freshly rebuilt tar) — in either case the edge does
+ * stale way→edge map vs a freshly rebuilt tar): in either case the edge does
  * not exist here, so a write at that offset could land in an adjacent tile's
  * header or past EOF.
  *
@@ -382,7 +382,7 @@ function readOctalField(buf: Buffer, offset: number, length: number): number {
 /**
  * Reads the first (index.bin) USTAR member and parses its packed 16-byte
  * entries into `baseGraphId -> { dataOffset, directedEdgeCount }`. The record
- * count is derived from the entry's `size` field (`(size - 32) / 8`) — kept so
+ * count is derived from the entry's `size` field (`(size - 32) / 8`): kept so
  * writes can be bounds-checked against the live tile before touching the file.
  */
 function parseIndexBin(fd: number): Map<bigint, TileEntry> {
@@ -444,7 +444,7 @@ function parseIndexBin(fd: number): Map<bigint, TileEntry> {
   return map;
 }
 
-/** `way_id,dir,current_kph,free_flow_kph,los` — header line, then rows. */
+/** `way_id,dir,current_kph,free_flow_kph,los`: header line, then rows. */
 function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
   const lines = csv.split(/\r?\n/);
   const rows: CsvRow[] = [];
@@ -453,7 +453,7 @@ function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
     const line = lines[i];
     if (!line || line.trim() === "") continue;
     // Every non-blank data line counts toward the match-rate denominator,
-    // even malformed ones — a rising malformed-row count is itself signal.
+    // even malformed ones: a rising malformed-row count is itself signal.
     total++;
     const parts = line.split(",");
     const wayId = Number(parts[0]);
@@ -473,10 +473,10 @@ function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
 /**
  * Resolves the edges of `wayId` whose `forward` flag matches `dir` to their
  * in-bounds tar-file record offsets. A way whose tile isn't in `idxMap` (a way
- * in our spine that isn't in this Valhalla graph — expected in small numbers
+ * in our spine that isn't in this Valhalla graph: expected in small numbers
  * from OSM-vintage drift) is silently dropped. An edge whose `index` falls
  * outside the tile's `directed_edge_count` (a stale `waysToEdges` vs a freshly
- * rebuilt tar) is NEVER written — it's counted in `outOfBounds` and logged, so
+ * rebuilt tar) is NEVER written: it's counted in `outOfBounds` and logged, so
  * the caller can surface the version mismatch and trigger a rebuild.
  */
 function resolveOffsets(
@@ -521,7 +521,7 @@ async function loadPreviousIdentities(statePath: string): Promise<EdgeIdentity[]
     // Missing (first run) or corrupt (crash mid-write) state file: no known
     // set of previously-written edges to clear. A corrupt file can't be
     // trusted to tell us what's actually stale, so treat it as "nothing to
-    // reconcile" — this cycle's writes still land and become the new state.
+    // reconcile": this cycle's writes still land and become the new state.
     return null;
   }
 }
@@ -539,12 +539,12 @@ async function saveIdentities(
 
 /**
  * Writes the current CSV's live speeds into `tarPath`'s traffic tiles, in
- * place on the same inode (never temp-file + rename — the Valhalla router
+ * place on the same inode (never temp-file + rename: the Valhalla router
  * mmaps the tar once at startup and never re-opens it, so a rename would
  * leave it reading the dead inode forever). An 8-byte aligned `writeSync` at
  * a `recordOffset` has a rare torn-read window under concurrent readers that
  * self-heals on the next cycle; a guaranteed-untorn single-store write would
- * need an mmap (e.g. `mmap-io`) — deferred to keep v1 free of a native dep.
+ * need an mmap (e.g. `mmap-io`): deferred to keep v1 free of a native dep.
  *
  * Bound road conditions arrive as `overrides` and are merged on top of the CSV
  * speeds per edge: a closure wins over any speed (written as a CLOSED record,
@@ -552,10 +552,10 @@ async function saveIdentities(
  * a cap yields `min(live, cap)`, and a cap on an edge with no live speed is
  * left unresolved: a current speed on an edge always rests on a measured one.
  * Override edges are ordinary writes in every other
- * respect — same bounds check, same identity set — so a lifted closure or an
+ * respect (same bounds check, same identity set) so a lifted closure or an
  * expired cap is cleared by the staleness pass on the very next cycle. An
  * observation is credited in `appliedObservationIds` only when EVERY one of its
- * override edges survived that bounds check — a single unresolved edge
+ * override edges survived that bounds check: a single unresolved edge
  * withdraws the whole observation, because the consumer treats the id as
  * "the graph has all of this event" and stops excluding any of it.
  *
@@ -566,7 +566,7 @@ async function saveIdentities(
  * RE-RESOLVED through the current index.bin (same bounds check as the write
  * path) and, if it still resolves in-bounds, zeroed (`encodeTrafficSpeed(null)`,
  * the "unknown" sentinel). This covers a row dropping out of the CSV, its way
- * being dropped from `waysToEdges`, and its tile vanishing — so no edge keeps a
+ * being dropped from `waysToEdges`, and its tile vanishing, so no edge keeps a
  * stale live speed once we stop successfully writing it.
  *
  * Identities (not absolute offsets) are persisted precisely so the clear path
@@ -574,11 +574,11 @@ async function saveIdentities(
  * tile's offset/size, so a persisted absolute offset could zero into an
  * adjacent tile's header or past EOF. Re-resolving identity against the CURRENT
  * index.bin either lands on the same edge's record or skips (tile gone / index
- * now out of range — the record is already fresh-zero in the rebuilt tar).
+ * now out of range: the record is already fresh-zero in the rebuilt tar).
  *
  * A write is NEVER emitted at an offset past a tile's record region on either
  * path: an out-of-range edge index (a stale `waysToEdges` vs a just-rebuilt
- * tar) is skipped — on the write path it's surfaced via `outOfBounds`, on the
+ * tar) is skipped: on the write path it's surfaced via `outOfBounds`, on the
  * clear path it's silently skipped as already-fresh.
  */
 async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<WriteLiveTrafficResult> {
@@ -662,7 +662,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
 
     // Everything to write is PLANNED per edge before a single byte moves, so an
     // edge that has both a live speed and an override resolves to exactly one
-    // record — `planned`'s key is the same `level:tile:index` the state file
+    // record: `planned`'s key is the same `level:tile:index` the state file
     // persists, which is what lets the two sources merge instead of racing.
     const planned = new Map<string, PlannedWrite>();
 
@@ -878,7 +878,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
 
     // Staleness reconciliation: clear every edge we wrote LAST cycle that we
     // did NOT re-write THIS cycle. Each stale identity is RE-RESOLVED through
-    // the current index.bin (with the write path's bounds check) — so an edge
+    // the current index.bin (with the write path's bounds check), so an edge
     // whose tile vanished or whose index is now out of range in a rebuilt tar
     // is safely skipped rather than zeroed at a now-invalid offset. A row that
     // stayed in the CSV but left `waysToEdges` still clears here, because its
@@ -898,7 +898,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     flushTileRecordUpdates(fd, updatesByTile);
 
     // Stamp each touched tile's `last_update` (offset 8) with the current epoch
-    // seconds so operators can see tile freshness — and, critically, so the
+    // seconds so operators can see tile freshness, and, critically, so the
     // write lands on `last_update` rather than clobbering `directed_edge_count`
     // at offset 16.
     if (touchedTileDataOffsets.size > 0) {

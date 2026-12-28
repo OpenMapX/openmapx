@@ -6,7 +6,7 @@ export interface ClientPagination<T> {
   setPage: (page: number) => void;
   page: number;
   rowsPerPage: number;
-  /** The rows for the current page — render these instead of the full array. */
+  /** The rows for the current page: render these instead of the full array. */
   paged: T[];
   /** Props to spread onto {@link AdminTablePagination}. */
   paginationProps: {
@@ -58,9 +58,9 @@ export function useClientPagination<T>(rows: T[], initialRowsPerPage = 25): Clie
 export interface ServerPagination {
   page: number;
   rowsPerPage: number;
-  /** `page * rowsPerPage` — spread straight into the request as the offset. */
+  /** `page * rowsPerPage`: spread straight into the request as the offset. */
   offset: number;
-  /** Reset to page 0 — call from filter/search/sort change handlers. */
+  /** Reset to page 0: call from filter/search/sort change handlers. */
   setPage: (page: number) => void;
   /**
    * Spread onto {@link AdminTablePagination}; add `count` (the server total)

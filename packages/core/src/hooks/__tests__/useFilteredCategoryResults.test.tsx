@@ -25,7 +25,7 @@ function makePlace(id: string, isOpen: boolean): CategoryPlace {
   } as unknown as CategoryPlace;
 }
 
-describe("useFilteredCategoryResults — ad-hoc mode", () => {
+describe("useFilteredCategoryResults: ad-hoc mode", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useCategorySearchStore.getState().clearCategory();

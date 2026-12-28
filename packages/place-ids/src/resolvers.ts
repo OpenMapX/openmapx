@@ -17,7 +17,7 @@
  */
 
 export interface PlaceResolverContext {
-  /** Accept-Language preference — raw query value, may be undefined. */
+  /** Accept-Language preference: raw query value, may be undefined. */
   lang?: string;
   /** Latitude hint, provided by the client for coordinate-aware lookups. */
   lat?: number;
