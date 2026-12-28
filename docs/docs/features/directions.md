@@ -93,7 +93,7 @@ Use **Search along route** to look up to 25 km ahead. **By road** shows a detour
 
 While you follow a trip on the road or by public transport, sign in, open the navigation menu and choose **Share arrival → Create link**. Anyone with the link sees the name of your account, where you are, how you travel, where you are going and when you will arrive. They need no account.
 
-Navigation and the shared link stop showing an arrival estimate if a service you still need is cancelled or skips your boarding or alighting stop. The same applies while OpenMapX warns that you may have got off elsewhere. People with the link can still see your position.
+Navigation and the shared link stop showing an arrival estimate if a service you still need is cancelled or skips your boarding or alighting stop. The estimate also disappears while OpenMapX warns that you may have got off elsewhere or after it reroutes the final walk. People with the link can still see your position.
 
 A sign next to the button that ends navigation shows that you are sharing. Open **Your arrival is being shared** in the menu to find the link again or to choose **Stop sharing**. Sharing also ends when you arrive, end the trip, sign out or share another trip. If you change accounts during a trip, sharing ends and the trip goes on. If OpenMapX offers to resume an interrupted trip that you shared, resuming shares it again and discarding it ends sharing.
 

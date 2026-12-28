@@ -439,7 +439,16 @@ function adoptRefresh(
       // An answer that was on its way when the connection was lost ages from then on.
       ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },
-    ...(reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
+    tickState: {
+      ...tickState,
+      ...(reinstated && { legEnteredAtMs: nowMs }),
+      // An itinerary refresh replaces inactive walks, including the final
+      // walk after undoing an early alight. A stops-only poll leaves it intact.
+      ...(!outcome.capturesOnly &&
+        tickState.repairedWalkLegIndex !== currentLegIndex && {
+          repairedWalkLegIndex: undefined,
+        }),
+    },
   };
   if (!merged.resetWalk) return payload;
 
