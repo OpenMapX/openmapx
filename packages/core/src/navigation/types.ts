@@ -34,8 +34,8 @@ export interface NavProgress extends ProgressResult {
    * Missing in progress stored by an earlier version.
    */
   visitedMeters?: number;
-  /** The scheduled stop just reached, while still there. Its index is in the original journey. */
-  stay?: { index: number; arrivedAtMs: number };
+  /** Scheduled stops still in reach. Nearby stops can be visited together, in journey order. */
+  stays?: { index: number; arrivedAtMs: number }[];
   /**
    * The changes to a later pass of the route that the trip has not returned from:
    * where each began, m along the route, and the `visitedMeters` before it.

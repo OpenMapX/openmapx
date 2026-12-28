@@ -5,7 +5,9 @@ import {
   type GroundMobileSession,
   type GuidedRoute,
   groundSpeedLimit,
+  type LngLat,
   type NavProgress,
+  type NavTickOptions,
   type NavTickResult,
   navOptionsForMode,
   processFix,
@@ -58,33 +60,56 @@ interface CueCandidate extends GroundCueEffect {
 const stopPositions = new WeakMap<GuidedRoute, RouteStopWaypointPosition[]>();
 
 /** Only a measured visit starts a stay. Going past a stop or returning to it cannot restart it. */
-function currentStay(
+function currentStays(
   trip: GuidedRoute,
   previous: NavProgress | null,
   progress: NavProgress,
   fix: FixInput,
-  radius: number,
-): NavProgress["stay"] {
+  options: NavTickOptions,
+): NavProgress["stays"] {
   const { journey } = trip;
   if (!journey?.schedules) return;
-  if (fix.coasted) return previous?.stay;
-  if (progress.strayed) return;
+  if (fix.coasted) return previous?.stays;
   let stops = stopPositions.get(trip);
   if (!stops) {
     stops = routeStopWaypointPositions(trip.route.geometry, trip.destinationWaypoints);
     stopPositions.set(trip, stops);
   }
   const visited = visitedRouteMeters(progress);
-  const last = stops.findLastIndex((stop) => !stop.final && stop.alongMeters <= visited);
-  const stop = stops[last];
-  if (!stop) return;
-  const index = journey.waypoints.length - stops.length + last;
-  if (!journey.schedules[index]) return;
-  const distance = Math.abs(progress.alongMeters - stop.alongMeters) + progress.deviationMeters;
-  if (distance > radius) return;
-  if (previous?.stay?.index === index) return previous.stay;
-  if (previous && stop.alongMeters <= visitedRouteMeters(previous)) return;
-  return { index, arrivedAtMs: fix.timestampMs };
+  const first = journey.waypoints.length - stops.length;
+  const stays = (previous?.stays ?? []).filter(({ index }) => {
+    const stop = stops[index - first];
+    return !stop || stop.alongMeters <= visited;
+  });
+  // Keep the combined countdown while still near any of the stops reached
+  // together. Measure from the actual place, even on a new route, and allow
+  // the same room for drift as the on-route check.
+  const stillHere = stays.some(({ index }) => {
+    const point = journey.waypoints[index];
+    if (!point) return false;
+    const target: LngLat = point.place?.routingEntrance ?? [point.lng, point.lat];
+    return haversineDistance(fix.coords, target) <= options.reroute.thresholdMeters + fix.accuracy;
+  });
+  if (!stillHere) stays.length = 0;
+  const before = previous ? visitedRouteMeters(previous) : -1;
+  for (const [i, stop] of stops.entries()) {
+    if (stop.final || stop.alongMeters > visited) break;
+    if (stop.alongMeters <= before) continue;
+    const index = first + i;
+    if (!journey.schedules[index]) continue;
+    // The route can stop at the entrance while the fix is in a charging bay.
+    // Keep the along-route check so a later visit to the same place stays separate.
+    const along = Math.abs(progress.alongMeters - stop.alongMeters);
+    const radius = options.arrivalThresholdMeters;
+    if (along > radius) continue;
+    if (
+      along + progress.deviationMeters <= radius ||
+      haversineDistance(fix.coords, stop.coordinates) <= radius
+    ) {
+      stays.push({ index, arrivedAtMs: fix.timestampMs });
+    }
+  }
+  return stays.length ? stays : undefined;
 }
 
 export interface ProcessGroundBatchInput {
@@ -162,14 +187,14 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     moved = true;
 
     if (result.progress) {
-      const stay = currentStay(
+      const stays = currentStays(
         startPackage,
         progress as unknown as NavProgress | null,
         result.progress,
         fix,
-        options.arrivalThresholdMeters,
+        options,
       );
-      progress = stay ? { ...result.progress, stay } : (result.progress as never);
+      progress = stays ? { ...result.progress, stays } : (result.progress as never);
       currentSpeedLimit = groundSpeedLimit({
         mode: startPackage.mode,
         offRoute: result.offRoute,

@@ -19,7 +19,7 @@ import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
 import { referenceRequestEffects } from "./groundReferences";
-import { drivingAt, pointAt } from "./testing/straightRoad";
+import { drivingAt, pointAt, roadGeometry, routeAlong } from "./testing/straightRoad";
 
 const NOW = 1_700_000_100_000;
 
@@ -89,9 +89,9 @@ function fixAt(index: number, timestampMs: number, overrides: Partial<FixInput> 
 }
 
 describe("arrival during a planned charging stop", () => {
-  function drive(secondStop = false) {
+  function drive(secondStop?: number, scheduled = true) {
     const destinationWaypoints = [pointAt(0), pointAt(6_000)];
-    if (secondStop) destinationWaypoints.push(pointAt(9_000));
+    if (secondStop) destinationWaypoints.push(pointAt(secondStop));
     destinationWaypoints.push(pointAt(12_000));
     const charge = { dwellSeconds: 1_500 };
     return drivingAt(0, {
@@ -103,7 +103,7 @@ describe("arrival during a planned charging stop", () => {
           mode: "driving",
           waypoints: destinationWaypoints.map(([lng, lat]) => ({ lng, lat })),
           schedules: secondStop
-            ? [null, charge, { dwellSeconds: 600 }, null]
+            ? [null, charge, scheduled ? { dwellSeconds: 600 } : null, null]
             : [null, charge, null],
         },
       },
@@ -142,8 +142,81 @@ describe("arrival during a planned charging stop", () => {
     expect(minutesLeft(advance(drive(), fix(0, 7_200)))).toBeCloseTo(4);
   });
 
+  it.each([
+    { east: 0, north: 40, accuracy: 5 },
+    { east: 20, north: 20, accuracy: 5 },
+    { east: 0, north: 80, accuracy: 150 },
+  ])(
+    "keeps the original arrival through GPS drift ($east m east, $north m north)",
+    ({ east, north, accuracy }) => {
+      const nearby = { ...fix(5), coords: pointAt(6_000 + east, north), accuracy };
+      const waiting = advance(drive(), fix(0), nearby);
+      expect(minutesLeft(waiting)).toBeCloseTo(25, 1);
+      expect(minutesLeft(advance(waiting, fix(10)))).toBeCloseTo(20);
+    },
+  );
+
+  it("counts down in a charging bay beside the road and ends the stay on a clear departure", () => {
+    const trip = drive();
+    const bay = pointAt(6_000, 40);
+    const { destinationWaypoints, journey } = trip.payload.startPackage;
+    destinationWaypoints[1] = bay;
+    if (!journey) throw new Error("Missing journey");
+    journey.waypoints[1] = { lng: bay[0], lat: bay[1] };
+    const inBay = (minutes: number) => ({ ...fix(minutes), coords: bay });
+    expect(minutesLeft(advance(trip, inBay(0), inBay(5)))).toBeCloseTo(25);
+    const parked = advance(trip, fix(0), inBay(5));
+    expect(minutesLeft(parked)).toBeCloseTo(25);
+    const left = advance(parked, { ...fix(6), coords: pointAt(6_000, 150) });
+    expect(minutesLeft(left)).toBeCloseTo(5);
+    expect(minutesLeft(advance(left, fix(10)))).toBeCloseTo(5);
+  });
+
+  it("keeps the original arrival when replanning the rest of the trip without a later stop", () => {
+    const waiting = advance(drive(9_000), fix(0), fix(5));
+    const replacement = drive().payload.startPackage;
+    replacement.destinationWaypoints = [pointAt(6_000), pointAt(12_000)];
+    replacement.route = routeAlong(roadGeometry(6_000, 12_000), 6_000, 300);
+    const changed = new GroundNavigationProcessor().replace(waiting, replacement, NOW + 310_000);
+    if (!("session" in changed)) throw new Error(changed.code);
+    const { session } = changed;
+    expect(session.payload.progress?.alongMeters).toBeCloseTo(0);
+    expect(minutesLeft(session)).toBeCloseTo(25 - 10 / 60);
+    const restored = parseMobileSession(JSON.stringify(session));
+    if (!restored.ok || restored.session.kind !== "ground") throw new Error("Missing drive");
+    expect(minutesLeft(advance(restored.session, fix(10)))).toBeCloseTo(20);
+    expect(minutesLeft(advance(restored.session, fix(11, 7_200)))).toBeCloseTo(4);
+  });
+
+  it("keeps the elapsed time on an alternative that still lists the charger", () => {
+    const waiting = advance(drive(), fix(0), fix(5));
+    const alternative = drive().payload.startPackage;
+    const changed = new GroundNavigationProcessor().replace(waiting, alternative, NOW + 300_000);
+    if (!("session" in changed)) throw new Error(changed.code);
+    expect(minutesLeft(changed.session)).toBeCloseTo(25);
+    const nearby = advance(changed.session, { ...fix(10), coords: pointAt(5_960) });
+    expect(minutesLeft(nearby)).toBeCloseTo(20, 1);
+    expect(minutesLeft(advance(nearby, fix(11)))).toBeCloseTo(19);
+  });
+
+  it.each([
+    { scheduled: false, minutes: 30 },
+    { scheduled: true, minutes: 40 },
+  ])(
+    "counts each stay once when two stops are reached together (second scheduled: $scheduled)",
+    ({ scheduled, minutes }) => {
+      const waiting = advance(drive(6_030, scheduled), fix(0));
+      expect(minutesLeft(waiting)).toBeCloseTo(minutes);
+      expect(minutesLeft(advance(waiting, fix(10)))).toBeCloseTo(minutes - 10);
+      expect(minutesLeft(advance(waiting, fix(26)))).toBeCloseTo(scheduled ? 14 : 5);
+      // A fix 30 m beyond the second stop still sees its remaining time.
+      const nearby = advance(waiting, { ...fix(26), coords: pointAt(6_060) });
+      expect(minutesLeft(nearby)).toBeCloseTo(scheduled ? 13.95 : 4.95);
+    },
+  );
+
   it("counts the current and next stays once each, even across estimated positions", () => {
-    const approach = advance(drive(true), fix(0, 4_800));
+    const approach = advance(drive(9_000), fix(0, 4_800));
     expect(minutesLeft(approach)).toBeCloseTo(41);
     const stopped = advance(approach, fix(1, 5_980), fix(2));
     expect(minutesLeft(stopped)).toBeCloseTo(39);
