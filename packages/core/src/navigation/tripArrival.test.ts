@@ -1,6 +1,7 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
+import type { TransitProgress } from "./transitProgress";
 import { tripArrival } from "./tripArrival";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 5, 18, 12, minutes)).toISOString();
@@ -15,9 +16,15 @@ const late = {
 } as TransitLegCapture;
 
 /** The end and the delay, in minutes, of a trip planned to end at 12:25. */
-function arrival(legs: object[], captures: TransitLegCapture[] = []) {
+function arrival(
+  legs: object[],
+  captures: TransitLegCapture[] = [],
+  progress?: Pick<TransitProgress, "currentLegIndex" | "phase">,
+) {
   const itinerary = { plannedAt: at(0), refreshedAt: at(5), endTime: at(25), legs };
-  const { arrivalMs, delayMs } = tripArrival(itinerary as unknown as TripItinerary, captures);
+  const estimate = tripArrival(itinerary as unknown as TripItinerary, captures, progress);
+  if (!estimate) return null;
+  const { arrivalMs, delayMs } = estimate;
   return [(arrivalMs - Date.parse(at(0))) / 60_000, delayMs / 60_000];
 }
 
@@ -30,4 +37,31 @@ it("moves the end of the trip by the delay of its last vehicle", () => {
 it("keeps the planned end of a walk, and of a ride that nothing is known about", () => {
   expect(arrival([{ endTime: at(25) }])).toEqual([25, 0]);
   expect(arrival([{ ...ride, endTime: "" }])).toEqual([25, 0]);
+});
+
+it("withholds the estimate for a cancelled ride only while the rider still needs it", () => {
+  const cancelled = { ...ride, cancelled: true };
+  const riding = { currentLegIndex: 1, phase: "riding" } as const;
+  expect(arrival([cancelled, ride])).toBeNull();
+  expect(arrival([ride, cancelled], [], riding)).toBeNull();
+  expect(arrival([cancelled, ride], [], riding)).toEqual([25, 0]);
+  expect(arrival([ride, { ...cancelled, interlineWithPrevious: true }])).toBeNull();
+});
+
+it("needs the boarding stop until on board and the alighting stop until off", () => {
+  const leg = { ...ride, tripId: "s1", from: { stopId: "a" }, to: { stopId: "b" } };
+  const skip = (id: string) => ({
+    ...late,
+    stops: late.stops.map((stop) => ({ ...stop, canceled: stop.stopId === id })),
+  });
+  const riding = { currentLegIndex: 0, phase: "riding" } as const;
+  expect(arrival([leg], [skip("a")])).toBeNull();
+  expect(arrival([leg], [skip("a")], riding)).toEqual([28, 3]);
+  expect(arrival([leg], [skip("b")], riding)).toBeNull();
+  expect(arrival([leg], [{ ...skip("b"), capturedAtMs: Date.parse(at(4)) }])).toEqual([25, 0]);
+  // A through train can skip the point where its number changes.
+  const onward = { ...leg, tripId: "s2", interlineWithPrevious: true };
+  expect(arrival([leg, onward], [skip("b"), { ...skip("a"), tripId: "s2", legIndex: 1 }])).toEqual([
+    28, 3,
+  ]);
 });

@@ -12,8 +12,8 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { ArrivalSharedSign } from "./ShareArrival";
 
 interface Props {
-  durationRemaining: number;
-  etaEpochMs: number;
+  durationRemaining: number | null;
+  etaEpochMs: number | null;
   onEnd: () => void;
   /** Distance remaining; omit for transit, which has no single trip distance. */
   distanceRemaining?: number;
@@ -55,7 +55,7 @@ export function NavBottomBar({
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   // Just the arrival time — no "ETA"/"Ankunft" label, to keep the bar terse.
-  const etaTime = fmt.time(etaEpochMs);
+  const etaTime = etaEpochMs === null ? null : fmt.time(etaEpochMs);
   const secondaryLine = secondary ?? (
     <>
       {distanceRemaining != null && (
@@ -81,12 +81,18 @@ export function NavBottomBar({
         role="status"
         aria-live="polite"
       >
-        <Typography component="p" variant="h5">
-          {formatDuration(durationRemaining, locale)}
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>
-          {secondaryLine}
-        </Typography>
+        {durationRemaining === null ? (
+          <Typography variant="subtitle1">{t("timeUnknown")}</Typography>
+        ) : (
+          <>
+            <Typography component="p" variant="h5">
+              {formatDuration(durationRemaining, locale)}
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>
+              {secondaryLine}
+            </Typography>
+          </>
+        )}
       </Box>
       <Box sx={{ flex: "1 1 0", display: "flex", justifyContent: "flex-end", gap: 1 }}>
         {onSearch && (

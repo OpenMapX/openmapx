@@ -4,6 +4,7 @@ import {
   type NativeSnapshot,
   parseMobileSession,
   type TransitFullSnapshot,
+  type TransitPhase,
 } from "@openmapx/core/navigation";
 import {
   type ApiClient,
@@ -579,6 +580,51 @@ describe("a shared trip", () => {
     await trip.drive(10);
   }
 
+  it("shares the position without an arrival time when a train ahead is cancelled", async () => {
+    trip = memoryTrip();
+    const start = transitStartPackageFixture();
+    start.itinerary.legs = start.itinerary.legs.map((leg) =>
+      leg.mode === "rail" ? { ...leg, cancelled: true } : leg,
+    );
+    await trip.begin(start);
+    await trip.drive(10);
+    await share();
+    expect(trip.told.at(-1)?.progress).toMatchObject({
+      status: "active",
+      mode: "transit",
+      position: expect.any(Object),
+      arrivalAt: null,
+    });
+  });
+
+  async function trainAction(type: "board" | "alight" | "undo", expectedPhase: TransitPhase) {
+    const reply = await trip.command("transit.action", {
+      actionId: type,
+      itineraryFingerprint: FIXTURE_FINGERPRINT,
+      expectedPhase,
+      type,
+      legIndex: 1,
+    });
+    expect(reply.type).toBe("session.updated");
+  }
+
+  it("withdraws the shared estimate after getting off elsewhere and restores it on undo", async () => {
+    // The test position is far from the planned stop.
+    await onTheTrain();
+    await share();
+    await trainAction("board", "walking");
+    await trainAction("alight", "riding");
+    await trip.elapse(20_000);
+    await trainAction("undo", "walking");
+    await trip.elapse(20_000);
+    const time = new Date(transitStartPackageFixture().itinerary.endTime).toISOString();
+    expect(trip.told.map(({ progress }) => progress)).toMatchObject([
+      { status: "active", arrivalAt: time },
+      { status: "active", arrivalAt: null },
+      { status: "active", arrivalAt: time },
+    ]);
+  });
+
   it("tells where it is at once and then every 20 seconds", async () => {
     await onTheRoad();
     const reply = await share();
@@ -677,20 +723,9 @@ describe("a shared trip", () => {
       locations: [{ coords: { longitude, latitude, accuracy: 5 }, timestamp: trip.clock.now() }],
     });
     await share();
-    for (const [type, expectedPhase] of [
-      ["board", "walking"],
-      ["alight", "riding"],
-      ["undo", "arrived"],
-    ] as const) {
-      const reply = await trip.command("transit.action", {
-        actionId: type,
-        itineraryFingerprint: FIXTURE_FINGERPRINT,
-        expectedPhase,
-        type,
-        legIndex: 1,
-      });
-      expect(reply.type).toBe("session.updated");
-    }
+    await trainAction("board", "walking");
+    await trainAction("alight", "riding");
+    await trainAction("undo", "arrived");
     expect(statuses()).toEqual(["active", "arrived", "active"]);
     const revisions = trip.told.map(({ revision }) => revision);
     expect(revisions).toEqual([...revisions].sort((x, y) => x - y));
@@ -701,14 +736,9 @@ describe("a shared trip", () => {
     const { itinerary, ...rest } = transitStartPackageFixture();
     await trip.begin({ ...rest, itinerary: { ...itinerary, legs: itinerary.legs.slice(0, 2) } });
     await share();
-    for (const [type, expectedPhase] of [
-      ["board", "walking"],
-      ["alight", "riding"],
-      ["undo", "arrived"],
-    ] as const) {
-      const action = { actionId: type, itineraryFingerprint: FIXTURE_FINGERPRINT, expectedPhase };
-      await trip.command("transit.action", { ...action, type, legIndex: 1 });
-    }
+    await trainAction("board", "walking");
+    await trainAction("alight", "riding");
+    await trainAction("undo", "arrived");
     // Again after a while, because one update can get lost.
     trip.clock.advance(20_000);
     await trip.command("settings.update", { voiceEnabled: false });
