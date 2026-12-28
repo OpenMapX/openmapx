@@ -1,6 +1,7 @@
 import { creditLicensing, escapeHtml, safeHref } from "@openmapx/core";
 import type { AttributionPresentation } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { contributorKey } from "@openmapx/mobility-core/contributors";
 
 import { DISPLAY_LICENSE_SCOPES, formatLicensing } from "@openmapx/mobility-core/licensing";
 
@@ -22,13 +23,6 @@ export function linkPlainNotice(entry: AttributionPresentation): AttributionPres
     ...entry,
     visibleHtml: `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${visibleHtml}</a>`,
   };
-}
-
-/** The external credit URL when safe to follow, or the in-app licenses anchor. */
-export function creditHref(attr: Attribution): { href: string; external: boolean } {
-  const external = safeHref(attr.url);
-  if (external) return { href: external, external: true };
-  return { href: `/licenses#source-${encodeURIComponent(attr.sourceId)}`, external: false };
 }
 
 /**
@@ -53,13 +47,25 @@ export function creditLabel(attr: Attribution): string {
   return text && text.length <= MAX_CHIP_LICENSE_LENGTH ? `${attr.name}, ${text}` : attr.name;
 }
 
+// Two renderings of the same datum (for example a mode's duration and
+// its result) may credit it once, but only with the complete captured record.
+export function receiptKey(receipt: Attribution) {
+  return JSON.stringify([contributorKey(receipt), receipt.retrievedAt]);
+}
+
+export function additionalCredits(items: Attribution[], displayed: readonly Attribution[] = []) {
+  if (!displayed.length) return items;
+  const covered = new Set(displayed.map(receiptKey));
+  return items.filter((item) => !covered.has(receiptKey(item)));
+}
+
 /** Collapse identical displayed receipts, preserving every distinct required notice. */
 export function dedupeCreditsForDisplay(attributions: readonly Attribution[]): Attribution[] {
   const seen = new Set<string>();
   return attributions.filter((receipt) => {
     if (!receipt?.sourceId) return false;
     // Resolve every distinct supplier and timestamp before merging visible notices.
-    const key = JSON.stringify(receipt);
+    const key = receiptKey(receipt);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

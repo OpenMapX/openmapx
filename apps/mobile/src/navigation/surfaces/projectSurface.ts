@@ -3,6 +3,7 @@ import {
   formatMeasurementDistance,
   type MobileNavigationSession,
   REROUTE_UPDATE_REQUIRED,
+  skippedRideStop,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
 import { SURFACE_FRESH_MS, type SurfaceModel, surfaceCopy, surfaceText } from "./surfaceModel";
@@ -115,6 +116,14 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
+    if (tick.phase === "waiting-to-board" || tick.phase === "riding") {
+      const skipped = skippedRideStop({ legs }, tick.currentLegIndex, captures, tick.phase);
+      if (leg.cancelled || skipped) {
+        instruction = skipped ? `${copy.skipped}: ${surfaceText(skipped.stop)}` : copy.cancelled;
+        eventAtMs = null;
+        detail = "";
+      }
+    }
     if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
     else if (shareUpdate) detail = shareUpdate;

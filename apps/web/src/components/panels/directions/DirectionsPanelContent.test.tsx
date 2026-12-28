@@ -174,8 +174,17 @@ vi.mock("@/components/panels/directions/TransitRouteView", () => ({
     );
   },
   LegRemarks: () => null,
-  LiveStopTime: ({ time }: { time: { scheduledAt?: string; expectedAt?: string } }) => (
-    <span>{time.expectedAt ?? time.scheduledAt}</span>
+  LiveStopRow: ({
+    time,
+    children,
+  }: {
+    children: React.ReactNode;
+    time: { scheduledAt?: string; expectedAt?: string };
+  }) => (
+    <>
+      {children}
+      <span>{time.expectedAt ?? time.scheduledAt}</span>
+    </>
   ),
   TransitEmissionsBadge: () => null,
   TransitLiveBadge: () => null,

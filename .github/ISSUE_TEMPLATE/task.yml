@@ -1,14 +1,12 @@
-name: 🛠️ Task
-description: Track maintenance, an investigation or technical work
+name: Task
+description: Propose maintenance, an investigation or other technical work.
 type: Task
 labels: [needs-triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this form for maintenance or an investigation. For bugs, new features or providers, use the corresponding form.
-        Link [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue) and describe what is known.
-        Maintainers refine the scope, acceptance criteria and estimates during triage; you do not need an implementation plan.
+        Use this form for maintenance or an investigation. Link any [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue) and describe what you know. Maintainers can refine the scope, acceptance criteria and estimates during triage. Leave out credentials and personal data.
   - type: textarea
     id: objective
     attributes:
@@ -25,7 +23,7 @@ body:
     id: completion-criteria
     attributes:
       label: What would show that this is complete?
-      description: Suggest an observable result or a way to check it. For an investigation, list the questions to answer; maintainers can refine this.
+      description: Suggest an observable result or a way to check it. For an investigation, list the questions to answer.
     validations:
       required: true
   - type: textarea

@@ -46,7 +46,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import {
   LegRemarks,
-  LiveStopTime,
+  LiveStopRow,
   TransitLiveBadge,
 } from "@/components/panels/directions/TransitRouteView";
 import { TransitTransferSummary } from "@/components/panels/directions/TransitTransferSummary";
@@ -61,6 +61,7 @@ import { ClickableRow } from "@/components/ui/ClickableRow";
 import { RailDot, type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { additionalCredits } from "@/lib/attributionCredits";
 import { trainLabel } from "@/lib/trainLabel";
 import { legTransitTime } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
@@ -91,8 +92,7 @@ function isPerLegRedundant(
 ): boolean {
   if (!legAttrs || legAttrs.length === 0) return true;
   if (!tripAttrs || (!consolidated && legAttrs.length !== tripAttrs.length)) return false;
-  const trip = new Set(tripAttrs.map(contributorKey));
-  return legAttrs.every((a) => trip.has(contributorKey(a)));
+  return additionalCredits(legAttrs, tripAttrs).length === 0;
 }
 
 function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripItinerary }) {
@@ -388,11 +388,6 @@ export function TransitLegTimeline({
   const fmt = useDateTimeFormat();
   const liveTrip = (tripId: string | undefined) => (live ? tripId : undefined);
   const legs = itinerary.legs;
-  const skipped = (
-    <Typography variant="caption" sx={{ color: "error.main", fontWeight: 600 }}>
-      {tn("stopSkipped")}
-    </Typography>
-  );
 
   return (
     <Box sx={{ pr: 2, py: 0.5 }}>
@@ -422,7 +417,7 @@ export function TransitLegTimeline({
           // biome-ignore lint/suspicious/noArrayIndexKey: legs have no stable id
           <Box key={i}>
             {/* Departure point */}
-            <TimelineRow
+            <LiveStopRow
               above={
                 previous?.route && leg.route && nextTransferFor(legs, i - 1)
                   ? INTERCHANGE
@@ -431,20 +426,12 @@ export function TransitLegTimeline({
               below={segment}
               divider={i > fromLegIndex}
               node={pointNode(previous, leg, i === 0 && !leg.from.stopId)}
-              time={
-                startPlatform?.skipped ? (
-                  skipped
-                ) : (
-                  <LiveStopTime
-                    time={legTransitTime(leg)}
-                    event={isWalk && i > 0 ? "arrival" : "departure"}
-                    tripId={liveTrip(!isWalk ? leg.tripId : legs[i - 1]?.tripId)}
-                    stopId={leg.from.stopId}
-                    location={leg.from}
-                    emphasis
-                  />
-                )
-              }
+              skipped={startPlatform?.skipped}
+              time={legTransitTime(leg)}
+              event={isWalk && i > 0 ? "arrival" : "departure"}
+              tripId={liveTrip(!isWalk ? leg.tripId : legs[i - 1]?.tripId)}
+              stopId={leg.from.stopId}
+              location={leg.from}
             >
               <StopRow onClick={onStopClick && (() => onStopClick(leg.from))}>
                 <PointName
@@ -457,7 +444,7 @@ export function TransitLegTimeline({
                   level={!isWalk ? leg.from.level : undefined}
                 />
               </StopRow>
-            </TimelineRow>
+            </LiveStopRow>
             {/* How the leg is travelled */}
             <TimelineRow
               through={segment}
@@ -628,9 +615,7 @@ export function TransitLegTimeline({
                 </Box>
               )}
               {!isPerLegRedundant(legCredits, selectedAttributions, consolidated) && (
-                <Box sx={{ mt: 0.5 }}>
-                  <AttributionStrip attributions={legCredits} variant="inline" />
-                </Box>
+                <AttributionStrip attributions={legCredits} variant="inline" />
               )}
               <LegStatusDetails leg={leg} itinerary={itinerary} />
             </TimelineRow>
@@ -656,24 +641,16 @@ export function TransitLegTimeline({
             )}
             {/* Arrival at the trip's end */}
             {i === legs.length - 1 && (
-              <TimelineRow
+              <LiveStopRow
                 above={segment}
                 divider
                 node={<DestinationNode />}
-                time={
-                  endPlatform?.skipped ? (
-                    skipped
-                  ) : (
-                    <LiveStopTime
-                      time={legTransitTime(leg, "arrival")}
-                      event="arrival"
-                      tripId={liveTrip(!isWalk ? leg.tripId : undefined)}
-                      stopId={leg.to.stopId}
-                      location={leg.to}
-                      emphasis
-                    />
-                  )
-                }
+                skipped={endPlatform?.skipped}
+                time={legTransitTime(leg, "arrival")}
+                event="arrival"
+                tripId={liveTrip(!isWalk ? leg.tripId : undefined)}
+                stopId={leg.to.stopId}
+                location={leg.to}
               >
                 <StopRow onClick={onStopClick && (() => onStopClick(leg.to))}>
                   <PointName
@@ -682,7 +659,7 @@ export function TransitLegTimeline({
                     level={!isWalk ? leg.to.level : undefined}
                   />
                 </StopRow>
-              </TimelineRow>
+              </LiveStopRow>
             )}
           </Box>
         );

@@ -363,6 +363,11 @@ describe("alighting alerts through the Expo scheduler", () => {
     await context.reconcile();
     expect(context.held.size).toBe(0);
     expect(await context.rows()).toEqual([]);
+    await context.update((session) => {
+      session.payload.startPackage.itinerary.refreshedAt = new Date(NOW + 60_000).toISOString();
+    });
+    await context.reconcile();
+    expect(context.held.size).toBe(0);
     await skipStop(false);
     await context.reconcile();
     expect(context.held.has(first.alertId)).toBe(true);

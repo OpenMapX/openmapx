@@ -9,6 +9,7 @@ import {
   type TransitTickState,
   transitAlightPrompt,
   transitRidePrompt,
+  upcomingSkippedRide,
   type VoiceCue,
 } from "@openmapx/core/navigation";
 import {
@@ -268,16 +269,37 @@ function newsEffect(
 /** The alerts that change what the rider does, and are therefore spoken. */
 const SPOKEN_SEVERITIES: ReadonlySet<string> = new Set(["critical", "severe"]);
 
-/**
- * The news about the rest of the trip: a ride that is cancelled, else the line
- * with the most severe alert, whose text is on the screen.
- */
+/** Give advance warning without interrupting the instruction for the current leg. */
+export function transitUpcomingSkipCueEffect(
+  session: TransitMobileSession,
+  currentLegIndex: number,
+) {
+  const { itinerary, captures } = session.payload.startPackage;
+  const skipped = upcomingSkippedRide(
+    itinerary as unknown as TripItinerary,
+    captures,
+    currentLegIndex,
+  );
+  const line = boundedName(skipped?.line);
+  const stop = boundedName(skipped?.stop);
+  if (!skipped || !line || !stop) return null;
+  return cueEffect(
+    session,
+    `upcoming-skip:${skipped.legIndex}:${skipped.event}`,
+    { kind: "skipped", line, stop },
+    { wait: true },
+  );
+}
+
+/** A cancellation, a skipped stop ahead, or the most severe alert on the screen. */
 export function transitAlertCueEffect(
   session: TransitMobileSession,
   currentLegIndex: number,
 ): TransitCueEffect | null {
   const legs = legsOf(session);
   const cancelled = legs.slice(currentLegIndex).find((leg) => leg.route && leg.cancelled);
+  const skipped = !cancelled && transitUpcomingSkipCueEffect(session, currentLegIndex);
+  if (skipped && !session.cueLedger.spoken.includes(skipped.cueId)) return skipped;
   const disrupted = cancelled
     ? undefined
     : collectActiveAlerts(legs, currentLegIndex).find(

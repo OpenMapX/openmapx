@@ -194,7 +194,7 @@ export function TransitItineraryDetails({
   );
   const lowestCo2 = lowestCo2Grams(transit.itineraries);
   return (
-    <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>
+    <AttributionDetailsGroup shareNotices="journey" placement="footer" label={tc("dataSources")}>
       <TransitDetailsView
         itinerary={itinerary}
         freshness={transit.freshnessByItinerary.get(itinerary)}
