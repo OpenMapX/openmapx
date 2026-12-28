@@ -237,3 +237,112 @@ it("localizes standalone map labels and updates live when showLocalScript toggle
   view.unmount();
   useSettingsStore.setState({ showLocalScript: true });
 });
+
+it("names the points, credits a drawn name and follows a choice made in the list", async () => {
+  vi.useFakeTimers();
+  const nameSource = { sourceId: "name", name: "Name supplier" };
+  const points = [
+    { lat: 38.69, lng: -9.21, name: "Torre de Belém", fieldContributors: { name: [nameSource] } },
+    { lat: 38.71, lng: -9.13 },
+  ];
+  const onSelectPoint = vi.fn();
+  const view = render(<SharedMapView points={points} onSelectPoint={onSelectPoint} />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  act(() => fake.emit("load"));
+  const properties = () =>
+    (
+      fake.state.sources.get("shared-points-source")?.data as GeoJSON.FeatureCollection
+    ).features.map((feature) => feature.properties);
+  expect(properties()).toMatchObject([
+    { index: 0, name: "Torre de Belém", selected: false },
+    { index: 1, name: "", selected: false },
+  ]);
+
+  fake.setRenderedFeatures("shared-point-names-layer", [
+    {
+      layer: {
+        id: "shared-point-names-layer",
+        type: "symbol",
+        layout: { "text-field": "Torre de Belém" },
+      },
+      properties: properties()[0],
+    },
+  ] as unknown as MapGeoJSONFeature[]);
+  act(() => {
+    fake.emit("render");
+    vi.advanceTimersByTime(250);
+  });
+  expect(screen.getByTestId("credits")).toHaveTextContent("Name supplier");
+
+  const at = { point: { x: 10, y: 10 } };
+  act(() => fake.emit("mousemove", at));
+  expect(fake.state.canvas.style.cursor).toBe("pointer");
+  act(() => fake.emit("click", at));
+  expect(onSelectPoint).toHaveBeenCalledExactlyOnceWith(0);
+
+  const cameraMoves = () => fake.state.cameraTransitions.length;
+  const before = cameraMoves();
+  view.rerender(<SharedMapView points={points} selection={{ index: 0, from: "map" }} />);
+  expect(properties()).toMatchObject([{ selected: true }, { selected: false }]);
+  expect(cameraMoves()).toBe(before);
+
+  const chosen = { index: 1, from: "list" } as const;
+  view.rerender(<SharedMapView points={points} selection={chosen} />);
+  expect(properties()).toMatchObject([{ selected: false }, { selected: true }]);
+  expect(fake.state.cameraTransitions.slice(before)).toEqual([
+    { method: "flyTo", options: { center: [-9.13, 38.71], zoom: 15 }, eventData: undefined },
+  ]);
+
+  // Without a list to point to, as for a shared route, a point is not a target.
+  act(() => fake.emit("mousemove", at));
+  expect(fake.state.canvas.style.cursor).toBe("");
+  act(() => fake.emit("click", at));
+  expect(onSelectPoint).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(fake.state.handlers.get("click")?.size ?? 0).toBe(0);
+});
+
+it("takes the nearest of close points for a tap beside them", async () => {
+  fake = createFakeMap({ project: ([lng, lat]) => ({ x: lng, y: lat }) });
+  const onSelectPoint = vi.fn();
+  const view = render(
+    <SharedMapView
+      points={[
+        { lng: 100, lat: 50 },
+        { lng: 116, lat: 50 },
+      ]}
+      onSelectPoint={onSelectPoint}
+    />,
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  act(() => fake.emit("load"));
+  for (const x of [106, 111, 126, 135]) {
+    act(() => fake.emit("click", { point: { x, y: 55 } }));
+  }
+  expect(onSelectPoint.mock.calls).toEqual([[0], [1], [1]]);
+  view.unmount();
+});
+
+it("shows a place chosen while the map was loading, and fits a list into a low map", async () => {
+  fake = createFakeMap({ containerWidth: 568, containerHeight: 120 });
+  const points = [
+    { lat: 50, lng: 8 },
+    { lat: 51, lng: 9 },
+  ];
+  const view = render(<SharedMapView points={points} selection={{ index: 1, from: "list" }} />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(fake.state.cameraTransitions).toMatchObject([
+    { method: "fitBounds", options: { padding: 30 } },
+    { method: "flyTo", options: { center: [9, 51] } },
+  ]);
+  view.unmount();
+});
