@@ -46,3 +46,11 @@ it("maps successful real SDK responses", async () => {
     legs: expect.any(Array),
   });
 });
+it("still tells after a refresh that no ride confirms the bike", async () => {
+  const f = fixture();
+  f.fetch.mockImplementation(async () => Response.json(itinerary));
+  const required = (requireBikeTransport: boolean) =>
+    refreshTrip(f.instance, "bound-id", { requireBikeTransport });
+  expect((await required(true))?.invalidRequirements).toEqual(["bikeTransport"]);
+  expect((await required(false))?.invalidRequirements).toBeUndefined();
+});

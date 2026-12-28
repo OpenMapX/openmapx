@@ -146,7 +146,6 @@ describe("TRANSIT_ACCESS_MOTIS_MODES", () => {
   it("own bike never enables unconstrained rental access", () => {
     expect(TRANSIT_ACCESS_MOTIS_MODES.bike).toEqual({
       preTransitModes: ["BIKE"],
-      postTransitModes: ["BIKE"],
       directModes: ["BIKE"],
     });
   });
@@ -160,7 +159,6 @@ describe("TRANSIT_ACCESS_MOTIS_MODES", () => {
   it("car uses CAR_PARKING for access (park-and-ride) and CAR for direct", () => {
     expect(TRANSIT_ACCESS_MOTIS_MODES.car).toEqual({
       preTransitModes: ["CAR_PARKING"],
-      postTransitModes: ["CAR_PARKING"],
       directModes: ["CAR"],
     });
   });
