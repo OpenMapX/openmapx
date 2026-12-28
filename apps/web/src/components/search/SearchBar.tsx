@@ -53,7 +53,7 @@ import type { NlpSubmissionContext, SearchBarSurface } from "./searchSubmission"
 import { useSearchSubmission } from "./useSearchSubmission";
 import { useSuggestionRows } from "./useSuggestionRows";
 import { searchTextOf } from "./useTypedPoint";
-import { VoiceSearchButton } from "./VoiceSearchButton";
+import { VoiceSearchButton, type VoiceSearchHandle } from "./VoiceSearchButton";
 
 export type { SearchBarSurface } from "./searchSubmission";
 
@@ -103,9 +103,14 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   });
   const { nlp } = submission;
   const pendingStop = useRef<{ request: typeof stopSearch; query: string } | null>(null);
-  const cancelSubmission = () => {
+  const voice = useRef<VoiceSearchHandle>(null);
+  const cancelLookup = () => {
     pendingStop.current = null;
     submission.cancelSubmission();
+  };
+  const cancelSubmission = () => {
+    voice.current?.cancel();
+    cancelLookup();
   };
   const { cancelBlur, handleBlur } = useDelayedBlur(() => {
     pendingStop.current = null;
@@ -199,7 +204,8 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   };
 
   const handleVoiceResult = (transcript: string, isFinal: boolean) => {
-    cancelSubmission();
+    // An interim result replaces the lookup but still needs the rest of the utterance.
+    cancelLookup();
     setQuery(transcript);
     if (isFinal) submitAfterFlush();
   };
@@ -289,6 +295,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
     if (isComposingRef.current || !q) return;
+    voice.current?.cancel();
     if (nearbyMode && suggestions.offline) return enter.chooseRow(rows[0]);
     if (!stopSearch) return submitSearch(enter);
     if (!settled && !suggestions.syntheticResult) {
@@ -462,7 +469,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
               },
             }}
           />
-          <VoiceSearchButton onResult={handleVoiceResult} />
+          <VoiceSearchButton ref={voice} onResult={handleVoiceResult} />
           <SearchBarTrailing
             fullScreen={fullScreen}
             nearbyMode={nearbyMode}

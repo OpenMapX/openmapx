@@ -4,11 +4,17 @@ import MicIcon from "@mui/icons-material/Mic";
 import Alert from "@mui/material/Alert";
 import IconButton from "@mui/material/IconButton";
 import { useTranslations } from "next-intl";
+import { type Ref, useImperativeHandle } from "react";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { shellFeatureBoundary } from "@/lib/mobile/mobileShellEnvironment";
 import { useVoiceSearch } from "./useVoiceSearch";
 
+export interface VoiceSearchHandle {
+  cancel(): void;
+}
+
 export interface VoiceSearchButtonProps {
+  ref?: Ref<VoiceSearchHandle>;
   /**
    * Called as dictation produces text. `isFinal` marks the terminal result of
    * an utterance — the caller typically fills the query on every call and
@@ -25,14 +31,19 @@ export interface VoiceSearchButtonProps {
  * server — which has no `window` — and avoids a hydration mismatch; the button
  * appears immediately after mount). Dictation is reported through `onResult`.
  */
-export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
+export function VoiceSearchButton({ onResult, ref }: VoiceSearchButtonProps) {
   const t = useTranslations("search");
   // Browser capture remains forbidden in the shell, even before negotiation.
   const allowBrowserMicrophone = shellFeatureBoundary().microphone;
-  const { available, listening, voiceError, clearVoiceError, toggleVoiceSearch } = useVoiceSearch(
-    onResult,
-    { allowBrowserMicrophone },
-  );
+  const {
+    available,
+    listening,
+    voiceError,
+    clearVoiceError,
+    toggleVoiceSearch,
+    cancelVoiceSearch,
+  } = useVoiceSearch(onResult, { allowBrowserMicrophone });
+  useImperativeHandle(ref, () => ({ cancel: cancelVoiceSearch }));
 
   if (!available) return null;
 

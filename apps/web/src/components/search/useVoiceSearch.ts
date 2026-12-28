@@ -117,8 +117,7 @@ export function useVoiceSearch(
     onResultRef.current = onResult;
   }, [onResult]);
 
-  // Stop still allows a final transcript. Starting another search or leaving
-  // the page revokes it, even while the next microphone request is pending.
+  // Stop still allows a final transcript. Discarding an utterance revokes it.
   const discardBrowserRecognition = useCallback(() => {
     const previous = recognitionRef.current;
     if (!previous) return;
@@ -243,6 +242,13 @@ export function useVoiceSearch(
     }
   }, [listening, startVoiceSearch, inShell, nativeInput]);
 
+  const cancelVoiceSearch = () => {
+    voiceSessionRef.current++;
+    discardBrowserRecognition();
+    nativeInput?.cancel();
+    setListening(false);
+  };
+
   // Stop recognition if the component unmounts mid-listen (and invalidate any
   // in-flight getUserMedia preflight so it can't start recognition after unmount).
   useEffect(
@@ -259,5 +265,6 @@ export function useVoiceSearch(
     voiceError,
     clearVoiceError: () => setVoiceError(null),
     toggleVoiceSearch,
+    cancelVoiceSearch,
   };
 }
