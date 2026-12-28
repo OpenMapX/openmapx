@@ -131,11 +131,6 @@
       "dataSent": "Keine Nutzerdaten (Netzwerkindex mit Feldfilter); Stationsdaten pro Netzwerk über Netzwerk-URL",
       "dataReceived": "Stationsstandorte, verfügbare Fahrräder, freie Stellplätze, Netzwerk-Metadaten"
     },
-    "donkey": {
-      "purpose": "Fahrrad- und E-Bike-Hub-Standorte und Verfügbarkeit in europäischen Städten",
-      "dataSent": "Begrenzungsrahmen-Koordinaten (Breitengrad/Längengrad-Paare der oberen rechten und unteren linken Ecke)",
-      "dataReceived": "Hub-Standorte, verfügbare Fahrräder/E-Bikes/E-Scooter, Radius"
-    },
     "nextbike": {
       "purpose": "Bikesharing-Stationsstandorte und Verfügbarkeit weltweit",
       "dataSent": "Keine Nutzerdaten (ruft den gesamten globalen Datensatz ab)",
