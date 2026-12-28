@@ -105,6 +105,27 @@ describe("provider evidence normalization", () => {
     });
   });
 
+  it("does not use an earlier sample in place of a missing forecast value", () => {
+    const [pm25] = providerEvidence().series;
+    if (!pm25) throw new Error("fixture series missing");
+    const pm10 = {
+      ...pm25,
+      seriesId: "series-2",
+      pollutant: "pm10" as const,
+      samples: pm25.samples.slice(1).map((sample) => ({ ...sample, value: 500 })),
+    };
+    const { evidence } = normalizeProviderEvidence(
+      providerEvidence({ observedAt: null, forecastFor: evaluatedAt, series: [pm25, pm10] }),
+      {
+        targetAt: evaluatedAt,
+        mode: "forecast",
+        localStandardId: "eu-eea-current",
+        comparisonStandardId: null,
+      },
+    );
+    expect(evidence).toMatchObject({ pollutants: [{ pollutant: "pm25" }], indices: [] });
+  });
+
   it("retains provider-native indices as unverified methods with no official standard id", () => {
     const native = providerEvidence({
       basis: "model",

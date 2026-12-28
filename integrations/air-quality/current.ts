@@ -299,15 +299,11 @@ export function createCurrentService(ctx: HostIntegrationContext) {
     const preflight = await orchestrator.preflight("current", point);
     const key = canonicalPointCacheKey({
       mode: "current",
-      latitude: query.latitude,
-      longitude: query.longitude,
+      queryHash: query.queryHash,
       localStandardId: initialJurisdiction.localStandardId,
       localStandardRevision: initialResolution?.ok ? initialResolution.resolvedRevision : null,
-      comparisonStandardId: query.comparisonStandard ?? null,
-      queryBinding: query.queryHash,
-      providersCandidate: preflight.providersCandidate,
       providersPolicyExcluded: preflight.providersPolicyExcluded,
-      providerPriorities: preflight.providerPriorities,
+      providerOrigins: preflight.providerOrigins,
     });
     const cached = await readCanonicalPointCache<AirQualityCurrentResponse>(
       ctx.upstreamRuntime,

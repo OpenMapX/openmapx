@@ -1,14 +1,16 @@
 import {
   createMockIntegrationContext,
   fakeHttpClient,
+  httpStatus,
 } from "@openmapx/integration-framework/testing";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryUpstreamRuntime } from "../overlay-air-quality/test-helpers.js";
 
 import { createOpenMeteoAirQualityProvider, OpenMeteoProviderError } from "./provider.js";
 
-function response() {
-  const time = Array.from({ length: 27 }, (_, index) =>
-    new Date(Date.parse("2026-08-29T12:00:00Z") + index * 3_600_000).toISOString().slice(0, 16),
+function response(firstHour = "2026-08-29T12:00:00Z", length = 27) {
+  const time = Array.from({ length }, (_, index) =>
+    new Date(Date.parse(firstHour) + index * 3_600_000).toISOString().slice(0, 16),
   );
   const values = time.map((_, index) => 10 + index / 10);
   const units = {
@@ -62,6 +64,8 @@ function response() {
 const attribution =
   '<a href="https://open-meteo.com/">Open-Meteo</a> and CAMS ENSEMBLE data providers';
 const call = { signal: new AbortController().signal, deadlineAt: Date.now() + 3_000 };
+
+afterEach(() => vi.useRealTimers());
 
 describe("Open-Meteo modeled air-quality provider", () => {
   it("preserves CAMS grid provenance and keeps native AQIs unverified", async () => {
@@ -135,6 +139,60 @@ describe("Open-Meteo modeled air-quality provider", () => {
           Date.parse(validUntil ?? "") - Date.parse(forecastFor ?? "") === 3_600_000,
       ),
     ).toBe(true);
+  });
+
+  it("still covers the requested window when it reuses an earlier answer", async () => {
+    vi.useFakeTimers();
+    let down = false;
+    // As upstream does, count the hours from the current full hour.
+    const http = fakeHttpClient(({ options }) => {
+      if (down) return httpStatus(503);
+      const { past_hours: past, forecast_hours: ahead } = options?.params as Record<string, number>;
+      const hour = Math.floor(Date.now() / 3_600_000) - (past ?? 0);
+      return response(new Date(hour * 3_600_000).toISOString(), (past ?? 0) + (ahead ?? 0));
+    });
+    const provider = createOpenMeteoAirQualityProvider(
+      Object.assign(createMockIntegrationContext({ http }), {
+        upstreamRuntime: new MemoryUpstreamRuntime(),
+      }),
+    );
+    const startsAt = async (evaluatedAt: string) => {
+      vi.setSystemTime(evaluatedAt);
+      const result = await provider.getForecast?.(
+        { latitude: 52.52, longitude: 13.4, evaluatedAt, hours: 3 },
+        call,
+      );
+      return result?.map(({ forecastFor }) => forecastFor?.slice(11, 16));
+    };
+
+    expect(await startsAt("2026-08-30T11:59:00.000Z")).toEqual(["12:00", "13:00", "14:00"]);
+    expect(await startsAt("2026-08-30T12:01:00.000Z")).toEqual(["13:00", "14:00", "15:00"]);
+    expect(http.calls).toHaveLength(1);
+    down = true;
+    expect(await startsAt("2026-08-30T17:58:00.000Z")).toEqual(["18:00", "19:00", "20:00"]);
+  });
+
+  it("leaves out an hour without any pollutant value", async () => {
+    const data = response();
+    const until = (hour: string) =>
+      data.hourly.time.map((time) => (time.slice(0, 13) <= `2026-08-30T${hour}` ? 10 : null));
+    const others = Object.keys(data.hourly).filter((field) => field !== "time" && field !== "pm10");
+    const hourly = {
+      ...data.hourly,
+      ...Object.fromEntries(others.map((field) => [field, until("13")])),
+      pm10: until("12"),
+    };
+    const ctx = createMockIntegrationContext({
+      http: fakeHttpClient({ "air-quality": { ...data, hourly } }),
+    });
+    const result = await createOpenMeteoAirQualityProvider(ctx).getForecast?.(
+      { latitude: 52.52, longitude: 13.4, evaluatedAt: "2026-08-30T12:00:00.000Z", hours: 3 },
+      call,
+    );
+    expect(result?.map(({ forecastFor }) => forecastFor)).toEqual([
+      "2026-08-30T12:00:00.000Z",
+      "2026-08-30T13:00:00.000Z",
+    ]);
   });
 
   it.each(["array length", "undocumented unit"])("rejects invalid %s", async (kind) => {
