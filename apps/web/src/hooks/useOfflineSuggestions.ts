@@ -43,10 +43,7 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     await refreshOfflinePackageRuntime();
     const names = await openOfflineNames();
     if (signal.aborted) return;
-    if (names !== index) {
-      setIndex(names);
-      update({ kind: "opening" });
-    }
+    setIndex(names);
     if (!names) return update({ kind: "no-areas" });
     const complete = await names.prepare(proximity, {
       signal,
@@ -59,7 +56,13 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const next = () => setVisit((count) => count + 1);
+    const next = () => {
+      // The resolver can gain areas without changing identity. Don't search
+      // the previous index under the new visit's key while it refreshes.
+      setIndex(undefined);
+      setStatus({ kind: "opening" });
+      setVisit((count) => count + 1);
+    };
     const stop = onOfflineAreaVisit(next);
     return () => {
       stop();
