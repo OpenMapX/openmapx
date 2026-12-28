@@ -17,11 +17,11 @@ import {
   worstSupport,
 } from "@openmapx/core";
 import type { Route, RoutingOptions } from "@openmapx/provider-kit/routing";
+import { wordStopArrivals } from "./arrival-wording.js";
 import { captureRoutingResult, type ResolvedProvider } from "./orchestrator.js";
 import { routingChainError } from "./provider-admission.js";
 import { concatenateRoutes } from "./route-concat.js";
 import type { ParsedScheduleRequest } from "./schedule-request.js";
-import { wordStopArrivals } from "./stop-arrivals.js";
 
 /** No provider can honour every semantic this request needs. */
 export class NoScheduleProviderError extends Error {

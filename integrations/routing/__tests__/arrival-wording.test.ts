@@ -7,10 +7,10 @@ import type {
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
 import { describe, expect, it } from "vitest";
+import { wordStopArrivals } from "../arrival-wording.js";
 import { createRoutingOrchestrator } from "../orchestrator.js";
 import { runSchedulePlan } from "../schedule-plan.js";
 import { parseScheduleRequest } from "../schedule-request.js";
-import { wordStopArrivals } from "../stop-arrivals.js";
 
 const WAYPOINTS: [number, number][] = [
   [6.96, 50.94],
