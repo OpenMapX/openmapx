@@ -114,14 +114,19 @@ describe("AttributionStrip", () => {
     expect(markup).toContain('href="https://other.example"');
   });
 
-  it("keeps a source without a URL in local details instead of linking to software licences", () => {
-    const { container } = render(
-      <AttributionStrip provenanceDisplay="chips" attributions={[tfl]} />,
-    );
-    expect(container.querySelector("a")).toBeNull();
-    fireEvent.click(screen.getByRole("button"));
-    expect(screen.getByRole("dialog")).toHaveTextContent("Transport for London");
-  });
+  it.each([undefined, "javascript:alert(1)"])(
+    "keeps a source with URL %s in local details without creating a chip link",
+    (url) => {
+      const { container } = render(
+        <AttributionStrip provenanceDisplay="chips" attributions={[{ ...tfl, url }]} />,
+      );
+      expect(container.querySelector("a")).toBeNull();
+      fireEvent.click(screen.getByRole("button"));
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent("Transport for London");
+      expect(dialog.querySelector('a[href^="javascript:"]')).toBeNull();
+    },
+  );
 
   it("renders plain source credits as linked text with an accessible localized label", () => {
     const markup = renderToStaticMarkup(
