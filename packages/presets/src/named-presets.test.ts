@@ -16,6 +16,9 @@ describe("presetNamed", () => {
     ["rathaus", "amenity/townhall"],
     ["eisdielen", "amenity/ice_cream"],
     ["baumarkte", "shop/doityourself"],
+    // A dish, and no plural of "Burg".
+    ["burger", "amenity/fast_food/burger"],
+    ["chinesisch", "amenity/fast_food/chinese"],
   ])("finds the preset %j names", (phrase, presetId) => {
     expect(presetNamed(phrase)).toBe(presetId);
   });
@@ -31,8 +34,6 @@ describe("presetNamed", () => {
     "room",
     "motorway",
     "fence",
-    // A dish, and no plural of "Burg".
-    "burger",
   ])("finds none for %j", (phrase) => {
     expect(presetNamed(phrase)).toBeUndefined();
   });

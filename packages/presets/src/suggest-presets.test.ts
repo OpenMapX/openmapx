@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestPresets } from "./index";
+import { getPresetById, suggestPresets } from "./index";
 
 describe("suggestPresets", () => {
   it.each([
@@ -11,6 +11,9 @@ describe("suggestPresets", () => {
     ["theatre", "en", "amenity/theatre"],
     ["Psychologin", "de", "healthcare/psychotherapist"],
     ["Spielplätze", "en", "leisure/playground"],
+    ["burgers", "en", "amenity/fast_food/burger"],
+    ["Döner", "de", "amenity/fast_food/kebab"],
+    ["Italiener", "de", "amenity/restaurant/italian"],
   ])("puts the kind of place %s names first (%s)", (query, lang, id) => {
     expect(suggestPresets(query, lang, 5)[0]?.id).toBe(id);
   });
@@ -19,6 +22,21 @@ describe("suggestPresets", () => {
     expect(suggestPresets("eisdiele", "de", 1)).toEqual([
       expect.objectContaining({ matchedOn: "alias", matchedValue: "eisdiele" }),
     ]);
+  });
+
+  it.each([
+    ["pizza", "en", "Pizza"],
+    ["chinesisch", "de", "Chinesisch"],
+  ])("offers %s wherever it is served (%s)", (query, lang, name) => {
+    const [dish] = suggestPresets(query, lang, 5);
+    expect(dish?.name).toBe(name);
+    expect(Object.keys(dish?.tags ?? {})).toEqual(["cuisine"]);
+    expect(getPresetById(dish?.id ?? "")?.tags).toEqual(dish?.tags);
+  });
+
+  it("still finds the restaurants of a cuisine alone", () => {
+    const [restaurant] = suggestPresets("pizza restaurant", "en", 5);
+    expect(restaurant?.tags).toEqual({ amenity: "restaurant", cuisine: "pizza" });
   });
 
   it("leaves out what a category of the app stands for", () => {
