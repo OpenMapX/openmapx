@@ -5203,7 +5203,7 @@
       "templates": {
         "acknowledgement": {
           "subject": "Ihre Datenschutzanfrage ist eingegangen",
-          "description": "Wir haben Ihre Anfrage erhalten. Den aktuellen Status finden Sie nach der Anmeldung in Ihren Kontoeinstellungen."
+          "description": "Wir haben deine Anfrage erhalten. Den aktuellen Status findest du nach der Anmeldung in deinen Kontoeinstellungen."
         },
         "waiting_on_requester": {
           "subject": "Handlungsbedarf bei Ihrer Datenschutzanfrage",
