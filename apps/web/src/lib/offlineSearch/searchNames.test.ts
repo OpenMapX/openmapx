@@ -353,6 +353,42 @@ describe("searchNames", () => {
     expect(await labels("bäckerei schmidt")).toEqual(["Bäckerei Schmidt", "Bäckerei Schmidt"]);
   });
 
+  it("uses the town in the query before the map has a center", async () => {
+    // The eastern end falls outside the first 32 blocks of this strip.
+    const wide = await indexOf([
+      {
+        id: "wide",
+        bbox: { west: 0, south: 52.51, east: 13.41, north: 52.53 },
+        layers: {
+          place: [place(1, "Berlin", "city", MITTE)],
+          poi: [shop(2, "Buchhandlung", MITTE)],
+        },
+      },
+    ]);
+    const find = (query: string) =>
+      searchNames(wide, { query, locale: "de", proximity: null, zoom: undefined });
+    expect((await find("Buchhandlung")).rows).toEqual([]);
+    expect((await find("Buchhandlung Berlin")).rows[0]?.label).toBe("Buchhandlung");
+  });
+
+  it("keeps overlapping downloads of a chosen block when other blocks exceed the limit", async () => {
+    const areas = await indexOf([
+      { id: "wide", bbox: { west: 0, south: 52.51, east: 13.41, north: 52.53 }, layers: {} },
+      {
+        id: "local",
+        bbox: { west: 0.09, south: 52.51, east: 0.11, north: 52.53 },
+        layers: { poi: [shop(3, "Buchhandlung", [0.1, 52.52])] },
+      },
+    ]);
+    const { rows } = await searchNames(areas, {
+      query: "Buchhandlung",
+      locale: "de",
+      proximity: null,
+      zoom: undefined,
+    });
+    expect(rows[0]?.label).toBe("Buchhandlung");
+  });
+
   it("finds a house on a long street in two overlapping areas as in one", async () => {
     // Each piece lies in a tile of its own, and the house at the last one.
     const pieces = Array.from({ length: 8 }, (_, piece) => at(piece * 1_700, 0));
