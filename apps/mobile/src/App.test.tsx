@@ -5,6 +5,7 @@ jest.mock("expo-speech-recognition", () => ({
 import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { notificationIdFor } from "@openmapx/navigation-session";
 import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StrictMode } from "react";
 import {
@@ -463,6 +464,136 @@ describe("App bridge channel", () => {
       },
     });
     expect(decodedMessages().some((m) => m.type === "deep-link.open")).toBe(false);
+  });
+
+  describe("a page that does not connect", () => {
+    const hosted = { uri: "https://openmapx.com/" };
+    /** What the phone says about its network, which can come late. */
+    let setConnected: (isConnected: boolean) => void;
+    const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
+    type Document = "copy" | "server";
+
+    /** Runs what the shell has injected, as the document that is open would. */
+    async function runInjected(document: Document) {
+      const replace = jest.fn();
+      const reload = jest.fn();
+      const html = {
+        hasAttribute: (name: string) => name === "data-openmapx-stored-copy" && document === "copy",
+      };
+      for (const script of mockInjectedScripts.splice(0)) {
+        if (!script.includes("location.")) continue;
+        new Function("document", "location", script)(
+          { documentElement: html, querySelector: () => null },
+          { pathname: "/", replace, reload },
+        );
+      }
+      for (const [path] of replace.mock.calls)
+        await emitAsync(mockWebViewProps.onShouldStartLoadWithRequest, {
+          url: new URL(path, hosted.uri).href,
+          isTopFrame: true,
+        });
+      return { reloads: reload.mock.calls.length };
+    }
+
+    async function finishLoad(document: Document) {
+      await emitAsync(mockWebViewProps.onLoadStart);
+      await emitAsync(mockWebViewProps.onLoadEnd);
+      return runInjected(document);
+    }
+
+    /** Opens the app with a document. A phone that has not said anything about its network yet is `null`. */
+    async function load(connected: boolean | null, document: Document) {
+      jest.spyOn(NetInfo, "addEventListener").mockImplementation((listener) => {
+        setConnected = (isConnected) => listener({ isConnected } as NetInfoState);
+        if (connected !== null) setConnected(connected);
+        return () => undefined;
+      });
+      await renderApp();
+      const nonce = nonceIn(bootstrap());
+      jest.useFakeTimers();
+      await finishLoad(document);
+      return (protocolVersion: number) =>
+        post(nonce, {
+          type: "web.hello",
+          payload: {
+            webBuildId: "copy",
+            minProtocolVersion: protocolVersion,
+            maxProtocolVersion: protocolVersion,
+          },
+        });
+    }
+
+    async function waitForBuiltInMap(document: Document) {
+      await wait(20_000);
+      expect(await runInjected(document)).toEqual({ reloads: 0 });
+      const builtIn = mockWebViewProps.source;
+      expect(builtIn).toHaveProperty("html");
+      await wait(60_000);
+      await runInjected(document);
+      expect(mockWebViewProps.source).toBe(builtIn);
+    }
+
+    afterEach(() => jest.useRealTimers());
+
+    it("gives way to the built-in map when a stored copy never says hello", async () => {
+      await load(false, "copy");
+      expect(mockWebViewProps.source).toEqual(hosted);
+      await waitForBuiltInMap("copy");
+    });
+
+    it("gives way to the built-in map when a stored copy is of another version", async () => {
+      const sayHello = await load(false, "copy");
+      await sayHello(MOBILE_PROTOCOL_MAX + 1);
+      await waitForBuiltInMap("copy");
+    });
+
+    it("gives way also when the phone says only later that it is offline", async () => {
+      await load(null, "copy");
+      await wait(5_000);
+      await act(async () => setConnected(false));
+      await waitForBuiltInMap("copy");
+    });
+
+    it("gives way also when the phone has a network but the server does not answer", async () => {
+      await load(true, "copy");
+      await waitForBuiltInMap("copy");
+    });
+
+    it("stays when a stored copy says hello late", async () => {
+      const sayHello = await load(true, "copy");
+      await wait(15_000);
+      await sayHello(MOBILE_PROTOCOL_MAX);
+      await wait(60_000);
+      expect(await runInjected("copy")).toEqual({ reloads: 0 });
+      expect(mockWebViewProps.source).toEqual(hosted);
+    });
+
+    it("asks the server once when the network returns to a stored copy", async () => {
+      await load(false, "copy");
+      await act(async () => setConnected(true));
+      await wait(20_000);
+      expect(await runInjected("copy")).toEqual({ reloads: 1 });
+      expect(mockWebViewProps.source).toEqual(hosted);
+      // The network is there, but the server still does not answer.
+      await finishLoad("copy");
+      await waitForBuiltInMap("copy");
+    });
+
+    it.each([
+      ["with a network", true],
+      ["without a word about the network", null],
+    ])("leaves a page of the server alone, such as a sign-in, %s", async (_name, connected) => {
+      await load(connected, "server");
+      const page = bootstrap();
+      await act(async () => setConnected(false));
+      await wait(60_000);
+      await act(async () => setConnected(true));
+      await wait(60_000);
+      expect(await runInjected("server")).toEqual({ reloads: 0 });
+      expect(mockWebViewProps.source).toEqual(hosted);
+      expect(bootstrap()).toBe(page);
+    });
   });
 
   it("publishes a channel nonce to the main frame only", async () => {

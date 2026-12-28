@@ -92,17 +92,21 @@ export function navigationFirstRuntimeCaching<T>(navigation: T, others: readonly
 }
 
 /**
- * Resolve a navigation from the network or the separately cached static
- * offline page. The requested URL is deliberately never passed to Cache
- * Storage, preventing both document replay and query-insensitive token lookup.
+ * Resolve a navigation from the network, or without a connection from one of
+ * two separately cached documents: the map page's own address opens the kept
+ * copy of the app (see `offlineApp.ts`), every other one the static offline
+ * page. The requested URL is deliberately never passed to Cache Storage,
+ * preventing both document replay and query-insensitive token lookup.
  */
 export async function handleNetworkOnlyNavigation({
   request,
   networkOnly,
+  matchOfflineApp,
   matchOffline,
 }: {
   request: Request;
   networkOnly(request: Request): Promise<Response>;
+  matchOfflineApp(): Promise<Response | undefined>;
   matchOffline(
     url: typeof STATIC_OFFLINE_FALLBACK_URL,
     options: { ignoreSearch: false },
@@ -111,7 +115,9 @@ export async function handleNetworkOnlyNavigation({
   try {
     return await networkOnly(request);
   } catch (error) {
-    const fallback = await matchOffline(STATIC_OFFLINE_FALLBACK_URL, { ignoreSearch: false });
+    const fallback =
+      (new URL(request.url).pathname === "/" ? await matchOfflineApp() : undefined) ??
+      (await matchOffline(STATIC_OFFLINE_FALLBACK_URL, { ignoreSearch: false }));
     if (fallback) return fallback;
     throw error;
   }
@@ -235,4 +241,12 @@ export function responseAllowsStorage(response: Response): boolean {
     .split(",")
     .map((directive) => directive.trim().toLowerCase().split("=")[0]);
   return !directives.includes("no-store") && !directives.includes("private");
+}
+
+/** Whether a response is a file of the app to keep. A proxy can answer with a page of its own. */
+export function isStorableAppFile(response: Response): boolean {
+  return (
+    responseAllowsStorage(response) &&
+    !response.headers.get("Content-Type")?.startsWith("text/html")
+  );
 }

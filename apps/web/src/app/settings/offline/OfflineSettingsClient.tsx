@@ -72,6 +72,7 @@ import { waitMs } from "@/lib/timers";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { AreaPickerMap } from "./AreaPickerMap";
+import { OfflineAppStatus } from "./OfflineAppStatus";
 import { OfflineMapView } from "./OfflineMapView";
 import { OfflinePackageStatus } from "./OfflinePackageStatus";
 
@@ -277,6 +278,7 @@ export function OfflineSettingsClient() {
           onDelete={deletePackage}
         />
       )}
+      <OfflineAppStatus />
       {adding && signedIn ? (
         <DownloadAreaDialog
           key={downloadRecord?.id ?? "new"}

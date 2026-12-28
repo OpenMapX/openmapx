@@ -123,7 +123,9 @@ async function inspectStorage(t: (key: string) => string): Promise<StorageInfo> 
     }
     const labelKey = name.startsWith(CACHE_STORAGE_NAMES.offlinePackageGlyphsPrefix)
       ? "offlinePackages"
-      : (ROW_LABELS[name] ?? "apiResponses");
+      : name.startsWith(CACHE_STORAGE_NAMES.offlineAppPrefix)
+        ? "appShell"
+        : (ROW_LABELS[name] ?? "apiResponses");
     rows.push({ cacheName: name, label: t(labelKey), bytes, count: reqs.length });
   }
 

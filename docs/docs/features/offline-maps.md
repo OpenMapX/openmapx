@@ -28,13 +28,21 @@ If the app cannot read a download’s details, **Offline maps** lists the area b
 
 ### Open the phone app offline
 
-If the selected server cannot load, the app opens its built-in map. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+Once you have downloaded an area, the Android app also opens the full map without a connection. Like [a browser](#browser-storage), it saves a copy of OpenMapX for this, about 15 MB for each server with a downloaded area. Before you lose reception, check that **Offline maps** says that you can also search your areas then.
 
-During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+On an iPhone, or if there is no copy that works, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+
+You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+
+During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again.
 
 ### Browser storage
 
-A browser needs a connection to open OpenMapX, also when you installed it as an app. Open it before you lose reception and keep the tab open: downloaded areas and the route you planned stay available there.
+Once you have downloaded an area, the browser also opens OpenMapX without a connection, whether you installed it as an app or not. Right after the download it saves a copy of the app, about 15 MB, and renews it when you open OpenMapX with a connection. Before you lose reception, check that **Offline maps** says **OpenMapX opens in this browser without a connection**. If the copy could not be saved, free some space and choose **Try again**. An instance that asks for a sign-in before it shows the map cannot be saved. Removing the last area removes the copy.
+
+Without a connection the map opens on a downloaded area, and you can search your areas. You appear signed out until you are back online, and settings and shared links do not open. A route you planned stays only in the tab where you planned it, so keep that tab open.
+
+Without a downloaded area, a browser cannot open OpenMapX offline. Open it before you lose reception and keep the tab open.
 
 If you cannot remove an area, check whether another tab is downloading it. Wait for the download to finish or choose **Pause** in that tab, then try removing the area again.
 
@@ -61,7 +69,7 @@ When the connection is gone, type in the search bar as usual. Results come from 
 - **Enter:** opens a clear match when all your areas have been searched. For an address, type the whole street name and the number, with the town if you like, as in `Torstraße 3 Berlin`. In other cases Enter highlights the first result: while an area is still being read or cannot be read, and when an address contains something the map does not have, such as a postcode. Press Enter again or tap the result to open it. When you choose a trip stop on a phone, Enter waits until all areas have been read and then does the same.
 - **Privacy:** the search itself runs on this device. While the device has no connection, nothing you type is sent. If the device is connected but the server does not answer, the app keeps asking the server, so the text you type is still sent. Text that is in the search bar when the connection returns goes to the server as usual.
 
-The phone app's built-in map, which opens when the server cannot be loaded, has no search.
+The phone app's [built-in map](#open-the-phone-app-offline) has no search.
 
 ## Continue a route offline {/* #offline-navigation */}
 

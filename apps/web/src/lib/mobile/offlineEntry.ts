@@ -3,7 +3,7 @@ import { formatMeasurementDistance, upcomingManeuverIndex } from "@openmapx/core
 import * as libre from "maplibre-gl";
 import dark from "../../../public/styles/openmapx-dark.json";
 import light from "../../../public/styles/openmapx-streets.json";
-import { fitPackageBbox } from "../../app/settings/offline/fitPackageBbox";
+import { showPackage } from "../../app/settings/offline/fitPackageBbox";
 import { routeGeometryFeatures } from "../../components/map/layers/routeGeometryFeatures";
 import type { offlineMapCredits } from "../map";
 import { endTrip, showTrip } from "../navigation/trip/tripSnapshots";
@@ -321,8 +321,7 @@ async function start() {
   function frame(id: string) {
     const area = resolver.get(id);
     if (!area || !map) return;
-    fitPackageBbox(map, area.manifest.coverage.bbox, { padding: 20, duration: 0 });
-    if (map.getZoom() < area.manifest.coverage.minZoom) map.setZoom(area.manifest.coverage.minZoom);
+    showPackage(map, area.manifest.coverage);
   }
   frame(areas.value);
   areas.onchange = () => {

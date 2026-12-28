@@ -212,6 +212,7 @@ export const SERWIST_EXPIRATION_DATABASE = "serwist-expiration";
 /** Runtime Cache Storage names. Build- or version-scoped names end with `-`. */
 export const CACHE_STORAGE_NAMES = {
   appShellPrefix: "openmapx:app-shell-",
+  offlineAppPrefix: "openmapx:offline-app-",
   styleAssetsPrefix: "openmapx:style-assets-",
   offlinePackageGlyphsPrefix: "openmapx:offline-package-glyphs-",
   staticAssets: "openmapx:static-assets",

@@ -251,11 +251,12 @@ export default function PrivacyContent(props: PolicyProps) {
           </li>
           <li>
             <strong>Service-Worker-Cache.</strong> Öffentliche Programmdateien, Schriften und lokale
-            Kacheln können bleiben. Lokale Kacheln verfallen nach 30 Tagen, Erweiterungsdateien (
-            <code>openmapx:integration-files</code>) nach 30 Tagen ohne Nutzung. Downloads können
-            nach der Abmeldung bleiben. Entfernen Sie Gebiete auf jedem Gerät und in der App für
-            jeden Server einzeln. Die lokale Bereinigung nach Kontolöschung kann fehlschlagen und
-            erreicht keine anderen Geräte.
+            Kacheln können bleiben. Solange Gebiete heruntergeladen sind, behalten der Browser und
+            die Android-App auch eine Kopie von OpenMapX ohne Kontodaten. Lokale Kacheln verfallen
+            nach 30 Tagen, Erweiterungsdateien (<code>openmapx:integration-files</code>) nach
+            30 Tagen ohne Nutzung. Downloads können nach der Abmeldung bleiben. Entfernen Sie
+            Gebiete auf jedem Gerät und in der App für jeden Server einzeln. Die lokale Bereinigung
+            nach Kontolöschung kann fehlschlagen und erreicht keine anderen Geräte.
           </li>
         </ul>
       </Section>

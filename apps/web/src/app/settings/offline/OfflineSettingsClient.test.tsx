@@ -101,6 +101,7 @@ vi.mock("./AreaPickerMap", () => ({
     </button>
   ),
 }));
+vi.mock("./OfflineAppStatus", () => ({ OfflineAppStatus: () => null }));
 vi.mock("./OfflineMapView", () => ({ OfflineMapView: () => null }));
 
 import { OfflinePackageApiError } from "@/lib/offlineAreas/packageApi";
