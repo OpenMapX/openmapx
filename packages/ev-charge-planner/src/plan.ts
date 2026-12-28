@@ -603,8 +603,8 @@ const AD_HOC = "ad_hoc";
  * site-wide ones no connector names. VAT is added unless the tariff's prices
  * include it. When an ad-hoc tariff prices the session, tariffs of another
  * known type (profile, regular, member, roaming) are left out, and an ad-hoc
- * tariff wins a tie. Null when no tariff prices the session — callers treat
- * that as "price unknown" (neutral), never as free.
+ * tariff wins a tie. Without an exchange rate there is no cheapest tariff
+ * across currencies. As with missing prices, return null for an unknown cost.
  */
 export function estimateSessionCost(
   site: ChargingSite,
@@ -619,6 +619,8 @@ export function estimateSessionCost(
     return cost ? [{ adHoc: tariff.type === AD_HOC, typed: tariff.type !== undefined, cost }] : [];
   });
   const eligible = costed.some((c) => c.adHoc) ? costed.filter((c) => c.adHoc || !c.typed) : costed;
+  const currency = eligible[0]?.cost.currency;
+  if (eligible.some(({ cost }) => cost.currency !== currency)) return null;
   eligible.sort((a, b) => a.cost.amount - b.cost.amount || Number(b.adHoc) - Number(a.adHoc));
   return eligible[0]?.cost ?? null;
 }
