@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { open } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { cliAcquisitionOptions } from "./execution-deadline";
 
@@ -8,16 +9,21 @@ const repo = "marselnenaj/tachyon/shards";
 const registry = `https://ghcr.io/v2/${repo}`;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
-function deadline(ms: number) {
-  const local = AbortSignal.timeout(ms);
-  const { signal } = cliAcquisitionOptions();
-  return signal ? AbortSignal.any([signal, local]) : local;
+function deadline(ms: number, cancel?: AbortSignal) {
+  const signals = [AbortSignal.timeout(ms), cliAcquisitionOptions().signal, cancel];
+  return AbortSignal.any(signals.filter((signal) => signal !== undefined));
+}
+
+class TachyonRegistryError extends Error {
+  constructor(readonly status: number) {
+    super(`Tachyon registry request failed (HTTP ${status})`);
+  }
 }
 
 async function* bounded(response: Response, max: number) {
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    throw Error(`Tachyon registry request failed (HTTP ${response.status})`);
+    throw new TachyonRegistryError(response.status);
   }
   let size = 0;
   for await (const chunk of response.body) {
@@ -71,8 +77,8 @@ async function* blob(hash: string, bytes: number, signal: AbortSignal) {
 
 // Resolve all indexes from one catalogue. Fetch the exact blobs it names, never
 // a second mutable country tag that may already refer to a different snapshot.
-export async function tachyonCatalog(selection: string[] | "planet") {
-  const signal = deadline(60_000);
+export async function tachyonCatalog(selection: string[] | "planet", cancel?: AbortSignal) {
+  const signal = deadline(60_000, cancel);
   const manifest = await json(await request("manifests/v4-index", signal));
   const { layers } = z
     .object({
@@ -125,12 +131,31 @@ export async function tachyonCatalog(selection: string[] | "planet") {
   });
 }
 
-export async function downloadTachyonIndex(index: { bytes: number; sha256: string }, path: string) {
-  const file = await open(path, "wx");
-  try {
-    await file.writeFile(blob(index.sha256, index.bytes, deadline(60 * 60_000)));
-    await file.sync();
-  } finally {
-    await file.close();
+/** A lost connection or an overloaded server, which the same request can survive a moment later. */
+function temporary(error: unknown) {
+  return error instanceof TachyonRegistryError
+    ? error.status === 429 || error.status >= 500
+    : error instanceof TypeError;
+}
+
+export async function downloadTachyonIndex(
+  index: { bytes: number; sha256: string },
+  path: string,
+  cancel?: AbortSignal,
+) {
+  for (let attempt = 0; ; attempt++) {
+    const signal = deadline(60 * 60_000, cancel);
+    const file = await open(path, "wx");
+    try {
+      await file.writeFile(blob(index.sha256, index.bytes, signal));
+      await file.sync();
+      return;
+    } catch (error) {
+      if (signal.aborted || attempt >= 2 || !temporary(error)) throw error;
+      await rm(path);
+    } finally {
+      await file.close();
+    }
+    await delay(1000 * 2 ** attempt, undefined, { signal });
   }
 }

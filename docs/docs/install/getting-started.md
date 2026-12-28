@@ -72,7 +72,7 @@ openmapx init . --map openfreemap --search ad --routing local --region europe/an
 openmapx init . --map openfreemap --search ad --routing local --region europe/andorra --download-tachyon
 ```
 
-If a transfer fails after the instance is created, keep the generated file and continue setting up the map. Check `openmapx control status` and `openmapx data tachyon status`. For `Unrecognized Tachyon sources`, follow the [country index instructions](../guides/geocoders.md#prepare-a-country-index) to build the affected index locally. For an interrupted transfer, retry with the same country and `world` explicitly. Running `openmapx data tachyon download` without codes on a new installation requests the entire catalogue.
+If a transfer fails after the instance is created, keep the generated file and continue setting up the map. For `Unrecognized Tachyon sources`, follow the [country index instructions](../guides/geocoders.md#prepare-a-country-index) to build the affected index locally. For an interrupted transfer, retry with the same country and `world` explicitly, for example `openmapx data tachyon download ad world`, then run `openmapx services enable tachyon`. If the retry says that Tachyon is busy, [check the operation that holds it](./upgrading.md#operations-whose-outcome-is-unknown). Running `openmapx data tachyon download` without codes on a new installation requests the entire catalogue.
 
 Generate two independent random values.
 

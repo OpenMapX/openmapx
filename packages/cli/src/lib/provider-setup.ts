@@ -228,8 +228,8 @@ export async function prepareSearch(
 ) {
   const { country, indexes } = download;
   try {
-    await withTachyonWriter(infraDir, "download", async () => {
-      await changeTachyon(infraDir, "download", [country, "world"], false, indexes);
+    await withTachyonWriter(infraDir, "download", async (cancel) => {
+      await changeTachyon(infraDir, "download", [country, "world"], false, indexes, cancel);
       const release = await services.acquireConfigurationOwnership(infraDir);
       try {
         assertCliExecutionAvailable();
