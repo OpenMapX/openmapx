@@ -140,12 +140,16 @@ describe.each([
           "--skipLibCheck",
           "false",
         ],
-        { stdio: "pipe" },
+        // Checking React and MUI declarations can exceed the 15 s unit test
+        // budget. Bound tsc itself since execFileSync blocks Vitest's timer.
+        { stdio: "pipe", timeout: 30_000 },
       );
     } catch (error) {
-      throw new Error(String((error as { stdout?: Buffer }).stdout ?? error));
+      const diagnostics = (error as { stdout?: Buffer }).stdout;
+      if (!diagnostics?.length) throw error;
+      throw new Error(diagnostics.toString(), { cause: error });
     }
-  });
+  }, 35_000);
 
   it("generates the declared MIT licence with replaceable holder information", () => {
     const dir = scaffoldExtension({ shape, id: "licensed", outDir: tmp, ...extra });

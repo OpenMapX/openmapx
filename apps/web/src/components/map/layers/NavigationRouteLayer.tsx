@@ -16,6 +16,7 @@ import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useGroundRouteChange } from "@/lib/navigation/trip/useGroundRouteChange";
 import { useNavRouteWidthLatitude } from "@/lib/navigation/useNavRouteWidthLatitude";
+import { routeOnMap } from "@/lib/routeOnMap";
 import { navRouteWidths, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { buildNavRouteLine, navRouteProgressFraction } from "./navRouteSplit";
 import {
@@ -84,6 +85,7 @@ export function NavigationRouteLayer() {
   const { selectRoute } = useGroundRouteChange();
   const status = useNavigationStore((s) => s.status);
   const route = useNavigationStore((s) => s.route);
+  const displayRoute = useMemo(() => route && routeOnMap(route), [route]);
   const routes = useNavigationStore((s) => s.routes);
   const offer = useNavigationStore((s) => s.routeOffer);
   const progress = useNavigationStore((s) => s.progress);
@@ -94,15 +96,18 @@ export function NavigationRouteLayer() {
   const widths = useMemo(() => navRouteWidths(widthLatitude), [widthLatitude]);
   // Cache the turf line + total length per route so the per-fix update below
   // doesn't re-walk the whole geometry every time the user moves.
-  const navLine = useMemo(() => (route ? buildNavRouteLine(route.geometry) : null), [route]);
+  const navLine = useMemo(
+    () => (displayRoute ? buildNavRouteLine(displayRoute.geometry) : null),
+    [displayRoute],
+  );
 
   // Upload captured geometry once per route; progress changes only paint.
   const activeFeatures = useMemo(
     () => ({
       type: "FeatureCollection" as const,
-      features: status === "idle" || !route ? [] : routeGeometryFeatures(route, {}),
+      features: status === "idle" || !displayRoute ? [] : routeGeometryFeatures(displayRoute, {}),
     }),
-    [status, route],
+    [status, displayRoute],
   );
   const gradientGroups = useMemo(
     () =>
@@ -221,9 +226,11 @@ export function NavigationRouteLayer() {
   const altFeatures = useMemo(() => {
     if (status === "idle") return EMPTY_FEATURE_COLLECTION;
     const alts = routes.flatMap((r, i) =>
-      i === 0 ? [] : routeGeometryFeatures(r, { routeIndex: i, kind: "alt" }),
+      i === 0 ? [] : routeGeometryFeatures(routeOnMap(r), { routeIndex: i, kind: "alt" }),
     );
-    const proposed = offer ? routeGeometryFeatures(offer.route, { kind: "proposed" }) : [];
+    const proposed = offer
+      ? routeGeometryFeatures(routeOnMap(offer.route), { kind: "proposed" })
+      : [];
     return { type: "FeatureCollection" as const, features: [...alts, ...proposed] };
   }, [status, routes, offer]);
 

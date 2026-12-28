@@ -20,7 +20,7 @@ import {
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
-import { tripPlaceName } from "@/components/panels/directions/transitSummary";
+import { continuationLabels, tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
@@ -61,7 +61,7 @@ export function TransitLegBanner({
   transitProgress: TransitProgress | null;
   /** The upcoming change onto another line, when this ride is not the last. */
   transfer?: TransitTransfer | null;
-  /** The ride this vehicle goes on to, when the rider stays seated at the end of this one. */
+  /** The ride this vehicle goes on to when the rider stays aboard. */
   continuesAs?: TripLeg | null;
 }) {
   const t = useTranslations("navigation");
@@ -332,7 +332,7 @@ export function TransitLegBanner({
           )}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {continuesAs ? t("stayOnBoard") : alightTitle}
+              {continuesAs ? t(continuationLabels(continuesAs).instruction) : alightTitle}
             </Typography>
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>

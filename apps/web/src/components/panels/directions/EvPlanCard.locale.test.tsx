@@ -83,6 +83,25 @@ describe("EvPlanCard prices", () => {
     expect(german.queryByText(/EUR/)).toBeNull();
   });
 
+  it("shows the range of rates paid and keeps the contract warning", async () => {
+    const variable: EvDirectionsResult = {
+      ...result,
+      stops: result.stops.map((stop) => ({
+        ...stop,
+        tariffPrice: { amount: 0.5, range: [0.2, 0.5], currency: "EUR", unit: "kWh" },
+        estimatedCost: { amount: 14, currency: "EUR" },
+        contractTariff: true,
+      })),
+    };
+    const english = await cardIn("en", variable);
+    english.getByText(exactly(`€14.00, €0.20–€0.50/kWh, ${en.directions.ev.contractTariff}`));
+    english.unmount();
+    const german = await cardIn("de", variable);
+    german.getByText(
+      exactly(`14,00${NB}€, 0,20${NB}€–0,50${NB}€/kWh, ${de.directions.ev.contractTariff}`),
+    );
+  });
+
   it("names an hourly price's unit as the charger's place card does", async () => {
     const english = await cardIn("en", hourly);
     english.getByText(exactly("€6.00/h"));

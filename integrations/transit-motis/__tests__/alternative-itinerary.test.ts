@@ -1,5 +1,6 @@
 import type { Itinerary, Leg } from "@motis-project/motis-client";
 import { describe, expect, it } from "vitest";
+import { mapItinerary } from "../adapter.js";
 import { alternativeReplacement } from "../alternative-itinerary.js";
 
 const place = { name: "A", lat: 50, lon: 6, stopId: "a" };
@@ -27,6 +28,22 @@ const parent = {
 } as Itinerary;
 const context = { time: "2026-11-06T20:41:00Z" };
 describe("validated alternative replacement", () => {
+  it("keeps the time to reach an alternative on the compact departure, excluding the walk afterwards", () => {
+    const instance = { client: {} as never, prefix: "ms:", provider: "ms" };
+    const alternative = [
+      leg("WALK", "20:48", "20:49", { duration: 60 }),
+      leg("WALK", "20:49", "20:51", { duration: 120 }),
+      chain[1],
+      leg("WALK", "21:44", "21:49", { duration: 300 }),
+    ];
+    const original = leg("HIGHSPEED_RAIL", "20:44", "21:22", { alternatives: [alternative] });
+    const itinerary = { ...parent, legs: [original] };
+    for (const options of [context, undefined]) {
+      const mapped = mapItinerary(instance, itinerary, undefined, options);
+      expect(mapped?.legs[0]?.alternatives?.[0]).toMatchObject({ accessSeconds: 180 });
+    }
+  });
+
   it("accepts the full RE1 incident chain and includes both street legs", () =>
     expect(alternativeReplacement(parent, 1, chain, context)).toEqual({
       fromLegIndex: 0,

@@ -201,6 +201,133 @@ describe("downloadOfflinePackage", () => {
     expect(api.openArchive).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a storage error when the partial archive cannot be opened", async () => {
+    const { current, storage } = await pausedDownload();
+    const error = new DOMException("Device full", "QuotaExceededError");
+    vi.spyOn(storage, "openPartial").mockRejectedValueOnce(error);
+    const api = apiFor(response(new Uint8Array()));
+    const onProgress = vi.fn();
+    await expect(downloadOfflinePackage(api, storage, current, { onProgress })).rejects.toBe(error);
+    expect(api.openArchive).not.toHaveBeenCalled();
+    expect(await storage.get(packageId)).toMatchObject({
+      status: "error",
+      lastError: { code: "QUOTA" },
+      verifiedPrefixBytes: 3,
+    });
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
+  });
+
+  it("closes the partial file if reading its size fails", async () => {
+    const { current, storage } = await pausedDownload();
+    const partial = await storage.openPartial(packageId);
+    vi.spyOn(storage, "openPartial").mockResolvedValueOnce(partial);
+    vi.spyOn(partial, "size").mockRejectedValueOnce(new Error("Cannot read size"));
+    const close = vi.spyOn(partial, "close");
+    const api = apiFor(response(new Uint8Array()));
+    await expect(downloadOfflinePackage(api, storage, current)).rejects.toThrow("Cannot read size");
+    expect(close).toHaveBeenCalledOnce();
+    expect(await storage.get(packageId)).toMatchObject({ status: "error", verifiedPrefixBytes: 3 });
+  });
+
+  it("resumes at the last saved byte after a failed flush", async () => {
+    const { bytes, current, storage } = await pausedDownload();
+    const partial = await storage.openPartial(packageId);
+    vi.spyOn(storage, "openPartial").mockResolvedValueOnce(partial);
+    // A failed writer close can leave no active writer. A second flush then does nothing.
+    vi.spyOn(partial, "flush")
+      .mockRejectedValueOnce(new Error("Write failed"))
+      .mockResolvedValue(undefined);
+    const resume = () =>
+      apiFor(
+        response(bytes.subarray(3), 206, {
+          etag: current.archive.etag,
+          "content-range": "bytes 3-5/6",
+        }),
+      );
+    await expect(downloadOfflinePackage(resume(), storage, current)).rejects.toThrow(
+      "Write failed",
+    );
+    expect(await storage.get(packageId)).toMatchObject({
+      status: "error",
+      bytesReceived: 3,
+      verifiedPrefixBytes: 3,
+    });
+    const retry = resume();
+    expect((await downloadOfflinePackage(retry, storage, current)).status).toBe("ready");
+    expect(retry.openArchive).toHaveBeenCalledWith(
+      packageId,
+      { start: 3, etag: current.archive.etag },
+      undefined,
+    );
+  });
+
+  it("cancels the response if a chunk cannot be written", async () => {
+    const { bytes, current, storage } = await pausedDownload();
+    const partial = await storage.openPartial(packageId);
+    vi.spyOn(storage, "openPartial").mockResolvedValueOnce(partial);
+    vi.spyOn(partial, "append").mockRejectedValueOnce(new Error("Write failed"));
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.subarray(3));
+      },
+      cancel,
+    });
+    const api = apiFor(
+      new Response(body, {
+        status: 206,
+        headers: { etag: current.archive.etag, "content-range": "bytes 3-5/6" },
+      }),
+    );
+    await expect(downloadOfflinePackage(api, storage, current)).rejects.toThrow("Write failed");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(await storage.get(packageId)).toMatchObject({ status: "error", verifiedPrefixBytes: 3 });
+  });
+
+  it("stops before writing past the declared archive size", async () => {
+    const { current, storage } = await pausedDownload();
+    const api = apiFor(
+      response(new TextEncoder().encode("def!"), 206, {
+        etag: current.archive.etag,
+        "content-range": "bytes 3-5/6",
+      }),
+    );
+    await expect(downloadOfflinePackage(api, storage, current)).rejects.toThrow("length mismatch");
+    const partial = await storage.openPartial(packageId);
+    expect(await partial.size()).toBe(3);
+    await partial.close();
+    expect(await storage.get(packageId)).toMatchObject({ status: "error", verifiedPrefixBytes: 3 });
+  });
+
+  it("saves the last chunk on pause before the next progress update", async () => {
+    const { bytes, current, storage } = await pausedDownload();
+    const controller = new AbortController();
+    const body = new ReadableStream({
+      start(stream) {
+        stream.enqueue(bytes.subarray(3, 5));
+      },
+      pull() {
+        controller.abort();
+      },
+    });
+    const api = apiFor(
+      new Response(body, {
+        status: 206,
+        headers: { etag: current.archive.etag, "content-range": "bytes 3-5/6" },
+      }),
+    );
+    await expect(
+      downloadOfflinePackage(api, storage, current, { signal: controller.signal }),
+    ).resolves.toMatchObject({
+      status: "paused",
+      bytesReceived: 5,
+      verifiedPrefixBytes: 5,
+    });
+    const partial = await storage.openPartial(packageId);
+    expect(Array.from(await partial.read(0, 5))).toEqual(Array.from(bytes.subarray(0, 5)));
+    await partial.close();
+  });
+
   it.each([429, 503])(
     "keeps the verified prefix after a resume returns HTTP %i",
     async (status) => {

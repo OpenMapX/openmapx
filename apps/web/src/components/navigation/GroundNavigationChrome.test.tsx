@@ -97,6 +97,27 @@ describe("GroundNavigationChrome overview", () => {
     useNavigationStore.getState().clearTrip();
   });
 
+  it("fits a date line crossing to the local stretch of road", () => {
+    showGroundTrip({
+      ...route,
+      geometry: [
+        [-179, 10],
+        [179, 11],
+      ],
+    });
+    const view = mount();
+    fireEvent.click(view.getByLabelText("navigation.moreOptions"));
+    fireEvent.click(view.getByText("overview"));
+    expect(mapCtx.fitBounds).toHaveBeenCalledWith(
+      [
+        [-181, 10],
+        [-179, 11],
+      ],
+      64,
+      { bearing: 0, pitch: 0 },
+    );
+  });
+
   it("frames the whole route north-up and level", () => {
     const view = mount();
     fireEvent.click(view.getByLabelText("navigation.moreOptions"));

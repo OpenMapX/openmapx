@@ -93,6 +93,7 @@ const layers: MapLayers = {
     { id: 982, tags: { housenumber: "12a" }, at: at(-150, 715) },
     { id: 972, tags: { housenumber: "3" }, at: at(50, 690) },
     { id: 962, tags: { housenumber: "7/2" }, at: at(-50, 690) },
+    { id: 912, tags: { housenumber: "41-12;14" }, at: at(-100, 715) },
     { id: 952, tags: { housenumber: "1" }, at: at(-2_200, 15) },
     { id: 942, tags: { housenumber: "17" }, at: at(-2_300, 15) },
     { id: 932, tags: { housenumber: "8" }, at: at(2_200, -290) },
@@ -215,12 +216,35 @@ describe("searchNames", () => {
     expect((await labels("rue de rivoli 8"))[0]).toBe("8 Rue de Rivoli");
   });
 
+  it("finds a house when the street has only a localized name on the map", async () => {
+    const local = await indexOf([
+      {
+        id: "localized",
+        bbox: { west: 13.39, south: 52.51, east: 13.41, north: 52.53 },
+        layers: {
+          transportation_name: [
+            { tags: { "name:en": "Main Street", class: "minor" }, at: [at(-100, 0), at(100, 0)] },
+          ],
+          housenumber: [{ id: 992, tags: { housenumber: "12" }, at: at(0, 15) }],
+        },
+      },
+    ]);
+    const { rows } = await searchNames(local, {
+      query: "Main Street 12",
+      locale: "en",
+      proximity: MITTE,
+      zoom: 13,
+    });
+    expect(rows[0]).toMatchObject({ type: "address", id: "osm:way/99", label: "12 Main Street" });
+  });
+
   it.each([
     ["Torstraße 125", "Torstraße 125"],
     ["125 Torstraße", "Torstraße 125"],
     ["torstr. 12 A", "Torstraße 12a"],
     ["Torstraße 7/2", "Torstraße 7/2"],
     ["Torstraße 7 / 2", "Torstraße 7/2"],
+    ["Torstraße 41-12", "Torstraße 41-12"],
     ["Straße des 17. Juni 1", "Straße des 17. Juni 1"],
     ["Straße des 17. Juni 17", "Straße des 17. Juni 17"],
     ["Torstraße 3 Berlin", "Torstraße 3"],
@@ -327,6 +351,42 @@ describe("searchNames", () => {
 
   it("lists two branches of a shop in one street", async () => {
     expect(await labels("bäckerei schmidt")).toEqual(["Bäckerei Schmidt", "Bäckerei Schmidt"]);
+  });
+
+  it("uses the town in the query before the map has a center", async () => {
+    // The eastern end falls outside the first 32 blocks of this strip.
+    const wide = await indexOf([
+      {
+        id: "wide",
+        bbox: { west: 0, south: 52.51, east: 13.41, north: 52.53 },
+        layers: {
+          place: [place(1, "Berlin", "city", MITTE)],
+          poi: [shop(2, "Buchhandlung", MITTE)],
+        },
+      },
+    ]);
+    const find = (query: string) =>
+      searchNames(wide, { query, locale: "de", proximity: null, zoom: undefined });
+    expect((await find("Buchhandlung")).rows).toEqual([]);
+    expect((await find("Buchhandlung Berlin")).rows[0]?.label).toBe("Buchhandlung");
+  });
+
+  it("keeps overlapping downloads of a chosen block when other blocks exceed the limit", async () => {
+    const areas = await indexOf([
+      { id: "wide", bbox: { west: 0, south: 52.51, east: 13.41, north: 52.53 }, layers: {} },
+      {
+        id: "local",
+        bbox: { west: 0.09, south: 52.51, east: 0.11, north: 52.53 },
+        layers: { poi: [shop(3, "Buchhandlung", [0.1, 52.52])] },
+      },
+    ]);
+    const { rows } = await searchNames(areas, {
+      query: "Buchhandlung",
+      locale: "de",
+      proximity: null,
+      zoom: undefined,
+    });
+    expect(rows[0]?.label).toBe("Buchhandlung");
   });
 
   it("finds a house on a long street in two overlapping areas as in one", async () => {

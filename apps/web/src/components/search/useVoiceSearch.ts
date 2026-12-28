@@ -117,6 +117,18 @@ export function useVoiceSearch(
     onResultRef.current = onResult;
   }, [onResult]);
 
+  // Stop still allows a final transcript. Starting another search or leaving
+  // the page revokes it, even while the next microphone request is pending.
+  const discardBrowserRecognition = useCallback(() => {
+    const previous = recognitionRef.current;
+    if (!previous) return;
+    recognitionRef.current = null;
+    previous.onresult = null;
+    previous.onerror = null;
+    previous.onend = null;
+    previous.abort();
+  }, []);
+
   const startVoiceSearch = useCallback(() => {
     if (inShell) {
       if (!nativeInput) return;
@@ -146,17 +158,9 @@ export function useVoiceSearch(
     if (!speechCtor) return;
     setVoiceError(null);
     const session = ++voiceSessionRef.current;
+    discardBrowserRecognition();
 
     const beginRecognition = () => {
-      // Detach the previous instance's handlers before aborting so its late
-      // `aborted` onerror/onend can't flip this new session's state.
-      const prev = recognitionRef.current;
-      if (prev) {
-        prev.onresult = null;
-        prev.onerror = null;
-        prev.onend = null;
-        prev.abort();
-      }
       const rec = new speechCtor();
       rec.lang = speechLang(locale);
       rec.interimResults = true;
@@ -222,7 +226,7 @@ export function useVoiceSearch(
         if (voiceSessionRef.current !== session) return; // cancelled meanwhile
         beginRecognition();
       });
-  }, [speechCtor, locale, t, inShell, nativeInput, platform]);
+  }, [speechCtor, locale, t, inShell, nativeInput, platform, discardBrowserRecognition]);
 
   const toggleVoiceSearch = useCallback(() => {
     if (listening) {
@@ -244,9 +248,9 @@ export function useVoiceSearch(
   useEffect(
     () => () => {
       voiceSessionRef.current++;
-      recognitionRef.current?.abort();
+      discardBrowserRecognition();
     },
-    [],
+    [discardBrowserRecognition],
   );
 
   return {

@@ -1,3 +1,4 @@
+import { fromGeojsonVt } from "@maplibre/vt-pbf";
 import type { LngLat } from "@openmapx/core";
 import { describe, expect, it } from "vitest";
 import { type MapLayers, mapTile } from "./mapTile.fixtures";
@@ -185,6 +186,32 @@ describe("findTileHouse", () => {
     expect(find(houses, "Torstraße", "12")?.id).toBe("osm:way/99");
   });
 
+  it("prefers the clear match to a number exactly on the crossing, in either order", () => {
+    const crossing = { id: 112, tags: { housenumber: "12" }, at: at(0, 0) };
+    const clear = { id: 992, tags: { housenumber: "12" }, at: at(-200, 15) };
+    for (const houses of [
+      [clear, crossing],
+      [crossing, clear],
+    ]) {
+      expect(find(houses, "Torstraße", "12")?.id).toBe("osm:way/99");
+    }
+  });
+
+  it("compares distances in the same units when the layers use different extents", () => {
+    // Both layers describe the same tile. Its centre is 2048 in one and 4096 in the other.
+    const road = encode({ transportation_name: streets.transportation_name?.slice(0, 1) ?? [] });
+    const house = fromGeojsonVt(
+      {
+        housenumber: {
+          features: [{ id: 992, type: 1, tags: { housenumber: "12" }, geometry: [[4096, 4196]] }],
+        },
+      },
+      { version: 2, extent: 8192 },
+    );
+    const tile = new Uint8Array([...road, ...house]);
+    expect(findTileHouse(tile, TILE, "Torstraße", "12")?.id).toBe("osm:way/99");
+  });
+
   it("finds nothing when the number belongs to another street or stands too far away", () => {
     expect(
       find([{ tags: { housenumber: "12" }, at: at(15, 200) }], "Torstraße", "12"),
@@ -205,6 +232,10 @@ describe("findTileHouse", () => {
     ["7–12", "12"],
     ["12/3", "12/3"],
     ["12 - 14", "12-14"],
+    ["7;12 - 14", "12-14"],
+    ["12a-c, 16", "12a-c"],
+    ["41-12–14", "41-12"],
+    ["7;12–14", "12-14"],
   ])("reads the tagged number %s as %s", (housenumber, number) => {
     const houses = [{ tags: { housenumber }, at: at(-200, 15) }];
     expect(find(houses, "Torstraße", number)).toBeDefined();
@@ -214,6 +245,8 @@ describe("findTileHouse", () => {
     ["12/3", "3"],
     ["12/3", "12"],
     ["41-12", "12"],
+    ["41-12;14", "12"],
+    ["7;12-14", "13"],
     ["3", "12/3"],
     ["12", "12-14"],
   ])("does not read the tagged number %s as %s", (housenumber, number) => {

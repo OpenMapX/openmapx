@@ -586,6 +586,69 @@ describe("enterAction", () => {
     ).toEqual({ kind: "search", weak: false });
   });
 
+  it("keeps the choice between two shops of the same name a short walk apart", () => {
+    const branches = distinctBusinesses as AutocompleteResult[];
+    const context = at("REWE", [13.4025, 52.52]);
+    expect(decide(branches, context)).toEqual({ kind: "search", weak: false });
+    expect(decide(branches, context, { brands: [brand("Q123", "REWE", "here")] })).toMatchObject({
+      kind: "open",
+      row: { type: "brand" },
+    });
+  });
+
+  it.each([
+    ["shop/mall", "amenity/parking"],
+    ["amenity/hospital", "building/hospital"],
+    ["leisure/park", "leisure/playground"],
+  ])("opens the %s even with a nearby %s of the same name", (primary, secondary) => {
+    const rows = [
+      place("osm:1", "Westend", BERLIN, { rawCategory: primary }),
+      place("osm:2", "Westend", [13.406, 52.52], { rawCategory: secondary }),
+    ];
+    expect(decide(rows, at("Westend", BERLIN))).toMatchObject({
+      kind: "open",
+      row: { id: "osm:1" },
+    });
+  });
+
+  it("opens a notable place also returned by a geocoder, locally or from afar", () => {
+    const colosseum: [number, number] = [12.492, 41.8902];
+    const rows = [
+      place("wikidata:Q10285", "Colosseum", colosseum, { ids: { wikidata: "Q10285" }, fame: 0.9 }),
+      place("maptiler:poi.123", "Colosseum", [12.4925, 41.8902], {
+        ids: { wikidata: "Q10285" },
+        rawCategory: "architecture",
+        fame: 0.8,
+      }),
+    ];
+    expect(decide(rows, at("Colosseum", colosseum))).toMatchObject({ kind: "open" });
+    expect(decide(rows, at("Colosseum", BERLIN))).toMatchObject({ kind: "open" });
+  });
+
+  it("counts a notable theatre and its geocoder row together unless their identities disagree", () => {
+    const theatre = place("wikidata:Q123", "City Theatre", BERLIN, {
+      ids: { wikidata: "Q123" },
+      fame: 0.34,
+    });
+    const geocoder = place("nominatim:way:2", "City Theatre", [13.406, 52.52], {
+      rawCategory: "amenity/theatre",
+      importance: 0.36,
+    });
+    const context = at("City Theatre", BERLIN);
+    expect(decide([theatre, geocoder], context)).toMatchObject({ kind: "open" });
+    expect(decide([theatre, { ...geocoder, ids: { wikidata: "Q456" } }], context)).toMatchObject({
+      kind: "search",
+    });
+  });
+
+  it("counts a landmark and the stop named after it as one destination", () => {
+    const rows = [
+      place("gate", "Brandenburger Tor", [13.3777, 52.5163], { rawCategory: "historic/monument" }),
+      place("stop", "Brandenburger Tor", [13.381, 52.5163], { rawCategory: "railway/station" }),
+    ];
+    expect(decide(rows, at("Brandenburger Tor"))).toMatchObject({ kind: "open" });
+  });
+
   it("opens the chain when its branches tie and it trades in the map's country", () => {
     const branches = [
       place("a1", "Aldi", [13.39, 52.51], { rawCategory: "shop/supermarket" }),

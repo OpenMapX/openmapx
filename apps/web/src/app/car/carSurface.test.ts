@@ -129,6 +129,24 @@ describe("car surface", () => {
       [13.4, 52.5],
     ]);
   });
+  it("frames a date line crossing from the car's snapped position", () => {
+    const { map, state } = createFakeMap();
+    useNavigationStore.setState({
+      route: {
+        geometry: [
+          [-179, 50],
+          [179.75, 50.5],
+          [179.5, 51],
+        ],
+      } as never,
+      progress: { snapped: [-179.875, 50.25], segmentIndex: 0 } as never,
+    });
+    applyCarCamera(map, { v: 1, type: "car-camera", action: "overview" });
+    expect(state.cameraTransitions.at(-1)?.options.bounds).toEqual([
+      [-180.5, 50.25],
+      [-179.875, 51],
+    ]);
+  });
   it("clears the map after matching terminal state and rejects malformed full routes", () => {
     const error = vi.fn();
     const receive = createCarSnapshotReceiver(error);

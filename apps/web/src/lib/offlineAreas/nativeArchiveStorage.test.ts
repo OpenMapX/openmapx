@@ -24,7 +24,7 @@ import {
 import type { OfflinePackageApi } from "./packageApi";
 import { downloadOfflinePackage, OFFLINE_PACKAGE_CHANGED_EVENT } from "./packageDownload";
 import { registerOfflinePmtilesProtocol } from "./packageProtocol";
-import { createOfflinePackageResolver } from "./packageResolver";
+import { createOfflinePackageResolver, OfflinePackageOpenError } from "./packageResolver";
 import { createOfflinePackageStorage, resetOfflinePackageStorageForTests } from "./packageStorage";
 import {
   deleteOfflineGlyphCacheIfUnused,
@@ -443,6 +443,32 @@ describe("NativeOfflinePackageStorage", () => {
     resolveShellArchiveBridge(client as BridgeClient);
     await expect(waiting).resolves.toBe(client);
   });
+
+  it.each([0, 127])(
+    "treats a failed archive index read at offset %i as an open failure",
+    async (failedOffset) => {
+      const { storage } = await downloadedArea();
+      const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
+      await resolver.refresh();
+      const file = await storage.openReady(PACKAGE_ID);
+      const read = file.read.bind(file);
+      const close = vi.spyOn(file, "close");
+      const reads = vi.spyOn(file, "read").mockImplementation(async (offset, length) => {
+        if (offset === failedOffset) throw new Error("storage unavailable");
+        return read(offset, length);
+      });
+      const open = vi.spyOn(storage, "openReady").mockResolvedValueOnce(file);
+      const readers = [resolver.openReader(PACKAGE_ID), resolver.openReader(PACKAGE_ID)];
+      for (const reader of readers)
+        await expect(reader).rejects.toBeInstanceOf(OfflinePackageOpenError);
+      expect(open).toHaveBeenCalledOnce();
+      expect(reads.mock.calls.filter(([offset]) => offset === failedOffset)).toHaveLength(1);
+      expect(close).toHaveBeenCalledOnce();
+      const retry = await resolver.openReader(PACKAGE_ID);
+      expect(await retry.tile(0, 0, 0)).toBeDefined();
+      await resolver.close();
+    },
+  );
 
   it("shares concurrent reader opens and retries after a failed validation read", async () => {
     const { fake, storage, api, manifest } = await downloadedArea();

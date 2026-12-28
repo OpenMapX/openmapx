@@ -3,9 +3,10 @@ import { type BoundingBox, CATEGORY_FILTERS, type LngLat } from "@openmapx/core"
 import { describe, expect, it, vi } from "vitest";
 import { findCategoryPlaces, OFFLINE_CATEGORIES } from "./categoryPlaces";
 import { type DownloadedArea, downloadedAreas } from "./mapTile.fixtures";
-import { OfflineNameIndex } from "./nameIndex";
+import { OfflineNameIndex, tileAt } from "./nameIndex";
 
 const VIEW: BoundingBox = { west: 13.38, south: 52.51, east: 13.41, north: 52.53 };
+const pharmacies = { category: "pharmacies", bbox: VIEW, locale: "de", kindLabel: () => "" };
 
 let nextId = 1;
 const poi = (kind: string, name: string | undefined, at: LngLat = [13.395, 52.52]) => {
@@ -197,12 +198,10 @@ describe("findCategoryPlaces", () => {
     const { resolver, isStored } = downloadedAreas(areas);
     resolver.packageForCoordinate = (_, ids) =>
       resolver.get(ids?.includes("potsdam") ? "potsdam" : "berlin");
-    const { places } = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
-      category: "pharmacies",
-      bbox: VIEW,
-      locale: "de",
-      kindLabel: () => "",
-    });
+    const { places } = await findCategoryPlaces(
+      new OfflineNameIndex(resolver, isStored),
+      pharmacies,
+    );
     expect(places.map(({ name }) => name)).toEqual(["Neue Adler"]);
   });
 
@@ -217,13 +216,7 @@ describe("findCategoryPlaces", () => {
     vi.spyOn(resolver, "openReader").mockImplementation((id) =>
       damaged.has(id) ? Promise.reject(new Error("damaged")) : open(id),
     );
-    const again = () =>
-      findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
-        category: "pharmacies",
-        bbox: VIEW,
-        locale: "de",
-        kindLabel: () => "",
-      });
+    const again = () => findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
     expect(await again()).toMatchObject({
       places: [{ name: "Adler" }],
       total: undefined,
@@ -231,6 +224,96 @@ describe("findCategoryPlaces", () => {
     });
     damaged.add("potsdam");
     expect(await again()).toMatchObject({ places: [], total: undefined, areas: "unreadable" });
+  });
+
+  it("keeps reading after a damaged tile and falls back only in that tile", async () => {
+    const shared = poi("pharmacy/pharmacy", "Adler");
+    const closed = poi("pharmacy/pharmacy", "Löwen", [13.395, 52.529]);
+    const later = poi("pharmacy/pharmacy", "Bären", [13.405, 52.52]);
+    const { resolver, isStored } = downloadedAreas([
+      area([shared, closed]),
+      area([later], VIEW, "new"),
+    ]);
+    // The map prefers the newer area even though it is read last.
+    resolver.packageForCoordinate = (_, ids) =>
+      resolver.get(ids?.includes("new") ? "new" : "berlin");
+    const reader = await resolver.openReader("new");
+    const damaged = tileAt(shared.at, 14);
+    const read = reader.tile.bind(reader);
+    vi.spyOn(reader, "tile").mockImplementation(async (z, x, y) => {
+      if (x === damaged.x && y === damaged.y) throw new Error("damaged");
+      return read(z, x, y);
+    });
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      id === "new" ? Promise.resolve(reader) : open(id),
+    );
+    const result = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
+    expect(result.places.map(({ name }) => name).sort()).toEqual(["Adler", "Bären"]);
+    expect(result).toMatchObject({ areas: "some", total: undefined });
+  });
+
+  it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      id === "berlin" ? Promise.resolve(reader) : open(id),
+    );
+    const tile = vi
+      .spyOn(reader, "tile")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error("storage unavailable"));
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+      total: undefined,
+    });
+    expect(tile).toHaveBeenCalledTimes(2);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    tile.mockRestore();
+    header.mockRestore();
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({ areas: "all", places: [] });
+  });
+
+  it("discards places from a download removed during the search", async () => {
+    const { resolver } = downloadedAreas([
+      area([poi("pharmacy/pharmacy", "Adler")]),
+      area([poi("pharmacy/pharmacy", "Löwen")], VIEW, "kept"),
+    ]);
+    let removed = false;
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) => {
+      if (id === "kept") removed = true;
+      return open(id);
+    });
+    const index = new OfflineNameIndex(resolver, async (id) => !removed || id === "kept");
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
+      places: [{ name: "Löwen" }],
+      areas: "all",
+      total: 1,
+    });
+  });
+
+  it("distinguishes readable empty tiles from a wholly unreadable download", async () => {
+    const { resolver, isStored } = downloadedAreas([area([])]);
+    const reader = await resolver.openReader("berlin");
+    const read = vi.spyOn(reader, "tile").mockRejectedValue(new Error("damaged"));
+    vi.spyOn(resolver, "openReader").mockResolvedValue(reader);
+    const index = new OfflineNameIndex(resolver, isStored);
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
+      areas: "unreadable",
+      total: undefined,
+    });
+    read.mockResolvedValueOnce(undefined);
+    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
+      areas: "some",
+      total: undefined,
+    });
   });
 
   it("offers only categories it can look for", () => {

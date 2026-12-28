@@ -1140,6 +1140,30 @@ describe("MOTIS places without coordinates", () => {
     const mixed = [[lost(28)], [lost(38)], ...repeated];
     expect(offered(mixed, {})).toEqual(once);
     expect(offered(mixed)).toEqual(once);
+    // A cancelled alternative must neither displace a running copy nor take
+    // one of the two slots, even on refresh when only the summary is kept.
+    const cancelled = (minute: number) => ({
+      ...ride("ICE 1074", minute, "cancelled"),
+      cancelled: true,
+    });
+    const disrupted = [[cancelled(28)], [cancelled(38)], ...repeated];
+    expect(offered(disrupted, {})).toEqual(once);
+    expect(offered(disrupted)).toEqual(once);
+    const change = { ...placed, stopId: "b" };
+    const through = [
+      { ...ride("ICE 99", 18, "through"), to: change },
+      {
+        ...cancelled(38),
+        from: change,
+        startTime: "2026-03-10T11:18:00Z",
+        duration: 1200,
+        interlineWithPreviousLeg: true,
+      },
+    ];
+    expect(offered([through, ...repeated])).toEqual(once);
+    // MOTIS can mark a walk between running services as cancelled.
+    const walk = { mode: "WALK", from: placed, to: placed, cancelled: true };
+    expect(offered([[walk, ride("ICE 1074", 28, "delfi")]])).toEqual(["10:28 ms:delfi"]);
     // Two trains of a line may run at the same time.
     const numbered = [[ride("RE1 (26826)", 28, "one")], [ride("RE1 (26828)", 28, "two")]];
     expect(offered(numbered)).toEqual(["10:28 ms:one", "10:28 ms:two"]);

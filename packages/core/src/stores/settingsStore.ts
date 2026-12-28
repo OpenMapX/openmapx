@@ -373,6 +373,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setEvVehicleId: (evVehicleId) => {
     getStorage().setString(EV_VEHICLE_ID_STORAGE_KEY, evVehicleId ?? "");
     set({ evVehicleId });
+    useDirectionsStore.getState().setEvNetworkRetry(null);
   },
   evSocTargetPct: readEvSocTargetPct(),
   setEvSocTargetPct: (evSocTargetPct) => {
@@ -386,7 +387,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     // Editing the network list directly re-asserts the user's intent, so drop
     // any lingering one-shot "route without the network restriction" override
     // (otherwise it would silently keep the whitelist disabled).
-    useDirectionsStore.getState().setEvForceNonExclusive(false);
+    useDirectionsStore.getState().setEvNetworkRetry(null);
   },
   evAvoidedNetworks: readStringArray(EV_AVOIDED_NETWORKS_STORAGE_KEY),
   setEvAvoidedNetworks: (evAvoidedNetworks) => {
@@ -399,7 +400,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set({ evExclusiveNetworks });
     // Toggling the whitelist directly re-asserts the user's intent, so drop
     // any lingering one-shot "route without the network restriction" override.
-    useDirectionsStore.getState().setEvForceNonExclusive(false);
+    useDirectionsStore.getState().setEvNetworkRetry(null);
   },
   evPreferCheaper: readEvPreferCheaper(),
   setEvPreferCheaper: (evPreferCheaper) => {
