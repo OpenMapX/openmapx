@@ -1,5 +1,13 @@
-import type { EvDirectionsResult, EvPlanWarning, Waypoint } from "@openmapx/core";
+import {
+  type EvDirectionsResult,
+  type EvPlanWarning,
+  encodeJourneyIntent,
+  MAX_DWELL_SECONDS,
+  type Waypoint,
+} from "@openmapx/core";
+import { computeProgress, planTripStops, tripStopsAhead } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
+import { placedCoordinates } from "./directionsRequests";
 import { evPlanTrip } from "./evPlanTrip";
 
 const waypoints: Waypoint[] = [
@@ -49,6 +57,53 @@ describe("evPlanTrip", () => {
     const register = { sourceId: "register", name: "Charging register" };
     if (stop) stop.attributions = [register];
     expect(evPlanTrip(planned, waypoints)?.stopAttributions).toEqual([register]);
+  });
+
+  it("counts only the charging stops still ahead in the arrival time", () => {
+    const planned = plan(2);
+    const [first] = planned.stops;
+    if (!first) throw new Error("Missing first charger");
+    first.chargeSeconds = 600;
+    const trip = evPlanTrip(planned, waypoints);
+    if (!trip) throw new Error("Missing drive");
+    const journey = encodeJourneyIntent({ mode: "driving", waypoints: trip.waypoints });
+    const geometry = placedCoordinates(trip.waypoints);
+    const route = { ...trip.route, geometry };
+    const ahead = planTripStops(route, geometry, journey, null);
+    const etaEpochMs = Date.parse("2026-07-07T12:00Z");
+    const arrival = (alongMeters: number) =>
+      tripStopsAhead(ahead, {
+        ...computeProgress(route, alongMeters),
+        alongMeters,
+        etaEpochMs,
+        snapped: [13.3, 52.5],
+        segmentIndex: 0,
+        deviationMeters: 0,
+        bearing: 0,
+        speedMps: 15,
+      }).at(-1)?.arrivalMs;
+    expect(arrival(0)).toBe(etaEpochMs + 35 * 60_000);
+    const [a, b] = ahead.stops;
+    if (!a || !b) throw new Error("Missing stops");
+    expect(arrival(a.alongMeters + 1)).toBe(etaEpochMs + 25 * 60_000);
+    expect(arrival(b.alongMeters + 1)).toBe(etaEpochMs);
+    expect(route.duration).toBe(planned.totals.driveSeconds);
+  });
+
+  it("keeps a drive navigable when a charge exceeds the schedule limit", () => {
+    const planned = plan(2);
+    const [a, b] = planned.stops;
+    if (!a || !b) throw new Error("Missing stops");
+    a.chargeSeconds = MAX_DWELL_SECONDS + 1;
+    b.chargeSeconds = MAX_DWELL_SECONDS;
+    const trip = evPlanTrip(planned, waypoints);
+    if (!trip) throw new Error("Missing drive");
+    expect(encodeJourneyIntent({ mode: "driving", waypoints: trip.waypoints })?.schedules).toEqual([
+      null,
+      null,
+      { dwellSeconds: MAX_DWELL_SECONDS },
+      null,
+    ]);
   });
 
   it("is the plain drive when no charging is needed", () => {
