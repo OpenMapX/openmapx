@@ -113,6 +113,9 @@ it("does not offer an unreviewed host as an effective recipient", async () => {
 it("allows managed service results only from publishers permitted by the licence policy", async () => {
   const owner = {
     id: "local-service",
+    resolvedServices: {
+      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: true },
+    },
     isBuiltIn: false,
     enabled: true,
     manifest: {
@@ -127,6 +130,30 @@ it("allows managed service results only from publishers permitted by the licence
   dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
   expect(await getProviderSourceExclusions()).toEqual(new Set(["restricted"]));
   expect(await getGatedRequestIds()).toEqual(new Set(["allowed", "restricted"]));
+});
+
+it("keeps runtime publishers excluded without a verified service or policy", async () => {
+  const owner = {
+    id: "catalogue",
+    isBuiltIn: false,
+    enabled: true,
+    resolvedServices: {
+      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: false },
+    },
+    manifest: {
+      runtimeDataSources: true,
+      dataSources: [{ sourceId: "publisher", commercialUse: "yes" }],
+    },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  expect(await getProviderSourceExclusions()).toContain("publisher");
+  owner.resolvedServices.ingest.enabled = true;
+  await refreshDataUsePolicy();
+  expect(await getProviderSourceExclusions()).not.toContain("publisher");
+  dbRowsMock.mockRejectedValue(new Error("settings unavailable"));
+  await refreshDataUsePolicy();
+  expect(await getProviderSourceExclusions()).toContain("publisher");
+  expect(await getGatedRequestIds()).toContain("publisher");
 });
 
 it("isolates credentials between the two consumers of a shared weather source", async () => {

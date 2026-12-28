@@ -3,7 +3,11 @@ import { getAllIntegrations } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
 import { configuredBindings } from "./installed-remote";
-import { installProviderAccess, providerServices, remoteCatalogueCurrent } from "./provider-access";
+import {
+  installProviderAccess,
+  providerServices,
+  remoteCatalogueIdentity,
+} from "./provider-access";
 import {
   decideProvider,
   missingAccounts,
@@ -113,6 +117,7 @@ function policyInputs(
     inputs.push(owner, enabled, hostedTransitousAllowed, manifest);
     // Setup may publish sources or change values on the objects it was given.
     inputs.push(manifest.version, manifest.runtimeDataSources);
+    if (manifest.runtimeDataSources) inputs.push(remoteCatalogueIdentity(owner));
     for (const source of manifest.dataSources ?? []) inputs.push(source);
     for (const key in config) inputs.push(key, config[key]);
     for (const id in resolvedServices) {
@@ -330,7 +335,7 @@ export function providerSettingsPreview(
         purpose === "query" &&
         (!owner.manifest.dataSources?.some((ds) => !denied.has(ds.sourceId)) ||
           !approved.has(bindingId(binding, "discover")) ||
-          !remoteCatalogueCurrent(owner, binding.identity));
+          remoteCatalogueIdentity(owner) !== binding.identity);
       const paths = binding.spec.operations
         .filter((op) => op.purpose === purpose)
         .map((op) => op.path)
@@ -463,18 +468,25 @@ function requestRestrictions(
     let usable = false;
     const runtime = !owner.isBuiltIn && owner.manifest.runtimeDataSources;
     const binding = selection.bindings?.get(owner);
+    // A missing binding can mean settings failed or a remote grant was removed.
+    // A coexisting local service cannot take over a remote catalogue.
+    const serviceAllowed =
+      runtime &&
+      selection.bindings &&
+      (binding
+        ? !selection.localOnly &&
+          remoteCatalogueIdentity(owner) === binding.identity &&
+          selection.approved.has(bindingId(binding, "query")) &&
+          selection.approved.has(bindingId(binding, "discover"))
+        : !remoteCatalogueIdentity(owner) &&
+          Object.values(owner.resolvedServices ?? {}).some((service) => service.enabled));
     for (const ds of sources) {
       if (gatedSources.has(ds.sourceId)) continue;
       if (runtime) {
         // A managed or approved service may return this publisher's data.
         // The publisher itself is never an approved request destination.
         publishers.add(ds.sourceId);
-        if (
-          !binding ||
-          (!selection.localOnly &&
-            selection.approved.has(bindingId(binding, "query")) &&
-            selection.approved.has(bindingId(binding, "discover")))
-        ) {
+        if (serviceAllowed) {
           usable = true;
         } else {
           providerExclusions.add(ds.sourceId);

@@ -85,8 +85,8 @@ export function providerPolicyInstalled() {
 type Source = { sourceId: string; url?: string; endUserExposure?: string };
 const synced = new WeakMap<object, string>();
 const completed = new WeakMap<object, string>();
-export function remoteCatalogueCurrent(owner: object, identity: string) {
-  return synced.get(owner) === identity;
+export function remoteCatalogueIdentity(owner: object) {
+  return synced.get(owner);
 }
 export function admitRemote(owner: object, url: URL, request: RequestFacts) {
   const snapshot = current?.();
@@ -136,7 +136,7 @@ function remotePurposeAllowed(
   if (purpose === "query" && snapshot.unusableCatalogues?.has(owner)) return false;
   if (
     purpose === "query" &&
-    (!allowed("discover") || !remoteCatalogueCurrent(owner, binding.identity))
+    (!allowed("discover") || remoteCatalogueIdentity(owner) !== binding.identity)
   )
     return false;
   return true;

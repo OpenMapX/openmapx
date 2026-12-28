@@ -376,6 +376,17 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     await expect(provider().getEvents([7, 51, 9, 53])).rejects.toThrow();
     expect(network.fetch).toHaveBeenCalledTimes(1);
   });
+  it("does not reclassify a remote catalogue as local when its binding disappears", async () => {
+    await start(remote, true);
+    await approve("discover", "query");
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(network.paths()).toEqual(["/v1/sources"]);
+    expect(await getProviderSourceExclusions()).not.toContain(source.id);
+    settings.values["dataUse.remoteBindings"] = [];
+    await refreshDataUsePolicy();
+    expect(await getProviderSourceExclusions()).toContain(source.id);
+  });
+
   it("uses only the selected remote when local ingest coexists and blocks redirects", async () => {
     await start(remote, true);
     await approve("discover", "query");
