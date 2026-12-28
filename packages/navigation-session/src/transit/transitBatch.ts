@@ -137,7 +137,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   speakOnce(transitRideCueEffect(session, tickState));
   if (!arrived) {
     speakOnce(transitAlertCueEffect(session, tickState.currentLegIndex));
-    speakOnce(transitConnectionCueEffect(session, tickState));
+    speakOnce(transitConnectionCueEffect(session, tickState, nowMs));
   }
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {

@@ -42,7 +42,9 @@ export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const now = useNow(5000);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
-  const connection = itinerary && onwardConnection(itinerary, captures, legIndex);
+  const riding = useNavigationStore((s) => s.transitProgress?.phase === "riding");
+  const connection =
+    itinerary && onwardConnection(itinerary, captures, legIndex, riding ? now : undefined);
   if (!connection || connection.risk.level === "ok") return null;
   const { nextLeg, walkSeconds, arrivalMs, risk } = connection;
 

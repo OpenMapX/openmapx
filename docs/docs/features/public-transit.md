@@ -54,7 +54,7 @@ Your location alone cannot identify the service you boarded. When the signal dro
 
 If the operator reports that your service will skip the stop where you plan to board or get off, OpenMapX replaces the instruction with a warning and cancels any pending get-off reminder for that stop. With voice guidance on, you also hear about the skipped stop, a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
 
-If a connection is at risk, **Next option** shows the earliest suggested departure you have time to reach. OpenMapX uses the walking time to that departure when available. Otherwise it uses the walking time in your original transfer.
+If you’re still on board after the expected arrival time, OpenMapX checks whether you still have time to walk to your connection. If the connection is at risk, **Next option** shows the earliest suggested departure you have time to reach. OpenMapX uses the walking time to that departure when available. Otherwise it uses the walking time in your original transfer.
 
 You can [share your arrival](./directions.md#share-your-arrival) with people who wait for you.
 

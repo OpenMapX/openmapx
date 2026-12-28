@@ -173,6 +173,7 @@ export function onwardConnection(
   itinerary: LiveItinerary,
   captures: readonly TransitLegCapture[],
   legIndex: number,
+  aboardAtMs?: number,
 ) {
   const { legs } = itinerary;
   const transfer = liveTransferFor(itinerary, captures, legIndex);
@@ -181,7 +182,8 @@ export function onwardConnection(
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
   const risk = connectionRisk({
-    currentArrivalMs: arrivalMs,
+    // A rider still on board cannot start the transfer walk in the past.
+    currentArrivalMs: aboardAtMs === undefined ? arrivalMs : Math.max(arrivalMs, aboardAtMs),
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
   });

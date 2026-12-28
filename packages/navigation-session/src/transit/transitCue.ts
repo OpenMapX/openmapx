@@ -320,12 +320,22 @@ export function transitAlertCueEffect(
  */
 export function transitConnectionCueEffect(
   session: TransitMobileSession,
-  { currentLegIndex: legIndex, offPlan }: Pick<TransitTickState, "currentLegIndex" | "offPlan">,
+  {
+    currentLegIndex: legIndex,
+    offPlan,
+    phase,
+  }: Pick<TransitTickState, "currentLegIndex" | "offPlan" | "phase">,
+  nowMs = session.updatedAtMs,
 ): TransitCueEffect | null {
   const { itinerary, captures } = session.payload.startPackage;
   const ride = legsOf(session)[legIndex];
   if (offPlan || !isTransitRide(ride) || ride?.cancelled) return null;
-  const connection = onwardConnection(itinerary as unknown as TripItinerary, captures, legIndex);
+  const connection = onwardConnection(
+    itinerary as unknown as TripItinerary,
+    captures,
+    legIndex,
+    phase === "riding" ? nowMs : undefined,
+  );
   if (connection?.risk.level !== "missed" || connection.nextLeg.cancelled) return null;
   const { route, tripId, scheduledStartTime } = connection.nextLeg;
   const line = boundedName(route?.shortName || route?.longName);

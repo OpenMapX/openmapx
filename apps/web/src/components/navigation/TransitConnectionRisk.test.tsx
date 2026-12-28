@@ -72,3 +72,32 @@ it("updates the next option without waiting for a new arrival forecast", () => {
   expect(warning).not.toHaveTextContent(/Sooner|Later/);
   expect(warning).toBeVisible();
 });
+
+it("counts down the transfer margin while the rider is still on the train", () => {
+  showTransitTrip(
+    {
+      legs: [
+        ride,
+        { mode: "walking", durationSeconds: 180, from: stop, to: stop },
+        { ...ride, startTime: time(26), endTime: time(40) },
+      ],
+    } as TripItinerary,
+    {
+      transitProgress: {
+        currentLegIndex: 0,
+        phase: "riding",
+        snapped: [-0.12, 51.5],
+        fractionAlongLeg: 0.9,
+        deviationMeters: 0,
+        arrived: false,
+      },
+    },
+  );
+  render(<TransitConnectionRisk legIndex={0} />);
+  expect(screen.queryByRole("status")).toBeNull();
+  // The train was due at 10:20. At 10:22 the walk leaves only a minute.
+  act(() => vi.advanceTimersByTime(4 * 60_000));
+  expect(screen.getByRole("status")).toHaveTextContent("Tight connection: 1 min");
+  act(() => vi.advanceTimersByTime(65_000));
+  expect(screen.getByRole("status")).toHaveTextContent("Connection may no longer work");
+});

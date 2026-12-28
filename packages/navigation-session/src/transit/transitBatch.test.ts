@@ -365,7 +365,8 @@ describe("processTransitBatch speech", () => {
         return spoken({});
       },
       at(lng: number) {
-        nowMs += 420_000;
+        // Even a replay of the five-fix ride finishes before the 08:55 U4.
+        nowMs += 4 * 60_000;
         return spoken({ fixes: [fixAt(nowMs, { coords: [lng, 50.11] })] });
       },
       tap(type: Rider) {
@@ -454,6 +455,16 @@ describe("processTransitBatch speech", () => {
     expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]);
     rider.refresh({ startTime: "2026-08-09T08:37:00Z" });
     expect(rider.at(8.65)).toEqual([]);
+  });
+
+  it("warns once when time on board eats into the transfer walk without a new fix", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68); // 08:09
+    rider.tap("board");
+    // At 08:47 the eight-minute walk still fits before the 08:55 U4.
+    expect(rider.pass(38 * 60_000)).toEqual([]);
+    expect(rider.pass(5_000)).toEqual(["You may miss your connection to U4."]);
+    expect(rider.pass(5_000)).toEqual([]);
   });
 
   it("prompts for a ride that has no trip id", () => {

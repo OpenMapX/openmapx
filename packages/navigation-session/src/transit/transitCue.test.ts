@@ -324,7 +324,16 @@ describe("transitConnectionCueEffect", () => {
   }
 
   const cueOf = (current: TransitMobileSession, currentLegIndex = 1, offPlan = false) =>
-    transitConnectionCueEffect(current, { currentLegIndex, offPlan });
+    transitConnectionCueEffect(current, { currentLegIndex, offPlan, phase: "riding" });
+
+  it("uses the time of a refresh only once aboard", () => {
+    const current = changing(0);
+    current.updatedAtMs = Date.parse("2026-08-09T08:46:00Z");
+    expect(
+      transitConnectionCueEffect(current, { currentLegIndex: 1, phase: "waiting-to-board" }),
+    ).toBeNull();
+    expect(cueOf(current)?.effect.text).toBe("You may miss your connection to U4.");
+  });
 
   it("tells the rider when a delay costs the connection", () => {
     expect(cueOf(changing(4))).toBeNull();
