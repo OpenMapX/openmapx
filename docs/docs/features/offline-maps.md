@@ -12,11 +12,11 @@ Your instance must provide compatible self-hosted map data and use the OpenMapX 
 ## Download an area {/* #what-a-package-contains */}
 
 1. Sign in and open **Offline maps** in the main menu.
-2. Choose **Download a new area**, find or move the map to the area, and select the zoom range. Give the area a name you will recognize.
+2. Choose **Download a new area**, find or move the map to the area, and select the zoom range. You download what the map shows. If your server's map covers only a part of that, only this part is downloaded. Give the area a name you will recognize.
 3. Choose **Start download**. Preparation and download need a network connection; wait until the area is ready before depending on it.
 4. Review the area and its coverage. Downloading a nearby region does not cover an entire journey or every zoom level.
 
-Preparation has per-account and IP limits. If a request is rate-limited, wait for the indicated retry delay. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
+Preparation has per-account and IP limits. If OpenMapX says that there were too many requests, wait ten minutes. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
 
 ## Manage local storage {/* #download-and-storage-guarantees */}
 
