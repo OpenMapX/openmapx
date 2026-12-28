@@ -11,6 +11,11 @@ import { createOfflinePackageStorage } from "./packageStorage";
 import { LocalPmtilesReader } from "./pmtilesReader";
 import type { OfflinePackageRecord, OfflinePackageStorage } from "./types";
 
+/** An unavailable archive affects every tile that would be read from it. */
+export class OfflinePackageOpenError extends Error {
+  override name = "OfflinePackageOpenError";
+}
+
 export interface OfflinePackageResolver {
   refresh(): Promise<void>;
   exclude(packageId: string): void;
@@ -403,20 +408,25 @@ export function createOfflinePackageResolver(
 
     async openReader(packageId) {
       const record = records.get(packageId);
-      if (record?.status !== "ready") throw new Error("offline package is not ready");
+      if (record?.status !== "ready")
+        throw new OfflinePackageOpenError("offline package is not ready");
       if (!isOfflinePackageCompatible(record.manifest, compatibility)) {
-        throw new Error("offline package is incompatible with the current map");
+        throw new OfflinePackageOpenError("offline package is incompatible with the current map");
       }
       const existing = readers.get(packageId);
       if (existing) return existing;
-      const opening = storage.openReady(packageId).then((file) => new LocalPmtilesReader(file));
+      const opening = storage
+        .openReady(packageId)
+        .then(LocalPmtilesReader.open)
+        .catch((cause) => {
+          if (readers.get(packageId) === opening) readers.delete(packageId);
+          throw new OfflinePackageOpenError(
+            cause instanceof Error ? cause.message : String(cause),
+            { cause },
+          );
+        });
       readers.set(packageId, opening);
-      try {
-        return await opening;
-      } catch (error) {
-        if (readers.get(packageId) === opening) readers.delete(packageId);
-        throw error;
-      }
+      return opening;
     },
 
     async close() {
