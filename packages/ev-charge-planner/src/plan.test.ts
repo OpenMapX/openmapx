@@ -997,20 +997,26 @@ describe("planOnRoute", () => {
     );
   });
 
-  it("can finish when the road out of the last charger is shorter than the way in", async () => {
+  it("warns when the final road leg needs a longer charge that runs past closing", async () => {
     // At km 235, the 18 km approach makes the estimate allow 383 km to finish.
     // The road out cuts across to the destination in 366 km, within a full charge.
     const journey = trip(600, 80);
     const charger = atKm(235, {
       coordinates: [lngAt(235), 50 + 18 / 111.195],
-      openingHours: "24/7",
+      openingHours: "Mo 00:00-13:00",
     });
-    const estimate = await planCharges(journey, onRoad([charger]));
+    // Arrive at 12:32. Charging to 80% ends before 13:00, a full charge after it.
+    const cb = onRoad([charger]);
+    const isOpen = cb.isOpenThroughout.mockImplementation(
+      async (_site, _from, until) => until.getTime() <= NOW + 180 * 60_000,
+    );
+    const estimate = await planCharges(journey, cb);
     expect(estimate.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: 0 });
+    expect(estimate.stops[0]?.departSocKwh).toBeCloseTo(journey.socTargetKwh);
     const route = withLegs(trip(619, 80).route, [253, 619]);
-    const isOpen = vi.fn(async (_: ChargingSite, _from: Date, _until: Date) => true);
     const plan = await planOnRoute(estimate, { ...journey, route }, isOpen);
     expect(plan.warnings).toEqual([{ kind: "below-reserve" }]);
+    expect(plan.stops[0]?.mayBeClosed).toBe(true);
     expect(plan.stops[0]?.departSocKwh).toBe(77);
     expect(plan.arrivalSocKwh).toBeCloseTo(77 - 366 * KWH_PER_KM, 1);
     expect(plan.totalChargeSeconds).toBeGreaterThan(estimate.totalChargeSeconds);
@@ -1020,6 +1026,17 @@ describe("planOnRoute", () => {
       -1,
     );
     expect(estimate.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: 0 });
+  });
+
+  it("rejects a charger known to close during the intermediate stop", async () => {
+    // The usual session starts at 12:21 and needs about 19 minutes.
+    const cb = onRoad([atKm(235, { openingHours: "Mo 00:00-12:30" }), atKm(515)]);
+    cb.isOpenThroughout.mockImplementation(
+      async (_site, _from, until) => until.getTime() <= NOW + 150 * 60_000,
+    );
+    const plan = await planCharges(trip(750, 80), cb);
+    expect(plan.stops).toEqual([]);
+    expect(plan.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
   });
 
   it("only lifts the network warning if the allowed stop covers the final road leg", async () => {
