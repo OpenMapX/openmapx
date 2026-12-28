@@ -11,6 +11,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { haversineDistance, useNavigationStore } from "@openmapx/core";
 import { continuingRideFor, selectLegPlatform, skippedRideStop } from "@openmapx/core/navigation";
+import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
@@ -20,8 +21,10 @@ import {
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
+import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
 import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
@@ -45,13 +48,12 @@ export function TransitJourneyControls({
   const runtime = useMobileRuntime();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!itinerary) return null;
   const current = p?.currentLegIndex ?? 0;
-  const leg = itinerary.legs[current];
+  const leg = itinerary?.legs[current];
   const riding = p?.phase === "riding";
   const arrived = p?.arrived;
   const rideIndex = leg?.tripId || leg?.route ? current : current + 1;
-  const ride = itinerary.legs[rideIndex];
+  const ride = itinerary?.legs[rideIndex];
   const canBoard =
     !!ride &&
     (!!ride.tripId || !!ride.route) &&
@@ -74,17 +76,30 @@ export function TransitJourneyControls({
       setPending(false);
     }
   };
-  const departureTime = ride ? legTransitTime(ride) : {};
-  const boarding = ride
-    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
-    : undefined;
+  const boarding =
+    ride && itinerary
+      ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+      : undefined;
   const skipped =
-    riding || canBoard
+    itinerary && (riding || canBoard)
       ? skippedRideStop(itinerary, rideIndex, captures, riding ? "riding" : "waiting-to-board")
       : null;
   const showDeparture = !riding && canBoard && !skipped;
+  const prediction =
+    showDeparture && itinerary
+      ? capturedPrediction(itinerary, captures, rideIndex, "departure")
+      : null;
+  // A boarding time or skip warning stays visible even when the timeline is unmounted.
+  useMapAttributions(
+    "nav-boarding",
+    prediction
+      ? contributorsForRecordFields(prediction.stop, prediction.fields)
+      : (skipped?.contributors ?? []),
+  );
+  if (!itinerary) return null;
+  const departureTime = prediction?.time ?? (ride ? legTransitTime(ride) : {});
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
-  const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
+  const departure = Date.parse(departureTime.expectedAt ?? departureTime.scheduledAt ?? "");
   const departurePassed = showDeparture && Number.isFinite(departure) && now > departure + 120000;
   const uncertain = p?.confidence === "uncertain" || p?.confidence === "stale";
   const boardedNudge =
@@ -166,9 +181,9 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && itineraryLive && !liveUnavailable
+                !liveUnavailable && (prediction || (ride.realtime && itineraryLive))
                   ? "departureLive"
-                  : !ride.realtime && !timeChanged
+                  : !prediction && !ride.realtime && !timeChanged
                     ? "departureScheduled"
                     : "departureLastKnown",
               )}

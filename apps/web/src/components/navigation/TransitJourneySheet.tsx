@@ -8,7 +8,6 @@ import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
-import { selectLegPlatform } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -183,9 +182,7 @@ export function TransitJourneySheet({
           // The trip follows its live data itself.
           live={false}
           fromLegIndex={firstLeg}
-          legPlatform={(leg, index, event) =>
-            selectLegPlatform(itinerary, leg, index, captures, event)
-          }
+          captures={captures}
           renderStops={(leg, index) =>
             index === currentLegIndex && legStops.length > 0 ? (
               <RideStops stops={legStops} nextIdx={nextIdx} leg={leg} />

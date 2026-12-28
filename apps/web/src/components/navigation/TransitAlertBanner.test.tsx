@@ -2,6 +2,7 @@
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { render, screen } from "@/test";
 import { showTransitTrip } from "@/test/trips";
 import { TransitAlertBanner } from "./TransitAlertBanner";
@@ -79,7 +80,16 @@ describe("TransitAlertBanner", () => {
           tripId: "t:2",
           status: "captured",
           capturedAtMs: CAPTURED_MS,
-          stops: [{ stopId: "s0", name: "Board", lat: 0, lng: 0, canceled: true }],
+          stops: [
+            {
+              stopId: "s0",
+              name: "Board",
+              lat: 0,
+              lng: 0,
+              canceled: true,
+              fieldContributors: { canceled: [{ sourceId: "later", name: "Later calls" }] },
+            },
+          ],
         },
       ],
     });
@@ -88,7 +98,10 @@ describe("TransitAlertBanner", () => {
     );
     const { rerender } = render(view(itinerary));
     expect(screen.getByText("S2 skips Board")).toBeInTheDocument();
+    const credits = () => JSON.stringify(useMapAttributionStore.getState().byLayer);
+    expect(credits()).toContain("Later calls");
     rerender(view({ ...itinerary, legs: [ride(), { ...next, interlineWithPrevious: true }] }));
+    expect(credits()).not.toContain("Later calls");
     expect(screen.queryByText("S2 skips Board")).toBeNull();
   });
 

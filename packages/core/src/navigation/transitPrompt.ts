@@ -40,7 +40,10 @@ export function transitRidePrompt(
   const leg = itinerary.legs[legIndex];
   if (!leg || leg.mode === "walking" || leg.cancelled) return null;
   const skipped = skippedRideStop(itinerary, legIndex, captures, phase);
-  if (skipped) return { kind: "skipped", ...skipped };
+  if (skipped) {
+    const { line, stop, event } = skipped;
+    return { kind: "skipped", line, stop, event };
+  }
   const line = lineName(leg);
   const destination = leg.headsign || leg.to.name;
   if (phase === "riding" || !line || !destination) return null;

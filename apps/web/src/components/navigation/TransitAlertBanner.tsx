@@ -12,6 +12,7 @@ import {
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { RADIUS } from "@/integration-api/runtime/theme";
 
 /** Cap so a noisy feed can't push the banner over the map. */
@@ -62,6 +63,7 @@ export function TransitAlertBanner({
     captures,
     isTransitRide(currentLeg) ? currentLegIndex : currentLegIndex + 1,
   );
+  useMapAttributions("nav-upcoming-skip", skipped?.contributors ?? []);
   if (skipped) {
     cards.push({
       id: `skip:${skipped.legIndex}:${skipped.event}`,
