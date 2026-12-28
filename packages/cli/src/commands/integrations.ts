@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { COMPONENT_ID_MAX_LENGTH, isComponentId } from "@openmapx/core/component-id";
+import { redactProcessOutput } from "@openmapx/core/server";
 import {
   listIntegrations as coreListIntegrations,
   type IntegrationSummary,
@@ -19,6 +20,7 @@ import {
 } from "@openmapx/integration-framework/installer";
 import type { Command } from "commander";
 import kleur from "kleur";
+import { terminalText } from "../lib/extension-admin";
 import { log, table } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
 import { sha256File } from "../lib/sha256-file";
@@ -120,6 +122,13 @@ function streamLog(line: string, stream: "stdout" | "stderr"): void {
   else log.dim(line);
 }
 
+/** Prints why a change failed, on one line: the text can quote the archive. */
+function failChange(what: string, error: unknown): void {
+  const reason = redactProcessOutput((error as Error).message).replace(/\s+/g, " ");
+  log.err(`${what}: ${terminalText(reason)}`);
+  process.exitCode = 1;
+}
+
 export function registerIntegrationsCommands(program: Command): void {
   const integrations = program
     .command("integrations")
@@ -177,11 +186,8 @@ export function registerIntegrationsCommands(program: Command): void {
         );
         try {
           await installStandaloneIntegration({ source, ...options });
-        } catch {
-          log.err(
-            "Could not install this integration. Check its source, SHA-256, ownership and any pending host changes.",
-          );
-          process.exitCode = 1;
+        } catch (error) {
+          failChange("Could not install this integration", error);
         }
       },
     );
@@ -192,11 +198,8 @@ export function registerIntegrationsCommands(program: Command): void {
     .action(async (id: string) => {
       try {
         await removeStandaloneIntegration(id);
-      } catch {
-        log.err(
-          "Could not remove this integration. Check its ownership and any pending host changes.",
-        );
-        process.exitCode = 1;
+      } catch (error) {
+        failChange("Could not remove this integration", error);
       }
     });
 
