@@ -247,7 +247,7 @@ function describeCheck(
   const { name } = toIntegrationMeta(integration);
   return {
     id: suffix ? `${integration.id}:${suffix}` : integration.id,
-    name: hc.name ? `${name} — ${hc.name}` : name,
+    name: hc.name ? `${name}: ${hc.name}` : name,
     category:
       hc.category ??
       ((integration.manifest as Record<string, unknown>).category as string) ??
@@ -1022,7 +1022,7 @@ export async function executeAllIntegrationHealthChecks(
             largestIntervalMs = subIntervalMs;
           }
         }
-        const aggregate = aggregateHealth(integration.id, allSubResults);
+        const aggregate = aggregateHealth(integration, allSubResults);
         const undecided = !aggregate || aggregate.status === "unconfigured";
         if (undecided && hasUnprobedChecks(integration)) {
           // What is not probed may well work without what is not configured.
@@ -1049,14 +1049,19 @@ export async function executeAllIntegrationHealthChecks(
  * lookup by bare integration id; the per-integration GET endpoint still
  * returns the raw array.
  */
-function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): ServiceStatus | null {
+function aggregateHealth(
+  integration: LoadedIntegration,
+  subResults: ServiceStatus[],
+): ServiceStatus | null {
   if (subResults.length === 0) return null;
+  const integrationId = integration.id;
+  const { name } = toIntegrationMeta(integration);
   const anyDown = subResults.find((r) => r.status === "down");
   const anyUp = subResults.find((r) => r.status === "up");
   if (anyDown) {
     return {
       id: integrationId,
-      name: anyDown.name.split(" — ")[0] ?? anyDown.name,
+      name,
       category: anyDown.category,
       url: "",
       status: "down",
@@ -1066,7 +1071,7 @@ function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): Se
   if (anyUp) {
     return {
       id: integrationId,
-      name: anyUp.name.split(" — ")[0] ?? anyUp.name,
+      name,
       category: anyUp.category,
       url: "",
       status: "up",
@@ -1078,7 +1083,7 @@ function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): Se
   if (!first) return null;
   return {
     id: integrationId,
-    name: first.name.split(" — ")[0] ?? first.name,
+    name,
     category: first.category,
     url: "",
     status: "unconfigured",

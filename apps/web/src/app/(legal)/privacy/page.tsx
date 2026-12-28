@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("legal");
   return {
-    title: `${t("privacyPolicy")} — OpenMapX`,
+    title: `${t("privacyPolicy")} | OpenMapX`,
     description: t("privacyDescription"),
   };
 }

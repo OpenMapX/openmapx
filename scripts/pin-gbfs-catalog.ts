@@ -132,7 +132,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     JSON.parse(readFileSync(join(REPO_ROOT, LOCK_PATH), "utf8")),
   );
   if (current.commit === candidate.lock.commit) {
-    log.ok(`Already pinned to MobilityData GBFS ${current.commit.slice(0, 12)} — nothing to do.`);
+    log.ok(`Already pinned to MobilityData GBFS ${current.commit.slice(0, 12)}. Nothing to do.`);
     return;
   }
   const counts = candidate.countryCounts;
@@ -143,7 +143,7 @@ export async function main(argv: readonly string[]): Promise<void> {
   if (!argv.includes("--yes")) {
     const ok = await promptConfirm("Write this GBFS registry pin? [y/N]", "pin");
     if (!ok) {
-      log.info("Aborted — no pin files changed.");
+      log.info("Aborted. No pin files changed.");
       return;
     }
   }

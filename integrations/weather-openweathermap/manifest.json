@@ -35,7 +35,7 @@
             "Copy the default key or generate a new one."
           ],
           "cost": "Free plan: 60 calls/minute, 1,000,000 calls/month.",
-          "notes": "A new key is not usable immediately — it activates automatically up to 2 hours after registration (requests return HTTP 401 until then)."
+          "notes": "A new key activates automatically within 2 hours of registration (requests return HTTP 401 until then)."
         }
       }
     }

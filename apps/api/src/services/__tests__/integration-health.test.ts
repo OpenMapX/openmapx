@@ -1336,6 +1336,7 @@ describe("integration health cache snapshots", () => {
       { name: "Fallback", type: "http", url: "https://fallback.example.com/health" },
     ]);
     integration.id = "snapshot-test";
+    integration.strings = { en: { name: "Maps: regional" } };
 
     await executeAllIntegrationHealthChecks([integration]);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -1344,6 +1345,11 @@ describe("integration health cache snapshots", () => {
     const snapshot = getCachedIntegrationHealthSnapshot([integration]);
 
     expect(snapshot.updatedAt).not.toBeNull();
+    expect(snapshot.results.map((result) => result.name)).toEqual([
+      "Maps: regional: Primary",
+      "Maps: regional: Fallback",
+      "Maps: regional",
+    ]);
     expect(snapshot.results.map((result) => result.id)).toEqual([
       "snapshot-test:Primary",
       "snapshot-test:Fallback",
@@ -2234,7 +2240,7 @@ describe("built-in integration manifest health-check hygiene", () => {
         }
         for (const [matches, guidance] of BANNED_RULES) {
           if (matches(target, parsed)) {
-            violations.push(`${manifest.id}: "${target}" — ${guidance}`);
+            violations.push(`${manifest.id}: "${target}". ${guidance}`);
           }
         }
       }

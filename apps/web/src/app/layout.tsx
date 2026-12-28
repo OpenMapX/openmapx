@@ -28,7 +28,7 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "OpenMapX",
-  description: "Self-hostable, open-data maps — search, directions, and transit",
+  description: "Self-hostable, open-data maps with search, directions, and transit",
   applicationName: "OpenMapX",
   appleWebApp: {
     capable: true,

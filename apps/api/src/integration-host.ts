@@ -240,7 +240,7 @@ export async function initIntegrations(
     allBindings = await loadAllBindingsByIntegration();
   } catch {
     fastify.log.debug(
-      "Capability bindings unavailable — requires: resolution uses auto-select only",
+      "Capability bindings unavailable. Dependency resolution uses auto-select only",
     );
   }
 
@@ -248,7 +248,7 @@ export async function initIntegrations(
   try {
     loadedServices = structuredClone(getServiceRegistry().list());
   } catch {
-    fastify.log.debug("Service registry unavailable — requires: resolution skipped");
+    fastify.log.debug("Service registry unavailable. Dependency resolution skipped");
   }
 
   await initHostObservabilityIndexes(sorted, fastify.log);

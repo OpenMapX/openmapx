@@ -128,7 +128,7 @@ for (const entry of entries) {
   if (!isWorkspace && (entry.license === "UNKNOWN" || entry.license === "UNRESOLVED")) {
     findings.push({
       severity: "error",
-      message: `${entry.name}@${entry.version} declares no licence — an unknown licence is not a permissive one`,
+      message: `${entry.name}@${entry.version} declares no licence. An unknown licence is not a permissive one`,
     });
   }
   if (FORBIDDEN_SDK_PATTERNS.some((pattern) => entry.name.includes(pattern))) {

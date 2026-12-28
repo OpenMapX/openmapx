@@ -46,7 +46,7 @@
             "Copy the default key or generate a new one."
           ],
           "cost": "Free plan: 60 calls/minute, 1,000,000 calls/month.",
-          "notes": "Optional — the radar overlay works without it; the key only enables the temperature/cloud/wind/pressure tile layers. Same OpenWeather account/key as weather-openweathermap. New keys activate up to 2 hours after registration."
+          "notes": "Optional. The radar overlay works without it; the key only enables the temperature/cloud/wind/pressure tile layers. Same OpenWeather account/key as weather-openweathermap. New keys activate up to 2 hours after registration."
         }
       }
     }

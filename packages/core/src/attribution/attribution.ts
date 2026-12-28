@@ -102,7 +102,7 @@ export function buildLicensingHtml(
         part.licenses && part.licenses.length > 1
           ? ` [${part.licenses.map((atom) => link(atom.label, atom.url)).join(", ")}]`
           : "";
-      return `${parts.length > 1 ? `${escapeHtml(part.subject)}: ` : ""}${label}${atoms}${part.notice ? ` — ${escapeHtml(part.notice)}` : ""}${part.conditions?.length ? ` — ${part.conditions.map(escapeHtml).join("; ")}` : ""}`;
+      return `${parts.length > 1 ? `${escapeHtml(part.subject)}: ` : ""}${label}${atoms}${part.notice ? ` | ${escapeHtml(part.notice)}` : ""}${part.conditions?.length ? ` | ${part.conditions.map(escapeHtml).join("; ")}` : ""}`;
     })
     .join("; ");
 }
@@ -217,7 +217,7 @@ function localizedPresentation(
   }
   const licensing =
     attribution.licensing === undefined ? undefined : parseLicensing(attribution.licensing);
-  const noted = (html: string) => (html && modified ? `${html} — ${modified}` : html);
+  const noted = (html: string) => (html && modified ? `${html} (${modified})` : html);
   // A credit shown beside the data may carry its source's own logo; a credit
   // kept in the details names none.
   const sourceLogo: AttributionLogoRef = `source:${attribution.sourceId}`;

@@ -133,7 +133,7 @@ export function envFilePermissionWarning(path: string, mode: number | null): str
   const permissions = mode & 0o777;
   if ((permissions & 0o077) === 0) return null;
   const octal = permissions.toString(8).padStart(3, "0");
-  return `${path} is mode 0${octal} — readable beyond its owner. Run: chmod 600 ${path}`;
+  return `${path} is mode 0${octal}, readable beyond its owner. Run: chmod 600 ${path}`;
 }
 
 export function composeNetworkName(configText: string): string | null {

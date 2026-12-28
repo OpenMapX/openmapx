@@ -1,6 +1,6 @@
 {
   "name": "Mitfahr-Partner",
-  "description": "Enthält die Zugangsdaten-Felder und Einrichtungsanleitungen für Mitfahranbieter, deren APIs eine kommerzielle Vereinbarung voraussetzen (Yango, Karhoo). Es ist kein Adapter implementiert; das Hinterlegen von Zugangsdaten lässt den Anbieter daher noch nicht im Fahrten-Modus erscheinen — es ist die Vorarbeit für eine spätere Integration.",
+  "description": "Enthält die Zugangsdaten-Felder und Einrichtungsanleitungen für Mitfahranbieter, deren APIs eine kommerzielle Vereinbarung voraussetzen (Yango, Karhoo). Es ist kein Adapter implementiert; das Hinterlegen von Zugangsdaten lässt den Anbieter daher noch nicht im Fahrten-Modus erscheinen.",
   "dataSources": {
     "yango": {
       "purpose": "Speicherung von Zugangsdaten für eine künftige Yango-Integration mit Preisen und Wartezeiten",

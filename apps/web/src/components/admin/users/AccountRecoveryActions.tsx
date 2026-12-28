@@ -165,7 +165,7 @@ function RecoveryForm({ user }: { user: User }) {
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
             <Typography>
-              {user.name} — {emailText(user.email, user.id)}
+              {user.name} ({emailText(user.email, user.id)})
             </Typography>
             {action === "verify" && (
               <Alert severity="warning">{t("thisBypassesEmailLinkVerification")}</Alert>

@@ -75,7 +75,7 @@ export function JourneyCalendarButton({
   };
 
   const addToCalendar = () => {
-    const summary = `${originLabel} – ${destinationLabel}`;
+    const summary = `${originLabel} → ${destinationLabel}`;
     const url = requestDeepLinkUpdate();
     const file = calendarFile({
       uid: crypto.randomUUID(),

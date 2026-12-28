@@ -33,7 +33,7 @@ const program = new Command();
 program
   .name("openmapx")
   .description(
-    "OpenMapX self-hosting CLI — manages services, integrations, compose, data, and repos",
+    "OpenMapX self-hosting CLI: manages services, integrations, compose, data, and repos",
   )
   .version(
     `OpenMapX CLI package ${cliPackage.version}\nFor the installed release, run openmapx compose release --status.`,

@@ -87,8 +87,8 @@ describe("TransitChainView", () => {
     expect(cards).toHaveLength(2);
     expect(nth(cards, 0)).toHaveTextContent("2400");
     expect(nth(cards, 1)).toHaveTextContent("1800");
-    const first = screen.getByText(/Home – Dentist/);
-    const second = screen.getByText(/Dentist – Airport/);
+    const first = screen.getByText(/Home → Dentist/);
+    const second = screen.getByText(/Dentist → Airport/);
     const wait = screen.getByText(/directions\.chainBoardingWait/);
     const delay = screen.getByText(/directions\.chainDelay/);
     const expectPrecedes = (a: Node, b: Node) =>

@@ -139,7 +139,7 @@ export function NearbyParkingCarousel({
                 variant="text"
                 disabled={disabled}
                 aria-pressed={isSelected}
-                aria-label={`${place.name || t("nearbyParking")} — ${t("previewOnMap")}`}
+                aria-label={`${place.name || t("nearbyParking")}, ${t("previewOnMap")}`}
                 startIcon={<LocalParkingIcon color="primary" fontSize="small" />}
                 onClick={() => onSelectPlace(isSelected ? null : place)}
                 sx={{ justifyContent: "flex-start", minWidth: 0, px: 0.5 }}

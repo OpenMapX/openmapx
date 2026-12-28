@@ -107,7 +107,7 @@ function main(): void {
 
   for (const id of runtimeDataSourceIntegrations(REPO_ROOT)) {
     console.log(
-      `ℹ ${id}: runtime data sources — no static sourceIds to check; the host validates ` +
+      `ℹ ${id}: runtime data sources, no static sourceIds to check; the host validates ` +
         `each supplied sourceId against feedIdSchema.`,
     );
   }

@@ -168,7 +168,7 @@ function collectUrls(): CollectedUrls {
     const integrationId = manifest.id ?? entry.name;
     if (manifest.runtimeDataSources === true) {
       console.log(
-        `ℹ ${integrationId}: runtime data sources — their URLs are supplied by the upstream at runtime and not checked here.`,
+        `ℹ ${integrationId}: runtime data sources, their URLs are supplied by the upstream at runtime and not checked here.`,
       );
       continue;
     }
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
   const urls = [...usages.keys()];
   for (const [url, list] of skipped) {
     console.log(
-      `ℹ skipped placeholder ${url} (${list.map((u) => `${relative(REPO_ROOT, u.dir)} · ${u.field}`).join(", ")}) — not a public address.`,
+      `ℹ skipped placeholder ${url} (${list.map((u) => `${relative(REPO_ROOT, u.dir)} · ${u.field}`).join(", ")}): not a public address.`,
     );
   }
   if (urls.length === 0) {
@@ -419,7 +419,7 @@ async function main(): Promise<void> {
   // alive and just refused our probe, or the error was transient.
   if (unverified.length) {
     console.warn(
-      `\n⚠ ${unverified.length} URL(s) could not be verified (HTTP or network/DNS failure) — not blocking:`,
+      `\n⚠ ${unverified.length} URL(s) could not be verified (HTTP or network/DNS failure): not blocking:`,
     );
     for (const { dir, result, usage } of withUsages(unverified, usages)) {
       console.warn(

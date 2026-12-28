@@ -99,7 +99,7 @@ async function runCanary(baseUrl: string, canary: RoutingCanary): Promise<string
   try {
     response = await fetch(url, { headers: { accept: "application/json" } });
   } catch (error) {
-    return [`${canary.name}: request failed — ${(error as Error).message}`];
+    return [`${canary.name}: request failed: ${(error as Error).message}`];
   }
 
   let body: RoutingCanaryResponse;
@@ -118,7 +118,7 @@ async function runCanary(baseUrl: string, canary: RoutingCanary): Promise<string
     .map((route) => `${String(route.distance ?? "?")}m/${String(route.duration ?? "?")}s`)
     .join(", ");
   console.log(
-    `${canary.name}: ${routes.length} route(s) in ${durationMs}ms${routeSummary ? ` — ${routeSummary}` : ""}`,
+    `${canary.name}: ${routes.length} route(s) in ${durationMs}ms${routeSummary ? `: ${routeSummary}` : ""}`,
   );
   return errors;
 }

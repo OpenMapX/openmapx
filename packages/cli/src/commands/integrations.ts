@@ -152,11 +152,11 @@ export function registerIntegrationsCommands(program: Command): void {
         log.info("");
         log.info("Next steps:");
         log.dim(
-          `  1. Fill in manifest.json — add dataSources[], update healthCheck.url, set author.`,
+          `  1. Fill in manifest.json. Add dataSources[], update healthCheck.url, set author.`,
         );
         log.dim(`  2. Implement setup(ctx) in index.ts.`);
         log.dim(`  3. Run pnpm install to pick up the new workspace package.`);
-        log.dim(`  4. Start the API (pnpm dev) — the host loads it automatically.`);
+        log.dim(`  4. Start the API (pnpm dev). The host loads it automatically.`);
         log.dim(`  5. Read the full walkthrough: docs/docs/developer/writing-an-integration.md`);
       } catch (err) {
         log.err(`scaffold failed: ${(err as Error).message}`);

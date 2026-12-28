@@ -114,7 +114,7 @@ export function checkIdentities(identities: PublicSigningIdentities): LinkFindin
       file,
       severity: "error",
       message:
-        "assetlinks would carry the upload key's fingerprint, not Google's app-signing certificate — links signed this way never verify",
+        "assetlinks would carry the upload key's fingerprint, not Google's app-signing certificate. Links signed this way never verify",
     });
   }
 

@@ -4,7 +4,7 @@
   "dataSources": {
     "ourairports": {
       "purpose": "Match an OSM airport to its OurAirports record and render runway, frequency, and navaid detail",
-      "dataSent": "Nothing per-request — the integration mirrors public CSV dumps at startup and matches in memory by IATA/ICAO code",
+      "dataSent": "Nothing per-request. The integration mirrors public CSV dumps at startup and matches in memory by IATA/ICAO code",
       "dataReceived": "Airport identifiers, runway dimensions/surfaces, ATC frequencies, associated navaids, country/region metadata"
     }
   }

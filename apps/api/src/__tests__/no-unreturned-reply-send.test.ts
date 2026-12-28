@@ -89,7 +89,7 @@ describe("no unreturned reply.send() in the route surface", () => {
     );
     expect(
       offenders,
-      `Unreturned reply.send() — these race a second send (ERR_HTTP_HEADERS_SENT) if a ` +
+      `Unreturned reply.send(): these race a second send (ERR_HTTP_HEADERS_SENT) if a ` +
         `preSerialization hook ever awaits. Use \`return reply.send(...)\`:\n${offenders.join("\n")}`,
     ).toEqual([]);
   });

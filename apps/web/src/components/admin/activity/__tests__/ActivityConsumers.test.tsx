@@ -203,7 +203,7 @@ describe("Activity generated SDK consumers", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText("Validate feeds")).toBeInTheDocument();
-    expect(screen.getByText("Invalid archives — archive-1: Invalid format")).toBeInTheDocument();
+    expect(screen.getByText("Invalid archives: archive-1: Invalid format")).toBeInTheDocument();
     expect(screen.getByText("1.3 sec")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });

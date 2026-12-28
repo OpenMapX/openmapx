@@ -93,7 +93,7 @@ describe("AttributionIndex", () => {
             },
           ],
         } as const,
-        attribution: "DELFI e.V. — curated",
+        attribution: "DELFI e.V.: curated",
         providerCountry: "de",
         providerPrivacyUrl: "https://delfi.example/privacy",
       },
@@ -121,7 +121,7 @@ describe("AttributionIndex", () => {
     const delfi = idx.getById("de_DELFI");
     expect(delfi?.source).toBe("integration-manifest");
     expect(delfi?.name).toBe("DELFI (curated)");
-    expect(delfi?.attributionText).toBe("DELFI e.V. — curated");
+    expect(delfi?.attributionText).toBe("DELFI e.V.: curated");
 
     const extra = idx.getById("extra-source");
     expect(extra?.source).toBe("integration-manifest");

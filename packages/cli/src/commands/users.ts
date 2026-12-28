@@ -22,7 +22,7 @@ async function resolvePostgresTarget(rootDir?: string): Promise<PostgresTarget> 
   const svc = registry.get(POSTGIS_ID);
   if (!svc) {
     throw new Error(
-      `PostGIS service not found in registry — expected id "${POSTGIS_ID}". ` +
+      `PostGIS service not found in registry: expected id "${POSTGIS_ID}". ` +
         `Did you disable the built-in service?`,
     );
   }
@@ -159,7 +159,7 @@ async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
     );
   }
   if (ids.length > 1) {
-    log.warn(`${ids.length} users matched "${opts.email}" — ${opts.actionVerb} all of them`);
+    log.warn(`${ids.length} users matched "${opts.email}". ${opts.actionVerb} all of them`);
   }
   return ids;
 }

@@ -138,7 +138,7 @@ export function IntegrationList() {
       if (owner.active)
         setFailure({
           owner,
-          message: `${integrationId} — ${adminErrorText(err, t("operationFailed"))}`,
+          message: `${integrationId}: ${adminErrorText(err, t("operationFailed"))}`,
         });
     } finally {
       // A refused reload can still have saved the switch.

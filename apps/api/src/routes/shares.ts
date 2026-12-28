@@ -221,7 +221,7 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
             .where(eq(shareLink.userId, userId));
           const { count } = itemAt(countRows, 0);
           if (count >= MAX_SHARES_PER_USER) {
-            throw httpError(409, "Share link limit reached — delete an existing link first");
+            throw httpError(409, "Share link limit reached. Delete an existing link first");
           }
 
           const now = new Date();

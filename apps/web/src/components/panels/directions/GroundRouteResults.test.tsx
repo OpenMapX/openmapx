@@ -72,14 +72,14 @@ describe("exporting a planned route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export as GPX" }));
 
     const [file, filename] = nth(vi.mocked(downloadFile).mock.calls, 0);
-    expect(filename).toBe("Brandenburg Gate – Charlottenburg.gpx");
+    expect(filename).toBe("Brandenburg Gate → Charlottenburg.gpx");
     expect(file.type).toBe("application/gpx+xml");
     const opened = parseGeoFile(filename, await file.text());
     expect(
       opened?.features.map(({ geometry, properties }) => [properties?.name, geometry]),
     ).toEqual(
       expect.arrayContaining([
-        ["Brandenburg Gate – Charlottenburg", { type: "LineString", coordinates: route.geometry }],
+        ["Brandenburg Gate → Charlottenburg", { type: "LineString", coordinates: route.geometry }],
         ["Brandenburg Gate", { type: "Point", coordinates: ORIGIN }],
         ["East Side Gallery", { type: "Point", coordinates: VIA }],
         ["Charlottenburg", { type: "Point", coordinates: DESTINATION }],

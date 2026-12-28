@@ -422,7 +422,7 @@ export function registerDataCommands(program: Command): void {
             );
             for (const source of metadata.sources)
               log.info(
-                `${source.id} — ${source.attribution} (${source.licence}) ${source.url} — data as of ${source.dataTimestamp}`,
+                `${source.id}: ${source.attribution} (${source.licence}) ${source.url}, data as of ${source.dataTimestamp}`,
               );
             log.info(`Bounds (west, south, east, north): ${metadata.bbox.join(", ")}`);
             log.info(`Graph format: ${metadata.formatVersion}`);
@@ -547,7 +547,7 @@ export function registerDataCommands(program: Command): void {
   data
     .command("convert <kind> [region]")
     .description(
-      "Derive a secondary format from an existing download (kind: overpass — converts OSM PBF → OSM BZ2 for Overpass)",
+      "Derive a secondary format from an existing download (kind: overpass, converts OSM PBF → OSM BZ2 for Overpass)",
     )
     .action(async (kind: string, region: string | undefined) => {
       const transport = createCliTransport();

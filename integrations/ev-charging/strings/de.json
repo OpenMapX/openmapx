@@ -153,8 +153,8 @@
     "tariffFor": "{connectors}: {tariff}",
     "allConnectors": "Alle Anschlüsse",
     "tariffDetails": "Tarifdetails ansehen",
-    "note": "Direktzahlungspreis an dieser Ladestation – der Roaming- oder Abo-Preis deines Anbieters kann abweichen.",
-    "noteOperator": "Vom Betreiber veröffentlichter Preis – der Roaming- oder Abo-Preis deines Anbieters kann abweichen."
+    "note": "Direktzahlungspreis an dieser Ladestation. Der Roaming- oder Abo-Preis deines Anbieters kann abweichen.",
+    "noteOperator": "Vom Betreiber veröffentlichter Preis. Der Roaming- oder Abo-Preis deines Anbieters kann abweichen."
   },
   "tariffType": {
     "ad_hoc": "Ad-hoc",

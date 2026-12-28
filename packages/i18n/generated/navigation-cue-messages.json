@@ -44,7 +44,7 @@
     "alertTrafficCalming": "Speed bump",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} ahead in {distance}",
-    "incidentRoadClosed": "— road closed",
+    "incidentRoadClosed": "Road closed",
     "incidentType": {
       "accident": "Accident",
       "breakdown": "Broken-down vehicle",
@@ -116,7 +116,7 @@
     "alertTrafficCalming": "Bremsschwelle",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} in {distance} voraus",
-    "incidentRoadClosed": "— gesperrt",
+    "incidentRoadClosed": "Straße gesperrt",
     "incidentType": {
       "accident": "Unfall",
       "breakdown": "Liegengebliebenes Fahrzeug",

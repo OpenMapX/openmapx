@@ -33,7 +33,7 @@
       "includeRtFeeds": {
         "type": "boolean",
         "default": true,
-        "description": "Surface GTFS-Realtime producer URLs in the catalog (URLs only — RT bytes are not proxied)."
+        "description": "Surface GTFS-Realtime producer URLs in the catalog (URLs only, without proxying RT bytes)."
       },
       "includeGbfsFeeds": {
         "type": "boolean",

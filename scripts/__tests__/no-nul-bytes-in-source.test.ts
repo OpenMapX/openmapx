@@ -66,7 +66,7 @@ describe("tracked text sources", () => {
       const index = contents.indexOf(0);
       if (index === -1) continue;
       const line = contents.subarray(0, index).toString("utf8").split("\n").length;
-      offenders.push(`${file}:${line} — write \\u0000 instead of a literal NUL`);
+      offenders.push(`${file}:${line}: write \\u0000 instead of a literal NUL`);
     }
     expect(offenders).toEqual([]);
   });

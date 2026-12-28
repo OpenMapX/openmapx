@@ -238,7 +238,7 @@ export function validateConfigBody(
       continue;
     }
     if (rejectSecrets && def["x-openmapx-secret"]) {
-      result.errors.push(`"${key}" is a secret field — use the credentials API instead`);
+      result.errors.push(`"${key}" is a secret field: use the credentials API instead`);
       continue;
     }
     if (def.readOnly === true) {

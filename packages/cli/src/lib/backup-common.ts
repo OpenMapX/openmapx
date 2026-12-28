@@ -71,7 +71,7 @@ export function isValidBackupName(name: string): boolean {
 export function assertValidBackupName(name: string): void {
   if (!isValidBackupName(name)) {
     throw new Error(
-      `Invalid backup name "${name}" — must match ${NAME_REGEX.toString()} and be at most ${OPS_MAX_BACKUP_ID_LENGTH} characters`,
+      `Invalid backup name "${name}": must match ${NAME_REGEX.toString()} and be at most ${OPS_MAX_BACKUP_ID_LENGTH} characters`,
     );
   }
 }

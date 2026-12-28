@@ -4,7 +4,7 @@
   "dataSources": {
     "timezone-boundary-builder": {
       "purpose": "Zeitzonengrenzen als Kartenebene",
-      "dataSent": "Nichts — die Grenzen liegen lokal vor und werden von dieser Instanz ausgeliefert",
+      "dataSent": "Nichts. Die Grenzen liegen lokal vor und werden von dieser Instanz ausgeliefert",
       "dataReceived": "Zeitzonen-Polygone mit IANA-Zeitzonenkennungen"
     }
   }

@@ -8,7 +8,7 @@ async function main(): Promise<void> {
   if (!check) {
     writeFileSync(DOCUMENT_PATH, generated);
     console.log(
-      `✓ Wrote apps/api/openapi.json — ${operationCount(generated)} operations across the core API and integration routes.`,
+      `✓ Wrote apps/api/openapi.json: ${operationCount(generated)} operations across the core API and integration routes.`,
     );
     return;
   }
@@ -26,14 +26,14 @@ async function main(): Promise<void> {
 
   if (committed !== generated) {
     console.error(
-      "✗ apps/api/openapi.json is out of date — the API surface changed.\n" +
+      "✗ apps/api/openapi.json is out of date: the API surface changed.\n" +
         "  Run `pnpm openapi:generate` and commit the result alongside your route change.",
     );
     process.exitCode = 1;
     return;
   }
 
-  console.log(`✓ OpenAPI document up to date — ${operationCount(generated)} operations.`);
+  console.log(`✓ OpenAPI document up to date: ${operationCount(generated)} operations.`);
 }
 
 await main();

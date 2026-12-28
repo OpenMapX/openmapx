@@ -46,7 +46,7 @@ function main(): number {
     console.log(
       "[mobile:smoke] maestro is not installed; install it from https://maestro.dev and run again",
     );
-    console.log("[mobile:smoke] skipped — flows require an attached simulator or emulator");
+    console.log("[mobile:smoke] skipped. Flows require an attached simulator or emulator");
     return 0;
   }
 

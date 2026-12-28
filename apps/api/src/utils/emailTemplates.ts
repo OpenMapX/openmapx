@@ -85,7 +85,7 @@ function accountLinkEmail(kind: "setup" | "reset" | "verify", url: string, local
   const description = accountMail(`${kind}.description`);
   const link = escapeHtml(url);
   return {
-    subject: `${title} — OpenMapX`,
+    subject: `${title} | OpenMapX`,
     text: [title, description, url, accountMail("footer")].join("\n\n"),
     html: layout(
       heading(escapeHtml(title)) +
@@ -122,7 +122,7 @@ export function emailOtpEmail(otp: string, type: string, locale: string = defaul
   const title = accountMail(`code.${kind}.title`);
   const description = accountMail(`code.${kind}.description`);
   return {
-    subject: `${title} — OpenMapX`,
+    subject: `${title} | OpenMapX`,
     text: [title, description, codeGroups(otp).join(" "), accountMail("footer")].join("\n\n"),
     html: layout(
       heading(escapeHtml(title)) + paragraph(escapeHtml(description)) + otpBlock(otp),
@@ -168,7 +168,7 @@ export function privacyRequestEmail(
   const continuation = t(admin ? "adminContinue" : "continue");
   const closing = admin ? [] : [t("unexpected")];
   return {
-    subject: `${subject} — OpenMapX`,
+    subject: `${subject} | OpenMapX`,
     text: [subject, description, continuation, ...closing].join("\n\n"),
     html: layout(
       heading(escapeHtml(subject)) +
@@ -195,7 +195,7 @@ export function emailChangeNoticeEmail(locale: string = defaultLocale): {
   const description = t("description");
   const unexpected = t("unexpected");
   return {
-    subject: `${subject} — OpenMapX`,
+    subject: `${subject} | OpenMapX`,
     text: [subject, description, unexpected].join("\n\n"),
     html: layout(
       heading(escapeHtml(subject)) +

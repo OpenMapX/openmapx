@@ -279,7 +279,7 @@ const bindMountSchema = z
   })
   .refine(
     (bm) => !(bm.optional && isComposeVarReference(bm.source)),
-    "optional: true is not supported with Compose-variable sources — the host path is unknown until stack-up time",
+    "optional: true is not supported with Compose-variable sources. The host path is unknown until stack-up time",
   )
   .refine(
     (bm) =>
@@ -725,8 +725,8 @@ export function validateServiceManifest(
     if (seenProduces.has(key)) {
       errors.push(
         p.instance
-          ? `produces: duplicate (type "${p.type}", instance "${p.instance}") — each producer instance must be unique`
-          : `produces: duplicate default-instance entry for type "${p.type}" — declare distinct \`instance\` ids when shipping multiple instances`,
+          ? `produces: duplicate (type "${p.type}", instance "${p.instance}"). Each producer instance must be unique`
+          : `produces: duplicate default-instance entry for type "${p.type}". Declare distinct \`instance\` ids when shipping multiple instances`,
       );
     }
     seenProduces.add(key);

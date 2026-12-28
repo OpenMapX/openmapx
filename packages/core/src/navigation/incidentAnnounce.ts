@@ -52,5 +52,5 @@ export function formatIncidentAnnouncement(
 ): string {
   const type = t(incidentTypeLabelKey(alert));
   const base = t("incidentAhead", { type, distance });
-  return alert.closesRoad ? `${base} ${t("incidentRoadClosed")}` : base;
+  return alert.closesRoad ? `${base}. ${t("incidentRoadClosed")}` : base;
 }

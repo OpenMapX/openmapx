@@ -208,7 +208,7 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
 
     if (m.container.envFile?.length) {
       errors.push(
-        "container.envFile is not allowed for third-party services — it resolves against infra/docker/ and would expose the deployment environment file. Declare operator-supplied values in configSchema instead; secret fields are delivered as /run/secrets/<KEY> with <KEY>_FILE set",
+        "container.envFile is not allowed for third-party services. It resolves against infra/docker/ and would expose the deployment environment file. Declare operator-supplied values in configSchema instead; secret fields are delivered as /run/secrets/<KEY> with <KEY>_FILE set",
       );
     }
 

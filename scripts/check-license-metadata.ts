@@ -250,14 +250,14 @@ if (WRITE) {
   );
   if (drift.length > 0) {
     console.error(
-      `\n✗ Could not auto-fix:\n${drift.map((d) => `   ${d.pkg} — ${d.issue}`).join("\n")}`,
+      `\n✗ Could not auto-fix:\n${drift.map((d) => `   ${d.pkg}: ${d.issue}`).join("\n")}`,
     );
     process.exit(1);
   }
 } else if (drift.length > 0) {
   console.error(
     `✗ License metadata is out of policy in ${drift.length} place(s):\n${drift
-      .map((d) => `   ${d.pkg} — ${d.issue}`)
+      .map((d) => `   ${d.pkg}: ${d.issue}`)
       .join("\n")}\n\nFix automatically with:  pnpm check-license-metadata --write`,
   );
   process.exit(1);

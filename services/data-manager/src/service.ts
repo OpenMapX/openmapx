@@ -425,7 +425,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 const onFatal = createFatalProcessHandler({
   fatal: (fields, message) => {
-    process.stderr.write("data-manager: fatal uncaught error — exiting\n");
+    process.stderr.write("data-manager: fatal uncaught error, exiting\n");
     rootLogger.fatal(fields, message);
   },
   exit: (code) => process.exit(code),

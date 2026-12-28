@@ -46,13 +46,13 @@ export async function requireAuthHook(request: FastifyRequest): Promise<void> {
 
 /** Read the user id set by {@link requireAuthHook}. Throws if the hook is unwired. */
 export function getUserId(request: FastifyRequest): string {
-  if (!request.userId) throw new Error("userId not set — missing requireAuth onRequest hook?");
+  if (!request.userId) throw new Error("userId not set. Missing requireAuth onRequest hook?");
   return request.userId;
 }
 
 /** Read the session set by {@link requireAuthHook}. Throws if the hook is unwired. */
 export function getAuthSession(request: FastifyRequest): AuthSession {
   if (!request.authSession)
-    throw new Error("authSession not set — missing requireAuth onRequest hook?");
+    throw new Error("authSession not set. Missing requireAuth onRequest hook?");
   return request.authSession;
 }

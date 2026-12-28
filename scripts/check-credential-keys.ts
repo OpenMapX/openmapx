@@ -126,7 +126,7 @@ export function checkCredentialKey(
   if (!matches) {
     return (
       `${integrationId}: configSchema credential key "${key}" is not a valid ` +
-      `"<sourceId>-<field>" composition — expected one of this integration's declared ` +
+      `"<sourceId>-<field>" composition: expected one of this integration's declared ` +
       `dataSources sourceIds (${[...sourceIds].join(", ") || "none declared"}) followed by ` +
       `one of [${CREDENTIAL_FIELDS.join(", ")}], in lowerCamel case`
     );
@@ -211,7 +211,7 @@ export function collectConfigAccessorViolations(repoRoot: string): string[] {
         violations.push(
           `${integrationId}: ${relative(repoRoot, file)} reads ctx.config["${key}"], which is ` +
             `not declared in ${integrationId}'s configSchema (and is not in ` +
-            `CONFIG_ACCESSOR_EXEMPTIONS) — likely a stale accessor after a key rename`,
+            `CONFIG_ACCESSOR_EXEMPTIONS): likely a stale accessor after a key rename`,
         );
       }
     }
@@ -239,7 +239,7 @@ export function collectCredentialKeyViolations(repoRoot: string): string[] {
     if (loaded.manifest.runtimeDataSources === true) {
       violations.push(
         `${integrationId}: manifest sets runtimeDataSources, so its credential keys cannot be ` +
-          `checked against static sourceIds — a credential-keyed integration must declare its sources`,
+          `checked against static sourceIds: a credential-keyed integration must declare its sources`,
       );
       continue;
     }

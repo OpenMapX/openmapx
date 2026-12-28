@@ -188,7 +188,7 @@ async function boundaryField(
 
 function checksumMismatch(region: string, expected: string, actual: string): Error {
   return new Error(
-    `OSM PBF checksum mismatch for ${region}: expected ${expected}, got ${actual}. The download is corrupt — re-run to retry.`,
+    `OSM PBF checksum mismatch for ${region}: expected ${expected}, got ${actual}. The download is corrupt. Re-run to retry.`,
   );
 }
 

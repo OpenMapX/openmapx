@@ -45,7 +45,7 @@ const noRelativeIntegrationsImports = {
         errors: [
           {
             text:
-              `Relative import from apps/api/src into integrations/ is forbidden — ` +
+              `Relative import from apps/api/src into integrations/ is forbidden: ` +
               `it would be inlined into the bundle and shadow the runtime-loaded ` +
               `integration module. Use the \`@integrations/*\` alias instead.`,
             location: { file: args.importer },

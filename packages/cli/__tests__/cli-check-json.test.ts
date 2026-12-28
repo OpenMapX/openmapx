@@ -13,7 +13,7 @@ vi.mock("../src/lib/check-facts", async (importOriginal) => ({
 
 const facts: CheckFacts = {
   envProblem: null,
-  envPermissionWarning: "infra/docker/.env is mode 0644 — readable beyond its owner.",
+  envPermissionWarning: "infra/docker/.env is mode 0644, readable beyond its owner.",
   stateErrors: ["bad state"],
   serviceFileReport: [{ level: "info", message: "Service file overrides in use." }],
   integrationWarnings: [],

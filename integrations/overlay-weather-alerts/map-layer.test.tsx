@@ -64,7 +64,7 @@ describe("alertPopupContent", () => {
     expect(html).toContain(
       'Issued</span><span class="omx-overlay-popup__value">at 2026-10-09T06:00:00Z',
     );
-    expect(html).toContain("at 2026-10-09T08:00:00Z — at 2026-10-09T20:00:00Z");
+    expect(html).toContain("at 2026-10-09T08:00:00Z – at 2026-10-09T20:00:00Z");
     expect(html).toContain("Provided as issued by the national services.");
     expect(html).toContain(">MeteoAlarm</a>");
   });

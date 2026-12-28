@@ -2,7 +2,7 @@
   "id": "motis-staging",
   "name": "MOTIS (staging)",
   "version": "1.0.0",
-  "description": "Staging MOTIS instance \u2014 rebuild target for the data-manager's Transitous atomic-swap pipeline. Not query-facing; only the primary `motis` service receives application traffic. Opt-in: start with `--services motis-staging` (or add to the persisted selection) when running the data-manager promotion flow.",
+  "description": "Staging MOTIS instance used as the rebuild target for the data-manager's Transitous atomic-swap pipeline. Not query-facing; only the primary `motis` service receives application traffic. Opt-in: start with `--services motis-staging` (or add to the persisted selection) when running the data-manager promotion flow.",
   "license": "MIT",
   "quality": "built-in",
   "homepage": "https://github.com/motis-project/motis",

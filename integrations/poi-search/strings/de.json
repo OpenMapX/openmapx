@@ -4,7 +4,7 @@
   "dataSources": {
     "name-suggestion-index": {
       "purpose": "Marken-/Filialkatalog zusammenstellen, um bekannte Unternehmen (z. B. Starbucks, Aldi) bei der POI-Suche zu erkennen und vorzuschlagen",
-      "dataSent": "Keine Anfragedaten – der Katalog wird beim Build aus dem veröffentlichten Datensatz zusammengestellt und im Speicher abgeglichen",
+      "dataSent": "Keine Anfragedaten. Der Katalog wird beim Build aus dem veröffentlichten Datensatz zusammengestellt und im Speicher abgeglichen",
       "dataReceived": "Markennamen, Wikidata-QIDs, zugehörige OSM-Tags und länderspezifische Namensvarianten"
     },
     "wikimedia-commons-logos": {

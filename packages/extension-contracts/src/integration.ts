@@ -645,7 +645,7 @@ export function validateManifest(
     }
     if (manifest.runtimeDataSources && manifest.dataSources?.length) {
       errors.push(
-        "manifest.dataSources must be empty when runtimeDataSources is set — the integration supplies its sources through ctx.setDataSources()",
+        "manifest.dataSources must be empty when runtimeDataSources is set. The integration supplies its sources through ctx.setDataSources()",
       );
     }
     for (const ds of manifest.dataSources ?? []) {

@@ -380,7 +380,7 @@ function unstubbedDatabase(
     return undefined;
   }
   const notStubbed = async (): Promise<never> => {
-    throw new Error("createMockIntegrationContext: database not stubbed — pass { db }");
+    throw new Error("createMockIntegrationContext: database not stubbed: pass { db }");
   };
   return {
     execute: notStubbed,
@@ -708,7 +708,7 @@ export function createMockIntegrationContext(
       overrides.http ??
       fakeHttpClient(() => {
         throw new Error(
-          "createMockIntegrationContext: HTTP not stubbed — pass { http: fakeHttpClient(...) }",
+          "createMockIntegrationContext: HTTP not stubbed: pass { http: fakeHttpClient(...) }",
         );
       }),
     cache: overrides.cache ?? createPassthroughCache(),

@@ -38,7 +38,7 @@ function primaryLocation(feed: MdbFeed): {
 }
 
 function feedName(feed: MdbFeed): string {
-  if (feed.feed_name && feed.provider) return `${feed.provider} — ${feed.feed_name}`;
+  if (feed.feed_name && feed.provider) return `${feed.provider}: ${feed.feed_name}`;
   return feed.feed_name ?? feed.provider ?? feed.id;
 }
 

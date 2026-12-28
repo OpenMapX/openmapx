@@ -36,7 +36,7 @@ export const run: StageFn = async (ctx) => {
     const attributionFilePath = join(catalogDir, "out", "license.json");
     if (!existsSync(attributionFilePath)) {
       throw new Error(
-        `generate-attribution.py did not produce ${attributionFilePath} — attribution data is missing`,
+        `generate-attribution.py did not produce ${attributionFilePath}. Attribution data is missing`,
       );
     }
 

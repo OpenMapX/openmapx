@@ -402,7 +402,7 @@ describe("private Transitous runner", () => {
 
   it("reassembles multi-byte UTF-8 sequences split across chunk boundaries without corruption", async () => {
     const { catalogDir, stagingDir } = fixture();
-    const text = "Übung München — 🚆 Bahnhof 日本語 ß\n".repeat(400);
+    const text = "Übung München: 🚆 Bahnhof 日本語 ß\n".repeat(400);
     const raw = Buffer.from(text, "utf8");
     // Slice into odd 7-byte chunks so 2-, 3-, and 4-byte UTF-8 sequences split across boundaries.
     const chunks: Buffer[] = [];

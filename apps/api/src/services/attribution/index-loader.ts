@@ -103,7 +103,7 @@ export async function loadAttributionIndex(opts: LoadAttributionIndexOpts): Prom
     }
   } else if (motisLicenseFile) {
     log.warn(
-      `[attribution-index] MOTIS license.json not found at ${motisLicenseFile} — feed-level attribution will fall back`,
+      `[attribution-index] MOTIS license.json not found at ${motisLicenseFile}. Feed-level attribution will fall back`,
     );
   }
 

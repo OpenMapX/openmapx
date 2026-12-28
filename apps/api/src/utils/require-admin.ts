@@ -19,7 +19,7 @@ declare module "fastify" {
  */
 export function getAdminSession(request: FastifyRequest): AdminSession {
   const s = request.adminSession;
-  if (!s) throw new Error("adminSession not set — missing requireAdmin onRequest hook?");
+  if (!s) throw new Error("adminSession not set. Missing requireAdmin onRequest hook?");
   return s;
 }
 

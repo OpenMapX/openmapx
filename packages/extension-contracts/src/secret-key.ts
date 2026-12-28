@@ -31,7 +31,7 @@ export function isValidSecretKey(key: string): boolean {
 export function assertValidSecretKey(key: string): void {
   if (!isValidSecretKey(key)) {
     throw new Error(
-      `Invalid credential key "${key}" — must be 1-64 characters of letters, digits, "_" or "-", starting with a letter or digit`,
+      `Invalid credential key "${key}": must be 1-64 characters of letters, digits, "_" or "-", starting with a letter or digit`,
     );
   }
 }

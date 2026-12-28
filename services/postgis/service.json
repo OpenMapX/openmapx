@@ -2,7 +2,7 @@
   "id": "postgis",
   "name": "PostGIS",
   "version": "1.0.0",
-  "description": "PostgreSQL with PostGIS extension — primary spatial database.",
+  "description": "PostgreSQL with the PostGIS extension serves as the primary spatial database.",
   "license": "PostgreSQL",
   "quality": "built-in",
   "homepage": "https://postgis.net/",
@@ -24,7 +24,7 @@
       "POSTGIS_WORK_MEM": "${POSTGIS_WORK_MEM:-}",
       "POSTGRES_DB": "openmapx",
       "POSTGRES_USER": "postgres",
-      "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set — generate a strong value, do not use the default \"postgres\"}",
+      "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set. Generate a strong value and avoid the default \"postgres\"}",
       "MARTIN_DB_PASSWORD": "${MARTIN_DB_PASSWORD:-}",
       "OPENMAPX_API_DB_PASSWORD_FILE": "/run/secrets/postgres-api-password",
       "OPENMAPX_DATA_MANAGER_DB_PASSWORD_FILE": "/run/secrets/postgres-data-manager-password"

@@ -35,7 +35,7 @@ describe("createMockIntegrationContext", () => {
   });
 
   it("offers ctx.db when the host would", async () => {
-    const notStubbed = "createMockIntegrationContext: database not stubbed — pass { db }";
+    const notStubbed = "createMockIntegrationContext: database not stubbed: pass { db }";
     expect(createMockIntegrationContext().db).toBeUndefined();
 
     const postgis = createMockIntegrationContext({

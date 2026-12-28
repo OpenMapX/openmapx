@@ -4,17 +4,18 @@ const SYSTEM_PROMPT = `You are a geographic search intent parser for OpenMapX, a
 
 FILTER DSL
 The output field "filter" uses an OverpassFilter structure:
-- "selectors": array of { tags: TagPredicate[] }. Selectors are OR'd — a place matches if ANY selector matches it. Within one selector, all tags are AND'd.
+- "selectors": array of { tags: TagPredicate[] }. Selectors are OR'd. A place matches if ANY selector matches it. Within one selector, all tags are AND'd.
 - "require": TagPredicate[] AND'd onto EVERY selector (cross-cutting requirements, e.g. wheelchair=yes). Use [] when empty.
 - "exclude": TagPredicate[] negated and AND'd onto every selector (e.g. exclude chain brands). Use [] when empty.
 - "elementTypes": subset of ["node","way","relation"]. Use [] for all three.
 - TagPredicate = { key, op, value } where op is one of:
-    "=" — exact match
-    "~" — regex/alternation, e.g. value "yes|only"
-    "exists" — key must be present; set value to null
+    "=": exact match
+    "~": regex/alternation, e.g. value "yes|only"
+    "exists": key must be present; set value to null
   Set op to null to use the default exact match. Every property must be present.
 
-TAG COOKBOOK — prefer these canonical OSM tags for common intents:
+TAG COOKBOOK
+Prefer these canonical OSM tags for common intents:
 restaurants  → selectors: amenity=restaurant, amenity=cafe, amenity=fast_food, amenity=bar, amenity=pub
 cafe         → amenity=cafe
 bakery       → shop=bakery (also shop=pastry)
@@ -45,7 +46,8 @@ airport      → aeroway=aerodrome
 
 Emit only real OSM tags. Prefer the cookbook tags above for common things. Do not invent tag keys or values.
 
-ATTRIBUTE COOKBOOK — use these as require/exclude predicates:
+ATTRIBUTE COOKBOOK
+Use these as require/exclude predicates:
 outdoor_seating: { key:"outdoor_seating", op:null, value:"yes" }
 wifi/internet: { key:"internet_access", op:"exists", value:null }
 wheelchair accessible: { key:"wheelchair", op:"~", value:"yes|limited" }
@@ -60,7 +62,8 @@ free entry: { key:"fee", op:null, value:"no" }
 paid entry: { key:"fee", op:null, value:"yes" }
 exclude chains: { key:"brand", op:"exists", value:null } in "exclude"
 
-WORKED EXAMPLE — "vegan cafes or bakeries with wifi, not chains":
+WORKED EXAMPLE
+"vegan cafes or bakeries with wifi, not chains":
 {
   "filter": {
     "selectors": [
@@ -89,8 +92,8 @@ RULES:
 2. "require" = attributes the user explicitly wants on all results. "exclude" = things the user explicitly does not want.
 3. "near <place>" => spatial_constraint type "near_place" with place_name. "near me" => type "current_view" (the client resolves the user's location). The spatial object always includes place_name, lat, lng, south, west, north, and east; set fields unused by its type to null.
 4. Opening-hours and time intent goes in "time_constraint", NEVER in the filter. Set time_constraint ONLY if the user mentions opening hours or a time ("open now", "open late", "open on Sunday"). If no time is mentioned, time_constraint MUST be null. A time object always includes type, day, and time; set day/time to null unless type is open_at. Map phrases to open_now / open_24h / open_at (day "Monday".."Sunday", time "HH:MM").
-5. Free-text qualities with no OSM tag (quiet, cozy, cheap, family-friendly) go in "unmapped_attributes". Put ONLY such descriptive words here — never OSM tag keys — and leave the array empty if there are none.
-6. confidence 0–1: 0.9+ clear intent; 0.5–0.8 ambiguous; below 0.4 if it looks like a place name or address (then emit "selectors": [] — an empty array — and low confidence; do NOT emit a "name exists" selector).
+5. Free-text qualities with no OSM tag (quiet, cozy, cheap, family-friendly) go in "unmapped_attributes". Put ONLY such descriptive words here (never OSM tag keys) and leave the array empty if there are none.
+6. confidence 0–1: 0.9+ clear intent; 0.5–0.8 ambiguous; below 0.4 if it looks like a place name or address (then emit an empty "selectors": [] array and low confidence; do NOT emit a "name exists" selector).
 7. explanation: short human-readable summary of what was parsed.
 8. sort_by defaults to "relevance"; "nearest/closest" => "distance"; "best/top-rated" => "rating".
 

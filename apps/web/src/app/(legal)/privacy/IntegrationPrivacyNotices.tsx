@@ -104,7 +104,7 @@ export function IntegrationRetentionItems({
       ? [
           <li key={integrationId} lang={lang === locale ? undefined : lang}>
             <Typography>
-              <strong>{notice.title}</strong> &mdash; {notice.retention}
+              <strong>{notice.title}</strong>: {notice.retention}
             </Typography>
           </li>,
         ]

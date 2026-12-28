@@ -49,7 +49,7 @@ export const IOS_BACKGROUND_MODES: PermissionEntry[] = [
     id: "location",
     practiceId: "background-location-active-navigation",
     reason:
-      "The only background mode. `audio` stays undeclared unless volunteer-beta evidence proves spoken guidance needs it — declaring a mode the app does not demonstrably require is a review finding.",
+      "The only background mode. `audio` stays undeclared unless volunteer-beta evidence proves spoken guidance needs it. Declaring a mode the app does not demonstrably require is a review finding.",
   },
 ];
 
@@ -231,7 +231,7 @@ export function diffPermissionSurface(observed: Partial<PermissionSurface>): Sur
         platform,
         kind: "missing",
         id,
-        reason: `${label} is required and absent — the app would ask for nothing and guide nobody`,
+        reason: `${label} is required and absent. The app would ask for nothing and guide nobody`,
       });
     }
   };

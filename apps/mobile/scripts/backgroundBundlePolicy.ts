@@ -105,7 +105,7 @@ export function analyzeBackgroundBundle(input: BundleGraphInput): BundleGraphRep
     const offenders = input.sources.filter((source) => rule.pattern.test(source));
     if (offenders.length > 0) {
       failures.push(
-        `${offenders.length} module(s) matching ${rule.pattern} reached the background graph — ${rule.reason} (e.g. ${offenders[0]})`,
+        `${offenders.length} module(s) matching ${rule.pattern} reached the background graph: ${rule.reason} (e.g. ${offenders[0]})`,
       );
     }
   }

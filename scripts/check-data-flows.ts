@@ -445,7 +445,7 @@ function main(): void {
     const runtime = manifest.runtimeDataSources === true;
     if (runtime) {
       console.log(
-        `ℹ ${id}: runtime data sources — no static source hosts are declared, so every ` +
+        `ℹ ${id}: runtime data sources, no static source hosts are declared, so every ` +
           "external host its code contacts must be allowlisted, and its media hosts are checked as server-only.",
       );
     }
@@ -518,7 +518,7 @@ function main(): void {
           integrationId: id,
           dir,
           kind: "media-exposure",
-          detail: `${host} — image URL emitted but not in the API image-proxy allowlist while a source is "server-only" (would load directly in the browser → exposure may be "direct"/"mixed", or add the host to the image-proxy allowlist)`,
+          detail: `${host}: image URL emitted but not in the API image-proxy allowlist while a source is "server-only" (would load directly in the browser → exposure may be "direct"/"mixed", or add the host to the image-proxy allowlist)`,
         });
       }
     }
@@ -535,7 +535,7 @@ function main(): void {
     const uncovered = findings.filter((f) => f.kind === "undisclosed-host").length;
     let total = 0;
     console.log(
-      "Data-flow audit — sibling hosts (contacted host shares a declared source's registrable\n" +
+      "Data-flow audit: sibling hosts (contacted host shares a declared source's registrable\n" +
         "domain but isn't its exact url/apiHost; covered by the eTLD+1 match, so apiHosts here is\n" +
         "optional documentation, not required):\n",
     );

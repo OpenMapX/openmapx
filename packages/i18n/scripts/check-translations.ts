@@ -476,7 +476,7 @@ function main() {
 
     if (hints.has(key)) continue;
 
-    warn("UNUSED", `"${key}" — not found via static analysis (may be used dynamically)`);
+    warn("UNUSED", `"${key}". Not found via static analysis (may be used dynamically)`);
     unusedCount++;
   }
   if (unusedCount === 0) console.log("  All keys appear to be referenced.");
@@ -546,7 +546,7 @@ function main() {
       if (JSON.stringify(refVars) !== JSON.stringify(locVars)) {
         error(
           "PLACEHOLDER",
-          `${locale}.json "${key}": variables differ — ${referenceLocale}=[${refVars.join(", ")}] vs ${locale}=[${locVars.join(", ")}]`,
+          `${locale}.json "${key}": variables differ: ${referenceLocale}=[${refVars.join(", ")}] vs ${locale}=[${locVars.join(", ")}]`,
         );
         placeholderIssues++;
       }

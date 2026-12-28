@@ -412,7 +412,7 @@ export async function assertBuildConsumersStopped(plannedIds: readonly string[],
   if (running.length > 0) {
     throw new BuildConsumerCheckFailed(
       `Refusing to build: ${running.join(", ")} ${running.length === 1 ? "is" : "are"} running. ` +
-        `Stop first with \`openmapx services stop ${running.join(" ")}\` — live rebuilds ` +
+        `Stop first with \`openmapx services stop ${running.join(" ")}\`. Live rebuilds ` +
         `leave the consumer reading stale data until it's restarted.`,
     );
   }

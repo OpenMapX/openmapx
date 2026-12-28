@@ -157,7 +157,7 @@ function findUnsafeHrefs(file: string): string[] {
     ) {
       continue;
     }
-    offenders.push(`${relative}:${lineNumber(source, match.index ?? 0)} — ${expression}`);
+    offenders.push(`${relative}:${lineNumber(source, match.index ?? 0)}: ${expression}`);
   }
   return offenders;
 }

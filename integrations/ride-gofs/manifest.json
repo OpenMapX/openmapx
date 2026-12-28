@@ -23,7 +23,7 @@
       "feeds": {
         "type": "array",
         "title": "Additional GOFS feeds",
-        "description": "On-demand transport feeds published in the General On-Demand Feed Specification (GOFS 1.0), added on top of the upstream registry — or instead of it. Use this for a feed the registry does not list yet, or a private deployment. Point 'url' at the feed's discovery document; note that many feeds serve it at a bare base URL rather than a path ending in gofs.json. Service areas, brands, fares and booking links are read from the feed itself. An entry here overrides an upstream one with the same id.",
+        "description": "On-demand transport feeds published in the General On-Demand Feed Specification (GOFS 1.0), added on top of the upstream registry or instead of it. Use this for a feed the registry does not list yet, or a private deployment. Point 'url' at the feed's discovery document; note that many feeds serve it at a bare base URL rather than a path ending in gofs.json. Service areas, brands, fares and booking links are read from the feed itself. An entry here overrides an upstream one with the same id.",
         "items": {
           "type": "object",
           "required": ["id", "url"],
@@ -52,7 +52,7 @@
             "authKind": {
               "type": "string",
               "title": "How the key is sent",
-              "description": "Send the key as an HTTP header (default, preferred — a key in a query string ends up in access logs) or as a query parameter.",
+              "description": "Send the key as an HTTP header (preferred default) or as a query parameter. A key in a query string ends up in access logs.",
               "enum": ["header", "query"],
               "default": "header"
             },

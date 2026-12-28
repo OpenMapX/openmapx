@@ -68,7 +68,7 @@ const NEXT_PROFILE: Record<ProbedProfile, ProbedProfile> = {
 const BACKGROUND_DISCLOSURE =
   "This developer probe collects your precise location in the background to verify that " +
   "guidance keeps running while the screen is locked. Only counters and accuracy buckets " +
-  "are stored — never coordinates. Tracking stops when you press End.";
+  "are stored, never coordinates. Tracking stops when you press End.";
 
 export function FeasibilityOverlay(): ReactElement {
   const locale = useMemo(() => deviceMobileLocale(), []);

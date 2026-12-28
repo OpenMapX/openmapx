@@ -145,7 +145,7 @@ if (violations.length > 0 || extraChecks.length > 0) {
   fail([
     ...violations.map(
       (violation) =>
-        `${violation.platform} ${violation.kind}: ${violation.id} — ${violation.reason}`,
+        `${violation.platform} ${violation.kind}: ${violation.id}: ${violation.reason}`,
     ),
     ...extraChecks,
   ]);

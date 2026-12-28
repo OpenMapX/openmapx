@@ -158,7 +158,7 @@ export function MangroveTransportProvider({ children }: { children: ReactNode })
     <MangroveProvider
       transport={transport}
       currentUser={currentUser}
-      webauthnKeyName="OpenMapX — Mangrove Reviews"
+      webauthnKeyName="Mangrove Reviews (OpenMapX)"
       signerStorageKeys={MANGROVE_SIGNER_STORAGE_KEYS}
     >
       {children}

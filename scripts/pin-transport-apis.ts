@@ -506,7 +506,7 @@ export async function main(argv: readonly string[]): Promise<void> {
   if (!yes) {
     const ok = await promptConfirm("Write this transport-apis pin? [y/N]", "bump");
     if (!ok) {
-      log.info("Aborted — no pin files changed.");
+      log.info("Aborted. No pin files changed.");
       return;
     }
   }

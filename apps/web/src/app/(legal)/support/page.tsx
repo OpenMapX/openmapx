@@ -19,7 +19,7 @@ import { LegalPageShell } from "@/components/legal/LegalPageShell";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("legal");
   return {
-    title: `${t("supportTitle")} — OpenMapX`,
+    title: `${t("supportTitle")} | OpenMapX`,
     description: t("supportDescription"),
   };
 }

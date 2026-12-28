@@ -139,12 +139,12 @@ function assertSourceTargetDisjoint(source: string, target: string): void {
   const targetWithSep = target.endsWith(sep) ? target : target + sep;
   if (target.startsWith(sourceWithSep)) {
     throw new Error(
-      `hardlink target "${target}" is nested inside source "${source}" — refusing to link a tree under itself`,
+      `hardlink target "${target}" is nested inside source "${source}": refusing to link a tree under itself`,
     );
   }
   if (source.startsWith(targetWithSep)) {
     throw new Error(
-      `hardlink source "${source}" is nested inside target "${target}" — refusing to link a tree under itself`,
+      `hardlink source "${source}" is nested inside target "${target}": refusing to link a tree under itself`,
     );
   }
 }

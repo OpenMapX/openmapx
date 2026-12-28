@@ -200,7 +200,7 @@ describe("StructuredSections", () => {
               ["Energy", "€0.59/kWh"],
               ["Parking", "€2.00/h parking"],
             ],
-            caption: "Direct payment price at this charger — your provider may charge differently.",
+            caption: "Direct payment price at this charger. Your provider may charge differently.",
             sectionIcon: "payments",
             links: [
               { label: "Night rate applies 00:00-07:00", url: "https://example.org/tariffs/1" },
@@ -219,7 +219,7 @@ describe("StructuredSections", () => {
     expect(markup).toContain("€0.59/kWh");
     expect(markup).toContain("€2.00/h parking");
     expect(markup).toContain(
-      "Direct payment price at this charger — your provider may charge differently.",
+      "Direct payment price at this charger. Your provider may charge differently.",
     );
   });
 
@@ -453,7 +453,7 @@ it("keeps image-specific branding adjacent to its own image even in a mixed deta
                       evidenceUrls: ["https://api.windy.com/terms"],
                       reason: "Adjacent continuous courtesy",
                       compactText:
-                        'Webcams provided by <a href="https://windy.com/">windy.com</a> — <a href="https://windy.com/webcams/add">add a webcam</a>',
+                        'Webcams provided by <a href="https://windy.com/">windy.com</a> | <a href="https://windy.com/webcams/add">add a webcam</a>',
                       prominence: "normal",
                     },
                   },

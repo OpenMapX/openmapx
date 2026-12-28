@@ -130,7 +130,7 @@ export function NavPerfControl() {
     return {
       frames: s
         ? `fps ${s.frames.estimatedFps}, p95 ${s.frames.p95Ms}ms, >32 ${s.frames.over32ms}, >50 ${s.frames.over50ms}`
-        : "fps —",
+        : "fps n/a",
       longTasks: s?.longTasks.supported
         ? `long tasks ${s.longTasks.count}, ${Math.round(s.longTasks.totalMs)}ms, max ${Math.round(s.longTasks.longestMs)}ms`
         : "long tasks n/a",
@@ -147,7 +147,7 @@ export function NavPerfControl() {
               res.routing.transferBytes +
               res.other.transferBytes,
           )}kB`
-        : "net —",
+        : "net n/a",
       elapsed: s ? `${Math.round(s.elapsedMs / 1000)}s` : "0s",
     };
   }, [snapshot]);

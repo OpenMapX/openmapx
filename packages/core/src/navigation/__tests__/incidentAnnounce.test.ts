@@ -12,7 +12,7 @@ const t = (key: string, values?: Record<string, string>): string => {
   const typeLabel = types[key];
   if (typeLabel !== undefined) return typeLabel;
   if (key === "incidentAhead") return `${values?.type} ahead in ${values?.distance}`;
-  if (key === "incidentRoadClosed") return "— road closed";
+  if (key === "incidentRoadClosed") return "Road closed";
   return key;
 };
 
@@ -26,10 +26,10 @@ describe("formatIncidentAnnouncement", () => {
   it("appends a closed-road clause for a situation that closes the road", () => {
     expect(
       formatIncidentAnnouncement({ eventType: "closure", closesRoad: true }, "1.2 km", t),
-    ).toBe("Road closure ahead in 1.2 km — road closed");
+    ).toBe("Road closure ahead in 1.2 km. Road closed");
     // The clause follows the effect, not the type: works that close the road say so.
     expect(formatIncidentAnnouncement({ eventType: "works", closesRoad: true }, "1 km", t)).toBe(
-      "Roadworks ahead in 1 km — road closed",
+      "Roadworks ahead in 1 km. Road closed",
     );
   });
 

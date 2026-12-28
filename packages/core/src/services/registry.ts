@@ -114,7 +114,7 @@ export class ServiceRegistry {
   private addBuiltInService(service: LoadedService, warnings: string[]): void {
     if (this.services.some((existing) => existing.manifest.id === service.manifest.id)) {
       warnings.push(
-        `Duplicate service id "${service.manifest.id}" at ${service.directory} — keeping first`,
+        `Duplicate service id "${service.manifest.id}" at ${service.directory}: keeping first`,
       );
       return;
     }
@@ -132,7 +132,7 @@ export class ServiceRegistry {
     if (!existing) return null;
     return existing.isBuiltIn && !isBuiltIn
       ? `Community service "${id}" at ${directory} is not loaded: its ID belongs to a built-in service`
-      : `Duplicate service id "${id}" at ${directory} — keeping first`;
+      : `Duplicate service id "${id}" at ${directory}: keeping first`;
   }
 
   private addCommunityService(service: LoadedService, warnings: string[]): void {

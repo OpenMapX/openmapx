@@ -469,7 +469,7 @@ export const overtureProvider: PoiSearchProvider = {
 export function setup(ctx: IntegrationContext): void {
   const db = ctx.db;
   if (!db) {
-    ctx.log.warn("[poi-overture] ctx.db undefined — manifest must require postgis");
+    ctx.log.warn("[poi-overture] ctx.db undefined. Manifest must require postgis");
     return;
   }
   bindDb(db);

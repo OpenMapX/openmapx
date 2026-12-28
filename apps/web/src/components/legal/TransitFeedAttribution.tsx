@@ -157,7 +157,7 @@ export function TransitFeedAttribution({ feeds, labels }: TransitFeedAttribution
                             ? feed.operators.length <= 3
                               ? feed.operators.join(", ")
                               : `${feed.operators.slice(0, 3).join(", ")} +${feed.operators.length - 3}`
-                            : "\u2014"}
+                            : "—"}
                         </Typography>
                       </TableCell>
                     </TableRow>

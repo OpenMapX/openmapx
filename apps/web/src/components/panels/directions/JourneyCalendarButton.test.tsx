@@ -88,9 +88,9 @@ afterEach(() => {
 describe("adding a journey to the calendar", () => {
   it("saves an event with every ride, stop and platform on the stops' own clocks", async () => {
     const text = await save();
-    expect(nth(vi.mocked(downloadFile).mock.calls, 0)[1]).toBe("Rathaus, Aachen – Kölner Dom.ics");
+    expect(nth(vi.mocked(downloadFile).mock.calls, 0)[1]).toBe("Rathaus, Aachen → Kölner Dom.ics");
     expect(text).toContain("DTSTART:20261228T070000Z\r\nDTEND:20261228T080900Z");
-    expect(text).toContain("SUMMARY:Rathaus\\, Aachen – Kölner Dom");
+    expect(text).toContain("SUMMARY:Rathaus\\, Aachen → Kölner Dom");
     expect(text).toContain("LOCATION:Rathaus\\, Aachen");
     expect(text).toContain(
       `DESCRIPTION:${[

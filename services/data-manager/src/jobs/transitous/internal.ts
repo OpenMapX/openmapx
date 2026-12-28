@@ -372,7 +372,7 @@ export function scheduleSourcesForFeed(
 ): ScheduleSourceEntry[] {
   if (!isSafeFeedSourceName(feedId)) {
     onUnsafeName?.(
-      `transitous: skipping feed file "${feedId}" — region is not a safe archive-name component`,
+      `transitous: skipping feed file "${feedId}": region is not a safe archive-name component`,
     );
     return [];
   }
@@ -380,7 +380,7 @@ export function scheduleSourcesForFeed(
     if (!isSupportedScheduleSource(source, atlasSpecIndex)) return [];
     if (source.name !== undefined && !isSafeFeedSourceName(source.name)) {
       onUnsafeName?.(
-        `transitous: skipping source "${source.name}" in ${feedId} — name is not a safe archive-name component`,
+        `transitous: skipping source "${source.name}" in ${feedId}: name is not a safe archive-name component`,
       );
       return [];
     }

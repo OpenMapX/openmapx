@@ -380,7 +380,7 @@ describe("validateConfigBody unknown and type errors", () => {
 describe("validateConfigBody secret handling", () => {
   it("rejects secret fields by default", () => {
     const result = validateConfigBody({ apiKey: "leaked" }, schema);
-    expect(result.errors).toEqual(['"apiKey" is a secret field — use the credentials API instead']);
+    expect(result.errors).toEqual(['"apiKey" is a secret field: use the credentials API instead']);
     expect(result.updates).toEqual({});
   });
 

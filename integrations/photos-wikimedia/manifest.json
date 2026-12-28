@@ -27,7 +27,7 @@
       "sourceId": "wikimedia",
       "name": "Wikimedia Commons",
       "url": "https://commons.wikimedia.org/",
-      "attribution": "Photos via <a href=\"https://commons.wikimedia.org/\">Wikimedia Commons</a> — each image credited to its author under its own licence",
+      "attribution": "Photos via <a href=\"https://commons.wikimedia.org/\">Wikimedia Commons</a>. Each image is credited to its author under its own licence",
       "commercialUse": "yes",
       "providerCountry": "US",
       "providerPrivacyUrl": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",

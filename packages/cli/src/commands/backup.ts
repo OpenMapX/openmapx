@@ -905,7 +905,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       log.warn("Backup created but its integrity could not be recorded");
 
     log.ok(
-      `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
+      `Backup ${kleur.bold(name)} created: ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
     );
 
     if (opts.prune !== false) {

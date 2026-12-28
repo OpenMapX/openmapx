@@ -53,7 +53,7 @@ export function makeId(primaryScheme: string, ids: Ids): string {
   const value = ids[primaryScheme];
   if (!value) {
     throw new Error(
-      `Identified.ids is missing its primary scheme "${primaryScheme}" — ` +
+      `Identified.ids is missing its primary scheme "${primaryScheme}": ` +
         `producers must populate the primary id before calling makeId().`,
     );
   }

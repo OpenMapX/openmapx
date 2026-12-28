@@ -3,12 +3,12 @@
   "description": "Global transit routing and stop data",
   "dataSources": {
     "transitous": {
-      "purpose": "Global transit data — stops, departures, journey planning with fares, live vehicle radar, trip tracking",
+      "purpose": "Global transit data: stops, departures, journey planning with fares, live vehicle radar, trip tracking",
       "dataSent": "Search text, stop and trip IDs, map area, origin and destination coordinates, times and selected travel options such as wheelchair access, bicycle transport and transport modes. To look up an exact trip, OpenMapX sends its legs in order with stop coordinates and scheduled times. Hosted requests also include the application version and operator contact.",
       "dataReceived": "Stops with modes, departures/arrivals with delays/cancellations/tracks, itineraries with fares and leg geometry, vehicle positions"
     },
     "motis": {
-      "purpose": "Self-hosted transit data — same capabilities as Transitous, coverage depends on loaded GTFS/OSM data",
+      "purpose": "Self-hosted transit data: same capabilities as Transitous, coverage depends on loaded GTFS/OSM data",
       "dataSent": "Search text, stop and trip IDs, map area, origin and destination coordinates, times and selected travel options such as wheelchair access, bicycle transport and transport modes. To look up an exact trip, OpenMapX sends its legs in order with stop coordinates and scheduled times.",
       "dataReceived": "Same data structure as Transitous"
     }

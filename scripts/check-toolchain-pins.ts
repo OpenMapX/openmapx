@@ -362,7 +362,7 @@ function main(): void {
   }
   const registryCommit = readRepoFile(REGISTRY_PIN_PATH).match(TRANSPORT_APIS_COMMIT_PATTERN)?.[1];
   console.log(
-    `✓ Supply-chain pins consistent — immutable service images, checked release artifacts, hash-locked Python, MOTIS ${MOTIS_VERSION}, gtfsclean ${GTFSCLEAN_COMMIT.slice(0, 10)}, transport-apis ${registryCommit?.slice(0, 10)}.`,
+    `✓ Supply-chain pins consistent: immutable service images, checked release artifacts, hash-locked Python, MOTIS ${MOTIS_VERSION}, gtfsclean ${GTFSCLEAN_COMMIT.slice(0, 10)}, transport-apis ${registryCommit?.slice(0, 10)}.`,
   );
 }
 

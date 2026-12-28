@@ -7,7 +7,7 @@ Jinja-templated config; the live test only needs MOTIS to import the seeded
 feeds and answer probes on port 8080.
 
 The data-manager's `assemble-staging` stage is what copies config + feeds from
-`out/` into the staging container's mount. this stub only mirrors the real
+`out/` into the staging container's mount. This stub only mirrors the real
 script's job of producing `out/config.yml` (it does NOT touch the staging dir).
 
 Recognises:

@@ -439,7 +439,7 @@ export function registerServicesCommands(program: Command): void {
   services
     .command("restart [ids...]")
     .description(
-      "In-place reboot of one or more services (docker compose restart — use `start` to pick up compose-file changes)",
+      "In-place reboot of one or more services (docker compose restart, use `start` to pick up compose-file changes)",
     )
     .option("--preset <names>", PRESET_HELP)
     .action(async (ids: string[], options: { preset?: string }) => {

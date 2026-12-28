@@ -217,7 +217,7 @@ export function useVoiceSearch(
         clientLog.warn(
           "[voice-search] getUserMedia rejected:",
           name,
-          "— trying recognition directly",
+          "Trying recognition directly",
         );
         if (voiceSessionRef.current !== session) return; // cancelled meanwhile
         beginRecognition();

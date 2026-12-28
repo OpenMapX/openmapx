@@ -91,7 +91,7 @@ export function TransitChainView({
                 total: String(plan.segments.length),
               })}
               {": "}
-              {labelFor(segment.fromIndex)} – {labelFor(segment.toIndex)}
+              {labelFor(segment.fromIndex)} → {labelFor(segment.toIndex)}
             </Typography>
             {segment.boardingWaitSeconds > 0 && (
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
