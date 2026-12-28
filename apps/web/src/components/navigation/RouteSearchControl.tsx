@@ -198,6 +198,17 @@ export function RouteSearchControl() {
     return () => setCameraMode("follow");
   }, [searching]);
 
+  // A gesture takes control even if the second area hasn't answered yet.
+  // Ignore the north-up transition we started above.
+  useEffect(() => {
+    const map = mapCtx?.mapRef.current;
+    if (!searching || !map || fittedRef.current) return;
+    const movement = map.on("movestart", ({ originalEvent }) => {
+      if (originalEvent) fittedRef.current = true;
+    });
+    return () => movement.unsubscribe();
+  }, [mapCtx, searching]);
+
   // Frame the results once they arrive for this search (not on every position
   // update, which would keep yanking the camera while the user pans).
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit once per search session.

@@ -41,7 +41,7 @@ let categoryPlaces: (Poi & { routingEntrance?: [number, number] })[] = places;
 const edge: Poi = { id: "edge", name: "Boundary", coordinates: [180, 10] };
 const east: Poi[] = [{ id: "east", name: "East", coordinates: [179.995, 10] }, edge];
 const west: Poi[] = [edge, { id: "west", name: "West", coordinates: [-179.995, 10] }];
-let westStatus: "pending" | "failed" | "ready" = "ready";
+let westStatus: "pending" | "failed" | "retrying" | "ready" = "ready";
 const acrossDateLine = (box: BoundingBox | null) => {
   if (box?.east === 180) return east;
   if (box?.west === -180) return west;
@@ -80,7 +80,11 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     useCategorySearch: (_category: string | null, bbox: BoundingBox | null) => {
       if (bbox) searchedArea = bbox;
       if (bbox?.west === -180 && westStatus !== "ready") {
-        return { isLoading: westStatus === "pending", isError: westStatus === "failed" };
+        return {
+          isLoading: westStatus !== "failed",
+          isFetched: westStatus !== "pending",
+          isError: westStatus === "failed",
+        };
       }
       return {
         data: { results: acrossDateLine(bbox) ?? categoryPlaces },
@@ -335,8 +339,12 @@ describe("useRouteSearch route index ownership", () => {
     expect(result.current.results.map((poi) => poi.place.id)).toEqual(["east", "edge", "west"]);
   });
 
-  it("keeps the first date line answer if the second fails and evaluates detours once", () => {
+  it("keeps verified detours when a failed date line search area refreshes", async () => {
     crossDateLine();
+    directions.mockImplementation(async ({ waypoints }) => ({
+      provider: "routing-fixture",
+      routes: waypoints[1][0] === 180 ? [] : [freshRoute()],
+    }));
     westStatus = "pending";
     const { result, rerender } = renderHook(() => useRouteSearch({ category: "cafes" }));
     expect(result.current.isLoading).toBe(true);
@@ -346,7 +354,20 @@ describe("useRouteSearch route index ownership", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.isError).toBe(true);
     expect(result.current.results.map((poi) => poi.place.id)).toEqual(["east", "edge"]);
-    expect(directions).toHaveBeenCalled();
+    const kinds = () => result.current.results.map((poi) => poi.detour?.kind);
+    await waitFor(() => expect(kinds()).toEqual(["network", "unreachable"]));
+    directions.mockClear();
+
+    westStatus = "retrying";
+    rerender();
+    expect(kinds()).toEqual(["network", "unreachable"]);
+    expect(result.current.isLoading).toBe(false);
+    westStatus = "failed";
+    rerender();
+    expect(directions).not.toHaveBeenCalled();
+    westStatus = "ready";
+    rerender();
+    await waitFor(() => expect(kinds()).toEqual(["network", "unreachable", "network"]));
   });
 
   it("publishes network deltas and keeps provider/options on every comparison", async () => {

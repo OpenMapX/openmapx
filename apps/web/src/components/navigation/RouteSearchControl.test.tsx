@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteFuelPrices } from "@/lib/navigation/useRouteFuelPrices";
-import { nth } from "@/test";
+import { createFakeMap, nth } from "@/test";
 
 const fixture = vi.hoisted(() => ({
   results: [] as AlongRoutePoi<CategoryPlace>[],
@@ -40,8 +40,14 @@ vi.mock("@/components/panels/place/useDataSourceI18nResolver", () => ({
       ? `${integrationId}:${String(value.$t)}`
       : "",
 }));
+const fake = createFakeMap();
 vi.mock("@/integration-api/map/MapContext", () => ({
-  useMapOptional: () => ({ fitBounds: fixture.fitBounds, resetBearing: vi.fn(), flyTo: vi.fn() }),
+  useMapOptional: () => ({
+    mapRef: { current: fake.map },
+    fitBounds: fixture.fitBounds,
+    resetBearing: vi.fn(),
+    flyTo: vi.fn(),
+  }),
 }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
@@ -227,11 +233,23 @@ describe("route stop confidence", () => {
     fixture.isLoading = true;
     const { rerender } = render(view());
     expect(fixture.fitBounds).not.toHaveBeenCalled();
+    fake.emit("movestart", { programmatic: true });
     fixture.isLoading = false;
     rerender(view());
     expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
     fixture.results = [poi()];
     rerender(view());
+    expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects a manual camera move while results load and still allows Center", () => {
+    fixture.isLoading = true;
+    const { rerender } = render(view());
+    fake.emit("movestart", { originalEvent: new MouseEvent("mousemove") });
+    fixture.isLoading = false;
+    rerender(view());
+    expect(fixture.fitBounds).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Center" }));
     expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
   });
 

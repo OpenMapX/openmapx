@@ -187,7 +187,12 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   // usable on its own and count places on their shared edge only once.
   const first = useSearchBox(query, firstBox, locale);
   const second = useSearchBox(query, secondBox, locale);
-  const isLoading = !!(first?.isLoading || second?.isLoading);
+  // A failed box goes back to loading on every refresh. Only its first
+  // attempt should delay ranking or discard verified stops from the other box.
+  const isLoading = !!(
+    (first?.isLoading && !first.isFetched) ||
+    (second?.isLoading && !second.isFetched)
+  );
   const firstPlaces = first?.data?.results;
   const secondPlaces = second?.data?.results;
   const places = useMemo(() => {
