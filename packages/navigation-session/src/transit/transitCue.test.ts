@@ -361,6 +361,14 @@ describe("transitConnectionCueEffect", () => {
       stops: [{ ...nth(ride.stops, 0), canceled: true }, nth(ride.stops, -1)],
     });
     expect(cueOf(current)).toBeNull();
+    const warning = transitAlertCueEffect(current, 1);
+    expect(warning?.effect).toMatchObject({ text: "U4 skips Hauptbahnhof", wait: true });
+    if (!warning) throw new Error("Missing warning");
+    current.cueLedger.spoken.push(warning.cueId);
+    nth(legsOf(current), 1).alerts = [
+      { id: "a1", severity: "severe", title: "Short trains" } as ServiceAlert,
+    ];
+    expect(transitAlertCueEffect(current, 1)?.effect.text).toContain("disruption on S1");
     expect(transitCueEffect(current, approaching())?.effect.text).toBe(
       "Get off at the next stop, Messe",
     );

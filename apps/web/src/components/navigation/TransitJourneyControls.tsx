@@ -108,7 +108,7 @@ export function TransitJourneyControls({
       aria-busy={pending}
       sx={{ px: 2, pt: 1.5, pb: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}
     >
-      {skipped && walking && (
+      {skipped && rideIndex !== current && (
         <Alert severity="warning" sx={{ py: 0 }}>
           {t("rideStopSkipped", {
             line: skipped.line || t("thisService"),

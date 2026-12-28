@@ -34,7 +34,11 @@ import {
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
-import { transitConnectionCueEffect, transitRideCueEffect } from "./transitCue";
+import {
+  transitConnectionCueEffect,
+  transitRideCueEffect,
+  transitUpcomingSkipCueEffect,
+} from "./transitCue";
 import {
   createTransitPreparingSession,
   refreshTokenOf,
@@ -245,6 +249,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
     const cues = [
       transitRideCueEffect(next, payload.tickState),
       transitConnectionCueEffect(next, payload.tickState),
+      transitUpcomingSkipCueEffect(next, payload.tickState.currentLegIndex),
     ]
       .filter((cue) => cue !== null)
       .filter(({ cueId }) => !spoken.includes(cueId));

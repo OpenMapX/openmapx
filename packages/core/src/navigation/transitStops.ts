@@ -350,6 +350,12 @@ export function refreshTransitCaptures(
           "canceled",
           "departed",
         ]);
+        // An omitted status cannot reinstate a skipped endpoint. Keep its original credit too.
+        const keepSkip =
+          stop.canceled &&
+          fresh.canceled === undefined &&
+          (i === 0 || i === capture.stops.length - 1);
+        if (keepSkip) liveFields.delete("canceled");
         const merged = {
           ...stable,
           expectedArrival: fresh.expectedArrival,
@@ -359,7 +365,7 @@ export function refreshTransitCaptures(
           scheduledPlatform: fresh.scheduledPlatform,
           arrivalPlatform: fresh.arrivalPlatform,
           departurePlatform: fresh.departurePlatform,
-          canceled: fresh.canceled,
+          canceled: keepSkip ? true : fresh.canceled,
           departed: fresh.departed,
         };
         // Most captures have one receipt for every populated field. Keep that
@@ -429,10 +435,12 @@ export function selectLegPlatform(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
   );
   const stop = event === "departure" ? capture?.stops[0] : capture?.stops.at(-1);
-  if (!capture || !stop || (planned.code && !stopsAreCurrent(capture, itinerary))) return planned;
-  if (stop.canceled && stop.stopId === endpoint?.stopId && stopsAreCurrent(capture, itinerary)) {
+  if (!capture || !stop) return planned;
+  // A newer itinerary can move a platform without confirming that the train calls here again.
+  if (stop.canceled && stop.stopId === endpoint?.stopId) {
     return { ...selectStopPlatform({}, event), skipped: true };
   }
+  if (planned.code && !stopsAreCurrent(capture, itinerary)) return planned;
   const captured = selectStopPlatform(stop, event);
   return captured.code ? captured : planned;
 }
