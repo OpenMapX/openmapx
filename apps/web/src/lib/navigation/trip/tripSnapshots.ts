@@ -103,6 +103,7 @@ function groundTrip(ground: GroundSnapshotWire) {
   return {
     journey: ground.journey,
     parkingLeg: ground.parkingLeg,
+    followsTrack: ground.followsTrack,
     mode: mode !== undefined && TRAVEL_MODES.includes(mode) ? (mode as TravelMode) : undefined,
     route,
     stopCount,

@@ -94,7 +94,6 @@ export interface JunctionFitInput {
 /** MapLibre's vertical field of view. */
 const FOV_RAD = 0.6435011087932844;
 const FIT_STEP = 0.05;
-const FIT_MAX_STEPS = 100;
 
 function mercator([lng, lat]: LngLat): [number, number] {
   const clamped = Math.max(Math.min(lat, 85.0511), -85.0511);
@@ -139,15 +138,19 @@ function fitsAt(input: JunctionFitInput, points: [number, number][], zoom: numbe
 
 /**
  * The largest zoom ≤ `maxZoom` at which every leg point lies inside the padded
- * viewport. Steps down in 0.05 increments (at most 100 steps), so the answer is
- * at most 0.05 below the exact fit and never above it.
+ * viewport. The answer is at most 0.05 below the exact fit and never above it.
  */
 export function junctionFitZoom(input: JunctionFitInput): number {
   const points = input.legs.map(mercator);
-  let zoom = input.maxZoom;
-  for (let i = 0; i < FIT_MAX_STEPS; i++) {
-    if (fitsAt(input, points, zoom)) return zoom;
-    zoom -= FIT_STEP;
+  const zoomAt = (steps: number) => input.maxZoom - steps * FIT_STEP;
+  // Zooming out only brings the points closer to the centre, so halving finds
+  // the first step at which they fit.
+  let steps = 0;
+  let fits = Math.ceil(input.maxZoom / FIT_STEP);
+  while (steps < fits) {
+    const middle = Math.floor((steps + fits) / 2);
+    if (fitsAt(input, points, zoomAt(middle))) fits = middle;
+    else steps = middle + 1;
   }
-  return zoom;
+  return zoomAt(steps);
 }

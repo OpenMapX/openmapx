@@ -124,7 +124,6 @@ export {
   GARAGE_QUERY_KEY,
   useClearParkedLocation,
   useCreateVehicle,
-  useDefaultVehicle,
   useDeleteVehicle,
   useGarageIdentity,
   useParkedLocations,

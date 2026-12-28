@@ -11,11 +11,13 @@ import {
   setRouteMatcherCounting,
 } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
-import { groundSessionFixture } from "../testing/groundFixture";
+import type { SessionEffect } from "../sessionStore";
+import { groundSessionFixture, groundSettingsFixture } from "../testing/groundFixture";
 import { nth } from "../testing/nth";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
+import { referenceRequestEffects } from "./groundReferences";
 
 const NOW = 1_700_000_100_000;
 
@@ -354,6 +356,105 @@ describe("processGroundBatch cue selection", () => {
   });
 });
 
+describe("processGroundBatch at the start of a route", () => {
+  const setOff = "Head east on Beispielstraße";
+  const inHundred = "In 100 metres, Turn left now";
+
+  /** A trip with a turn `meters` after the start. */
+  function trip(mode: GroundMode, meters: number, { words = true, voiceEnabled = true } = {}) {
+    const current = session(mode);
+    const { route, settings } = current.payload.startPackage;
+    settings.voiceEnabled = voiceEnabled;
+    const [first, second] = [nth(route.steps, 0), nth(route.steps, 1)];
+    Object.assign(first, { maneuver: { type: "depart" }, distance: meters });
+    Object.assign(second, { distance: route.distance - meters });
+    if (!words) for (const key of ["instruction", "verbalPre"]) Reflect.deleteProperty(first, key);
+    const stored = parseMobileSession(JSON.parse(JSON.stringify(current)));
+    if (!stored.ok) throw new Error("not a session");
+    return stored.session as GroundMobileSession;
+  }
+  /**
+   * What is said when these positions, metres along and a second apart, arrive in one
+   * batch. "…" marks a prompt that lets the one before it finish.
+   */
+  function hear(current: GroundMobileSession, along: number[]) {
+    const from = (current.lastAcceptedFix?.timestampMs ?? NOW) + 1_000;
+    const fixes = along.map((meters, i) =>
+      fixAt(meters / 71.4, from + i * 1_000, { speed: meters - (along[i - 1] ?? meters) }),
+    );
+    const nowMs = nth(fixes, -1).timestampMs;
+    const outcome = processGroundBatch({ session: current, fixes, nowMs });
+    const said = outcome.effects?.flatMap((effect) =>
+      effect.kind === "speak" ? [`${effect.wait ? "… " : ""}${effect.text}`] : [],
+    );
+    return { next: outcome.session as GroundMobileSession, said };
+  }
+
+  it("says the first step and then the notice that is due, which waits for it", () => {
+    const { next, said } = hear(trip("walking", 120), [0]);
+    expect(said).toEqual([setOff, `… ${inHundred}`]);
+    expect(hear(next, [1]).said).toEqual([]);
+
+    const far = hear(trip("walking", 160), [0]);
+    expect(far.said).toEqual([setOff]);
+    expect(hear(far.next, [15]).said).toEqual(["… In 150 metres, Turn left now"]);
+    const later = hear(trip("walking", 200), [0]);
+    expect(hear(later.next, [55]).said).toEqual(["In 150 metres, Turn left now"]);
+  });
+
+  it("names a close turn after the first step, and cuts in at the turn", () => {
+    const { next, said } = hear(trip("walking", 24), [0]);
+    expect(said).toEqual([setOff, "… In 20 metres, Turn left now"]);
+    expect(hear(next, [14]).said).toEqual(["Turn left onto Zweite Straße"]);
+  });
+
+  it("says the first step only if it still holds at the end of a batch", () => {
+    const away = [0, 3, 8, 14, 20, 26, 32, 39, 46, 53];
+    expect(hear(trip("cycling", 2_000), [0, 0, 0]).said).toEqual([setOff]);
+    expect(hear(trip("cycling", 2_000), away).said).toEqual([]);
+    expect(hear(trip("cycling", 100), away).said).toEqual([inHundred]);
+    // The turn itself does not wait for it.
+    expect(hear(trip("walking", 24), [0, 11]).said).toEqual(["Turn left onto Zweite Straße"]);
+  });
+
+  it("says no first step once the ship lies beside the line", () => {
+    const current = trip("driving", 3_900);
+    Object.assign(nth(current.payload.startPackage.route.steps, 0), { ferry: true });
+    const quay = fixAt(0, NOW + 1_000, { speed: 0 });
+    const beside = { ...quay, timestampMs: NOW + 2_000 };
+    beside.coords = [quay.coords[0], quay.coords[1] + 90 / 111_195];
+    const said = (fixes: FixInput[]) => {
+      const { effects = [] } = processGroundBatch({ session: current, fixes, nowMs: NOW + 2_000 });
+      return effects.flatMap((effect) => (effect.kind === "speak" ? [effect.text] : []));
+    };
+    expect(said([quay])).toEqual([setOff]);
+    expect(said([quay, beside])).toEqual([]);
+  });
+
+  it("goes on with the next notice when the voice is turned on after the start", () => {
+    const { next, said } = hear(trip("walking", 160, { voiceEnabled: false }), [0]);
+    expect(said).toEqual([]);
+    next.payload.startPackage.settings.voiceEnabled = true;
+    expect(hear(next, [15]).said).toEqual(["… In 150 metres, Turn left now"]);
+  });
+
+  it("says it again on a new route along the same roads", () => {
+    const { next, said } = hear(trip("walking", 2_000), [0]);
+    expect(said).toEqual([setOff]);
+    const { startPackage } = next.payload;
+    const replaced = new GroundNavigationProcessor().replace(next, startPackage, NOW);
+    expect(hear((replaced as { session: GroundMobileSession }).session, [1]).said).toEqual([
+      setOff,
+    ]);
+  });
+
+  it("goes on with a stored route whose first step has no words", () => {
+    const { next, said } = hear(trip("walking", 120, { words: false }), [0]);
+    expect(next.payload.progress).toMatchObject({ currentStepIndex: 0, atStart: false });
+    expect(said).toEqual([inHundred]);
+  });
+});
+
 describe("processGroundBatch on a route that passes one place twice", () => {
   const M = 1 / 111_195;
   // North, around, and north again on a road 10 m beside the first one, which then turns off.
@@ -575,6 +676,33 @@ describe("GroundNavigationProcessor", () => {
     });
   });
 
+  it("keeps a route that was asked for aboard, beside the ferry's line on the map", () => {
+    const aside = 400 / 111_195;
+    const positions = Array.from({ length: 20 }, (_, index) =>
+      fixAt(index * 0.2, NOW + index * 1_000, { coords: [8.68 + index * 0.0002, 50.11 + aside] }),
+    );
+    const askedFrom = (origin: [number, number]) => {
+      const current = session();
+      const { route, destinationWaypoints } = current.payload.startPackage;
+      nth(route.steps, 0).ferry = true;
+      destinationWaypoints.unshift(origin);
+      const { session: next, effects = [] } = processor().processFixes(
+        current,
+        positions,
+        NOW + 20_000,
+      );
+      const { reroute, coastingAnchor } = (next as GroundMobileSession).payload;
+      // An estimate along the line would announce the landing before the ship is there.
+      expect(coastingAnchor?.speedMps).toBe(0);
+      expect(effects.some(({ kind }) => kind === "request-reroute")).toBe(
+        reroute.status === "in-flight",
+      );
+      return reroute.status;
+    };
+    expect(askedFrom([8.68, 50.11 + aside])).toBe("idle");
+    expect(askedFrom([8.68, 50.11])).toBe("in-flight");
+  });
+
   it("lets it be when the batch ends back on the route", () => {
     const away = Array.from({ length: 20 }, (_, index) =>
       fixAt(5, NOW + index * 1_000, { coords: [8.75, 50.2] }),
@@ -691,6 +819,36 @@ describe("GroundNavigationProcessor", () => {
     expect(mutation.effects).not.toContainEqual(
       expect.objectContaining({ kind: "request-reroute" }),
     );
+  });
+
+  it("keeps a track as it is and asks the server for nothing", () => {
+    const track = session("walking");
+    track.connectivity = "online";
+    Object.assign(track.payload.startPackage, {
+      followsTrack: true,
+      settings: groundSettingsFixture({ incidentAlerts: true, avoidIncidents: true }),
+    });
+    const effects: SessionEffect[] = [...referenceRequestEffects(track)];
+    let current = track;
+    const walk = (atMs: number, coords: [number, number]) => {
+      const fix = { coords, accuracy: 5, speed: 1.4, timestampMs: atMs };
+      const mutation = processor().processFixes(current, [fix], atMs);
+      effects.push(...(mutation.effects ?? []));
+      current = mutation.session;
+    };
+    walk(NOW, [8.69, 50.11]);
+    // A hundred metres beside the track for ten minutes.
+    for (let i = 1; i <= 120; i += 1) walk(NOW + i * 5_000, [8.69 + i * 0.0001, 50.111]);
+
+    expect(current.payload).toMatchObject({ offRoute: true, reroute: { status: "idle" } });
+    expect(current.payload.startPackage).toEqual(track.payload.startPackage);
+    expect(new Set(effects.map(({ kind }) => kind))).toEqual(
+      new Set(["publish-snapshot", "speak"]),
+    );
+    expect(effects.filter(({ kind }) => kind === "speak")).toHaveLength(1);
+
+    walk(NOW + 610_000, [8.702, 50.11]);
+    expect(current.payload.offRoute).toBe(false);
   });
 
   it("clears a failed reroute once the user is back on the route", () => {

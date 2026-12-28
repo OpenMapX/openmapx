@@ -110,6 +110,8 @@ interface TripDescription {
   /** Frozen user inputs. The last stop is the destination even on another leg. */
   journey: JourneyIntent | null;
   parkingLeg: boolean;
+  /** The route is a track from the user's own file, which stays as it is. */
+  followsTrack: boolean;
   mode: TravelMode;
   route: Route | null;
   /** How many stops the route still visits, the destination included. */
@@ -230,6 +232,7 @@ const NO_TRIP: TripState = {
   kind: "ground",
   journey: null,
   parkingLeg: false,
+  followsTrack: false,
   mode: "driving",
   route: null,
   stopCount: 1,

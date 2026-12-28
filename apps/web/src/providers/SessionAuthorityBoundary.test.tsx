@@ -1,6 +1,7 @@
 import { useMapStore, useSearchStore } from "@openmapx/core";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useWalkOffer } from "@/lib/navigation/trip/walkOffer";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { act, render, screen } from "@/test";
 
@@ -108,6 +109,11 @@ describe("SessionAuthorityBoundary", () => {
     );
     expect(screen.getByTestId("tracked")).toHaveTextContent("user-a:1");
     act(() => useAccountSettingsStore.getState().show("timeline"));
+    act(() =>
+      useWalkOffer.setState({
+        offer: { from: [6, 50], to: [6, 50.01], journey: null, mode: "driving" },
+      }),
+    );
 
     sessionState.current = { data: signedInSession("user-b", "session-b"), isPending: false };
     view.rerender(
@@ -118,6 +124,7 @@ describe("SessionAuthorityBoundary", () => {
 
     expect(screen.getByTestId("tracked")).toHaveTextContent("user-b:2");
     expect(useAccountSettingsStore.getState()).toMatchObject({ open: false, section: null });
+    expect(useWalkOffer.getState().offer).toBeNull();
   });
 
   it("fails closed for a malformed signed-in session", () => {

@@ -19,8 +19,10 @@ import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
  * Neither carries the raw last fix. The page needs the *snapped* position to
  * draw a puck on a route, and it is already inside `progress`; the raw
  * coordinate adds nothing it can use and is the most sensitive value the session
- * holds. The original journey returns to the page for the arrival handoff.
- * Live reroute points and engine options stay with the session.
+ * holds. Only beside the route does `progress` tell where the traveller really
+ * is, as the puck then belongs there. The original journey returns to the page for
+ * the arrival handoff. Live reroute points and engine options stay with the
+ * session.
  *
  * Values are shared with the session rather than copied: a committed session
  * never changes, and a route that is the same object is the same route. The
@@ -48,7 +50,9 @@ function groundProgressFields(session: GroundMobileSession) {
     currentSpeedLimit: payload.currentSpeedLimit,
     activeAlert: activeAlertOf(session),
     connectivity,
-    liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
+    // Nothing is ever asked about a track.
+    liveDataUnavailable:
+      !startPackage.followsTrack && (connectivity === "offline" || unknownAhead === true),
     reroute: {
       status: reroute.status,
       lastFailureCode: reroute.lastFailureCode,
@@ -72,6 +76,7 @@ export function groundFullSnapshot(
     units: session.units,
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
+    ...(startPackage.followsTrack && { followsTrack: true }),
     route: startPackage.route,
     // The offered route goes first where one message cannot carry them all.
     alternatives: offer

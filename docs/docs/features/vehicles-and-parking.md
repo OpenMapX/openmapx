@@ -13,11 +13,15 @@ Select the pin or open **Parking** in the main menu. Choose **Return to vehicle*
 
 Saving again replaces the previous spot for that vehicle. Clear the pin when you leave. Deleting a vehicle also removes its pin in this browser.
 
+With several vehicles, each keeps its own spot. The arrival card saves the spot for your car after driving and for your motorcycle after a motorcycle ride. If you have several of that kind, your default vehicle gets the spot unless it already has one. Any other pin has no vehicle yet. Select the pin and choose its **Vehicle**. If you save another such pin before that, OpenMapX asks which vehicle is parked there, so the first pin stays. OpenMapX asks first when that vehicle already has a spot.
+
 ## Parking near your destination
 
 The arrival card can suggest up to four nearby car parks within 500 m. Choose **Drive here** for directions to one and then walk to the original destination. The initial order uses distance, then changes as driving and walking estimates arrive.
 
 At the car park, choose **Save parking** if you want directions back later. Choose **Start walking** to continue to your original destination. If you reload the browser before starting the walk, choose **Resume route** to reopen the arrival card. You need a connection to plan the walk.
+
+If you park before you get there, end navigation. Within 1 km of the destination, a card offers **Save parking** and **Start walking** from where you stopped. It does not appear while you are still closer to your starting point.
 
 Check restrictions and the time of any available space count. A fallback result from the map can lack live occupancy. Follow posted access rules and prices.
 

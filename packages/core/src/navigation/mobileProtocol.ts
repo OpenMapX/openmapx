@@ -317,6 +317,8 @@ export const groundStartPackageSchema = z.object({
   alternatives: z.array(navigationRouteSchema).max(8).default([]),
   journey: journeyIntentSchema.optional(),
   parkingLeg: z.boolean().optional(),
+  /** The route is a track from the user's own file: nothing is planned again or asked of the server. */
+  followsTrack: z.boolean().optional(),
   mode: groundModeSchema,
   destinationWaypoints: z.array(lngLatSchema).min(1).max(64),
   routeProvider: z.string().max(64).optional(),
@@ -435,6 +437,8 @@ export const nativeCapabilitiesSchema = z.object({
   groundNavigation: z.boolean(),
   transitNavigation: z.boolean(),
   transitActions: z.boolean().optional(),
+  /** An app without it would plan a new route for whoever leaves a track. */
+  followsTracks: z.boolean().optional(),
   backgroundLocation: z.boolean(),
   localNotifications: z.boolean(),
   speech: z.boolean(),

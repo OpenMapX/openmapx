@@ -19,6 +19,7 @@ interface Buffer {
   lastRoute: Route;
   reroutes: RecordedReroute[];
   fixes: FixInput[];
+  followsTrack: boolean;
 }
 
 function assemble(b: Buffer): NavRecording {
@@ -29,6 +30,7 @@ function assemble(b: Buffer): NavRecording {
     route: b.route,
     reroutes: b.reroutes,
     fixes: b.fixes,
+    ...(b.followsTrack && { followsTrack: true }),
   };
 }
 
@@ -75,7 +77,7 @@ export function useNavRecorder(): (fix: FixInput) => void {
 
   return useCallback(
     (fix) => {
-      const { route, mode } = useNavigationStore.getState();
+      const { route, mode, followsTrack } = useNavigationStore.getState();
       if (!route || !useNavRecordingStore.getState().recording) return;
       let b = bufferRef.current;
       if (!b) {
@@ -86,6 +88,7 @@ export function useNavRecorder(): (fix: FixInput) => void {
           lastRoute: route,
           reroutes: [],
           fixes: [],
+          followsTrack,
         };
         bufferRef.current = b;
       } else if (route !== b.lastRoute) {

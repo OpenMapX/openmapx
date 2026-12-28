@@ -86,11 +86,13 @@ export function RouteConditionsLayer() {
   const drawn = useDrawnDirectionsRoutes();
   const navRoute = useNavigationStore((s) => s.route);
   const navigating = useNavigationStore((s) => s.status) !== "idle";
+  const followsTrack = useNavigationStore((s) => s.followsTrack);
 
   const geometry = useMemo(() => {
-    if (navigating) return navRoute?.geometry ?? [];
+    // The bounds of someone's own track stay on the device.
+    if (navigating) return followsTrack ? [] : (navRoute?.geometry ?? []);
     return drawn.routes[drawn.activeRouteIndex]?.geometry ?? [];
-  }, [navigating, navRoute, drawn.routes, drawn.activeRouteIndex]);
+  }, [navigating, followsTrack, navRoute, drawn.routes, drawn.activeRouteIndex]);
 
   const [events, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
   const hasRouteDataRef = useRef(false);

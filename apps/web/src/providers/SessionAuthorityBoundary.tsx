@@ -24,6 +24,7 @@ import {
   useState,
 } from "react";
 import { paramsWithoutDeepLink } from "@/lib/deepLink";
+import { useWalkOffer } from "@/lib/navigation/trip/walkOffer";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { scopeRecentHistory } from "@/stores/recentSearchStore";
 import { useSharedTripStore } from "@/stores/sharedTripStore";
@@ -112,6 +113,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     useStopSearchStore.getState().close();
     useSharedTripStore.getState().close();
     useDirectionsStore.getState().close();
+    useWalkOffer.getState().dismiss();
     useSavedPlacesStore.getState().clearSelectedList();
     useDataSourceStore.getState().setActiveSource(null);
     useMapStore.setState(useMapStore.getInitialState());

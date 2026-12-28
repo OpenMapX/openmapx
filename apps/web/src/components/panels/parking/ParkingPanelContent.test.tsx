@@ -202,13 +202,60 @@ describe("ParkingPanelContent", () => {
   });
 
   it("names the vehicle when the record has one", () => {
-    state.vehicles = [
-      { id: "v2", name: "Other vehicle", isDefault: true },
-      { id: "v1", name: "Blue Golf", isDefault: false },
-    ];
+    state.vehicles = [{ id: "v1", name: "Blue Golf", isDefault: true }];
     state.parked = [{ ...RECORD, vehicleId: "v1" }];
     render(<ParkingPanelContent />);
     expect(screen.getByText("parking.forVehicle:Blue Golf")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("lets a person with several vehicles say which one is parked", async () => {
+    state.vehicles = [
+      { id: "v1", name: "Blue Golf", isDefault: true },
+      { id: "v2", name: "Motorcycle", isDefault: false },
+    ];
+    state.parked = [{ ...RECORD, vehicleId: "v1" }];
+    render(<ParkingPanelContent />);
+    const choice = screen.getByRole("combobox", { name: "parking.vehicle" });
+    expect(choice).toHaveTextContent("Blue Golf");
+    await userEvent.click(choice);
+    await userEvent.click(screen.getByRole("option", { name: "Motorcycle" }));
+    expect(state.update.mock.lastCall?.[0]).toEqual({ id: "p1", vehicleId: "v2" });
+  });
+
+  it("asks before a vehicle's other pin is replaced, and again when a pin changed meanwhile", async () => {
+    state.vehicles = [
+      { id: "v1", name: "Blue Golf", isDefault: true },
+      { id: "v2", name: "Motorcycle", isDefault: false },
+    ];
+    state.parked = [RECORD];
+    let asked = [RECORD, { ...RECORD, id: "p2" }];
+    state.update.mockImplementation(({ agreed }, options) =>
+      options.onSuccess(agreed === asked ? { ok: true } : { ok: false, asked }),
+    );
+    render(<ParkingPanelContent />);
+    const question = () => screen.findByRole("dialog", { name: "parking.replaceTitle" });
+    const choose = async () => {
+      await userEvent.click(screen.getByRole("combobox", { name: "parking.vehicle" }));
+      await userEvent.click(screen.getByRole("option", { name: "Motorcycle" }));
+      return question();
+    };
+    const agree = async (dialog: HTMLElement) =>
+      userEvent.click(within(dialog).getByRole("button", { name: "parking.replace" }));
+    const agreed = () => state.update.mock.calls.map(([{ agreed }]) => agreed);
+
+    await userEvent.click(within(await choose()).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(agreed()).toEqual([undefined]);
+
+    const dialog = await choose();
+    // Another tab moves the vehicle's spot before the answer.
+    const seen = asked;
+    asked = [RECORD, { ...RECORD, id: "p2", lat: 52 }];
+    await agree(dialog);
+    await agree(await question());
+    expect(agreed()).toEqual([undefined, undefined, seen, asked]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("says the link was copied when sharing falls back to the clipboard", async () => {

@@ -23,6 +23,7 @@ import {
   formatMeasurementDistance,
   geoJsonBBox,
   stationPlugs,
+  travellerPosition,
   useBrandSuggest,
   useDebounce,
   useNavigationStore,
@@ -157,8 +158,8 @@ export function RouteSearchControl() {
   /** Frame the POIs (plus the current position) in the current top-down view. */
   const fitToResults = () => {
     const coords = results.map((r) => r.place.coordinates);
-    const snapped = useNavigationStore.getState().progress?.snapped;
-    if (snapped) coords.push(snapped);
+    const { progress } = useNavigationStore.getState();
+    if (progress) coords.push(travellerPosition(progress));
     if (coords.length === 0) return;
     const box = geoJsonBBox({ type: "MultiPoint", coordinates: coords } as GeoJSON.MultiPoint);
     if (box) {

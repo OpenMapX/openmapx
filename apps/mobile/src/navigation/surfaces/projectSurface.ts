@@ -52,7 +52,8 @@ export function projectSurface(
     const remaining = distance(progress.distanceRemaining, s.units === "imperial", s.locale);
     const seconds = finite(progress.durationRemaining);
     detail = [
-      compactText === title ? "" : compactText,
+      // On the way to the end both are the same.
+      compactText === title || compactText === remaining ? "" : compactText,
       remaining,
       seconds === null ? "" : `${Math.ceil(seconds / 60)} ${copy.minutes}`,
     ]
@@ -69,9 +70,9 @@ export function projectSurface(
       status = "stale";
       instruction = copy.stale;
     } else if (s.payload.offRoute || s.payload.reroute.status === "in-flight") {
-      instruction = copy.reroute;
+      instruction = s.payload.startPackage.followsTrack ? copy.offTrack : copy.reroute;
       detail = "";
-      compactText = copy.reroute;
+      compactText = instruction;
     } else if (s.payload.weakGps) {
       instruction = copy.gps;
       detail = "";

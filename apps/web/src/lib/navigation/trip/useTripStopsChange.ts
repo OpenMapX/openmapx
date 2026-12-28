@@ -4,19 +4,25 @@ import {
   fetchDirections,
   type JourneyIntent,
   type LngLat,
+  type NavProgress,
+  routeStopWaypointPositions,
+  travellerHeading,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useCallback, useEffect, useRef } from "react";
-import { groundTripPlan } from "./groundTripPlan";
-import { useGroundRouteChange } from "./useGroundRouteChange";
+import { groundRouteOptions, groundTripPlan } from "./groundTripPlan";
+import { type GroundRouteReplacement, useGroundRouteChange } from "./useGroundRouteChange";
 
 export interface TripStopsChange {
   /** The current position, then the stops to visit from now on. */
   waypoints: LngLat[];
-  /** The journey with the same change. */
-  journey: JourneyIntent | null;
+  /** The journey with the same change. The new route has its options. */
+  journey: JourneyIntent;
+  /** Whether the new route is the traveller's own choice, which it is unless this says otherwise. */
+  routeSelectionIntent?: GroundRouteReplacement["routeSelectionIntent"];
   /** The routing source to ask when the trip has none of its own. */
   provider?: string;
   /** Whether the change is still asked for. */
@@ -24,8 +30,8 @@ export interface TripStopsChange {
 }
 
 /**
- * Plans the trip under way anew with other stops. It goes on guiding meanwhile,
- * and says itself when it follows the changed route.
+ * Plans the trip under way anew with other stops or options. It goes on guiding
+ * meanwhile, and says itself when it follows the changed route.
  */
 export function useTripStopsChange() {
   const { replaceRoute } = useGroundRouteChange();
@@ -42,7 +48,7 @@ export function useTripStopsChange() {
   }, [cancel]);
   useEffect(() => cancel, [cancel]);
 
-  /** Resolves to whether the trip follows the changed stops. */
+  /** Resolves to whether the trip follows the changed route. */
   const changeStops = useCallback(
     async (change: TripStopsChange): Promise<boolean> => {
       cancel();
@@ -50,11 +56,17 @@ export function useTripStopsChange() {
       const store = useNavigationStore.getState();
       const { units, avoidIncidents } = useSettingsStore.getState();
       const trip = groundTripPlan(store, avoidIncidents);
-      if (!trip || store.status !== "navigating" || !wanted()) return false;
+      if (!store.route || !trip || store.status !== "navigating" || !wanted()) return false;
+      const routeOptions = groundRouteOptions(store.mode, change.journey, avoidIncidents);
       const requestedProvider = store.routeProvider ?? change.provider;
       const controller = new AbortController();
       const own = { controller, wanted };
       pending.current = own;
+      const stops = routeStopWaypointPositions(store.route.geometry, trip.waypoints);
+      const stopsAhead = (progress: NavProgress | null) =>
+        stops.filter((stop) => stop.final || stop.alongMeters > visitedRouteMeters(progress))
+          .length;
+      const ahead = stopsAhead(store.progress);
       const stillNavigating = () => {
         const current = useNavigationStore.getState();
         return (
@@ -62,6 +74,9 @@ export function useTripStopsChange() {
           pending.current === own &&
           current.tripSessionId === store.tripSessionId &&
           current.tripPlanId === store.tripPlanId &&
+          // A new route from a road that was left, or to a stop visited since, leads back.
+          current.status === "navigating" &&
+          stopsAhead(current.progress) === ahead &&
           wanted()
         );
       };
@@ -73,9 +88,9 @@ export function useTripStopsChange() {
           {
             waypoints: change.waypoints,
             mode: store.mode,
-            heading: store.progress?.bearing,
+            heading: store.progress ? travellerHeading(store.progress) : undefined,
             provider: requestedProvider,
-            ...trip.options,
+            ...routeOptions,
             units,
             lang: locale,
           },
@@ -88,11 +103,11 @@ export function useTripStopsChange() {
           trip: store,
           route: next,
           destinationWaypoints: change.waypoints,
-          routeOptions: trip.options,
+          routeOptions,
           routeProvider: res.provider ?? requestedProvider,
           roadConditionImpact: res.roadConditionImpact,
-          journey: change.journey ?? undefined,
-          routeSelectionIntent: "userSelected",
+          journey: change.journey,
+          routeSelectionIntent: change.routeSelectionIntent ?? "userSelected",
           wanted: stillNavigating,
         });
       } catch {

@@ -29,6 +29,7 @@ import {
   routeSearchReach,
   routeStopInsertIndex,
   routeStopWaypointPositions,
+  travellerPosition,
   useCategorySearch,
   useFilterSearch,
   useNavigationStore,
@@ -370,7 +371,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     const store = useNavigationStore.getState();
     const { route: r, progress } = store;
     const trip = groundTripPlan(store, avoidClosures);
-    if (!r || !trip) return false;
+    if (!r || !trip || !store.journey) return false;
     const matches = results.filter((poi) => poi.place.id === selection.id);
     const candidate = matches[0];
     if (!candidate || matches.length !== 1) return false;
@@ -391,7 +392,9 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     };
     if (!selectionCurrent()) return false;
     const target = candidate.place.routingEntrance ?? candidate.place.coordinates;
-    const from = progress?.snapped ?? trip.waypoints[0] ?? selection.coordinates;
+    const from = progress
+      ? travellerPosition(progress)
+      : (trip.waypoints[0] ?? selection.coordinates);
     // The store's route wins if a reroute landed since the last render, in which
     // case the memoized index no longer describes it and the geometry is used.
     const positions =
@@ -399,7 +402,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
     const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));
-    if (store.journey && store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
+    if (store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
     const index = routeStopInsertIndex(
       matcher?.geometry === r.geometry ? matcher : r.geometry,
       tail,
@@ -420,7 +423,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     };
     return changeStops({
       waypoints: nextWaypoints,
-      journey: store.journey && journeyWithStop(store.journey, nextWaypoints, insertion),
+      journey: journeyWithStop(store.journey, nextWaypoints, insertion),
       provider: candidate.detour?.kind === "network" ? candidate.detour.provider : undefined,
       wanted: selectionCurrent,
     });
