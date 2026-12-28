@@ -1,7 +1,7 @@
 "use client";
 
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
-import { createContext, useContext, useId, useLayoutEffect, useSyncExternalStore } from "react";
+import { createContext, useId, useLayoutEffect, useSyncExternalStore } from "react";
 
 export interface AttributionGroupContribution {
   entries: readonly AttributionDetail[];
@@ -10,9 +10,11 @@ export interface AttributionGroupContribution {
   mapEligible?: boolean;
 }
 export type AttributionGroupPlacement = "details" | "footer";
-export const AttributionGroupContext = createContext<{
+interface AttributionGroup {
   register: (id: string, snapshot: string | null) => void;
-} | null>(null);
+  sharePlaceNotices: boolean;
+}
+export const AttributionGroupContext = createContext<AttributionGroup | null>(null);
 
 const noopSubscribe = () => () => {};
 const getClientSnapshot = () => true;
@@ -21,13 +23,12 @@ const getServerSnapshot = () => false;
 /** Only an active, client-mounted group can own a row's disclosure. */
 export function useGroupedAttributionDetails(
   contribution: AttributionGroupContribution,
-  enabled: boolean,
+  group: AttributionGroup | null,
 ) {
-  const group = useContext(AttributionGroupContext);
   const register = group?.register;
   const id = useId();
   const snapshot =
-    enabled && register && (contribution.entries.length || contribution.logos.length)
+    register && (contribution.entries.length || contribution.logos.length)
       ? JSON.stringify(contribution)
       : "";
   useLayoutEffect(() => {

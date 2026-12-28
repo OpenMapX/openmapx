@@ -160,16 +160,18 @@ function AttributionDetailsFooter({
   );
 }
 
-/** Share one disclosure. Only opted-in place notices can leave a row. */
+/** Share one disclosure. A place panel can also share eligible notices across its sections. */
 export function AttributionDetailsGroup({
   children,
   placement,
+  sharePlaceNotices = false,
   label,
   footerSx,
   active = true,
 }: {
   children: ReactNode;
   placement?: AttributionGroupPlacement;
+  sharePlaceNotices?: boolean;
   active?: boolean;
   label?: string;
   footerSx?: SxProps<Theme>;
@@ -179,7 +181,10 @@ export function AttributionDetailsGroup({
   const store = storeRef.current;
   const owner = useRef<HTMLDivElement>(null);
   // Keep context identity stable so row updates do not broadcast re-renders to siblings.
-  const context = useMemo(() => ({ register: store.register }), [store]);
+  const context = useMemo(
+    () => ({ register: store.register, sharePlaceNotices }),
+    [store, sharePlaceNotices],
+  );
   return (
     <Box ref={owner} sx={{ display: "contents" }}>
       <AttributionGroupContext.Provider value={active ? context : null}>

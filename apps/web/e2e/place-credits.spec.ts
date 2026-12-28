@@ -1,5 +1,5 @@
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
-import { expect, test } from "./support";
+import { COLORS, expect, expectMapShare, test } from "./support";
 
 const stations = [
   "EnBW",
@@ -22,6 +22,67 @@ const stations = [
   osmTags: { amenity: "charging_station" },
   contributors: [OPENSTREETMAP_ATTRIBUTION],
 }));
+
+test("the place sheet keeps only credits missing from the visible map as tabs change", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const osm = [OPENSTREETMAP_ATTRIBUTION];
+  await page.route("**/api/integrations/search-suggestions/search**", (route) =>
+    route.fulfill({
+      json: {
+        suggestions: [
+          {
+            id: "fixture-shop",
+            label: "Town Hall Shop",
+            sublabel: "Market Square 2",
+            coordinates: [13.405, 52.52],
+            type: "poi",
+            confidence: 1,
+            contributors: osm,
+            fieldContributors: {
+              label: osm,
+              coordinates: osm,
+              type: osm,
+              sublabel: [
+                {
+                  sourceId: "addresses",
+                  name: "Address register",
+                  url: "https://city.example/addresses",
+                },
+              ],
+            },
+          },
+        ],
+        attributions: [],
+        partial: false,
+      },
+    }),
+  );
+  await page.goto("/");
+  await expectMapShare(page, COLORS.lightWater, 0.6);
+  await page.getByPlaceholder("Search OpenMapX").first().fill("Town");
+  await page.getByRole("option", { name: /Town Hall Shop/ }).click();
+  const overview = page.getByRole("tab", { name: "Overview" });
+  await expect(overview).toBeInViewport();
+  const link = page.getByRole("link", { name: "OpenStreetMap contributors" });
+  const address = page.getByRole("link", { name: "Address register" });
+  const credits = page.getByRole("button", { name: "Credits", exact: true });
+  await expect(link).toHaveCount(1);
+  await expect(link).toBeInViewport();
+  await expect(address).toBeInViewport();
+  await expect(credits).toBeInViewport();
+  await page.getByRole("tab", { name: "Info" }).click();
+  await expect(address).toHaveCount(0);
+  await expect(credits).toHaveCount(0);
+  await expect(link).toBeInViewport();
+  await overview.click();
+  await expect(address).toHaveAttribute("href", "https://city.example/addresses");
+  await credits.click();
+  const dialog = page.getByRole("dialog", { name: "Credits" });
+  await expect(dialog).toContainText("Address register");
+  await expect(dialog).toContainText("ODbL-1.0");
+});
 
 for (const [width, source] of [
   [390, "map"],
