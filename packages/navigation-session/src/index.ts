@@ -9,6 +9,7 @@ export * from "./connectivity/ConnectivityDriver";
 export * from "./createTripHost";
 export * from "./effects";
 export { GroundNavigationProcessor } from "./ground/GroundNavigationProcessor";
+export { scheduledArrivalMs } from "./ground/scheduledArrival";
 export * from "./location/profileKinds";
 export * from "./location/rawLocation";
 export { sanitiseFixes } from "./location/sanitiseFixes";
