@@ -22,6 +22,7 @@ import {
   type CategoryPlace,
   formatMeasurementDistance,
   geoJsonBBox,
+  MAX_DIRECTIONS_WAYPOINTS,
   stationPlugs,
   travellerPosition,
   useBrandSuggest,
@@ -78,6 +79,9 @@ export function RouteSearchControl() {
   const setBrand = useRouteSearchStore((s) => s.setBrand);
   const resetStore = useRouteSearchStore((s) => s.reset);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
+  const atLimit = useNavigationStore(
+    (s) => (s.journey?.waypoints.length ?? 0) >= MAX_DIRECTIONS_WAYPOINTS,
+  );
   const categories = routeSearchCategories(useNavigationStore((s) => s.mode));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -484,7 +488,12 @@ export function RouteSearchControl() {
             )}
           </Typography>
           <AttributionStrip attributions={selectedAttributions} variant="plain" />
-          {addFailed && (
+          {atLimit && (
+            <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
+              {t("rsPlanStopLimit")}
+            </Typography>
+          )}
+          {addFailed && !atLimit && (
             <Typography role="alert" color="error" variant="body2" sx={{ mb: 1 }}>
               {t("rsAddFailed")}
             </Typography>
@@ -507,7 +516,7 @@ export function RouteSearchControl() {
               startIcon={
                 adding ? <CircularProgress size={16} color="inherit" /> : <AddLocationAltIcon />
               }
-              disabled={adding || selected.detour?.kind === "unreachable"}
+              disabled={atLimit || adding || selected.detour?.kind === "unreachable"}
               onClick={handleAdd}
             >
               {t("rsAdd")}
