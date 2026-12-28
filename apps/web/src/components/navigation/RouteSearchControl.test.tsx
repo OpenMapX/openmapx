@@ -242,16 +242,20 @@ describe("route stop confidence", () => {
     expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
   });
 
-  it("respects a manual camera move while results load and still allows Center", () => {
-    fixture.isLoading = true;
-    const { rerender } = render(view());
-    fake.emit("movestart", { originalEvent: new MouseEvent("mousemove") });
-    fixture.isLoading = false;
-    rerender(view());
-    expect(fixture.fitBounds).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Center" }));
-    expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
-  });
+  it.each(["pan", "zoom button"])(
+    "respects a %s while loading and still allows Center",
+    (action) => {
+      fixture.isLoading = true;
+      const { rerender } = render(view());
+      if (action === "pan") fake.emit("movestart", { originalEvent: new MouseEvent("mousemove") });
+      else fake.emit("zoomstart", { programmatic: true });
+      fixture.isLoading = false;
+      rerender(view());
+      expect(fixture.fitBounds).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Center" }));
+      expect(fixture.fitBounds).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("does not leave a selected stop when the second date line area arrives", () => {
     fixture.isLoading = true;

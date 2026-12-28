@@ -206,7 +206,14 @@ export function RouteSearchControl() {
     const movement = map.on("movestart", ({ originalEvent }) => {
       if (originalEvent) fittedRef.current = true;
     });
-    return () => movement.unsubscribe();
+    // The map's zoom buttons have no originalEvent. Resetting north leaves zoom alone.
+    const zoom = map.on("zoomstart", () => {
+      fittedRef.current = true;
+    });
+    return () => {
+      movement.unsubscribe();
+      zoom.unsubscribe();
+    };
   }, [mapCtx, searching]);
 
   // Frame the results once they arrive for this search (not on every position

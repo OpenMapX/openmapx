@@ -187,11 +187,11 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   // usable on its own and count places on their shared edge only once.
   const first = useSearchBox(query, firstBox, locale);
   const second = useSearchBox(query, secondBox, locale);
-  // A failed box goes back to loading on every refresh. Only its first
-  // attempt should delay ranking or discard verified stops from the other box.
+  // Wait once per search, even if a previous search cached an error.
+  // An automatic retry must not discard verified stops from the other box.
   const isLoading = !!(
-    (first?.isLoading && !first.isFetched) ||
-    (second?.isLoading && !second.isFetched)
+    (first?.isLoading && !first.isFetchedAfterMount) ||
+    (second?.isLoading && !second.isFetchedAfterMount)
   );
   const firstPlaces = first?.data?.results;
   const secondPlaces = second?.data?.results;
@@ -250,15 +250,12 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     })
       .slice(0, ROUTE_STOP_LIMIT)
       .map((poi) => poi.place);
+    const context = JSON.stringify([owner.id, scope, locale, bucket, tail]);
     const key = JSON.stringify([
-      owner.id,
-      scope,
-      locale,
-      bucket,
-      tail,
+      context,
       candidates.map((p) => [p.id, p.coordinates, p.routingEntrance]),
     ]);
-    return { key, candidates, tail, heading: from.bearing, owner };
+    return { key, context, candidates, tail, heading: from.bearing, owner };
   }, [
     matcher,
     route,
@@ -287,7 +284,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const selectionScope = useRef({ scope, enabled, locale, targets });
   selectionScope.current = { scope, enabled, locale, targets };
   const [verified, setVerified] = useState<{
-    key: string;
+    context: string;
+    targets: typeof targets;
     results: RouteStopDetour[];
     expiresAt: number;
   } | null>(null);
@@ -300,15 +298,10 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       return;
     }
     const controller = new AbortController();
-    let expiry: ReturnType<typeof setTimeout> | undefined;
     const publish = (entry: { results: RouteStopDetour[]; expiresAt: number }) => {
       if (controller.signal.aborted) return;
-      setVerified({ key: evaluation.key, ...entry });
+      setVerified({ context: evaluation.context, targets, ...entry });
       setChecking(null);
-      expiry = setTimeout(
-        () => setVerified((current) => (current?.key === evaluation.key ? null : current)),
-        Math.max(0, entry.expiresAt - Date.now()),
-      );
     };
     const cached = cache.current.get(evaluation.key);
     if (cached && cached.expiresAt > Date.now()) publish(cached);
@@ -352,15 +345,22 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
           if (!controller.signal.aborted) setChecking(null);
         });
     }
-    return () => {
-      controller.abort();
-      if (expiry) clearTimeout(expiry);
-    };
-  }, [evaluation, matcher, provider, mode, options, units, locale, bucket]);
+    return () => controller.abort();
+  }, [evaluation, matcher, provider, mode, options, units, locale, bucket, targets]);
+  useEffect(() => {
+    if (!verified) return;
+    const expiry = setTimeout(
+      () => setVerified((current) => (current === verified ? null : current)),
+      Math.max(0, verified.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(expiry);
+  }, [verified]);
   const results = useMemo(() => {
+    // A late area can change the shortlist. Keep unexpired detours only for
+    // the same trip segment and unchanged routing targets during the recheck.
     const current =
-      verified?.key === evaluation?.key && verified && verified.expiresAt > Date.now()
-        ? verified.results
+      verified && verified.context === evaluation?.context && verified.expiresAt > Date.now()
+        ? verified.results.filter((r) => verified.targets.get(r.id) === targets.get(r.id))
         : [];
     const estimates = new Map(current.map((detour) => [detour.id, detour]));
     return geometric.map((poi) => {
@@ -368,7 +368,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       return {
         ...poi,
         ...(detour ? { detour } : {}),
-        ...(checking === evaluation?.key &&
+        ...(!detour &&
+        checking === evaluation?.key &&
         evaluation?.candidates.some((p) => p.id === poi.place.id)
           ? { detourPending: true }
           : {}),
@@ -377,7 +378,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
           : {}),
       };
     });
-  }, [geometric, verified, evaluation, checking]);
+  }, [geometric, verified, evaluation, checking, targets]);
   const { changeStops, cancel: cancelAddStop, cancelUnwanted } = useTripStopsChange();
   useEffect(() => {
     void scope;
@@ -453,7 +454,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
 
   return {
     results,
-    isLoading,
+    isLoading: isLoading || (!results.length && !!(first?.isLoading || second?.isLoading)),
     isError: !!(first?.isError || second?.isError),
     fuelPrices,
     addStop,
