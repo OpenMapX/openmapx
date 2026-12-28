@@ -7,6 +7,7 @@ import {
   parseMangroveGeoUri,
   REVIEW_MATCH_MAX_DISTANCE_METERS,
   REVIEW_NAMELESS_MATCH_MAX_DISTANCE_METERS,
+  ratingToStars,
   verifyMangroveReview,
 } from "@openmapx/mangrove-client";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -136,7 +137,7 @@ function toReview(subject: ReviewSubject, wire: MangroveWireReview): Review {
     }
   }
 
-  const stars = payload.rating !== undefined ? payload.rating / 20 : undefined;
+  const stars = payload.rating !== undefined ? ratingToStars(payload.rating) : undefined;
 
   const license =
     metadata.license === "CC-BY-SA-4.0"
@@ -341,6 +342,7 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
   let opinionCount = 0;
   let positiveCount = 0;
   let ratingSum = 0;
+  let starsSum = 0;
   let ratingCount = 0;
 
   for (const r of reviews) {
@@ -348,11 +350,11 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
     if (typeof r.rating === "number") {
       ratingCount += 1;
       ratingSum += r.rating;
+      starsSum += ratingToStars(r.rating);
       if (r.rating >= 50) positiveCount += 1;
     }
   }
 
-  const quality = ratingCount > 0 ? ratingSum / ratingCount : 0;
   return {
     count: reviews.length,
     ratedCount: ratingCount,
@@ -361,8 +363,8 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
     // Confirmation count needs maresi-subject join we don't fetch here; the
     // UI doesn't surface it for individual places, so 0 is acceptable.
     confirmedCount: 0,
-    quality,
-    stars: quality / 20,
+    quality: ratingCount > 0 ? ratingSum / ratingCount : 0,
+    stars: ratingCount > 0 ? starsSum / ratingCount : 0,
   };
 }
 

@@ -19,6 +19,7 @@ export {
   publicKeyToPem,
   toMangroveExportJwk,
 } from "./keypair";
+export { ratingToStars } from "./rating";
 export type { MangroveReviewPayload } from "./sign";
 export {
   fingerprintPem,

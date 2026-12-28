@@ -17,6 +17,8 @@ export interface SubmitReviewInput {
   subject: { lat: number; lng: number; name: string; osmId?: string };
   /** 0..5 stars — converted to Mangrove's 0..100 scale (0/20/40/60/80/100). */
   stars?: number;
+  /** For edits that leave the stars alone: the rating (0..100) as it was published, instead of `stars`. */
+  rating?: number;
   /** Free-form opinion text (≤1000 chars enforced by the signer). */
   opinion?: string;
   /** Already-uploaded image URLs (call `useUploadReviewImage` first). */
@@ -78,7 +80,8 @@ export function useSubmitReview(options: { meta?: MutationMeta } = {}) {
         // Mangrove rating is an integer 0..100 (spec: int16, [0..100]). Our 0..5
         // star UI maps linearly — 0★ → 0, 5★ → 100. A value of 0 is a valid
         // "terrible" rating and MUST be sent (not elided as falsy).
-        rating: input.stars !== undefined ? Math.round(input.stars) * 20 : undefined,
+        rating:
+          input.rating ?? (input.stars !== undefined ? Math.round(input.stars) * 20 : undefined),
         opinion: input.opinion?.trim() || undefined,
         images: input.images?.length ? input.images : undefined,
         action: input.action,
