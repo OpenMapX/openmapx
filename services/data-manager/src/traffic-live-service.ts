@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { PlannedTrafficClosures } from "@openmapx/core/data-manager-contracts";
 import { envInt, envString } from "@openmapx/core/server-env";
@@ -27,7 +28,7 @@ import { plannedClosures } from "./jobs/traffic/planned-closures.js";
 import { fetchTrafficPolicy, type TrafficPolicy } from "./jobs/traffic/policy.js";
 import { buildTrafficReceipts, type TrafficApplicationSnapshot } from "./jobs/traffic/receipts.js";
 import { readConditionsDocument, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
-import type { ShortcutEdges } from "./jobs/traffic/shortcut-edges.js";
+import { defaultShortcutIndexPath, type ShortcutEdges } from "./jobs/traffic/shortcut-edges.js";
 import {
   loadSpanEdgeCache,
   type ResolveSpanEdgesResult,
@@ -38,6 +39,7 @@ import {
   traceSpanEdges as traceSpanEdgesDefault,
 } from "./jobs/traffic/span-edges.js";
 import {
+  defaultOutputPath,
   loadWaysToEdgesWithShortcuts as loadWaysToEdgesWithShortcutsDefault,
   type WayEdge,
 } from "./jobs/traffic/ways-to-edges.js";
@@ -60,6 +62,41 @@ const TRAFFIC_LIVE_FETCH_TIMEOUT_MS = 10_000;
 const MISSING_WAYS_REFRESH_MIN_INTERVAL_MS = 3_600_000;
 /** A refresh that keeps failing to produce a shortcut index is retried this rarely at most. */
 const MISSING_SHORTCUTS_REFRESH_MAX_INTERVAL_MS = 24 * 3_600_000;
+
+interface CachedTrafficGraphData {
+  engineGeneration: string;
+  waysPath: string;
+  shortcutPath: string;
+  waysStatKey: string;
+  shortcutStatKey: string;
+  waysToEdges: Map<number, WayEdge[]>;
+  shortcuts: ShortcutEdges[] | null;
+  hostGraphGeneration: string;
+  graphDataKey: string;
+}
+
+function computeHostGraphGeneration(
+  engineGeneration: string | undefined,
+  waysToEdges: Map<number, WayEdge[]>,
+): string {
+  return createHash("sha256")
+    .update(JSON.stringify([engineGeneration, [...waysToEdges]]))
+    .digest("hex");
+}
+
+async function statFingerprint(path: string): Promise<string> {
+  const st = await stat(path, { bigint: true });
+  return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+}
+
+async function statOptionalFingerprint(path: string): Promise<string | null> {
+  try {
+    return await statFingerprint(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    return null;
+  }
+}
 
 interface TrafficLiveLog {
   info: (msg: string, extra?: Record<string, unknown>) => void;
@@ -172,12 +209,14 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   const fetchLiveTrafficCsv = options.fetchLiveTrafficCsv ?? (() => readSpeedCsv(feedRead));
 
   const loadWaysToEdgesSeam = options.loadWaysToEdges;
-  const loadCoveredWaysToEdges = loadWaysToEdgesSeam
+  const loadCoveredWaysToEdgesFromSeam = loadWaysToEdgesSeam
     ? async () => ({
         waysToEdges: await loadWaysToEdgesSeam(),
         shortcuts: options.loadShortcutEdges ? await options.loadShortcutEdges() : [],
       })
-    : () => loadWaysToEdgesWithShortcutsDefault({ graphDirectory: dirname(trafficTarPath) });
+    : null;
+  let cachedGraphData: CachedTrafficGraphData | null = null;
+  let graphDataKeySeq = 0;
   const trafficWriter = createLiveTrafficWriter({
     onFailure: (error) => {
       log.warn("traffic-live: writer terminated; owner restart required", { error });
@@ -368,6 +407,8 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       let graphUnattested = false;
       let engineGeneration: string | undefined;
       let engineBootId: string | undefined;
+      let hostGraphGeneration: string | undefined;
+      let graphDataKey: string | undefined;
       const captureGraphState = async () => {
         return (
           options.readTrafficGraphState ?? (() => readTrafficGraphState(dirname(trafficTarPath)))
@@ -377,13 +418,86 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         // Bracket the map read: a maintenance completion must never pair old
         // graph IDs with a new engine epoch. The writer checks again under lock.
         const before = await captureGraphState();
-        ({ waysToEdges, shortcuts } = await loadCoveredWaysToEdges());
-        const after = await captureGraphState();
-        if (before.generation !== after.generation || before.engineBootId !== after.engineBootId)
-          throw new Error("Traffic graph changed while loading edge map");
-        engineGeneration = after.generation;
-        engineBootId = after.engineBootId;
+        if (loadCoveredWaysToEdgesFromSeam) {
+          ({ waysToEdges, shortcuts } = await loadCoveredWaysToEdgesFromSeam());
+          const after = await captureGraphState();
+          if (before.generation !== after.generation || before.engineBootId !== after.engineBootId)
+            throw new Error("Traffic graph changed while loading edge map");
+          engineGeneration = after.generation;
+          engineBootId = after.engineBootId;
+        } else {
+          const waysPath = defaultOutputPath();
+          const shortcutPath = defaultShortcutIndexPath();
+          const waysStatKey = await statFingerprint(waysPath);
+          const shortcutStatKey = await statOptionalFingerprint(shortcutPath);
+          if (
+            cachedGraphData &&
+            cachedGraphData.engineGeneration === before.generation &&
+            cachedGraphData.waysPath === waysPath &&
+            cachedGraphData.shortcutPath === shortcutPath &&
+            cachedGraphData.waysStatKey === waysStatKey &&
+            shortcutStatKey !== null &&
+            cachedGraphData.shortcutStatKey === shortcutStatKey
+          ) {
+            const after = await captureGraphState();
+            if (
+              before.generation !== after.generation ||
+              before.engineBootId !== after.engineBootId
+            )
+              throw new Error("Traffic graph changed while loading edge map");
+            waysToEdges = cachedGraphData.waysToEdges;
+            shortcuts = cachedGraphData.shortcuts;
+            hostGraphGeneration = cachedGraphData.hostGraphGeneration;
+            graphDataKey = cachedGraphData.graphDataKey;
+            engineGeneration = after.generation;
+            engineBootId = after.engineBootId;
+          } else {
+            const loaded = await loadWaysToEdgesWithShortcutsDefault({
+              path: waysPath,
+              shortcutIndexPath: shortcutPath,
+              graphDirectory: dirname(trafficTarPath),
+            });
+            const waysStatAfter = await statFingerprint(waysPath);
+            const shortcutStatAfter = await statOptionalFingerprint(shortcutPath);
+            const after = await captureGraphState();
+            if (
+              before.generation !== after.generation ||
+              before.engineBootId !== after.engineBootId
+            )
+              throw new Error("Traffic graph changed while loading edge map");
+            waysToEdges = loaded.waysToEdges;
+            shortcuts = loaded.shortcuts;
+            engineGeneration = after.generation;
+            engineBootId = after.engineBootId;
+            hostGraphGeneration = computeHostGraphGeneration(engineGeneration, waysToEdges);
+            if (
+              waysStatKey === waysStatAfter &&
+              shortcutStatKey !== null &&
+              shortcutStatKey === shortcutStatAfter
+            ) {
+              const nextGraphDataKey = `${++graphDataKeySeq}:${hostGraphGeneration}`;
+              cachedGraphData = {
+                engineGeneration: after.generation,
+                waysPath,
+                shortcutPath,
+                waysStatKey,
+                shortcutStatKey,
+                waysToEdges,
+                shortcuts,
+                hostGraphGeneration,
+                graphDataKey: nextGraphDataKey,
+              };
+              graphDataKey = nextGraphDataKey;
+            } else {
+              cachedGraphData = null;
+              graphDataKey = undefined;
+            }
+          }
+        }
       } catch {
+        cachedGraphData = null;
+        graphDataKey = undefined;
+        hostGraphGeneration = undefined;
         log.warn(
           "traffic-live: graph generations unavailable or changed; withholding live effects",
         );
@@ -396,9 +510,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       }
       // The shortcut index is no part of this: it is rebuilt with the map by
       // every refresh and bound to that very map and the graph's generation.
-      const hostGraphGeneration = createHash("sha256")
-        .update(JSON.stringify([engineGeneration, [...waysToEdges]]))
-        .digest("hex");
+      hostGraphGeneration ??= computeHostGraphGeneration(engineGeneration, waysToEdges);
       for (const c of conditions)
         c.cacheGeneration = `${hostGraphGeneration}:${c.routingEvidence.graph_generation}:${c.routingEvidence.record_revision}`;
       // Failed partial traces remain unapplied; only complete proven spans route.
@@ -524,6 +636,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         waysToEdges,
         overrides,
         shortcuts,
+        ...(graphDataKey ? { graphDataKey } : {}),
         statePath: trafficLiveStatePath,
         evidencePath: trafficEvidenceFile,
         logger: log,

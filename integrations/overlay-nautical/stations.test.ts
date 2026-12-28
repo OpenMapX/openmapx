@@ -136,6 +136,67 @@ describe("dedupTideStations", () => {
     expect(dedupTideStations(pair, 0.5)).toHaveLength(2);
     expect(dedupTideStations(pair, 10)).toHaveLength(1);
   });
+
+  it("matches naive all-pairs dedup across clustered, antimeridian, and polar stations", () => {
+    const rank: Record<MergedTideStation["network"], number> = {
+      noaa: 0,
+      "ca-iwls": 1,
+      kartverket: 2,
+      pegel: 3,
+      emodnet: 4,
+      ioc: 5,
+    };
+    const networks: MergedTideStation["network"][] = [
+      "noaa",
+      "ca-iwls",
+      "kartverket",
+      "pegel",
+      "emodnet",
+      "ioc",
+    ];
+    const input: MergedTideStation[] = [
+      // Antimeridian pair (~220m apart)
+      station({ network: "ioc", id: "am-ioc", lat: 0.0005, lng: -179.9995 }),
+      station({ network: "noaa", id: "am-noaa", lat: -0.0005, lng: 179.9995 }),
+      // Polar pair (~110m apart across opposite longitudes)
+      station({ network: "emodnet", id: "pol-e", lat: 89.9995, lng: -120 }),
+      station({ network: "kartverket", id: "pol-k", lat: 89.9995, lng: 60 }),
+      // Same-lat distant pair (should skip haversine via lng pre-check)
+      station({ network: "noaa", id: "us-40", lat: 40.0, lng: -74.0 }),
+      station({ network: "ioc", id: "eu-40", lat: 40.0, lng: 14.0 }),
+    ];
+    // Add 300 clustered + spread multi-network stations
+    for (let i = 0; i < 300; i++) {
+      const net = networks[i % networks.length] ?? "noaa";
+      const cluster = i % 25;
+      input.push(
+        station({
+          network: net,
+          id: `s-${i}`,
+          lat: -40 + cluster * 3.5 + ((i * 13) % 7) * 0.002,
+          lng: -150 + cluster * 12 + ((i * 17) % 7) * 0.002,
+        }),
+      );
+    }
+
+    const naiveDedup = (list: MergedTideStation[], maxKm: number) => {
+      const sorted = [...list].sort((a, b) => rank[a.network] - rank[b.network]);
+      const seen = new Set<string>();
+      const kept: MergedTideStation[] = [];
+      for (const s of sorted) {
+        const key = `${s.network}:${s.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (kept.some((k) => haversineKm(s.lat, s.lng, k.lat, k.lng) <= maxKm)) continue;
+        kept.push(s);
+      }
+      return kept;
+    };
+
+    for (const radius of [0.5, 2.0]) {
+      expect(dedupTideStations(input, radius)).toEqual(naiveDedup(input, radius));
+    }
+  });
 });
 
 describe("loadAllTideStations", () => {
