@@ -7236,10 +7236,10 @@
       },
       "download": {
         "action": "Download backup",
+        "inApp": "The iPhone app can’t save backups. Open the admin pages in a browser, or export the backup on the host with openmapx backup export.",
         "corrupt": "Corrupt backup — cannot be downloaded",
         "started": "The download of {name} was handed to your browser.",
         "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
-        "inApp": "The iPhone app can’t save backups. Open the admin pages in a browser, or export the backup on the host with openmapx backup export.",
         "failed": "The download could not be started."
       },
       "table": {
@@ -8436,8 +8436,8 @@
       "noneOmitted": "Nothing omitted.",
       "logServices": "Services with included logs",
       "noLogs": "No service logs included.",
-      "download": "Download",
       "downloadFailed": "The report could not be downloaded.",
+      "download": "Download",
       "noReport": "No report yet. Create one to preview and download it.",
       "loading": "Loading…",
       "running": "Diagnostics are running.",
