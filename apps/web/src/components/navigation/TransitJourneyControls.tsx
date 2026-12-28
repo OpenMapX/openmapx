@@ -11,11 +11,13 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { haversineDistance, useNavigationStore } from "@openmapx/core";
 import { continuingRideFor, selectLegPlatform, skippedRideStop } from "@openmapx/core/navigation";
+import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
@@ -42,13 +44,12 @@ export function TransitJourneyControls({
   const runtime = useMobileRuntime();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!itinerary) return null;
   const current = p?.currentLegIndex ?? 0;
-  const leg = itinerary.legs[current];
+  const leg = itinerary?.legs[current];
   const riding = p?.phase === "riding";
   const arrived = p?.arrived;
   const rideIndex = leg?.tripId || leg?.route ? current : current + 1;
-  const ride = itinerary.legs[rideIndex];
+  const ride = itinerary?.legs[rideIndex];
   const canBoard =
     !!ride &&
     (!!ride.tripId || !!ride.route) &&
@@ -71,17 +72,26 @@ export function TransitJourneyControls({
       setPending(false);
     }
   };
-  const departureTime =
-    capturedPrediction(itinerary, captures, rideIndex, "departure")?.time ??
-    (ride ? legTransitTime(ride) : {});
-  const boarding = ride
-    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
-    : undefined;
+  const boarding =
+    ride && itinerary
+      ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+      : undefined;
   const skipped =
-    riding || canBoard
+    itinerary && (riding || canBoard)
       ? skippedRideStop(itinerary, rideIndex, captures, riding ? "riding" : "waiting-to-board")
       : null;
   const showDeparture = !riding && canBoard && !skipped;
+  const prediction =
+    showDeparture && itinerary
+      ? capturedPrediction(itinerary, captures, rideIndex, "departure")
+      : null;
+  // The expanded journey and its credits can be unmounted while this time stays visible.
+  useMapAttributions(
+    "nav-boarding-time",
+    prediction ? contributorsForRecordFields(prediction.stop, prediction.fields) : [],
+  );
+  if (!itinerary) return null;
+  const departureTime = prediction?.time ?? (ride ? legTransitTime(ride) : {});
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
   const departure = Date.parse(departureTime.expectedAt ?? departureTime.scheduledAt ?? "");
   const departurePassed = showDeparture && Number.isFinite(departure) && now > departure + 120000;
@@ -161,9 +171,9 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && itineraryLive && !liveUnavailable
+                !liveUnavailable && (prediction || (ride.realtime && itineraryLive))
                   ? "departureLive"
-                  : !ride.realtime && !timeChanged
+                  : !prediction && !ride.realtime && !timeChanged
                     ? "departureScheduled"
                     : "departureLastKnown",
               )}

@@ -76,7 +76,7 @@ export function capturedLegTime(
   const predictedMs = explicit ?? (Number.isFinite(delayedMs) ? delayedMs : null);
   const fields: string[] = scheduledMs !== null ? [scheduled] : [];
   if (predictedMs !== null) fields.push(explicit !== null ? expected : "delaySeconds");
-  return { scheduledMs, predictedMs, fields };
+  return { scheduledMs, predictedMs, fields, stop };
 }
 
 /** Prefer a current stop prediction, then the itinerary, then the timetable. */

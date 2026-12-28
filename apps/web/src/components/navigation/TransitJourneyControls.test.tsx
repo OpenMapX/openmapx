@@ -2,6 +2,7 @@ import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { sentToPageTrip, showTransitTrip } from "@/test/trips";
@@ -264,9 +265,61 @@ it.each([
     render(controls());
     expect(!!screen.queryByText("navigation.departurePassed")).toBe(passed);
     expect(!!screen.queryByText("navigation.delayMinutes")).toBe(!passed);
-    expect(screen.queryByText("navigation.departureLive")).toBeNull();
+    expect(!!screen.queryByText("navigation.departureLive")).toBe(!passed);
+    expect(!!screen.queryByText("navigation.departureScheduled")).toBe(passed);
   },
 );
+
+it("credits an on-time stop prediction in collapsed controls and retires it after boarding", () => {
+  const now = Date.now();
+  const startTime = new Date(now + 300_000).toISOString();
+  const from = { name: "Central", stopId: "a", lat: 0, lng: 0 };
+  const to = { name: "Museum", stopId: "b", lat: 0, lng: 0.01 };
+  const itinerary = {
+    legs: [{ mode: "bus", tripId: "bus", from, to, startTime, realtime: false }],
+  } as TripItinerary;
+  const boarding = {
+    ...from,
+    scheduledDeparture: startTime,
+    expectedDeparture: startTime,
+    fieldContributors: {
+      expectedDeparture: [{ sourceId: "vehicle", name: "Vehicle feed" }],
+      delaySeconds: [{ sourceId: "unused", name: "Unused delay" }],
+    },
+  };
+  const transitCaptures = [
+    {
+      legIndex: 0,
+      tripId: "bus",
+      status: "captured" as const,
+      capturedAtMs: now,
+      stops: [boarding, to],
+    },
+  ];
+  const credits = () => JSON.stringify(useMapAttributionStore.getState().byLayer);
+  showTransitTrip(itinerary, { transitCaptures, itineraryLive: false });
+  render(controls());
+  expect(credits()).toContain("Vehicle feed");
+  expect(credits()).not.toContain("Unused delay");
+  expect(screen.getByText("navigation.departureLive")).toBeInTheDocument();
+  act(() => showTransitTrip(itinerary, { transitCaptures, liveDataUnavailable: true }));
+  expect(screen.getByText("navigation.departureLastKnown")).toBeInTheDocument();
+  expect(credits()).toContain("Vehicle feed");
+  act(() =>
+    showTransitTrip(itinerary, {
+      transitCaptures,
+      transitProgress: {
+        phase: "riding",
+        currentLegIndex: 0,
+        snapped: [0, 0],
+        fractionAlongLeg: 0,
+        deviationMeters: 0,
+        arrived: false,
+      },
+    }),
+  );
+  expect(credits()).not.toContain("Vehicle feed");
+});
 
 it.each([
   { realtime: true, unavailable: true, label: "navigation.departureLastKnown" },

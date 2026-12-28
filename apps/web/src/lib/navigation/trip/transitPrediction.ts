@@ -23,5 +23,6 @@ export function capturedPrediction(
           : new Date(timing.scheduledMs).toISOString(),
     },
     fields: timing.fields,
+    stop: timing.stop,
   };
 }
