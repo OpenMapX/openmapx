@@ -395,6 +395,47 @@ describe("HAFAS journeys and trips without coordinates", () => {
     ["reversed times", { arrival: "2026-03-10T09:59:00+01:00" }, undefined],
     ["an invalid arrival", { arrival: "invalid" }, undefined],
     [
+      "only the departure updated",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:04:00Z",
+        departureDelay: 240,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:05:00Z",
+        arrivalDelay: null,
+      },
+      300,
+    ],
+    [
+      "only the arrival updated",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:00:00Z",
+        departureDelay: null,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:09:00Z",
+        arrivalDelay: 240,
+      },
+      300,
+    ],
+    [
+      "two live times, including an on-time departure",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:00:00Z",
+        departureDelay: 0,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:06:00Z",
+        arrivalDelay: 60,
+      },
+      360,
+    ],
+    [
+      "an unpaired live departure and scheduled arrival",
+      { plannedArrival: "2026-03-10T10:20:00+01:00", arrivalDelay: null },
+      undefined,
+    ],
+    [
       "a mix of planned and live times",
       { arrival: null, plannedArrival: "2026-03-10T09:20:00Z" },
       undefined,

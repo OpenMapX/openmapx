@@ -371,6 +371,28 @@ it("tells which rides may refuse the bike that comes along, and nothing without 
   expect(markup()).toContain("requirementsContradicted");
 });
 
+it("shows the provider's walking time when only one end of the walk has a live update", () => {
+  const itinerary = makeItinerary([undefined, undefined, undefined]);
+  Object.assign(nth(itinerary.legs, 1), {
+    mode: "walking",
+    route: undefined,
+    tripId: undefined,
+    startTime: "2026-05-21T08:24:00Z",
+    endTime: "2026-05-21T08:25:00Z",
+    durationSeconds: 300,
+  });
+  render(
+    <TransitLegTimeline
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+    />,
+  );
+  expect(screen.getByText("300s")).toBeInTheDocument();
+});
+
 it("names the platform a ride arrives at where the walk to the next one starts", () => {
   const itinerary = makeItinerary([undefined, undefined, undefined]);
   const [arriving, walk, leaving] = itinerary.legs;

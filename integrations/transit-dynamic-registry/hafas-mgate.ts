@@ -111,8 +111,10 @@ interface FptfLeg {
   origin?: FptfPlace | null;
   destination?: FptfPlace | null;
   departure?: string | null;
+  departureDelay?: number | null;
   plannedDeparture?: string | null;
   arrival?: string | null;
+  arrivalDelay?: number | null;
   plannedArrival?: string | null;
   line?: FptfLine | null;
   walking?: boolean | null;
@@ -463,6 +465,18 @@ function fptfStopId(place: FptfPlace | null | undefined, prefix: string): string
     : undefined;
 }
 
+function walkDurationSeconds(leg: FptfLeg): number | undefined {
+  // hafas-client also marks transfers and check-ins as walking.
+  if (leg.walking !== true || leg.transfer || leg.checkin) return undefined;
+  // Each timestamp falls back to the schedule independently. A delay of zero
+  // still means a prediction was supplied, unlike a missing delay.
+  const liveDeparture = leg.plannedDeparture == null || Number.isFinite(leg.departureDelay);
+  const liveArrival = leg.plannedArrival == null || Number.isFinite(leg.arrivalDelay);
+  const live =
+    liveDeparture && liveArrival ? elapsedSecondsBetween(leg.departure, leg.arrival) : undefined;
+  return live ?? elapsedSecondsBetween(leg.plannedDeparture, leg.plannedArrival);
+}
+
 /** A trip leg, or null when either end has no coordinates to place it by. */
 function legToTripLeg(leg: FptfLeg, entry: RegistryEntry): TripLeg | null {
   const line = leg.line ?? {};
@@ -497,12 +511,7 @@ function legToTripLeg(leg: FptfLeg, entry: RegistryEntry): TripLeg | null {
     mode,
     startTime: leg.departure ?? leg.plannedDeparture ?? "",
     endTime: leg.arrival ?? leg.plannedArrival ?? "",
-    // hafas-client also marks transfers and check-ins as walking.
-    durationSeconds:
-      leg.walking === true && !leg.transfer && !leg.checkin
-        ? (elapsedSecondsBetween(leg.departure, leg.arrival) ??
-          elapsedSecondsBetween(leg.plannedDeparture, leg.plannedArrival))
-        : undefined,
+    durationSeconds: walkDurationSeconds(leg),
     from: {
       name: leg.origin?.name ?? "",
       lat: fromLat,

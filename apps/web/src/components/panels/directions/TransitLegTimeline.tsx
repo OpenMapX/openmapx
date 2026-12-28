@@ -450,7 +450,12 @@ export function TransitLegTimeline({
                   <StreetLegSummary
                     leg={leg}
                     label={t(street.durationKey, {
-                      duration: formatDuration(Math.round(duration) * 60, locale),
+                      duration: formatDuration(
+                        isWalk && leg.durationSeconds != null
+                          ? leg.durationSeconds
+                          : Math.round(duration) * 60,
+                        locale,
+                      ),
                     })}
                   />
                   {leg.rental && (

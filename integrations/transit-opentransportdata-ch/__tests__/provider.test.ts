@@ -1699,6 +1699,59 @@ describe("OJP without a GTFS-RT update", () => {
     });
   }
 
+  it.each(["remainInVehicle", "changeWithinVehicle"])(
+    "keeps %s on board between rides without adding a transfer walk",
+    async (transferType) => {
+      const provider = await loadProvider();
+      serveOjp({
+        trip: TRIP_RESPONSE_XML.replace(
+          "<EndTime>2025-02-03T15:16:00Z",
+          "<EndTime>2025-02-03T15:31:00Z",
+        )
+          .replace("PT31M", "PT46M")
+          .replace(
+            "</Trip>",
+            `
+            <Leg><Id>3</Id><TransferLeg>
+              <TransferType>${transferType}</TransferType>
+              <Duration>PT5M</Duration>
+              <Length>100</Length>
+            </TransferLeg></Leg>
+            <Leg><Id>4</Id><TimedLeg>
+              <LegBoard>
+                <siri:StopPointRef>ch:1:sloid:7100:3:4</siri:StopPointRef>
+                <ServiceDeparture><TimetabledTime>2025-02-03T15:21:00Z</TimetabledTime></ServiceDeparture>
+              </LegBoard>
+              <LegAlight>
+                <ServiceArrival><TimetabledTime>2025-02-03T15:31:00Z</TimetabledTime></ServiceArrival>
+              </LegAlight>
+              <Service><PublishedServiceName><Text>IC8</Text></PublishedServiceName></Service>
+            </TimedLeg></Leg>
+          </Trip>`,
+          ),
+      });
+      const plan = await provider.planTrip({
+        from: { lat: 46.948, lng: 7.438 },
+        to: { lat: 46.758, lng: 7.629 },
+        departureTime: "2025-02-03T14:45:00Z",
+      });
+      expect(plan?.itineraries[0]).toMatchObject({
+        walkDistance: 250,
+        transfers: 0,
+        legs: [
+          { mode: "walking", durationSeconds: 180 },
+          { route: { shortName: "IC6" } },
+          {
+            route: { shortName: "IC8" },
+            interlineWithPrevious: true,
+            intermodal: { transferType, durationSeconds: 300 },
+            startTime: "2025-02-03T15:21:00Z",
+          },
+        ],
+      });
+    },
+  );
+
   it("counts only the walk when a transfer includes a buffer", async () => {
     const provider = await loadProvider();
     serveOjp({
