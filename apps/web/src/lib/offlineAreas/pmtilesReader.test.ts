@@ -148,6 +148,21 @@ describe("LocalPmtilesReader", () => {
     });
   });
 
+  it("checks the file again after a tile failure even when its header is cached", async () => {
+    const file = fixture();
+    const reader = new LocalPmtilesReader(file);
+    await reader.tile(0, 0, 0);
+    const { read } = file;
+    file.read = async () => {
+      throw new Error("storage unavailable");
+    };
+    await expect(reader.tile(0, 0, 0)).rejects.toThrow("storage unavailable");
+    expect(await reader.canReadHeader()).toBe(false);
+    file.read = read;
+    expect(await reader.canReadHeader()).toBe(true);
+    expect(await reader.tile(0, 0, 0)).toBeDefined();
+  });
+
   it("validates referenced leaf directories", async () => {
     const tileData = new Uint8Array(gzipSync(Buffer.from([0x1a, 0x00])));
     expect(
