@@ -400,13 +400,19 @@ export function TransitLegTimeline({
         const startPlatform = !isWalk
           ? legPlatform(leg, i, "departure")
           : previous?.route && legPlatform(previous, i - 1, "arrival");
+        // On foot or by bike to the next ride, which has rows of its own.
+        const movesOn = !legs[i + 1]?.route;
 
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: legs have no stable id
           <Box key={i}>
             {/* Departure point */}
             <TimelineRow
-              above={railSegment(previous)}
+              above={
+                previous?.route && leg.route && nextTransferFor(legs, i - 1)
+                  ? INTERCHANGE
+                  : railSegment(previous)
+              }
               below={segment}
               divider={i > fromLegIndex}
               node={pointNode(previous, leg, i === 0 && !leg.from.stopId)}
@@ -423,7 +429,11 @@ export function TransitLegTimeline({
             >
               <StopRow onClick={onStopClick && (() => onStopClick(leg.from))}>
                 <PointName
-                  name={i === 0 ? tripPlaceName(leg.from, originLabel) : leg.from.name}
+                  name={
+                    i === 0
+                      ? tripPlaceName(leg.from, originLabel)
+                      : leg.from.name || (legs[i - 1]?.mode === "driving" ? t("carPark") : "")
+                  }
                   platform={startPlatform}
                   level={!isWalk ? leg.from.level : undefined}
                 />
@@ -606,14 +616,14 @@ export function TransitLegTimeline({
               <LegStatusDetails leg={leg} itinerary={itinerary} />
             </TimelineRow>
             {stops}
-            {/* Interchange summary after a ride that changes onto another. When a
-                walk leg follows, its own row shows the walk, so suppress it here. */}
+            {/* Interchange summary after a ride that changes onto another. A walk leg
+                that follows shows the walk, and this ride's line runs up to it. */}
             {transfer && (
-              <TimelineRow through={INTERCHANGE} divider>
+              <TimelineRow through={movesOn ? segment : INTERCHANGE} divider>
                 <TransitTransferSummary
                   fromLeg={leg}
                   nextLeg={transfer.nextLeg}
-                  walkSeconds={legs[i + 1]?.mode === "walking" ? 0 : transfer.walkSeconds}
+                  walkSeconds={movesOn ? 0 : transfer.walkSeconds}
                 />
               </TimelineRow>
             )}

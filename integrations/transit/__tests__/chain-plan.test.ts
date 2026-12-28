@@ -125,6 +125,40 @@ describe("planTransitChain", () => {
     expect(plan.warnings).toEqual([]);
   });
 
+  it("goes on from a stop on foot when the car or bike stayed at the first one", async () => {
+    const accessModes = async (modes: Partial<TripPlanRequest>) => {
+      const planTrip = vi.fn(async (_request: TripPlanRequest) =>
+        result([itinerary("2026-09-01T08:00:00Z", "2026-09-01T09:00:00Z")]),
+      );
+      await planTransitChain({
+        waypoints: [COLOGNE, BONN, AACHEN],
+        schedules: [null, null, null],
+        anchor: { kind: "departAt", wallClock: "2026-09-01T09:00" },
+        baseRequest: modes,
+        planTrip,
+        capabilities: CAPABILITIES,
+      });
+      return planTrip.mock.calls.map(([request]) => [
+        request.preTransitModes?.[0],
+        request.directModes?.[0],
+      ]);
+    };
+    const car = { preTransitModes: ["CAR_PARKING"], directModes: ["CAR"] };
+    expect(await accessModes(car)).toEqual([
+      ["CAR_PARKING", "CAR"],
+      [undefined, "WALK"],
+    ]);
+    const bike = { preTransitModes: ["BIKE"], directModes: ["BIKE"] };
+    expect(await accessModes({ ...bike, postTransitModes: ["BIKE"] })).toEqual([
+      ["BIKE", "BIKE"],
+      ["BIKE", "BIKE"],
+    ]);
+    expect(await accessModes({})).toEqual([
+      [undefined, "WALK"],
+      [undefined, "WALK"],
+    ]);
+  });
+
   it("asks for arrival times on a backward solve, walking from the destination", async () => {
     const arrivals: (string | undefined)[] = [];
     const planTrip = vi.fn(async (request: TripPlanRequest) => {
