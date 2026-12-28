@@ -167,7 +167,7 @@ it("withdraws an open preview when its stop is skipped and waits for a new origi
         tripId: "selected",
         status: "captured" as const,
         capturedAtMs: 0,
-        stops: [{ ...ride.to, stopId: "b", canceled: true }],
+        stops: [{ stopId: "b", name: "B", lat: 0, lng: 0.02, canceled: true }],
       },
     ],
   };
