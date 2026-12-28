@@ -1,4 +1,5 @@
 import {
+  bboxAroundPoint,
   type CategoryPlace,
   type useCategorySearch as categorySearchHook,
   type DataSourceResult,
@@ -385,6 +386,20 @@ describe("useArrivalHandoff", () => {
     expect(result.current.nearbyParking.map((place) => place.id)).toEqual(["open"]);
   });
 
+  it("measures a car park again when its location changes under the same ID", async () => {
+    offerParkingSource({ data: [site("garage", 1)] });
+    fetchDirections.mockResolvedValueOnce({ routes: [] });
+    const { result, rerender } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    await waitFor(() => expect(result.current.nearbyParking).toHaveLength(0));
+
+    offerParkingSource({ data: [site("garage", 2)] });
+    fetchDirections.mockResolvedValue({ routes: [walkingRoute], provider: "valhalla" });
+    rerender();
+    await waitFor(() =>
+      expect(result.current.nearbyParking[0]?.walk?.meters).toBe(walkingRoute.distance),
+    );
+  });
+
   it("reports the parking source's loading state", () => {
     offerParkingSource({ data: undefined, isLoading: true });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
@@ -411,7 +426,28 @@ describe("useArrivalHandoff", () => {
     expect(useNavigationStore.getState()).toMatchObject({ journey: null, parkingLeg: false });
   });
 
-  it("starts the walking leg as the next leg of the same trip", async () => {
+  it("looks for parking at the entrance without offering a walk back to the place pin", () => {
+    const routingEntrance: LngLat = [10.01, 50.01];
+    useNavigationStore.setState({
+      journey: {
+        ...museumJourney,
+        waypoints: [
+          { lng: 10, lat: 50 },
+          { lng: 10.012, lat: 50.01, place: { placeId: "osm:way/9", routingEntrance } },
+        ],
+      },
+    });
+    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    expect(useCategorySearch).toHaveBeenLastCalledWith(
+      "parking",
+      bboxAroundPoint(routingEntrance, 500),
+      "en",
+    );
+    expect(result.current.destinationCoords).toEqual(routingEntrance);
+    expect(fetchDirections).not.toHaveBeenCalled();
+  });
+
+  it("walks from parking at the place pin to the entrance as part of the same trip", async () => {
     const walkingOptions = {
       avoidHighways: false,
       avoidTolls: false,
@@ -420,6 +456,15 @@ describe("useArrivalHandoff", () => {
     };
     const journey = {
       ...museumJourney,
+      waypoints: [
+        { lng: 10, lat: 50 },
+        {
+          lng: 10.01,
+          lat: 50.01,
+          label: "Museum",
+          place: { placeId: "osm:way/9", routingEntrance: [10.02, 50.02] as LngLat },
+        },
+      ],
       avoidFerries: true,
       avoidTolls: true,
       avoidHighways: true,
