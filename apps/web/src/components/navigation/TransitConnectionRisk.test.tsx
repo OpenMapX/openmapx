@@ -141,27 +141,50 @@ it("leaves out the warning when the rider got off early", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-it("credits the walk since reaching the stop even before the rider confirms", () => {
+it("stays silent on an on-time change through departure before the rider confirms", () => {
   vi.setSystemTime(new Date(time(20)));
+  showChange({ progress: { reachedAlightAtMs: Date.parse(time(20)) } });
+  act(() => vi.advanceTimersByTime(245_000));
+  expect(screen.queryByRole("status")).toBeNull();
+  act(() => vi.advanceTimersByTime(120_000));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("credits walking time on a late arrival but drops departed alternatives", () => {
+  vi.setSystemTime(new Date(time(24)));
   showChange({
-    progress: { reachedAlightAtMs: Date.parse(time(20)) },
+    progress: { reachedAlightAtMs: Date.parse(time(24)) },
     alternatives: [{ routeShortName: "RE3", startTime: time(27), endTime: time(42) }],
   });
-  act(() => vi.advanceTimersByTime(185_000));
-  expect(screen.queryByRole("status")).toBeNull();
-  act(() => vi.advanceTimersByTime(60_000));
-  expect(screen.getByRole("status")).toHaveTextContent("Tight connection");
+  act(() => vi.advanceTimersByTime(120_000));
+  expect(screen.getByRole("status")).toHaveTextContent("Connection may no longer work");
   expect(screen.getByRole("status")).toHaveTextContent("RE3");
-  act(() => vi.advanceTimersByTime(180_000));
+  act(() => vi.advanceTimersByTime(65_000));
   expect(screen.getByRole("status")).not.toHaveTextContent("RE3");
 });
 
-it("counts down the transfer margin while the rider is still on the train", () => {
-  showChange();
-  expect(screen.queryByRole("status")).toBeNull();
-  // The train was due at 10:20. At 10:22 the walk leaves only a minute.
-  act(() => vi.advanceTimersByTime(4 * 60_000));
+it.each(["uncertain", "stale", undefined] as const)(
+  "uses the forecast when the position is %s",
+  (confidence) => {
+    vi.setSystemTime(new Date(time(24)));
+    showChange({ progress: { confidence, positionTimestampMs: Date.now() } });
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
+it("uses the clock while a trusted fix still puts the train short of the stop", () => {
+  vi.setSystemTime(new Date(time(22)));
+  showChange({ progress: { confidence: "gps", positionTimestampMs: Date.now() } });
   expect(screen.getByRole("status")).toHaveTextContent("Tight connection: 1 min");
   act(() => vi.advanceTimersByTime(65_000));
+  expect(screen.queryByRole("status")).toBeNull();
+  act(() =>
+    useNavigationStore.setState((s) => ({
+      transitProgress: s.transitProgress && {
+        ...s.transitProgress,
+        positionTimestampMs: Date.now(),
+      },
+    })),
+  );
   expect(screen.getByRole("status")).toHaveTextContent("Connection may no longer work");
 });

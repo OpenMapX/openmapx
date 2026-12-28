@@ -5,7 +5,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { useNavigationStore } from "@openmapx/core";
-import { onwardConnection } from "@openmapx/core/navigation";
+import { currentRideClockMs, onwardConnection } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
@@ -44,12 +44,15 @@ export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const progress = useNavigationStore((s) => s.transitProgress);
-  const riding = progress?.phase === "riding";
+  const rideClockMs =
+    progress?.phase === "riding"
+      ? currentRideClockMs(now, progress.confidence, progress.positionTimestampMs)
+      : undefined;
   const reachedAlightAtMs = progress?.reachedAlightAtMs;
   const connection =
     itinerary &&
     !progress?.offPlan &&
-    onwardConnection(itinerary, captures, legIndex, riding ? now : undefined, reachedAlightAtMs);
+    onwardConnection(itinerary, captures, legIndex, rideClockMs, reachedAlightAtMs);
   if (!connection || connection.risk.level === "ok") return null;
   const { nextLeg, walkSeconds, arrivalMs, risk } = connection;
 

@@ -1,6 +1,7 @@
 import {
   collectActiveAlerts,
   continuingRideFor,
+  currentRideClockMs,
   isTransitRide,
   liveTransferFor,
   onwardConnection,
@@ -324,8 +325,18 @@ export function transitConnectionCueEffect(
     currentLegIndex: legIndex,
     offPlan,
     phase,
+    progressConfidence,
+    lastAcceptedFix,
     reachedAlightAtMs,
-  }: Pick<TransitTickState, "currentLegIndex" | "offPlan" | "phase" | "reachedAlightAtMs">,
+  }: Pick<
+    TransitTickState,
+    | "currentLegIndex"
+    | "offPlan"
+    | "phase"
+    | "progressConfidence"
+    | "lastAcceptedFix"
+    | "reachedAlightAtMs"
+  >,
   nowMs = session.updatedAtMs,
 ): TransitCueEffect | null {
   const { itinerary, captures } = session.payload.startPackage;
@@ -335,7 +346,13 @@ export function transitConnectionCueEffect(
     itinerary as unknown as TripItinerary,
     captures,
     legIndex,
-    phase === "riding" ? nowMs : undefined,
+    phase === "riding"
+      ? currentRideClockMs(
+          nowMs,
+          progressConfidence,
+          (lastAcceptedFix ?? session.lastAcceptedFix)?.timestampMs,
+        )
+      : undefined,
     reachedAlightAtMs,
   );
   if (connection?.risk.level !== "missed") return null;

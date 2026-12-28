@@ -146,7 +146,6 @@ export function connectionRisk(input: {
   currentArrivalMs: number;
   nextDepartureMs: number;
   transferWalkSeconds: number;
-  nowMs?: number;
   tightThresholdSeconds?: number;
 }): ConnectionRisk {
   const {
@@ -159,9 +158,7 @@ export function connectionRisk(input: {
     return { bufferSeconds: 0, level: "ok" };
   }
   const readyMs = currentArrivalMs + Math.max(0, transferWalkSeconds) * 1000;
-  const bufferSeconds = Math.round(
-    (nextDepartureMs - Math.max(readyMs, input.nowMs ?? readyMs)) / 1000,
-  );
+  const bufferSeconds = Math.round((nextDepartureMs - readyMs) / 1000);
   const level: ConnectionRiskLevel =
     bufferSeconds < 0 ? "missed" : bufferSeconds < tightThresholdSeconds ? "tight" : "ok";
   return { bufferSeconds, level };
@@ -188,11 +185,10 @@ export function onwardConnection(
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
   const risk = connectionRisk({
-    // Until the train reaches the stop, the whole transfer is still ahead.
+    // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
     currentArrivalMs: reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs),
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
-    nowMs: rideClockMs,
   });
   return { ...transfer, arrivalMs, risk };
 }

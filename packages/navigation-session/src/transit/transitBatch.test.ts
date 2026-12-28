@@ -474,16 +474,25 @@ describe("processTransitBatch speech", () => {
     rider.resume();
     expect(rider.at(8.63)).toEqual([]); // 08:48 at the U4
     expect(rider.pass(5_000)).toEqual([]);
-    expect(rider.pass(7 * 60_000)).toEqual(["You may miss your connection to U4."]);
+    expect(rider.pass(7 * 60_000)).toEqual([]); // Already on the platform at departure.
   });
 
-  it("warns once when time on board eats into the transfer walk without a new fix", () => {
+  it("stays silent through an on-time change underground without a fix or tap", () => {
     const rider = trip("walk", true);
     rider.at(8.68); // 08:09
     rider.tap("board");
     // At 08:47 the eight-minute walk still fits before the 08:55 U4.
     expect(rider.pass(38 * 60_000)).toEqual([]);
-    expect(rider.pass(5_000)).toEqual(["You may miss your connection to U4."]);
+    expect(rider.pass(5_000)).toEqual([]);
+    expect(rider.pass(8 * 60_000)).toEqual([]);
+  });
+
+  it("warns once if a fresh fix puts the train short of the stop too late for the walk", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68);
+    rider.tap("board");
+    expect(rider.pass(34 * 60_000 + 5_000)).toEqual([]);
+    expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]); // 08:47:05
     expect(rider.pass(5_000)).toEqual([]);
   });
 

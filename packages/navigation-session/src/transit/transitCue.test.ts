@@ -326,13 +326,27 @@ describe("transitConnectionCueEffect", () => {
   const cueOf = (current: TransitMobileSession, currentLegIndex = 1, offPlan = false) =>
     transitConnectionCueEffect(current, { currentLegIndex, offPlan, phase: "riding" });
 
-  it("uses the time of a refresh only once aboard", () => {
+  it("uses the refresh clock only with a recent trusted fix aboard", () => {
     const current = changing(0);
     current.updatedAtMs = Date.parse("2026-08-09T08:46:00Z");
     expect(
       transitConnectionCueEffect(current, { currentLegIndex: 1, phase: "waiting-to-board" }),
     ).toBeNull();
-    expect(cueOf(current)?.effect.text).toBe("You may miss your connection to U4.");
+    expect(cueOf(current)).toBeNull();
+    const riding = { currentLegIndex: 1, phase: "riding", progressConfidence: "gps" } as const;
+    current.lastAcceptedFix = {
+      coords: [8.66, 50.11],
+      accuracy: 5,
+      timestampMs: current.updatedAtMs - 31_000,
+    };
+    expect(transitConnectionCueEffect(current, riding)).toBeNull();
+    current.lastAcceptedFix.timestampMs = current.updatedAtMs - 5_000;
+    expect(
+      transitConnectionCueEffect(current, { ...riding, progressConfidence: "uncertain" }),
+    ).toBeNull();
+    expect(transitConnectionCueEffect(current, riding)?.effect.text).toBe(
+      "You may miss your connection to U4.",
+    );
   });
 
   it("tells the rider when a delay costs the connection", () => {

@@ -71,7 +71,7 @@ describe("nextTransferFor", () => {
   });
 });
 
-it("subtracts only the remaining walk after the train reaches the alighting stop", () => {
+it("keeps the original margin after a confirmed arrival, even past departure", () => {
   const arrival = Date.parse("2026-03-10T10:20:00Z");
   const legs = [
     { ...transitLeg("RE1"), endTime: "2026-03-10T10:20:00Z" },
@@ -81,6 +81,6 @@ it("subtracts only the remaining walk after the train reaches the alighting stop
   const riskAt = (seconds: number) =>
     onwardConnection({ legs }, [], 0, arrival + seconds * 1000, arrival)?.risk;
   expect(riskAt(60)).toEqual({ level: "ok", bufferSeconds: 180 });
-  expect(riskAt(185)).toEqual({ level: "ok", bufferSeconds: 175 });
-  expect(riskAt(365)).toEqual({ level: "missed", bufferSeconds: -5 });
+  expect(riskAt(185)).toEqual({ level: "ok", bufferSeconds: 180 });
+  expect(riskAt(365)).toEqual({ level: "ok", bufferSeconds: 180 });
 });

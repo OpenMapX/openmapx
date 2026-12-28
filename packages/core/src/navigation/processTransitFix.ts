@@ -9,6 +9,7 @@ import {
   isOnLastStretch,
   type PreparedTransitProgress,
   prepareTransitProgress,
+  TRANSIT_FIX_MAX_AGE_MS,
   type TransitPhase,
   type TransitProgress,
 } from "./transitProgress";
@@ -198,7 +199,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     )
       result.rejectedReason = "invalid";
     else if (fix.coasted) result.rejectedReason = "coasted";
-    else if (fix.timestampMs < nowMs - 30000) result.rejectedReason = "stale";
+    else if (fix.timestampMs < nowMs - TRANSIT_FIX_MAX_AGE_MS) result.rejectedReason = "stale";
     else if (fix.timestampMs > nowMs + 5000) result.rejectedReason = "future";
     else if (state.lastAcceptedFix && fix.timestampMs <= state.lastAcceptedFix.timestampMs)
       result.rejectedReason = "out-of-order";
@@ -273,7 +274,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           const end = targets[index]?.end;
           state.offPlan =
             !!pos &&
-            nowMs - pos.timestampMs <= 30000 &&
+            nowMs - pos.timestampMs <= TRANSIT_FIX_MAX_AGE_MS &&
             !!end &&
             !isWithinStopArea(end, pos.coords, pos.accuracy);
           if (index === legs.length - 1) {
@@ -307,6 +308,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           state.alongMeters ?? 0,
           state.stopTracking,
         );
+        const previousTrustedAtMs = state.stopTracking?.alongTimestampMs;
         state.stopTracking = progress.tracking;
         state.stopCursor = progress.cursor;
         state.alongMeters = progress.alongMeters;
@@ -325,12 +327,22 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           });
         // The approach prompt can be a kilometre early. Only entering the stop
         // starts the transfer clock, and only the rider can advance the leg.
-        if (state.approachingAlight && state.reachedAlightAtMs === undefined) {
+        if (state.approachingAlight) {
           const end = targets[index]?.end ?? [
             defaultStopAreaShape([leg.to.lng, leg.to.lat], leg.mode),
           ];
-          if (isWithinStopArea(end, accepted.coords, accepted.accuracy))
-            state.reachedAlightAtMs = accepted.timestampMs;
+          if (isWithinStopArea(end, accepted.coords, accepted.accuracy)) {
+            state.reachedAlightAtMs ??= accepted.timestampMs;
+          } else if (
+            // One fix can drift onto the platform while the train is held outside.
+            // A second fix there confirms arrival, even if the transfer walk doubles back.
+            state.reachedAlightAtMs !== undefined &&
+            state.reachedAlightAtMs === previousTrustedAtMs &&
+            snap &&
+            snap.alongMeters < progress.alongMeters
+          ) {
+            state.reachedAlightAtMs = undefined;
+          }
         }
       } else if (!isTransitRide(leg)) {
         if (snap && indexed && snap.deviationMeters <= corridor) {
@@ -402,7 +414,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     if (changed && code && !skippedRideStop(itinerary, state.currentLegIndex, input.captures))
       emit({ type: "platform-change", legIndex: state.currentLegIndex, platform: code });
   }
-  if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > 30000)
+  if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > TRANSIT_FIX_MAX_AGE_MS)
     state.progressConfidence = "stale";
   result.confidence = state.progressConfidence === "stale" ? "stale" : "gps";
   return result;

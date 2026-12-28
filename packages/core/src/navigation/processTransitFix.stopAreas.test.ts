@@ -203,6 +203,29 @@ describe("processTransitFix with stop areas", () => {
     expect(undone.state.reachedAlightAtMs).toBe(reached);
   });
 
+  it.each([
+    { secondX: 1285, confirmed: false },
+    { secondX: 1306, confirmed: true },
+  ])(
+    "corrects a drift onto the platform unless a second fix confirms arrival ($confirmed)",
+    ({ secondX, confirmed }) => {
+      const aboard = {
+        ...freshTransitTickState(NOW),
+        currentLegIndex: 1,
+        phase: "riding" as const,
+      };
+      const reached = NOW + 25 * 60_000;
+      const first = tick(aboard, xy(1302, 0), reached);
+      const second = tick(first.state, xy(secondX, 0), reached + 5_000);
+      // Either a train held just outside the station, or a confirmed rider walking back.
+      const outside = tick(second.state, xy(1255, 0), reached + 10_000);
+      expect(outside.state.progressConfidence).toBe("gps");
+      expect(outside.state.reachedAlightAtMs).toBe(confirmed ? reached : undefined);
+      const arrived = tick(outside.state, xy(1350, 0), reached + 120_000);
+      expect(arrived.state.reachedAlightAtMs).toBe(confirmed ? reached : reached + 120_000);
+    },
+  );
+
   it("alights wherever along the arrival platform the train halts", () => {
     const riding: TransitTickState = {
       ...freshTransitTickState(NOW),
