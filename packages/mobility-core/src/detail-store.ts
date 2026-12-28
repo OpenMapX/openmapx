@@ -93,9 +93,9 @@ export class SharedMobilityDetailStore {
   private async readSnapshot(key: string): Promise<RetainedSharedMobilityDetail[]> {
     try {
       const snapshot = await this.cache.get<DetailSnapshot>(key);
-      return snapshot?.schemaVersion === 2
-        ? snapshot.items.filter((record) => record.expiresAt > Date.now())
-        : [];
+      if (snapshot?.schemaVersion !== 2) return [];
+      const now = Date.now();
+      return snapshot.items.filter((record) => record.expiresAt > now);
     } catch {
       return [];
     }
@@ -107,14 +107,19 @@ export class SharedMobilityDetailStore {
     incoming: RetainedSharedMobilityDetail[],
   ): Promise<void> {
     try {
-      const byId = new Map(
-        (await this.readSnapshot(key)).map((record) => [record.item.id, record]),
-      );
+      const existing = await this.readSnapshot(key);
+      const byId = new Map<string, RetainedSharedMobilityDetail>();
+      for (const record of existing) byId.set(record.item.id, record);
       for (const record of incoming) byId.set(record.item.id, record);
-      const items = [...byId.values()].slice(-this.maxSnapshotItems);
-      const remainingSeconds = Math.floor(
-        (Math.max(...items.map((record) => record.expiresAt)) - Date.now()) / 1000,
-      );
+      const values = [...byId.values()];
+      const items =
+        values.length > this.maxSnapshotItems ? values.slice(-this.maxSnapshotItems) : values;
+      if (items.length === 0) return;
+      let maxExpiresAt = Number.NEGATIVE_INFINITY;
+      for (const record of items) {
+        if (record.expiresAt > maxExpiresAt) maxExpiresAt = record.expiresAt;
+      }
+      const remainingSeconds = Math.floor((maxExpiresAt - Date.now()) / 1000);
       if (remainingSeconds <= 0) return;
       await writer.set(key, { schemaVersion: 2, items } satisfies DetailSnapshot, remainingSeconds);
     } catch {
@@ -128,23 +133,87 @@ export class SharedMobilityDetailStore {
    * an admin clear during that request keeps its items out of the shared cache.
    */
   async store(items: SharedMobilityDetailItem[], writer: CacheWriter): Promise<void> {
+    if (items.length === 0) return;
     const byScope = new Map<string, RetainedSharedMobilityDetail[]>();
     const acquiredAt = Date.now();
-    for (const item of items) {
-      const record: RetainedSharedMobilityDetail = {
-        item: structuredClone(item),
-        acquisitionToken: randomUUID(),
-        acquiredAt,
-        expiresAt: acquiredAt + this.ttlSeconds * 1000,
-      };
-      this.remember(record);
+    const expiresAt = acquiredAt + this.ttlSeconds * 1000;
+    const maxL1 = this.maxL1Items;
+
+    // Identify the last occurrence of up to `maxL1` distinct item IDs that
+    // survive in L1 after this batch finishes, matching exact LRU order.
+    const l1SurvivorIndices: number[] = [];
+    if (maxL1 > 0) {
+      const seenIds = new Set<string>();
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const entry = items[i];
+        if (!entry || seenIds.has(entry.id)) continue;
+        seenIds.add(entry.id);
+        l1SurvivorIndices.push(i);
+        if (seenIds.size >= maxL1) break;
+      }
+      l1SurvivorIndices.reverse();
+    }
+
+    const l1Records: RetainedSharedMobilityDetail[] = [];
+    let survivorCursor = 0;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (!item) continue;
+      const inL1 =
+        survivorCursor < l1SurvivorIndices.length && l1SurvivorIndices[survivorCursor] === i;
+      if (inL1) survivorCursor += 1;
       const scope = sharedMobilityDetailScope(item.id);
+      if (!inL1 && !scope) continue;
+      const acquisitionToken = randomUUID();
       if (scope) {
-        const scoped = byScope.get(scope) ?? [];
-        scoped.push(record);
-        byScope.set(scope, scoped);
+        const record: RetainedSharedMobilityDetail = {
+          item: structuredClone(item),
+          acquisitionToken,
+          acquiredAt,
+          expiresAt,
+        };
+        const scoped = byScope.get(scope);
+        if (scoped) scoped.push(record);
+        else byScope.set(scope, [record]);
+        if (inL1) {
+          l1Records.push({
+            item: structuredClone(item),
+            acquisitionToken,
+            acquiredAt,
+            expiresAt,
+          });
+        }
+      } else {
+        // Not written to shared cache, so one clone isolates L1 from the caller.
+        l1Records.push({
+          item: structuredClone(item),
+          acquisitionToken,
+          acquiredAt,
+          expiresAt,
+        });
       }
     }
+
+    this.publicationGeneration += items.length;
+    if (maxL1 <= 0) {
+      this.l1.clear();
+    } else if (l1Records.length >= maxL1) {
+      this.l1.clear();
+      for (const record of l1Records) {
+        this.l1.set(record.item.id, record);
+      }
+    } else {
+      for (const record of l1Records) {
+        this.l1.delete(record.item.id);
+        this.l1.set(record.item.id, record);
+      }
+      while (this.l1.size > maxL1) {
+        const oldest = this.l1.keys().next().value;
+        if (typeof oldest !== "string") break;
+        this.l1.delete(oldest);
+      }
+    }
+
     await Promise.all(
       [...byScope].map(([scope, scoped]) => this.mergeAndStore(writer, cacheKey(scope), scoped)),
     );

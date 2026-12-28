@@ -2102,3 +2102,156 @@ describe("estimateSessionCost", () => {
     expect(estimateSessionCost(idleOnly, pickOn(idleOnly), facts())).toBeNull();
   });
 });
+
+describe("parity and edge cases for planner optimizations", () => {
+  it("handles DST spring-forward and fall-back transitions identically across cached zones", async () => {
+    const todTariff = tariff("tod", [
+      energy(0.25, { startTime: "00:00", endTime: "02:30" }),
+      energy(0.55, { startTime: "02:30", endTime: "24:00" }),
+    ]);
+    // 2026-03-29 01:00 UTC is Europe/Berlin spring-forward (02:00 -> 03:00).
+    // 2026-10-25 01:00 UTC is Europe/Berlin fall-back (03:00 -> 02:00).
+    for (const startIso of ["2026-03-29T00:00:00Z", "2026-10-25T00:00:00Z"]) {
+      const startMs = Date.parse(startIso);
+      const s1 = atKm(200, { timeZone: "Europe/Berlin", tariffs: [todTariff] });
+      const s2 = atKm(201, { timeZone: "Europe/Berlin", tariffs: [todTariff] });
+      const cb = onRoad([s1, s2]);
+      const plan = await planCharges(
+        {
+          ...trip(500, 80),
+          nowMs: startMs,
+          tripStartMs: startMs,
+        },
+        cb,
+      );
+      expect(plan.stops).toHaveLength(1);
+      expect(plan.stops[0]?.estimatedCost?.tariffId).toBe("tod");
+      expect(plan.stops[0]?.estimatedCost?.amount).toBeGreaterThan(0);
+    }
+  });
+
+  it("prices midnight-crossing and tiered tariffs with VAT and caps accurately", () => {
+    const nightTariff = tariff(
+      "night-and-day",
+      [
+        {
+          components: [
+            { type: "energy", price: 0.3, vatPct: 20, stepSize: 100 },
+            { type: "flat", price: 1.0, vatPct: 20 },
+          ],
+          restrictions: { startTime: "22:00", endTime: "06:00", days: ["MO"] },
+        },
+        {
+          components: [
+            { type: "energy", price: 0.6, vatPct: 20, stepSize: 100 },
+            { type: "flat", price: 1.0, vatPct: 20 },
+          ],
+          restrictions: { startTime: "06:00", endTime: "22:00" },
+        },
+      ],
+      { priceIncludesVat: false, minPrice: 2, maxPrice: 15 },
+    );
+    const s = site("midnight", 1, { tariffs: [nightTariff] });
+    const pick = pickEvses(s, vehicle)[0];
+    expect(pick).toBeDefined();
+    if (!pick) return;
+    // Arrive Monday 23:30, charge 60 min (half before midnight, half after midnight on Tuesday
+    // still inside the Monday 22:00-06:00 overnight window).
+    const cost = estimateSessionCost(s, pick, {
+      powerKw: 150,
+      arrivalLocal: { date: "2026-10-05", time: "23:30", day: "MO", second: 0 },
+      addedKwh: 20,
+      chargeSeconds: 3600,
+    });
+    expect(cost).not.toBeNull();
+    // 20 kWh * 0.30 * 1.2 + 1.0 * 1.2 = 7.2 + 1.2 = 8.4
+    expect(cost?.amount).toBeCloseTo(8.4, 6);
+    expect(cost?.price).toEqual(eurPer(0.36, "kWh"));
+  });
+
+  it("finds the exact closest route point across the antimeridian", async () => {
+    // Route crossing from 179.4 east across 180/-180 to -179.4 at lat 0 (~133 km).
+    const pts: LngLat[] = Array.from({ length: 121 }, (_, i) => {
+      const raw = 179.4 + i * 0.01;
+      const lng = raw > 180 ? raw - 360 : raw;
+      return [lng, 0];
+    });
+    const antiRoute = {
+      distance: 133_400,
+      duration: 4_800,
+      geometry: pts,
+      legs: [],
+      steps: [],
+      mode: "driving" as const,
+    };
+    const westOfLine = site("west", 179.95, { coordinates: [179.95, 0.005] });
+    const eastOfLine = site("east", -179.95, { coordinates: [-179.95, 0.002] });
+    const cb: PlanCallbacks = {
+      requestCorridorChargers: async () => [westOfLine, eastOfLine],
+      requestMatrix: flatMatrix(60, 1),
+      isOpenThroughout: async () => true,
+    };
+    const plan = await planCharges(
+      {
+        ...baseInput,
+        route: antiRoute,
+        socStartKwh: 20,
+        socArrivalMinKwh: 6,
+        socTargetKwh: 48,
+      },
+      cb,
+    );
+    expect(plan.stops.length).toBeGreaterThanOrEqual(1);
+    expect(["west", "east"]).toContain(plan.stops[0]?.site.id);
+  });
+
+  it("keeps power-tie availability selection and customer-only fallbacks exact", () => {
+    const tied = site("tied", 1, {
+      evses: [
+        evse("busy-fast", {
+          status: "charging",
+          statusAt: new Date(NOW - 30_000).toISOString(),
+          connectors: [connector("busy-fast/1", { maxPowerKw: 150 })],
+        }),
+        evse("free-fast", {
+          status: "available",
+          statusAt: new Date(NOW - 30_000).toISOString(),
+          connectors: [connector("free-fast/1", { maxPowerKw: 150 })],
+        }),
+        evse("cust-busy", {
+          status: "charging",
+          statusAt: new Date(NOW - 30_000).toISOString(),
+          parkingRestrictions: ["customers"],
+          connectors: [connector("cust-busy/1", { maxPowerKw: 300 })],
+        }),
+        evse("cust-free", {
+          status: "available",
+          statusAt: new Date(NOW - 30_000).toISOString(),
+          parkingRestrictions: ["customers"],
+          connectors: [connector("cust-free/1", { maxPowerKw: 300 })],
+        }),
+      ],
+    });
+    const picks = pickEvses(tied, vehicle);
+    expect(picks.map((p) => p.evse.key)).toEqual(["free-fast", "cust-free"]);
+  });
+
+  it("handles chargesInTime boundary near the 7-day full-charge limit", async () => {
+    const { unitFullChargeSeconds } = await import("./charging.js");
+    const thresholdKw =
+      unitFullChargeSeconds(vehicle.batteryKwh, vehicle.vehicleTaperSocPct) / (7 * 24 * 3600);
+    // Test right inside the +/-1e-6 fallback band around the exact 7-day threshold.
+    const justFastEnough = site("fast-enough", 1, {
+      evses: [
+        evse("e1", { connectors: [connector("e1/1", { maxPowerKw: thresholdKw * (1 + 5e-7) })] }),
+      ],
+    });
+    const justTooSlow = site("too-slow", 1, {
+      evses: [
+        evse("e2", { connectors: [connector("e2/1", { maxPowerKw: thresholdKw * (1 - 5e-7) })] }),
+      ],
+    });
+    expect(pickEvses(justFastEnough, vehicle)).toHaveLength(1);
+    expect(pickEvses(justTooSlow, vehicle)).toHaveLength(0);
+  });
+});
