@@ -8,6 +8,9 @@ import { setup } from "../index";
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Stations are shown with readings of the last hours only. */
+const measuredAt = new Date().toISOString();
+
 interface Box {
   _id: string;
   currentLocation: { coordinates: [number, number] };
@@ -24,7 +27,7 @@ const box = (id: string, lng: number, lat: number) => ({
       title: "Temperature",
       unit: "°C",
       sensorType: "t",
-      lastMeasurement: { value: "20", createdAt: "2026-01-01" },
+      lastMeasurement: { value: "20", createdAt: measuredAt },
     },
   ],
 });
@@ -118,6 +121,17 @@ it("serves each viewport sharing a cache key the stations inside its own bbox", 
   expect(String(calls[0]?.[0])).toContain("bbox=6.4,50.4,6.5,50.5");
 });
 
+it("does not serve readings that an earlier version stored unchecked", async () => {
+  const fetch = honoringUpstream([box("checked", 6, 51)]);
+  const { route, cache } = stationsRoute();
+  await cache.set("env:contributors-v2:temperature:outdoor:50.0,5.0,52.0,7.0", [
+    { id: "unchecked", lat: 51, lng: 6, value: -143, unit: "°C" },
+  ]);
+  const { body } = await request(route, wideArea);
+  expect(ids(body)).toEqual(["checked"]);
+  expect(openSenseMapCalls(fetch)).toHaveLength(1);
+});
+
 it("does not cache a failed upstream read, so the next request retries and returns data", async () => {
   vi.stubGlobal(
     "fetch",
@@ -162,7 +176,7 @@ it("serves a partial read without caching it", async () => {
         : Response.json([
             {
               id: 1,
-              timestamp: "2026-01-01",
+              timestamp: "2026-01-01 00:00:00",
               location: { id: 7, latitude: "51", longitude: "6", indoor: 0 },
               sensor: { id: 1, sensor_type: { name: "BME280" } },
               sensordatavalues: [{ value_type: "temperature", value: "20" }],
@@ -243,7 +257,7 @@ it("coalesces concurrent partial reads without caching them, so a subsequent req
       return Response.json([
         {
           id: 1,
-          timestamp: "2026-01-01",
+          timestamp: "2026-01-01 00:00:00",
           location: { id: 7, latitude: "51", longitude: "6", indoor: 0 },
           sensor: { id: 1, sensor_type: { name: "BME280" } },
           sensordatavalues: [{ value_type: "temperature", value: "20" }],

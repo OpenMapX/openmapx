@@ -20,22 +20,115 @@ const OPENSENSEMAP_RECEIPT = Object.freeze(supplierReceipt("opensensemap"));
 const SENSOR_COMMUNITY_RECEIPT = Object.freeze(supplierReceipt("sensor-community"));
 
 const FETCH_TIMEOUT_MS = 15_000;
+/** openSenseMap describes every box in full; all of Germany is about 9 MB. */
+const OPENSENSEMAP_MAX_BYTES = 32 * 1024 * 1024;
+/** openSenseMap keeps the last reading of stations that stopped reporting years ago. */
+const MAX_READING_AGE_MS = 3 * 60 * 60 * 1_000;
 const STATION_CACHE_TTL = 600;
 const MAX_IN_FLIGHT = 1_024;
 
 type SensorType = "temperature" | "humidity" | "pm25" | "pm10" | "pressure" | "uv" | "noise";
 
-const SENSOR_TITLE_MAP: Record<SensorType, string[]> = {
-  temperature: ["temperatur", "temperature", "lufttemperatur", "temp", "air temperature"],
-  humidity: ["rel. luftfeuchte", "luftfeuchte", "humidity", "relative humidity"],
-  pm25: ["pm2.5", "pm 2.5", "feinstaub pm2.5"],
-  pm10: ["pm10", "pm 10", "feinstaub pm10"],
-  pressure: ["luftdruck", "pressure", "air pressure", "barometric pressure"],
-  uv: ["uv-intensität", "uv intensity", "uv"],
-  noise: ["lautstärke", "noise", "loudness", "schallpegel"],
+interface SensorTypeInfo {
+  /** The names stations on openSenseMap give this quantity, in lower case. */
+  titles: string[];
+  /** The unit of the colour scale. */
+  unit: string;
+  /** Matches the spellings of that unit, as {@link plainUnit} writes them. */
+  acceptedUnits: RegExp;
+  /** Values outside this range come from a broken or wrongly configured sensor. */
+  range: [min: number, max: number];
+}
+
+const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
+  temperature: {
+    titles: [
+      "temperatur",
+      "temperature",
+      "lufttemperatur",
+      "außentemperatur",
+      "temp",
+      "air temperature",
+    ],
+    unit: "°C",
+    // "�C" is a degree sign that lost its encoding.
+    acceptedUnits: /^(?:[°o*\ufffd]|deg|grad)?c(?:elsius|elcius)?$|^c°$|^grad$/,
+    range: [-60, 60],
+  },
+  humidity: {
+    titles: [
+      "rel. luftfeuchte",
+      "luftfeuchte",
+      "luftfeuchtigkeit",
+      "rel. luftfeuchtigkeit",
+      "relative luftfeuchtigkeit",
+      "humidity",
+      "relative humidity",
+    ],
+    unit: "%",
+    acceptedUnits: /^[a-z.()]*%[a-z.()]*$/,
+    range: [1, 100],
+  },
+  pm25: {
+    titles: ["pm2.5", "pm 2.5", "pm25", "feinstaub pm2.5"],
+    unit: "µg/m³",
+    acceptedUnits: /^m?ug\/m3$/,
+    range: [0, 1_000],
+  },
+  pm10: {
+    titles: ["pm10", "pm 10", "feinstaub pm10"],
+    unit: "µg/m³",
+    acceptedUnits: /^m?ug\/m3$/,
+    range: [0, 1_000],
+  },
+  pressure: {
+    titles: [
+      "luftdruck",
+      "atm. luftdruck",
+      "luftdruck absolut",
+      "pressure",
+      "air pressure",
+      "barometric pressure",
+    ],
+    unit: "hPa",
+    acceptedUnits: /^(?:h?pa|pascal|hektopascal|mb|m(?:illi)?bar)$/,
+    range: [500, 1_100],
+  },
+  uv: {
+    titles: ["uv-intensität", "uv intensity", "uv"],
+    unit: "µW/cm²",
+    acceptedUnits: /^uw\/cm2$/,
+    range: [0, 10_000],
+  },
+  noise: {
+    titles: ["lautstärke", "noise", "loudness", "schallpegel"],
+    unit: "dB(A)",
+    acceptedUnits: /^db(?:a|\(a\))?$/,
+    range: [20, 140],
+  },
 };
 
-const VALID_SENSOR_TYPES = new Set(Object.keys(SENSOR_TITLE_MAP));
+const VALID_SENSOR_TYPES = new Set(Object.keys(SENSOR_TYPES));
+
+const SENSOR_TYPE_BY_TITLE = new Map(
+  (Object.keys(SENSOR_TYPES) as SensorType[]).flatMap((type) =>
+    SENSOR_TYPES[type].titles.map((title) => [title, type] as const),
+  ),
+);
+
+/** Station owners type units themselves: "µg/m³", "ug/m^3" and "μg / m3" are the same one. */
+function plainUnit(unit: string): string {
+  return unit.normalize("NFKC").toLowerCase().replace(/[\s^]/g, "").replaceAll("μ", "u");
+}
+
+/** The reading in the unit of its colour scale, or null when no working sensor reports it. */
+function readingOnScale(type: SensorType, raw: string): number | null {
+  const reported = Number.parseFloat(raw);
+  // Pressure comes in hPa or in Pa, and stations mix up the two units.
+  const value = type === "pressure" && reported > 2_000 ? reported / 100 : reported;
+  const [min, max] = SENSOR_TYPES[type].range;
+  return value >= min && value <= max ? Math.round(value * 100) / 100 : null;
+}
 
 // Sensor.Community hardware type(s) for each SensorType.
 // null means Sensor.Community has no equivalent for that type.
@@ -46,21 +139,18 @@ const SC_TYPE_MAP: Record<SensorType, string[] | null> = {
   pm10: ["SDS011"],
   pressure: ["BME280", "BMP280", "BMP180"],
   uv: null,
-  noise: ["DNMS"],
+  noise: ["DNMS (Laerm)"],
 };
 
-// Maps Sensor.Community value_type to our SensorType (and display metadata).
-// P1 = PM10, P2 = PM2.5, pressure is in Pa (we convert to hPa).
-const SC_VALUE_TYPE_MAP: Record<
-  string,
-  { sensorType: SensorType; unit: string; title: string; scale?: number }
-> = {
-  temperature: { sensorType: "temperature", unit: "°C", title: "Temperature" },
-  humidity: { sensorType: "humidity", unit: "%", title: "Humidity" },
-  pressure: { sensorType: "pressure", unit: "hPa", title: "Pressure", scale: 0.01 },
-  P1: { sensorType: "pm10", unit: "µg/m³", title: "PM10" },
-  P2: { sensorType: "pm25", unit: "µg/m³", title: "PM2.5" },
-  noise_LAeq: { sensorType: "noise", unit: "dB(A)", title: "Noise LAeq" },
+// Maps Sensor.Community value_type to our SensorType and its title.
+// P1 = PM10, P2 = PM2.5.
+const SC_VALUE_TYPE_MAP: Record<string, { sensorType: SensorType; title: string }> = {
+  temperature: { sensorType: "temperature", title: "Temperature" },
+  humidity: { sensorType: "humidity", title: "Humidity" },
+  pressure: { sensorType: "pressure", title: "Pressure" },
+  P1: { sensorType: "pm10", title: "PM10" },
+  P2: { sensorType: "pm25", title: "PM2.5" },
+  noise_LAeq: { sensorType: "noise", title: "Noise LAeq" },
 };
 
 // Distance threshold in degrees (~50m at mid-latitudes) for cross-provider deduplication
@@ -90,6 +180,7 @@ interface OpenSenseMapBox {
 
 interface SensorCommunityEntry {
   id: number;
+  /** UTC without a marker, such as "2026-12-27 18:17:43". */
   timestamp: string;
   location: {
     id: number;
@@ -209,7 +300,8 @@ export function setup(ctx: IntegrationContext): void {
 
     const cell = snapBboxOutward(s, w, n, e);
     // v2: entries now hold the whole snapped cell; v1 entries held one caller's exact bbox.
-    const cacheKey = `env:contributors-v2:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
+    // v3: entries hold only checked readings; v2 entries held every value and unit as reported.
+    const cacheKey = `env:contributors-v3:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
     const cached = await ctx.cache.get<Station[]>(cacheKey);
     if (cached) {
       reply.send(inBbox(cached, s, w, n, e));
@@ -233,7 +325,10 @@ export function setup(ctx: IntegrationContext): void {
           ] as const;
           const [osm, sc] = await Promise.all([
             fetchOpenSenseMap(...query),
-            fetchSensorCommunity(...query),
+            fetchSensorCommunity(...query).catch((err): ProviderRead => {
+              log.warn("[overlay-environment] Sensor.Community answer unreadable: %s", err);
+              return { stations: [], outcome: "failed" };
+            }),
           ]);
 
           const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
@@ -281,14 +376,14 @@ async function fetchOpenSenseMap(
   log: Logger,
 ): Promise<ProviderRead> {
   try {
-    const dateNow = new Date().toISOString();
+    // Only the full description of a box contains its sensors and their last readings.
     const url =
       `https://api.opensensemap.org/boxes?bbox=${w},${s},${e},${n}` +
-      `&exposure=${exposure ?? "outdoor"}&format=json` +
-      `&date=${dateNow}`;
+      `&exposure=${exposure ?? "outdoor"}&format=json&full=true`;
 
     const boxes = await fetchJson<OpenSenseMapBox[]>(url, {
       timeoutMs: FETCH_TIMEOUT_MS,
+      maxBytes: OPENSENSEMAP_MAX_BYTES,
       nullOnError: true,
     });
     if (!boxes) {
@@ -296,46 +391,53 @@ async function fetchOpenSenseMap(
       return { stations: [], outcome: "failed" };
     }
 
-    const sensorTitles = SENSOR_TITLE_MAP[sensorType];
+    const oldestReading = Date.now() - MAX_READING_AGE_MS;
     const stations: Station[] = [];
 
     for (const box of boxes) {
-      if (!box.sensors?.length) continue;
-
       const allSensors: SensorReading[] = [];
-      for (const sensor of box.sensors) {
-        const m = sensor.lastMeasurement;
-        if (!m || typeof m === "string") continue;
-        const v = Number.parseFloat(m.value);
-        if (Number.isNaN(v)) continue;
-        allSensors.push({ title: sensor.title, value: v, unit: sensor.unit });
+      let shown:
+        | Pick<Station, "value" | "unit" | "sensorTitle" | "sensorType" | "lastUpdated">
+        | undefined;
+
+      for (const sensor of box.sensors ?? []) {
+        const last = sensor.lastMeasurement;
+        if (!last || typeof last === "string") continue;
+        if (!(Date.parse(last.createdAt) >= oldestReading)) continue;
+
+        const named = SENSOR_TYPE_BY_TITLE.get(sensor.title?.trim().toLowerCase());
+        const type =
+          named && SENSOR_TYPES[named].acceptedUnits.test(plainUnit(sensor.unit ?? ""))
+            ? named
+            : undefined;
+        const value = type ? readingOnScale(type, last.value) : Number.parseFloat(last.value);
+        if (value === null || Number.isNaN(value)) continue;
+
+        const unit = type ? SENSOR_TYPES[type].unit : (sensor.unit ?? "");
+        allSensors.push({ title: sensor.title, value, unit });
+        if (type === sensorType) {
+          shown ??= {
+            value,
+            unit,
+            sensorTitle: sensor.title,
+            sensorType: sensor.sensorType,
+            lastUpdated: last.createdAt,
+          };
+        }
       }
+      if (!shown) continue;
 
-      for (const sensor of box.sensors) {
-        if (!sensorTitles.includes(sensor.title?.toLowerCase())) continue;
-        const meas = sensor.lastMeasurement;
-        if (!meas || typeof meas === "string") continue;
-
-        const val = Number.parseFloat(meas.value);
-        if (Number.isNaN(val)) continue;
-
-        stations.push({
-          contributors: [...OPENSENSEMAP_RECEIPT],
-          id: box._id,
-          name: box.name,
-          lat: box.currentLocation.coordinates[1],
-          lng: box.currentLocation.coordinates[0],
-          value: val,
-          unit: sensor.unit,
-          sensorTitle: sensor.title,
-          sensorType: sensor.sensorType,
-          lastUpdated: meas.createdAt,
-          exposure: box.exposure,
-          model: box.model ?? "",
-          allSensors,
-        });
-        break;
-      }
+      stations.push({
+        contributors: [...OPENSENSEMAP_RECEIPT],
+        id: box._id,
+        name: box.name,
+        lat: box.currentLocation.coordinates[1],
+        lng: box.currentLocation.coordinates[0],
+        ...shown,
+        exposure: box.exposure,
+        model: box.model ?? "",
+        allSensors,
+      });
     }
 
     return { stations, outcome: "ok" };
@@ -366,7 +468,7 @@ async function fetchSensorCommunity(
       // Sensor.Community bbox format: lat_sw,lon_sw,lat_ne,lon_ne
       const url =
         `https://data.sensor.community/airrohr/v1/filter/box=${s},${w},${n},${e}` +
-        `&type=${hwType}`;
+        `&type=${encodeURIComponent(hwType)}`;
 
       const entries = await fetchJson<SensorCommunityEntry[]>(url, {
         timeoutMs: FETCH_TIMEOUT_MS,
@@ -412,60 +514,42 @@ async function fetchSensorCommunity(
     const lng = Number.parseFloat(loc.longitude);
     if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
 
-    // Collect all sensor readings from all entries at this location
-    const allSensors: SensorReading[] = [];
-    let primaryValue: number | undefined;
-    let primaryUnit = "";
-    let primaryTitle = "";
-    let primaryHwType = "";
-    let latestTimestamp = "";
-
+    // Each sensor appears once per report of the last five minutes: the newest reading counts.
+    entries.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    const readings = new Map<SensorType, SensorReading>();
+    let source = first;
     for (const entry of entries) {
-      const ts = entry.timestamp;
-      if (ts > latestTimestamp) latestTimestamp = ts;
-
       for (const sv of entry.sensordatavalues) {
         const mapping = SC_VALUE_TYPE_MAP[sv.value_type];
-        if (!mapping) continue;
-
-        let val = Number.parseFloat(sv.value);
-        if (Number.isNaN(val)) continue;
-        if (mapping.scale) val *= mapping.scale;
-        val = Math.round(val * 100) / 100;
-
-        allSensors.push({
-          title: mapping.title,
-          sensorType: mapping.sensorType,
-          value: val,
-          unit: mapping.unit,
+        if (!mapping || readings.has(mapping.sensorType)) continue;
+        const value = readingOnScale(mapping.sensorType, sv.value);
+        if (value === null) continue;
+        readings.set(mapping.sensorType, {
+          ...mapping,
+          value,
+          unit: SENSOR_TYPES[mapping.sensorType].unit,
         });
-
-        // Pick the primary reading that matches the requested sensor type
-        if (mapping.sensorType === sensorType && primaryValue === undefined) {
-          primaryValue = val;
-          primaryUnit = mapping.unit;
-          primaryTitle = mapping.title;
-          primaryHwType = entry.sensor.sensor_type.name;
-        }
+        if (mapping.sensorType === sensorType) source = entry;
       }
     }
+    const shown = readings.get(sensorType);
+    if (!shown) continue;
 
-    if (primaryValue === undefined) continue;
-
+    const hardware = source.sensor.sensor_type.name;
     stations.push({
       contributors: [...SENSOR_COMMUNITY_RECEIPT],
       id: `sc-${locId}`,
-      name: `Sensor.Community #${first.sensor.id}`,
+      name: `Sensor.Community #${source.sensor.id}`,
       lat,
       lng,
-      value: primaryValue,
-      unit: primaryUnit,
-      sensorTitle: primaryTitle,
-      sensorType: primaryHwType,
-      lastUpdated: latestTimestamp,
+      value: shown.value,
+      unit: shown.unit,
+      sensorTitle: shown.title,
+      sensorType: hardware,
+      lastUpdated: `${source.timestamp.replace(" ", "T")}Z`,
       exposure: loc.indoor === 0 ? "outdoor" : "indoor",
-      model: `Sensor.Community ${primaryHwType}`,
-      allSensors,
+      model: `Sensor.Community ${hardware}`,
+      allSensors: [...readings.values()],
     });
   }
 
