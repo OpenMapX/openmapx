@@ -31,10 +31,20 @@ function tagNodes(tags: Readonly<Record<string, string>>): Array<Record<string, 
     .map(([key, value]) => ({ "@k": key, "@v": value }));
 }
 
+/**
+ * A parser reads a raw tab or line break in an attribute as a space, and the
+ * builder leaves them raw. The output holds nothing but attributes on a single
+ * line, so every one of these characters belongs to a value.
+ */
+function encodeAttributeWhitespace(xml: string): string {
+  return xml.replace(/[\t\n\r]/g, (character) => `&#${character.charCodeAt(0)};`);
+}
+
 function wrap(root: Record<string, unknown>): string {
-  return `${XML_DECLARATION}${builder.build({
+  const xml = builder.build({
     osm: { "@version": "0.6", "@generator": "OpenMapX", ...root },
-  })}`;
+  });
+  return `${XML_DECLARATION}${encodeAttributeWhitespace(xml)}`;
 }
 
 /**
