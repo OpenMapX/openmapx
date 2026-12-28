@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scrubSecrets, scrubSecretsOptional } from "../../utils/scrub-secrets.js";
-import { feedKeyForSource, recordFetchOutcome } from "./feed-state-writer.js";
+import { feedKeyForSource, recordFetchOutcomes } from "./feed-state-writer.js";
 import { operatorFeedScript, runFetchPipeline } from "./internal.js";
 import { finalizeTransitSourceManifest } from "./source-manifest.js";
 import type { FeedDownloadFailure, FeedFileEntry, StageFn } from "./types.js";
@@ -69,24 +69,27 @@ async function persistOutcomes(
   failures: FeedDownloadFailure[],
   ctx: Parameters<StageFn>[0],
 ): Promise<void> {
-  // Match failures on the synthesized source id — the (region, name) natural
-  // key diverges from it for subdivision regions and sanitized names, which
-  // would record a failed source as fetched.
-  const failed = new Set(failures.map((failure) => failure.id.toLowerCase()));
-  for (const feed of feeds) {
-    for (const source of feed.activeScheduleSources) {
+  // Match failures on (region, synthesized source id) so feeds with the same id
+  // in two subdivisions (e.g. us-ca and us-ny) stay distinct.
+  const failed = new Set(
+    failures.map((failure) => `${failure.region}\u0000${failure.id.toLowerCase()}`),
+  );
+  const outcomes = feeds.flatMap((feed) =>
+    feed.activeScheduleSources.map((source) => {
       const key = feedKeyForSource(feed, source.name, source.region);
-      try {
-        await recordFetchOutcome({
-          ...key,
-          ok: !failed.has(source.id.toLowerCase()),
-        });
-      } catch (error) {
-        ctx.logger.warn(
-          `transitous-fetch-operator: feed_state write failed for ${key.region}/${key.name}: ${(error as Error).message}`,
-        );
-      }
-    }
+      return {
+        ...key,
+        ok: !failed.has(`${source.region}\u0000${source.id.toLowerCase()}`),
+      };
+    }),
+  );
+  if (outcomes.length === 0) return;
+  try {
+    await recordFetchOutcomes(outcomes);
+  } catch (error) {
+    ctx.logger.warn(
+      `transitous-fetch-operator: feed_state write failed for ${outcomes.length} source(s): ${(error as Error).message}`,
+    );
   }
 }
 

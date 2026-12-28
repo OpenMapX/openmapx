@@ -1,21 +1,22 @@
+import { platformChanged } from "@openmapx/mobility-core/platform";
 import type {
   AlertSeverity,
   ServiceAlert,
   TransitPlace,
+  TripItinerary,
   TripLeg,
 } from "@openmapx/mobility-core/transit";
+import type { TransitLegCapture } from "./mobileProtocol";
+import { expectedArrivalMs, expectedDepartureMs, type ItineraryDates } from "./transitArrival";
 
 /**
  * Transfer, connection-risk, platform and service-alert logic, shared by the
- * browser and the installed shell.
+ * navigation session and the screens: two implementations of "is this
+ * connection missed?" would tell one rider two different things about the same
+ * train.
  *
- * These were browser-only until the shell needed to reach the same conclusions
- * while the page was suspended. Two implementations of "is this connection
- * missed?" would eventually disagree, and the disagreement would surface as the
- * app and the site telling one rider two different things about the same train.
- *
- * Everything here is pure and free of React, so it runs identically in a
- * background callback.
+ * Everything here is pure and free of React, so it also runs in a background
+ * callback.
  */
 
 /** Most severe first. Shared so a banner and a spoken cue rank alerts alike. */
@@ -34,12 +35,26 @@ export interface TransitTransfer {
 }
 
 /**
+ * The ride the same vehicle goes on to after `currentIndex`: its line or trip
+ * number changes and the rider stays seated. Null when the rider leaves the
+ * vehicle there, which includes an onward ride that is cancelled.
+ */
+export function continuingRideFor<T extends Pick<TripLeg, "interlineWithPrevious" | "cancelled">>(
+  legs: readonly T[],
+  currentIndex: number,
+): T | null {
+  const next = legs[currentIndex + 1];
+  return next?.interlineWithPrevious && !next.cancelled ? next : null;
+}
+
+/**
  * Find the transit leg the rider changes onto after `currentIndex`, plus the
  * walking time to reach it (summed across any intervening walk legs). Returns
- * null when no further transit leg follows — i.e. the current leg is the last
- * ride and the rider is arriving, not transferring.
+ * null when the rider changes nowhere: the current leg is the last ride, or its
+ * vehicle continues as the next one (see {@link continuingRideFor}).
  */
 export function nextTransferFor(legs: TripLeg[], currentIndex: number): TransitTransfer | null {
+  if (continuingRideFor(legs, currentIndex)) return null;
   let walkSeconds = 0;
   for (const leg of legs.slice(currentIndex + 1)) {
     if (leg.mode !== "walking" && leg.route) {
@@ -88,6 +103,30 @@ export function connectionRisk(input: {
 }
 
 /**
+ * The change after the ride `legIndex`, and whether the rider still makes it by
+ * the times known now. Null when the rider changes nowhere, or when nothing
+ * tells the times.
+ */
+export function onwardConnection(
+  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+) {
+  const { legs } = itinerary;
+  const transfer = nextTransferFor(legs, legIndex);
+  if (!transfer) return null;
+  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
+  if (arrivalMs === null || departureMs === null) return null;
+  const risk = connectionRisk({
+    currentArrivalMs: arrivalMs,
+    nextDepartureMs: departureMs,
+    transferWalkSeconds: transfer.walkSeconds,
+  });
+  return { ...transfer, arrivalMs, risk };
+}
+
+/**
  * The tightest transfer in a planned itinerary, using SCHEDULED times (so it's a
  * plan-time robustness signal, not a live one): for each transit leg with an
  * onward change, the scheduled buffer minus the transfer walk. Returns the worst
@@ -128,25 +167,43 @@ export function changedFromPlatform(
   place: Pick<TransitPlace, "platformCode" | "scheduledPlatformCode">,
 ): string | undefined {
   const { platformCode, scheduledPlatformCode } = place;
-  if (platformCode && scheduledPlatformCode && platformCode !== scheduledPlatformCode) {
-    return scheduledPlatformCode;
-  }
-  return undefined;
+  return platformChanged(scheduledPlatformCode, platformCode) ? scheduledPlatformCode : undefined;
+}
+
+/** An alert for the rest of the trip, and the leg it is about. */
+export interface ActiveAlert {
+  alert: ServiceAlert;
+  leg: TripLeg;
+}
+
+/** Alerts are a provider's own. One that cannot be ranked or shown is none. */
+function isServiceAlert(value: unknown): value is ServiceAlert {
+  const { id, title, severity, description } = (value ?? {}) as Partial<ServiceAlert>;
+  return (
+    !!id &&
+    typeof id === "string" &&
+    !!title &&
+    typeof title === "string" &&
+    severity !== undefined &&
+    Object.hasOwn(SEVERITY_PRIORITY, severity) &&
+    (description == null || typeof description === "string")
+  );
 }
 
 /**
- * Collect the service alerts relevant to the rest of the trip — those on the
- * current and upcoming legs — deduped by id and sorted most-severe first. Used
- * both by the in-nav alert banner and by voice guidance.
+ * The service alerts of the current and upcoming legs, each once and the most
+ * severe first, for the alert banner and the voice guidance alike.
  */
-export function collectActiveAlerts(legs: TripLeg[], currentLegIndex: number): ServiceAlert[] {
-  const byId = new Map<string, ServiceAlert>();
+export function collectActiveAlerts(legs: TripLeg[], currentLegIndex: number): ActiveAlert[] {
+  const byId = new Map<string, ActiveAlert>();
   for (const leg of legs.slice(Math.max(0, currentLegIndex))) {
-    for (const alert of leg.alerts ?? []) {
-      if (!byId.has(alert.id)) byId.set(alert.id, alert);
+    for (const alert of Array.isArray(leg.alerts) ? leg.alerts : []) {
+      if (!isServiceAlert(alert)) continue;
+      const known = byId.get(alert.id);
+      // The walk to a ride can carry the ride's alert too, but is not what it is about.
+      if (!known || (!known.leg.route && leg.route)) byId.set(alert.id, { alert, leg });
     }
   }
-  return [...byId.values()].sort(
-    (a, b) => SEVERITY_PRIORITY[b.severity] - SEVERITY_PRIORITY[a.severity],
-  );
+  const priority = ({ alert }: ActiveAlert) => SEVERITY_PRIORITY[alert.severity];
+  return [...byId.values()].sort((a, b) => priority(b) - priority(a));
 }

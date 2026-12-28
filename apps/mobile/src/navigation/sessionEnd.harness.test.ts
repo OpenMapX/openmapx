@@ -3,10 +3,20 @@ import {
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   TRANSIT_UNDO_WINDOW_MS,
 } from "@openmapx/core/navigation";
-import { CONNECTIVITY_DEBOUNCE_MS } from "../connectivity/ConnectivityDriver";
+import {
+  ARRIVAL_CUE_GRACE_MS,
+  type CarTripStart,
+  CONNECTIVITY_DEBOUNCE_MS,
+} from "@openmapx/navigation-session";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { PREPARING_GRACE_MS } from "../lifecycle/NavigationRecoveryController";
+import { profileFor } from "../location/profiles";
+import { SessionRepository } from "../storage/SessionRepository";
 import { nth } from "../testing/nth";
-import { ARRIVAL_CUE_GRACE_MS } from "./arrival";
 import {
   createFakePhone,
   driveStraightRoute,
@@ -18,11 +28,6 @@ import {
   straightRoutePoint,
   WHOLE_ROUTE_TIMEOUT_MS,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * A session ends in one place. Whoever ends it (the page, the trip card, the
@@ -72,7 +77,6 @@ describe("one notice per end", () => {
       {
         type: "session.stopped",
         payload: { sessionId, finalStatus: "stopped", revision: expect.any(Number) },
-        sessionId,
       },
     ]);
     expect(harness.sessionEnds).toHaveLength(1);
@@ -100,7 +104,9 @@ describe("one notice per end", () => {
     expect(await harness.navigation.recovery.end()).toBe("session-ended");
     await harness.settle();
 
-    expect(stoppedMessages()).toEqual([expect.objectContaining({ sessionId })]);
+    expect(stoppedMessages()).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ sessionId }) }),
+    ]);
     expect(harness.sessionEnds).toHaveLength(1);
     expect(await harness.session()).toBeNull();
   });
@@ -193,7 +199,7 @@ describe("opening the app inside an arrival's release window", () => {
       { sessionId },
     );
 
-    expect(reply?.type).toBe("snapshot.update");
+    expect(reply?.type).toBe("session.updated");
     expect((await harness.session())?.status).toBe("active");
     expect(harness.phone.location.running).toBe(true);
   });
@@ -282,6 +288,36 @@ describe("a recovery hold on the shell", () => {
     expect(harness.navigatingReports).toEqual([]);
   });
 
+  it.each(["ios", "android"] as const)(
+    "does not restart location when a chosen connection arrives before Resume (%s)",
+    async (os) => {
+      const phone = createFakePhone({ os });
+      phone.location.permission = "foreground";
+      phone.permissionScreens.disclosure = "foreground-only";
+      harness = await startForegroundHarness({ phone });
+      await harness.start(transitStartPackageFixture());
+
+      // The stops of the other connection are still being fetched meanwhile.
+      await harness.setVisible(false);
+      await harness.setVisible(true);
+      expect(harness.recoveryEvents.at(-1)).toBe("resume-required");
+      const itinerary = transitItineraryFixture();
+      const replaced = await harness.replace(
+        transitStartPackageFixture({
+          itineraryFingerprint: "it-other-2",
+          itinerary: { ...itinerary, legs: itinerary.legs.slice(1) },
+          captures: [],
+        }),
+      );
+
+      expect(replaced?.type).toBe("session.replaced");
+      expect(phone.location.running).toBe(false);
+
+      expect(await harness.navigation.recovery.resume()).toBe("session-started");
+      expect(phone.location.profile).toEqual(profileFor("transit-near-event", os));
+    },
+  );
+
   it(
     "reports guidance again once the user resumes",
     async () => {
@@ -346,21 +382,33 @@ describe("a trip between prepare and start", () => {
     expect(stoppedMessages()).toEqual([]);
   });
 
+  /** Starts a trip as the car's runtime does, from the route the driver chose there. */
+  function startFromCar(start: Partial<CarTripStart> = {}) {
+    const repository = new SessionRepository(harness.phone.storage.file, "https://openmapx.com");
+    return harness.navigation.coordinator.startCarTrip({
+      startPackage: groundStartPackageSchema.parse(groundStartPackage()),
+      allowed: () => true,
+      valid: () => true,
+      canStartLocation: async () => true,
+      commit: (...change) => repository.commitCarStart(...change),
+      ...start,
+    });
+  }
+
   it("lets a car start replace the phone's preparation, telling the page once", async () => {
     harness = await startForegroundHarness();
     const phone = await prepare();
-    const car = { kind: "car", hostAuthorized: true, locationServiceStartAllowed: true } as const;
 
-    const started = await harness.navigation.coordinator.startCarTrip(
-      groundStartPackageSchema.parse(groundStartPackage()),
-      () => car,
-      () => true,
-    );
+    const started = await startFromCar();
     await harness.settle();
 
-    expect(started?.type).toBe("session.started");
-    expect(started?.sessionId).not.toBe(phone.sessionId);
-    expect((await harness.session())?.status).toBe("active");
+    const trip = await harness.session();
+    expect(started).toEqual({
+      type: "session.started",
+      payload: { sessionId: trip?.sessionId, revision: trip?.revision },
+    });
+    expect(trip?.sessionId).not.toBe(phone.sessionId);
+    expect(trip?.status).toBe("active");
     // The phone page may still be loaded, so it hears its preparation end, once.
     expect(stoppedMessages()).toEqual([
       expect.objectContaining({
@@ -374,13 +422,8 @@ describe("a trip between prepare and start", () => {
   it("still refuses a car start over a running trip it does not name", async () => {
     harness = await startForegroundHarness();
     await harness.start(groundStartPackage());
-    const car = { kind: "car", hostAuthorized: true, locationServiceStartAllowed: true } as const;
 
-    const refused = await harness.navigation.coordinator.startCarTrip(
-      groundStartPackageSchema.parse(groundStartPackage()),
-      () => car,
-      () => true,
-    );
+    const refused = await startFromCar();
 
     expect(refused).toMatchObject({ type: "native.error", payload: { code: "session-active" } });
   });

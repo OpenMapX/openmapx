@@ -55,9 +55,8 @@ describe("hotel providers", () => {
     expect(url).toContain(encodeURIComponent("https://www.expedia.com/Hotel-Search"));
   });
 
-  it("booking is global; hrs is removed", () => {
+  it("offers Booking in the US", () => {
     expect(providerServes(getHotelProvider("booking") ?? throwMissing("booking"), "us")).toBe(true);
-    expect(getHotelProvider("hrs")).toBeUndefined();
   });
 
   it("no country known ⇒ every provider passes the filter", () => {

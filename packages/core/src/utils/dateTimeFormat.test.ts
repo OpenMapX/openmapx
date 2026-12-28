@@ -114,6 +114,30 @@ describe("formatDateAndTime", () => {
   });
 });
 
+it("follows the device when its time zone changes", () => {
+  const options = { locale: "en-GB", timeFormat: "24h" } as const;
+  const shownIn = (zone: string, at = "2025-01-31T22:30:00Z") => {
+    process.env.TZ = zone;
+    return [
+      formatDateAndTime(at, options),
+      formatDateAndTime(at, { ...options, dateFormat: "ymd" }),
+      formatClockTime(at, { ...options, timeZone: "UTC" }),
+    ];
+  };
+  const deviceZone = process.env.TZ;
+  try {
+    expect(shownIn("Europe/Berlin")).toEqual(["31/01/2025, 23:30", "2025-01-31, 23:30", "22:30"]);
+    expect(shownIn("Asia/Tokyo")).toEqual(["01/02/2025, 07:30", "2025-02-01, 07:30", "22:30"]);
+    // Monrovia was 44 minutes and 30 seconds behind UTC until 1972.
+    expect(shownIn("Africa/Monrovia", "1969-01-01T00:44:15Z")[0]).toBe("31/12/1968, 23:59");
+    // `Date.UTC` would take the year 50 for 1950.
+    expect(shownIn("UTC", "0050-06-15T12:00:00Z")[1]).toBe("50-06-15, 12:00");
+  } finally {
+    if (deviceZone === undefined) delete process.env.TZ;
+    else process.env.TZ = deviceZone;
+  }
+});
+
 describe("formatRelativeTime", () => {
   const NOW = Date.parse(ISO);
   const ago = (seconds: number) => NOW - seconds * 1000;
@@ -146,6 +170,19 @@ describe("formatRelativeTime", () => {
 
   it("is empty for an unreadable timestamp", () => {
     expect(formatRelativeTime("not a date", { locale: "en", now: NOW })).toBe("");
+  });
+
+  it("does not cache invalid locales and remains consistent across >256 distinct locales", () => {
+    for (let i = 0; i < 3; i++) {
+      expect(() =>
+        formatRelativeTime(ago(60), { locale: "not_a_valid_locale_!!!", now: NOW }),
+      ).toThrow(RangeError);
+    }
+    for (let i = 0; i < 300; i++) {
+      expect(formatRelativeTime(ago(120), { locale: `en-US-x-t${i}`, now: NOW })).toBe(
+        "2 minutes ago",
+      );
+    }
   });
 });
 

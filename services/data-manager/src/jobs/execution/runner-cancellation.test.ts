@@ -118,7 +118,7 @@ it.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )(
-  "R2-I1 cancels live runner B after DM replacement while authentic attempt A exhausts its control budget",
+  "R2-I1 ends live runner B after DM replacement, keeps the job open while attempt A stays unknown and settles it afterwards",
   async () => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Explicit owned PostgreSQL required");
@@ -146,6 +146,7 @@ it.skipIf(
       capabilityKey: Buffer.from("7".repeat(32)),
     });
     let releaseA = () => {},
+      aKnown = false,
       aControls = 0,
       bCancels = 0,
       bInspections = 0,
@@ -171,7 +172,7 @@ it.skipIf(
         if (request.url === "/v1/run/cancel") {
           aControls++;
           await heldA;
-        } else if (request.url === "/v1/run/inspect")
+        } else if (request.url === "/v1/run/inspect" && !aKnown)
           return reply.code(503).send({ error: "synthetic unknown A" });
       } else {
         if (request.url === "/v1/run/cancel") bCancels++;
@@ -244,10 +245,22 @@ it.skipIf(
       });
       expect(retry.status).toBe(202);
       expect((await retry.json()).jobId).toBe(id);
-      const observer = await fetch(base + `/executions/${id}`, { headers });
-      await observer.body?.cancel();
-      expect(bCancels).toBe(0);
-      const canceledAt = Date.now();
+      // The replacement cancels both scripts by itself. A's cancellation
+      // transport is held indefinitely, which must not delay B's.
+      await expect.poll(() => bAcks, { timeout: 15000 }).toBe(1);
+      expect(aControls).toBeGreaterThan(0);
+      expect(bCancels).toBeGreaterThan(0);
+      expect(bInspections).toBeGreaterThan(0);
+      const pid = Number(readFileSync(ready, "utf8"));
+      expect(() => process.kill(-pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      const row = async () =>
+        (await sql`SELECT * FROM data_manager.job WHERE id=${original.id}`)[0];
+      // B's result says nothing about A, so the job stays open and visible.
+      await expect.poll(async () => (await row())?.status, { timeout: 15000 }).toBe("interrupted");
+      expect(await row()).toMatchObject({
+        finished_at: null,
+        execution_state: { publication: "unknown" },
+      });
       const response = await fetch(base + `/executions/${id}/cancel`, {
         method: "POST",
         headers,
@@ -257,36 +270,10 @@ it.skipIf(
         }),
       });
       expect(response.status, await response.text()).toBe(200);
-      // A's authenticated cancellation transport is held indefinitely. B must
-      // receive its own cancel immediately, before A's control/settlement budget.
-      await expect.poll(() => aControls, { timeout: 5000 }).toBeGreaterThan(0);
-      await expect.poll(() => bCancels, { timeout: 5000 }).toBeGreaterThan(0);
-      const pid = Number(readFileSync(ready, "utf8"));
-      await expect
-        .poll(
-          () => {
-            try {
-              process.kill(-pid, 0);
-              return true;
-            } catch (e) {
-              if ((e as NodeJS.ErrnoException).code === "ESRCH") return false;
-              throw e;
-            }
-          },
-          { timeout: 5000 },
-        )
-        .toBe(false);
-      await expect.poll(() => bAcks, { timeout: 5000 }).toBe(1);
-      expect(bInspections).toBeGreaterThan(0);
-      // Keep A unknown past the original full observation budget. No sibling
-      // result or exhausted read budget can discharge the dead local worker.
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.max(0, canceledAt + 31000 - Date.now())),
-      );
       present<Peer>(dm).send({ type: "probe", id });
       const probe = await present<Peer>(dm).next("probe");
       expect(probe).toMatchObject({ dispatches: 0, pendingRunners: 1 });
-      const [current] = await sql`SELECT * FROM data_manager.job WHERE id=${id}`;
+      const current = await row();
       expect(current?.status).toBe("cancel_pending");
       expect(current?.finished_at).toBeNull();
       expect(current?.execution_state.publication).toBe("unknown");
@@ -303,6 +290,12 @@ it.skipIf(
         expect(current?.[key]).toEqual(original[key]);
       expect(motisLease(root)).toBe(lease);
       expect(current?.execution_completion).toBeNull();
+      // Once the runner answers for A, the job ends without another request.
+      aKnown = true;
+      releaseA();
+      await expect.poll(async () => (await row())?.status, { timeout: 20000 }).toBe("cancelled");
+      expect((await row())?.finished_at).not.toBeNull();
+      await expect.poll(() => motisLease(root)).toBeUndefined();
       expect(posts).toBe(2);
       for (const [name, controlDigest] of controlledDigests)
         expect(controlDigest).toBe(originalDigests.get(name));
@@ -326,7 +319,7 @@ it
       process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
   )
   .each(["python"] as const)(
-  "I2 cancels the original live %s effect after a separate-process DM crash without worker completion",
+  "I2 ends the original live %s effect and its job after a separate-process DM crash without worker completion",
   async (mode) => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Explicit owned DB required");
@@ -410,9 +403,7 @@ it
       if (!id) throw Error("Original admission missing");
       const [original] = await sql`SELECT * FROM data_manager.job WHERE id=${id}`;
       if (!original) throw Error("Original row missing");
-      const operationKey = String(original.operation_key),
-        lease = motisLease(root);
-      expect(lease).toBeDefined();
+      expect(motisLease(root)).toBeDefined();
       await present(dm).kill();
       dm = undefined;
       // SIGKILL occurred while dispatcher awaited the independent child.
@@ -431,43 +422,25 @@ it
         expect(retry.status).toBe(202);
         expect((await retry.json()).jobId).toBe(id);
       }
-      const observer = await fetch(base + `/executions/${id}`, { headers });
-      expect(observer.status).toBe(200);
-      await observer.body?.cancel();
-      expect(cancels).toBe(0);
-      process.kill(-Number(readFileSync(ready, "utf8")), 0);
-      const canceled = await fetch(base + `/executions/${id}/cancel`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ operationKey, fingerprint: original.execution_fingerprint }),
-      });
-      expect(canceled.status, await canceled.text()).toBe(200);
-      {
-        await expect.poll(() => cancels, { timeout: 8000 }).toBeGreaterThan(0);
-        const pid = Number(readFileSync(ready, "utf8"));
-        await expect
-          .poll(
-            () => {
-              try {
-                process.kill(-pid, 0);
-                return true;
-              } catch (e) {
-                if ((e as NodeJS.ErrnoException).code === "ESRCH") return false;
-                throw e;
-              }
-            },
-            { timeout: 8000 },
-          )
-          .toBe(false);
-        await expect.poll(() => inspections, { timeout: 8000 }).toBeGreaterThan(0);
-        expect(posts).toBe(1);
-        expect(runnerControls.length).toBeGreaterThan(0);
-        for (const request of runnerControls) expect(request).toEqual(originalRunnerRequest);
-      }
+      await expect
+        .poll(
+          async () =>
+            (await sql`SELECT released_at FROM data_manager.job WHERE id=${original.id}`)[0]
+              ?.released_at,
+          { timeout: 15000 },
+        )
+        .not.toBeNull();
+      const pid = Number(readFileSync(ready, "utf8"));
+      expect(() => process.kill(-pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      expect(cancels).toBeGreaterThan(0);
+      expect(inspections).toBeGreaterThan(0);
+      expect(posts).toBe(1);
+      expect(runnerControls.length).toBeGreaterThan(0);
+      for (const request of runnerControls) expect(request).toEqual(originalRunnerRequest);
       const [current] = await sql`SELECT * FROM data_manager.job WHERE id=${id}`;
-      expect(current?.finished_at).toBeNull();
-      expect(current?.status).toBe("cancel_pending");
-      expect(current?.execution_state.publication).toBe("unknown");
+      expect(current?.finished_at).not.toBeNull();
+      expect(current?.status).toBe("failed");
+      expect(current?.execution_state.publication).toBe("committed");
       for (const key of [
         "id",
         "operation_key",
@@ -479,8 +452,8 @@ it
         "triggered_by_user_id",
       ])
         expect(current?.[key]).toEqual(original[key]);
-      expect(motisLease(root)).toBe(lease);
-      expect(await completion()).toBeNull();
+      expect(motisLease(root)).toBeUndefined();
+      expect(await completion()).toMatchObject({ outcome: "failed", publication: "committed" });
       present<Peer>(dm).send({ type: "probe" });
       expect((await present<Peer>(dm).next("probe")).dispatches).toBe(0);
     } finally {

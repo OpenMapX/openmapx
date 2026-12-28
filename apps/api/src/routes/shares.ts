@@ -1,8 +1,14 @@
-import { sharingOwnerSchema, sharingPublicSchema } from "@openmapx/core/api-contracts";
+import {
+  sharingOwnerSchema,
+  sharingPublicSchema,
+  TRIP_SHARE_OVER,
+  TRIP_SHARES_FULL,
+} from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { httpError } from "@openmapx/integration-framework";
 import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import { apiRunsBackgroundWork, SERVE_ONLY_UNAVAILABLE } from "../background-work";
 import { db } from "../db/index";
 import { savedList, savedListGrant, savedPlace, shareLink, user } from "../db/schema";
 import { loadDestinationFacts, projectSavedRow } from "../services/destination-projection";
@@ -22,8 +28,19 @@ import {
   toPublicListShare,
   toPublicRouteShare,
 } from "../services/share-links";
-import { shareMintLimit, shareResolveLimit } from "../utils/rate-limit";
-import { getUserId, requireAuthHook } from "../utils/require-auth";
+import {
+  endTripShare,
+  recordTripProgress,
+  sharedTrip,
+  startTripShare,
+} from "../services/trip-shares";
+import {
+  shareMintLimit,
+  shareResolveLimit,
+  tripProgressKeyLimit,
+  tripProgressLimit,
+} from "../utils/rate-limit";
+import { getAuthSession, getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
 import { PLACE_COUNT, PLACE_ORDER } from "./saved";
 import { registerSharingRoute } from "./sharing-contract";
@@ -32,9 +49,21 @@ import { registerSharingRoute } from "./sharing-contract";
 export function resetShareRateLimitsForTests(): void {
   shareResolveLimit.reset();
   shareMintLimit.reset();
+  tripProgressLimit.reset();
+  tripProgressKeyLimit.reset();
 }
 
 const DAY_MS = 86_400_000;
+/** Twice what the largest update takes. */
+const TRIP_PROGRESS_BYTES = 1024;
+
+/**
+ * Shared trips live in the memory of the primary API process. Another one must
+ * not confirm an update or an end it cannot make.
+ */
+async function requireTripShares(_request: FastifyRequest, reply: FastifyReply) {
+  if (!apiRunsBackgroundWork()) return reply.status(503).send({ error: SERVE_ONLY_UNAVAILABLE });
+}
 
 export const sharesRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
@@ -46,6 +75,8 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
       // Revocation and expiry must be immediate everywhere — never cacheable.
       reply.header("Cache-Control", "no-store");
       const { token } = req.params;
+      const trip = await sharedTrip(token);
+      if (trip) return reply.send(trip);
       const rows = await db
         .select()
         .from(shareLink)
@@ -113,6 +144,26 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
     { preHandler: shareResolveLimit.preHandler() },
   );
 
+  registerSharingRoute(
+    fastify,
+    "recordTripProgress",
+    async (req, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (await recordTripProgress(req.body)) return { ok: true };
+      return reply
+        .status(404)
+        .send({ error: "This trip is no longer shared", code: TRIP_SHARE_OVER });
+    },
+    {
+      bodyLimit: TRIP_PROGRESS_BYTES,
+      preHandler: [
+        requireTripShares,
+        tripProgressLimit.preHandler(),
+        tripProgressKeyLimit.preHandler(),
+      ],
+    },
+  );
+
   await fastify.register(async (authenticated) => {
     declareRouteAuth(authenticated, "session");
     authenticated.addHook("onRequest", async (_request, reply) => {
@@ -121,6 +172,36 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
       reply.header("Vary", "Cookie");
     });
     authenticated.addHook("onRequest", requireAuthHook);
+
+    registerSharingRoute(
+      authenticated,
+      "shareTrip",
+      async (req, reply) => {
+        const { user, session } = getAuthSession(req);
+        const created = await startTripShare({
+          userId: user.id,
+          sessionId: session.id,
+          name: user.name,
+        });
+        if (created === "signed-out") throw httpError(401, "Authentication required");
+        if (created === "full")
+          return reply
+            .status(503)
+            .send({ error: "Too many trips are shared right now", code: TRIP_SHARES_FULL });
+        return reply.status(201).send(created);
+      },
+      { preHandler: [requireTripShares, shareMintLimit.preHandler()] },
+    );
+
+    registerSharingRoute(
+      authenticated,
+      "stopSharingTrip",
+      async (req) => {
+        if (await endTripShare(getUserId(req), req.params.token)) return { ok: true };
+        throw httpError(404, "Share link not found");
+      },
+      { preHandler: requireTripShares },
+    );
 
     registerSharingRoute(
       authenticated,

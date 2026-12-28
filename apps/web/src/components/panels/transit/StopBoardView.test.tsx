@@ -1,7 +1,9 @@
+import { type ComponentProps, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, nth, render, screen } from "@/test";
 import { StopBoardView } from "./StopBoardView";
+import type { BoardTab } from "./TransitBoardHeader";
 
 const departures = [
   {
@@ -106,6 +108,12 @@ vi.mock("./AlertsBanner", () => ({
   ),
 }));
 
+/** The board under an owner that holds the chosen list, as the place card does. */
+function Board(props: Omit<ComponentProps<typeof StopBoardView>, "tab" | "onTab">) {
+  const [tab, setTab] = useState<BoardTab>("departures");
+  return <StopBoardView {...props} tab={tab} onTab={setTab} />;
+}
+
 describe("StopBoardView", () => {
   beforeEach(() => {
     board.arrivals = [];
@@ -113,7 +121,7 @@ describe("StopBoardView", () => {
 
   it("renders stop alerts and flags severe affected routes", () => {
     const markup = renderToStaticMarkup(
-      <StopBoardView
+      <Board
         stopId="entur:NSR:StopPlace:337"
         title="Oslo S"
         onBack={() => {}}
@@ -131,7 +139,7 @@ describe("StopBoardView", () => {
 
   it("keeps the way back to departures when arrivals run out", () => {
     const renderBoard = () => (
-      <StopBoardView
+      <Board
         stopId="entur:NSR:StopPlace:337"
         title="Oslo S"
         onBack={() => {}}

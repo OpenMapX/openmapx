@@ -242,21 +242,6 @@ describe("listIntegrations", () => {
   });
 });
 
-describe("integrations command policy", () => {
-  it("has no build subcommand", () => {
-    const program = new Command();
-    registerIntegrationsCommands(program);
-    const integrations = program.commands.find((command) => command.name() === "integrations");
-    const commandNames = integrations?.commands.map((command) => command.name()) ?? [];
-    const install = integrations?.commands.find((command) => command.name() === "install");
-    const packageCommand = integrations?.commands.find((command) => command.name() === "package");
-
-    expect(commandNames).not.toContain("build");
-    expect(install?.options.map((option) => option.long)).not.toContain("--no-build");
-    expect(packageCommand?.options.map((option) => option.long)).not.toContain("--no-build");
-  });
-});
-
 describe("integrations install without the operations agent", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

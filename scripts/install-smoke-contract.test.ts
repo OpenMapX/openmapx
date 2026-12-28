@@ -25,7 +25,7 @@ const workflow = parse(
   readFileSync(resolve(root, ".github/workflows/install-smoke.yml"), "utf8"),
 ) as {
   on: {
-    push: { branches: string[] };
+    push: { branches: string[]; paths: string[] };
     schedule: { cron: string }[];
     pull_request: { paths: string[] };
   } & Record<string, unknown>;
@@ -39,8 +39,10 @@ const workflow = parse(
 const script = readFileSync(resolve(root, "scripts/ci/install-smoke.sh"), "utf8");
 
 describe("install smoke workflow", () => {
-  it("runs on main, nightly and manually, and on pull requests only for the install path", () => {
+  it("runs nightly and manually, and on main and pull requests only for the install path", () => {
     expect(workflow.on.push.branches).toEqual(["main"]);
+    expect(workflow.on.push.paths).toContain("packages/cli/**");
+    expect(workflow.on.pull_request.paths).toEqual(workflow.on.push.paths);
     expect(workflow.on.schedule).toHaveLength(1);
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(workflow.on).not.toHaveProperty("pull_request_target");

@@ -4,16 +4,13 @@ import DirectionsRunIcon from "@mui/icons-material/DirectionsRun";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { useVehicleJourney } from "@openmapx/core";
-import type { TransitTransfer } from "@openmapx/core/navigation";
-import { connectionRisk } from "@openmapx/core/navigation";
+import { useNavigationStore } from "@openmapx/core";
+import { onwardConnection } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { transitClockText } from "@/lib/transitTime";
-import { liveArrivalDelayMs } from "./TransitNavBottomBar";
 
 /** Earliest alternative departure that leaves after `notBeforeMs`, or null. */
 function nextViableAlternative(
@@ -34,33 +31,18 @@ function nextViableAlternative(
  * and it surfaces the next viable alternative departure (from MOTIS leg
  * alternatives) so the rider can react early instead of after the miss.
  */
-export function TransitConnectionRisk({
-  leg,
-  transfer,
-}: {
-  leg: TripLeg;
-  transfer: TransitTransfer;
-}) {
+export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const t = useTranslations("navigation");
   const fmt = useDateTimeFormat();
-  const { browserAuthority } = useMobileRuntime();
-  const { data: journey } = useVehicleJourney(browserAuthority ? (leg.tripId ?? null) : null);
-
-  const nextLeg = transfer.nextLeg;
-  const arrivalMs =
-    new Date(leg.endTime).getTime() +
-    liveArrivalDelayMs(journey?.stops, leg.to.stopId, leg.endTime);
-  const departureMs = new Date(nextLeg.startTime).getTime();
-  const risk = connectionRisk({
-    currentArrivalMs: arrivalMs,
-    nextDepartureMs: departureMs,
-    transferWalkSeconds: transfer.walkSeconds,
-  });
-  if (risk.level === "ok") return null;
+  const itinerary = useNavigationStore((s) => s.itinerary);
+  const captures = useNavigationStore((s) => s.transitCaptures);
+  const connection = itinerary && onwardConnection(itinerary, captures, legIndex);
+  if (!connection || connection.risk.level === "ok") return null;
+  const { nextLeg, walkSeconds, arrivalMs, risk } = connection;
 
   const missed = risk.level === "missed";
   // A viable alternative must leave after we can realistically be at the stop.
-  const alt = nextViableAlternative(nextLeg.alternatives, arrivalMs + transfer.walkSeconds * 1000);
+  const alt = nextViableAlternative(nextLeg.alternatives, arrivalMs + walkSeconds * 1000);
 
   return (
     <Box

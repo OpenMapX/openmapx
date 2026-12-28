@@ -15,7 +15,9 @@ import Typography from "@mui/material/Typography";
 import { authClient, oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { AuthNoticeAlert } from "@/components/auth/AuthNotice";
 import { PasswordField } from "@/components/auth/PasswordField";
+import { useCloseWhenSignedIn } from "@/components/auth/useCloseWhenSignedIn";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useManagedTimeout } from "@/hooks/useTimers";
@@ -23,6 +25,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { providerErrorUrl, useAuthNoticeInDialog } from "@/lib/authReturn";
 import { normalizeEmailCode } from "@/lib/emailCode";
 import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 
@@ -65,6 +68,13 @@ export function AuthDialog({
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The address whose sign-in was refused because it is not confirmed yet, and
+  // what became of a new message. It is shown for that address only.
+  const [confirmation, setConfirmation] = useState<{
+    email: string;
+    sent?: boolean;
+    error?: string;
+  } | null>(null);
   // Set once the shell reports that this device cannot complete a system-browser
   // sign-in; the provider and passkey buttons then stay off, since a retry
   // would fail the same way.
@@ -85,8 +95,15 @@ export function AuthDialog({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const resetSuccessTimer = useManagedTimeout();
 
+  const [authNotice, clearAuthNotice] = useAuthNoticeInDialog(open && !dismissible);
+
+  const returnUrl = () =>
+    callbackPath ? new URL(callbackPath, window.location.origin).href : window.location.origin;
+
   const resetForm = () => {
     resetSuccessTimer.cancel();
+    clearAuthNotice();
+    setConfirmation(null);
     setEmail("");
     setPassword("");
     setName("");
@@ -110,6 +127,8 @@ export function AuthDialog({
     onClose();
   };
 
+  useCloseWhenSignedIn(open && dismissible, handleClose);
+
   const handleAuthenticated = () => {
     resetForm();
     setMode("sign-in");
@@ -128,6 +147,8 @@ export function AuthDialog({
     }
     setLoading(true);
     setError(null);
+    clearAuthNotice();
+    setConfirmation(null);
     setSuccessMessage(null);
 
     try {
@@ -136,9 +157,7 @@ export function AuthDialog({
           email,
           password,
           name,
-          callbackURL: callbackPath
-            ? new URL(callbackPath, window.location.origin).href
-            : window.location.origin,
+          callbackURL: returnUrl(),
         });
         if (signUpError) {
           setError(signUpError.message ?? t("signUpFailed"));
@@ -155,7 +174,8 @@ export function AuthDialog({
         password,
       });
       if (signInError) {
-        setError(signInError.message ?? t("signInFailed"));
+        if (signInError.code === "EMAIL_NOT_VERIFIED") setConfirmation({ email });
+        else setError(signInError.message ?? t("signInFailed"));
         return;
       }
       if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
@@ -165,6 +185,25 @@ export function AuthDialog({
       handleAuthenticated();
     } catch {
       setError(t("signInFailed"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async (address: string) => {
+    setLoading(true);
+    try {
+      const { error: resendError } = await authClient.sendVerificationEmail({
+        email: address,
+        callbackURL: returnUrl(),
+      });
+      setConfirmation(
+        resendError
+          ? { email: address, error: resendError.message ?? t("confirmationNotSent") }
+          : { email: address, sent: true },
+      );
+    } catch {
+      setConfirmation({ email: address, error: t("confirmationNotSent") });
     } finally {
       setLoading(false);
     }
@@ -262,6 +301,7 @@ export function AuthDialog({
   const handlePasskeySignIn = async () => {
     setLoading(true);
     setError(null);
+    clearAuthNotice();
     try {
       const route = systemAuth.routeFor("passkey");
       if (route === "system-browser") {
@@ -299,13 +339,11 @@ export function AuthDialog({
     }
     setLoading(true);
     setError(null);
+    clearAuthNotice();
     try {
       const route = systemAuth.routeFor("oauth");
       if (route === "system-browser") {
         const outcome = await systemAuth.runSystemAuth("sign-in");
-        // Unlike the in-page redirect, the page stays here afterwards, so the
-        // form has to become usable again whatever the outcome.
-        setLoading(false);
         if (outcome === "ok") {
           handleAuthenticated();
           return;
@@ -314,18 +352,19 @@ export function AuthDialog({
         return;
       }
       if (route !== "in-page") {
-        setLoading(false);
         setError(tMobile("openInBrowserBody"));
         return;
       }
-      await authClient.signIn.social({
+      const { error: socialError } = await authClient.signIn.social({
         provider: providerId,
-        callbackURL: callbackPath
-          ? new URL(callbackPath, window.location.origin).href
-          : window.location.origin,
+        callbackURL: returnUrl(),
+        errorCallbackURL: providerErrorUrl("sign-in", providerId),
       });
+      if (socialError) setError(t("oauthSignInFailed", { provider: providerName }));
     } catch {
       setError(t("oauthSignInFailed", { provider: providerName }));
+    } finally {
+      // Also while the provider's page opens: Back can bring this one back as it was left.
       setLoading(false);
     }
   };
@@ -380,6 +419,12 @@ export function AuthDialog({
           </Alert>
         )}
 
+        {authNotice && (
+          <Box sx={{ mb: 2 }}>
+            <AuthNoticeAlert notice={authNotice} onClose={clearAuthNotice} />
+          </Box>
+        )}
+
         {successMessage && (
           <Alert severity="success" sx={{ mb: 2 }}>
             {successMessage}
@@ -392,7 +437,30 @@ export function AuthDialog({
           </Alert>
         )}
 
-        {/* Forgot password */}
+        {mode === "sign-in" &&
+          confirmation?.email === email &&
+          (confirmation.sent ? (
+            <Alert severity="success" sx={{ mb: 2 }}>
+              {t("confirmationSent")}
+            </Alert>
+          ) : (
+            <Alert severity={confirmation.error ? "error" : "warning"} sx={{ mb: 2 }}>
+              <Typography variant="body2">
+                {confirmation.error ?? t("emailNotConfirmed")}
+              </Typography>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                disabled={loading}
+                onClick={() => handleResendConfirmation(confirmation.email)}
+                sx={{ mt: 1 }}
+              >
+                {t("sendNewMessage")}
+              </Button>
+            </Alert>
+          ))}
+
         {mode === "forgot-password" ? (
           <Box component="form" onSubmit={handleForgotPassword}>
             <TextField

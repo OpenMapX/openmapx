@@ -240,4 +240,144 @@ describe("typed MOTIS functional probes", () => {
     expect(report.ok).toBe(true);
     expect(calls.some((url) => url.includes("/rentals"))).toBe(false);
   });
+
+  describe("without coordinates from the operator", () => {
+    const stop = (stopId: string, lat: number, lon: number) => ({ name: stopId, stopId, lat, lon });
+    const departure = (id: string, ...nextStops: unknown[]) => ({
+      place: { ...stop(id, -36.87, 174.777), departure: "2026-01-01T05:14:00Z" },
+      nextStops,
+    });
+    const beach = stop("nz_beach", -36.848, 174.833);
+    /** What MOTIS answers for a circle: departures, or a refusal of too many. */
+    type Departures = (radiusMeters: number) => unknown[] | "refused" | "unavailable";
+    const ride = { itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }], direct: [] };
+
+    function setup(departures: Departures, plan: (from: string) => unknown = () => ride) {
+      const candidate = manifest();
+      candidate.canary = { expectedRentalProviderIds: ["provider-1"] };
+      const calls: URL[] = [];
+      globalThis.fetch = vi.fn(async (input: unknown) => {
+        const url = new URL(String(input));
+        calls.push(url);
+        if (url.pathname.endsWith("/map/initial"))
+          return response({ lat: -39.1, lon: 174.8, zoom: 6, serverConfig: {} });
+        if (url.pathname.endsWith("/stoptimes")) {
+          const stopTimes = departures(Number(url.searchParams.get("radius")));
+          if (stopTimes === "refused") return new Response("too many", { status: 422 });
+          if (stopTimes === "unavailable") return new Response("later", { status: 503 });
+          return response({ stopTimes });
+        }
+        if (url.pathname.endsWith("/plan"))
+          return response(plan(url.searchParams.get("fromPlace") ?? ""));
+        return response(validBody(String(url)));
+      }) as typeof fetch;
+      return {
+        run: () => runFunctionalProbes("http://motis", candidate, Date.now() + 10_000),
+        query: (path: string) =>
+          calls.filter((url) => url.pathname.endsWith(path)).map((url) => url.searchParams),
+      };
+    }
+    const noRide = { itineraries: [{ legs: [{ mode: "WALK" }] }], direct: [{}] };
+
+    it("plans a ride from the timetable to the farthest stop it may leave at", async () => {
+      const ring = departure(
+        "nz_hill",
+        stop("nz_park", -36.857, 174.765),
+        beach,
+        { ...stop("nz_depot", -36.7, 174.9), dropoffType: "NOT_ALLOWED" },
+        stop("nz_school", -36.869, 174.776),
+      );
+      const { run, query } = setup((radius) => (radius >= 256_000 ? [ring] : []));
+      expect((await run()).ok).toBe(true);
+      expect(query("/stoptimes").map((params) => params.get("radius"))).toEqual([
+        "1000",
+        "4000",
+        "16000",
+        "64000",
+        "256000",
+      ]);
+      expect(Object.fromEntries(query("/plan")[0] ?? [])).toEqual({
+        fromPlace: "nz_hill",
+        toPlace: "nz_beach",
+        time: "2026-01-01T05:14:00Z",
+        maxDirectTime: "0",
+        realtimeMode: "OFF",
+      });
+      expect(query("/map/stops")[0]?.get("max")).toMatch(/^-36\.86,174\.78/);
+      expect(Object.fromEntries(query("/rentals")[0] ?? [])).toMatchObject({
+        min: "-90,-180",
+        max: "90,180",
+        withVehicles: "false",
+      });
+    });
+
+    it("narrows a circle with more departures than the server returns", async () => {
+      const { run, query } = setup((radius) =>
+        radius >= 64_000 ? "refused" : radius > 30_000 ? [departure("nz_hill", beach)] : [],
+      );
+      expect((await run()).ok).toBe(true);
+      expect(query("/stoptimes").map((params) => params.get("radius"))).toEqual([
+        "1000",
+        "4000",
+        "16000",
+        "64000",
+        "40000",
+      ]);
+    });
+
+    it("tries the next departures, up to five, when one cannot be planned", async () => {
+      const ferry = departure("nz_ferry", stop("nz_island", -44, 183));
+      const bus = departure("nz_bus", beach);
+      const closed = { ...departure("nz_closed", beach), pickupDropoffType: "NOT_ALLOWED" };
+      const { run, query } = setup(
+        () => [departure("nz_last"), closed, ferry, bus],
+        (from) => (from === "nz_bus" ? ride : noRide),
+      );
+      expect((await run()).ok).toBe(true);
+      expect(query("/plan").map((params) => params.get("fromPlace"))).toEqual([
+        "nz_ferry",
+        "nz_bus",
+        "nz_bus",
+        "nz_bus",
+      ]);
+
+      const hopeless = setup(
+        () => Array.from({ length: 8 }, () => ferry),
+        () => noRide,
+      );
+      expect(await hopeless.run()).toMatchObject({
+        ok: false,
+        failure: {
+          name: "plan",
+          evidence: "plan response contains no journey by public transport",
+        },
+      });
+      expect(hopeless.query("/plan")).toHaveLength(5);
+    });
+
+    it("fails when the timetable has no departures ahead", async () => {
+      expect(await setup(() => []).run()).toMatchObject({
+        ok: false,
+        failure: { name: "departures", evidence: "found no departures ahead in the timetable" },
+      });
+    });
+
+    it("fails with the server's answer when it never lists departures", async () => {
+      const { run, query } = setup(() => "refused");
+      expect(await run()).toMatchObject({
+        ok: false,
+        failure: { name: "departures", evidence: "HTTP 422" },
+      });
+      expect(query("/stoptimes")).toHaveLength(16);
+    });
+
+    it("does not take a server error for a circle that is too wide", async () => {
+      const { run, query } = setup((radius) => (radius > 1_000 ? "unavailable" : []));
+      expect(await run()).toMatchObject({
+        ok: false,
+        failure: { name: "departures", evidence: "HTTP 503" },
+      });
+      expect(query("/stoptimes")).toHaveLength(2);
+    });
+  });
 });

@@ -4,8 +4,8 @@
   "dataSources": {
     "otp": {
       "purpose": "Reisen über den vom Betreiber ausgewählten OpenTripPlanner-Server planen.",
-      "dataSent": "Start- und Zielkoordinaten, Uhrzeit, Datum, Reisemodus, Anzahl der Reiserouten, optionales Ankunftszeit-Flag",
-      "dataReceived": "Reiserouten mit Dauer, Umsteigepunkten, Gehstrecke, Abschnitte mit Modus, Route, kodierter Polylinien-Geometrie, Zwischenhalten"
+      "dataSent": "Start- und Zielkoordinaten, Uhrzeit, Datum, Reisemodus, Anzahl der Reiserouten, optionales Ankunftszeit-Flag sowie Fahrt-ID und Betriebstag einer Fahrt, deren Halte angezeigt werden",
+      "dataReceived": "Reiserouten mit Dauer, Umsteigepunkten, Gehstrecke, Abschnitte mit Modus, Route, kodierter Polylinien-Geometrie, Zwischenhalten sowie die Halte einer Fahrt mit geplanten und aktuellen Zeiten und Gleisen"
     }
   }
 }

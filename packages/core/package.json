@@ -416,6 +416,7 @@
       "types": "./src/api/schema.ts",
       "default": "./src/api/schema.ts"
     },
+    "./account-sessions-sdk": "./src/api/account-sessions-sdk.ts",
     "./garage-sdk": "./src/api/garage-sdk.ts",
     "./sharing-sdk": "./src/api/sharing-sdk.ts",
     "./saved-places-sdk": {
@@ -445,6 +446,10 @@
     "./ops/release-helper-records": {
       "types": "./src/ops/release-helper-records.ts",
       "default": "./src/ops/release-helper-records.ts"
+    },
+    "./calendar-event": {
+      "types": "./src/calendar-event.ts",
+      "default": "./src/calendar-event.ts"
     },
     "./catalog-pins": {
       "types": "./src/catalog-pins/index.ts",

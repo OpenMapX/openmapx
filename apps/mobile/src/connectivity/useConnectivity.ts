@@ -1,5 +1,5 @@
+import type { ConnectivityState } from "@openmapx/navigation-session";
 import { useEffect, useState } from "react";
-import type { ConnectivityState } from "./ConnectivityDriver";
 import { NetInfoConnectivityDriver } from "./NetInfoConnectivityDriver";
 
 export interface ConnectivityReading {

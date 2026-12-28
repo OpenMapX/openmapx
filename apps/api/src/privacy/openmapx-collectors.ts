@@ -53,7 +53,11 @@ import {
   projectJourney,
 } from "../services/destination-projection.js";
 import { deriveOfflinePackagePrincipal } from "../services/offline-package-principal.js";
-import { projectPublicSnapshot, routeShareLabel } from "../services/share-links.js";
+import {
+  parseStoredSnapshot,
+  projectStoredSnapshotWithFacts,
+  routeShareLabel,
+} from "../services/share-links.js";
 import { ARCHIVE_SCHEMA_IDS, portableSchemaId } from "./archive-schema-ids.js";
 import { getSubjectDataRegistration, subjectDataCatalogue } from "./catalogue.js";
 import {
@@ -256,8 +260,38 @@ async function* projectedRows(
     portable?: boolean;
     policyCodes?: string[];
     map?: (row: ProjectedRow) => ProjectedRow | Promise<ProjectedRow>;
+    mapPage?: (rows: ProjectedRow[]) => ProjectedRow[] | Promise<ProjectedRow[]>;
   } = {},
 ): AsyncGenerator<ReturnType<typeof projectSubjectRecord>> {
+  if (options.mapPage) {
+    let page: ProjectedRow[] = [];
+    for await (const row of streamDrizzleRows(query, database)) {
+      page.push(row);
+      if (page.length >= PRIMARY_QUERY_PAGE_SIZE) {
+        const batch = page;
+        page = [];
+        for (const mapped of await options.mapPage(batch)) {
+          yield projectSubjectRecord(
+            category,
+            mapped,
+            options.portable ?? false,
+            options.policyCodes,
+          );
+        }
+      }
+    }
+    if (page.length > 0) {
+      for (const mapped of await options.mapPage(page)) {
+        yield projectSubjectRecord(
+          category,
+          mapped,
+          options.portable ?? false,
+          options.policyCodes,
+        );
+      }
+    }
+    return;
+  }
   for await (const row of streamDrizzleRows(query, database)) {
     yield projectSubjectRecord(
       category,
@@ -596,12 +630,19 @@ export async function* streamOpenMapxRegistrationRecords(
           .orderBy(asc(savedJourney.id)),
         {
           portable: true,
-          map: async (row) => {
-            const intent = savedCreateJourneySchema.shape.intent.safeParse(row.intent);
-            // Preserve unsupported data solely in the owner's portable archive.
-            if (!intent.success) return row;
-            const facts = await loadDestinationFacts([intent.data]);
-            return { ...row, intent: projectJourney(intent.data, facts, "private") };
+          mapPage: async (rows) => {
+            const parsed = rows.map((row) =>
+              savedCreateJourneySchema.shape.intent.safeParse(row.intent),
+            );
+            const validIntents = parsed.flatMap((intent) => (intent.success ? [intent.data] : []));
+            if (validIntents.length === 0) return rows;
+            const facts = await loadDestinationFacts(validIntents);
+            return rows.map((row, index) => {
+              const intent = parsed[index];
+              // Preserve unsupported data solely in the owner's portable archive.
+              if (!intent?.success) return row;
+              return { ...row, intent: projectJourney(intent.data, facts, "private") };
+            });
           },
         },
       );
@@ -737,20 +778,32 @@ export async function* streamOpenMapxRegistrationRecords(
         {
           portable: true,
           policyCodes: ["share-token-redacted", "foreign-content-redacted"],
-          map: async ({ snapshot, targetId, ...row }) => {
-            const projected =
+          mapPage: async (rows) => {
+            const parsed = rows.map((row) =>
               typeof row.targetType === "string" && typeof row.snapshotVersion === "number"
-                ? await projectPublicSnapshot(row.targetType, row.snapshotVersion, snapshot)
-                : null;
-            return {
-              ...row,
-              ...(row.targetType === "route" && {
-                label: projected?.targetType === "route" ? routeShareLabel(projected.route) : null,
-              }),
-              targetIdDigest: pseudonymousIdentifier(targetId),
-              snapshot:
-                projected?.targetType === "route" ? projected.route : (projected?.list ?? null),
-            };
+                ? parseStoredSnapshot(row.targetType, row.snapshotVersion, row.snapshot)
+                : null,
+            );
+            const hasParsed = parsed.some((stored) => stored !== null);
+            const routeSnapshots = parsed.flatMap((stored) =>
+              stored?.targetType === "route" ? [stored.route] : [],
+            );
+            const facts = hasParsed ? await loadDestinationFacts(routeSnapshots) : null;
+            return rows.map(({ snapshot: _snapshot, targetId, ...row }, index) => {
+              const stored = parsed[index];
+              const projected =
+                stored && facts ? projectStoredSnapshotWithFacts(stored, facts) : null;
+              return {
+                ...row,
+                ...(row.targetType === "route" && {
+                  label:
+                    projected?.targetType === "route" ? routeShareLabel(projected.route) : null,
+                }),
+                targetIdDigest: pseudonymousIdentifier(targetId),
+                snapshot:
+                  projected?.targetType === "route" ? projected.route : (projected?.list ?? null),
+              };
+            });
           },
         },
       );

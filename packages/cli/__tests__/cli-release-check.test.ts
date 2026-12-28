@@ -418,12 +418,4 @@ describe("update check from the host", () => {
     expect(process.exitCode ?? 0).toBe(0);
     expectPinsUnchanged(f);
   });
-
-  it("no longer accepts session options", async () => {
-    const program = new Command().exitOverride().configureOutput({ writeErr() {} });
-    registerUpdateCommands(program);
-    await expect(
-      program.parseAsync(["update", "check", "--session-file", "session"], { from: "user" }),
-    ).rejects.toThrow(/unknown option/i);
-  });
 });

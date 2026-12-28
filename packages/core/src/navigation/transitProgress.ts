@@ -1,19 +1,18 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
-import {
-  asRouteMatcher,
-  type PreparedRouteMatcher,
-  prepareRouteMatcher,
-  type RouteMatcherInput,
-  snapPreparedRoute,
-} from "./routeMatcher";
+import { type PreparedRouteMatcher, prepareRouteMatcher } from "./routeMatcher";
 
 export type TransitPhase = "walking" | "waiting-to-board" | "riding" | "transferring" | "arrived";
 
 export interface TransitProgress {
   currentLegIndex: number;
   confidence?: "gps" | "uncertain" | "stale";
+  /**
+   * Whether the last position was close to where the rider gets off. Missing in
+   * the snapshots of apps from before this field.
+   */
+  approachingAlight?: boolean;
   stopCursor?: number;
   currentWalkStepIndex?: number;
   walkRevision?: number;
@@ -73,52 +72,31 @@ export function prepareTransitProgress(itinerary: TripItinerary): PreparedTransi
   return { itinerary, legs };
 }
 
-/**
- * Given the current leg polyline, its ordered stop list, and the snapped
- * position, work out the next stop and how many stops remain until alighting.
- * Each stop and the snapped point are projected onto the leg geometry to get a
- * comparable along-line distance, which is robust to GPS jitter and to stops
- * that aren't exactly on the polyline. The whole stop list shares the leg's
- * prepared index — the caller's, when it holds one across progress renders.
- */
-export function stopsUntilAlight(
-  leg: RouteMatcherInput,
-  stops: { lat: number; lng: number; name: string }[],
-  snapped: LngLat,
-): { nextStopIndex: number; stopsRemaining: number; nextStopName: string | null } {
-  const matcher = asRouteMatcher(leg);
-  if (matcher.geometry.length < 2 || stops.length === 0) {
-    return { nextStopIndex: -1, stopsRemaining: 0, nextStopName: null };
-  }
-
-  const snappedAlong = snapPreparedRoute(matcher, snapped).alongMeters;
-  const stopAlong = stops.map((s) => snapPreparedRoute(matcher, [s.lng, s.lat]).alongMeters);
-
-  // The next stop is the first stop strictly ahead of the snapped position.
-  const nextStopIndex = stopAlong.findIndex((along) => along > snappedAlong);
-  const nextStop = stops[nextStopIndex];
-
-  // Past the last stop (or at the alight stop) — nothing remaining.
-  if (!nextStop) {
-    return { nextStopIndex: -1, stopsRemaining: 0, nextStopName: null };
-  }
-
-  const stopsRemaining = stops.length - nextStopIndex;
-  return { nextStopIndex, stopsRemaining, nextStopName: nextStop.name };
-}
+/** How close (m) to its last stop a ride counts as approaching it. */
+const APPROACH_METERS = 1_000;
 
 /** A nonstop ride can have one stop remaining for hours; counting alone is not an approach. */
 export function isApproachingTransitAlight(
   stops: readonly { lat: number; lng: number }[],
   cursor: number,
-  position: LngLat | undefined,
+  position: LngLat,
 ): boolean {
   const target = stops.at(-1);
   return (
     !!target &&
     stops.length >= 2 &&
     cursor >= stops.length - 1 &&
-    !!position &&
-    haversineDistance(position, [target.lng, target.lat]) <= 1000
+    haversineDistance(position, [target.lng, target.lat]) <= APPROACH_METERS
   );
+}
+
+/**
+ * Whether a ride is on the last stretch of its line. Without a stop list nothing else
+ * tells its end from a place where the line passes close by the last stop.
+ */
+export function isOnLastStretch(
+  { lengthMeters }: PreparedTransitLeg,
+  alongMeters: number,
+): boolean {
+  return lengthMeters - alongMeters <= Math.min(APPROACH_METERS, lengthMeters / 2);
 }

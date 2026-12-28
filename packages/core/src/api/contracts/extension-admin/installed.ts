@@ -32,6 +32,11 @@ export const adminExtensionInstalledSchema = z.strictObject({
   // the catalog could not be read.
   critical: adminExtensionCriticalAdvisorySchema.nullable(),
   enabled: z.boolean(),
+  /**
+   * This release cannot run it. Nothing disables it for that: while it is
+   * enabled, its integrations are not loaded and its services keep running.
+   */
+  incompatible: z.boolean(),
   /** Local incompatibility or a manual disable. A critical advisory is reported separately. */
   disabledReason: z.enum(EXTENSION_DISABLED_REASONS).nullable(),
   /** The key of the feed's critical advisory that covers the installed version. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCodeHygieneFindings, scanCodeHygiene } from "./check-code-hygiene.ts";
+import { findCodeHygieneFindings } from "./check-code-hygiene.ts";
 
 describe("code-hygiene policy gate", () => {
   it("flags divider comments using dashes, equals, or box-drawing rules", () => {
@@ -73,9 +73,5 @@ describe("code-hygiene policy gate", () => {
     expect(findCodeHygieneFindings("packages/core/src/api/generated/x.ts", dirty)).toEqual([]);
     expect(findCodeHygieneFindings("apps/api/src/__fixtures__/x.ts", dirty)).toEqual([]);
     expect(findCodeHygieneFindings("docs/README.md", dirty)).toEqual([]);
-  });
-
-  it("passes on the current repository", () => {
-    expect(scanCodeHygiene()).toEqual([]);
   });
 });

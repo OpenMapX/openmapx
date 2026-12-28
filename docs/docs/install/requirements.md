@@ -19,7 +19,7 @@ stat -c '%g' /var/run/docker.sock
 
 You should see a Docker server version, a Compose version and the socket's numeric group ID. The launcher refuses remote Docker contexts. Use only a trusted account with Docker access. Anyone with control of the Docker daemon can change the host.
 
-- Keep one stack per Docker daemon. Container names are fixed. Run one primary API process per database so that admin jobs, scheduled tasks and recovery of interrupted jobs have a single owner. An additional API process on the same database must set `OPENMAPX_API_SERVE_ONLY=1`. It then only serves requests, and the jobs its requests start run in the primary. Each process keeps its own rate limits, live job progress comes from the primary only, and an integration reload applies only to the process that runs it.
+- Keep one stack per Docker daemon. Container names are fixed. Run one primary API process per database so that admin jobs, scheduled tasks and recovery of interrupted jobs have a single owner. An additional API process on the same database must set `OPENMAPX_API_SERVE_ONLY=1`. It then only serves requests, and the jobs its requests start run in the primary. Each process keeps its own rate limits, live job progress comes from the primary only, and an integration reload applies only to the process that runs it. Send requests under `/api/shares/` to the primary, because only the primary knows the [arrivals that people share](../features/directions.md#share-your-arrival).
 - Choose a private, absolute directory with a simple path such as `/srv/openmapx`. Avoid whitespace and shell punctuation. The launcher mounts the instance at the same path inside its container, so avoid system directories, `/app` and `/home/node`.
 - Only the deployment account should be able to write the directory. `openmapx init` refuses root ownership and sets `UID` and `GID` in `infra/docker/.env`. If you created the layout by hand, check ownership and run `chmod go-w . infra infra/docker infra/docker/secrets` from the instance directory before rendering. These directories protect the keys used to authorize host operations.
 
@@ -33,7 +33,7 @@ Allow outbound access to container registries and to the [data providers you cho
 
 The default stack serves the application without a local routing engine, geocoder, tile server or transit planner. Data Manager has an 8 GiB limit. With the optional 4 GiB Transitous runner, the limits for the default services plus the runner total about 18 GiB, before counting MOTIS itself. Those limits are ceilings. Idle usage can be lower, and the repository provides no measured minimum RAM for a given workload.
 
-Use local SSD or NVMe storage with Unix permissions. Allow space for the database, attachments, logs and backups. For local processing, budget for raw downloads, converted formats, the active index, a complete replacement, temporary build files and retained rollback copies. Keep `infra/docker/data/` on one filesystem so producers and consumers can share files through hardlinks.
+Use local SSD or NVMe storage with Unix permissions. The filesystems holding instance state and backups must support hard links so that only one writer can acquire a lock. Allow space for the database, attachments, logs and backups. For local processing, budget for raw downloads, converted formats, the active index, a complete replacement, temporary build files and retained rollback copies. Keep `infra/docker/data/` on one filesystem so producers and consumers can share files through hardlinks.
 
 ### Engine sizing
 

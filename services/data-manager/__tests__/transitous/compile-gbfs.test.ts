@@ -248,6 +248,70 @@ describe("bounded GBFS candidate validation", () => {
     }
   });
 
+  it("checks a failed system again on the next run and reuses a passed one", async () => {
+    lookupMock.mockResolvedValue(PUBLIC);
+    tmp = mkdtempSync(join(tmpdir(), "openmapx-compile-gbfs-"));
+    const dataDir = join(tmp, "data");
+    const catalogDir = join(dataDir, ".transitous-catalog");
+    mkdirSync(join(catalogDir, "feeds"), { recursive: true });
+    const csv =
+      "Country Code,Name,Location,System ID,URL,Auto-Discovery URL,Supported Versions,Authentication Info URL\nDE,Demo,Berlin,demo,https://example.test,https://example.test/gbfs.json,2.3,\n";
+    const commit = "b".repeat(40);
+    let online = false;
+    const systemRequests: string[] = [];
+    globalThis.fetch = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (new URL(url).hostname === "raw.githubusercontent.com") return new Response(csv);
+      systemRequests.push(url);
+      if (!online) throw new TypeError("fetch failed");
+      return url.endsWith("gbfs.json")
+        ? json({
+            version: "3.0",
+            data: { feeds: [{ name: "vehicle_status", url: "https://example.test/vehicles" }] },
+          })
+        : json({ data: { vehicles: [] } });
+    }) as typeof fetch;
+    process.env.MOTIS_GBFS_CATALOG_ENABLED = "true";
+    const compile = async () => {
+      rmSync(join(catalogDir, "feeds", "de.json"), { force: true });
+      systemRequests.length = 0;
+      const ctx = buildJobContext({
+        dataDir,
+        countries: ["de"],
+        source: "build",
+        store: new StateStore(dataDir),
+      });
+      ctx.state.catalogDir = catalogDir;
+      ctx.state.catalogPins = createCatalogPinSet(
+        {
+          ref: `main@${"a".repeat(40)}`,
+          submodules: {},
+          lockedAt: "2026-01-01T00:00:00Z",
+          lockedBy: "fixture",
+        },
+        {
+          schemaVersion: 1,
+          source: "mobilitydata-gbfs",
+          commit,
+          url: `https://raw.githubusercontent.com/MobilityData/gbfs/${commit}/systems.csv`,
+          sha256: createHash("sha256").update(csv).digest("hex"),
+          lockedAt: "2026-01-01T00:00:00Z",
+          lockedBy: "test",
+        },
+      );
+      return run(ctx);
+    };
+
+    expect((await compile()).status).toBe("failed");
+
+    online = true;
+    expect(await compile()).toMatchObject({ status: "succeeded" });
+    expect(systemRequests).not.toEqual([]);
+
+    expect(await compile()).toMatchObject({ status: "succeeded" });
+    expect(systemRequests).toEqual([]);
+  });
+
   it.each(["build", "mirror"] as const)(
     "injects the same pinned, verified additions in %s mode",
     async (source) => {

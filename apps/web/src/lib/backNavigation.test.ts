@@ -126,6 +126,45 @@ describe("writeNavigation", () => {
     expect(location()).toBe("/elsewhere");
   });
 
+  it("does not reopen a list that was closed after a place opened from it", async () => {
+    mountApp();
+    navigate("/?map=1");
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:x");
+    navigate("/?map=1&p=results");
+    navigate("/?map=1");
+
+    await back();
+    expect(shown).toEqual([]);
+    expect(location()).toBe("/elsewhere");
+  });
+
+  it("reopens none of several lists closed one after the other", async () => {
+    mountApp();
+    navigate("/?map=1");
+    navigate("/?map=1&p=category:a");
+    navigate("/?map=1&p=category:a/place:x");
+    navigate("/?map=1&p=category:a");
+    navigate("/?map=1&p=category:b");
+    navigate("/?map=1&p=category:b/place:y");
+    navigate("/?map=1&p=category:b");
+    navigate("/?map=1");
+
+    await back();
+    expect(shown).toEqual([]);
+    expect(location()).toBe("/elsewhere");
+  });
+
+  it("returns to the place that another panel was opened over and closed again", async () => {
+    mountApp();
+    navigate("/?map=1&p=place:x");
+    navigate("/?map=1&p=saved");
+    navigate("/?map=1");
+
+    await back();
+    expect(shown).toEqual(["place:x"]);
+  });
+
   it("reuses a closed surface's entry for the next one instead of stacking", () => {
     navigate("/?map=1");
     navigate("/?map=1&p=place:x");
@@ -180,6 +219,109 @@ describe("openBackLayer", () => {
     await back();
     expect(shown).toEqual([]);
     expect(location()).toBe("/?map=1");
+  });
+
+  it("does not reopen a surface closed after a layer over it", async () => {
+    mountApp();
+    navigate("/?map=1");
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:x");
+    const board = openBackLayer(vi.fn());
+    const trip = openBackLayer(vi.fn());
+    trip.release();
+    board.release();
+    navigate("/?map=2&p=results");
+    expect(depth()).toBe(4);
+
+    await back();
+    expect(shown).toEqual([]);
+    expect(location()).toBe("/?map=1");
+  });
+
+  it("returns from the next surface to what was shown when it opened", async () => {
+    mountApp();
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:x");
+    openBackLayer(vi.fn()).release();
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:y");
+    const onBack = vi.fn();
+    openBackLayer(onBack);
+
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(shown).toEqual(["results", "place:y"]);
+    await back();
+    expect(shown).toEqual(["results"]);
+    expect(location()).toBe("/?map=1&p=results");
+  });
+
+  it("does not return to the sibling a surface was switched from", async () => {
+    mountApp();
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:x");
+    openBackLayer(vi.fn()).release();
+    navigate("/?map=1&p=results/place:y");
+
+    await back();
+    expect(shown).toEqual(["results"]);
+  });
+
+  it("never names a closed surface in the URL of an entry it passes over", async () => {
+    mountApp();
+    navigate("/?map=1&p=place:x");
+    openBackLayer(vi.fn()).release();
+    navigate("/?map=1");
+    const passed: string[] = [];
+    subscribeHistoryRestore(() => {
+      passed.push(location());
+      return false;
+    });
+
+    await back();
+    expect(passed).toEqual(["/?map=1", "/"]);
+  });
+
+  it("does not reopen a closed surface when Back also closes a menu", async () => {
+    mountApp();
+    navigate("/?map=1&p=results");
+    navigate("/?map=1&p=results/place:x");
+    openBackLayer(vi.fn()).release();
+    navigate("/?map=1&p=results");
+    const menu = vi.fn();
+    openBackLayer(menu);
+
+    // Long-pressing Back offers the entry two further down.
+    window.history.go(-2);
+    await settleHistory();
+    expect(menu).toHaveBeenCalledTimes(1);
+    expect(shown).toEqual(["results"]);
+  });
+
+  it("returns to what took the place of a closed surface beneath", async () => {
+    mountApp();
+    navigate("/?map=1&p=place:x");
+    openBackLayer(vi.fn());
+    await back();
+    navigate("/?map=1&p=place:y");
+    window.history.forward();
+    await settleHistory();
+    expect(shown).toEqual(["place:x"]);
+    navigate("/?map=1");
+
+    await back();
+    expect(shown).toEqual(["place:y"]);
+  });
+
+  it("gives a surface opened after switching to a sibling an entry above it", async () => {
+    mountApp();
+    navigate("/?map=1&p=place:x");
+    openBackLayer(vi.fn()).release();
+    navigate("/?map=1&p=place:y");
+    navigate("/?map=1&p=saved");
+
+    await back();
+    expect(shown).toEqual(["place:y"]);
   });
 
   it("reuses a closed layer's entry for the next layer", () => {

@@ -37,6 +37,13 @@ export async function listReceivedListsRequest<T>(
 ): Promise<T> {
   return listReceivedListsBound<T>(url, options);
 }
+const recordTripProgressBound = bindSharingOperation("recordTripProgress");
+export async function recordTripProgressRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return recordTripProgressBound<T>(url, options);
+}
 const resolvePublicShareBound = bindSharingOperation("resolvePublicShare");
 export async function resolvePublicShareRequest<T>(
   url: string,
@@ -64,4 +71,18 @@ export async function rotateShareTokenRequest<T>(
   options?: OperationRequestOptions,
 ): Promise<T> {
   return rotateShareTokenBound<T>(url, options);
+}
+const shareTripBound = bindSharingOperation("shareTrip");
+export async function shareTripRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return shareTripBound<T>(url, options);
+}
+const stopSharingTripBound = bindSharingOperation("stopSharingTrip");
+export async function stopSharingTripRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return stopSharingTripBound<T>(url, options);
 }

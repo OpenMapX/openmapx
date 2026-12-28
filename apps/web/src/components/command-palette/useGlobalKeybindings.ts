@@ -12,11 +12,16 @@ import {
   PANEL,
   useCommandPaletteStore,
   useDirectionsStore,
+  useMapClickStore,
   useMenuStore,
+  useNavigationStore,
   useSidebarStore,
 } from "@openmapx/core";
 import { useEffect, useRef } from "react";
+import { leaveDetailView } from "@/components/panels/detailViews";
 import { clientLog } from "@/lib/clientLog";
+import { closePlaceSelection } from "@/lib/closeSurfaces";
+import { isAnyMapToolActive } from "@/lib/mapTools";
 import { createManagedTimeout } from "@/lib/timers";
 import { SEARCH_INPUT_ID } from "./constants";
 
@@ -69,16 +74,17 @@ export function useGlobalKeybindings(opts: Options) {
 
   // listener uses refs intentionally
   useEffect(() => {
-    if (isMobileLike()) return;
-
+    const shortcutsEnabled = !isMobileLike();
     const timer = createManagedTimeout();
     const clearBuffer = () => {
       buffer.current = [];
       timer.cancel();
     };
 
-    const handleEsc = () => {
-      // Stack: palette → shortcuts dialog → sidebar → directions store → menu → blur
+    const handleEsc = (target: EventTarget | null) => {
+      // One step at a time: palette → shortcuts dialog → map tool → pin card →
+      // place card → sidebar → directions store → menu → blur. The two panels
+      // leave an open detail view before they close.
       const palette = useCommandPaletteStore.getState();
       if (palette.isOpen) {
         palette.close();
@@ -90,13 +96,29 @@ export function useGlobalKeybindings(opts: Options) {
         // (we explicitly do NOT preventDefault for that case).
         return false;
       }
+      // A running map tool handles the key itself, except while the user types.
+      if (isAnyMapToolActive() && !isTypingTarget(target)) return false;
+      const mapClick = useMapClickStore.getState();
+      if (mapClick.clickedLngLat) {
+        mapClick.setClickedLngLat(null);
+        return true;
+      }
+      // Navigation hides the sidebar but not a place card; a collapsed sidebar
+      // hides its card too.
+      const navigating = useNavigationStore.getState().status !== "idle";
       const sidebar = useSidebarStore.getState();
-      if (sidebar.activeSidebarId) {
-        sidebar.closeSidebar();
+      if (sidebar.activeDetailId && (navigating || !sidebar.collapsed)) {
+        if (!leaveDetailView("detail")) closePlaceSelection();
+        return true;
+      }
+      if (sidebar.activeSidebarId && !navigating) {
+        if (!sidebar.collapsed && leaveDetailView("sidebar")) return true;
+        if (sidebar.activeSidebarId === PANEL.PLACE) closePlaceSelection();
+        else sidebar.closeSidebar();
         return true;
       }
       const directions = useDirectionsStore.getState();
-      if (directions.isOpen) {
+      if (directions.isOpen && !navigating) {
         directions.close();
         return true;
       }
@@ -117,11 +139,12 @@ export function useGlobalKeybindings(opts: Options) {
       // the focus already used it
       if (event.key === "Escape") {
         if (event.defaultPrevented) return;
-        const handled = handleEsc();
+        const handled = handleEsc(event.target);
         if (handled) event.preventDefault();
         clearBuffer();
         return;
       }
+      if (!shortcutsEnabled) return;
 
       // 2. Cmd+K — handle from anywhere, even inputs
       if (matchChord(event, PALETTE_TOGGLE_CHORD)) {

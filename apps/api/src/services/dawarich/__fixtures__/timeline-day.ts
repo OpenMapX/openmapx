@@ -40,7 +40,6 @@ export const timelineDayFixture: DawarichTimelineDay = {
     time_moving_minutes: 42,
     time_stationary_minutes: 25,
   },
-  bounds: { sw_lng: 12.3, sw_lat: 45.6, ne_lng: 12.5, ne_lat: 45.8 },
   entries: [visitEntryFixture, journeyEntryFixture],
 };
 

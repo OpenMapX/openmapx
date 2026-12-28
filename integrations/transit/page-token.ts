@@ -2,7 +2,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { TransitPlanner } from "./orchestrator.js";
 
 const TOKEN_VERSION = 1;
-const TOKEN_TTL_SECONDS = 15 * 60;
+/** A list of connections can stay open for hours before someone asks for more. */
+const TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
 export interface TransitPageTokenPayload {
   v: 1;

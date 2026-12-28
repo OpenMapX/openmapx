@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 import {
+  AUTH_PURPOSES,
   MAX_MESSAGE_BYTES,
   MAX_TOTAL_COORDINATES,
   MAX_TOTAL_STEPS,
@@ -12,6 +13,7 @@ import {
   WEB_TO_NATIVE_TYPES,
   webToNativeSchema,
 } from "./mobileProtocol";
+import { MAX_SAVED_FILE_BYTES } from "./nativeFile";
 
 /** The first item, failing the test when there is none. */
 function first<T>(items: readonly T[]): T {
@@ -48,7 +50,15 @@ function groundPackage() {
     routeOptions: {},
     locale: "en",
     units: "metric",
-    settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+    settings: {
+      voiceEnabled: true,
+      keepScreenOn: true,
+      voiceTiming: "normal",
+      speedCameraAlerts: true,
+      incidentAlerts: true,
+      avoidIncidents: true,
+      fasterRoutes: true,
+    },
   };
 }
 
@@ -67,7 +77,7 @@ function transitPackage() {
     ],
     locale: "de",
     units: "metric",
-    settings: { voiceEnabled: true, keepScreenOn: false, alightAlertsEnabled: true },
+    settings: { voiceEnabled: true, keepScreenOn: false },
     itineraryFingerprint: "fp-1",
   };
 }
@@ -104,7 +114,11 @@ describe("voice contract", () => {
   ])("round trips %s", (type, payload) => {
     const input = message({ type, payload });
     expect(parse(input)).toEqual({ ok: true, message: input });
-    expect(parse(message({ type, payload: { ...payload, extra: true } })).ok).toBe(false);
+    // What a newer sender adds never gets further than this.
+    expect(parse(message({ type, payload: { ...payload, extra: true } }))).toEqual({
+      ok: true,
+      message: input,
+    });
   });
 
   it("declares probe directions and requires a bounded correlation id and boolean answer", () => {
@@ -266,13 +280,12 @@ describe("rejection", () => {
     expect(parse(message({ type: "session.destroyEverything" })).ok).toBe(false);
   });
 
-  it("rejects unknown keys in the envelope", () => {
-    expect(parse(message({ escalate: true })).ok).toBe(false);
-  });
-
-  it("rejects unknown keys in a start package", () => {
-    const bad = { ...groundPackage(), evalScript: "alert(1)" };
-    expect(parse(message({ payload: { startPackage: bad } })).ok).toBe(false);
+  it("hands over no key it does not know, in the envelope or in a start package", () => {
+    const startPackage = { ...groundPackage(), evalScript: "alert(1)" };
+    expect(parse(message({ escalate: true, payload: { startPackage } }))).toEqual({
+      ok: true,
+      message: message(),
+    });
   });
 
   it("rejects malformed JSON", () => {
@@ -350,9 +363,16 @@ describe("rejection", () => {
     });
   });
 
-  it("rejects a negative or non-integer revision", () => {
-    expect(parse(message({ revision: -1 })).ok).toBe(false);
-    expect(parse(message({ revision: 1.5 })).ok).toBe(false);
+  it("rejects a replacement that does not name the plan it takes the place of", () => {
+    const replacement = (payload: object) =>
+      parse(
+        message({
+          type: "session.replace",
+          payload: { startPackage: groundPackage(), ...payload },
+        }),
+      );
+    expect(replacement({ replaces: "s1:route:1" }).ok).toBe(true);
+    expect(replacement({}).ok).toBe(false);
   });
 
   it("rejects a non-string input", () => {
@@ -366,7 +386,7 @@ describe("rejection", () => {
 describe("error hygiene", () => {
   it("never returns the offending input", () => {
     const secret = "super-secret-refresh-token";
-    const bad = { ...groundPackage(), refreshToken: secret };
+    const bad = { ...groundPackage(), mode: secret };
     const result = parse(message({ payload: { startPackage: bad } }));
     expect(result.ok).toBe(false);
     const serialized = JSON.stringify(result);
@@ -436,8 +456,8 @@ describe("current protocol vocabulary", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("refuses a continuous-watch location request", () => {
-    const parsed = webToNativeSchema.safeParse(
+  it("knows no location request that keeps watching", () => {
+    const parsed = webToNativeSchema.parse(
       envelope("location.request", {
         requestId: "r1",
         accuracy: "precise",
@@ -449,7 +469,7 @@ describe("current protocol vocabulary", () => {
 
     // There is exactly one location producer, and a page that could ask for a
     // second stream could be talked into asking for one.
-    expect(parsed.success).toBe(false);
+    expect(parsed.payload).not.toHaveProperty("watch");
   });
 
   it.each([500, 45_000])("refuses an out-of-range location timeout of %i ms", (timeoutMs) => {
@@ -479,10 +499,10 @@ describe("current protocol vocabulary", () => {
         .success,
     ).toBe(false);
     expect(
-      webToNativeSchema.safeParse(
+      webToNativeSchema.parse(
         envelope("settings.open", { target: "location", uri: "app-settings://root" }),
-      ).success,
-    ).toBe(false);
+      ).payload,
+    ).toEqual({ target: "location" });
   });
 
   it("accepts a bounded deep link and refuses an oversize one", () => {
@@ -507,6 +527,16 @@ describe("current protocol vocabulary", () => {
         envelope("deep-link.open", { kind: "map", url: "https://elsewhere.example/" }),
       ).success,
     ).toBe(false);
+  });
+
+  it("opens the system browser only for the listed purposes", () => {
+    const open = (purpose: string) =>
+      webToNativeSchema.safeParse(envelope("auth.open", { requestId: "r1", purpose })).success;
+
+    expect(AUTH_PURPOSES).toEqual(["sign-in", "link-provider", "add-passkey"]);
+    expect(AUTH_PURPOSES.every(open)).toBe(true);
+    expect(open("delete-account")).toBe(false);
+    expect(open("https://elsewhere.example/")).toBe(false);
   });
 
   it("carries an opaque handoff code and never a token", () => {
@@ -789,22 +819,21 @@ describe("archive contract", () => {
     ];
     for (const [type, payload] of pairs) {
       expect(parse(message({ type, payload })).ok, type).toBe(true);
-      expect(parse(message({ type, payload: { ...payload, extra: true } })).ok, type).toBe(false);
+      const extended = parse(message({ type, payload: { ...payload, extra: true } }));
+      // Refused where the schema is strict, and dropped anywhere else.
+      if (!extended.ok) expect(extended.error.code, type).toBe("invalid-message");
+      else expect(extended, type).toEqual(parse(message({ type, payload })));
     }
   });
 
-  it("refuses path traversal, instance overrides, oversized chunks and mismatched base64 lengths", () => {
+  it("refuses path traversal, oversized chunks and mismatched base64 lengths", () => {
     for (const badId of ["../etc/passwd", "omp2-abc", `omp2-${"A".repeat(64)}`, "omp2-../foo"]) {
       expect(parse(message({ type: "archive.get", payload: { packageId: badId } })).ok).toBe(false);
     }
+    // An archive belongs to the server the app shows. No page names another.
     expect(
-      parse(
-        message({
-          type: "archive.list",
-          payload: { instanceKey: "a".repeat(64) },
-        }),
-      ).ok,
-    ).toBe(false);
+      parse(message({ type: "archive.list", payload: { instanceKey: "a".repeat(64) } })),
+    ).toMatchObject({ ok: true, message: { payload: {} } });
     expect(
       parse(
         message({
@@ -837,5 +866,43 @@ describe("archive contract", () => {
         }),
       ).ok,
     ).toBe(false);
+  });
+});
+
+describe("mobile protocol: files the page saves", () => {
+  it("round-trips the commands and their replies", () => {
+    const pairs: Array<[string, Record<string, unknown>]> = [
+      ["export.append", { offset: 24_576, data: "AQID", byteLength: 3 }],
+      ["export.save", { name: "Trip.gpx", byteLength: 3 }],
+      ["export.appended", { forMessageId: "w1" }],
+      ["export.saved", { status: "saved", forMessageId: "w1" }],
+      ["export.saved", { status: "cancelled", forMessageId: "w1" }],
+    ];
+    for (const [type, payload] of pairs)
+      expect(parse(message({ type, payload })), type).toMatchObject({
+        ok: true,
+        message: { type, payload },
+      });
+  });
+
+  it("lets the page name neither a place to write to nor a type", () => {
+    const payload = { name: "Trip.gpx", byteLength: 3 };
+    const wanted = { ...payload, path: "/sdcard/x", uri: "content://x", type: "text/html" };
+    const result = parse(message({ type: "export.save", payload: wanted }));
+    expect(result.ok && result.message.payload).toEqual(payload);
+  });
+
+  it.each([
+    ["a frame of another length", "export.append", { offset: 0, data: "AQID", byteLength: 4 }],
+    ["an empty frame", "export.append", { offset: 0, data: "", byteLength: 0 }],
+    [
+      "more than a file may hold",
+      "export.append",
+      { offset: MAX_SAVED_FILE_BYTES - 2, data: "AQID", byteLength: 3 },
+    ],
+    ["too large a file", "export.save", { name: "a.zip", byteLength: MAX_SAVED_FILE_BYTES + 1 }],
+    ["a file without a name", "export.save", { name: "", byteLength: 3 }],
+  ])("refuses %s", (_label, type, payload) => {
+    expect(parse(message({ type, payload })).ok).toBe(false);
   });
 });

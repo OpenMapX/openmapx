@@ -20,6 +20,7 @@ import {
   MotisServingTimeout,
   readMotisSlotState,
   requestMotisSlot,
+  settleMotisSlots,
 } from "../../src/jobs/transitous/slot-state.js";
 
 let root: string | undefined;
@@ -95,6 +96,40 @@ describe("MOTIS two-slot state", () => {
     const reopened = ensureMotisSlotLayout(dirname(layout.root));
     expect(aliasSlot(reopened, "live")).toBe("A");
     expect(aliasSlot(reopened, "staging")).toBeNull();
+  });
+
+  it("puts MOTIS back on the recorded slot after a job died and waits for both wrappers", () => {
+    const layout = fixture(),
+      dataDir = dirname(layout.root);
+    const report = (role: "live" | "staging", slot: string, request: string, phase: string) =>
+      writeFileSync(
+        join(layout.root, `serving-${role}.json`),
+        JSON.stringify({ version: 1, role, slot, request, phase, at: "2026-07-15T12:00:00Z" }),
+      );
+    const requested = (role: "live" | "staging") =>
+      readFileSync(join(layout.root, `restart-${role}.request`), "utf-8").trim();
+    // MOTIS never ran here, so nothing can be left of it.
+    expect(settleMotisSlots(dataDir)).toEqual([]);
+
+    // The job died after both containers took up the other slot.
+    requestMotisSlot(layout, "staging", "B", "import-1");
+    report("staging", "B", "import-1", "importing");
+    requestMotisSlot(layout, "live", "B", "swap-1");
+    report("live", "B", "swap-1", "importing");
+    expect(settleMotisSlots(dataDir)).toEqual(["live", "staging"]);
+    expect(aliasSlot(layout, "live")).toBe("A");
+    expect(aliasSlot(layout, "staging")).toBeNull();
+    // Reports about the dead job's requests confirm nothing, and a repeated
+    // attempt waits for the same requests.
+    const [live, staging] = [requested("live"), requested("staging")];
+    report("staging", "", "import-1", "waiting");
+    report("live", "A", "swap-1", "serving");
+    expect(settleMotisSlots(dataDir)).toEqual(["live", "staging"]);
+    expect([requested("live"), requested("staging")]).toEqual([live, staging]);
+    report("staging", "", staging, "waiting");
+    expect(settleMotisSlots(dataDir)).toEqual(["live"]);
+    report("live", "A", live, "importing");
+    expect(settleMotisSlots(dataDir)).toEqual([]);
   });
 
   it("counts only a wrapper report naming the request and the slot", async () => {

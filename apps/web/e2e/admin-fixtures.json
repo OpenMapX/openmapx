@@ -44,7 +44,7 @@
     },
     "users": {
       "total": 128,
-      "active24h": 17,
+      "activeSessions": 17,
       "banned": 2
     },
     "integrations": {
@@ -541,6 +541,7 @@
         "latestVersion": "1.2.0",
         "critical": null,
         "enabled": true,
+        "incompatible": false,
         "disabledReason": null,
         "advisoryKey": null,
         "pendingErasures": 0,

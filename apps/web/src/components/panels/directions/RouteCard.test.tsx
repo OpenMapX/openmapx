@@ -1,5 +1,5 @@
 import type { PersonalVehicle, RoadConditionRouteImpact, Route, RouteImpact } from "@openmapx/core";
-import { setNavigationAuthority, useDirectionsStore, useNavigationStore } from "@openmapx/core";
+import { useDirectionsStore, useNavigationStore } from "@openmapx/core";
 import { de, en } from "@openmapx/i18n";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,6 +13,7 @@ import {
   waitForNativeShellNegotiated,
 } from "@/test/nativeShell";
 import { resolvedStyle } from "@/test/resolvedStyle";
+import { sentToPageTrip } from "@/test/trips";
 import { RouteCard } from "./RouteCard";
 
 // Pin the viewer's zone so the arrival offset assertions do not depend on the
@@ -25,6 +26,10 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     viewerTimeZone: () => "Europe/Berlin",
   };
 });
+
+vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
+  (await import("@/test/trips")).mockPageTripChannel(),
+);
 
 // The traffic note names engines from the capabilities query, which these cards do not mount.
 vi.mock("@/lib/useRoutingEngines", () => ({
@@ -567,11 +572,10 @@ const HELLO_PAYLOAD = NATIVE_SHELL_HELLO_PAYLOAD;
 const negotiated = waitForNativeShellNegotiated;
 const startTypes = nativeSessionMessageTypes;
 
-describe("RouteCard Start under native authority", () => {
+describe("RouteCard Start in the installed app", () => {
   beforeEach(seedWaypoints);
   afterEach(() => {
-    setNavigationAuthority("browser");
-    useNavigationStore.getState().clearNativeReadModel();
+    useNavigationStore.getState().clearTrip();
   });
 
   const compatibleShell = (type: string) => {
@@ -581,7 +585,7 @@ describe("RouteCard Start under native authority", () => {
     return undefined;
   };
 
-  it("prepares and starts natively without writing the browser session", async ({
+  it("prepares and starts in the app and leaves showing the trip to its snapshot", async ({
     onTestFinished,
   }) => {
     const requestPermission = vi.fn().mockResolvedValue("granted");
@@ -663,9 +667,11 @@ describe("RouteCard Start under native authority", () => {
   });
 });
 
-describe("RouteCard Start under browser authority", () => {
+describe("RouteCard Start in a browser", () => {
   beforeEach(seedWaypoints);
-  afterEach(() => useNavigationStore.getState().stopNavigation());
+  afterEach(() => {
+    sentToPageTrip.length = 0;
+  });
 
   it("carries the route assessment into navigation and shows its limited status", async () => {
     const roadConditionImpact: RoadConditionRouteImpact = {
@@ -676,15 +682,17 @@ describe("RouteCard Start under browser authority", () => {
     };
     const view = render(
       <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
-        <RouteCard
-          route={baseRoute}
-          index={0}
-          active
-          onSelect={() => {}}
-          onDetails={() => {}}
-          units="metric"
-          roadConditionImpact={roadConditionImpact}
-        />
+        <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+          <RouteCard
+            route={baseRoute}
+            index={0}
+            active
+            onSelect={() => {}}
+            onDetails={() => {}}
+            units="metric"
+            roadConditionImpact={roadConditionImpact}
+          />
+        </MobileRuntimeProvider>
       </NextIntlClientProvider>,
     );
 
@@ -694,11 +702,9 @@ describe("RouteCard Start under browser authority", () => {
     fireEvent.click(view.getByRole("button", { name: "Start" }));
 
     await waitFor(() =>
-      expect(useNavigationStore.getState()).toMatchObject({
-        status: "navigating",
-        roadConditionImpact,
-      }),
+      expect(startTypes(sentToPageTrip)).toEqual(["session.prepare", "session.start"]),
     );
+    expect(sentToPageTrip[0]?.payload).toMatchObject({ startPackage: { roadConditionImpact } });
   });
 });
 

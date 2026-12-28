@@ -68,13 +68,16 @@ const cases = [
 ];
 
 describe("spokenInstructionFor", () => {
-  describe.each(["far", "near", "now"] as const)("%s cues", (tier) => {
-    it.each(cases)("chooses usable phase-specific text for $name", ({ step, advance, now }) => {
-      const before = { ...step };
-      expect(spokenInstructionFor({ tier, step: step as RouteStep })).toBe(
-        tier === "now" ? now : advance,
-      );
-      expect(step).toEqual(before);
-    });
+  it.each(cases)("chooses advance and turn text for $name", ({ step, advance, now }) => {
+    const before = { ...step };
+    const routeStep = step as RouteStep;
+    expect(spokenInstructionFor({ tier: "near", step: routeStep })).toBe(advance);
+    expect(spokenInstructionFor({ tier: "now", step: routeStep })).toBe(now);
+    expect(step).toEqual(before);
+  });
+
+  it("uses the alert for far cues too", () => {
+    const step = { instruction: "Written", verbalAlert: "Alert", verbalPre: "Pre" } as RouteStep;
+    expect(spokenInstructionFor({ tier: "far", step })).toBe("Alert");
   });
 });

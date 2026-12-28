@@ -343,10 +343,12 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
   async removeUnreferencedArtifact(
     packageId: string,
     storage: OfflinePackageArtifactAccess,
+    staleBeforeMs = 0,
   ): Promise<OfflinePackageRemoval> {
     return await this.sql.begin(async (tx) => {
       await this.lockGlobal(tx);
-      if ((await this.unreferenced(tx, [packageId])).length === 0) return { status: "retained" };
+      if ((await this.unreferenced(tx, [packageId], staleBeforeMs)).length === 0)
+        return { status: "retained" };
       return await removeOfflineArtifact(packageId, storage, () =>
         this.invalidateArtifact(tx, packageId),
       );
@@ -366,8 +368,10 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
       );
     }
     const existing = await tx`
-      SELECT 1 FROM data_manager.offline_package_artifact_reference
+      UPDATE data_manager.offline_package_artifact_reference
+      SET retained_at = GREATEST(retained_at, ${retainedAt}::timestamptz)
       WHERE principal = ${principal} AND package_id = ${packageId}
+      RETURNING package_id
     `;
     if (existing.length > 0) return [];
     const refs = await tx<ReferenceRow[]>`
@@ -414,7 +418,11 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
     return evicted;
   }
 
-  private async unreferenced(tx: postgres.TransactionSql, packageIds: string[]): Promise<string[]> {
+  private async unreferenced(
+    tx: postgres.TransactionSql,
+    packageIds: string[],
+    staleBeforeMs = 0,
+  ): Promise<string[]> {
     const result: string[] = [];
     for (const packageId of new Set(packageIds)) {
       const [row] = await tx<{ referenced: boolean; active: boolean }[]>`
@@ -422,6 +430,7 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
           EXISTS (
             SELECT 1 FROM data_manager.offline_package_artifact_reference
             WHERE package_id = ${packageId}
+              AND retained_at >= ${new Date(staleBeforeMs).toISOString()}::timestamptz
           ) AS referenced,
           EXISTS (
             SELECT 1 FROM data_manager.offline_package_job
@@ -543,7 +552,7 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
             owner.principal,
             manifest.packageId,
             manifest.archive.byteLength,
-            job.created_at,
+            manifest.dataset.generatedAt,
           )),
         );
       }

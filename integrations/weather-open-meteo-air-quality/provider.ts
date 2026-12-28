@@ -37,6 +37,11 @@ const FORECAST_TTL: UpstreamCacheTtl = {
   hardMs: 2 * 60 * 60_000,
   staleIfErrorMs: 6 * 60 * 60_000,
 };
+/**
+ * Open-Meteo counts from the current full hour. A cached answer must still reach the end of the
+ * window when it is reused for the last time.
+ */
+const FORECAST_SPARE_HOURS = FORECAST_TTL.staleIfErrorMs / (60 * 60_000) + 1;
 
 const licensing = parseLicensing(sourceManifest.dataSources[0]?.licensing);
 if (!licensing) {
@@ -338,12 +343,20 @@ export function createOpenMeteoAirQualityProvider(ctx: IntegrationContext): AirQ
       return item ? [item] : [];
     },
     async getForecast(query: ForecastAirQualityQuery, call) {
-      const data = await cachedResponse(ctx, "forecast", query, query.hours, call);
+      const data = await cachedResponse(
+        ctx,
+        "forecast",
+        query,
+        query.hours + FORECAST_SPARE_HOURS,
+        call,
+      );
       const start = Date.parse(query.evaluatedAt);
       const end = start + query.hours * 60 * 60_000;
       return data.hourly.time.flatMap((time, position) => {
         const instant = Date.parse(absoluteTime(time));
         if (instant < start || instant >= end) return [];
+        // The series reach back a day, so an earlier value would stand in for this hour.
+        if (pollutants.every(({ field }) => data.hourly[field][position] === null)) return [];
         const item = evidence(query, data, time, "forecast", position);
         return item ? [item] : [];
       });

@@ -31,8 +31,6 @@ const hardwareRisk = z.enum([
   "thermal-behavior",
 ]);
 
-export type HardwareRisk = z.infer<typeof hardwareRisk>;
-
 /** Every risk must appear exactly once; the list cannot be trimmed. */
 const requiredHardwareRisks = new Set(hardwareRisk.options);
 

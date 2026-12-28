@@ -2,7 +2,7 @@ import { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
-import { disabledExtensionIntegrationIds } from "./installed-extension-state";
+import { heldBackExtensionIntegrations } from "./installed-extension-state";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -17,8 +17,8 @@ dbDescribe("the disabled extension gate", () => {
   });
 
   it("names the integrations of disabled extensions and nothing else", async () => {
-    const database = fixture.db as unknown as Parameters<typeof disabledExtensionIntegrationIds>[0];
-    expect(await disabledExtensionIntegrationIds(database)).toEqual(new Set());
+    const database = fixture.db as unknown as Parameters<typeof heldBackExtensionIntegrations>[0];
+    expect(await heldBackExtensionIntegrations(database)).toEqual(new Map());
 
     await fixture.db.insert(installedExtension).values([
       {
@@ -44,13 +44,16 @@ dbDescribe("the disabled extension gate", () => {
       { extensionId: "other", kind: "integration", componentId: "other-places" },
     ]);
 
-    expect(await disabledExtensionIntegrationIds(database)).toEqual(
-      new Set(["acme-places", "acme-weather"]),
+    expect(await heldBackExtensionIntegrations(database)).toEqual(
+      new Map([
+        ["acme-places", null],
+        ["acme-weather", null],
+      ]),
     );
   });
 
-  it("names the integrations of an enabled extension whose stored manifest this release cannot run", async () => {
-    const database = fixture.db as unknown as Parameters<typeof disabledExtensionIntegrationIds>[0];
+  it("says what an enabled extension needs whose stored manifest this release cannot run", async () => {
+    const database = fixture.db as unknown as Parameters<typeof heldBackExtensionIntegrations>[0];
     await fixture.db.insert(installedExtension).values([
       {
         id: "future",
@@ -71,8 +74,8 @@ dbDescribe("the disabled extension gate", () => {
       { extensionId: "future", kind: "integration", componentId: "future-layer" },
       { extensionId: "current", kind: "integration", componentId: "current-layer" },
     ]);
-    const held = await disabledExtensionIntegrationIds(database);
-    expect(held.has("future-layer")).toBe(true);
+    const held = await heldBackExtensionIntegrations(database);
+    expect(held.get("future-layer")).toMatchObject({ reason: "platform", required: "99.0" });
     expect(held.has("current-layer")).toBe(false);
   });
 });

@@ -95,6 +95,7 @@ import {
 } from "@/lib/cameraPadding";
 import { publishMapObstruction } from "@/lib/mapObstructions";
 import { createFakeMap, type FakeMap, nth } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import { CAMERA_ZOOM_EPSILON } from "./navCameraScheduler";
 import { useNavCamera } from "./useNavCamera";
 
@@ -391,10 +392,7 @@ function modelMovingReplay(
 }
 
 function startRoute(): void {
-  useNavigationStore.getState().startGroundNavigation(route, "driving", [
-    [0, 0],
-    [0.02, 0.003],
-  ]);
+  showGroundTrip(route);
 }
 
 interface Harness {
@@ -449,7 +447,7 @@ function lastJumpPadding(fake: FakeMap): ResolvedPadding | undefined {
 
 function applyFix(alongMeters: number, speedMps = SPEED_MPS): void {
   act(() => {
-    useNavigationStore.getState().applyProgress(makeProgress(alongMeters, speedMps));
+    moveTrip({ progress: makeProgress(alongMeters, speedMps) });
   });
 }
 
@@ -459,9 +457,7 @@ function applyApproachFix(
   distanceToNextManeuver: number,
 ): void {
   act(() => {
-    useNavigationStore
-      .getState()
-      .applyProgress(makeProgress(alongMeters, speedMps, distanceToNextManeuver));
+    moveTrip({ progress: makeProgress(alongMeters, speedMps, distanceToNextManeuver) });
   });
 }
 
@@ -502,7 +498,7 @@ function runMovingReplay(
 }
 
 beforeEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
   useSettingsStore.setState({ mapNorthUp: false });
   markerTest.markers.length = 0;
   mapContextTest.mapRef.current = null;
@@ -513,7 +509,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 const REPLAY_60HZ: Replay = { rounds: 10, roundFrames: ROUND_FRAMES, msPerFrame: FRAME_MS };
@@ -615,7 +611,7 @@ describe("useNavCamera wake sources", () => {
   it("wakes on a route replacement", async () => {
     const { frames } = await settled();
     act(() => {
-      useNavigationStore.getState().applyReroute({ ...route, distance: 999 } as Route);
+      showGroundTrip({ ...route, distance: 999 } as Route);
     });
     expect(frames.pending()).toBe(1);
   });
@@ -630,13 +626,13 @@ describe("useNavCamera wake sources", () => {
 
   it("wakes on a coasting change", async () => {
     const { frames } = await settled();
-    act(() => useNavigationStore.getState().setCoasting(true));
+    act(() => moveTrip({ coasting: true }));
     expect(frames.pending()).toBe(1);
   });
 
   it("keeps gliding on the 4 Hz extrapolated ticks of a GPS outage", async () => {
     const { frames, marker } = await settled();
-    act(() => useNavigationStore.getState().setCoasting(true));
+    act(() => moveTrip({ coasting: true }));
     let along = START_ALONG;
     for (let tick = 0; tick < 8; tick += 1) {
       const before = marker().lngLat[0];
@@ -707,7 +703,7 @@ describe("useNavCamera lifecycle", () => {
     const { frames, marker } = await mountNavCamera();
     applyFix(START_ALONG);
     frames.flush(60, FRAME_MS);
-    act(() => useNavigationStore.getState().stopNavigation());
+    act(() => useNavigationStore.getState().clearTrip());
     expect(marker().removeCount).toBe(1);
     expect(marker().addToCount).toBe(1);
     frames.flush(60, FRAME_MS);
@@ -825,7 +821,7 @@ describe("useNavCamera lifecycle", () => {
     startRoute();
 
     renderHook(() => useNavCamera());
-    act(() => useNavigationStore.getState().stopNavigation());
+    act(() => useNavigationStore.getState().clearTrip());
     await act(async () => {
       await Promise.resolve();
     });
@@ -843,9 +839,9 @@ describe("useNavCamera lifecycle", () => {
 
   it("fades the puck element while coasting", async () => {
     const { marker } = await mountNavCamera();
-    act(() => useNavigationStore.getState().setCoasting(true));
+    act(() => moveTrip({ coasting: true }));
     expect(marker().getElement().style.opacity).toBe("0.5");
-    act(() => useNavigationStore.getState().setCoasting(false));
+    act(() => moveTrip({ coasting: false }));
     expect(marker().getElement().style.opacity).toBe("1");
   });
 });
@@ -941,7 +937,7 @@ describe("useNavCamera camera ownership", () => {
     const documentRemove = vi.spyOn(document, "removeEventListener");
     const windowRemove = vi.spyOn(window, "removeEventListener");
     await mountNavCamera();
-    act(() => useNavigationStore.getState().stopNavigation());
+    act(() => useNavigationStore.getState().clearTrip());
     expect(documentRemove).toHaveBeenCalledWith("mouseup", expect.any(Function));
     expect(windowRemove).toHaveBeenCalledWith("blur", expect.any(Function));
   });
@@ -1124,7 +1120,7 @@ describe("useNavCamera camera ownership", () => {
 
     it("leaves the padding for the sync component when navigation ends", async () => {
       const harness = await mountNavCamera();
-      act(() => useNavigationStore.getState().stopNavigation());
+      act(() => useNavigationStore.getState().clearTrip());
       expect(harness.fake.state.cameraTransitions.some((t) => t.method === "setPadding")).toBe(
         false,
       );
@@ -1219,9 +1215,8 @@ describe("useNavCamera approach camera", () => {
     applyApproachFix(START_ALONG, 33, 2900);
     harness.frames.flush(300, FRAME_MS);
     act(() => {
-      useNavigationStore.getState().applyProgress({
-        ...makeProgress(START_ALONG + 100, 0, 2800),
-        currentStepIndex: 1,
+      moveTrip({
+        progress: { ...makeProgress(START_ALONG + 100, 0, 2800), currentStepIndex: 1 },
       });
     });
     harness.frames.flush(1200, FRAME_MS);
@@ -1281,11 +1276,8 @@ describe("useNavCamera approach camera", () => {
   });
 
   it("never tilts for walking", async () => {
-    useNavigationStore.getState().stopNavigation();
-    useNavigationStore.getState().startGroundNavigation(route, "walking", [
-      [0, 0],
-      [0.02, 0.003],
-    ]);
+    useNavigationStore.getState().clearTrip();
+    showGroundTrip(route, { mode: "walking" });
     const harness = await mountNavCamera({ startNavigation: false });
     applyApproachFix(START_ALONG, 1.4, 20);
     harness.frames.flush(240, FRAME_MS);
@@ -1312,6 +1304,159 @@ describe("useNavCamera approach camera", () => {
 
 /** How far the puck runs on past a single fix before the prediction stops. */
 const LEAD_METERS = (SPEED_MPS * COAST_START_DELAY_MS) / 1000;
+
+describe("useNavCamera off the route", () => {
+  /** A fix beside the route, whose nearest place on it is `alongMeters` from the start. */
+  function stray(alongMeters: number, coords: LngLat, heading: number | null) {
+    act(() => {
+      const progress = { ...makeProgress(alongMeters, SPEED_MPS), strayed: { coords, heading } };
+      moveTrip({ progress, offRoute: true });
+    });
+  }
+  const camera = (fake: FakeMap) => fake.state.cameraTransitions.at(-1)?.options;
+
+  it("shows the traveller where they are, facing where they go, and not on the line", async () => {
+    const { fake, frames, marker } = await mountNavCamera();
+    applyFix(300);
+    frames.flush(60, FRAME_MS);
+    stray(320, [0.003, 0.002], 0);
+    frames.flush(1, FRAME_MS);
+    // It glides there instead of jumping.
+    expect(marker().lngLat[1]).toBeLessThan(0.0005);
+    frames.flush(600, FRAME_MS);
+
+    expect(marker().lngLat).toEqual([expect.closeTo(0.003, 6), expect.closeTo(0.002, 6)]);
+    expect(marker().rotation).toBeCloseTo(0, 1);
+    expect(camera(fake)?.center).toEqual([expect.closeTo(0.003, 5), expect.closeTo(0.002, 5)]);
+    expect(((camera(fake)?.bearing as number) + 1) % 360).toBeCloseTo(1, 0);
+
+    // Standing there keeps the direction.
+    stray(320, [0.003, 0.002], null);
+    frames.flush(60, FRAME_MS);
+    expect(marker().rotation).toBeCloseTo(0, 1);
+
+    applyFix(330, 0);
+    frames.flush(1, FRAME_MS);
+    expect(marker().lngLat[1]).toBeGreaterThan(0.0015);
+    frames.flush(600, FRAME_MS);
+    expect(marker().lngLat).toEqual([
+      expect.closeTo(positionAt(geometry, cum, 330).point[0], 6),
+      expect.closeTo(0, 6),
+    ]);
+    expect(marker().rotation).toBeCloseTo(90, 1);
+  });
+
+  it("does not follow the line to another part of the route that is nearer now", async () => {
+    const { frames, marker } = await mountNavCamera();
+    stray(300, [0.006, 0.0015], 45);
+    frames.flush(60, FRAME_MS);
+    const before = marker().lngLat;
+    expect(before).toEqual([expect.closeTo(0.006, 6), expect.closeTo(0.0015, 6)]);
+    // Two steps on, the nearest place is most of a kilometre further along.
+    stray(1_300, [0.0061, 0.0016], 45);
+    for (let i = 0; i < 60; i += 1) {
+      frames.flush(1, FRAME_MS);
+      expect(Math.abs(marker().lngLat[0] - 0.00605)).toBeLessThan(0.0001);
+      expect(Math.abs(marker().lngLat[1] - 0.00155)).toBeLessThan(0.0001);
+    }
+  });
+
+  it("comes back to a nearer part of the route the short way", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    // Out along the equator, and back 111 m north of it.
+    const there: LngLat[] = [
+      [0, 0],
+      [0.01, 0],
+      [0.01, 0.001],
+      [0, 0.001],
+    ];
+    const ends = cumulativeDistances(there);
+    const back = nth(ends, 3) - 300;
+    act(() => showGroundTrip({ ...route, geometry: there, distance: nth(ends, 3) }));
+    stray(300, [0.0027, 0.0005], 0);
+    frames.flush(60, FRAME_MS);
+    act(() =>
+      moveTrip({
+        progress: { ...makeProgress(300, 0), alongMeters: back, snapped: [0.0027, 0.001] },
+      }),
+    );
+    for (let i = 0; i < 600; i += 1) {
+      frames.flush(1, FRAME_MS);
+      expect(marker().lngLat[0]).toBeCloseTo(0.0027, 4);
+    }
+    expect(marker().lngLat[1]).toBeCloseTo(0.001, 6);
+  });
+
+  it("stays beside a route that ends at the date line", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    const west: LngLat[] = [
+      [179.99, 0],
+      [179.999, 0],
+    ];
+    act(() => showGroundTrip({ ...route, geometry: west, distance: 1_001 }));
+    act(() =>
+      moveTrip({
+        progress: {
+          ...makeProgress(0, 0),
+          alongMeters: 1_001,
+          snapped: [179.999, 0],
+          strayed: { coords: [-179.999, 0], heading: 90 },
+        },
+      }),
+    );
+    frames.flush(60, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(180.001, 4);
+  });
+
+  it("reaches the end of a line that is longer than the named distance", async () => {
+    const { frames, marker } = await mountNavCamera({ startNavigation: false });
+    const geometry: LngLat[] = [
+      [0, 0],
+      [0.01, 0],
+    ];
+    act(() => showGroundTrip({ ...route, geometry, distance: 1_050 }));
+    const progress = { ...makeProgress(0, 0), alongMeters: 1_113, snapped: geometry[1] as LngLat };
+    act(() => moveTrip({ progress }));
+    frames.flush(60, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(0.01, 5);
+
+    act(() =>
+      moveTrip({ progress: { ...progress, strayed: { coords: [0.01, 0.001], heading: null } } }),
+    );
+    frames.flush(300, FRAME_MS);
+    expect(marker().lngLat[0]).toBeCloseTo(0.01, 5);
+    expect(marker().lngLat[1]).toBeCloseTo(0.001, 5);
+  });
+
+  it("zooms out until the way back to the route is in view, and in again on it", async () => {
+    const { fake, frames } = await mountNavCamera({ startNavigation: false });
+    act(() => showGroundTrip({ ...route, mode: "walking" }));
+    // The route lies behind: below the arrow on a map that points ahead.
+    const nearestPlaceInView = (degrees: number) => {
+      const { padding, viewport } = getCameraFrameTarget(
+        fake.map as unknown as Parameters<typeof getCameraFrameTarget>[0],
+      );
+      const pixels = (degrees / 360) * 512 * 2 ** (camera(fake)?.zoom as number);
+      return pixels < (viewport.height - padding.top - padding.bottom) / 2;
+    };
+
+    stray(300, [0.0027, 0.0003], 0);
+    frames.flush(900, FRAME_MS);
+    const plain = speedZoom(SPEED_MPS, "2d");
+    expect(camera(fake)?.zoom).toBeCloseTo(plain, 1);
+
+    stray(300, [0.0027, 0.03], 0);
+    frames.flush(900, FRAME_MS);
+    expect(camera(fake)?.zoom).toBeLessThan(plain - 1);
+    expect(nearestPlaceInView(0.03)).toBe(true);
+    // No farther than that takes.
+    expect(nearestPlaceInView(0.045)).toBe(false);
+
+    applyFix(300);
+    frames.flush(900, FRAME_MS);
+    expect(camera(fake)?.zoom).toBeCloseTo(plain, 1);
+  });
+});
 
 describe("useNavCamera look-ahead and junction framing", () => {
   // A fix that leaves the puck 8 m before the bend at 668 m, where the route
@@ -1349,11 +1494,8 @@ describe("useNavCamera look-ahead and junction framing", () => {
         ),
       } as Route;
       act(() => {
-        useNavigationStore.getState().startGroundNavigation(turning, "driving", [
-          [0, 0],
-          [0.02, 0.003],
-        ]);
-        useNavigationStore.getState().applyProgress(makeProgress(BEFORE_BEND, SPEED_MPS, 38));
+        showGroundTrip(turning);
+        moveTrip({ progress: makeProgress(BEFORE_BEND, SPEED_MPS, 38) });
       });
       harness.frames.flush(240, FRAME_MS);
       const cameraBearing = jumps(harness.fake).at(-1)?.options.bearing as number;
@@ -1419,11 +1561,8 @@ describe("useNavCamera look-ahead and junction framing", () => {
   it.each(["walking", "cycling"] as const)("%s keeps the local bearing", async (mode) => {
     const harness = await mountNavCamera({ startNavigation: false });
     act(() => {
-      useNavigationStore.getState().startGroundNavigation(route, mode, [
-        [0, 0],
-        [0.02, 0.003],
-      ]);
-      useNavigationStore.getState().applyProgress(makeProgress(BEFORE_BEND, 1.4, 3000));
+      showGroundTrip(route, { mode });
+      moveTrip({ progress: makeProgress(BEFORE_BEND, 1.4, 3000) });
     });
     harness.frames.flush(240, FRAME_MS);
     const cameraBearing = jumps(harness.fake).at(-1)?.options.bearing as number;
@@ -1459,8 +1598,8 @@ describe("useNavCamera look-ahead and junction framing", () => {
     harness.frames.flush(300, FRAME_MS);
     const rerouted = { ...route, distance: routeLengthMeters + 1 } as Route;
     act(() => {
-      useNavigationStore.getState().applyReroute(rerouted);
-      useNavigationStore.getState().applyProgress(makeProgress(START_ALONG, 30, 200));
+      showGroundTrip(rerouted);
+      moveTrip({ progress: makeProgress(START_ALONG, 30, 200) });
     });
     harness.frames.flush(900, FRAME_MS);
     const zoom = jumps(harness.fake).at(-1)?.options.zoom as number;
@@ -1536,11 +1675,8 @@ describe("useNavCamera 3D profile", () => {
     useNavigationSceneStore.getState().setActive(true);
     const harness = await mountNavCamera({ startNavigation: false });
     act(() => {
-      useNavigationStore.getState().startGroundNavigation(route, "motorcycle", [
-        [0, 0],
-        [0.02, 0.003],
-      ]);
-      useNavigationStore.getState().applyProgress(makeProgress(START_ALONG, 13.9, 3000));
+      showGroundTrip(route, { mode: "motorcycle" });
+      moveTrip({ progress: makeProgress(START_ALONG, 13.9, 3000) });
     });
     harness.frames.flush(600, FRAME_MS);
     expect(lastJump(harness.fake)?.pitch).toBeCloseTo(62, 0);

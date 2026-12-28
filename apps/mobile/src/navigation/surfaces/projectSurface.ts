@@ -1,4 +1,5 @@
 import {
+  continuingRideFor,
   formatMeasurementDistance,
   type MobileNavigationSession,
   REROUTE_UPDATE_REQUIRED,
@@ -25,9 +26,8 @@ export function projectSurface(
   if (!s || !["active", "arrived"].includes(s.status) || s.expiresAtMs <= now) return null;
   const copy = surfaceCopy[s.locale];
   const fix = s.lastAcceptedFix;
-  const realFix = fix && !fix.coasted && fix.timestampMs <= now ? fix.timestampMs : 0;
-  const observed = realFix;
-  let freshnessAt = observed || s.startedAtMs;
+  const observed = fix && !fix.coasted && fix.timestampMs <= now ? fix.timestampMs : 0;
+  const freshnessAt = observed || s.startedAtMs;
   const fresh = observed > 0 && now - observed < SURFACE_FRESH_MS;
   let status: SurfaceModel["status"] =
     s.status === "arrived" ? "arrived" : fresh ? "active" : observed ? "stale" : "waiting";
@@ -36,6 +36,7 @@ export function projectSurface(
   let detail = "";
   let eventAtMs: number | null = null;
   let compactText: string = title;
+  const shareUpdate = s.sharing?.updateRequired ? copy.shareUpdate : null;
   if (s.kind === "ground") {
     const progress = record(s.payload.progress);
     const route = record(s.payload.startPackage.route);
@@ -52,7 +53,8 @@ export function projectSurface(
     const remaining = distance(progress.distanceRemaining, s.units === "imperial", s.locale);
     const seconds = finite(progress.durationRemaining);
     detail = [
-      compactText === title ? "" : compactText,
+      // On the way to the end both are the same.
+      compactText === title || compactText === remaining ? "" : compactText,
       remaining,
       seconds === null ? "" : `${Math.ceil(seconds / 60)} ${copy.minutes}`,
     ]
@@ -69,13 +71,15 @@ export function projectSurface(
       status = "stale";
       instruction = copy.stale;
     } else if (s.payload.offRoute || s.payload.reroute.status === "in-flight") {
-      instruction = copy.reroute;
+      instruction = s.payload.startPackage.followsTrack ? copy.offTrack : copy.reroute;
       detail = "";
-      compactText = copy.reroute;
+      compactText = instruction;
     } else if (s.payload.weakGps) {
       instruction = copy.gps;
       detail = "";
       compactText = copy.gpsCompact;
+    } else if (shareUpdate) {
+      detail = [compactText === title ? "" : compactText, shareUpdate].filter(Boolean).join(", ");
     }
   } else {
     const tick = s.payload.tickState;
@@ -100,7 +104,9 @@ export function projectSurface(
           ? copy.board
           : tick.phase === "transferring"
             ? copy.transfer
-            : copy.ride;
+            : continuingRideFor(legs, tick.currentLegIndex)
+              ? copy.stay
+              : copy.ride;
     instruction = `${phase} ${destination}`.trim();
     const captures = s.payload.startPackage.captures;
     const capture = captures.find((c) => c.legIndex === tick.currentLegIndex);
@@ -109,21 +115,14 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
-    if (s.payload.confidence === "schedule") {
-      // Schedule progress is useful underground, but is never a fresh GPS fix.
-      const progressAt = finite(tick.lastProgressAtMs) ?? 0;
-      freshnessAt = progressAt <= now ? progressAt : 0;
-      status = freshnessAt > 0 && now - freshnessAt < SURFACE_FRESH_MS ? "active" : "stale";
-      detail = [detail, copy.schedule].filter(Boolean).join(", ");
-    } else if (s.payload.confidence === "stale") {
-      status = "stale";
-    }
+    if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
+    else if (shareUpdate) detail = shareUpdate;
     compactText = line || copy.transit;
   }
   if (status === "stale") {
     instruction = copy.stale;
-    detail = s.kind === "transit" && s.payload.confidence === "schedule" ? copy.schedule : "";
+    detail = "";
     compactText = copy.gpsCompact;
   }
   if (status === "waiting") {

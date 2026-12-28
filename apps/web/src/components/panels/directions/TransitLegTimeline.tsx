@@ -24,6 +24,7 @@ import type { TransitLegCapture } from "@openmapx/core/navigation";
 import {
   changedFromPlatform,
   composeWalkInstruction,
+  continuingRideFor,
   nextTransferFor,
   walkStepInfo,
 } from "@openmapx/core/navigation";
@@ -62,14 +63,14 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { trainLabel } from "@/lib/trainLabel";
 import { legTransitTime } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
-import { getWheelchairStatus } from "./transitAccessibility";
+import { getBikeStatus, getWheelchairStatus, unconfirmedBikeRides } from "./transitAccessibility";
 
 /**
  * Per-mode rendering for non-transit street legs (walk + intermodal bike/car
  * access): line colour, glyph, and the i18n duration key. One table instead of
  * three parallel ternaries so a new street mode is added in a single place.
  */
-const STREET_LEG: Partial<
+export const STREET_LEG: Partial<
   Record<TransportMode, { color: string; Icon: SvgIconComponent; durationKey: string }>
 > = {
   walking: { color: "#757575", Icon: DirectionsWalkIcon, durationKey: "walkDuration" },
@@ -98,8 +99,13 @@ function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripIti
   const statuses: string[] = [];
   if (leg.cancelled) statuses.push(t("journeyCancelled"));
   if (leg.realtime === true) statuses.push(t("realtimeSupported"));
-  if (leg.bikesAllowed === true) statuses.push(t("bikesSupported"));
-  if (leg.bikesAllowed === false) statuses.push(t("bikesNotSupported"));
+  const bikeStatus = getBikeStatus(leg, itinerary);
+  if (bikeStatus === "allowed") statuses.push(t("bikesSupported"));
+  if (bikeStatus === "refused") statuses.push(t("bikesNotSupported"));
+  // Without a bike to take along, a rule nobody knows is no news.
+  if (bikeStatus === "unconfirmed" && unconfirmedBikeRides(itinerary) > 0) {
+    statuses.push(t("bikesUnconfirmed"));
+  }
   const wheelchairStatus = getWheelchairStatus(leg, itinerary);
   if (wheelchairStatus === "accessible") statuses.push(t("wheelchairSupported"));
   if (wheelchairStatus === "inaccessible") statuses.push(t("wheelchairNotSupported"));
@@ -369,6 +375,7 @@ export function TransitLegTimeline({
   legPlatform?: (leg: TripLeg, index: number, event: "departure" | "arrival") => LegPlatformInfo;
 }) {
   const t = useTranslations("directions");
+  const tn = useTranslations("navigation");
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   const liveTrip = (tripId: string | undefined) => (live ? tripId : undefined);
@@ -389,13 +396,23 @@ export function TransitLegTimeline({
         const stops = street ? undefined : renderStops?.(leg, i);
         const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
+        // A walk starts at the platform the ride before it arrives at.
+        const startPlatform = !isWalk
+          ? legPlatform(leg, i, "departure")
+          : previous?.route && legPlatform(previous, i - 1, "arrival");
+        // On foot or by bike to the next ride, which has rows of its own.
+        const movesOn = !legs[i + 1]?.route;
 
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: legs have no stable id
           <Box key={i}>
             {/* Departure point */}
             <TimelineRow
-              above={railSegment(previous)}
+              above={
+                previous?.route && leg.route && nextTransferFor(legs, i - 1)
+                  ? INTERCHANGE
+                  : railSegment(previous)
+              }
               below={segment}
               divider={i > fromLegIndex}
               node={pointNode(previous, leg, i === 0 && !leg.from.stopId)}
@@ -412,8 +429,12 @@ export function TransitLegTimeline({
             >
               <StopRow onClick={onStopClick && (() => onStopClick(leg.from))}>
                 <PointName
-                  name={i === 0 ? tripPlaceName(leg.from, originLabel) : leg.from.name}
-                  platform={!isWalk ? legPlatform(leg, i, "departure") : undefined}
+                  name={
+                    i === 0
+                      ? tripPlaceName(leg.from, originLabel)
+                      : leg.from.name || (legs[i - 1]?.mode === "driving" ? t("carPark") : "")
+                  }
+                  platform={startPlatform}
                   level={!isWalk ? leg.from.level : undefined}
                 />
               </StopRow>
@@ -595,15 +616,23 @@ export function TransitLegTimeline({
               <LegStatusDetails leg={leg} itinerary={itinerary} />
             </TimelineRow>
             {stops}
-            {/* Interchange summary after a ride that changes onto another. When a
-                walk leg follows, its own row shows the walk, so suppress it here. */}
+            {/* Interchange summary after a ride that changes onto another. A walk leg
+                that follows shows the walk, and this ride's line runs up to it. */}
             {transfer && (
-              <TimelineRow through={INTERCHANGE} divider>
+              <TimelineRow through={movesOn ? segment : INTERCHANGE} divider>
                 <TransitTransferSummary
                   fromLeg={leg}
                   nextLeg={transfer.nextLeg}
-                  walkSeconds={legs[i + 1]?.mode === "walking" ? 0 : transfer.walkSeconds}
+                  walkSeconds={movesOn ? 0 : transfer.walkSeconds}
                 />
+              </TimelineRow>
+            )}
+            {/* The same vehicle continues as the next ride */}
+            {continuingRideFor(legs, i) && (
+              <TimelineRow through={segment} divider>
+                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                  {tn("stayOnBoard")}
+                </Typography>
               </TimelineRow>
             )}
             {/* Arrival at the trip's end */}

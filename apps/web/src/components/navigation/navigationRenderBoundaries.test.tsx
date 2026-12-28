@@ -2,52 +2,38 @@
 
 // Accepted fixes update hot readouts while cold controls and unrelated roots stay stable.
 
-import {
-  createNavigationSessionSnapshot,
-  type NavigationSessionSnapshot,
-  type NavProgress,
-  useNavigationStore,
-  useSettingsStore,
-} from "@openmapx/core";
-import {
-  NavIncidentContext,
-  type NavIncidentResource,
-} from "@openmapx/integration-framework/react";
+import { type NavProgress, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
+import type { SavedTrip } from "@/lib/navigation/trip/tripCheckpoint";
 import { createQueryWrapper, nth } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import type { NavMenuProps } from "./NavMenu";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-vi.mock("@/lib/useWakeLock", () => ({ useWakeLock: () => {} }));
-vi.mock("@/lib/navigation/useNavigationEngine", () => ({ useNavigationEngine: () => {} }));
 vi.mock("@/lib/navigation/useNavCamera", () => ({ useNavCamera: () => {} }));
-vi.mock("@/lib/navigation/useNavAlerts", () => ({ useNavAlerts: () => null }));
 vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({ useNavLaneGuidance: () => {} }));
-vi.mock("@/lib/navigation/useNavLandmarks", () => ({ useNavLandmarks: () => {} }));
 
 // Mutable so individual tests can flip the pending-session-resume case without
 // re-declaring the whole module mock. Referenced only from inside the factory's
 // returned hook body, which runs on first import of the mocked module — well
 // after this `const` has been assigned.
-const sessionMockState: {
-  pending: NavigationSessionSnapshot | null;
-  coverage: OfflineRouteCoverage;
-} = {
-  pending: null,
-  coverage: { kind: "not-downloaded", packageIds: [] },
-};
-vi.mock("@/lib/navigation/useNavigationSessionPersistence", () => ({
-  useNavigationSessionPersistence: () => ({
+const sessionMockState: { pending: SavedTrip | null } = { pending: null };
+vi.mock("@/lib/navigation/trip/useTripResume", () => ({
+  useTripResume: () => ({
     pending: sessionMockState.pending,
-    coverage: sessionMockState.coverage,
     accept: () => {},
-    discard: async () => {},
+    discard: () => {},
   }),
+}));
+const COVERAGE: OfflineRouteCoverage = { kind: "not-downloaded", packageIds: [] };
+vi.mock("@/lib/navigation/useOfflineRouteCoverage", () => ({
+  useOfflineRouteCoverage: () => COVERAGE,
 }));
 
 // Same pattern for the mobile/desktop breakpoint: default to desktop so the
@@ -210,13 +196,6 @@ import { groundNavigationView } from "./navigationViews";
 
 beforeAll(() => groundNavigationView.load().then(() => {}));
 
-const INCIDENT_RESOURCE: NavIncidentResource = {
-  incidents: [],
-  status: "disabled",
-  routeIdentity: null,
-  successfulRevision: 0,
-};
-
 const BASE_TIME_MS = Date.UTC(2026, 0, 1, 12, 0, 0);
 
 /** A route with real steps (unlike a `steps: []` fixture) so ManeuverBanner has something to show. */
@@ -298,32 +277,27 @@ const QueryWrapper = createQueryWrapper();
 function renderNavigationView() {
   return render(
     <QueryWrapper>
-      <NavIncidentContext.Provider value={INCIDENT_RESOURCE}>
-        <NavigationView />
-      </NavIncidentContext.Provider>
+      <NavigationView />
     </QueryWrapper>,
   );
 }
 
 function startNav(route: Route) {
-  act(() => {
-    useNavigationStore
-      .getState()
-      .startGroundNavigation(route, "driving", [nth(route.geometry, 0), nth(route.geometry, 3)]);
-  });
+  act(() => showGroundTrip(route));
 }
 
-/** Publishes fix `i` through the same single-update-per-fix action the real engine uses. */
+/** Publishes fix `i` the way the trip session does: one update of the store per fix. */
 function applyProgressOnlyFix(i: number) {
-  act(() => {
-    useNavigationStore.getState().applyGroundFix({
+  act(() =>
+    moveTrip({
       progress: buildProgress(i),
       weakGps: false,
       offRoute: false,
       currentSpeedLimit: 50,
+      measuredSpeed: { mps: 10 + (i % 5), atMs: BASE_TIME_MS + i * 1000 },
       coasting: false,
-    });
-  });
+    }),
+  );
 }
 
 function runHundredProgressOnlyFixes() {
@@ -335,35 +309,11 @@ function openDesktopMenu() {
   fireEvent.click(screen.getByLabelText("navigation.moreOptions"));
 }
 
-function buildSessionSnapshot(route: Route): NavigationSessionSnapshot {
-  return createNavigationSessionSnapshot({
-    ownerId: null,
-    route,
-    routes: [route],
-    activeRouteIndex: 0,
-    routeSelectionIntent: "automatic",
-    mode: "driving",
-    routeOptions: {
-      avoidHighways: false,
-      avoidTolls: false,
-      avoidFerries: false,
-      avoidClosures: false,
-    },
-    routeProvider: null,
-    destinationWaypoints: [nth(route.geometry, 0), nth(route.geometry, 3)],
-    progress: null,
-    packageIds: [],
-    startedAtMs: BASE_TIME_MS,
-    updatedAtMs: BASE_TIME_MS,
-  });
-}
-
 beforeEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
   useSettingsStore.setState({ units: "metric" });
   mediaQueryState.isMobile = false;
   sessionMockState.pending = null;
-  sessionMockState.coverage = { kind: "not-downloaded", packageIds: [] };
   resetRenderCounts();
   lastManeuverBannerProps = null;
   lastNavBottomBarProps = null;
@@ -372,7 +322,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 describe("navigation render boundaries — hot slots update on every accepted fix", () => {
@@ -437,9 +387,7 @@ describe("navigation render boundaries — ARIA live warnings are immediate", ()
     renderNavigationView();
     startNav(buildRoute());
 
-    act(() => {
-      useNavigationStore.setState({ progress: buildProgress(0), coasting: true, weakGps: false });
-    });
+    act(() => moveTrip({ progress: buildProgress(0), coasting: true, weakGps: false }));
 
     const notice = screen.getByText("navigation.estimatedPosition").closest('[role="status"]');
     expect(notice).toHaveAttribute("aria-live", "polite");
@@ -449,9 +397,7 @@ describe("navigation render boundaries — ARIA live warnings are immediate", ()
     renderNavigationView();
     startNav(buildRoute());
 
-    act(() => {
-      useNavigationStore.setState({ progress: buildProgress(0), weakGps: true, coasting: false });
-    });
+    act(() => moveTrip({ progress: buildProgress(0), weakGps: true, coasting: false }));
 
     const notice = screen.getByText("navigation.weakGps").closest('[role="status"]');
     expect(notice).toHaveAttribute("aria-live", "polite");
@@ -461,9 +407,7 @@ describe("navigation render boundaries — ARIA live warnings are immediate", ()
     renderNavigationView();
     startNav(buildRoute());
 
-    act(() => {
-      useNavigationStore.getState().beginReroute();
-    });
+    act(() => moveTrip({ status: "rerouting" }));
 
     const notice = screen.getByText("navigation.rerouting").closest('[role="status"]');
     expect(notice).toHaveAttribute("aria-live", "polite");
@@ -540,9 +484,7 @@ describe("navigation render boundaries — arrival and resume roots", () => {
     expect(renderCount("ManeuverBanner")).toBeGreaterThan(0);
     resetRenderCounts();
 
-    act(() => {
-      useNavigationStore.getState().completeArrival();
-    });
+    act(() => moveTrip({ status: "arrived" }));
 
     expect(renderCount("ArrivalCard")).toBeGreaterThan(0);
     const arrivedRenders = renderCount("ArrivalCard");
@@ -552,8 +494,8 @@ describe("navigation render boundaries — arrival and resume roots", () => {
     expect(renderCount("NavBottomBar")).toBe(0);
   });
 
-  it("shows only the resume dialog while idle with a pending session snapshot, mounting no guidance tree", () => {
-    sessionMockState.pending = buildSessionSnapshot(buildRoute());
+  it("shows only the resume dialog while idle with a saved trip, mounting no guidance tree", () => {
+    sessionMockState.pending = { ownerId: null, session: groundSessionFixture() };
 
     renderNavigationView();
 

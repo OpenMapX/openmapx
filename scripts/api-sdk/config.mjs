@@ -124,6 +124,19 @@ export function createCodegenConfig({ inputDocument, outputDirectory }) {
           ),
         }
       : {}),
+    ...(Object.keys(selectTaggedDocument(inputDocument, "account-sessions").paths).length
+      ? {
+          accountSessions: adminFamilyConfig(
+            selectTaggedDocument(inputDocument, "account-sessions"),
+            {
+              directory: "account-sessions",
+              tag: "account-sessions",
+              inlineModels: true,
+            },
+            outputDirectory,
+          ),
+        }
+      : {}),
     ...Object.fromEntries(
       adminFamilies.flatMap((family) => {
         const document = selectTaggedDocument(inputDocument, family.tag);
@@ -400,4 +413,16 @@ export function sharingOperationBindings(inputDocument) {
     transportPath: "../../sharing-sdk-transport",
     command: "pnpm sdk:generate",
   });
+}
+
+export function accountSessionOperationBindings(inputDocument) {
+  return emitOperationBindings(
+    operationIds(selectTaggedDocument(inputDocument, "account-sessions")),
+    {
+      bindFunction: "bindAccountSessionOperation",
+      optionsType: "OperationRequestOptions",
+      transportPath: "../../account-sessions-sdk-transport",
+      command: "pnpm sdk:generate",
+    },
+  );
 }

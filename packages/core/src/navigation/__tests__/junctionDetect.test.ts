@@ -271,36 +271,37 @@ describe("junction geometry positions", () => {
     expect(point.approachBearing).toBeCloseTo(270, 4);
   });
 
-  it.each(Array.from({ length: 64 }, (_, mask) => mask))(
-    "retains travel order through simplified retraced geometry (mask %s)",
-    (mask) => {
-      const raw: LngLat[] = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3].map((x) => [x * 0.001, 0]);
-      const optional = [1, 2, 4, 5, 7, 8];
-      const retained = new Set([0, 3, 6, 9, ...optional.filter((_, bit) => mask & (1 << bit))]);
-      const route: Route = {
-        ...driftRoute,
-        geometry: raw.filter((_, index) => retained.has(index)),
-        steps: raw.slice(0, -1).map((coordinate, index) => {
-          const next = raw[index + 1];
-          assert.isDefined(next);
-          return {
-            ...driftSteps[0],
-            motorway: true,
-            coordinates: [coordinate, next],
-            maneuver: {
-              type: index === 0 ? "depart" : index === 3 || index === 6 ? "turn" : "fork",
-            },
-          };
-        }),
-      };
-      const points = findJunctionDecisionPoints(route);
-      expect(points.map((point) => point.stepIndex)).toEqual([1, 2, 4, 5, 7, 8]);
-      for (const point of points) {
-        expect(point.point).toEqual(raw[point.stepIndex]);
-        expect(point.alongMeters).toBeCloseTo(111.19492664455875 * point.stepIndex, 4);
-      }
-    },
-  );
+  // Every pair of optional vertices occurs in all four kept/dropped
+  // combinations. Include both the bare retrace and the full geometry.
+  it.each([
+    0b000000, 0b010101, 0b100110, 0b110011, 0b111000, 0b101101, 0b011110, 0b001011, 0b111111,
+  ])("retains travel order through simplified retraced geometry (mask %s)", (mask) => {
+    const raw: LngLat[] = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3].map((x) => [x * 0.001, 0]);
+    const optional = [1, 2, 4, 5, 7, 8];
+    const retained = new Set([0, 3, 6, 9, ...optional.filter((_, bit) => mask & (1 << bit))]);
+    const route: Route = {
+      ...driftRoute,
+      geometry: raw.filter((_, index) => retained.has(index)),
+      steps: raw.slice(0, -1).map((coordinate, index) => {
+        const next = raw[index + 1];
+        assert.isDefined(next);
+        return {
+          ...driftSteps[0],
+          motorway: true,
+          coordinates: [coordinate, next],
+          maneuver: {
+            type: index === 0 ? "depart" : index === 3 || index === 6 ? "turn" : "fork",
+          },
+        };
+      }),
+    };
+    const points = findJunctionDecisionPoints(route);
+    expect(points.map((point) => point.stepIndex)).toEqual([1, 2, 4, 5, 7, 8]);
+    for (const point of points) {
+      expect(point.point).toEqual(raw[point.stepIndex]);
+      expect(point.alongMeters).toBeCloseTo(111.19492664455875 * point.stepIndex, 4);
+    }
+  });
 
   it("reprojects anchors consumed by an earlier loop when its step shape is missing", () => {
     const a: LngLat = [0, 0];

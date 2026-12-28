@@ -1,7 +1,11 @@
 import type { TransitStopArea, TripItinerary } from "@openmapx/mobility-core/transit";
 import type { JourneyIntent } from "../routing/journeyIntent";
 import { type TransitNavigationStartPackage, transitStartPackageSchema } from "./mobileProtocol";
-import { captureTransitLegStops, type JourneyStopLike } from "./transitStops";
+import {
+  captureTransitLegStops,
+  type JourneyOccupancy,
+  type JourneyStopLike,
+} from "./transitStops";
 
 /**
  * Turning a planned itinerary into something the shell can follow with no
@@ -29,13 +33,14 @@ export interface BuildTransitPackageInput {
   itinerary: TripItinerary;
   /** Ridden stop lists by trip id, as fetched while the connection worked. */
   journeys: Readonly<Record<string, readonly JourneyStopLike[] | undefined>>;
+  occupancyByTrip?: ReadonlyMap<string, JourneyOccupancy>;
   /** Stop shapes by stop id, as fetched alongside the journeys; any may be missing. */
   stopAreas?: Readonly<Record<string, TransitStopArea>>;
   journey?: JourneyIntent;
   replanOptions?: Record<string, unknown>;
   locale: "en" | "de";
   units: "metric" | "imperial";
-  settings: { voiceEnabled: boolean; keepScreenOn: boolean; alightAlertsEnabled: boolean };
+  settings: { voiceEnabled: boolean; keepScreenOn: boolean };
   capturedAtMs: number;
 }
 
@@ -90,7 +95,12 @@ export function buildTransitNavigationPackage(
   const destination = legs[legs.length - 1]?.to;
   if (!destination) return { ok: false, code: "no-destination" };
 
-  const captures = captureTransitLegStops(legs as never, input.journeys, input.capturedAtMs);
+  const captures = captureTransitLegStops(
+    legs,
+    input.journeys,
+    input.capturedAtMs,
+    input.occupancyByTrip,
+  );
 
   const candidate = {
     kind: "transit" as const,
@@ -121,27 +131,29 @@ export function buildTransitNavigationPackage(
   return { ok: true, startPackage: parsed.data };
 }
 
-/**
- * Removes the rotating refresh token from anything leaving native.
- *
- * Recursive and key-based rather than shape-based: the token can sit anywhere in
- * an itinerary the server shaped, and a projection that only knew about the
- * places it appears today would leak the first time the server moved it.
- */
-export function stripTransitSecretsForSnapshot<T>(value: T): T {
-  return strip(value, 0) as T;
-}
-
 const SECRET_KEYS = new Set(["refreshToken", "refresh_token", "token"]);
 
-function strip(value: unknown, depth: number): unknown {
-  if (depth > 32 || value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => strip(item, depth + 1));
-
-  const result: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (SECRET_KEYS.has(key)) continue;
-    result[key] = strip(child, depth + 1);
+/** The server can nest a refresh token anywhere in the itinerary sent to native. */
+export function stripTransitSecretsForSnapshot<T>(value: T): T {
+  const copies = new Map<object, object>();
+  function copy(item: unknown): unknown {
+    if (item === null || typeof item !== "object") return item;
+    if (!copies.has(item)) copies.set(item, Array.isArray(item) ? new Array(item.length) : {});
+    return copies.get(item);
   }
-  return result;
+
+  const snapshot = copy(value);
+  // Map iteration visits new entries too, so each container is filtered once at any depth.
+  for (const [source, target] of copies) {
+    for (const [key, child] of Object.entries(source)) {
+      if (SECRET_KEYS.has(key)) continue;
+      Object.defineProperty(target, key, {
+        value: copy(child),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return snapshot as T;
 }

@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+import { isDeepStrictEqual } from "node:util";
 import {
   ENDPOINT_URL_TEMPLATE,
   isPlatformEndpointId,
@@ -237,6 +238,24 @@ function withRedactedValues(
   };
 }
 
+/** How the result of a check is named and grouped. */
+function describeCheck(
+  integration: LoadedIntegration,
+  hc: { name?: string; category?: string },
+  suffix?: string,
+): Pick<ServiceStatus, "id" | "name" | "category"> {
+  const { name } = toIntegrationMeta(integration);
+  return {
+    id: suffix ? `${integration.id}:${suffix}` : integration.id,
+    name: hc.name ? `${name} — ${hc.name}` : name,
+    category:
+      hc.category ??
+      ((integration.manifest as Record<string, unknown>).category as string) ??
+      integration.manifest.domains[0] ??
+      "Other",
+  };
+}
+
 async function executeSingleHealthCheck(
   integration: LoadedIntegration,
   hc: {
@@ -251,15 +270,7 @@ async function executeSingleHealthCheck(
   suffix?: string,
   inFlightProbes?: Map<string, Promise<RawHttpProbeOutcome>>,
 ): Promise<HealthCheckExecution | null> {
-  const category =
-    hc.category ??
-    ((integration.manifest as Record<string, unknown>).category as string) ??
-    integration.manifest.domains[0] ??
-    "Other";
-  const id = suffix ? `${integration.id}:${suffix}` : integration.id;
-  const name = hc.name
-    ? `${toIntegrationMeta(integration).name} — ${hc.name}`
-    : toIntegrationMeta(integration).name;
+  const { id, name, category } = describeCheck(integration, hc, suffix);
   let redactSecrets = secretRedactor(integration);
   const secretKeyNames = new Set(
     getSecretFields(integration.manifest.configSchema).map((field) => field.key),
@@ -769,24 +780,13 @@ async function executeSingleHealthCheck(
   };
 }
 
+/** Checks one integration now and keeps the results as a sweep does. Returns one result per check. */
 export async function executeIntegrationHealthCheck(
   integration: LoadedIntegration,
 ): Promise<ServiceStatus[]> {
-  const raw = integration.manifest.healthCheck;
-  if (!raw) return [];
-
-  const checks = Array.isArray(raw) ? raw : [raw];
-  const results = await Promise.all(
-    checks.map((hc, i) =>
-      executeSingleHealthCheck(
-        integration,
-        hc,
-        checks.length > 1 ? (hc.name ?? String(i)) : undefined,
-      ),
-    ),
-  );
-
-  return results.filter((r): r is HealthCheckExecution => r !== null).map((r) => r.status);
+  const ids = checkIds(integration);
+  const results = await executeAllIntegrationHealthChecks([integration]);
+  return results.filter(({ id }) => ids.includes(id));
 }
 
 interface ScheduledCheckState {
@@ -807,6 +807,16 @@ function checkIds({ id, manifest }: Pick<LoadedIntegration, "id" | "manifest">):
   return Array.isArray(checks) && checks.length > 1
     ? checks.map((check, i) => `${id}:${check.name ?? String(i)}`)
     : [id];
+}
+
+/**
+ * Claims a check's state for a run. Refused when a run that started later has
+ * set it already, as a slow run can finish after a newer one.
+ */
+function claimCheck(id: string, run: number): boolean {
+  if (run < (latestRunById.get(id) ?? 0)) return false;
+  latestRunById.set(id, run);
+  return true;
 }
 
 /** Records that the host does not probe this check, dropping what an earlier configuration found. */
@@ -844,6 +854,7 @@ export async function executeAllIntegrationHealthChecks(
   options: { scheduled?: boolean } = {},
 ): Promise<ServiceStatus[]> {
   const now = Date.now();
+  const run = ++lastRun;
   const inFlightProbes = new Map<string, Promise<RawHttpProbeOutcome>>();
 
   interface ScheduledWorkItem {
@@ -867,6 +878,7 @@ export async function executeAllIntegrationHealthChecks(
     if (!raw) continue;
     const checks = Array.isArray(raw) ? raw : [raw];
     const allSubIds = checkIds(integration);
+    latestCheckIds.set(integration.id, allSubIds);
     let generationMap = options.scheduled ? scheduledChecks.get(integration) : undefined;
     if (options.scheduled && !generationMap) {
       generationMap = new Map();
@@ -917,6 +929,9 @@ export async function executeAllIntegrationHealthChecks(
 
   const results = await Promise.all(
     workItems.map(async ({ integration, checks, allSubIds }) => {
+      // Whether the integration still had these checks when its latest run started.
+      const isCurrent = () => isDeepStrictEqual(latestCheckIds.get(integration.id), allSubIds);
+      const claim = (id: string) => (id !== integration.id || isCurrent()) && claimCheck(id, run);
       const ran = await Promise.all(
         checks.map(async ({ hc, suffix, state }) => {
           let execution: HealthCheckExecution | null = null;
@@ -949,7 +964,21 @@ export async function executeAllIntegrationHealthChecks(
             }
           }
           if (!execution) {
-            if (!threw) markUnprobed(suffix ? `${integration.id}:${suffix}` : integration.id);
+            const check = describeCheck(integration, hc, suffix);
+            if (threw)
+              return {
+                status: {
+                  ...check,
+                  url: hc.url ?? "",
+                  status: "down" as const,
+                  error: "The check failed unexpectedly. The log has the reason",
+                },
+                intervalMs:
+                  integration.manifest.healthCheckIntervalMs ??
+                  healthCacheIntervalMs.get(check.id) ??
+                  LOCAL_HEALTH_CHECK_INTERVAL_MS,
+              };
+            if (claim(check.id)) markUnprobed(check.id);
             return null;
           }
           const normalIntervalMs =
@@ -964,6 +993,7 @@ export async function executeAllIntegrationHealthChecks(
       );
       const checkedAt = Date.now();
       for (const entry of completed) {
+        if (!claim(entry.status.id)) continue;
         persistHealthResult(entry.status, checkedAt, entry.intervalMs);
       }
 
@@ -973,8 +1003,9 @@ export async function executeAllIntegrationHealthChecks(
       // entries under composite ids `<integration>:<sub>`, never under the
       // bare id. Synthesize an aggregate from all cached sub-checks so callers
       // reading the bare id see the combined state even when only a subset of
-      // sub-checks was due on this tick.
-      if (allSubIds.length > 1) {
+      // sub-checks was due on this tick. It goes by the latest of each, so
+      // also an older run may write it, but not for checks from before a reload.
+      if (allSubIds.length > 1 && isCurrent()) {
         const allSubResults: ServiceStatus[] = [];
         let oldestCheckedAt = checkedAt;
         let largestIntervalMs = LOCAL_HEALTH_CHECK_INTERVAL_MS;
@@ -1006,12 +1037,9 @@ export async function executeAllIntegrationHealthChecks(
     }),
   );
 
-  const filtered = results.flat();
-  if (filtered.length > 0) {
-    healthCacheUpdatedAt = Date.now();
-  }
-
-  return options.scheduled ? getCachedIntegrationHealthSnapshot(integrations).results : filtered;
+  return options.scheduled
+    ? getCachedIntegrationHealthSnapshot(integrations).results
+    : results.flat();
 }
 
 /**
@@ -1063,14 +1091,12 @@ const healthCacheCheckedAt = new Map<string, number>();
 const healthCacheIntervalMs = new Map<string, number>();
 /** Checks the host left out in their latest run, such as those of hosted suppliers. */
 const unprobed = new Set<string>();
-let healthCacheUpdatedAt = 0;
+/** The run each check's state comes from, counted in the order the runs started. */
+const latestRunById = new Map<string, number>();
+let lastRun = 0;
+/** The checks each integration had when its latest run started. Its own ID stands for all of them. */
+const latestCheckIds = new Map<string, string[]>();
 
-/** How fresh the cache is (ms since last update). */
-export function healthCacheAge(): number {
-  return healthCacheUpdatedAt ? Date.now() - healthCacheUpdatedAt : Infinity;
-}
-
-/** Get cached health status for a single integration. */
 export function getCachedHealthStatus(id: string): ServiceStatus | undefined {
   return healthCache.get(id);
 }
@@ -1094,6 +1120,7 @@ export function hasUnprobedChecks(
 }
 
 export interface IntegrationHealthSnapshot {
+  /** Time of the latest check among the results. */
   updatedAt: number | null;
   results: ServiceStatus[];
   /** Per-result-ID timestamp of the check that produced the cached status. */
@@ -1144,7 +1171,7 @@ export function getCachedIntegrationHealthSnapshot(
   }
 
   return {
-    updatedAt: healthCacheUpdatedAt || null,
+    updatedAt: Math.max(0, ...Object.values(checkedAtById)) || null,
     results,
     checkedAtById,
     intervalMsById,

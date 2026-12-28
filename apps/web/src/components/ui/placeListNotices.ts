@@ -8,9 +8,9 @@ import { contributorKey } from "@openmapx/mobility-core/contributors";
 import { parseLicensing } from "@openmapx/mobility-core/licensing";
 
 /**
- * Only plain supplier names and standard database notices can move from a
- * place to its list. An instruction to display a particular notice beside a
- * result, an unknown grant or a change notice always stays with its item.
+ * A place panel or list can share plain supplier names and standard database
+ * notices. An instruction to display a particular notice beside a result,
+ * an unknown grant or a change notice always stays with its item.
  */
 export function canSharePlaceNotice(entry: AttributionPresentation): boolean {
   const receipt = entry.detail;
@@ -44,9 +44,16 @@ export function canSharePlaceNotice(entry: AttributionPresentation): boolean {
 // A shared name or identical credit line does not imply the same underlying
 // terms. contributorKey deliberately ignores timestamps, which the dialog shows.
 function detailKey(entry: AttributionDetail) {
+  // Combining the basemap and a pin can turn an omitted declarations array
+  // into an empty one. Neither adds terms to the dialog.
+  const attr = entry.attribution;
+  const comparable =
+    attr?.licensing?.declarations?.length === 0
+      ? { ...attr, licensing: { ...attr.licensing, declarations: undefined } }
+      : attr;
   return JSON.stringify([
-    entry.attribution && contributorKey(entry.attribution),
-    entry.attribution?.retrievedAt,
+    comparable && contributorKey(comparable),
+    attr?.retrievedAt,
     entry.html,
     entry.supplements ?? [],
     entry.links ?? [],

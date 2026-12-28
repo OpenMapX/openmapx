@@ -81,7 +81,8 @@ export function SHEET_PART_STYLES(theme: Theme) {
       animation: "none",
       overflowY: "auto",
     },
-    "&::part(footer)": { paddingBottom: "var(--omx-safe-bottom)" },
+    // Above the labels of text fields, which are raised within the content that scrolls under it.
+    "&::part(footer)": { paddingBottom: "var(--omx-safe-bottom)", zIndex: 1 },
     "&::part(handle)": { width: 32, height: 4 },
     // Separates the sheet from the map behind it, matching the elevation the
     // `Paper elevation={6}` this component replaced used to provide.

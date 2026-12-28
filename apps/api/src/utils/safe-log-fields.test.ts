@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { DrizzleQueryError } from "drizzle-orm";
 import pino from "pino";
 import { describe, expect, it, vi } from "vitest";
 import { createIntegrationLogger } from "./integration-logger.js";
@@ -100,6 +101,8 @@ describe("sanitizeLogMetadata", () => {
         PASSWORD: "fixture-password",
         clientSecret: "fixture-secret",
         apiKey: "fixture-api-key",
+        "X-Api-Key": "fixture-api-key",
+        api_key: "fixture-api-key",
         credentials: "fixture-credential",
         sessionId: "fixture-session",
         userId: "fixture-user",
@@ -116,6 +119,8 @@ describe("sanitizeLogMetadata", () => {
       PASSWORD: "[redacted]",
       clientSecret: "[redacted]",
       apiKey: "[redacted]",
+      "X-Api-Key": "[redacted]",
+      api_key: "[redacted]",
       credentials: "[redacted]",
       sessionId: "[redacted]",
       userId: "[redacted]",
@@ -297,6 +302,14 @@ describe("log string and Error sanitization", () => {
       expect(sanitized).not.toContain(marker);
   });
 
+  it("replaces characters PostgreSQL cannot store in messages, metadata keys and values", () => {
+    expect(sanitizeLogString("a\0b \ud83d c 👍")).toBe("a\ufffdb \ufffd c 👍");
+    expect(sanitizeLogString("\ud83d👍\udc4d")).toBe("\ufffd👍\ufffd");
+    expect(sanitizeLogMetadata({ "k\0": ["v\0", "half \udc4d"] })).toEqual({
+      "k\ufffd": ["v\ufffd", "half \ufffd"],
+    });
+  });
+
   it("caps a multibyte message by both characters and UTF-8 bytes", () => {
     const sanitized = sanitizeLogString("😀".repeat(2_048));
 
@@ -316,6 +329,130 @@ describe("log string and Error sanitization", () => {
     expect(output).toContain("[redacted-url]");
     for (const marker of [...PRIVATE_MARKERS, "fixture-error-token"])
       expect(output).not.toContain(marker);
+  });
+
+  it("tells where an error came from, by file and line, and nothing else from its stack", () => {
+    const error = new TypeError(
+      `no answer from ${PRIVATE_URL}\n    at private (/fixture-path:1:1)`,
+    );
+    const { logger, records } = capturePino();
+
+    logger.error({ err: error }, "lookup failed");
+
+    const { stack } = records()[0]?.err as { stack: string };
+    expect(stack).toMatch(/^ {4}at \/\S+\/safe-log-fields\.test\.ts:\d+:\d+\n/u);
+    expect(stack).not.toMatch(/no answer|fixture-path|redacted/u);
+  });
+
+  it("leaves lines out of a stack that are no calls", () => {
+    const error = new Error("failed");
+    error.stack = [
+      "Error [ERR_FIXTURE]: failed",
+      "    at new Lookup (file:///app/node_modules/.pnpm/pkg@1.2.3/lookup.js:12:5)",
+      "    at async file:///app/lookup.js:20:3",
+      "    at async Promise.all (index 0)",
+      "    at Array.map (<anonymous>)",
+      "Caused by: Error: fixture-value",
+      "    at fixture-value",
+      "    at eval (eval at fixture-value (/app/a.js:1:1), <anonymous>:1:6)",
+      "    at node:internal/main:1:2",
+    ].join("\n");
+
+    expect(sanitizeLogMetadata({ error }).error).toEqual({
+      name: "Error",
+      message: "failed",
+      stack: [
+        "    at new Lookup (/app/node_modules/.pnpm/pkg@1.2.3/lookup.js:12:5)",
+        "    at async /app/lookup.js:20:3",
+        "    at async Promise.all (index 0)",
+        "    at Array.map (<anonymous>)",
+        "    at node:internal/main:1:2",
+      ].join("\n"),
+    });
+  });
+
+  it("runs no code of an error to read its stack", () => {
+    const run = vi.fn(() => "hostile");
+    // Only Node's own errors have a code in their stack.
+    const coded = (): Error => {
+      try {
+        throw Buffer.from(5 as never);
+      } catch (error) {
+        return error as Error;
+      }
+    };
+    for (const error of [
+      Object.defineProperty(new Error("failed"), "stack", { get: run }),
+      Object.defineProperty(new Error("failed"), "name", { get: run }),
+      Object.defineProperty(coded(), "code", { get: run }),
+      Object.assign(coded(), { code: { toString: run } }),
+    ]) {
+      expect(sanitizeLogMetadata({ error }).error).not.toHaveProperty("stack");
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(sanitizeLogMetadata({ error: coded() }).error).toHaveProperty("stack");
+  });
+
+  it("logs an error without its stack when the stack cannot be written", () => {
+    const original = Error.prepareStackTrace;
+    Error.prepareStackTrace = () => {
+      throw new Error("no stack");
+    };
+    try {
+      expect(sanitizeLogMetadata({ error: new Error("failed") }).error).toEqual({
+        name: "Error",
+        message: "failed",
+      });
+    } finally {
+      Error.prepareStackTrace = original;
+    }
+  });
+
+  it("keeps the values of a failed query and the message of the database out of the log", () => {
+    // What a second copy of Drizzle throws, which is no instance of our class.
+    class OtherQueryError extends Error {
+      constructor(
+        readonly query: string,
+        readonly params: unknown[],
+        cause: Error,
+      ) {
+        super(`Failed query: ${query}\nparams: ${params}`, { cause });
+      }
+    }
+    const query = 'insert into "privacy_request" values ($1, $2)';
+    const params = ["fixture-request", "fixture-actor"];
+    const refusedByTrigger = Object.assign(new Error("fixture-actor may not do this"), {
+      code: "23514",
+      constraint_name: "privacy_request_actor",
+      table_name: "privacy_request",
+      detail: "Failing row contains (fixture-request, fixture-actor).",
+    });
+    const failed = new DrizzleQueryError(query, params, refusedByTrigger);
+    const { logger, records } = capturePino();
+
+    for (const err of [
+      failed,
+      new OtherQueryError(query, params, refusedByTrigger),
+      new Error(`not recorded: ${failed.message}`, { cause: failed }),
+    ]) {
+      logger.error({ err }, "export failed: %s", err);
+    }
+
+    expect(records()).toHaveLength(3);
+    for (const { err, msg } of records()) {
+      expect(err).toEqual({
+        name: "Error",
+        message: "Failed query",
+        code: "23514",
+        constraint_name: "privacy_request_actor",
+        table_name: "privacy_request",
+        stack: expect.stringMatching(/^ {4}at \/\S+\/safe-log-fields\.test\.ts:\d+:\d+\n/u),
+      });
+      expect(msg).toMatch(
+        /^export failed: \{"name":"Error","message":"Failed query","code":"23514",/u,
+      );
+      expect(msg).not.toContain("fixture-");
+    }
   });
 
   it("returns only a bounded class label for errors and hostile values", () => {

@@ -192,6 +192,7 @@ describe("GET /api/saved/lists", () => {
 
   it("seeds default lists for a first-time user when none exist", async () => {
     dbMock.db.select.mockImplementationOnce(() => makeQueryChain([]));
+    dbMock.db.select.mockImplementationOnce(() => makeQueryChain([{ id: USER_ID }])); // The account lock.
     dbMock.db.select.mockImplementationOnce(() => {
       const inserted = callArg(
         (
@@ -208,6 +209,7 @@ describe("GET /api/saved/lists", () => {
           id: `0193e4a0-0000-7000-8000-00000000040${index}`,
           ...row,
           isPrivate: true,
+          sortOrder: index,
           placeCount: 0,
         })),
       );
@@ -223,6 +225,7 @@ describe("GET /api/saved/lists", () => {
 
   it("returns persisted list IDs and counts when another request wins default seeding", async () => {
     dbMock.queueSelect([]);
+    dbMock.queueSelect([{ id: USER_ID }]); // The account lock.
     dbMock.queueInsert([]); // The competing request inserted the default names first.
     dbMock.queueSelect([
       {
@@ -268,8 +271,8 @@ describe("GET /api/saved/lists", () => {
     expect(res.json().lists.map((list: { placeCount: number }) => list.placeCount)).toEqual([
       2, 0, 1,
     ]);
-    expect(whereArgs(dbMock, "select", 1)).toContain(USER_ID);
-    expect(whereArgs(dbMock, "select", 1)).toContain("saved_list.user_id");
+    expect(whereArgs(dbMock, "select", 2)).toContain(USER_ID);
+    expect(whereArgs(dbMock, "select", 2)).toContain("saved_list.user_id");
   });
 });
 
@@ -614,6 +617,56 @@ describe("PATCH /api/saved/places/:id", () => {
   });
 });
 
+describe("PATCH /api/saved/places/:id to another list", () => {
+  const PLACE = "0193e4a0-0000-7000-8000-000000000101";
+  const TARGET = "0193e4a0-0000-7000-8000-000000000002";
+  const row = {
+    listId: "0193e4a0-0000-7000-8000-000000000001",
+    placeId: "osm:node/1",
+    ids: null,
+    lat: 52,
+    lng: 13,
+  };
+  const move = () =>
+    app.inject({
+      method: "PATCH",
+      url: `/api/saved/places/${PLACE}`,
+      payload: { listId: TARGET },
+    });
+
+  it("moves the row after the places of a list the caller owns", async () => {
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]); // account lock
+    dbMock.queueSelect([{ id: TARGET }]);
+    dbMock.queueSelect([row]);
+    dbMock.queueSelect([]); // the place is not in the target list
+
+    expect((await move()).json()).toEqual({ ok: true });
+    const target = whereArgs(dbMock, "select", 2);
+    expect(target).toContain("saved_list.user_id");
+    expect(target).toContain(USER_ID);
+    expect(dbMock.db.update).toHaveBeenCalledTimes(1);
+    expect(whereArgs(dbMock, "update")).toContain(USER_ID);
+  });
+
+  it("404s for a list of another account and 409s when the list has the place", async () => {
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]);
+    dbMock.queueSelect([]); // no such list of the caller
+    expect((await move()).statusCode).toBe(404);
+
+    dbMock.queueSelect([{ listUserId: USER_ID }]);
+    dbMock.queueSelect([]);
+    dbMock.queueSelect([{ id: TARGET }]);
+    dbMock.queueSelect([row]);
+    dbMock.queueSelect([{ listId: TARGET }]);
+    const refused = await move();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("SAVED_PLACE_DUPLICATE");
+    expect(dbMock.db.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("DELETE /api/saved/places/:id", () => {
   it("deletes a place whose list belongs to the caller", async () => {
     dbMock.queueSelect([{ placeId: "0193e4a0-0000-7000-8000-000000000101", listUserId: USER_ID }]);
@@ -638,6 +691,39 @@ describe("DELETE /api/saved/places/:id", () => {
 
     expect(res.statusCode).toBe(404);
     expect(dbMock.db.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/saved/places/:id/remove", () => {
+  const LIST = "0193e4a0-0000-7000-8000-000000000001";
+  const PLACE = "0193e4a0-0000-7000-8000-000000000101";
+  const remove = (note: string | null) =>
+    app.inject({
+      method: "POST",
+      url: `/api/saved/places/${PLACE}/remove`,
+      payload: { listId: LIST, note },
+    });
+
+  it("removes a place of the caller that is still as they saw it", async () => {
+    dbMock.queueDelete([{ id: PLACE }]);
+    expect((await remove("By the window")).json()).toEqual({ ok: true });
+    const where = whereArgs(dbMock, "delete");
+    for (const part of [USER_ID, "saved_place.list_id", LIST, "saved_place.note", "By the window"])
+      expect(where).toContain(part);
+    expect(dbMock.db.select).not.toHaveBeenCalled();
+  });
+
+  it("409s when the place has changed and 404s when the caller has no such place", async () => {
+    dbMock.queueDelete([]);
+    dbMock.queueSelect([{ id: PLACE }]);
+    const changed = await remove(null);
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json().code).toBe("SAVED_PLACE_CHANGED");
+    expect(whereArgs(dbMock, "select")).toContain(USER_ID);
+
+    dbMock.queueDelete([]);
+    dbMock.queueSelect([]);
+    expect((await remove(null)).statusCode).toBe(404);
   });
 });
 

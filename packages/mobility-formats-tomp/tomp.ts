@@ -75,10 +75,6 @@ function isRecord(value: unknown): value is TompRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeFileName(fileName: string): string {
-  return basename(fileName);
-}
-
 function decodeJsonPointerToken(token: string): string {
   return token.replaceAll("~1", "/").replaceAll("~0", "~");
 }
@@ -138,7 +134,7 @@ function cloneAndRewriteTompRefs(node: unknown, includedFiles: Set<string>): unk
   for (const [key, value] of Object.entries(node)) {
     if (key === "$ref" && typeof value === "string") {
       const [filePart, pointerPart = ""] = value.split("#");
-      if (filePart && includedFiles.has(normalizeFileName(filePart))) {
+      if (filePart && includedFiles.has(basename(filePart))) {
         rewritten.$ref = `#${pointerPart}`;
         continue;
       }
@@ -264,7 +260,7 @@ function parseNamedTompDocument(input: TompNamedDocument): {
   if (input.document) {
     return {
       document: normalizeTompDocument(input.document),
-      fileName: normalizeFileName(input.fileName),
+      fileName: basename(input.fileName),
     };
   }
 
@@ -274,7 +270,7 @@ function parseNamedTompDocument(input: TompNamedDocument): {
 
   return {
     document: parseTompOpenApiDocument(input.content),
-    fileName: normalizeFileName(input.fileName),
+    fileName: basename(input.fileName),
   };
 }
 
@@ -382,7 +378,7 @@ export function resolveTompRef(
   documents: Record<string, TompOpenApiDocument> = {},
 ): unknown {
   const [filePart, pointer = ""] = ref.split("#");
-  const targetDocument = filePart ? documents[normalizeFileName(filePart)] : document;
+  const targetDocument = filePart ? documents[basename(filePart)] : document;
   if (!targetDocument) return undefined;
   if (pointer.length === 0) return targetDocument;
 

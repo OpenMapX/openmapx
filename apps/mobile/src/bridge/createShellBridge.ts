@@ -1,7 +1,8 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import { nativeApplicationVersion, nativeBuildVersion } from "expo-application";
 import { Platform } from "react-native";
-import { ChannelRegistry, replyTo } from "./channel";
+import { replyTo } from "./bridgePort";
+import { ChannelRegistry } from "./channel";
 import { NativeBridge, type ShellDescription } from "./nativeBridge";
 import { receiveCarDestinations } from "./receiveCarDestinations";
 

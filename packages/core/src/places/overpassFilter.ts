@@ -1,9 +1,9 @@
-import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
-import type { CategoryPlaceResult } from "./overpass.service";
+import type { CategoryPlaceResult, OverpassPoiOutcome } from "./overpass.service";
 import {
   CATEGORY_FILTERS,
   escapeOverpassLiteral,
+  needsName,
   OVERPASS_QUERY_MAX_LENGTH,
   overpassOutStatement,
   overpassPoiSearch,
@@ -39,7 +39,7 @@ export interface OverpassFilter {
 }
 
 export const FILTER_LIMITS = {
-  MAX_SELECTORS: 12,
+  MAX_SELECTORS: 24,
   MAX_PREDS_PER_LIST: 8,
   MAX_TOTAL_PREDS: 40,
   MAX_VALUE_LEN: 60,
@@ -231,7 +231,8 @@ function compilePredicate(pred: TagPredicate, exclude: boolean): string {
 /**
  * Compile a validated `OverpassFilter` to an Overpass QL query string.
  * Selectors are OR-ed; require and exclude predicates are AND-ed onto every
- * line. The result is wrapped in `[out:json][timeout:15]` and bounded by the
+ * line. Of kinds such as restaurants and parks only the named places are asked
+ * for. The result is wrapped in `[out:json][timeout:15]` and bounded by the
  * shared Overpass fetch ceiling.
  */
 export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): string {
@@ -244,9 +245,16 @@ export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): str
 
   const lines: string[] = [];
   for (const selector of filter.selectors) {
+    // `|` separates the values of a `~` predicate; only naming keys asks for every shop.
+    const named =
+      selector.tags.every(({ op }) => op === "exists") ||
+      selector.tags.some(({ key, value = "" }) =>
+        value.split("|").some((alternative) => needsName({ key, value: alternative })),
+      );
     const selectorStr = selector.tags.map((p) => compilePredicate(p, false)).join("");
+    const nameStr = named ? '["name"]' : "";
     for (const type of elementTypes) {
-      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}(${bboxStr});`);
+      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}${nameStr}(${bboxStr});`);
     }
   }
 
@@ -295,7 +303,7 @@ export function normalizeFilter(filter: OverpassFilter): OverpassFilter {
 /**
  * Build an `OverpassFilter` from a list of category IDs and optional attribute
  * constraints. Each known category entry in `CATEGORY_FILTERS` contributes one
- * selector per `{key,value}` pair (OR semantics across selectors). Attribute
+ * selector per kind of place (OR semantics across selectors). Attribute
  * keys are ANDed as `require` predicates; `cuisine` uses regex (`~`), all
  * others use exact match (`=`). Returns `null` if none of the given IDs map to
  * a known category.
@@ -308,8 +316,9 @@ export function categoriesToFilter(
   for (const id of categoryIds) {
     const filters = CATEGORY_FILTERS[id];
     if (!filters) continue;
-    for (const { key, value } of filters) {
-      selectors.push({ tags: [{ key, op: "=", value }] });
+    for (const { key, value, tags = {} } of filters) {
+      const kind = Object.entries({ [key]: value, ...tags });
+      selectors.push({ tags: kind.map(([k, v]) => ({ key: k, op: "=", value: v })) });
     }
   }
   if (selectors.length === 0) return null;
@@ -333,7 +342,7 @@ export async function searchByFilter(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: Parameters<typeof overpassPoiSearch>[3],
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
 }
 

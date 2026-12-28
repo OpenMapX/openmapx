@@ -4,6 +4,7 @@ import { coreLog } from "../diagnostics/coreLog";
 import type { LngLat } from "../types/geometry";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
+import { positionAt } from "./deadReckon";
 import type { SnapResult } from "./types";
 
 /**
@@ -537,6 +538,25 @@ export function routeMatcherFor(
   return prepareRouteMatcher(geometry);
 }
 
+/** The closest point of one edge, by the Turf primitive every exact result comes from. */
+function projectOntoEdge(
+  idx: MatcherIndex,
+  edge: number,
+  inputPoint: ReturnType<typeof point>,
+): SnapResult | null {
+  if (counting) counters.evaluatedEdges++;
+  const start = idx.coords[edge];
+  const end = idx.coords[edge + 1];
+  if (!start || !end) return null;
+  const local = nearestPointOnLine(lineString([start, end]), inputPoint, METERS);
+  return {
+    snapped: local.geometry.coordinates as LngLat,
+    alongMeters: numberAt(idx.prefix, edge) + (local.properties.location as number),
+    deviationMeters: local.properties.dist as number,
+    segmentIndex: edge + (local.properties.index as number),
+  };
+}
+
 /**
  * Project a raw fix onto a prepared route. Identical in every field to
  * the Turf reference that scans the whole line on the same geometry.
@@ -554,6 +574,21 @@ export function snapPreparedRoute(
 }
 
 /**
+ * Project a raw fix onto a prepared route, optionally pruning any edge whose
+ * conservative lower bound exceeds `maxDistanceMeters`. When every edge is
+ * proven farther than `maxDistanceMeters`, returns `deviationMeters = Infinity`.
+ * Used internally by step road-name matching to avoid evaluating distant edges
+ * inside a neighbouring step whose root cap overlaps the query.
+ */
+export function snapPreparedRouteWithin(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  maxDistanceMeters: number,
+): SnapResult {
+  return snapWithProgress(prepared, raw, undefined, undefined, maxDistanceMeters);
+}
+
+/**
  * Live navigation can disambiguate equally close visits by their distance from
  * the previous progress. The ordinary Turf-compatible snap has no such history.
  */
@@ -564,6 +599,7 @@ export function snapWithProgress(
     | ((alongMeters: number, segmentIndex: number, otherAlongMeters: number) => number)
     | undefined,
   seedSegmentIndex?: number,
+  maxDistanceMeters?: number,
 ): SnapResult {
   const idx = (prepared as IndexedMatcher)[INTERNALS];
   if (!idx) throw new Error("not a prepared route matcher");
@@ -580,16 +616,16 @@ export function snapWithProgress(
   let bestSnapped: LngLat = NO_MATCH_SNAPPED;
   let bestAlong = -1;
   let bestIndex = -1;
+  const maxDist =
+    maxDistanceMeters !== undefined && Number.isFinite(maxDistanceMeters)
+      ? maxDistanceMeters
+      : Number.POSITIVE_INFINITY;
+  const pruneLimit = (): number => Math.min(bestDist, maxDist);
 
   const evaluate = (edge: number): void => {
-    if (counting) counters.evaluatedEdges++;
-    const start = coords[edge];
-    const end = coords[edge + 1];
-    if (!start || !end) return;
-    const local = nearestPointOnLine(lineString([start, end]), inputPoint, METERS);
-    const dist = local.properties.dist as number;
-    const along = numberAt(idx.prefix, edge) + (local.properties.location as number);
-    const index = edge + (local.properties.index as number);
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (!projection) return;
+    const { deviationMeters: dist, alongMeters: along, segmentIndex: index } = projection;
     // Turf's strict comparison in route order keeps the earliest edge on a tie.
     let better = dist < bestDist || (bestEdge >= 0 && dist === bestDist && edge < bestEdge);
     if (progressDistance && Math.abs(dist - bestDist) <= PRUNE_ABS_METERS) {
@@ -602,7 +638,7 @@ export function snapWithProgress(
     if (better) {
       bestDist = dist;
       bestEdge = edge;
-      bestSnapped = local.geometry.coordinates as LngLat;
+      bestSnapped = projection.snapped;
       bestIndex = index;
       bestAlong = along;
     }
@@ -648,7 +684,7 @@ export function snapWithProgress(
             numberAt(idx.capZ, e),
             numberAt(idx.capR, e),
           );
-          if (prunable(bound, bestDist)) continue;
+          if (prunable(bound, pruneLimit())) continue;
           evaluate(e);
         }
         return;
@@ -678,8 +714,8 @@ export function snapWithProgress(
       const secondNode = boundL <= boundR ? right : left;
       const firstBound = boundL <= boundR ? boundL : boundR;
       const secondBound = boundL <= boundR ? boundR : boundL;
-      if (!prunable(firstBound, bestDist)) visit(firstNode);
-      if (!prunable(secondBound, bestDist)) visit(secondNode);
+      if (!prunable(firstBound, pruneLimit())) visit(firstNode);
+      if (!prunable(secondBound, pruneLimit())) visit(secondNode);
     };
 
     const rootBound = capLowerBound(
@@ -691,7 +727,7 @@ export function snapWithProgress(
       numberAt(idx.nodeZ, idx.root),
       numberAt(idx.nodeR, idx.root),
     );
-    if (!prunable(rootBound, bestDist)) visit(idx.root);
+    if (!prunable(rootBound, pruneLimit())) visit(idx.root);
   }
 
   return {
@@ -700,6 +736,132 @@ export function snapWithProgress(
     deviationMeters: bestDist,
     segmentIndex: bestIndex,
   };
+}
+
+/** Length of the route in the metric of every `alongMeters` measured on it. */
+export function routeLengthMeters(prepared: PreparedRouteMatcher): number {
+  return (prepared as IndexedMatcher)[INTERNALS].prefix.at(-1) ?? 0;
+}
+
+/** The place on the route at a distance along it. */
+export function routePointAt(prepared: PreparedRouteMatcher, alongMeters: number): LngLat {
+  const { prefix } = (prepared as IndexedMatcher)[INTERNALS];
+  return positionAt(prepared.geometry, prefix, alongMeters).point;
+}
+
+/**
+ * How much closer (m) than an earlier one a point has to be for each metre of the
+ * route between them, to be the place where a trip begins.
+ */
+const LATER_PASS_RATIO = 1 / 4;
+
+/**
+ * The closest projection on the first pass of the route by a place, or null when
+ * the route stays more than `limitMeters` away. A pass ends where the route has
+ * gone on for more than that. A point behind it counts only if it is much closer
+ * for its distance, as after a sharp bend, and not when the route comes back to
+ * the place later.
+ */
+export function snapOntoFirstPass(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  limitMeters: number,
+): SnapResult | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  const inputPoint = point(raw);
+  let best: SnapResult | null = null;
+  for (let edge = 0; edge < idx.edges; edge++) {
+    // Nothing is closer by more than the limit.
+    if (best && numberAt(idx.prefix, edge) - best.alongMeters > limitMeters / LATER_PASS_RATIO) {
+      break;
+    }
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (!projection || projection.deviationMeters > limitMeters) continue;
+    const gap: number = best ? projection.alongMeters - best.alongMeters : 0;
+    const advantage = gap > limitMeters ? gap * LATER_PASS_RATIO : 0;
+    if (!best || projection.deviationMeters < best.deviationMeters - advantage) best = projection;
+  }
+  return best;
+}
+
+/**
+ * The closest projection whose distance along the route lies between
+ * `fromMeters` and `toMeters`, or null when that stretch has none. Looks only at
+ * the edges of the stretch.
+ */
+export function snapWithinStretch(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  fromMeters: number,
+  toMeters: number,
+): SnapResult | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  if (!idx) throw new Error("not a prepared route matcher");
+  const inputPoint = point(raw);
+  // The last edge that starts before the stretch, which can end inside it.
+  let first = 0;
+  let end = idx.edges;
+  while (first + 1 < end) {
+    const mid = (first + end) >> 1;
+    if (numberAt(idx.prefix, mid) < fromMeters) first = mid;
+    else end = mid;
+  }
+  let best: SnapResult | null = null;
+  for (let edge = first; edge < idx.edges && numberAt(idx.prefix, edge) <= toMeters; edge++) {
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (
+      projection &&
+      projection.alongMeters >= fromMeters &&
+      projection.alongMeters <= toMeters &&
+      (!best || projection.deviationMeters < best.deviationMeters)
+    ) {
+      best = projection;
+    }
+  }
+  return best;
+}
+
+/** Read-only spherical bounding cap on the unit sphere (radius in radians). */
+export interface SphericalBoundingCap {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+/**
+ * Conservative spherical cap enclosing every edge of `prepared`, or `null` when
+ * the geometry has non-finite or unbounded edges and cannot be pruned by a cap.
+ */
+export function matcherBoundingCap(prepared: PreparedRouteMatcher): SphericalBoundingCap | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  if (!idx || idx.exhaustive || idx.always.length > 0 || idx.root < 0) return null;
+  return {
+    x: numberAt(idx.nodeX, idx.root),
+    y: numberAt(idx.nodeY, idx.root),
+    z: numberAt(idx.nodeZ, idx.root),
+    r: numberAt(idx.nodeR, idx.root),
+  };
+}
+
+/** Unit-sphere direction for a `[lng, lat]` coordinate, matching Turf's conversion. */
+export function sphericalUnitVector(p: LngLat): [number, number, number] {
+  const lat = degreesToRadians(p[1]);
+  const lng = degreesToRadians(p[0]);
+  const cosLat = Math.cos(lat);
+  return [cosLat * Math.cos(lng), cosLat * Math.sin(lng), Math.sin(lat)];
+}
+
+/** Angle (radians) between two unit vectors. */
+export const sphericalAngleBetween = angleBetween;
+
+/** Conservative lower bound (metres) from unit vector `q` to any point in a spherical cap. */
+export const sphericalCapLowerBoundMeters = capLowerBound;
+
+/** Whether a conservative cap lower bound proves no point inside can beat `limit`. */
+export function isSphericalCapPrunable(lowerBound: number, limit: number): boolean {
+  if (!Number.isFinite(limit)) return false;
+  return prunable(lowerBound, limit);
 }
 
 /**

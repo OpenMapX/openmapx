@@ -28,6 +28,7 @@ import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { ApiClientError } from "@openmapx/core";
 import {
   sendAdminTestEmail,
   testAdminAttentionNotification,
@@ -42,6 +43,7 @@ import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
+import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { adminSettingHref } from "@/lib/admin/adminSearch";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
@@ -995,7 +997,9 @@ function SettingsGroupPanel({
             />
           </Alert>
         )}
-        {save.isError && <Alert severity="error">{text.saveFailed}</Alert>}
+        {save.isError && (
+          <Alert severity="error">{adminErrorText(save.error, text.saveFailed)}</Alert>
+        )}
         {group.settings.some((setting) => setting.key === "basemap.provider") && (
           <Typography variant="body2">{t("mapReload")}</Typography>
         )}
@@ -1128,6 +1132,13 @@ function MapProviderStatus() {
   );
 }
 
+/** The mail server's answer, which the API sends as `details`, or else the API's own reason. */
+function testEmailFailureReason(error: unknown): string {
+  const payload = error instanceof ApiClientError ? error.payload : null;
+  const details = (payload as { details?: unknown } | null)?.details;
+  return typeof details === "string" && details ? details : adminErrorText(error, "");
+}
+
 function TestEmailSection({
   text,
   onFailureChange,
@@ -1143,6 +1154,7 @@ function TestEmailSection({
     onError: () => onFailureChange(true),
     retry: false,
   });
+  const failureReason = testEmailFailureReason(send.error);
 
   return (
     <Stack
@@ -1175,7 +1187,12 @@ function TestEmailSection({
         {text.sendTestEmail}
       </Button>
       {send.isSuccess && <Alert severity="success">{text.testEmailSent}</Alert>}
-      {send.isError && <Alert severity="error">{text.testEmailFailed}</Alert>}
+      {send.isError && (
+        <Alert severity="error">
+          {text.testEmailFailed}
+          {failureReason && <Box>{failureReason}</Box>}
+        </Alert>
+      )}
     </Stack>
   );
 }

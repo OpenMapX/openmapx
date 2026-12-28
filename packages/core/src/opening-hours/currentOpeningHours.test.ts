@@ -43,6 +43,44 @@ describe("current opening hours", () => {
     expect(await currentlyOpen("Mo-Fr 09:00-17:00; PH off", location)).toBe(open);
   });
 
+  it.each([
+    // Epiphany
+    ["Munich", [11.58, 48.14], "2027-01-06T11:00:00Z", false],
+    ["Berlin", [13.4, 52.52], "2027-01-06T11:00:00Z", true],
+    // St Stephen's Day
+    ["Strasbourg", [7.75, 48.58], "2028-12-26T11:00:00Z", false],
+    ["Nancy", [6.18, 48.69], "2028-12-26T11:00:00Z", true],
+    ["Barcelona", [2.17, 41.38], "2028-12-26T11:00:00Z", false],
+    ["Madrid", [-3.7, 40.42], "2028-12-26T11:00:00Z", true],
+    // The end of slavery on Réunion
+    ["Saint-Denis", [55.45, -20.88], "2027-12-20T08:00:00Z", false],
+    // Our Lady of Africa
+    ["Ceuta", [-5.31, 35.89], "2027-08-05T11:00:00Z", false],
+    ["Melilla", [-2.94, 35.29], "2027-08-05T11:00:00Z", true],
+    // Corpus Christi
+    ["Fribourg", [7.16, 46.8], "2027-05-27T11:00:00Z", false],
+    ["Zurich", [8.54, 47.37], "2027-05-27T11:00:00Z", true],
+    // Patriots' Day
+    ["Boston", [-71.06, 42.36], "2027-04-19T15:00:00Z", false],
+    ["New York", [-73.98, 40.75], "2027-04-19T15:00:00Z", true],
+    // Quebec's national holiday
+    ["Gatineau", [-75.72, 45.44], "2027-06-24T15:00:00Z", false],
+    ["Ottawa", [-75.7, 45.42], "2027-06-24T15:00:00Z", true],
+    // Melbourne Cup Day
+    ["Melbourne", [144.96, -37.81], "2027-11-02T01:00:00Z", false],
+    ["Sydney", [151.21, -33.87], "2027-11-02T01:00:00Z", true],
+    // The revolution of 1932
+    ["São Paulo", [-46.63, -23.55], "2027-07-09T15:00:00Z", false],
+    ["Rio de Janeiro", [-43.2, -22.9], "2027-07-09T15:00:00Z", true],
+    // The day of the Republic of Tatarstan
+    ["Kazan", [49.1, 55.8], "2027-08-30T09:00:00Z", false],
+    ["Moscow", [37.6, 55.75], "2027-08-30T09:00:00Z", true],
+  ] as const)("follows the holidays of the state %s is in", async (_, [lon, lat], time, open) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(time));
+    expect(await currentlyOpen("Mo-Fr 09:00-17:00; PH off", { lat, lon })).toBe(open);
+  });
+
   it("trusts the country a place names over the nearby border", async () => {
     vi.useFakeTimers();
     // The day of German unity, in the middle of Constance.

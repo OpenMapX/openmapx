@@ -168,7 +168,7 @@ export async function fetchLatestWaterLevel(
 export async function fetchLatestMet(
   http: HttpClient,
   stationId: string,
-  log: Logger,
+  _log: Logger,
 ): Promise<MetReadings | null> {
   const products = ["wind", "air_pressure", "water_temperature", "air_temperature"] as const;
 
@@ -222,7 +222,5 @@ export async function fetchLatestMet(
         break;
     }
   }
-  // Squelch unused-arg warning for the optional debug logger above.
-  void log;
   return result;
 }

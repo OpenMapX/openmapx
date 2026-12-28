@@ -17,7 +17,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorKey } from "@openmapx/mobility-core/contributors";
 import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
-import { type JSX, useState } from "react";
+import { type JSX, useContext, useState } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   creditHref,
@@ -30,7 +30,7 @@ import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttr
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
 import { AttributionRow } from "./AttributionRow";
-import { useGroupedAttributionDetails } from "./attributionGroupContext";
+import { AttributionGroupContext, useGroupedAttributionDetails } from "./attributionGroupContext";
 import { canSharePlaceNotice } from "./placeListNotices";
 
 /**
@@ -122,9 +122,19 @@ export function AttributionStrip({
     ? mergeAttributionDetails([...group.details, ...additionalDetails])
     : group.details;
   const allLogos = [...logos, ...additionalLogos];
+  const owner = useContext(AttributionGroupContext);
+  const contentGroup = surface === "content" ? owner : null;
+  // Offline places can also credit the map style in details only. Compare the
+  // visible notices here. The footer checks every entry against the map dialog.
+  const candidates = contentGroup?.sharePlaceNotices
+    ? presentations.filter((entry) => entry.visibleHtml)
+    : presentations;
   const shared =
-    placeList && surface === "content" && provenanceDisplay === "details" && !keepVisibleWithContent
-      ? presentations.filter(
+    contentGroup &&
+    (placeList || contentGroup.sharePlaceNotices) &&
+    provenanceDisplay === "details" &&
+    !keepVisibleWithContent
+      ? candidates.filter(
           (entry) =>
             canSharePlaceNotice(entry) && !resolveAttributionLogos(entry.logos, resolveLogo).length,
         )
@@ -136,17 +146,17 @@ export function AttributionStrip({
       ...(shared.length && {
         listNotices: shared.map((entry) => entry.visibleHtml),
         mapEligible:
-          shared.length === presentations.length &&
+          shared.length === candidates.length &&
           !additionalDetails.length &&
           !additionalLogos.length,
       }),
     },
-    surface === "content",
+    contentGroup,
   );
   if (!entries.length && !resolveAttributionLogos(allLogos, resolveLogo).length) return null;
   if (provenanceDisplay === "details") {
     const delegated = grouped && shared.length > 0;
-    if (delegated && shared.length === presentations.length) return null;
+    if (delegated && shared.length === candidates.length) return null;
     const notices = delegated
       ? projectAttributionPresentations(presentations.filter((entry) => !shared.includes(entry)))
           .visible

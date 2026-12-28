@@ -4,7 +4,7 @@
   "dataSources": {
     "osrm": {
       "purpose": "Auto-Routing mit Abbiegeanweisungen; Wegpunktoptimierung (Handlungsreisender)",
-      "dataSent": "Routen-Wegpunktkoordinaten, optionale Vermeidungsoptionen (Autobahn, Maut, Fähre)",
+      "dataSent": "Routen-Wegpunktkoordinaten, optionale Vermeidungsoptionen (Autobahn, Maut, Fähre). Während der Navigation: die Fahrtrichtung",
       "dataReceived": "Routen mit GeoJSON-Geometrie, Entfernung/Dauer, Schritt-für-Schritt-Abbiegeanweisungen, bis zu 3 Alternativen. Optimierte Wegpunktfolge für /trip."
     }
   }

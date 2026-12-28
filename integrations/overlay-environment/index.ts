@@ -1,4 +1,4 @@
-import { fetchJson } from "@openmapx/core";
+import { type BoundingBox, fetchJson, snapBboxOutward } from "@openmapx/core";
 import {
   type ContributingRecord,
   captureCacheWriter,
@@ -16,22 +16,119 @@ const supplierReceipt = (sourceId: string) =>
     manifest.dataSources.filter((s) => s.sourceId === sourceId).map(dataSourceToAttribution),
   );
 
+const OPENSENSEMAP_RECEIPT = Object.freeze(supplierReceipt("opensensemap"));
+const SENSOR_COMMUNITY_RECEIPT = Object.freeze(supplierReceipt("sensor-community"));
+
 const FETCH_TIMEOUT_MS = 15_000;
+/** openSenseMap describes every box in full; all of Germany is about 9 MB. */
+const OPENSENSEMAP_MAX_BYTES = 32 * 1024 * 1024;
+/** openSenseMap keeps the last reading of stations that stopped reporting years ago. */
+const MAX_READING_AGE_MS = 3 * 60 * 60 * 1_000;
 const STATION_CACHE_TTL = 600;
+const MAX_IN_FLIGHT = 1_024;
 
 type SensorType = "temperature" | "humidity" | "pm25" | "pm10" | "pressure" | "uv" | "noise";
 
-const SENSOR_TITLE_MAP: Record<SensorType, string[]> = {
-  temperature: ["temperatur", "temperature", "lufttemperatur", "temp", "air temperature"],
-  humidity: ["rel. luftfeuchte", "luftfeuchte", "humidity", "relative humidity"],
-  pm25: ["pm2.5", "pm 2.5", "feinstaub pm2.5"],
-  pm10: ["pm10", "pm 10", "feinstaub pm10"],
-  pressure: ["luftdruck", "pressure", "air pressure", "barometric pressure"],
-  uv: ["uv-intensität", "uv intensity", "uv"],
-  noise: ["lautstärke", "noise", "loudness", "schallpegel"],
+interface SensorTypeInfo {
+  /** The names stations on openSenseMap give this quantity, in lower case. */
+  titles: string[];
+  /** The unit of the colour scale. */
+  unit: string;
+  /** Matches the spellings of that unit, as {@link plainUnit} writes them. */
+  acceptedUnits: RegExp;
+  /** Values outside this range come from a broken or wrongly configured sensor. */
+  range: [min: number, max: number];
+}
+
+const SENSOR_TYPES: Record<SensorType, SensorTypeInfo> = {
+  temperature: {
+    titles: [
+      "temperatur",
+      "temperature",
+      "lufttemperatur",
+      "außentemperatur",
+      "temp",
+      "air temperature",
+    ],
+    unit: "°C",
+    // "�C" is a degree sign that lost its encoding.
+    acceptedUnits: /^(?:[°o*\ufffd]|deg|grad)?c(?:elsius|elcius)?$|^c°$|^grad$/,
+    range: [-60, 60],
+  },
+  humidity: {
+    titles: [
+      "rel. luftfeuchte",
+      "luftfeuchte",
+      "luftfeuchtigkeit",
+      "rel. luftfeuchtigkeit",
+      "relative luftfeuchtigkeit",
+      "humidity",
+      "relative humidity",
+    ],
+    unit: "%",
+    acceptedUnits: /^[a-z.()]*%[a-z.()]*$/,
+    range: [1, 100],
+  },
+  pm25: {
+    titles: ["pm2.5", "pm 2.5", "pm25", "feinstaub pm2.5"],
+    unit: "µg/m³",
+    acceptedUnits: /^m?ug\/m3$/,
+    range: [0, 1_000],
+  },
+  pm10: {
+    titles: ["pm10", "pm 10", "feinstaub pm10"],
+    unit: "µg/m³",
+    acceptedUnits: /^m?ug\/m3$/,
+    range: [0, 1_000],
+  },
+  pressure: {
+    titles: [
+      "luftdruck",
+      "atm. luftdruck",
+      "luftdruck absolut",
+      "pressure",
+      "air pressure",
+      "barometric pressure",
+    ],
+    unit: "hPa",
+    acceptedUnits: /^(?:h?pa|pascal|hektopascal|mb|m(?:illi)?bar)$/,
+    range: [500, 1_100],
+  },
+  uv: {
+    titles: ["uv-intensität", "uv intensity", "uv"],
+    unit: "µW/cm²",
+    acceptedUnits: /^uw\/cm2$/,
+    range: [0, 10_000],
+  },
+  noise: {
+    titles: ["lautstärke", "noise", "loudness", "schallpegel"],
+    unit: "dB(A)",
+    acceptedUnits: /^db(?:a|\(a\))?$/,
+    range: [20, 140],
+  },
 };
 
-const VALID_SENSOR_TYPES = new Set(Object.keys(SENSOR_TITLE_MAP));
+const VALID_SENSOR_TYPES = new Set(Object.keys(SENSOR_TYPES));
+
+const SENSOR_TYPE_BY_TITLE = new Map(
+  (Object.keys(SENSOR_TYPES) as SensorType[]).flatMap((type) =>
+    SENSOR_TYPES[type].titles.map((title) => [title, type] as const),
+  ),
+);
+
+/** Station owners type units themselves: "µg/m³", "ug/m^3" and "μg / m3" are the same one. */
+function plainUnit(unit: string): string {
+  return unit.normalize("NFKC").toLowerCase().replace(/[\s^]/g, "").replaceAll("μ", "u");
+}
+
+/** The reading in the unit of its colour scale, or null when no working sensor reports it. */
+function readingOnScale(type: SensorType, raw: string): number | null {
+  const reported = Number.parseFloat(raw);
+  // Pressure comes in hPa or in Pa, and stations mix up the two units.
+  const value = type === "pressure" && reported > 2_000 ? reported / 100 : reported;
+  const [min, max] = SENSOR_TYPES[type].range;
+  return value >= min && value <= max ? Math.round(value * 100) / 100 : null;
+}
 
 // Sensor.Community hardware type(s) for each SensorType.
 // null means Sensor.Community has no equivalent for that type.
@@ -42,25 +139,29 @@ const SC_TYPE_MAP: Record<SensorType, string[] | null> = {
   pm10: ["SDS011"],
   pressure: ["BME280", "BMP280", "BMP180"],
   uv: null,
-  noise: ["DNMS"],
+  noise: ["DNMS (Laerm)"],
 };
 
-// Maps Sensor.Community value_type to our SensorType (and display metadata).
-// P1 = PM10, P2 = PM2.5, pressure is in Pa (we convert to hPa).
-const SC_VALUE_TYPE_MAP: Record<
-  string,
-  { sensorType: SensorType; unit: string; title: string; scale?: number }
-> = {
-  temperature: { sensorType: "temperature", unit: "°C", title: "Temperature" },
-  humidity: { sensorType: "humidity", unit: "%", title: "Humidity" },
-  pressure: { sensorType: "pressure", unit: "hPa", title: "Pressure", scale: 0.01 },
-  P1: { sensorType: "pm10", unit: "µg/m³", title: "PM10" },
-  P2: { sensorType: "pm25", unit: "µg/m³", title: "PM2.5" },
-  noise_LAeq: { sensorType: "noise", unit: "dB(A)", title: "Noise LAeq" },
+// Maps Sensor.Community value_type to our SensorType and its title.
+// P1 = PM10, P2 = PM2.5.
+const SC_VALUE_TYPE_MAP: Record<string, { sensorType: SensorType; title: string }> = {
+  temperature: { sensorType: "temperature", title: "Temperature" },
+  humidity: { sensorType: "humidity", title: "Humidity" },
+  pressure: { sensorType: "pressure", title: "Pressure" },
+  P1: { sensorType: "pm10", title: "PM10" },
+  P2: { sensorType: "pm25", title: "PM2.5" },
+  noise_LAeq: { sensorType: "noise", title: "Noise LAeq" },
 };
 
 // Distance threshold in degrees (~50m at mid-latitudes) for cross-provider deduplication
-const DEDUP_THRESHOLD_DEG = 0.00045;
+export const DEDUP_THRESHOLD_DEG = 0.00045;
+// Spatial grid cell size (0.0005° = 1/2000° > DEDUP_THRESHOLD_DEG) guarantees any pair
+// within DEDUP_THRESHOLD_DEG lands in the same or an immediately adjacent cell even under
+// IEEE 754 rounding.
+const DEDUP_CELLS_PER_DEG = 2_000;
+const DEDUP_GRID_MAX_ABS_COORD = 360;
+const DEDUP_CELL_OFFSET = 1_048_576; // 2^20 > 360 * 2000 + 1
+const DEDUP_LNG_STRIDE = 2_097_152; // 2^21 > 2 * (360 * 2000 + 1)
 
 interface OpenSenseMapBox {
   _id: string;
@@ -79,6 +180,7 @@ interface OpenSenseMapBox {
 
 interface SensorCommunityEntry {
   id: number;
+  /** UTC without a marker, such as "2026-12-27 18:17:43". */
   timestamp: string;
   location: {
     id: number;
@@ -127,34 +229,13 @@ interface ProviderRead {
   outcome: "ok" | "partial" | "failed" | "skipped";
 }
 
-/** Cache cell step in degrees: the key and the upstream request both use this grid. */
-const BBOX_STEP_TENTHS = 10;
-
-interface Bbox {
-  south: number;
-  west: number;
-  north: number;
-  east: number;
-}
-
 /**
- * The 0.1° grid box enclosing the request. The cache key names this box and
- * the upstream fetch asks for exactly it, so every viewport sharing a key is
- * served from the same complete area.
+ * Cache cells per degree. The cache key names the box of cells enclosing the request
+ * and the upstream fetch asks for exactly that box.
  */
-function snapBboxOutward(south: number, west: number, north: number, east: number): Bbox {
-  const down = (v: number) =>
-    Number((Math.floor(v * BBOX_STEP_TENTHS) / BBOX_STEP_TENTHS).toFixed(1));
-  const up = (v: number) => Number((Math.ceil(v * BBOX_STEP_TENTHS) / BBOX_STEP_TENTHS).toFixed(1));
-  return {
-    south: Math.max(-90, down(south)),
-    west: down(west),
-    north: Math.min(90, up(north)),
-    east: up(east),
-  };
-}
+const BBOX_CELLS_PER_DEGREE = 10;
 
-function bboxKey(b: Bbox): string {
+function bboxKey(b: BoundingBox): string {
   return `${b.south.toFixed(1)},${b.west.toFixed(1)},${b.north.toFixed(1)},${b.east.toFixed(1)}`;
 }
 
@@ -163,6 +244,13 @@ function inBbox(stations: Station[], s: number, w: number, n: number, e: number)
 }
 
 export function setup(ctx: IntegrationContext): void {
+  const inFlight = new Map<string, Promise<Station[]>>();
+  let retired = false;
+  ctx.onShutdown(async () => {
+    retired = true;
+    inFlight.clear();
+  });
+
   ctx.registerRoute("GET", "/stations", async (req, reply) => {
     const {
       south = "",
@@ -189,9 +277,10 @@ export function setup(ctx: IntegrationContext): void {
       return;
     }
 
-    const cell = snapBboxOutward(s, w, n, e);
+    const cell = snapBboxOutward({ south: s, west: w, north: n, east: e }, BBOX_CELLS_PER_DEGREE);
     // v2: entries now hold the whole snapped cell; v1 entries held one caller's exact bbox.
-    const cacheKey = `env:contributors-v2:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
+    // v3: entries hold only checked readings; v2 entries held every value and unit as reported.
+    const cacheKey = `env:contributors-v3:${sensorType}:${exposure ?? "outdoor"}:${bboxKey(cell)}`;
     const cached = await ctx.cache.get<Station[]>(cacheKey);
     if (cached) {
       reply.send(inBbox(cached, s, w, n, e));
@@ -199,32 +288,55 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     try {
-      const writer = await captureCacheWriter(ctx.cache);
-      const log = ctx.log;
-      const query = [
-        cell.south,
-        cell.west,
-        cell.north,
-        cell.east,
-        sensorType,
-        exposure,
-        log,
-      ] as const;
-      const [osm, sc] = await Promise.all([
-        fetchOpenSenseMap(...query),
-        fetchSensorCommunity(...query),
-      ]);
+      let pending = inFlight.get(cacheKey);
+      if (!pending) {
+        const loadStations = async (): Promise<Station[]> => {
+          const writer = await captureCacheWriter(ctx.cache);
+          const log = ctx.log;
+          const query = [
+            cell.south,
+            cell.west,
+            cell.north,
+            cell.east,
+            sensorType,
+            exposure,
+            log,
+          ] as const;
+          const [osm, sc] = await Promise.all([
+            fetchOpenSenseMap(...query),
+            fetchSensorCommunity(...query).catch((err): ProviderRead => {
+              log.warn("[overlay-environment] Sensor.Community answer unreadable: %s", err);
+              return { stations: [], outcome: "failed" };
+            }),
+          ]);
 
-      const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
-      // Nothing back from failed providers is not "no stations": caching it would blank the overlay.
-      if (attempted.every((r) => r.outcome === "failed")) {
-        throw new Error("every sensor data source failed");
+          const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
+          // Nothing back from failed providers is not "no stations": caching it would blank the overlay.
+          if (attempted.every((r) => r.outcome === "failed")) {
+            throw new Error("every sensor data source failed");
+          }
+          const stations = deduplicateStations(osm.stations, sc.stations);
+          // A partial read is served but not shared, so the next request retries the failed provider.
+          if (attempted.every((r) => r.outcome === "ok")) {
+            await writer.set(cacheKey, stations, STATION_CACHE_TTL);
+          }
+          return stations;
+        };
+
+        if (!retired && inFlight.size < MAX_IN_FLIGHT) {
+          const shared = loadStations().finally(() => {
+            if (inFlight.get(cacheKey) === shared) {
+              inFlight.delete(cacheKey);
+            }
+          });
+          inFlight.set(cacheKey, shared);
+          pending = shared;
+        } else {
+          pending = loadStations();
+        }
       }
-      const stations = deduplicateStations(osm.stations, sc.stations);
-      // A partial read is served but not shared, so the next request retries the failed provider.
-      if (attempted.every((r) => r.outcome === "ok")) {
-        await writer.set(cacheKey, stations, STATION_CACHE_TTL);
-      }
+
+      const stations = await pending;
       reply.send(inBbox(stations, s, w, n, e));
     } catch (err) {
       ctx.log.error("[overlay-environment] Error fetching stations:", err);
@@ -243,14 +355,14 @@ async function fetchOpenSenseMap(
   log: Logger,
 ): Promise<ProviderRead> {
   try {
-    const dateNow = new Date().toISOString();
+    // Only the full description of a box contains its sensors and their last readings.
     const url =
       `https://api.opensensemap.org/boxes?bbox=${w},${s},${e},${n}` +
-      `&exposure=${exposure ?? "outdoor"}&format=json` +
-      `&date=${dateNow}`;
+      `&exposure=${exposure ?? "outdoor"}&format=json&full=true`;
 
     const boxes = await fetchJson<OpenSenseMapBox[]>(url, {
       timeoutMs: FETCH_TIMEOUT_MS,
+      maxBytes: OPENSENSEMAP_MAX_BYTES,
       nullOnError: true,
     });
     if (!boxes) {
@@ -258,46 +370,53 @@ async function fetchOpenSenseMap(
       return { stations: [], outcome: "failed" };
     }
 
-    const sensorTitles = SENSOR_TITLE_MAP[sensorType];
+    const oldestReading = Date.now() - MAX_READING_AGE_MS;
     const stations: Station[] = [];
 
     for (const box of boxes) {
-      if (!box.sensors?.length) continue;
-
       const allSensors: SensorReading[] = [];
-      for (const sensor of box.sensors) {
-        const m = sensor.lastMeasurement;
-        if (!m || typeof m === "string") continue;
-        const v = Number.parseFloat(m.value);
-        if (Number.isNaN(v)) continue;
-        allSensors.push({ title: sensor.title, value: v, unit: sensor.unit });
+      let shown:
+        | Pick<Station, "value" | "unit" | "sensorTitle" | "sensorType" | "lastUpdated">
+        | undefined;
+
+      for (const sensor of box.sensors ?? []) {
+        const last = sensor.lastMeasurement;
+        if (!last || typeof last === "string") continue;
+        if (!(Date.parse(last.createdAt) >= oldestReading)) continue;
+
+        const named = SENSOR_TYPE_BY_TITLE.get(sensor.title?.trim().toLowerCase());
+        const type =
+          named && SENSOR_TYPES[named].acceptedUnits.test(plainUnit(sensor.unit ?? ""))
+            ? named
+            : undefined;
+        const value = type ? readingOnScale(type, last.value) : Number.parseFloat(last.value);
+        if (value === null || Number.isNaN(value)) continue;
+
+        const unit = type ? SENSOR_TYPES[type].unit : (sensor.unit ?? "");
+        allSensors.push({ title: sensor.title, value, unit });
+        if (type === sensorType) {
+          shown ??= {
+            value,
+            unit,
+            sensorTitle: sensor.title,
+            sensorType: sensor.sensorType,
+            lastUpdated: last.createdAt,
+          };
+        }
       }
+      if (!shown) continue;
 
-      for (const sensor of box.sensors) {
-        if (!sensorTitles.includes(sensor.title?.toLowerCase())) continue;
-        const meas = sensor.lastMeasurement;
-        if (!meas || typeof meas === "string") continue;
-
-        const val = Number.parseFloat(meas.value);
-        if (Number.isNaN(val)) continue;
-
-        stations.push({
-          contributors: supplierReceipt("opensensemap"),
-          id: box._id,
-          name: box.name,
-          lat: box.currentLocation.coordinates[1],
-          lng: box.currentLocation.coordinates[0],
-          value: val,
-          unit: sensor.unit,
-          sensorTitle: sensor.title,
-          sensorType: sensor.sensorType,
-          lastUpdated: meas.createdAt,
-          exposure: box.exposure,
-          model: box.model ?? "",
-          allSensors,
-        });
-        break;
-      }
+      stations.push({
+        contributors: [...OPENSENSEMAP_RECEIPT],
+        id: box._id,
+        name: box.name,
+        lat: box.currentLocation.coordinates[1],
+        lng: box.currentLocation.coordinates[0],
+        ...shown,
+        exposure: box.exposure,
+        model: box.model ?? "",
+        allSensors,
+      });
     }
 
     return { stations, outcome: "ok" };
@@ -328,7 +447,7 @@ async function fetchSensorCommunity(
       // Sensor.Community bbox format: lat_sw,lon_sw,lat_ne,lon_ne
       const url =
         `https://data.sensor.community/airrohr/v1/filter/box=${s},${w},${n},${e}` +
-        `&type=${hwType}`;
+        `&type=${encodeURIComponent(hwType)}`;
 
       const entries = await fetchJson<SensorCommunityEntry[]>(url, {
         timeoutMs: FETCH_TIMEOUT_MS,
@@ -374,78 +493,155 @@ async function fetchSensorCommunity(
     const lng = Number.parseFloat(loc.longitude);
     if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
 
-    // Collect all sensor readings from all entries at this location
-    const allSensors: SensorReading[] = [];
-    let primaryValue: number | undefined;
-    let primaryUnit = "";
-    let primaryTitle = "";
-    let primaryHwType = "";
-    let latestTimestamp = "";
-
+    // Each sensor appears once per report of the last five minutes: the newest reading counts.
+    entries.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    const readings = new Map<SensorType, SensorReading>();
+    let source = first;
     for (const entry of entries) {
-      const ts = entry.timestamp;
-      if (ts > latestTimestamp) latestTimestamp = ts;
-
       for (const sv of entry.sensordatavalues) {
         const mapping = SC_VALUE_TYPE_MAP[sv.value_type];
-        if (!mapping) continue;
-
-        let val = Number.parseFloat(sv.value);
-        if (Number.isNaN(val)) continue;
-        if (mapping.scale) val *= mapping.scale;
-        val = Math.round(val * 100) / 100;
-
-        allSensors.push({
-          title: mapping.title,
-          sensorType: mapping.sensorType,
-          value: val,
-          unit: mapping.unit,
+        if (!mapping || readings.has(mapping.sensorType)) continue;
+        const value = readingOnScale(mapping.sensorType, sv.value);
+        if (value === null) continue;
+        readings.set(mapping.sensorType, {
+          ...mapping,
+          value,
+          unit: SENSOR_TYPES[mapping.sensorType].unit,
         });
-
-        // Pick the primary reading that matches the requested sensor type
-        if (mapping.sensorType === sensorType && primaryValue === undefined) {
-          primaryValue = val;
-          primaryUnit = mapping.unit;
-          primaryTitle = mapping.title;
-          primaryHwType = entry.sensor.sensor_type.name;
-        }
+        if (mapping.sensorType === sensorType) source = entry;
       }
     }
+    const shown = readings.get(sensorType);
+    if (!shown) continue;
 
-    if (primaryValue === undefined) continue;
-
+    const hardware = source.sensor.sensor_type.name;
     stations.push({
-      contributors: supplierReceipt("sensor-community"),
+      contributors: [...SENSOR_COMMUNITY_RECEIPT],
       id: `sc-${locId}`,
-      name: `Sensor.Community #${first.sensor.id}`,
+      name: `Sensor.Community #${source.sensor.id}`,
       lat,
       lng,
-      value: primaryValue,
-      unit: primaryUnit,
-      sensorTitle: primaryTitle,
-      sensorType: primaryHwType,
-      lastUpdated: latestTimestamp,
+      value: shown.value,
+      unit: shown.unit,
+      sensorTitle: shown.title,
+      sensorType: hardware,
+      lastUpdated: `${source.timestamp.replace(" ", "T")}Z`,
       exposure: loc.indoor === 0 ? "outdoor" : "indoor",
-      model: `Sensor.Community ${primaryHwType}`,
-      allSensors,
+      model: `Sensor.Community ${hardware}`,
+      allSensors: [...readings.values()],
     });
   }
 
   return { stations, outcome };
 }
 
-function deduplicateStations(osmStations: Station[], scStations: Station[]): Station[] {
+function dedupCellKey(latCell: number, lngCell: number): number {
+  return (latCell + DEDUP_CELL_OFFSET) * DEDUP_LNG_STRIDE + (lngCell + DEDUP_CELL_OFFSET);
+}
+
+function isWithinDedupGrid(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= DEDUP_GRID_MAX_ABS_COORD &&
+    Math.abs(lng) <= DEDUP_GRID_MAX_ABS_COORD
+  );
+}
+
+export function deduplicateStations<T extends { lat: number; lng: number }>(
+  osmStations: readonly T[],
+  scStations: readonly T[],
+): T[] {
   // openSenseMap stations take priority; remove Sensor.Community stations
   // that are within ~50m of an openSenseMap station (many SC stations
   // also report to openSenseMap, so this avoids cross-provider duplicates).
-  const merged = [...osmStations];
+  if (osmStations.length === 0) return [...scStations];
+  if (scStations.length === 0) return [...osmStations];
 
-  for (const sc of scStations) {
-    const isDuplicate = osmStations.some(
-      (osm) =>
-        Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
-        Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG,
+  const grid = new Map<number, T[]>();
+  const overflow: T[] = [];
+
+  for (let i = 0; i < osmStations.length; i++) {
+    const osm = osmStations[i];
+    if (!osm) continue;
+    if (!isWithinDedupGrid(osm.lat, osm.lng)) {
+      overflow.push(osm);
+      continue;
+    }
+    const key = dedupCellKey(
+      Math.floor(osm.lat * DEDUP_CELLS_PER_DEG),
+      Math.floor(osm.lng * DEDUP_CELLS_PER_DEG),
     );
+    const bucket = grid.get(key);
+    if (bucket) {
+      bucket.push(osm);
+    } else {
+      grid.set(key, [osm]);
+    }
+  }
+
+  const merged: T[] = [...osmStations];
+
+  for (let i = 0; i < scStations.length; i++) {
+    const sc = scStations[i];
+    if (!sc) continue;
+    if (!Number.isFinite(sc.lat) || !Number.isFinite(sc.lng)) {
+      merged.push(sc);
+      continue;
+    }
+
+    let isDuplicate = false;
+    if (
+      Math.abs(sc.lat) > DEDUP_GRID_MAX_ABS_COORD ||
+      Math.abs(sc.lng) > DEDUP_GRID_MAX_ABS_COORD
+    ) {
+      for (let j = 0; j < osmStations.length; j++) {
+        const osm = osmStations[j];
+        if (
+          osm &&
+          Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+          Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+        ) {
+          isDuplicate = true;
+          break;
+        }
+      }
+    } else {
+      const baseLat = Math.floor(sc.lat * DEDUP_CELLS_PER_DEG);
+      const baseLng = Math.floor(sc.lng * DEDUP_CELLS_PER_DEG);
+      outer: for (let dLat = -1; dLat <= 1; dLat++) {
+        const rowBase = (baseLat + dLat + DEDUP_CELL_OFFSET) * DEDUP_LNG_STRIDE + DEDUP_CELL_OFFSET;
+        for (let dLng = -1; dLng <= 1; dLng++) {
+          const bucket = grid.get(rowBase + baseLng + dLng);
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const osm = bucket[j];
+            if (
+              osm &&
+              Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+              Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+            ) {
+              isDuplicate = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (!isDuplicate && overflow.length > 0) {
+        for (let j = 0; j < overflow.length; j++) {
+          const osm = overflow[j];
+          if (
+            osm &&
+            Math.abs(osm.lat - sc.lat) < DEDUP_THRESHOLD_DEG &&
+            Math.abs(osm.lng - sc.lng) < DEDUP_THRESHOLD_DEG
+          ) {
+            isDuplicate = true;
+            break;
+          }
+        }
+      }
+    }
+
     if (!isDuplicate) {
       merged.push(sc);
     }

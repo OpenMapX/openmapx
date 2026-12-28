@@ -3,14 +3,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { type StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
+import { labelNameKeys, resolveLabelName } from "@/lib/labelNames";
 import { buildScriptFontFaces } from "@/lib/scriptFontFaces";
 import { createFakeMap } from "@/test";
 import {
   BILINGUAL_LABEL_LAYER_IDS,
-  labelNameKeys,
   localizeMapLabels,
   localizeTextField,
-  resolveLabelName,
 } from "./localizeTextField";
 
 const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));

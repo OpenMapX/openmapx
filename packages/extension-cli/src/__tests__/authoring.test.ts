@@ -13,6 +13,13 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
+/** Pins the image as an author does once it is published. */
+function pinImage(source: string): string {
+  const manifest = JSON.parse(readFileSync(source, "utf8"));
+  manifest.container.digest = `sha256:${"a".repeat(64)}`;
+  writeFileSync(source, JSON.stringify(manifest));
+  return source;
+}
 const doc = {
   id: "demo",
   name: "Demo",
@@ -78,8 +85,25 @@ describe("complete authoring input", () => {
       /combine/,
     );
   });
-  it("validates the service scaffold as community, and lists host privileges as grants", async () => {
-    const source = scaffoldService({ id: "demo-service", outDir: dir });
+  it("refuses the scaffolded services until their image is pinned, as a host does", async () => {
+    const service = scaffoldService({ id: "demo-service", outDir: dir });
+    const engine = scaffoldExtension({ shape: "engine", id: "demo", outDir: dir });
+    for (const source of [service, join(engine, "service/service.json")]) {
+      const { id } = JSON.parse(readFileSync(source, "utf8"));
+      const result = await validateAuthoringInput(source, "service");
+      expect(result).toEqual({
+        valid: false,
+        errors: [
+          `Service "${id}" must pin its container image by sha256 digest in container.digest`,
+        ],
+        grants: [],
+      });
+      pinImage(source);
+      expect((await validateAuthoringInput(source, "service")).errors).toEqual([]);
+    }
+  });
+  it("validates a pinned service scaffold as community, and lists host privileges as grants", async () => {
+    const source = pinImage(scaffoldService({ id: "demo-service", outDir: dir }));
     expect(await validateAuthoringInput(source, "service")).toEqual({
       valid: true,
       errors: [],
@@ -95,7 +119,7 @@ describe("complete authoring input", () => {
     });
   });
   it("prints the grants an admin must approve when validating a service", async () => {
-    const source = scaffoldService({ id: "demo-service", outDir: dir });
+    const source = pinImage(scaffoldService({ id: "demo-service", outDir: dir }));
     const lines: string[] = [];
     const log = vi.spyOn(console, "log").mockImplementation((line: string) => {
       lines.push(line);

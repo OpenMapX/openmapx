@@ -1,0 +1,38 @@
+"use client";
+
+import { useSettingsStore } from "@openmapx/core";
+import { useLocale } from "next-intl";
+import { useEffect, useRef } from "react";
+import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
+import { tripLocale, useGroundNavigationSettings } from "./groundPackage";
+import type { TripSettingsPatch } from "./tripCommands";
+
+/**
+ * Tells the trip under way about each setting that changes, wherever in the app
+ * that happens.
+ *
+ * A trip keeps the settings it was started with, because in the installed app it
+ * guides without the page. A change is sent whether or not a trip is shown: one
+ * made while a start is in flight waits behind it and reaches the new trip, and
+ * one made without a trip is refused, while the next start reads the stored value.
+ */
+export function TripSettingsSync() {
+  const { commands } = useMobileRuntimeContext();
+  const locale = tripLocale(useLocale());
+  const units = useSettingsStore((s) => s.units);
+  const guidance = useGroundNavigationSettings();
+  const told = useRef<TripSettingsPatch | null>(null);
+
+  useEffect(() => {
+    const settings: TripSettingsPatch = { ...guidance, units, locale };
+    const before = told.current ?? settings;
+    told.current = settings;
+    const changed = Object.entries(settings).filter(
+      ([key, value]) => before[key as keyof TripSettingsPatch] !== value,
+    );
+    if (changed.length === 0) return;
+    void commands?.updateSettings(Object.fromEntries(changed)).catch(() => undefined);
+  }, [commands, guidance, units, locale]);
+
+  return null;
+}

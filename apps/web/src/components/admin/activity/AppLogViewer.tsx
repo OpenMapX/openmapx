@@ -23,6 +23,7 @@ import { THEME_COLORS } from "@openmapx/core/theme";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { useDebouncedValue } from "@/hooks/useTimers";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -66,15 +67,17 @@ const STORE_DEFAULTS: Record<LogStore, { level: string; timeRange: string }> = {
   stored: { level: "all", timeRange: "all" },
 };
 
-function LogLine({ entry }: { entry: AppLogEntry }) {
+function LogLine({ entry, showDate }: { entry: AppLogEntry; showDate: boolean }) {
   const color = LEVEL_COLORS[entry.level] ?? "#9e9e9e";
-  const ts = useAdminFormat().preciseTime(entry.time);
+  const format = useAdminFormat();
+  const time = format.preciseTime(entry.time);
 
   return (
     <Box
       sx={{
         display: "flex",
-        gap: 1,
+        flexWrap: { xs: "wrap", sm: "nowrap" },
+        columnGap: 1,
         py: 0.25,
         px: 1,
         "&:hover": { bgcolor: "action.hover" },
@@ -89,7 +92,7 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
         variant="caption"
         sx={{ color: "grey.500", fontFamily: "monospace", flexShrink: 0 }}
       >
-        {ts}
+        {showDate ? `${format.date(entry.time)}, ${time}` : time}
       </Typography>
       <Typography
         component="span"
@@ -104,7 +107,7 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
         sx={{
           color: THEME_COLORS.dark.primary,
           flexShrink: 0,
-          width: 140,
+          width: { sm: 140 },
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
@@ -116,7 +119,12 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
       <Typography
         component="span"
         variant="caption"
-        sx={{ color: "grey.100", fontFamily: "monospace", flexGrow: 1 }}
+        sx={{
+          color: "grey.100",
+          fontFamily: "monospace",
+          flexGrow: 1,
+          overflowWrap: "anywhere",
+        }}
       >
         {entry.message}
         {entry.metadata && Object.keys(entry.metadata).length > 0 && (
@@ -137,10 +145,11 @@ export function AppLogViewer() {
   const [levelFilter, setLevelFilter] = useState(STORE_DEFAULTS.memory.level);
   const [sourceFilter, setSourceFilter] = useState("all");
   const [timeRange, setTimeRange] = useState(STORE_DEFAULTS.memory.timeRange);
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput, 250).trim();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { page, rowsPerPage, offset, setPage, paginationProps } = useServerPagination(100);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const newestRef = useRef<HTMLDivElement>(null);
 
   const sinceMs = TIME_RANGES[timeRange];
   const since = sinceMs ? Date.now() - sinceMs : undefined;
@@ -168,7 +177,7 @@ export function AppLogViewer() {
             ...(levelFilter && levelFilter !== "all" ? { level: levelFilter } : {}),
             ...(sourceFilter && sourceFilter !== "all" ? { source: sourceFilter } : {}),
             ...(since ? { since: String(since) } : {}),
-            ...(search.trim() ? { search: search.trim() } : {}),
+            ...(search ? { search } : {}),
           },
           { client, signal },
         ),
@@ -190,7 +199,10 @@ export function AppLogViewer() {
   const handleAutoRefreshToggle = () => {
     const next = !autoRefresh;
     setAutoRefresh(next);
-    if (next) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (next) {
+      setPage(0);
+      newestRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   const sources = data?.sources ?? [];
@@ -277,9 +289,9 @@ export function AppLogViewer() {
 
           <TableSearchField
             placeholder={t("search")}
-            value={search}
+            value={searchInput}
             onChange={(value) => {
-              setSearch(value);
+              setSearchInput(value);
               setPage(0);
             }}
           />
@@ -365,10 +377,10 @@ export function AppLogViewer() {
             </Box>
           ) : (
             <>
+              <div ref={newestRef} />
               {data.entries.map((entry) => (
-                <LogLine key={entry.id} entry={entry} />
+                <LogLine key={entry.id} entry={entry} showDate={store === "stored"} />
               ))}
-              <div ref={bottomRef} />
             </>
           )}
         </Box>

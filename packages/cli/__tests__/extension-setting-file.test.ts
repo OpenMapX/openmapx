@@ -30,6 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   reportedSize.value = undefined;
+  vi.unstubAllEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -69,8 +70,25 @@ describe("--set-file", () => {
     });
   });
 
+  it("finds a relative path where the operator runs the launcher and says when it cannot reach a file", () => {
+    writeFileSync(join(directory, "token.txt"), "value\n");
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", "/srv/openmapx");
+    vi.stubEnv("INIT_CWD", directory);
+    expect(collectSettings([], ["relayToken=token.txt"]).settings).toEqual({ relayToken: "value" });
+    // A value given in place of the path stays out of the message.
+    const outside = () => collectSettings([], ["relayToken=/SECRET_SENTINEL"]);
+    expect(outside).toThrow("The launcher cannot reach the file for --set-file relayToken");
+    expect(outside).not.toThrow("SECRET_SENTINEL");
+    // The launcher passes no working directory for `/root` and the like.
+    vi.stubEnv("INIT_CWD", undefined);
+    expect(() => collectSettings([], ["relayToken=token.txt"])).toThrow(
+      "It reaches only files in the instance directory. Give an absolute path there, or run the command from another directory",
+    );
+  });
+
   it.each([
-    ["a missing file", (dir: string) => join(dir, "missing"), "cannot be read"],
+    ["a missing file", (dir: string) => join(dir, "missing"), "cannot be read: no such file"],
     ["a directory", (dir: string) => dir, "is not a regular file"],
     [
       "a FIFO without waiting for a writer",

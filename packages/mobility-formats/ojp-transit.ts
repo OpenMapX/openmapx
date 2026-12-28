@@ -496,10 +496,6 @@ function parseSituationIds(node: XmlObject | undefined): string[] {
     .filter((value): value is string => Boolean(value));
 }
 
-function parseFeatureRefs(node: XmlObject | undefined, key: string): string[] {
-  return ojpTexts(node, key);
-}
-
 function parseViaTexts(node: XmlObject | undefined): { refs: string[]; texts: string[] } {
   const refs = new Set<string>();
   const texts = new Set<string>();
@@ -553,13 +549,13 @@ function parseService(node: XmlObject | undefined): OjpService | undefined {
     publishedLineName: ojpText(getXmlChild(node, "PublishedLineName")),
     publishedServiceName: ojpText(getXmlChild(node, "PublishedServiceName")),
     routeDescription: ojpText(getXmlChild(node, "RouteDescription")),
-    serviceFeatureRefs: parseFeatureRefs(getXmlChild(node, "ServiceInfo"), "ServiceFeatureRef"),
+    serviceFeatureRefs: ojpTexts(getXmlChild(node, "ServiceInfo"), "ServiceFeatureRef"),
     situationIds: parseSituationIds(node),
     submode,
     trainNumber: ojpChildText(node, "TrainNumber"),
     undefinedDelay: parseBoolean(ojpChildText(node, "UndefinedDelay")),
     unplanned: parseBoolean(ojpChildText(node, "Unplanned")),
-    vehicleFeatureRefs: parseFeatureRefs(getXmlChild(node, "ServiceInfo"), "VehicleFeatureRef"),
+    vehicleFeatureRefs: ojpTexts(getXmlChild(node, "ServiceInfo"), "VehicleFeatureRef"),
     vehicleRef: ojpChildText(node, "VehicleRef"),
     viaStopPointRefs: via.refs,
     viaTexts: via.texts,

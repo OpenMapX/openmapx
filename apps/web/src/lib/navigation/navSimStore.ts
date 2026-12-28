@@ -1,11 +1,11 @@
 import { create } from "zustand";
 
 /**
- * Developer/QA navigation simulator state. When `enabled`, the navigation
- * engine swaps the real geolocation source for synthetic fixes that walk the
+ * Developer/QA navigation simulator state. When `enabled`, the page swaps
+ * the real geolocation source for synthetic fixes that walk the
  * active route, so voice, off-route, reroute, speed-limit and camera behaviour
- * can be exercised without driving. Enabled via the `?navsim=1` URL flag (see
- * {@link useNavigationEngine}); never on by default.
+ * can be exercised without driving. Enabled via the `?navsim=1` URL flag;
+ * never on by default.
  */
 
 /** Simulated time between successive fixes (ms), matching real ~1 Hz GPS. */

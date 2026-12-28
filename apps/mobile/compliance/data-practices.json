@@ -183,6 +183,40 @@
       "notes": "Verify retry and reroute behavior in the candidate runtime. This row describes request-based rerouting, not proof that each decision produces exactly one network transmission."
     },
     {
+      "id": "shared-arrival",
+      "dataType": "Position, destination, means of transport and arrival time of a trip the user shares, shown with the account name",
+      "source": "device-sensor",
+      "leavesDevice": true,
+      "recipient": "The OpenMapX API on the server you choose, and anyone who has the link the user sends",
+      "endpoint": "POST /api/shares/trips/progress",
+      "purpose": "While the user shares their arrival, the phone sends the latest position to the server you choose about every 20 seconds, also with the screen locked, so that people with the link see where the user is and when they arrive.",
+      "linkedToAccount": true,
+      "retention": {
+        "kind": "bounded",
+        "maxHours": 24,
+        "note": "The server holds only the latest state, in memory, for up to one hour after the last update and never longer than 24 hours. It writes it to no database, log or backup. A new update replaces the one before, so there is no location history."
+      },
+      "shared": "none",
+      "encryptedInTransit": true,
+      "userControl": "Choose Share arrival and Create link in the navigation menu. Stop sharing, ending the trip and signing out end it. A sign on the navigation screen shows that sharing is on.",
+      "appleLabel": {
+        "collected": true,
+        "category": "Precise Location",
+        "purposes": ["App Functionality"],
+        "linkedToIdentity": true,
+        "usedForTracking": false
+      },
+      "googleDataSafety": {
+        "collected": true,
+        "shared": false,
+        "category": "Location",
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      "legalSection": "navigation-location",
+      "notes": "The user starts each transfer to the people with the link, which the Google form does not count as sharing. Confirm this with the current console definition before submission."
+    },
+    {
       "id": "transit-plan-and-refresh",
       "dataType": "Transit origin, destination, departure time, and a rotating refresh token",
       "source": "user-entered",
@@ -525,6 +559,30 @@
       },
       "shared": "none",
       "userControl": "Sign out to end the account session. Remove server requests deletion of that server’s website data and cookies on this phone. iOS can clear other sites under the same registrable domain. Verify storage removal on each platform. Removing a server does not delete the account or server records.",
+      "appleLabel": {
+        "collected": false,
+        "category": "Other Data",
+        "usedForTracking": false
+      },
+      "googleDataSafety": {
+        "collected": false,
+        "shared": false
+      },
+      "legalSection": "account"
+    },
+    {
+      "id": "saved-files",
+      "dataType": "Files the user saves, such as exported routes, lists, account data, review keys and backup codes",
+      "source": "derived",
+      "leavesDevice": false,
+      "purpose": "Save a file that the page created or loaded where the user wants it. Android opens the system save dialog, and iOS the share sheet.",
+      "linkedToAccount": false,
+      "retention": {
+        "kind": "ephemeral",
+        "note": "On Android the app holds one file in its private cache until it is saved, cancelled or fails, or the page sends nothing for a minute before the save dialog opens. The file has no name there, so the system frees it when the app is ended. On iOS WebKit holds it in the app's temporary directory while the share sheet is open. If the app is ended meanwhile, iOS removes the file when it clears that directory."
+      },
+      "shared": "none",
+      "userControl": "Nothing reaches the chosen place before the user confirms the system dialog. A chosen app or cloud folder may transmit or keep the file.",
       "appleLabel": {
         "collected": false,
         "category": "Other Data",

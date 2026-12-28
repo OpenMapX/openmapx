@@ -30,7 +30,8 @@ export class SimulatedLocationDriver implements LocationDriver {
   async start(_profile: LocationProfile) {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      void this.tick();
+      // The car can disconnect while a position is on its way.
+      this.tick().catch(() => {});
     }, 1000);
   }
   /**

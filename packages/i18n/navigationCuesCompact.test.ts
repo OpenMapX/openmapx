@@ -7,16 +7,18 @@ import {
   createNavigationCueFormatter,
   NAVIGATION_CUE_KEYS,
   type NavigationCueIntent,
+  TRIP_MESSAGE_KEYS,
 } from "./navigationCueFormatter";
 import {
   NavigationCueError as RegistryNavigationCueError,
   formatNavigationCue as registryFormatNavigationCue,
 } from "./navigationCues";
-import { formatNavigationCue, NavigationCueError } from "./navigationCuesCompact";
+import { createTranslator, formatNavigationCue, NavigationCueError } from "./navigationCuesCompact";
 import {
   NAVIGATION_CUE_MESSAGES_PATH,
   renderNavigationCueMessages,
 } from "./scripts/generate-navigation-cue-messages";
+import { createTranslator as createFullTranslator } from "./translator";
 
 /** Every intent shape, used to assert parity with the registry formatter. */
 const ALL_INTENTS: NavigationCueIntent[] = [
@@ -55,12 +57,12 @@ const ALL_INTENTS: NavigationCueIntent[] = [
   { kind: "board", line: "S8", destination: "Wiesbaden" },
   { kind: "board", line: "S8", destination: "Wiesbaden", platform: "3" },
   { kind: "alight", stop: "Hauptbahnhof" },
+  { kind: "alight", stop: "Hauptbahnhof", next: true },
   { kind: "transfer", stop: "Hauptwache", line: "U6" },
+  { kind: "stay", stop: "Hauptwache", line: "U6" },
   { kind: "platform-change", platform: "4" },
   { kind: "off-route" },
   { kind: "weak-gps" },
-  { kind: "schedule-fallback" },
-  { kind: "permission-lost" },
   { kind: "arrival" },
 ];
 
@@ -77,6 +79,23 @@ describe("generated cue catalogue", () => {
     for (const key of NAVIGATION_CUE_KEYS) {
       expect(typeof navigation[key], `navigation.${key} in ${locale}`).toBe("string");
     }
+  });
+});
+
+describe("parity with the full translator", () => {
+  it.each(locales)("words what a trip says in %s identically", (locale) => {
+    const [compact, full] = [createTranslator, createFullTranslator].map((create) =>
+      create(locale, "navigation"),
+    );
+    const keys = TRIP_MESSAGE_KEYS.flatMap((key) => {
+      const message = (messages[locale].navigation as Record<string, unknown>)[key];
+      return typeof message === "string"
+        ? [key]
+        : Object.keys(message ?? {}).map((k) => `${key}.${k}`);
+    });
+    expect(keys.length).toBeGreaterThan(TRIP_MESSAGE_KEYS.length);
+    const values = { line: "S8", saving: "5 min", type: "Works", distance: "800 m", place: "Zoo" };
+    for (const key of keys) expect(compact?.(key, values)).toBe(full?.(key, values));
   });
 });
 

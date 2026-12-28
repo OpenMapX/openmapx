@@ -76,25 +76,38 @@ describe("isConfidentPlaceMatch", () => {
 });
 
 describe("typedAddressIn", () => {
+  const inLabel = (query: string, label: string, localities?: string[]) =>
+    typedAddressIn(query, { label, localities });
+
   it("finds the typed street and number in a label led by what stands there", () => {
     expect(
-      typedAddressIn(
-        "unter den linden 77",
-        "Adlon Kempinski, Unter den Linden 77, Berlin, Germany",
-      ),
+      inLabel("unter den linden 77", "Adlon Kempinski, Unter den Linden 77, Berlin, Germany"),
     ).toBe("Unter den Linden 77");
-    expect(typedAddressIn("torstraße 1", "Soho House Berlin, Torstraße 1, Berlin, Germany")).toBe(
+    expect(inLabel("torstraße 1", "Soho House Berlin, Torstraße 1, Berlin, Germany")).toBe(
       "Torstraße 1",
     );
   });
 
   it("needs a house number, and that number on the typed street", () => {
-    expect(typedAddressIn("unter den linden", "Adlon Kempinski, Unter den Linden 77")).toBe(
-      undefined,
+    expect(inLabel("unter den linden", "Adlon Kempinski, Unter den Linden 77")).toBe(undefined);
+    expect(inLabel("unter den linden 12", "Adlon Kempinski, Unter den Linden 77")).toBe(undefined);
+    expect(inLabel("hauptstraße 77", "Café 77, Bahnhofstraße 3, Köln")).toBe(undefined);
+  });
+
+  it("does not take a postcode with its town for the address of one place there", () => {
+    const cathedral = "Kölner Dom, Domkloster 4, 50667 Köln, Deutschland";
+    expect(inLabel("50667 Köln", cathedral, ["Köln"])).toBe(undefined);
+    expect(inLabel("Domkloster 4", cathedral, ["Köln"])).toBe("Domkloster 4");
+    for (const [query, town, line] of [
+      ["1012 AB Amsterdam", "Amsterdam", "1012 AB Amsterdam, Netherlands"],
+      ["2000 Sydney", "Sydney", "Sydney New South Wales 2000, Australia"],
+      ["238801 Singapore", "Singapore", "238801 Singapore, Singapore"],
+    ] as const) {
+      expect(inLabel(query, `Museum, 1 Dam, ${line}`, [town])).toBe(undefined);
+    }
+    // Houses of a village are often numbered without a street.
+    expect(inLabel("Hundsheim 31", "Gasthof, Hundsheim 31, 2405 Hundsheim", ["Hundsheim"])).toBe(
+      "Hundsheim 31",
     );
-    expect(typedAddressIn("unter den linden 12", "Adlon Kempinski, Unter den Linden 77")).toBe(
-      undefined,
-    );
-    expect(typedAddressIn("hauptstraße 77", "Café 77, Bahnhofstraße 3, Köln")).toBe(undefined);
   });
 });

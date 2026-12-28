@@ -111,7 +111,6 @@ export function PlaceTransitSection({
           <AlertsBanner alerts={alerts} />
         </Box>
       )}
-      {/* Routes grouped by mode */}
       {Array.from(grouped.entries()).map(([mode, modeRoutes]) => {
         const { Icon, labelKey } = transportMode(mode);
         const label = t(labelKey);

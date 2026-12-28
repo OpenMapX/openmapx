@@ -143,6 +143,8 @@ export const STORAGE_KEY_PREFIXES = {
     true,
   ),
   adminCredentialPreview: session("openmapx:admin:credential-preview:", true),
+  /** The names in a downloaded area, by package id and block. */
+  offlineSearchIndex: record("openmapx:offline:search-index:", "keyValue", true),
 } as const satisfies Record<string, BrowserStorageKey>;
 
 export type StorageKeyPrefixName = keyof typeof STORAGE_KEY_PREFIXES;
@@ -210,6 +212,7 @@ export const SERWIST_EXPIRATION_DATABASE = "serwist-expiration";
 /** Runtime Cache Storage names. Build- or version-scoped names end with `-`. */
 export const CACHE_STORAGE_NAMES = {
   appShellPrefix: "openmapx:app-shell-",
+  offlineAppPrefix: "openmapx:offline-app-",
   styleAssetsPrefix: "openmapx:style-assets-",
   offlinePackageGlyphsPrefix: "openmapx:offline-package-glyphs-",
   staticAssets: "openmapx:static-assets",

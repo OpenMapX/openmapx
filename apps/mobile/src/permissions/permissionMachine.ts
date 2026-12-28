@@ -23,8 +23,6 @@ export type PermissionPlatform = { os: "ios" } | { os: "android"; sdkInt: number
 
 /** The first Android release that removed the in-app background dialog. */
 export const ANDROID_BACKGROUND_VIA_SETTINGS_SDK = 30;
-/** The first Android release that refuses to start a location service from the background. */
-export const ANDROID_VISIBLE_START_SDK = 34;
 
 export type SettingsReason =
   /** iOS "Allow Once", or a background request that can no longer be prompted. */
@@ -263,9 +261,4 @@ export function permissionReducer(
       };
     }
   }
-}
-
-/** Whether this platform refuses to start a location service from the background. */
-export function requiresVisibleStart(platform: PermissionPlatform): boolean {
-  return platform.os === "android" && platform.sdkInt >= ANDROID_VISIBLE_START_SDK;
 }

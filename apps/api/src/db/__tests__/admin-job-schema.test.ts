@@ -40,17 +40,6 @@ describe("the admin job admission indexes", () => {
       expect(predicate(name)).not.toContain("payload");
   });
 
-  it("no longer admit the retired update writers", () => {
-    const check = getTableConfig(adminJob).checks.find(
-      (entry) => entry.name === "admin_job_type_check",
-    );
-    if (!check) throw new Error("Missing admin_job_type_check");
-    const sqlText = new PgDialect().sqlToQuery(check.value).sql;
-    expect(sqlText).not.toContain("'system.update'");
-    expect(sqlText).not.toContain("system.converge");
-    expect(sqlText).not.toContain("system.revert");
-  });
-
   it("admit one copy at a time and leave the scheduled backup out of it", () => {
     expect(types(ACTIVE_BACKUP_LONG_JOB_INDEX)).toEqual(["backup.copy.run"]);
     expect(getTableConfig(adminJob).indexes.map((entry) => entry.config.name)).not.toContain(

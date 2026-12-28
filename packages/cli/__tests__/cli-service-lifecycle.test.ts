@@ -21,6 +21,9 @@ import { registerServicesCommands } from "../src/commands/services";
 import { migrateBeforeApiUpdate } from "../src/lib/api-migrations";
 import { dockerComposeStream } from "../src/lib/docker";
 
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
+
 // These exercise fsynced cross-process authority/retention stores; concurrent
 // package checks can exceed the generic 15s unit budget on this filesystem.
 vi.setConfig({ testTimeout: 60000 });
@@ -103,8 +106,10 @@ beforeEach(async () => {
   });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   if (root) rmSync(root, { recursive: true, force: true });
 });
 function expectConfigurationWriterFree() {
@@ -160,8 +165,12 @@ function firstEnvelopeName(directory: string): string {
 function targetLocks() {
   return heldTargets(join(root, "infra/docker"));
 }
-/** A selection whose rendered hardlink plan has one entry, so a Start issues a child to data-manager. */
-async function renderWithHardlinkPlan() {
+/**
+ * A selection whose rendered hardlink plan has one entry. With `data`, the
+ * producer's directory exists, so a Start issues a child to data-manager.
+ */
+async function renderWithHardlinkPlan({ data = true } = {}) {
+  if (data) mkdirSync(join(root, "infra/docker/data/fixture"), { recursive: true });
   const edit = (id: string, change: (manifest: Record<string, unknown>) => void) => {
     const path = join(root, "services", id, "service.json"),
       manifest = JSON.parse(readFileSync(path, "utf8"));
@@ -659,6 +668,33 @@ describe("actual CLI service lifecycle preparation", () => {
       "failed",
     ]);
     expect(targetLocks()).toEqual([]);
+  });
+  it("starts without data-manager while the hardlink plan has nothing to link", async () => {
+    await renderWithHardlinkPlan({ data: false });
+    vi.stubEnv("DATA_MANAGER_URL", "http://127.0.0.1:9");
+    vi.mocked(control.applyGenerationLinks).mockClear();
+    await expect(command("start")).rejects.toThrow("exit:0");
+    expect(control.applyGenerationLinks).not.toHaveBeenCalled();
+    expect(vi.mocked(dockerComposeStream).mock.calls.map(([args]) => args)).toEqual([
+      ["up", "-d", "--no-deps", "alpha"],
+    ]);
+    expect(await retainedReceipt()).toMatchObject({
+      phase: "complete",
+      hardlinks: { applied: true, entries: 1, linked: 0, via: "none" },
+    });
+  });
+  it("names Data Manager and its log when it does not become ready", async () => {
+    await renderWithHardlinkPlan();
+    vi.stubEnv("DATA_MANAGER_URL", "http://127.0.0.1:9");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubGlobal("fetch", async () => {
+      if (vi.mocked(dockerComposeStream).mock.calls.length) vi.setSystemTime(Date.now() + 31_000);
+      throw Error("connect ECONNREFUSED");
+    });
+    await expect(command("start")).rejects.toThrow("exit:1");
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(
+      "openmapx services logs data-manager",
+    );
   });
   it("keeps the lease when data-manager never reports the hardlink outcome", async () => {
     await renderWithHardlinkPlan();

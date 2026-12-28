@@ -78,6 +78,11 @@ export interface ExtensionCatalogEntry {
    * manifest entry's fetch fails with no declared fallback.
    */
   version?: string;
+  /**
+   * `version` was read from `manifest` and not declared by the catalogue, so it
+   * binds nothing: the manifest may have moved on since. Assigned only by the store.
+   */
+  versionFromManifest?: true;
   /** Developer-controlled — resolved from the manifest's `platform` (fallback only if declared). */
   minPlatform?: string;
   /** The web protocol the extension's browser code needs, resolved like `minPlatform`. */
@@ -266,6 +271,7 @@ const cachedEntries = z.array(
   catalogEntry.extend({
     minPlatform: catalogProtocol,
     minWebPlatform: catalogProtocol,
+    versionFromManifest: z.literal(true).optional().catch(undefined),
   }),
 );
 
@@ -289,6 +295,7 @@ function normalizedHttpsLink(value: unknown): string | null {
 function normalizeCatalogEntry(entry: SourceEntry): SourceEntry {
   const normalized: SourceEntry = { ...entry };
   delete normalized.catalogUrl;
+  delete normalized.versionFromManifest;
   // A changelog is display data; a link the store would not render is dropped
   // rather than refusing the entry. Clients get the parsed form, never the raw text.
   const changelog = normalizedHttpsLink(entry.changelog);
@@ -433,7 +440,10 @@ export async function applyLiveVersions(
       // source that can change at any time.
       if (entry.trust === "verified") return;
       const meta = await fetchMeta(entry.manifest);
-      if (meta?.version) entry.version = meta.version;
+      if (meta?.version) {
+        entry.version = meta.version;
+        entry.versionFromManifest = true;
+      }
       if (meta?.platform !== undefined) entry.minPlatform = meta.platform;
       if (meta?.webPlatform !== undefined) entry.minWebPlatform = meta.webPlatform;
     }),
@@ -832,11 +842,12 @@ export async function resolveExtensionManifest(
   const manifest = validatedManifest(raw);
   if (entry.trust === "verified") assertCommitPinnedServices(manifest);
   // The catalog entry and the manifest must describe the same thing. Without
-  // this, an entry could authorize one id/version and install another.
+  // this, an entry could authorize one id/version and install another. A version
+  // the store read from this manifest URL itself authorizes nothing.
   if (manifest.id !== entry.id) {
     throw new ExtensionStoreError("id_mismatch");
   }
-  if (entry.version && manifest.version !== entry.version) {
+  if (entry.version && !entry.versionFromManifest && manifest.version !== entry.version) {
     throw new ExtensionStoreError("version_mismatch");
   }
   return manifest;

@@ -172,15 +172,11 @@ export function getOpenMapxPackageSource(
   try {
     db = new DatabaseSync(mbtilesPath, { readOnly: true });
     const metadata = parseMetadata(db);
-    const fileStat = statSync(mbtilesPath);
+    const fileStat = statSync(mbtilesPath, { bigint: true });
     const datasetLabel = metadata.get("version")?.trim() || "mbtiles";
-    const datasetVersion = [
-      datasetLabel,
-      fileStat.size,
-      Math.trunc(fileStat.mtimeMs),
-      Math.trunc(fileStat.ctimeMs),
-      fileStat.ino,
-    ].join("-");
+    // The ctime does not count: the tile server gets the archive as a hard link,
+    // and each new link changes it.
+    const datasetVersion = [datasetLabel, fileStat.size, fileStat.mtimeNs, fileStat.ino].join("-");
     const descriptor = {
       datasetId: "openmapx" as const,
       datasetVersion,

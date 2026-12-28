@@ -2,7 +2,6 @@ import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigat
 import type { SystemAuthResult } from "../auth/SystemAuthSession";
 import { ChannelRegistry } from "../bridge/channel";
 import { NativeBridge, type ShellDescription } from "../bridge/nativeBridge";
-import { CarSessionAdapter } from "../car/CarSessionAdapter";
 import { selectInstance } from "../instances/instances";
 import type { ForegroundFixResult } from "../location/ForegroundLocationService";
 import { createAuxiliaryCommandHandler } from "../shell/auxiliaryCommands";
@@ -340,48 +339,97 @@ describe("a remembered answer", () => {
     expect(harness.phone.location.running).toBe(false);
   });
 
-  it("is replayed only to the document that asked, and dropped once it is gone", async () => {
+  it("reaches the page that asks again after a reload, without starting the trip twice", async () => {
     const page = await composeBehindBridge();
     const first = await page.load();
     const prepare = { startPackage: groundStartPackage() };
-
     await page.post(first, "session.prepare", "prepare-1", prepare);
-    const prepared = page.receivedBy(first).find((m) => m.type === "session.prepared");
-    expect(prepared?.payload.forMessageId).toBe("prepare-1");
-    const { sessionId, revision } = prepared?.payload as { sessionId: string; revision: number };
+    const trip = page.receivedBy(first)[0]?.payload as { sessionId: string; revision: number };
 
-    // A start waiting on the location disclosure holds the coordinator's
-    // queue, so the repeated prepare is answered from the command table only
-    // after the next reload.
+    // The page reloads while the driver reads the location disclosure.
+    const disclosure = held<"accept">();
     harness.phone.location.permission = "not-determined";
-    let answerDisclosure: (answer: "dismiss") => void = () => {};
-    harness.phone.permissionScreens.showDisclosure = () =>
-      new Promise((resolve) => {
-        answerDisclosure = resolve;
-      });
+    harness.phone.permissionScreens.showDisclosure = disclosure.call;
+    const starting = page.post(first, "session.start", "start-1", {}, trip);
+    await turns();
+    expect(disclosure.asked()).toBe(true);
     const second = await page.load();
-    const starting = page.post(second, "session.start", "start-1", {}, { sessionId, revision });
+    harness.phone.location.permission = "background";
+    disclosure.answer("accept");
+    await starting;
+    await harness.settle();
+    const answers = () =>
+      page.receivedBy(second).filter((m) => m.payload.forMessageId !== undefined);
+    expect(answers()).toEqual([]);
+
+    await page.post(second, "session.prepare", "prepare-1", prepare);
+    await page.post(second, "session.start", "start-1", {}, trip);
+    expect(answers()).toEqual([
+      expect.objectContaining({
+        type: "session.prepared",
+        payload: { ...trip, forMessageId: "prepare-1" },
+      }),
+      expect.objectContaining({
+        type: "session.started",
+        payload: expect.objectContaining({
+          sessionId: trip.sessionId,
+          forMessageId: "start-1",
+        }),
+      }),
+    ]);
+    expect((await harness.session())?.sessionId).toBe(trip.sessionId);
+    expect(harness.phone.location.calls).toEqual(["start"]);
+  });
+
+  it("goes to the page that repeats a start before the user has decided on it", async () => {
+    const page = await composeBehindBridge();
+    const first = await page.load();
+    await page.post(first, "session.prepare", "prepare-1", { startPackage: groundStartPackage() });
+    const { sessionId } = page.receivedBy(first)[0]?.payload as { sessionId: string };
+    const disclosure = held<"accept">();
+    harness.phone.location.permission = "not-determined";
+    harness.phone.permissionScreens.showDisclosure = disclosure.call;
+    const starting = page.post(first, "session.start", "start-1", {}, { sessionId });
     await turns();
-    const replaying = page.post(second, "session.prepare", "prepare-1", prepare);
+    expect(disclosure.asked()).toBe(true);
+
+    const second = await page.load();
+    const repeated = page.post(second, "session.start", "start-1", {}, { sessionId });
     await turns();
-    const third = await page.load();
-    answerDisclosure("dismiss");
-    await Promise.all([starting, replaying]);
+    harness.phone.location.permission = "background";
+    disclosure.answer("accept");
+    await Promise.all([starting, repeated]);
     await harness.settle();
 
-    const replays = harness.sent.filter(
-      (m) => m.type === "session.prepared" && m.forMessageId === "prepare-1",
-    );
-    expect(replays).toEqual([
-      expect.objectContaining({ channelNonce: first }),
-      expect.objectContaining({ channelNonce: second }),
+    expect(page.receivedBy(second).filter((m) => m.payload.forMessageId === "start-1")).toEqual([
+      expect.objectContaining({
+        type: "session.started",
+        payload: expect.objectContaining({ sessionId }),
+      }),
     ]);
-    // Snapshots and other news still reach the open document; answers do not.
-    const answers = (nonce: string) =>
-      page.receivedBy(nonce).filter((m) => m.payload.forMessageId !== undefined);
-    expect(answers(second)).toEqual([]);
-    expect(answers(third)).toEqual([]);
+    expect((await harness.session())?.status).toBe("active");
+    expect(harness.phone.location.calls).toEqual(["start"]);
   });
+});
+
+it("remembers no position with the answers it keeps", async () => {
+  harness = await startForegroundHarness();
+  const { sessionId } = await harness.start(groundStartPackage());
+  await harness.deliver([rawFix(harness.phone.clock, straightRoutePoint(3))]);
+  await harness.command("settings.update", { voiceEnabled: false }, { sessionId });
+  await harness.replace(groundStartPackage());
+  await harness.command("snapshot.request");
+
+  const kept = await harness.phone.storage.file.getAllAsync<{ response_json: string }>(
+    "SELECT response_json FROM processed_commands",
+  );
+  expect(kept.map((row) => JSON.parse(row.response_json).type).sort()).toEqual([
+    "session.prepared",
+    "session.replaced",
+    "session.started",
+    "session.updated",
+  ]);
+  expect(JSON.stringify(kept)).not.toMatch(/50\.11|8\.68|geometry|coords|instruction/);
 });
 
 it("keeps a foreign trip out of hello, snapshots, recovery and session commands", async () => {
@@ -411,25 +459,44 @@ it("keeps a foreign trip out of hello, snapshots, recovery and session commands"
   expect((await owner.loadActive(phone.clock.now()))?.sessionId).toBe(trip.sessionId);
 });
 
-describe("a command native issues itself", () => {
-  it("tells whichever page is open when the car ends the trip", async () => {
-    const page = await composeBehindBridge();
-    const first = await page.load();
-    const prepared = await page.post(first, "session.prepare", "prepare-1", {
-      startPackage: groundStartPackage(),
-    });
-    expect(prepared).toEqual({ status: "handled", type: "session.prepare" });
-    const second = await page.load();
+it("ends only the trip the car showed, and tells whichever page is open", async () => {
+  const page = await composeBehindBridge();
+  await page.load();
+  const trip = await harness.start(groundStartPackage());
+  const second = await page.load();
+  const { coordinator } = harness.navigation;
 
-    await new CarSessionAdapter(
-      harness.navigation.coordinator,
-      new SessionRepository(harness.phone.storage.file, "https://openmapx.com"),
-      harness.phone.clock.now,
-    ).stop();
-    await harness.settle();
+  await coordinator.stopNatively("the-trip-before");
+  expect((await harness.session())?.sessionId).toBe(trip.sessionId);
 
-    expect(page.receivedBy(second)).toContainEqual(
-      expect.objectContaining({ type: "session.stopped" }),
-    );
+  await coordinator.stopNatively(trip.sessionId);
+  await harness.settle();
+  expect(await harness.session()).toBeNull();
+  expect(page.receivedBy(second)).toContainEqual(
+    expect.objectContaining({ type: "session.stopped" }),
+  );
+});
+
+it("keeps a trip that has not started from every page", async () => {
+  const page = await composeBehindBridge();
+  const first = await page.load();
+  await page.post(first, "session.prepare", "prepare-1", { startPackage: groundStartPackage() });
+
+  const second = await page.load();
+  await page.post(second, "snapshot.request", "snapshot-1", {});
+  await harness.navigation.recovery.reconcile("active");
+  await harness.settle();
+
+  expect(page.delivered.at(-2)).toMatchObject({
+    type: "native.hello",
+    channelNonce: second,
+    payload: { activeSession: null },
   });
+  expect(page.receivedBy(second)).toEqual([
+    expect.objectContaining({
+      type: "snapshot.update",
+      payload: { snapshot: {}, forMessageId: "snapshot-1" },
+    }),
+  ]);
+  expect(harness.phone.location.running).toBe(false);
 });

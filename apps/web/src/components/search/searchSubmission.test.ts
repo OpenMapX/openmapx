@@ -145,4 +145,35 @@ describe("numbered address Enter selection", () => {
       }),
     ).toEqual({ kind: "open-row", row: street });
   });
+
+  it("opens an address found on the device only with the evidence that nothing else was typed", () => {
+    const input = { ...base, query: "jakobstrasse 45b", proximity: [6, 50] as [number, number] };
+    const offline = { complete: true };
+    expect(decideSearchSubmission({ ...input, rankedSuggestions: [house] }).kind).toBe("open-row");
+    expect(decideSearchSubmission({ ...input, rankedSuggestions: [house], offline })).toEqual({
+      kind: "choose-row",
+      row: house,
+    });
+    const proven: AutocompleteResult = {
+      ...house,
+      searchMatch: { kind: "name", value: house.label, normalized: "jakobstrasse 45b" },
+    };
+    expect(decideSearchSubmission({ ...input, rankedSuggestions: [proven], offline })).toEqual({
+      kind: "open-row",
+      row: proven,
+    });
+  });
+
+  it("opens nothing by itself unless every downloaded area was searched", () => {
+    const submit = (complete: boolean) =>
+      decideSearchSubmission({
+        ...base,
+        query: street.label,
+        rankedSuggestions: [street],
+        proximity: [6, 50],
+        offline: { complete },
+      });
+    expect(submit(false)).toEqual({ kind: "choose-row", row: street });
+    expect(submit(true)).toEqual({ kind: "open-row", row: street });
+  });
 });

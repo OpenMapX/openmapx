@@ -123,7 +123,6 @@ export function getRegisteredOverlayStore(
   return overlayStoreMap.get(overlayId);
 }
 
-/** Get all registered overlay store IDs. */
 export function getRegisteredOverlayIds(): string[] {
   return Array.from(overlayStoreMap.keys());
 }

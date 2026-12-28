@@ -196,6 +196,27 @@ describe("physical map click ownership", () => {
     expect(useTravelTimeStore.getState().origin).toBeNull();
   });
 
+  it("ends one tool with each Escape when both are active", () => {
+    toolMap();
+    act(() => {
+      useMeasurementStore.getState().activate();
+      useTravelTimeStore.getState().activate();
+    });
+    renderTools(true);
+    const active = () =>
+      [useMeasurementStore, useTravelTimeStore].filter((store) => store.getState().isActive).length;
+    const pressEscape = () =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+    pressEscape();
+    expect(active()).toBe(1);
+    pressEscape();
+    expect(active()).toBe(0);
+  });
+
   it("captures an unanchored travel-time origin once", () => {
     const fake = toolMap();
     useTravelTimeStore.getState().activate();

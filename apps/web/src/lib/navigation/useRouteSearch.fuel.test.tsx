@@ -5,6 +5,7 @@ import type { Route } from "@openmapx/provider-kit/routing";
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth, renderHookWithQuery } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 
@@ -69,15 +70,11 @@ const station = (id: string, coordinates: [number, number]): DataSourceResult =>
 
 beforeEach(() => {
   fixture.fuel = [];
-  useNavigationStore.getState().stopNavigation();
-  useNavigationStore.getState().startGroundNavigation(route(), "driving", [
-    [0, 0],
-    [0.004, 0],
-  ]);
+  showGroundTrip(route());
 });
 
 afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 describe("useRouteSearch fuel prices", () => {
@@ -126,15 +123,17 @@ describe("useRouteSearch fuel prices", () => {
     await act(async () => nth(fixture.fuel, 0).resolve({ data: [] }));
     for (const along of [10, 20, 30]) {
       act(() =>
-        useNavigationStore.getState().applyProgress({
-          snapped: [along / 111_000, 0],
-          alongMeters: along,
-          deviationMeters: 0,
-          segmentIndex: 0,
-          etaEpochMs: Date.now() + 60_000,
-          bearing: 90,
-          speedMps: 12,
-        } as never),
+        moveTrip({
+          progress: {
+            snapped: [along / 111_000, 0],
+            alongMeters: along,
+            deviationMeters: 0,
+            segmentIndex: 0,
+            etaEpochMs: Date.now() + 60_000,
+            bearing: 90,
+            speedMps: 12,
+          } as never,
+        }),
       );
     }
     await act(async () => {});

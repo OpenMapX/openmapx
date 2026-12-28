@@ -16,14 +16,18 @@ export {
   isApiClientError,
   isApiRequestAbortedError,
 } from "../api/client";
-export { nativeGeocodeResponseSchema } from "../api/contracts/native-client/schemas";
-export { type FetchDirectionsParams, fetchDirections } from "../api/directions";
-export { fetchGeocode, type GeocodeParams } from "../api/geocoding";
 export {
-  fetchNavigationLandmarks,
-  type NavigationLandmarkResult,
-} from "../api/navigationLandmarks";
-export { fetchRouteMatchWindow, type RouteMatchWindow } from "../api/routeAttributes";
+  nativeGeocodeResponseSchema,
+  type TripProgress,
+  type TripProgressUpdate,
+} from "../api/contracts/native-client/schemas";
+export { type FetchDirectionsParams, fetchDirections } from "../api/directions";
+export { fetchCountry } from "../api/geocodeCountry";
+export { fetchGeocode, type GeocodeParams } from "../api/geocoding";
+export { fetchNavigationLandmarks } from "../api/navigationLandmarks";
+export { fetchRoadAlerts, type RawRoadAlert } from "../api/roadAlerts";
+export { fetchRoadConditionsWithStatus } from "../api/roadConditions";
+export { fetchRouteMatchWindow } from "../api/routeAttributes";
 export {
   fetchReferencedTransitPlan,
   fetchTransitPlan,
@@ -38,6 +42,7 @@ export {
   transitPlanQueryKey,
   type VehicleJourneyParams,
 } from "../api/transit";
+export { endSharedTrip, sendTripProgress } from "../api/tripProgress";
 export {
   type BikeRoutingOptions,
   bicycleOptions,
@@ -54,4 +59,9 @@ export {
   buildTransitNavigationPackage,
   transitItineraryFingerprint,
 } from "./transitPackage";
-export { type JourneyStopLike, journeyStopsWithContributors } from "./transitStops";
+export {
+  type JourneyOccupancy,
+  type JourneyStopLike,
+  journeyOccupancy,
+  journeyStopsWithContributors,
+} from "./transitStops";

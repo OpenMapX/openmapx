@@ -20,10 +20,6 @@ let apiKey: string | undefined;
 let budget: ProviderDailyBudget | null;
 let maptilerGeocodingService: ReturnType<typeof createMaptilerGeocodingService>;
 
-function mockOk(data: unknown) {
-  return data;
-}
-
 beforeEach(() => {
   mockFetch = vi.fn<(input: unknown) => unknown>();
   http = fakeHttpClient(({ url, options }) => {
@@ -45,69 +41,65 @@ beforeEach(() => {
 
 describe("MapTiler geocoding provider", () => {
   it("uses the feature's country hint to format explicit tags without changing their evidence", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Shop",
-            place_name: "Shop, 1 Main St, USA",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [-122, 37] },
-            properties: {
-              ref: "osm:w1",
-              country_code: "US",
-              feature_tags: { "addr:street": "Main St", "addr:housenumber": "1" },
-            },
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "poi.123",
+          text: "Shop",
+          place_name: "Shop, 1 Main St, USA",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [-122, 37] },
+          properties: {
+            ref: "osm:w1",
+            country_code: "US",
+            feature_tags: { "addr:street": "Main St", "addr:housenumber": "1" },
           },
-        ],
-      }),
-    );
+        },
+      ],
+    });
     const result = nth(await maptilerGeocodingService.autocomplete("Shop"), 0);
     expect(result.address).toContain("1 Main St");
     expect(result.addressEvidence?.components).toEqual({ road: "Main St", house_number: "1" });
   });
   it("maps geocode features with maptiler: ids, place-type and rawCategory", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Köln Hauptbahnhof",
-            place_name: "Köln Hauptbahnhof, Köln, Germany",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [6.9582814, 50.9430759] },
-            properties: { categories: ["railway_station", "transport"] },
-          },
-          {
-            id: "address.456",
-            text: "Bahnhofsvorplatz 1",
-            place_name: "Bahnhofsvorplatz 1, Köln, Germany",
-            place_type: ["address"],
-            relevance: 0.9,
-            geometry: { coordinates: [6.96, 50.94] },
-          },
-          {
-            id: "street.789",
-            text: "Domkloster",
-            place_name: "Domkloster, Köln, Germany",
-            place_type: ["street"],
-            relevance: 0.8,
-            geometry: { coordinates: [6.95, 50.94] },
-          },
-          {
-            id: "place.10",
-            text: "Köln",
-            place_name: "Köln, Germany",
-            place_type: ["municipality"],
-            relevance: 0.7,
-            geometry: { coordinates: [6.95, 50.93] },
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "poi.123",
+          text: "Köln Hauptbahnhof",
+          place_name: "Köln Hauptbahnhof, Köln, Germany",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [6.9582814, 50.9430759] },
+          properties: { categories: ["railway_station", "transport"] },
+        },
+        {
+          id: "address.456",
+          text: "Bahnhofsvorplatz 1",
+          place_name: "Bahnhofsvorplatz 1, Köln, Germany",
+          place_type: ["address"],
+          relevance: 0.9,
+          geometry: { coordinates: [6.96, 50.94] },
+        },
+        {
+          id: "street.789",
+          text: "Domkloster",
+          place_name: "Domkloster, Köln, Germany",
+          place_type: ["street"],
+          relevance: 0.8,
+          geometry: { coordinates: [6.95, 50.94] },
+        },
+        {
+          id: "place.10",
+          text: "Köln",
+          place_name: "Köln, Germany",
+          place_type: ["municipality"],
+          relevance: 0.7,
+          geometry: { coordinates: [6.95, 50.93] },
+        },
+      ],
+    });
 
     const results = await maptilerGeocodingService.geocode("Köln Hbf", "de");
 
@@ -194,7 +186,7 @@ describe("MapTiler geocoding provider", () => {
       properties: { ref, wikidata: "Q123" },
       context: [{ id: "municipality.1", text: "Berlin", ref: "osm:r999" }],
     };
-    mockFetch.mockImplementation(async () => mockOk({ features: [feature] }));
+    mockFetch.mockImplementation(async () => ({ features: [feature] }));
     for (const result of [
       ...(await maptilerGeocodingService.geocode("Cafe")),
       ...(await maptilerGeocodingService.autocomplete("Cafe")),
@@ -224,22 +216,20 @@ describe("MapTiler geocoding provider", () => {
     "way/12",
     "osm:x12",
   ])("rejects malformed root reference %s and ignores context references", async (ref) => {
-    mockFetch.mockImplementation(async () =>
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Cafe",
-            place_name: "Cafe",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [13.4, 52.5] },
-            properties: { ref },
-            context: [{ id: "municipality.1", text: "Berlin", ref: "osm:r999" }],
-          },
-        ],
-      }),
-    );
+    mockFetch.mockImplementation(async () => ({
+      features: [
+        {
+          id: "poi.123",
+          text: "Cafe",
+          place_name: "Cafe",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [13.4, 52.5] },
+          properties: { ref },
+          context: [{ id: "municipality.1", text: "Berlin", ref: "osm:r999" }],
+        },
+      ],
+    }));
     for (const result of [
       ...(await maptilerGeocodingService.geocode("Cafe")),
       ...(await maptilerGeocodingService.autocomplete("Cafe")),
@@ -250,39 +240,37 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("preserves available address tags and context without parsing label numbers", async () => {
-    mockFetch.mockImplementation(async () =>
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Cafe 99",
-            place_name: "Cafe 99, Wrong road 88, 99999 Berlin",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [13.4, 52.5] },
-            properties: {
-              country_code: "de",
-              feature_tags: {
-                "addr:street": "  Main road  ",
-                "addr:housenumber": " 20a ",
-                "addr:place": "Square",
-                "addr:full": "Main road 20a",
-                "addr:postcode": "10179",
-                "addr:city": "Berlin",
-                "addr:state": 4,
-                "addr:country": "",
-                name: "Cafe 99",
-              },
+    mockFetch.mockImplementation(async () => ({
+      features: [
+        {
+          id: "poi.123",
+          text: "Cafe 99",
+          place_name: "Cafe 99, Wrong road 88, 99999 Berlin",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [13.4, 52.5] },
+          properties: {
+            country_code: "de",
+            feature_tags: {
+              "addr:street": "  Main road  ",
+              "addr:housenumber": " 20a ",
+              "addr:place": "Square",
+              "addr:full": "Main road 20a",
+              "addr:postcode": "10179",
+              "addr:city": "Berlin",
+              "addr:state": 4,
+              "addr:country": "",
+              name: "Cafe 99",
             },
-            context: [
-              { id: "municipality.1", text: "Berlin" },
-              { id: "region.1", text: "Berlin state" },
-              { id: "country.1", text: "Germany", country_code: "de" },
-            ],
           },
-        ],
-      }),
-    );
+          context: [
+            { id: "municipality.1", text: "Berlin" },
+            { id: "region.1", text: "Berlin state" },
+            { id: "country.1", text: "Germany", country_code: "de" },
+          ],
+        },
+      ],
+    }));
     const components = {
       house_number: "20a",
       road: "Main road",
@@ -315,25 +303,23 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("identifies explicit root address tags as OSM evidence only with a valid root reference", async () => {
-    mockFetch.mockImplementation(async () =>
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Cafe",
-            place_name: "Cafe, Wrong road 88, Berlin",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [13.4, 52.5] },
-            properties: {
-              ref: "osm:w123",
-              feature_tags: { "addr:street": "Main road", "addr:housenumber": "20a" },
-            },
-            context: [{ id: "municipality.1", text: "Berlin" }],
+    mockFetch.mockImplementation(async () => ({
+      features: [
+        {
+          id: "poi.123",
+          text: "Cafe",
+          place_name: "Cafe, Wrong road 88, Berlin",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [13.4, 52.5] },
+          properties: {
+            ref: "osm:w123",
+            feature_tags: { "addr:street": "Main road", "addr:housenumber": "20a" },
           },
-        ],
-      }),
-    );
+          context: [{ id: "municipality.1", text: "Berlin" }],
+        },
+      ],
+    }));
     for (const result of [
       ...(await maptilerGeocodingService.geocode("Cafe")),
       ...(await maptilerGeocodingService.autocomplete("Cafe")),
@@ -357,21 +343,19 @@ describe("MapTiler geocoding provider", () => {
   ])(
     "retains the display address fallback when root tags contain only locality context %j",
     async (tags, components) => {
-      mockFetch.mockImplementation(async () =>
-        mockOk({
-          features: [
-            {
-              id: "poi.123",
-              text: "Cafe",
-              place_name: "Cafe, Main road 20, Berlin",
-              place_type: ["poi"],
-              relevance: 1,
-              geometry: { coordinates: [13.4, 52.5] },
-              properties: { ref: "osm:w123", feature_tags: tags },
-            },
-          ],
-        }),
-      );
+      mockFetch.mockImplementation(async () => ({
+        features: [
+          {
+            id: "poi.123",
+            text: "Cafe",
+            place_name: "Cafe, Main road 20, Berlin",
+            place_type: ["poi"],
+            relevance: 1,
+            geometry: { coordinates: [13.4, 52.5] },
+            properties: { ref: "osm:w123", feature_tags: tags },
+          },
+        ],
+      }));
       const forward = nth(await maptilerGeocodingService.geocode("Cafe"), 0);
       const autocomplete = nth(await maptilerGeocodingService.autocomplete("Cafe"), 0);
       for (const result of [forward, autocomplete]) {
@@ -396,20 +380,18 @@ describe("MapTiler geocoding provider", () => {
   );
 
   it("marks a display label as label-only evidence without inventing components", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Cafe 99",
-            place_name: "Cafe 99, Main road 88, 10179 Berlin",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [13.4, 52.5] },
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "poi.123",
+          text: "Cafe 99",
+          place_name: "Cafe 99, Main road 88, 10179 Berlin",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [13.4, 52.5] },
+        },
+      ],
+    });
     const result = nth(await maptilerGeocodingService.autocomplete("Cafe"), 0);
     expect(result.addressEvidence).toEqual({
       components: {},
@@ -420,41 +402,37 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("maps neighbourhood place-type to street", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "neighbourhood.1",
-            text: "Altstadt",
-            place_name: "Altstadt, Köln",
-            place_type: ["neighbourhood"],
-            relevance: 0.5,
-            geometry: { coordinates: [6.96, 50.94] },
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "neighbourhood.1",
+          text: "Altstadt",
+          place_name: "Altstadt, Köln",
+          place_type: ["neighbourhood"],
+          relevance: 0.5,
+          geometry: { coordinates: [6.96, 50.94] },
+        },
+      ],
+    });
 
     const [result] = await maptilerGeocodingService.geocode("Altstadt");
     expect(result?.type).toBe("street");
   });
 
   it("maps autocomplete features with text label, place_name sublabel and category", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "poi.123",
-            text: "Köln Hauptbahnhof",
-            place_name: "Köln Hauptbahnhof, Köln, Germany",
-            place_type: ["poi"],
-            relevance: 1,
-            geometry: { coordinates: [6.9582814, 50.9430759] },
-            properties: { categories: ["railway_station"] },
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "poi.123",
+          text: "Köln Hauptbahnhof",
+          place_name: "Köln Hauptbahnhof, Köln, Germany",
+          place_type: ["poi"],
+          relevance: 1,
+          geometry: { coordinates: [6.9582814, 50.9430759] },
+          properties: { categories: ["railway_station"] },
+        },
+      ],
+    });
 
     const result = nth(await maptilerGeocodingService.autocomplete("Köln"), 0);
 
@@ -479,16 +457,14 @@ describe("MapTiler geocoding provider", () => {
       geometry: { coordinates: [0, 0] },
       properties: { ...(wikidata ? { wikidata } : {}), feature_tags: tags },
     });
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          poi("Colosseum", "Q10285", { importance: "international", heritage: "1" }),
-          poi("Sagrada Família", "Q48435", { heritage: "1" }),
-          poi("Rathaus", "Q123", { importance: "regional" }),
-          poi("Louvre bar", undefined, { amenity: "bar" }),
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        poi("Colosseum", "Q10285", { importance: "international", heritage: "1" }),
+        poi("Sagrada Família", "Q48435", { heritage: "1" }),
+        poi("Rathaus", "Q123", { importance: "regional" }),
+        poi("Louvre bar", undefined, { amenity: "bar" }),
+      ],
+    });
 
     const results = await maptilerGeocodingService.autocomplete("x");
 
@@ -510,16 +486,14 @@ describe("MapTiler geocoding provider", () => {
       geometry: { coordinates: [0, 0] },
       properties: designation ? { place_designation: designation } : {},
     });
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          area("Munich", "county", "city"),
-          area("Coffee", "county", "hamlet"),
-          area("Bavaria", "region"),
-          area("Hauptstraße 1", "address"),
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        area("Munich", "county", "city"),
+        area("Coffee", "county", "hamlet"),
+        area("Bavaria", "region"),
+        area("Hauptstraße 1", "address"),
+      ],
+    });
 
     const results = await maptilerGeocodingService.autocomplete("m");
 
@@ -532,7 +506,7 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("sends the autocomplete bias as proximity=lng,lat and omits it when absent", async () => {
-    mockFetch.mockImplementation(async () => mockOk({ features: [] }));
+    mockFetch.mockImplementation(async () => ({ features: [] }));
 
     await maptilerGeocodingService.autocomplete("coffee", "de", {
       proximity: [13.4, 52.52],
@@ -547,25 +521,23 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("extracts city + region from reverse-geocode context", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: "address.1",
-            text: "Bahnhofsvorplatz 1",
-            place_name: "Bahnhofsvorplatz 1, Köln, North Rhine-Westphalia, Germany",
-            place_type: ["address"],
-            relevance: 1,
-            geometry: { coordinates: [6.96, 50.94] },
-            context: [
-              { id: "municipality.111", text: "Köln" },
-              { id: "region.222", text: "North Rhine-Westphalia" },
-              { id: "country.333", text: "Germany" },
-            ],
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: "address.1",
+          text: "Bahnhofsvorplatz 1",
+          place_name: "Bahnhofsvorplatz 1, Köln, North Rhine-Westphalia, Germany",
+          place_type: ["address"],
+          relevance: 1,
+          geometry: { coordinates: [6.96, 50.94] },
+          context: [
+            { id: "municipality.111", text: "Köln" },
+            { id: "region.222", text: "North Rhine-Westphalia" },
+            { id: "country.333", text: "Germany" },
+          ],
+        },
+      ],
+    });
 
     const result = await maptilerGeocodingService.reverseGeocode(50.94, 6.96);
 
@@ -584,7 +556,7 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("returns null reverse-geocode when there are no features", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ features: [] }));
+    mockFetch.mockResolvedValueOnce({ features: [] });
     expect(await maptilerGeocodingService.reverseGeocode(0, 0)).toBeNull();
   });
 
@@ -595,7 +567,7 @@ describe("MapTiler geocoding provider", () => {
   });
 
   it("sends the key as a query parameter through the host client", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ features: [] }));
+    mockFetch.mockResolvedValueOnce({ features: [] });
     await maptilerGeocodingService.geocode("Köln Hbf", "de");
     expect(http.calls[0]?.method).toBe("getResponse");
     expect(http.calls[0]?.options).toMatchObject({ redirect: "error" });
@@ -612,7 +584,7 @@ describe("MapTiler geocoding provider", () => {
       relevance: 1,
       geometry: { coordinates: [13.4, 52.5] },
     };
-    mockFetch.mockResolvedValue(mockOk({ features: [feature] }));
+    mockFetch.mockResolvedValue({ features: [feature] });
 
     const [result] = await maptilerGeocodingService.geocode("kiosk");
     const [suggestion] = await maptilerGeocodingService.autocomplete("kiosk");
@@ -684,7 +656,7 @@ describe("address primary labels", () => {
       geometry: { coordinates: [6, 50] },
       context: [{ id: "country.1", text: "Country", country_code: country }],
     };
-    mockFetch.mockResolvedValueOnce(mockOk({ features: [feature] }));
+    mockFetch.mockResolvedValueOnce({ features: [feature] });
     const result = nth(await maptilerGeocodingService.autocomplete(text), 0);
     expect(result.label).toBe(expected);
     expect(result.sublabel).toBe(feature.place_name);
@@ -695,21 +667,19 @@ describe("address primary labels", () => {
   });
 
   it.each(["poi", "street"])("does not add address numbers to %s names", async (type) => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            id: `${type}.1`,
-            text: "Cafe 66",
-            address: "6",
-            place_name: "Cafe 66, Road 6",
-            place_type: [type],
-            relevance: 1,
-            geometry: { coordinates: [6, 50] },
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [
+        {
+          id: `${type}.1`,
+          text: "Cafe 66",
+          address: "6",
+          place_name: "Cafe 66, Road 6",
+          place_type: [type],
+          relevance: 1,
+          geometry: { coordinates: [6, 50] },
+        },
+      ],
+    });
     expect(nth(await maptilerGeocodingService.autocomplete("Cafe"), 0).label).toBe("Cafe 66");
   });
 });
@@ -724,13 +694,13 @@ describe("MapTiler features that cannot be shown", () => {
       relevance: 1,
       geometry: { coordinates },
     });
-    mockFetch.mockResolvedValueOnce(
-      mockOk({ features: [feature("poi.1", [13.4, 52.5]), feature("poi.2", [13.4, 95])] }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      features: [feature("poi.1", [13.4, 52.5]), feature("poi.2", [13.4, 95])],
+    });
     const results = await maptilerGeocodingService.geocode("x");
     expect(results.map((r) => r.id)).toEqual(["maptiler:poi.1"]);
 
-    mockFetch.mockResolvedValueOnce(mockOk({ features: [feature("poi.3", null)] }));
+    mockFetch.mockResolvedValueOnce({ features: [feature("poi.3", null)] });
     await expect(maptilerGeocodingService.autocomplete("x")).rejects.toThrow(/no usable records/);
   });
 });

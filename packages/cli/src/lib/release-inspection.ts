@@ -373,7 +373,6 @@ export function releaseInspection(
   };
 }
 
-import type { EngineHold } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 /**
  * Whether `.env` differs from what the generation a revert returns to
@@ -416,15 +415,4 @@ export function environmentChanged(infraDir: string): { environmentChanged?: boo
   } catch {
     return {};
   }
-}
-
-/** The services the current generation holds at an earlier image; nothing when there are none or they cannot be read. */
-export function currentEngineHolds(infraDir: string): { engineHolds?: EngineHold[] } {
-  let engineHolds: EngineHold[];
-  try {
-    engineHolds = services.readEngineHolds(infraDir);
-  } catch {
-    return {};
-  }
-  return engineHolds.length ? { engineHolds } : {};
 }

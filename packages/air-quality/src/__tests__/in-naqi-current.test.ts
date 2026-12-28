@@ -3,6 +3,26 @@ import fixture from "../__fixtures__/in-naqi.json";
 import { calculateNaqiSubIndex, inNaqiCurrentAdapter } from "../standards/in-naqi-current";
 
 describe("India CPCB NAQI", () => {
+  const end = Date.parse("2026-08-31T00:00:00Z");
+  const hourly = (pollutant: "pm25" | "no2" | "so2" | "nh3", value: number) => ({
+    seriesId: pollutant,
+    coherenceKey: "one",
+    pollutant,
+    sensorId: null,
+    spatialSupportId: "station",
+    cadenceMinutes: 60,
+    originalUnit: "ug/m3",
+    samples: Array.from({ length: 24 }, (_, offset) => ({
+      startAt: new Date(end - (offset + 1) * 3_600_000).toISOString(),
+      endAt: new Date(end - offset * 3_600_000).toISOString(),
+      value,
+      unit: "ug/m3" as const,
+      valid: true,
+      estimated: false,
+      gapFilled: false,
+    })),
+  });
+
   it("matches every independent breakpoint fixture", () => {
     for (const [pollutant, concentration, expected] of fixture.boundaryCases) {
       expect(calculateNaqiSubIndex(pollutant as "pm25", concentration as number)).toBe(expected);
@@ -13,25 +33,6 @@ describe("India CPCB NAQI", () => {
   });
 
   it("rejects fewer than three pollutants or three without particulate matter", () => {
-    const end = Date.parse("2026-08-30T24:00:00Z");
-    const make = (pollutant: "pm25" | "no2" | "so2" | "nh3", value: number) => ({
-      seriesId: pollutant,
-      coherenceKey: "one",
-      pollutant,
-      sensorId: null,
-      spatialSupportId: "station",
-      cadenceMinutes: 60,
-      originalUnit: "ug/m3",
-      samples: Array.from({ length: 24 }, (_, offset) => ({
-        startAt: new Date(end - (offset + 1) * 3_600_000).toISOString(),
-        endAt: new Date(end - offset * 3_600_000).toISOString(),
-        value,
-        unit: "ug/m3" as const,
-        valid: true,
-        estimated: false,
-        gapFilled: false,
-      })),
-    });
     const input = {
       observationId: "obs",
       outputIndexId: "idx",
@@ -39,18 +40,21 @@ describe("India CPCB NAQI", () => {
       mode: "current" as const,
     };
     expect(
-      inNaqiCurrentAdapter.calculate?.({ ...input, series: [make("pm25", 31), make("no2", 41)] }),
-    ).toMatchObject({ ok: false, reason: "missing_required_pollutant" });
-    expect(
       inNaqiCurrentAdapter.calculate?.({
         ...input,
-        series: [make("no2", 41), make("so2", 41), make("nh3", 201)],
+        series: [hourly("pm25", 31), hourly("no2", 41)],
       }),
     ).toMatchObject({ ok: false, reason: "missing_required_pollutant" });
     expect(
       inNaqiCurrentAdapter.calculate?.({
         ...input,
-        series: [make("pm25", 31), make("no2", 41), make("so2", 41)],
+        series: [hourly("no2", 41), hourly("so2", 41), hourly("nh3", 201)],
+      }),
+    ).toMatchObject({ ok: false, reason: "missing_required_pollutant" });
+    expect(
+      inNaqiCurrentAdapter.calculate?.({
+        ...input,
+        series: [hourly("pm25", 31), hourly("no2", 41), hourly("so2", 41)],
       }),
     ).toMatchObject({ ok: true, index: { value: 51, dominantPollutants: ["no2", "pm25", "so2"] } });
   });
@@ -127,33 +131,13 @@ describe("India CPCB NAQI", () => {
   });
 
   it("rejects the open-ended Severe numeric path instead of inventing upper breakpoints", () => {
-    const end = Date.parse("2026-08-31T00:00:00Z");
-    const make = (pollutant: "pm25" | "no2" | "so2", value: number) => ({
-      seriesId: pollutant,
-      coherenceKey: "one",
-      pollutant,
-      sensorId: null,
-      spatialSupportId: "station",
-      cadenceMinutes: 60,
-      originalUnit: "ug/m3",
-      samples: Array.from({ length: 24 }, (_, offset) => ({
-        startAt: new Date(end - (offset + 1) * 3_600_000).toISOString(),
-        endAt: new Date(end - offset * 3_600_000).toISOString(),
-        value,
-        unit: "ug/m3" as const,
-        valid: true,
-        estimated: false,
-        gapFilled: false,
-      })),
-    });
-
     expect(
       inNaqiCurrentAdapter.calculate?.({
         observationId: "obs",
         outputIndexId: "idx",
         evaluatedAt: new Date(end).toISOString(),
         mode: "current",
-        series: [make("pm25", 251), make("no2", 80), make("so2", 80)],
+        series: [hourly("pm25", 251), hourly("no2", 80), hourly("so2", 80)],
       }),
     ).toMatchObject({ ok: false, reason: "unverified_method" });
     expect(calculateNaqiSubIndex("pm25", 30.5)).toBeNull();

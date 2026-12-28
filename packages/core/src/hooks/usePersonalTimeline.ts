@@ -23,8 +23,8 @@ export const personalTimelineOwnerQueryKey = (ownerId: string) =>
 export const personalTimelineConnectionQueryKey = (ownerId: string) =>
   [...personalTimelineOwnerQueryKey(ownerId), "connection"] as const;
 
-export const personalTimelineDayQueryKey = (ownerId: string, date: string) =>
-  [...personalTimelineOwnerQueryKey(ownerId), "day", date] as const;
+export const personalTimelineDayQueryKey = (ownerId: string, timeZone: string, date: string) =>
+  [...personalTimelineOwnerQueryKey(ownerId), "day", timeZone, date] as const;
 
 export function useTimelineConnection(ownerId: string) {
   return useQuery<TimelineConnectionView, PersonalTimelineApiError>({
@@ -89,10 +89,27 @@ export function useDisconnectTimeline(ownerId: string, options: MutationHookOpti
   });
 }
 
-export function usePersonalTimelineDay(ownerId: string, date: string, enabled: boolean) {
+/** One day in the connection's time zone, which decides where the day begins. */
+export function usePersonalTimelineDay(
+  ownerId: string,
+  date: string,
+  timeZone: string,
+  enabled: boolean,
+) {
+  const queryClient = useQueryClient();
   return useQuery<PersonalTimelineDayV1, PersonalTimelineApiError>({
-    queryKey: personalTimelineDayQueryKey(ownerId, date),
-    queryFn: ({ signal }) => getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal }),
+    queryKey: personalTimelineDayQueryKey(ownerId, timeZone, date),
+    queryFn: async ({ signal }) => {
+      const day = await getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal });
+      if (day.timeZone === timeZone) return day;
+      // The time zone was changed in Dawarich. Once the connection is read again and names the
+      // new one, the day is read for that instead. This happens during the pause before the
+      // retry below, so the error only shows if the connection still names the old one.
+      await queryClient.invalidateQueries({
+        queryKey: personalTimelineConnectionQueryKey(ownerId),
+      });
+      throw new PersonalTimelineApiError(503, "TIMELINE_UPSTREAM_UNAVAILABLE", null);
+    },
     enabled,
     staleTime: 30_000,
     gcTime: 5 * 60_000,

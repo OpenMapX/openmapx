@@ -1,7 +1,6 @@
 import { NOTABLE_PLACES_SCHEMA_VERSION } from "@openmapx/core/published-data";
 import type postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
-import { fameFromSitelinks } from "../../src/jobs/notable-places/build.js";
 import {
   notablePlacesSettings,
   scheduleNotablePlaces,
@@ -20,18 +19,6 @@ const lock: SearchIndexOperationLock = {
   run: (operation) => operation(),
 };
 const logger = { info: vi.fn(), warn: vi.fn() };
-
-describe("notable-places fame", () => {
-  it("rises with the Wikipedias covering a place, on a log scale", () => {
-    expect(fameFromSitelinks(0)).toBe(0);
-    expect(fameFromSitelinks(8)).toBeCloseTo(0.3, 5);
-    expect(fameFromSitelinks(40)).toBeCloseTo(0.6, 1);
-    expect(fameFromSitelinks(191)).toBeGreaterThan(0.9);
-    expect(fameFromSitelinks(5_000)).toBe(1);
-    // Below the index's threshold a place is no destination from afar.
-    expect(fameFromSitelinks(3)).toBeLessThan(0.3);
-  });
-});
 
 describe("notable-places settings", () => {
   it("reads the endpoint and threshold, falling back to defaults", () => {

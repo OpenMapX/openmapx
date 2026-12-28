@@ -23,6 +23,7 @@
     "apps/api/src/privacy/preservation-postgres.test.ts",
     "apps/api/src/privacy/primary-db-archive-memory-postgres.test.ts",
     "apps/api/src/privacy/primary-streaming-postgres.test.ts",
+    "apps/api/src/routes/__tests__/account-sessions-postgres.test.ts",
     "apps/api/src/routes/__tests__/auth-before-body-postgres.test.ts",
     "apps/api/src/routes/__tests__/data-manager-actor-postgres.test.ts",
     "apps/api/src/routes/__tests__/list-grants-postgres.test.ts",
@@ -116,7 +117,8 @@
   "export-restore": [
     "apps/api/src/privacy/controller-wide-export-postgres.test.ts",
     "packages/cli/__tests__/backup-restore-postgres.integration.test.ts",
-    "packages/cli/__tests__/backup-cancellation-postgres.integration.test.ts"
+    "packages/cli/__tests__/backup-cancellation-postgres.integration.test.ts",
+    "services/dawarich-app/restore-postgres.test.ts"
   ],
   "crash-points": [
     "apps/api/src/services/__tests__/crash-points/scenarios/agent-killed-before-effect.test.ts",

@@ -132,7 +132,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   setInstalledIntegrationResolver(null);
-  getDisabledExtensionMocks().disabledExtensionIntegrationIds.mockResolvedValue(new Set());
+  getDisabledExtensionMocks().heldBackExtensionIntegrations.mockResolvedValue(new Map());
   await shutdownIntegrations().catch(() => {});
   await app.close();
   initSafeMode({}, runtimeDir);
@@ -194,7 +194,9 @@ describe("an installed web bundle", () => {
   it("leaves the metadata and the route once its extension is disabled", async () => {
     const digest = String((await metadataFor(ID)).entry?.files?.digest);
 
-    getDisabledExtensionMocks().disabledExtensionIntegrationIds.mockResolvedValue(new Set([ID]));
+    getDisabledExtensionMocks().heldBackExtensionIntegrations.mockResolvedValue(
+      new Map([[ID, null]]),
+    );
     await reloadIntegrations();
 
     expect(getIntegration(ID)).toMatchObject({ enabled: false, loadState: "disabled" });

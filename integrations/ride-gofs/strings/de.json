@@ -1,6 +1,6 @@
 {
   "name": "GOFS-Bedarfsverkehr",
-  "description": "Liest Bedarfsverkehrs-Feeds im Format der General On-Demand Feed Specification (GOFS 1.0) — Taxiregister, Microtransit- und Paratransit-Betreiber — und zeigt, welche Dienste Ihre Fahrt abdecken, wie lange die Wartezeit ist, was die Fahrt kostet und wie sie gebucht wird. Die Feeds stammen aus dem gemeinschaftlich gepflegten GOFS-Verzeichnis sowie aus allen, die der Betreiber dieser Instanz ergänzt.",
+  "description": "Liest Bedarfsverkehrs-Feeds im Format der General On-Demand Feed Specification (GOFS 1.0) — Taxiregister, Microtransit- und Paratransit-Betreiber — und zeigt, welche Dienste deine Fahrt abdecken, wie lange die Wartezeit ist, was die Fahrt kostet und wie sie gebucht wird. Die Feeds stammen aus dem gemeinschaftlich gepflegten GOFS-Verzeichnis sowie aus allen, die der Betreiber dieser Instanz ergänzt.",
   "dataSources": {
     "gofs": {
       "purpose": "Bediengebiete, Betriebszeiten, Servicemarken, Wartezeiten, Preisschätzungen und Buchungslinks für Bedarfsverkehre entlang Ihrer Fahrt",

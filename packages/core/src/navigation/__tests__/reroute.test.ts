@@ -5,6 +5,7 @@ import {
   shouldReroute,
   shouldRerouteForClosure,
   updateOffRouteScore,
+  visitedRouteMeters,
 } from "../reroute";
 import { asRouteMatcher, snapPreparedRoute } from "../routeMatcher";
 
@@ -71,6 +72,14 @@ describe("shouldRerouteForClosure", () => {
     // engine passes closureAhead=false when every closure in the list is in the
     // knownClosureIdsRef baseline. The pure function just sees no closure → false.
     expect(shouldRerouteForClosure(false, 0, 5_000, 10_000)).toBe(false);
+  });
+});
+
+describe("visitedRouteMeters", () => {
+  it("goes by the position where progress does not say what was visited", () => {
+    expect(visitedRouteMeters({ alongMeters: 900, visitedMeters: 400 })).toBe(400);
+    expect(visitedRouteMeters({ alongMeters: 900 })).toBe(900);
+    expect(visitedRouteMeters(null)).toBe(0);
   });
 });
 

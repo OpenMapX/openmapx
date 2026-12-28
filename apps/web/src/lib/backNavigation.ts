@@ -14,9 +14,11 @@
  * a route navigation in flight — a drawer link that closes the drawer and
  * opens another page would silently stay on the map. So a closed surface
  * leaves its entry where it is: a closed layer's entry is marked dead, a
- * closed panel's entry is rewritten to what is open now. A later Back that
- * lands somewhere showing exactly what was already shown keeps going, and the
- * next surface to open reuses such an entry instead of stacking on it.
+ * closed panel's entry is rewritten to what is open now. Entries beneath may
+ * still show what was closed, so the current one remembers it, and Back
+ * rewrites them as it lands there. A Back that lands somewhere showing exactly
+ * what was already shown keeps going, and the next surface to open reuses such
+ * an entry instead of stacking on it.
  *
  * Each entry carries metadata under `HISTORY_STATE_KEY` in `history.state`,
  * beside Next.js's own keys, which are always spread through unchanged.
@@ -30,8 +32,12 @@ export type NavigationPath = readonly string[];
 interface EntryMeta {
   /** Entries this app pushed beneath this one. 0 for an entry it never pushed. */
   depth: number;
+  /** The navigation path of this entry's URL. */
+  path?: NavigationPath;
   /** The navigation path of the entry right below, for a navigation entry this module pushed. */
   below?: NavigationPath;
+  /** Paths closed while this entry was current, which Back must not open again. */
+  closed?: NavigationPath[];
   /** The layer this entry was pushed for. */
   layer?: string;
   /** The page load that wrote this entry; layer ids and reuse only mean something within it. */
@@ -81,7 +87,7 @@ let queue: Array<() => void> = [];
  */
 let pending: { reason: "unchanged" | "stale"; timer: ReturnType<typeof setTimeout> } | null = null;
 /** The entry last seen current: the one a traversal leaves. */
-let last: { meta: EntryMeta; pathname: string } | null = null;
+let last: { meta: EntryMeta; pathname: string; url: string } | null = null;
 let layerSeq = 0;
 let listening = false;
 
@@ -92,6 +98,13 @@ export function samePath(a: NavigationPath, b: NavigationPath): boolean {
 /** Whether `prefix` is `path` with one or more innermost surfaces closed. */
 export function isStrictPrefix(prefix: NavigationPath, path: NavigationPath): boolean {
   return prefix.length < path.length && prefix.every((segment, index) => segment === path[index]);
+}
+
+/** Each path that a change from `current` to `next` closes, outermost first. */
+function closedPaths(current: NavigationPath, next: NavigationPath): NavigationPath[] {
+  return current
+    .map((_, index) => current.slice(0, index + 1))
+    .filter((path) => !samePath(path, next.slice(0, path.length)));
 }
 
 function segmentKind(segment: string): string {
@@ -125,13 +138,19 @@ export function historyStep(current: NavigationPath, next: NavigationPath): Hist
   return "push";
 }
 
+function toPath(value: unknown): NavigationPath | undefined {
+  return Array.isArray(value) ? value.filter((s) => typeof s === "string") : undefined;
+}
+
 function readMeta(state: unknown = window.history.state): EntryMeta {
   const meta = (state as Record<string, unknown> | null)?.[STATE_KEY];
   if (!meta || typeof meta !== "object") return { depth: 0 };
-  const { depth, below, layer, doc } = meta as Partial<EntryMeta>;
+  const { depth, path, below, closed, layer, doc } = meta as Partial<EntryMeta>;
   return {
     depth: typeof depth === "number" && Number.isFinite(depth) ? depth : 0,
-    ...(Array.isArray(below) ? { below: below.filter((s) => typeof s === "string") } : {}),
+    path: toPath(path),
+    below: toPath(below),
+    closed: Array.isArray(closed) ? closed.map((entry) => toPath(entry) ?? []) : undefined,
     ...(typeof layer === "string" ? { layer } : {}),
     ...(typeof doc === "string" ? { doc } : {}),
   };
@@ -142,7 +161,7 @@ function currentUrl(): string {
 }
 
 function remember(meta: EntryMeta): void {
-  last = { meta, pathname: window.location.pathname };
+  last = { meta, pathname: window.location.pathname, url: currentUrl() };
 }
 
 function writeEntry(mode: "push" | "replace", meta: EntryMeta, url: string): void {
@@ -218,7 +237,7 @@ function closeLayersAbove(depth: number): boolean {
 
 function onPopState(event: PopStateEvent): void {
   const meta = readMeta(event.state);
-  const left = last ?? { meta, pathname: window.location.pathname };
+  const left = last ?? { meta, pathname: window.location.pathname, url: currentUrl() };
   remember(meta);
   const reason = pending?.reason;
   if (pending) {
@@ -230,6 +249,13 @@ function onPopState(event: PopStateEvent): void {
   let changed = back && closeLayersAbove(meta.depth);
   // On another page the router takes it from here.
   const samePage = window.location.pathname === left.pathname;
+  // An entry that shows what was closed since takes over what is open now.
+  const { path: landed, closed: earlier = [] } = meta;
+  const { path, closed = [] } = left.meta;
+  if (samePage && back && landed && closed.some((entry) => samePath(entry, landed))) {
+    const entry = { ...meta, path, closed: [...earlier, ...closed], layer: undefined };
+    writeEntry("replace", entry, left.url);
+  }
   if (samePage) changed = notifyRestore() || changed;
 
   // Back should always visibly do something. Landing on an entry that shows
@@ -282,13 +308,21 @@ export function writeNavigation(build: () => NavigationWrite): void {
       const reuse = isRedundant(meta, currentPath);
       const depth = reuse ? meta.depth : meta.depth + 1;
       pruneFrom(depth);
-      const entry = { depth, below: currentPath, doc: DOCUMENT_ID };
+      // What a layer was opened over is still open beneath its entry.
+      const closed = reuse && !meta.layer ? meta.closed : undefined;
+      const entry = { depth, path, below: currentPath, closed, doc: DOCUMENT_ID };
       writeEntry(reuse ? "replace" : "push", entry, url);
       return;
     }
-    if (url !== currentUrl() || !window.history.state?.[STATE_KEY]) {
-      writeEntry("replace", meta, url);
+    if (samePath(currentPath, path)) {
+      if (url !== currentUrl() || !window.history.state?.[STATE_KEY]) {
+        writeEntry("replace", { ...meta, path }, url);
+      }
+      return;
     }
+    // Rewritten, a closed layer's entry is the navigation's own from here on.
+    const closed = [...(meta.closed ?? []), ...closedPaths(currentPath, path)];
+    writeEntry("replace", { ...meta, path, closed, layer: undefined }, url);
   });
 }
 
@@ -315,7 +349,11 @@ export function openBackLayer(onBack: () => void): BackLayerHandle {
     const depth = reuse ? meta.depth : meta.depth + 1;
     pruneFrom(depth);
     layer.depth = depth;
-    writeEntry(reuse ? "replace" : "push", { depth, layer: id, doc: DOCUMENT_ID }, currentUrl());
+    writeEntry(
+      reuse ? "replace" : "push",
+      { ...meta, depth, layer: id, doc: DOCUMENT_ID },
+      currentUrl(),
+    );
   });
   return {
     release: () => {

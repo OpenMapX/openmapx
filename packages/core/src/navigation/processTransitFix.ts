@@ -1,16 +1,19 @@
-import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { navOptionsForMode } from "./options";
 import { snapPreparedRoute } from "./routeMatcher";
 import { advanceStepGate } from "./stepGate";
+import { continuingRideFor } from "./transitConnection";
 import {
   isApproachingTransitAlight,
+  isOnLastStretch,
   type PreparedTransitProgress,
   prepareTransitProgress,
   type TransitPhase,
   type TransitProgress,
 } from "./transitProgress";
 import {
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   type TransitStopAreaIndex,
@@ -20,7 +23,7 @@ import { selectLegPlatform } from "./transitStops";
 import type { FixInput } from "./types";
 
 export type { TransitPhase };
-export type TransitConfidence = "gps" | "schedule" | "stale";
+export type TransitConfidence = "gps" | "stale";
 export type TransitRiderAction = {
   type: "board" | "alight" | "continue" | "undo";
   legIndex: number;
@@ -33,7 +36,6 @@ export interface TransitTickState {
   lastAcceptedFix?: FixInput;
   lastProgressAtMs?: number;
   legEnteredAtMs: number;
-  spokenCueIds: string[];
   emittedEventIds: string[];
   stopCursor?: number;
   alongMeters?: number;
@@ -41,6 +43,8 @@ export interface TransitTickState {
   reachedStepEnd?: boolean;
   distanceToNextStepMeters?: number;
   progressConfidence?: "gps" | "uncertain" | "stale";
+  /** Whether the last position was close to where the rider gets off. */
+  approachingAlight?: boolean;
   offPlan?: boolean;
   lastActionId?: string;
   lastAction?: {
@@ -49,19 +53,22 @@ export interface TransitTickState {
     atMs: number;
     previous: {
       currentLegIndex: number;
+      legEnteredAtMs?: number;
       phase: TransitPhase;
       currentWalkStepIndex: number;
       stopCursor: number;
       alongMeters: number;
+      offPlan?: boolean;
       /** Events already emitted before the tap; an undo makes later ones available again. */
       emittedEventIds?: string[];
     };
   };
 }
 export type TransitNavigationEvent =
-  | { id: string; type: "board" | "alight" | "missed-connection" | "arrival"; legIndex: number }
+  | { id: string; type: "board" | "alight" | "arrival"; legIndex: number }
   | { id: string; type: "platform-change"; legIndex: number; platform: string }
-  | { id: string; type: "approaching-alight"; legIndex: number; stopsRemaining: number }
+  /** Without `stopsRemaining`, the ride's stops are not known and others can come first. */
+  | { id: string; type: "approaching-alight"; legIndex: number; stopsRemaining?: number }
   | { id: string; type: "transfer"; fromLegIndex: number; toLegIndex: number };
 export interface TransitTickOptions {
   itineraryFingerprint: string;
@@ -83,7 +90,6 @@ export interface TransitTickResult {
   state: TransitTickState;
   events: TransitNavigationEvent[];
   confidence: TransitConfidence;
-  needsReplan: boolean;
   actionRejected?: boolean;
   rejectedReason?: "low-accuracy" | "out-of-order" | "invalid" | "stale" | "future" | "coasted";
 }
@@ -98,16 +104,12 @@ export interface TransitTickInput {
   prepared?: PreparedTransitProgress;
   stopAreas?: TransitStopAreaIndex;
 }
-export function isTransitRide(leg: TripLeg | undefined): boolean {
-  return !!leg && (!!leg.tripId || (!!leg.route && leg.mode !== "walking"));
-}
 export function freshTransitTickState(nowMs: number, itinerary?: TripItinerary): TransitTickState {
   return {
     currentLegIndex: 0,
     currentWalkStepIndex: 0,
     phase: isTransitRide(itinerary?.legs[0]) ? "waiting-to-board" : "walking",
     legEnteredAtMs: nowMs,
-    spokenCueIds: [],
     emittedEventIds: [],
     stopCursor: 1,
     alongMeters: 0,
@@ -121,11 +123,10 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
   const prepared = input.prepared ?? prepareTransitProgress(itinerary);
   const state: TransitTickState = {
     ...input.state,
-    spokenCueIds: [...input.state.spokenCueIds],
     emittedEventIds: [...input.state.emittedEventIds],
   };
   const events: TransitNavigationEvent[] = [];
-  const result: TransitTickResult = { state, events, confidence: "stale", needsReplan: false };
+  const result: TransitTickResult = { state, events, confidence: "stale" };
   const emit = (event: {
     type: "board" | "alight" | "arrival" | "platform-change" | "approaching-alight";
     legIndex: number;
@@ -136,7 +137,15 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     if (event.type === "platform-change" && event.platform)
       for (const c of event.platform)
         platformHash = (Math.imul(platformHash, 31) + c.charCodeAt(0)) >>> 0;
-    const id = `${options.itineraryFingerprint}:${event.type}:${event.legIndex}${event.type === "platform-change" ? `:${platformHash.toString(36)}` : ""}`;
+    const suffix =
+      event.type === "platform-change"
+        ? `:${platformHash.toString(36)}`
+        : event.type !== "approaching-alight"
+          ? ""
+          : // Staying aboard, getting off soon and getting off at the next stop are separate
+            // prompts: a live update can turn one into the other.
+            `${continuingRideFor(legs, event.legIndex) ? ":stay" : ""}${event.stopsRemaining ? "" : ":soon"}`;
+    const id = `${options.itineraryFingerprint}:${event.type}:${event.legIndex}${suffix}`;
     if (state.emittedEventIds.includes(id)) return;
     state.emittedEventIds = [...state.emittedEventIds, id].slice(-512);
     events.push({ ...event, id } as TransitNavigationEvent);
@@ -158,6 +167,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     state.stopCursor = 1;
     state.alongMeters = 0;
     state.stopTracking = undefined;
+    state.approachingAlight = false;
     state.legEnteredAtMs = nowMs;
   };
   if (
@@ -205,8 +215,10 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         if (emittedEventIds) state.emittedEventIds = [...emittedEventIds];
         state.lastAction = undefined;
         state.stopTracking = undefined;
-        state.offPlan = false;
-        state.legEnteredAtMs = nowMs;
+        state.approachingAlight = false;
+        state.offPlan = restored.offPlan ?? false;
+        // The get-off reminder of a ride resumed starts over; waiting for one just goes on.
+        if (state.phase === "riding") state.legEnteredAtMs = nowMs;
       } else result.actionRejected = true;
     } else {
       const index = state.currentLegIndex;
@@ -217,7 +229,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         action.type === "continue"
           ? state.phase === "riding" &&
             action.legIndex === index &&
-            !!legs[index + 1]?.interlineWithPrevious &&
+            !!continuingRideFor(legs, index) &&
             isTransitRide(legs[index + 1])
           : action.type === "board"
             ? state.phase !== "riding" &&
@@ -234,10 +246,12 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           atMs: nowMs,
           previous: {
             currentLegIndex: index,
+            legEnteredAtMs: state.legEnteredAtMs,
             phase: state.phase,
             currentWalkStepIndex: state.currentWalkStepIndex,
             stopCursor: state.stopCursor ?? 1,
             alongMeters: state.alongMeters ?? 0,
+            offPlan: state.offPlan,
             emittedEventIds: [...state.emittedEventIds],
           },
         };
@@ -275,30 +289,32 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         const capture = input.captures.find(
           (c) => c.legIndex === index && c.tripId === leg.tripId && c.status === "captured",
         );
-        if (capture) {
-          const progress = advanceTransitStopCursor(
-            capture.stops,
-            indexed,
-            accepted,
-            state.lastAcceptedFix,
-            state.stopCursor ?? 1,
-            state.alongMeters ?? 0,
-            state.stopTracking,
-          );
-          state.stopTracking = progress.tracking;
-          state.stopCursor = progress.cursor;
-          state.alongMeters = progress.alongMeters;
-          state.progressConfidence = progress.trusted ? "gps" : "uncertain";
-          if (
-            progress.trusted &&
-            isApproachingTransitAlight(capture.stops, state.stopCursor ?? 1, accepted.coords)
-          )
-            emit({
-              type: "approaching-alight",
-              legIndex: index,
-              stopsRemaining: Math.max(1, capture.stops.length - (state.stopCursor ?? 1)),
-            });
-        }
+        // Without its stops, a ride is followed from where it begins to where it ends.
+        const stops = capture?.stops ?? [leg.from, leg.to];
+        const progress = advanceTransitStopCursor(
+          stops,
+          indexed,
+          accepted,
+          state.lastAcceptedFix,
+          state.stopCursor ?? 1,
+          state.alongMeters ?? 0,
+          state.stopTracking,
+        );
+        state.stopTracking = progress.tracking;
+        state.stopCursor = progress.cursor;
+        state.alongMeters = progress.alongMeters;
+        state.progressConfidence = progress.trusted ? "gps" : "uncertain";
+        state.approachingAlight =
+          !leg.cancelled &&
+          progress.trusted &&
+          isApproachingTransitAlight(stops, progress.cursor, accepted.coords) &&
+          (!!capture || !indexed || isOnLastStretch(indexed, progress.alongMeters));
+        if (state.approachingAlight)
+          emit({
+            type: "approaching-alight",
+            legIndex: index,
+            stopsRemaining: capture && Math.max(1, stops.length - progress.cursor),
+          });
       } else if (!isTransitRide(leg)) {
         if (snap && indexed && snap.deviationMeters <= corridor) {
           const steps = leg.steps ?? [];
@@ -348,13 +364,26 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
             emit({ type: "arrival", legIndex: index });
           } else resetLeg(index + 1);
         }
+      } else if (state.phase === "waiting-to-board" && state.offPlan) {
+        const stop = targets[index]?.board ?? targets[index - 1]?.end ?? [];
+        if (isWithinStopArea(stop, accepted.coords, accepted.accuracy)) state.offPlan = false;
       }
-      const board = selectLegPlatform(leg, index, input.captures, "departure");
-      if (isTransitRide(leg) && state.phase !== "riding" && board.changed && board.code)
-        emit({ type: "platform-change", legIndex: index, platform: board.code });
     }
     state.lastAcceptedFix = accepted;
     state.lastProgressAtMs = nowMs;
+  }
+  // Whoever waits underground gets no position, and has to hear of it all the same.
+  const awaited = legs[state.currentLegIndex];
+  if (awaited && isTransitRide(awaited) && state.phase !== "riding" && state.phase !== "arrived") {
+    const { changed, code } = selectLegPlatform(
+      itinerary,
+      awaited,
+      state.currentLegIndex,
+      input.captures,
+      "departure",
+    );
+    if (changed && code)
+      emit({ type: "platform-change", legIndex: state.currentLegIndex, platform: code });
   }
   if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > 30000)
     state.progressConfidence = "stale";
@@ -366,7 +395,6 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
 export function transitProgressFromTick(
   state: TransitTickState,
   prepared: PreparedTransitProgress,
-  _coords?: [number, number],
 ): TransitProgress {
   const coords = state.lastAcceptedFix?.coords;
   const indexed = prepared.legs[state.currentLegIndex];
@@ -383,6 +411,7 @@ export function transitProgressFromTick(
     arrived: state.phase === "arrived",
     phase: state.phase,
     confidence: state.progressConfidence ?? "stale",
+    approachingAlight: state.approachingAlight,
     stopCursor: state.stopCursor ?? 1,
     currentWalkStepIndex: state.currentWalkStepIndex,
     walkRevision: state.walkRevision ?? 0,

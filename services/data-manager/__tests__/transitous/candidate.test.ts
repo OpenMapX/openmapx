@@ -9,6 +9,7 @@ import {
   CANDIDATE_PROXY_DIRNAME,
   createCandidateManifest,
   parseMotisConfigExpectations,
+  resolveCandidateCanary,
   sha256File,
   verifyCandidateManifest,
 } from "../../src/jobs/transitous/candidate.js";
@@ -20,6 +21,7 @@ let tmp: string | undefined;
 afterEach(() => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   tmp = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe("parseMotisConfigExpectations", () => {
@@ -59,6 +61,36 @@ osr_footpath: true
   it("rejects malformed or non-object YAML", () => {
     expect(() => parseMotisConfigExpectations("- item\n")).toThrow(/YAML object/);
     expect(() => parseMotisConfigExpectations("gbfs: [\n")).toThrow();
+  });
+});
+
+describe("resolveCandidateCanary", () => {
+  it("names no place unless the operator sets one", () => {
+    expect(resolveCandidateCanary()).toEqual({ expectedRentalProviderIds: [] });
+  });
+
+  it("takes the operator's journey", () => {
+    vi.stubEnv("MOTIS_HEALTH_PLAN_FROM_LAT", "-36.87");
+    vi.stubEnv("MOTIS_HEALTH_PLAN_FROM_LNG", "174.777");
+    vi.stubEnv("MOTIS_HEALTH_PLAN_TO_LAT", "-36.848");
+    vi.stubEnv("MOTIS_HEALTH_PLAN_TO_LNG", "174.833");
+    expect(resolveCandidateCanary().plan).toEqual({
+      fromLat: -36.87,
+      fromLng: 174.777,
+      toLat: -36.848,
+      toLng: 174.833,
+    });
+  });
+
+  it("completes a journey the operator set in part, as before", () => {
+    vi.stubEnv("MOTIS_HEALTH_PLAN_TO_LAT", "52.521");
+    vi.stubEnv("MOTIS_HEALTH_PLAN_TO_LNG", "13.413");
+    expect(resolveCandidateCanary().plan).toEqual({
+      fromLat: 52.525,
+      fromLng: 13.369,
+      toLat: 52.521,
+      toLng: 13.413,
+    });
   });
 });
 

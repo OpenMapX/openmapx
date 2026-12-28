@@ -57,6 +57,13 @@ export const nativeDirectionsQuerySchema = z.strictObject({
   avoidTolls: booleanQuery,
   avoidFerries: booleanQuery,
   avoidClosures: z.literal("1").optional(),
+  /** The direction of travel in whole degrees, for a new route while driving. */
+  heading: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .optional(),
+  /** The router of the followed route, when a newer plan is compared with it. */
+  provider: z.string().min(1).optional(),
   units: z.enum(["metric", "imperial"]),
   lang: localeQuery.optional(),
 });
@@ -114,6 +121,46 @@ export const nativeNavigationLandmarksResponseSchema = z.looseObject({
   ),
 });
 
+/** `west,south,east,north`, each number as JavaScript prints it. */
+export const nativeRoadConditionsQuerySchema = z.strictObject({ bbox: z.string().min(7) });
+
+export const nativeRoadConditionsResponseSchema = z.looseObject({
+  features: z.array(
+    z.looseObject({
+      geometry: z.looseObject({ type: z.string() }).nullable(),
+      properties: z.record(z.string(), z.unknown()).nullable(),
+    }),
+  ),
+  partial: z.boolean().optional(),
+  truncated: z.boolean().optional(),
+});
+
+/** `south,west,north,east`, each number as JavaScript prints it. */
+export const nativeNavigationAlertsQuerySchema = z.strictObject({ bbox: z.string().min(7) });
+
+export const nativeNavigationAlertsResponseSchema = z.looseObject({
+  contributors: contributorSchema.optional(),
+  alerts: z.array(
+    z.looseObject({
+      id: z.string(),
+      type: z.string(),
+      speedLimitKmh: z.number().optional(),
+      roads: z.array(
+        z.looseObject({
+          line: z.array(z.tuple([z.number(), z.number()])),
+          anchorIndex: z.number().int().nonnegative(),
+          forward: z.boolean(),
+          backward: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+
+export const nativeCountryQuerySchema = z.strictObject({ lat: decimalQuery, lng: decimalQuery });
+
+export const nativeCountryResponseSchema = z.looseObject({ countryCode: z.string().nullable() });
+
 export const nativeTransitPlanRefreshBodySchema = z.strictObject({
   token: z.string().min(1).max(4_096),
 });
@@ -132,6 +179,39 @@ export const nativeTransitPlanRefreshResponseSchema = z.looseObject({
 export const nativeVehicleJourneyParamsSchema = z.strictObject({
   id: z.string().min(1),
 });
+
+const tripPointSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+/** Exactly what `toISOString` writes. The people who follow the trip get it as it came. */
+const tripTimeSchema = z.iso.datetime({ precision: 3 });
+
+/** What a trip tells the people who follow it. */
+export const nativeTripProgressSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("active"),
+    position: tripPointSchema,
+    positionAt: tripTimeSchema,
+    destination: tripPointSchema,
+    mode: z.enum([...groundModeQuery.options, "transit"]),
+    arrivalAt: tripTimeSchema.nullable(),
+  }),
+  z.strictObject({ status: z.literal("arrived"), arrivedAt: tripTimeSchema }),
+  z.strictObject({ status: z.literal("ended") }),
+  /** An arrival was undone before the trip ever had a position. */
+  z.strictObject({ status: z.literal("waiting") }),
+]);
+
+export const nativeTripProgressBodySchema = z.strictObject({
+  publishKey: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
+  /** The trip's own count of its changes; an update that is not newer changes nothing. */
+  revision: z.number().int().nonnegative(),
+  progress: nativeTripProgressSchema,
+});
+
+export const nativeTripProgressResponseSchema = z.looseObject({ ok: z.literal(true) });
 
 const platformEvidenceSchema = z.looseObject({
   code: z.string(),
@@ -166,6 +246,9 @@ export const nativeVehicleJourneyResponseSchema = z.looseObject({
     ),
   }),
 });
+
+export type TripProgress = z.infer<typeof nativeTripProgressSchema>;
+export type TripProgressUpdate = z.infer<typeof nativeTripProgressBodySchema>;
 
 /** The API no longer serves the protocol the app named; only a store update helps. */
 export const mobileProtocolUnsupportedSchema = z.strictObject({

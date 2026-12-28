@@ -1,10 +1,11 @@
 import { Blob } from "node:buffer";
 import { locks } from "node:worker_threads";
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { createPlatformOpfs } from "../../test/platformOpfs";
 import { clearPrivateDeviceData } from "../accountDeletionCleanup";
+import { idbKeys, idbSet } from "../idbStore";
 import { createOfflinePackageApi } from "./packageApi";
 import { downloadOfflinePackage } from "./packageDownload";
 import {
@@ -232,6 +233,20 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
     }
   });
 }
+
+it("account cleanup deletes the names another tab stored meanwhile", async () => {
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  await createOfflinePackageStorage().put(record());
+  await idbSet(`openmapx:offline:search-index:${packageId}/14/0/0`, {});
+  const failures = await clearPrivateDeviceData({
+    queryClient: { clear: vi.fn() },
+    // Finished before the other tab stored them.
+    clearIdb: async () => {},
+    clearExtensionDatabases: async () => {},
+  });
+  expect(failures).toEqual({ failures: 0 });
+  expect(await idbKeys("openmapx:")).toEqual([]);
+});
 
 it.each([true, false])(
   "reports incomplete account cleanup during a download (Web Locks: %s)",

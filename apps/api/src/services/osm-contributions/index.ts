@@ -9,7 +9,7 @@
 import { envString } from "@openmapx/core/server-env";
 import { auth } from "../../auth.js";
 import { recordDataDisclosureBestEffort } from "../../privacy/disclosures.js";
-import { redis } from "../../redis.js";
+import { controlRedis as redis } from "../../redis-control.js";
 import { getOsmConfig } from "../../utils/osm-config.js";
 import { recordOsmContributionOperation } from "../metrics/index.js";
 import { createOsmAccountService, type OsmTokenResolution } from "./account.js";

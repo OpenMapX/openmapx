@@ -9,7 +9,7 @@ import {
 } from "@openmapx/core/erasure-journal";
 import { en } from "@openmapx/i18n";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -102,6 +102,8 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       authHandler: auth.handler,
       authUiOrigin: "http://localhost:3000",
     });
+    const { accountSessionsRoute } = await import("./routes/account-sessions");
+    await server.register(accountSessionsRoute, { prefix: "/api" });
     await server.ready();
   }, 90_000);
 
@@ -475,6 +477,27 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     },
   );
 
+  it("finds an account by another spelling of its address for messages as for the sign-in", async () => {
+    const email = "spelling.fixture+maps@gmail.com";
+    const typed = "spellingfixture@gmail.com";
+    const { userId } = await verifiedUser(email);
+    await fixture.db.update(user).set({ emailVerified: false }).where(eq(user.id, userId));
+    const signin = await request("/api/auth/sign-in/email", { email: typed, password: PASSWORD });
+    expect(signin.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+
+    for (const path of ["send-verification-email", "request-password-reset"]) {
+      mail.length = 0;
+      const requested = await request(`/api/auth/${path}`, { email: typed });
+      expect(requested.statusCode, requested.body).toBe(200);
+      expect(mail.map(({ to }) => to)).toEqual([email]);
+    }
+  });
+
+  it("returns a provider attempt it does not know to the web app", async () => {
+    const returned = await request("/api/auth/callback/openstreetmap?code=fixture&state=unknown");
+    expect(returned.headers.location).toBe("http://localhost:3000/?error=state_mismatch");
+  });
+
   it("keeps email codes for password reset and email change on a TOTP account", async () => {
     const email = "otp-recovery-fixture@example.test";
     const changedEmail = "otp-recovery-changed@example.test";
@@ -744,6 +767,28 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(await sessions(userId)).toHaveLength(1);
   });
 
+  it("signs out another device, whose cookie is refused from then on", async () => {
+    const email = "signed-in-devices@example.test";
+    const { userId, cookie } = await verifiedUser(email);
+    const [own] = await sessions(userId);
+    const other = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    const otherCookie = cookies(other);
+    expect((await request("/api/me/sessions", undefined, otherCookie)).statusCode).toBe(200);
+
+    const otherId = (await sessions(userId)).find(({ id }) => id !== own?.id)?.id;
+    const ended = await server.inject({
+      method: "DELETE",
+      url: `/api/me/sessions/${otherId}`,
+      headers: { host: "localhost:3001", origin: "http://localhost:3000", cookie },
+    });
+    expect(ended.statusCode, ended.body).toBe(200);
+
+    expect((await request("/api/me/sessions", undefined, otherCookie)).statusCode).toBe(401);
+    const list = await request("/api/me/sessions", undefined, cookie);
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json().sessions).toEqual([expect.objectContaining({ id: own?.id, current: true })]);
+  });
+
   it("ends the sessions an administrator impersonates when that administrator loses access", async () => {
     const operator = await verifiedUser("impersonation-operator@example.test");
     const support = await verifiedUser("impersonation-support@example.test");
@@ -809,6 +854,156 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
         ending,
       ).toBe(true);
     }
+  });
+
+  it("shows a shared trip only as long as the sign-in that shared it", async () => {
+    const { sharedTrip, startTripShare } = await import("./services/trip-shares");
+    const operator = await verifiedUser("trip-share-operator@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const email = "trip-share-traveller@example.test";
+    const { userId } = await verifiedUser(email);
+    const signIn = async () =>
+      cookies(await request("/api/auth/sign-in/email", { email, password: PASSWORD }));
+    const succeeds = async (...input: Parameters<typeof request>) => {
+      const response = await request(...input);
+      expect(response.statusCode, `${input[0]}: ${response.body}`).toBe(200);
+    };
+    const asOperator = (path: string) =>
+      succeeds(`/api/auth/admin/${path}`, { userId }, operator.cookie);
+
+    const endings: [string, (cookie: string, sessionId: string) => Promise<unknown>][] = [
+      ["signing out", (cookie) => succeeds("/api/auth/sign-out", {}, cookie)],
+      [
+        "signing it out on another device",
+        async (_cookie, sessionId) => {
+          const response = await server.inject({
+            method: "DELETE",
+            url: `/api/me/sessions/${sessionId}`,
+            headers: {
+              host: "localhost:3001",
+              origin: "http://localhost:3000",
+              cookie: await signIn(),
+            },
+          });
+          expect(response.statusCode, response.body).toBe(200);
+        },
+      ],
+      ["revoked sessions", () => asOperator("revoke-user-sessions")],
+      [
+        "expiry",
+        (_cookie, sessionId) =>
+          fixture.db
+            .update(session)
+            .set({ expiresAt: new Date(Date.now() - 1) })
+            .where(eq(session.id, sessionId)),
+      ],
+      [
+        "a password change on another device",
+        async () =>
+          succeeds(
+            "/api/auth/change-password",
+            { currentPassword: PASSWORD, newPassword: PASSWORD },
+            await signIn(),
+          ),
+      ],
+      [
+        "a password reset",
+        async () => {
+          await succeeds("/api/auth/request-password-reset", {
+            email,
+            redirectTo: "http://localhost:3000/reset",
+          });
+          const token = mail
+            .findLast((message) => message.to === email)
+            ?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+          await succeeds("/api/auth/reset-password", { token, newPassword: PASSWORD });
+        },
+      ],
+      [
+        "a ban",
+        async () => {
+          await asOperator("ban-user");
+          await asOperator("unban-user");
+        },
+      ],
+      ["the account's deletion", () => asOperator("remove-user")],
+    ];
+    for (const [ending, end] of endings) {
+      const cookie = await signIn();
+      const sessionId = (await sessions(userId)).find(({ token }) =>
+        cookie.includes(encodeURIComponent(token)),
+      )?.id;
+      if (!sessionId) throw new Error(`No sign-in before ${ending}`);
+      const share = await startTripShare({ userId, sessionId, name: "Traveller" });
+      if (typeof share === "string") throw new Error(`${share} before ${ending}`);
+      expect(await sharedTrip(share.token), ending).toMatchObject({ status: "waiting" });
+      await end(cookie, sessionId);
+      expect(await sharedTrip(share.token), ending).toBeNull();
+    }
+    expect(
+      await startTripShare({ userId, sessionId: "deleted", name: "Traveller" }),
+      "a sign-in that is gone",
+    ).toBe("signed-out");
+  });
+
+  it("leaves no impersonated session that was opened while the administrator's own was ended", async () => {
+    const operator = await verifiedUser("impersonation-race-operator@example.test");
+    const supportEmail = "impersonation-race-support@example.test";
+    const support = await verifiedUser(supportEmail);
+    const target = await verifiedUser("impersonation-race-subject@example.test");
+    await fixture.db
+      .update(user)
+      .set({ role: "admin" })
+      .where(inArray(user.id, [operator.userId, support.userId]));
+    const own = await sessions(target.userId);
+    const impersonate = (cookie: string) =>
+      request("/api/auth/admin/impersonate-user", { userId: target.userId }, cookie);
+    const waiting = () =>
+      vi.waitFor(async () => {
+        const [blocked] = await fixture.db.execute<{ count: number }>(
+          sql`select count(*)::int as count from pg_stat_activity
+            where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`,
+        );
+        expect(blocked?.count).toBe(1);
+      }, 10_000);
+
+    // Its own session is being deleted: opened before that looks for impersonations.
+    let ending: ReturnType<typeof request> | undefined;
+    await fixture.db.transaction(async (holding) => {
+      await holding
+        .select()
+        .from(session)
+        .where(eq(session.userId, support.userId))
+        .for("key share");
+      ending = request(
+        "/api/auth/admin/revoke-user-sessions",
+        { userId: support.userId },
+        operator.cookie,
+      );
+      await waiting();
+      const opened = await impersonate(support.cookie);
+      expect(opened.statusCode, opened.body).toBe(200);
+    });
+    expect((await ending)?.statusCode).toBe(200);
+    expect(await sessions(support.userId)).toEqual([]);
+    expect(await sessions(target.userId)).toEqual(own);
+
+    // Its own session is deleted but not committed: opened after that looked for them.
+    const { endAccountSessions } = await import("./account/account-sessions");
+    const signin = await request("/api/auth/sign-in/email", {
+      email: supportEmail,
+      password: PASSWORD,
+    });
+    let opening: ReturnType<typeof request> | undefined;
+    await fixture.db.transaction(async (deleting) => {
+      await endAccountSessions(deleting, support.userId);
+      opening = impersonate(cookies(signin));
+      await waiting();
+    });
+    const refused = await opening;
+    expect(refused?.statusCode, refused?.body).toBe(401);
+    expect(refused?.cookies).toEqual([]);
+    expect(await sessions(target.userId)).toEqual(own);
   });
 
   it("mints one-time tokens only from server calls", async () => {
@@ -963,6 +1158,10 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       ["/api/auth/refresh-token", body],
       [`/api/auth/account-info?accountId=${linked.id}`, undefined],
       ["/api/auth/token", undefined],
+      ["/api/auth/list-sessions", undefined],
+      ["/api/auth/revoke-session", { token: "any" }],
+      ["/api/auth/revoke-sessions", {}],
+      ["/api/auth/revoke-other-sessions", {}],
     ] as const) {
       const response = await request(path, payload, cookie);
       expect(response.statusCode, `${path}: ${response.body}`).toBe(404);

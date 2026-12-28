@@ -2,8 +2,7 @@
 
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
-import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import ShareIcon from "@mui/icons-material/Share";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
@@ -29,7 +28,15 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { type ComponentProps, type ComponentType, lazy, Suspense, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ComponentType,
+  lazy,
+  Suspense,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { ClickableRow } from "@/components/ui/ClickableRow";
@@ -41,13 +48,16 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { exportSavedList } from "@/lib/exportSavedList";
 import { resolveListIcon } from "@/lib/listIcon";
-import { openSavedPlace } from "@/lib/openSavedPlace";
+import { openSavedPlace, savedPlaceName } from "@/lib/openSavedPlace";
 import { savedWriteError } from "@/lib/savedWriteError";
 import { DeleteListDialog } from "./DeleteListDialog";
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
 import type { ListIconPicker as ListIconPickerComponent } from "./ListIconPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
+import { MovePlaceDialog } from "./MovePlaceDialog";
+import { RemovePlaceDialog } from "./RemovePlaceDialog";
 import { SavedListRows } from "./SavedListRows";
+import { createNoteEditCoordinator, SavedPlaceNote } from "./SavedPlaceNote";
 import { ShareListDialog } from "./ShareListDialog";
 import { useSavedListName } from "./useSavedListName";
 
@@ -90,7 +100,7 @@ export function SavedListDetail() {
   const updateListMutation = useUpdateList();
   const renameListMutation = useUpdateList(CALLER_SHOWS_ERRORS);
 
-  const updatePlaceMutation = useUpdatePlace();
+  const { mutate: updatePlace } = useUpdatePlace();
 
   const list = listsQuery.data?.find((l) => l.id === selectedListId);
 
@@ -99,13 +109,25 @@ export function SavedListDetail() {
   const [nameValue, setNameValue] = useState(list ? resolveListName(list.name) : "");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null);
-  // Each open or edit creates a new snapshot; a save may close only the snapshot it submitted.
-  const [noteEdit, setNoteEdit] = useState<{ placeId: string; value: string } | null>(null);
-  // The place whose note edit was left with Escape: its button takes the focus back.
-  const [noteLeftId, setNoteLeftId] = useState<string | null>(null);
+  const [noteEditState, setNoteEditState] = useState(() => ({
+    listId: selectedListId,
+    coordinator: createNoteEditCoordinator(),
+  }));
+  let noteEditCoordinator = noteEditState.coordinator;
+  if (noteEditState.listId !== selectedListId) {
+    noteEditCoordinator = createNoteEditCoordinator();
+    setNoteEditState({ listId: selectedListId, coordinator: noteEditCoordinator });
+  }
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState(tCommon("copied"));
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [placeMenu, setPlaceMenu] = useState<{ anchor: HTMLElement; place: SavedPlace } | null>(
+    null,
+  );
+  const [placeAction, setPlaceAction] = useState<{
+    kind: "move" | "remove";
+    place: SavedPlace;
+  } | null>(null);
 
   const handleMenuOpen = (e: React.MouseEvent<HTMLElement>) => {
     setMenuAnchor(e.currentTarget);
@@ -150,34 +172,41 @@ export function SavedListDetail() {
     handleMenuClose();
   };
 
-  const handlePlaceClick = (place: SavedPlace) => openSavedPlace(place, flyTo);
+  const handlePlaceClick = useCallback(
+    (place: SavedPlace) => openSavedPlace(place, flyTo),
+    [flyTo],
+  );
 
-  const handleAddNoteClick = (e: React.MouseEvent, place: SavedPlace) => {
-    e.stopPropagation();
-    setNoteEdit({ placeId: place.id, value: place.note ?? "" });
-    setNoteLeftId(null);
-  };
+  const handleNoteSave = useCallback(
+    (placeId: string, note: string | null, onSuccess: () => void) => {
+      updatePlace({ id: placeId, note }, { onSuccess });
+    },
+    [updatePlace],
+  );
 
-  const handleNoteSubmit = () => {
-    if (!noteEdit) return;
-    const submitted = noteEdit;
-    const trimmed = submitted.value.trim();
-    updatePlaceMutation.mutate(
-      { id: submitted.placeId, note: trimmed || null },
-      { onSuccess: () => setNoteEdit((current) => (current === submitted ? null : current)) },
-    );
-  };
-
-  const handleNoteKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleNoteSubmit();
-    } else if (e.key === "Escape") {
-      // Ends the edit only; the panel stays open.
-      e.preventDefault();
-      setNoteEdit(null);
-      setNoteLeftId(noteEdit?.placeId ?? null);
-    }
-  };
+  const activeListId = selectedListId ?? "";
+  const renderFooter = useCallback(
+    (place: SavedPlace) => (
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <SavedPlaceNote
+            listId={activeListId}
+            place={place}
+            coordinator={noteEditCoordinator}
+            onSave={handleNoteSave}
+          />
+        </Box>
+        <IconButton
+          size="small"
+          aria-label={t("itemOptions", { name: savedPlaceName(place) })}
+          onClick={(e) => setPlaceMenu({ anchor: e.currentTarget, place })}
+        >
+          <MoreVertIcon fontSize="small" />
+        </IconButton>
+      </Box>
+    ),
+    [activeListId, noteEditCoordinator, handleNoteSave, t],
+  );
 
   if (!list) {
     return (
@@ -199,6 +228,15 @@ export function SavedListDetail() {
     if (!selectedListId) return;
     updateListMutation.mutate({ id: selectedListId, icon: null });
     setIconAnchor(null);
+  };
+
+  const handlePlaceAction = (kind: "move" | "remove") => {
+    if (placeMenu) {
+      // A note written just before the menu opened may have been saved since.
+      const place = placesQuery.data?.find(({ id }) => id === placeMenu.place.id);
+      setPlaceAction({ kind, place: place ?? placeMenu.place });
+    }
+    setPlaceMenu(null);
   };
 
   const handleShare = () => setShareDialogOpen(true);
@@ -320,58 +358,7 @@ export function SavedListDetail() {
             <SavedListRows
               places={places}
               onSelect={handlePlaceClick}
-              renderNote={(place) =>
-                noteEdit?.placeId === place.id ? (
-                  <TextField
-                    fullWidth
-                    size="small"
-                    placeholder={t("note")}
-                    value={noteEdit.value}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setNoteEdit((current) => current && { ...current, value });
-                    }}
-                    onBlur={handleNoteSubmit}
-                    onKeyDown={handleNoteKeyDown}
-                    autoFocus
-                    sx={{ mt: 0.5 }}
-                  />
-                ) : place.note ? (
-                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                        flex: 1,
-                        minWidth: 0,
-                        pt: 0.25,
-                        whiteSpace: "pre-wrap",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {place.note}
-                    </Typography>
-                    <IconButton
-                      size="small"
-                      aria-label={t("editNote")}
-                      autoFocus={noteLeftId === place.id}
-                      onClick={(e) => handleAddNoteClick(e, place)}
-                    >
-                      <EditOutlinedIcon fontSize="inline" />
-                    </IconButton>
-                  </Box>
-                ) : (
-                  <Button
-                    size="small"
-                    startIcon={<EditNoteOutlinedIcon />}
-                    autoFocus={noteLeftId === place.id}
-                    onClick={(e) => handleAddNoteClick(e, place)}
-                    sx={{ ml: -1 }}
-                  >
-                    {t("addNote")}
-                  </Button>
-                )
-              }
+              renderFooter={renderFooter}
             />
           </AttributionDetailsGroup>
         )}
@@ -429,6 +416,47 @@ export function SavedListDetail() {
           <ListItemText>{t("deleteList")}</ListItemText>
         </MenuItem>
       </Menu>
+      <Menu
+        anchorEl={placeMenu?.anchor}
+        open={Boolean(placeMenu)}
+        onClose={() => setPlaceMenu(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <MenuItem onClick={() => handlePlaceAction("move")}>
+          <ListItemIcon>
+            <DriveFileMoveOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("movePlace")}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={() => handlePlaceAction("remove")}>
+          <ListItemIcon>
+            <DeleteIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("removePlace")}</ListItemText>
+        </MenuItem>
+      </Menu>
+      {placeAction?.kind === "move" && (
+        <MovePlaceDialog
+          place={placeAction.place}
+          onClose={() => setPlaceAction(null)}
+          onMoved={(name) => {
+            setSnackbarMessage(t("placeMoved", { list: name }));
+            setSnackbarOpen(true);
+          }}
+        />
+      )}
+      {placeAction?.kind === "remove" && (
+        <RemovePlaceDialog
+          place={placeAction.place}
+          listName={resolveListName(list.name)}
+          onClose={() => setPlaceAction(null)}
+          onChanged={() => {
+            setSnackbarMessage(t("placeChanged"));
+            setSnackbarOpen(true);
+          }}
+        />
+      )}
       <ImportPlacesPicker inputRef={importInput} targetListId={selectedListId || undefined} />
       <Popover
         open={Boolean(iconAnchor)}

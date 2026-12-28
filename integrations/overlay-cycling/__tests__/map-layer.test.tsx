@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CYCLING_LAYER_IDS } from "@/integration-api/map/cyclingConfig";
 import { layerRegistrations } from "@/integration-api/map/layerStack";
@@ -20,6 +21,17 @@ const BASEMAP_LAYERS = [
 ];
 
 const ALL_LAYER_IDS = Object.values(CYCLING_LAYER_IDS);
+const { paths, roads, permitted } = CYCLING_LAYER_IDS;
+
+const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));
+const { featureFilter } = requireFromMapLibre("@maplibre/maplibre-gl-style-spec") as {
+  featureFilter: (
+    filter: unknown,
+    rootKey: string,
+  ) => {
+    filter: (globals: { zoom: number }, feature: { type: 2; properties: object }) => boolean;
+  };
+};
 
 let fake: FakeMap;
 
@@ -44,7 +56,7 @@ describe("CyclingLayer map layers", () => {
     for (const id of ALL_LAYER_IDS) {
       expect(fake.state.layers.get(id)).toMatchObject({ source: "basemap" });
     }
-    expect(fake.state.layers.get(CYCLING_LAYER_IDS.tracks)).toMatchObject({
+    expect(fake.state.layers.get(CYCLING_LAYER_IDS.paths)).toMatchObject({
       "source-layer": "transportation",
     });
     expect(fake.state.layers.get(CYCLING_LAYER_IDS.parking)).toMatchObject({
@@ -53,13 +65,46 @@ describe("CyclingLayer map layers", () => {
     expect(fake.state.sources.size).toBe(0);
     expect(layerRegistrations()).toEqual(
       expect.arrayContaining([
-        { id: CYCLING_LAYER_IDS.tracks, slot: "overlay-lines", order: 0 },
-        { id: CYCLING_LAYER_IDS.permitted, slot: "overlay-lines", order: 3 },
+        { id: CYCLING_LAYER_IDS.paths, slot: "overlay-lines", order: 0 },
+        { id: CYCLING_LAYER_IDS.permitted, slot: "overlay-lines", order: 2 },
         { id: CYCLING_LAYER_IDS.parking, slot: "overlay-points", order: 9 },
         { id: CYCLING_LAYER_IDS.shops, slot: "overlay-points", order: 10 },
         { id: CYCLING_LAYER_IDS.labels, slot: "overlay-markers", order: 2 },
       ]),
     );
+  });
+
+  it.each([
+    ["a cycleway", { class: "path", subclass: "cycleway" }, paths],
+    ["a shared path", { class: "path", subclass: "path", bicycle: "designated" }, paths],
+    ["a signed footway", { class: "path", subclass: "footway", bicycle: "designated" }, paths],
+    ["a signed farm track", { class: "track", bicycle: "designated" }, paths],
+    ["a bicycle street", { class: "minor", bicycle: "designated" }, roads],
+    ["a road that allows bikes", { class: "secondary", bicycle: "yes" }, permitted],
+    [
+      "a footway that allows bikes",
+      { class: "path", subclass: "footway", bicycle: "yes" },
+      permitted,
+    ],
+    [
+      "a cycleway that also allows bikes",
+      { class: "path", subclass: "cycleway", bicycle: "yes" },
+      paths,
+    ],
+    ["a footway without bikes", { class: "path", subclass: "footway", bicycle: "no" }, undefined],
+    ["a road beside a cycle path", { class: "primary", bicycle: "use_sidepath" }, undefined],
+    ["an untagged road", { class: "minor" }, undefined],
+  ])("draws %s once, or not at all", (_name, properties, layer) => {
+    render(<CyclingLayer />);
+
+    const drawn = [paths, roads, permitted].filter((id) => {
+      const { filter } = fake.state.layers.get(id) as { filter: unknown };
+      return featureFilter(filter, `layers.${id}.filter`).filter(
+        { zoom: 14 },
+        { type: 2, properties },
+      );
+    });
+    expect(drawn).toEqual(layer ? [layer] : []);
   });
 
   it("hides its layers without removing them and shows them again", () => {
@@ -98,7 +143,7 @@ describe("CyclingLayer map layers", () => {
     mapContext.mapRef.current = fake.map;
     render(<CyclingLayer />);
 
-    expect(fake.state.layers.has(CYCLING_LAYER_IDS.tracks)).toBe(true);
+    expect(fake.state.layers.has(CYCLING_LAYER_IDS.paths)).toBe(true);
     expect(fake.state.layers.has(CYCLING_LAYER_IDS.parking)).toBe(false);
     expect(fake.state.layers.has(CYCLING_LAYER_IDS.labels)).toBe(false);
   });

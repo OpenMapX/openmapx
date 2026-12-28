@@ -186,7 +186,9 @@ scaffold
       console.log(`Scaffolded service "${id}" at ${destPath}`);
       console.log("");
       console.log("Next steps:");
-      console.log("  1. Update the image, tag, expose ports, and environment in service.json.");
+      console.log(
+        "  1. Update the image, tag, digest, expose ports, and environment in service.json.",
+      );
       console.log("  2. Declare what the service provides in the `provides` array.");
       console.log(
         "  3. If your service owns a Postgres schema, set `ownsSchema` to your schema name.",

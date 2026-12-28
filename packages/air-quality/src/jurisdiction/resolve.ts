@@ -20,9 +20,16 @@ export interface JurisdictionResolution {
   requiresCommunityMatch: boolean;
 }
 
-const artifact = JSON.parse(
-  readFileSync(new URL("../data/jurisdiction/supported.geojson", import.meta.url), "utf8"),
-) as FeatureCollection<Geometry, JurisdictionFeatureProperties>;
+let cachedArtifact: FeatureCollection<Geometry, JurisdictionFeatureProperties> | undefined;
+
+function getSupportedGeoJson(): FeatureCollection<Geometry, JurisdictionFeatureProperties> {
+  if (cachedArtifact === undefined) {
+    cachedArtifact = JSON.parse(
+      readFileSync(new URL("../data/jurisdiction/supported.geojson", import.meta.url), "utf8"),
+    ) as FeatureCollection<Geometry, JurisdictionFeatureProperties>;
+  }
+  return cachedArtifact;
+}
 
 function contains(
   feature: Feature<Geometry, JurisdictionFeatureProperties>,
@@ -62,6 +69,7 @@ export function resolveJurisdiction(input: {
     properties: {},
     geometry: { type: "Point", coordinates: [input.longitude, input.latitude] },
   };
+  const artifact = getSupportedGeoJson();
   const base = { resolverId: metadata.resolverId, resolverRevision: metadata.resolverRevision };
   if (
     artifact.features.some(

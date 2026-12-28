@@ -211,14 +211,21 @@ describe("fetchGbfsData", () => {
       pricingPlans: new Map(),
     });
 
-    const result = await fetchGbfsData(
-      { south: 34.0, west: -118.5, north: 34.2, east: -118.1 },
-      new Set(["bicycle"]),
-      dependencies(),
-    );
+    const search = () =>
+      fetchGbfsData(
+        { south: 34.0, west: -118.5, north: 34.2, east: -118.1 },
+        new Set(["bicycle"]),
+        dependencies(),
+      );
 
-    expect(result).toEqual({ stations: [], vehicles: [] });
+    expect(await search()).toEqual({ stations: [], vehicles: [] });
     expect(fetchGbfsSystem).toHaveBeenCalledTimes(64);
+
+    // The next searches go on with the systems that were left out, then ask none again.
+    await search();
+    expect(fetchGbfsSystem).toHaveBeenCalledTimes(80);
+    await search();
+    expect(fetchGbfsSystem).toHaveBeenCalledTimes(80);
   });
 });
 

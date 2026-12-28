@@ -173,8 +173,8 @@ export const adminSystemStatusSchema = z.strictObject({
       .optional(),
     /**
      * Installed extensions, or components of them, the checked release cannot
-     * run; disabled after the update. `kind` "extension" is the extension's own
-     * manifest.
+     * run and does not load after the update. `kind` "extension" is the
+     * extension's own manifest.
      */
     availableIncompatibleExtensions: z
       .array(

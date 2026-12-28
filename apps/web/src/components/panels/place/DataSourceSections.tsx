@@ -49,14 +49,11 @@ const SOURCE_HEADERS: Record<string, { icon: ReactNode; titleKey: string }> = {
   "bike-sharing": { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   nextbike: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   citybikes: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
-  donkey: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   // Scooter Sharing
   "scooter-sharing": {
     icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",
   },
-  felyx: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
-  link: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
   "de-nw-mobidrom-scooter": {
     icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",
@@ -363,7 +360,6 @@ export function DataSourceSections({ detail, domain }: Props) {
           </BrandMark>
         </Box>
       )}
-      {/* Usage info */}
       {detail.usageInfo && (
         <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", py: 1.25, px: 2 }}>
           <Box sx={{ color: BRAND, flexShrink: 0, display: "flex", mt: 0.25 }}>

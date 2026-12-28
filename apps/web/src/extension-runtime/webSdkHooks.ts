@@ -1,7 +1,12 @@
 "use client";
 
-import { useMapStore, useNavigationStore, usePlaceStore, useSettingsStore } from "@openmapx/core";
-import { NavIncidentContext } from "@openmapx/integration-framework/react";
+import {
+  isLiveNavigationStatus,
+  useMapStore,
+  useNavigationStore,
+  usePlaceStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import type {
   DeviceCapabilities,
   ForegroundLocationResult,
@@ -16,7 +21,7 @@ import type {
   WebIntegrationModule,
 } from "@openmapx/web-sdk";
 import type * as maplibregl from "maplibre-gl";
-import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useMap } from "@/integration-api/map/MapContext";
@@ -254,11 +259,23 @@ export function useNavigationProgress(): NavigationProgress | null {
 }
 
 const NO_INCIDENTS: { incidents: IncidentAlert[] } = { incidents: [] };
+/** Incidents further ahead than this are not reported yet. */
+const INCIDENT_LOOKAHEAD_M = 25_000;
 
 export function useNavIncidents(): { incidents: IncidentAlert[] } {
-  const resource = useContext(NavIncidentContext);
-  const incidents = resource?.incidents;
-  return useMemo(() => (incidents ? { incidents } : NO_INCIDENTS), [incidents]);
+  const known = useNavigationStore((s) =>
+    s.kind === "ground" && isLiveNavigationStatus(s.status) && s.connectivity === "online"
+      ? s.routeIncidents
+      : undefined,
+  );
+  const along = useNavigationStore((s) => (known ? (s.progress?.alongMeters ?? 0) : 0));
+  return useMemo(() => {
+    const incidents = known?.filter(({ alongMeters }) => {
+      const ahead = alongMeters - along;
+      return ahead > 0 && ahead <= INCIDENT_LOOKAHEAD_M;
+    });
+    return incidents?.length ? { incidents } : NO_INCIDENTS;
+  }, [known, along]);
 }
 
 export function useDeviceCapabilities(): DeviceCapabilities {

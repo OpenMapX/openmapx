@@ -10,15 +10,28 @@
  *
  *   - Swift: SwiftPM packages compile policy and surface payload sources.
  *   - Kotlin: JVM unit-test source sets inside the committed modules, run
- *     through the regenerated Gradle project.
+ *     through the regenerated Gradle project, which also compiles the modules
+ *     and the app that contains them.
+ *
+ * `swift` or `kotlin` as the only argument runs that half, for machines that
+ * have one of the toolchains.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const audioModule = join(mobileRoot, "modules/openmapx-navigation-audio");
+const modulesRoot = join(mobileRoot, "modules");
+
+/** The committed native modules that contain `part`. */
+function modulesWith(part: string): string[] {
+  const found = readdirSync(modulesRoot).filter((module) =>
+    existsSync(join(modulesRoot, module, part)),
+  );
+  if (found.length === 0) throw new Error(`no module in ${modulesRoot} contains ${part}`);
+  return found;
+}
 
 // The repository augments `NodeJS.ProcessEnv` with required keys, so extra
 // variables are typed as a plain record and merged onto the real environment.
@@ -38,11 +51,10 @@ function runSwiftTests(): void {
   if (process.platform !== "darwin") {
     throw new Error("the Swift policy tests require macOS with the Xcode toolchain");
   }
-  console.log("\n[native-tests] swift test — navigation audio policy");
-  run("swift", ["test"], audioModule);
-  run("swift", ["test"], join(mobileRoot, "modules/openmapx-navigation-surfaces"));
-  run("swift", ["test"], join(mobileRoot, "modules/openmapx-intake"));
-  run("swift", ["test"], join(mobileRoot, "modules/openmapx-offline-archive"));
+  for (const module of modulesWith("Package.swift")) {
+    console.log(`\n[native-tests] swift test — ${module}`);
+    run("swift", ["test"], join(modulesRoot, module));
+  }
 }
 
 /**
@@ -82,17 +94,16 @@ function runKotlinTests(): void {
     console.log("\n[native-tests] generating the Android project for the JVM test run");
     run("npx", ["--no-install", "expo", "prebuild", "-p", "android", "--no-install"], mobileRoot);
   }
-  console.log("\n[native-tests] gradle — navigation audio policy");
+  const modules = modulesWith("android/build.gradle");
+  console.log(`\n[native-tests] gradle — ${modules.join(", ")}`);
   const androidSdk = resolveAndroidSdk();
   run(
     "./gradlew",
     [
-      ":openmapx-navigation-audio:testDebugUnitTest",
-      ":openmapx-navigation-surfaces:testDebugUnitTest",
-      ":openmapx-intake:testDebugUnitTest",
-      ":openmapx-website-data:testDebugUnitTest",
-      ":openmapx-offline-archive:testDebugUnitTest",
-      ":openmapx-android-auto:testDebugUnitTest",
+      ...modules.map((module) => `:${module}:testDebugUnitTest`),
+      ":app:compileDebugKotlin",
+      // Merges the manifests of all modules.
+      ":app:processDebugMainManifest",
       "--no-daemon",
     ],
     androidProject,
@@ -104,11 +115,13 @@ function runKotlinTests(): void {
   );
 }
 
-function main(): number {
+function main(half: string | undefined): number {
   try {
-    runSwiftTests();
-    runKotlinTests();
-    console.log("\n[native-tests] Swift and Kotlin policy suites passed");
+    if (half !== undefined && half !== "swift" && half !== "kotlin")
+      throw new Error(`unknown argument "${half}"; use "swift", "kotlin" or none`);
+    if (half !== "kotlin") runSwiftTests();
+    if (half !== "swift") runKotlinTests();
+    console.log(`\n[native-tests] ${half ?? "swift and kotlin"} suites passed`);
     return 0;
   } catch (error) {
     console.error(`\n[native-tests] ${(error as Error).message}`);
@@ -116,4 +129,4 @@ function main(): number {
   }
 }
 
-process.exitCode = main();
+process.exitCode = main(process.argv[2]);

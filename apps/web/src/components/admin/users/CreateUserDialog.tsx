@@ -9,7 +9,10 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import type { AccountProvisioningResult } from "@openmapx/core/api-contracts";
+import {
+  type AccountProvisioningResult,
+  provisionAccountSchema,
+} from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -37,6 +40,7 @@ function CreateUserForm({ open, onClose }: Props) {
   const toast = useAdminToast(),
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
+    [emailRefused, setEmailRefused] = useState(false),
     [password, setPassword] = useState(""),
     [sendInvitation, setSendInvitation] = useState(true),
     [created, setCreated] = useState<AccountProvisioningResult | null>(null),
@@ -101,7 +105,12 @@ function CreateUserForm({ open, onClose }: Props) {
               label={t("email")}
               type="email"
               value={email}
-              onChange={(e) => edit(() => setEmail(e.target.value))}
+              onChange={(e) => {
+                setEmailRefused(false);
+                edit(() => setEmail(e.target.value));
+              }}
+              error={emailRefused}
+              helperText={emailRefused && errorText({ code: "INVALID_EMAIL" })}
               size="small"
               fullWidth
               slotProps={{ htmlInput: { maxLength: 320 } }}
@@ -144,6 +153,11 @@ function CreateUserForm({ open, onClose }: Props) {
             variant="contained"
             disabled={!valid || create.isPending}
             onClick={() => {
+              // The route refuses such an address without saying which value was wrong.
+              if (!provisionAccountSchema.shape.email.safeParse(email).success) {
+                setEmailRefused(true);
+                return;
+              }
               key.current ??= crypto.randomUUID();
               const requestKey = key.current;
               create.mutate((client) =>

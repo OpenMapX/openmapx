@@ -60,7 +60,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   function handleDownload() {
     if (!jwkCompact) return;
     const blob = new Blob([jwkCompact], { type: "application/json" });
-    downloadFile(blob, `mangrove-keypair-${new Date().toISOString().slice(0, 10)}.jwk.json`);
+    void downloadFile(blob, `mangrove-keypair-${new Date().toISOString().slice(0, 10)}.jwk.json`);
   }
 
   return (

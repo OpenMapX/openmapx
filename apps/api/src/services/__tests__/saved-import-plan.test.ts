@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planSavedImport, suffixedListName } from "../saved-import-plan.js";
+import { MAX_SORT_ORDER, planSavedImport, suffixedListName } from "../saved-import-plan.js";
 
 const place = (name: string, lat: number, lng: number) => ({ name, lat, lng });
 
@@ -24,6 +24,17 @@ describe("planSavedImport", () => {
 
   it("starts at 0 in an empty list", () => {
     expect(planSavedImport([], [place("A", 1, 1)]).accepted[0]?.sortOrder).toBe(0);
+  });
+
+  it("does not number places past the highest position the database holds", () => {
+    const plan = planSavedImport(
+      [{ ...place("Kept", 1, 1), sortOrder: MAX_SORT_ORDER - 1 }],
+      [place("A", 2, 2), place("B", 3, 3)],
+    );
+    expect(plan.accepted.map(({ sortOrder }) => sortOrder)).toEqual([
+      MAX_SORT_ORDER,
+      MAX_SORT_ORDER,
+    ]);
   });
 
   // The exact boundary sits at 0, where a 1e-5 difference has no rounding error.

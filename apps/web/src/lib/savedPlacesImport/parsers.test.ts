@@ -244,6 +244,67 @@ describe("saved place file parsers", () => {
     ]);
     expect(result.skippedLists).toEqual(["Empty"]);
   });
+  it.each([
+    ["Gespeichert", "Titel,Notiz,URL,Tags"],
+    ["Enregistré", "Titre,Note,URL,Tags,Commentaire"],
+    ["保存済み", "タイトル,メモ,URL,タグ,コメント"],
+  ])("reads the lists of a Takeout in another language: %s", async (folder, header) => {
+    const data = zipSync({
+      // The names of the files are decomposed.
+      [`Takeout/${folder}/Mo\u0308chte ich hin.csv`]: strToU8(
+        `\uFEFFFür den Sommer\n\n${header}\n,,,\nCafe,Terrasse,https://google.com/?q=52.5%2C13.4,ruhig`,
+      ),
+      [`Takeout/${folder}/Filme.csv`]: strToU8(`${header}\nFilm,,https://www.google.com,`),
+      "Takeout/Autre produit/Table.csv": strToU8("a,b,c\n1,2,3"),
+    });
+    const result = await parseImportFiles([new File([data], "takeout.zip")], { tagsLabel: "Tags" });
+    expect(result.lists).toMatchObject([
+      {
+        name: "Möchte ich hin",
+        systemList: "$wantToGo",
+        places: [{ name: "Cafe", lat: 52.5, lng: 13.4, note: "Terrasse\n\nTags: ruhig" }],
+      },
+    ]);
+    expect(result.skippedLists).toEqual(["Filme"]);
+    expect(result.errors).toEqual([]);
+  });
+  it("tells the lists of a Takeout from other tables by their start", async () => {
+    const rows = (row: string) => Array.from({ length: 1_000 }, () => row).join("\n");
+    const unrelated = {
+      "Takeout/Autre produit/Vide.csv": strToU8(""),
+      "Takeout/Autre produit/Table.csv": strToU8(`Date,Service,IP\n${rows("2026-12-27,Maps,::1")}`),
+    };
+    const list = `Titre,Note,URL,Tags\n${rows("Café,,https://google.com/?q=52.5%2C13.4,")}`;
+    const parsed = await parseImportFiles([
+      new File(
+        [zipSync({ ...unrelated, "Takeout/Enregistré/Cafés.csv": strToU8(list) })],
+        "takeout.zip",
+      ),
+    ]);
+    expect(parsed.lists.map((l) => [l.name, l.places.length])).toEqual([["Cafés", 1_000]]);
+    expect([parsed.errors, parsed.skippedLists]).toEqual([[], []]);
+    const nothing = await parseImportFiles([new File([zipSync(unrelated)], "takeout.zip")]);
+    expect(nothing.errors).toEqual([{ file: "takeout.zip", code: "takeoutNoSaved" }]);
+    expect(nothing.skippedLists).toEqual([]);
+  });
+  it("does not take the groups of a file for the built-in list it is named after", () => {
+    const point = (group: string) =>
+      `<wpt lat="52" lon="13"><name>A</name><type>${group}</type></wpt>`;
+    const gpx = (...groups: string[]) => `<gpx>${groups.map(point).join("")}</gpx>`;
+    expect(
+      parse("Favoriten.gpx", gpx("Hotels", "Bars")).map((l) => [l.name, l.systemList]),
+    ).toEqual([
+      ["Hotels", undefined],
+      ["Bars", undefined],
+    ]);
+    expect(parse("Favoriten.gpx", gpx("Hotels"))[0]?.systemList).toBe("$favorites");
+  });
+  it("reads a single list of a German Takeout", () => {
+    expect(
+      parse("Trip.csv", "Titel,Notiz,URL,Tags\nCafe,,https://google.com/maps/place/Cafe,")[0]
+        ?.places,
+    ).toMatchObject([{ name: "Cafe" }]);
+  });
   it("never inflates unrelated CSV entries", async () => {
     const data = zipSync({
       "Other/product.csv": strToU8("broken"),
@@ -260,6 +321,108 @@ describe("saved place file parsers", () => {
     const result = await parseImportFiles([new File([data], "takeout.zip")]);
     expect(result.errors).toEqual([]);
     expect(result.lists[0]?.places[0]?.name).toBe("Cafe");
+  });
+  it("skips non-Maps Takeout JSON entries without inflating them", async () => {
+    const data = zipSync({
+      "Takeout/Location History (Timeline)/Semantic Location History/2025/2025_01.json":
+        strToU8('{"timelineObjects":[]}'),
+      "Takeout/Google Photos/Photos from 2025/IMG_0001.jpg.supplemental-metadata.json": strToU8(
+        '{"title":"IMG_0001.jpg"}',
+      ),
+      "Takeout/Chrome/BrowserHistory.json": strToU8('{"Browser History":[]}'),
+      "Takeout/Maps (your places)/Saved Places.json": strToU8(JSON.stringify(current())),
+      "Takeout/Saved/Trips.csv": strToU8("Title,URL\nBakery,https://google.com/?q=52.5%2C13.4"),
+    });
+    // Corrupt the compression method of the first three non-Maps entries to 99 so any attempt
+    // to call entry.start() on them would fail immediately with an unknown-compression error.
+    const view = new DataView(data.buffer);
+    let localCorrupted = 0;
+    let centralCorrupted = 0;
+    for (let i = 0; i < data.length - 30; i++) {
+      const sig = view.getUint32(i, true);
+      if (sig === 0x04034b50 && localCorrupted < 3) {
+        view.setUint16(i + 8, 99, true);
+        localCorrupted++;
+      } else if (sig === 0x02014b50 && centralCorrupted < 3) {
+        view.setUint16(i + 10, 99, true);
+        centralCorrupted++;
+      }
+    }
+    expect(localCorrupted).toBe(3);
+    const result = await parseImportFiles([new File([data], "takeout.zip")]);
+    expect(result.errors).toEqual([]);
+    expect(result.lists.map((l) => l.name)).toEqual(["Saved Places", "Trips"]);
+    expect(result.lists[0]?.places[0]?.name).toBe("Cafe");
+    expect(result.lists[1]?.places[0]?.name).toBe("Bakery");
+  });
+  it("handles truncated or corrupted ZIP archives without throwing", async () => {
+    const features = Array.from({ length: 50 }, (_, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [13.4 + i * 0.01, 52.5 + i * 0.01] },
+      properties: {
+        google_maps_url: `https://maps.google.com/?cid=${1000000 + i}`,
+        location: { name: `Place ${i} ${"xyz".repeat((i % 7) + 1)}`, address: `Road ${i}` },
+      },
+    }));
+    const full = zipSync({
+      "Takeout/Maps (your places)/Saved Places.json": strToU8(
+        JSON.stringify({ type: "FeatureCollection", features }),
+      ),
+    });
+    // Truncate mid-stream inside the compressed entry payload to simulate a dropped upload.
+    const truncated = full.subarray(0, Math.floor(full.length * 0.4));
+    const result = await parseImportFiles([new File([truncated], "truncated.zip")]);
+    expect(result.errors).toEqual([{ file: "truncated.zip", code: "malformed" }]);
+  });
+  it("handles mixed non-Takeout ZIP, KMZ, CSV, GeoJSON, KML and GPX files together", async () => {
+    const zip = zipSync({
+      "Saved/Favorites.csv": strToU8("Title,URL\nZip Cafe,https://google.com/?q=52.5%2C13.4"),
+      "nested/places.json": strToU8(JSON.stringify(current())),
+    });
+    const kmz = zipSync({
+      "bookmarks.kml": strToU8(
+        "<kml><Document><name>KMZ Bookmarks</name><Placemark><name>Peak</name><Point><coordinates>11,48</coordinates></Point></Placemark></Document></kml>",
+      ),
+    });
+    const result = await parseImportFiles([
+      new File([zip], "archive.zip"),
+      new File([kmz], "bookmarks.kmz"),
+      new File(["name,lat,lon\nFlat Cafe,52.5,13.4"], "favorites.csv"),
+      new File(
+        [
+          JSON.stringify({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [13.4, 52.5] },
+                properties: { name: "GeoJSON Spot" },
+              },
+            ],
+          }),
+        ],
+        "places.geojson",
+      ),
+      new File(
+        ['<gpx><wpt lat="52.5" lon="13.4"><name>GPX Spot</name></wpt></gpx>'],
+        "waypoints.gpx",
+      ),
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.lists.map((l) => l.name)).toEqual([
+      "Favorites",
+      "places",
+      "KMZ Bookmarks",
+      "favorites",
+      "places",
+      "waypoints",
+    ]);
+  });
+  it("rejects files whose declared size exceeds the 200 MiB guard", async () => {
+    const oversized = new File(["small"], "huge.zip");
+    Object.defineProperty(oversized, "size", { value: 200 * 1024 * 1024 + 1 });
+    const result = await parseImportFiles([oversized]);
+    expect(result.errors).toEqual([{ file: "huge.zip", code: "tooLarge" }]);
   });
   it("rejects excessive archive entry counts even for irrelevant entries", async () => {
     const data = zipSync(
@@ -468,6 +631,107 @@ describe("saved place file parsers", () => {
     const [list] = parse("points.csv", csv);
     expect(list?.places).toMatchObject([{ name: "Cafe", lat: 52.5163, lng: -13.3777 }]);
     expect(list?.skippedRows).toBeUndefined();
+  });
+  describe("file encodings", () => {
+    const single = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
+    const utf16 = (text: string, littleEndian: boolean) => {
+      const view = new DataView(new ArrayBuffer(text.length * 2));
+      for (let i = 0; i < text.length; i++) view.setUint16(i * 2, text.charCodeAt(i), littleEndian);
+      return new Uint8Array(view.buffer);
+    };
+    const csv = "Name;Latitude;Longitude;Note\r\nCafé Müller;52,5;13,4;schön\r\n";
+    const gpx = (declaration: string, name = "Café Müller") =>
+      `${declaration}<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="52.5" lon="13.4"><name>${name}</name></wpt></gpx>`;
+    const kml = `<?xml version='1.0' encoding='iso-8859-1'?><kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>Café Müller</name><Point><coordinates>13.4,52.5</coordinates></Point></Placemark></kml>`;
+
+    it.each<[string, string, Uint8Array<ArrayBuffer>]>([
+      ["Windows-1252 CSV", "places.csv", single(csv)],
+      ["UTF-8 CSV", "places.csv", strToU8(csv)],
+      ["UTF-8 CSV with a mark", "places.csv", strToU8(`\uFEFF${csv}`)],
+      ["UTF-16 little-endian CSV", "places.csv", utf16(`\uFEFF${csv}`, true)],
+      ["UTF-16 big-endian CSV", "places.csv", utf16(`\uFEFF${csv}`, false)],
+      ["declared Latin-1 KML", "places.kml", single(kml)],
+      ["Latin-1 KML in a KMZ", "places.kmz", zipSync({ "doc.kml": single(kml) })],
+      ["undeclared Latin-1 GPX", "places.gpx", single(gpx(""))],
+      ["UTF-8 GPX", "places.gpx", strToU8(gpx('<?xml version="1.0" encoding="UTF-8"?>'))],
+      [
+        "Latin-1 GPX declared as UTF-8",
+        "places.gpx",
+        single(gpx('<?xml version="1.0" encoding="UTF-8"?>')),
+      ],
+      [
+        "UTF-8 GPX declared as UTF-16",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="utf-16"?>')),
+      ],
+      [
+        "UTF-8 GPX declared as Latin-1",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="ISO-8859-1"?>')),
+      ],
+      [
+        "UTF-8 CSV with one note cut inside a letter",
+        "places.csv",
+        new Uint8Array([...strToU8(csv), ...strToU8("Kiosk;52,6;13,5;gr"), 0xc3]),
+      ],
+      [
+        "UTF-8 CSV with as many cut letters as intact ones",
+        "places.csv",
+        new Uint8Array([
+          ...strToU8(csv),
+          ...["52", "53", "54"].flatMap((lat) => [...strToU8(`Kiosk;${lat};13;gr`), 0xc3, 0x0a]),
+        ]),
+      ],
+      [
+        "UTF-8 GPX with replacement characters and one letter cut",
+        "places.gpx",
+        new Uint8Array([
+          ...strToU8(gpx("<!-- \uFFFD\uFFFD\uFFFD -->")),
+          ...strToU8("<!-- gr"),
+          0xc3,
+          ...strToU8(" -->"),
+        ]),
+      ],
+      [
+        // "é" with a no-break space and "»" after it is also a valid Chinese letter in UTF-8.
+        "Windows-1252 CSV with a French quotation",
+        "places.csv",
+        single(`${csv}Kiosk;52,6;13,5;«\u00A0Thé glacé\u00A0»\r\n`),
+      ],
+      [
+        "UTF-8 GPX declared as Latin-1 with one letter cut",
+        "places.gpx",
+        new Uint8Array([
+          ...strToU8(gpx('<?xml version="1.0" encoding="ISO-8859-1"?>')),
+          ...strToU8("<!-- gr"),
+          0xc3,
+          ...strToU8(" -->"),
+        ]),
+      ],
+      [
+        "UTF-8 GPX that already contains a replacement character",
+        "places.gpx",
+        strToU8(gpx("<!-- \uFFFD\uFFFD\uFFFD -->")),
+      ],
+      [
+        "GPX declared in an unknown encoding",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="none"?>')),
+      ],
+    ])("reads accented letters: %s", async (_, name, bytes) => {
+      const result = await parseImportFiles([new File([bytes], name)]);
+      expect(result.errors).toEqual([]);
+      expect(result.lists[0]?.places[0]).toMatchObject({ name: "Café Müller", lat: 52.5 });
+    });
+
+    it("follows the encoding an XML file declares", async () => {
+      // "Кафе" in Windows-1251.
+      const bytes = single(
+        gpx('<?xml version="1.0" encoding="windows-1251"?>', "\xca\xe0\xf4\xe5"),
+      );
+      const result = await parseImportFiles([new File([bytes], "places.gpx")]);
+      expect(result.lists[0]?.places[0]?.name).toBe("Кафе");
+    });
   });
   it("counts the rows it has to leave out", () => {
     const [list] = parse(

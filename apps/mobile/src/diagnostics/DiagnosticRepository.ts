@@ -1,5 +1,5 @@
 import { NATIVE_TO_WEB_TYPES, WEB_TO_NATIVE_TYPES } from "@openmapx/core/navigation";
-import { isEffectKind } from "../navigation/effects";
+import { type DiagnosticType, isEffectKind } from "@openmapx/navigation-session";
 import type { DiagnosticRow, SessionRepository } from "../storage/SessionRepository";
 
 type Validator = (value: unknown) => boolean;
@@ -31,24 +31,31 @@ export const DIAGNOSTIC_FIELDS = {
       "command",
       "session-ended",
       "location-batch",
+      "pass-time",
       "coasted-fix",
       "connectivity",
       "reroute",
       "references",
+      "hazards",
+      "route-check",
+      "route-offer",
       "location-profile",
       "location-release",
       "effect",
       "reference-request",
+      "hazard-request",
+      "route-check-request",
       "reroute-request",
       "transit-refresh",
+      "share-update",
+      "share-end",
+      "share-refusal",
       "bridge-send",
     ),
     kind: isEffectKind,
     type: oneOf(...NATIVE_TO_WEB_TYPES, ...WEB_TO_NATIVE_TYPES),
   },
-} satisfies Record<string, Record<string, Validator>>;
-
-export type DiagnosticType = keyof typeof DIAGNOSTIC_FIELDS;
+} satisfies Record<DiagnosticType, Record<string, Validator>>;
 
 export interface RecordOutcome {
   written: boolean;

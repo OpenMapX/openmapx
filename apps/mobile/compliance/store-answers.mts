@@ -89,11 +89,13 @@ const REQUIRED_COVERAGE: { subject: string; practiceId: string }[] = [
   { subject: "/api/auth/*", practiceId: "account-and-contact" },
   { subject: "/api/integrations/reviews-mangrove/signer/*", practiceId: "review-shared-signer" },
   { subject: "POST /api/saved/journeys", practiceId: "saved-journeys" },
+  { subject: "POST /api/shares/trips/progress", practiceId: "shared-arrival" },
   { subject: "/api/saved/*", practiceId: "saved-places-and-settings" },
   { subject: "local SQLite navigation session", practiceId: "precise-location-active-navigation" },
   { subject: "local diagnostics buffer", practiceId: "diagnostics-export" },
   { subject: "WebView cookies and cache", practiceId: "webview-storage" },
   { subject: "native offline map downloads", practiceId: "native-offline-maps" },
+  { subject: "files the user saves", practiceId: "saved-files" },
   { subject: "map tile and imagery providers", practiceId: "map-and-media-providers" },
   { subject: "store distribution", practiceId: "store-operational-data" },
   { subject: "on-device voice-search audio", practiceId: "voice-search-audio" },
@@ -338,7 +340,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-The phone processes route progress locally. Requests for a replacement route send trip and location data to the server you choose, including during background guidance. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
+The phone processes route progress locally. Requests for a replacement route send trip and location data to the server you choose, including during background guidance. ${byId.get("shared-arrival")?.purpose} Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer
@@ -358,8 +360,8 @@ These are qualification requirements for the composed candidate.
 ## What the user is told, before the OS prompt
 
 Verify that the disclosure explains background location for the user-started
-trip, local progress processing, transmitted route/transit requests and the
-foreground-only and stop controls. Map/imagery and other enabled web features
+trip, local progress processing, transmitted route/transit requests, sharing an
+arrival and the foreground-only and stop controls. Map/imagery and other enabled web features
 have additional data flows; do not claim all coordinates stay on the device.
 
 ## Retention

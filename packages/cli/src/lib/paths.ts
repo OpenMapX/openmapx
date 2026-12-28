@@ -41,6 +41,13 @@ export function reachableUnderLauncher(
   });
 }
 
+/** Which files the launcher reaches, for a refusal that must not repeat the path. */
+export function launcherReach(env: NodeJS.ProcessEnv = process.env): string {
+  return env.INIT_CWD === undefined
+    ? "It reaches only files in the instance directory. Give an absolute path there, or run the command from another directory"
+    : "It reaches only files in the instance directory and in the directory you run it from";
+}
+
 /**
  * Resolve a path the operator typed (see `invocationPath`). Under the
  * launcher, a path outside the instance directory and the working directory

@@ -12,7 +12,6 @@ import {
   dataExecutionStatusSchema,
   dataExecutionTerminalStatus,
   isDataExecutionTerminal,
-  LOCAL_DATA_EXECUTION_KINDS,
 } from "../services/data-manager/contracts/executions";
 import {
   transitousRunnerRequestSchema,
@@ -164,6 +163,26 @@ export function createDataExecutionControlJournal(
     const receipt = (await executionSettled(s)) ? await executionReceipt(s) : undefined;
     return receipt?.kind === "data-execution" ? receipt : undefined;
   }
+  /** The scripts an execution started on the transit runner whose end is not recorded yet. */
+  function pendingRunnerAttempts(state: ExecutionHandle) {
+    if (state.installation !== local) throw Error("Foreign data worker");
+    try {
+      const saved = runnerJournalSchema.parse(
+        readPrivateRecord(
+          local,
+          "observations",
+          `runners-${state.execution.operationKey}.json`,
+          65536,
+        ),
+      );
+      if (controlDigest(saved.execution) !== controlDigest(state.execution))
+        throw Error("Original runner owner changed");
+      return saved.attempts;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return [];
+    }
+  }
   return {
     installation,
     dataRoot: local.dataRoot,
@@ -172,29 +191,7 @@ export function createDataExecutionControlJournal(
     newExecutionRow(input: ControlAdmissionInput) {
       return dataJobRowColumns(newControlExecutionRow(installation, input));
     },
-    pendingRunnerAttempts(state: ExecutionHandle) {
-      if (
-        state.installation !== local ||
-        !["transit-sync", "catalog.validate"].includes(state.kind)
-      )
-        throw Error("Original transit worker required");
-      try {
-        const saved = runnerJournalSchema.parse(
-          readPrivateRecord(
-            local,
-            "observations",
-            `runners-${state.execution.operationKey}.json`,
-            65536,
-          ),
-        );
-        if (controlDigest(saved.execution) !== controlDigest(state.execution))
-          throw Error("Original runner owner changed");
-        return saved.attempts;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        return [];
-      }
-    },
+    pendingRunnerAttempts,
     retainRunnerAttempt(state: ExecutionHandle, request: unknown): void {
       const body = transitousRunnerRequestSchema.parse(request);
       if (
@@ -336,12 +333,19 @@ export function createDataExecutionControlJournal(
       });
       return { completion, result, error, partial, publication };
     },
+    /** The terminal a settlement recorded, whether or not the job row committed it. */
+    async preparedTerminal(execution: ExecutionRef) {
+      const authority = await restoreAdmittedControlExecution(installation, execution);
+      return (await settledTerminal(authority))?.status ?? null;
+    },
     /** The completion a worker recorded, or null when it recorded none. */
     async restoreCompletion(execution: ExecutionRef) {
       const value = await load(execution),
         authority = await restoreAdmittedControlExecution(installation, execution),
         proof = value.row.execution_completion;
       if (!proof) return null;
+      const publication =
+        (await settledTerminal(authority))?.status.publication ?? proof.publication;
       if (
         proof.containedAt < value.status.admittedAt ||
         (proof.result && proof.result.kind !== value.status.kind)
@@ -358,7 +362,7 @@ export function createDataExecutionControlJournal(
         authority,
         workerId: proof.workerId,
         partial: proof.outcome === "partial",
-        publication: proof.publication,
+        publication,
         result: proof.result,
         error,
         lease,
@@ -369,28 +373,32 @@ export function createDataExecutionControlJournal(
         lease,
         result: proof.result,
         error,
-        publication: proof.publication,
+        publication,
         partial: proof.outcome === "partial",
       };
     },
-    /** Records the end of a worker that ran inside a previous data-manager
-     * process and died with it. Only work data-manager runs in its own process
-     * qualifies, and only once no completion exists. The caller has settled every
-     * traffic request the worker published; `publication` says whether the
-     * worker may have changed data. */
+    /** Records the end of a worker whose process is gone, or resolves the
+     * publication its own completion left unknown. The caller has settled all
+     * work that can outlive the worker; `publication` says whether the worker
+     * may have changed data. */
     async containAbandoned(execution: ExecutionRef, publication: "not_started" | "committed") {
       const value = await load(execution),
-        authority = await restoreAdmittedControlExecution(installation, execution);
-      if (!(LOCAL_DATA_EXECUTION_KINDS as readonly string[]).includes(value.status.kind))
-        throw Error("Only an in-process data worker can be abandoned");
-      const proof = workerSchema.parse({
-        version: 1,
-        workerId: randomUUID(),
-        containedAt: Date.now(),
-        outcome: "failed",
-        publication,
-      });
-      await recordCompletion(execution, proof);
+        authority = await restoreAdmittedControlExecution(installation, execution),
+        recorded = value.row.execution_completion;
+      if (pendingRunnerAttempts(authority).length > 0)
+        throw Error("A transit script of this worker has not ended");
+      if (recorded && recorded.publication !== "unknown")
+        throw Error("Original worker completion exists");
+      const proof =
+        recorded ??
+        workerSchema.parse({
+          version: 1,
+          workerId: randomUUID(),
+          containedAt: Date.now(),
+          outcome: "failed",
+          publication,
+        });
+      if (!recorded) await recordCompletion(execution, proof);
       const lease = dataExecutionHoldsLease(
           dataExecutionInputSchema.parse(value.row.execution_input),
         )

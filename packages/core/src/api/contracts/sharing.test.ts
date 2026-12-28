@@ -9,10 +9,10 @@ import {
 } from "./sharing";
 
 describe("sharing contracts", () => {
-  it("owns all nine operations and preserves public/session distinctions and creation status", () => {
-    expect(Object.keys(sharingOperations)).toHaveLength(9);
+  it("owns all twelve operations and preserves public/session distinctions and creation status", () => {
+    expect(Object.keys(sharingOperations)).toHaveLength(12);
     expect(sharingOperations.resolvePublicShare.auth).toBe("public");
-    expect(Object.values(sharingOperations).filter((v) => v.auth === "session")).toHaveLength(8);
+    expect(Object.values(sharingOperations).filter((v) => v.auth === "session")).toHaveLength(10);
     expect(sharingOperations.createShare.responses).toHaveProperty("201");
     expect(sharingOperations.createShare.responses).not.toHaveProperty("200");
   });
@@ -48,6 +48,27 @@ describe("sharing contracts", () => {
         }).success,
       ).toBe(false);
     }
+  });
+  it("shows of a shared trip what its state needs, and nothing once it is over", () => {
+    const shown = (value: object) =>
+      sharingPublicSchema.safeParse({ type: "trip", ...value }).success;
+    const active = {
+      status: "active",
+      ownerName: "Robin",
+      position: { lat: 1, lng: 2 },
+      positionAt: "2026-11-02T09:00:00.000Z",
+      destination: { lat: 3, lng: 4 },
+      mode: "walking",
+      arrivalAt: null,
+    };
+    const arrivedAt = "2026-11-02T09:30:00.000Z";
+    expect(shown({ status: "waiting", ownerName: "Robin" })).toBe(true);
+    expect(shown(active)).toBe(true);
+    expect(shown({ status: "arrived", ownerName: "Robin", arrivedAt })).toBe(true);
+    expect(shown({ status: "ended" })).toBe(true);
+    expect(shown({ ...active, revision: 4 })).toBe(false);
+    expect(shown({ ...active, status: "arrived", arrivedAt })).toBe(false);
+    expect(shown({ status: "ended", ownerName: "Robin" })).toBe(false);
   });
   it("rejects unversioned journeys on both sides of the API", () => {
     const route = {

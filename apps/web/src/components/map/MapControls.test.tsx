@@ -38,7 +38,7 @@ vi.mock("./MapControlHost", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ toggleVoice: vi.fn() }),
 }));
 vi.mock("@/components/command-palette/useMyLocation", () => ({ useMyLocation: () => vi.fn() }));

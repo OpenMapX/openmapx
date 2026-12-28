@@ -1,10 +1,6 @@
+import { type RawLocation, sanitiseRawLocations } from "@openmapx/navigation-session";
 import type { MobileLocale } from "../../config/nativeCopy";
-import type { LocationFix } from "../location/LocationDriver";
-import { type RawLocation, sanitiseRawLocations } from "../location/rawLocation";
 import { accuracyBucket, type FeasibilityProbeState } from "../storage/feasibilityRepository";
-
-export type { RawLocation } from "../location/rawLocation";
-export { MAX_FIX_AGE_MS, MAX_FIX_SKEW_MS } from "../location/rawLocation";
 
 /**
  * The body of the global TaskManager callback, extracted so it can be driven
@@ -53,26 +49,6 @@ const PROBE_UTTERANCE: Record<MobileLocale, string> = {
   de: "OpenMapX-Hintergrundprüfung.",
 };
 
-export interface SanitisedBatch {
-  accepted: LocationFix[];
-  rejectedCount: number;
-}
-
-/**
- * Sorts by timestamp, removes duplicates, drops structurally invalid or
- * implausible fixes, and keeps only fixes strictly newer than the last one
- * already persisted.
- */
-export function sanitiseBatch(
-  locations: readonly RawLocation[],
-  nowMs: number,
-  lastAcceptedTimestampMs: number | null,
-): SanitisedBatch {
-  const batch = sanitiseRawLocations(locations, nowMs, lastAcceptedTimestampMs);
-  const accepted: LocationFix[] = batch.accepted;
-  return { accepted, rejectedCount: batch.rejectedCount };
-}
-
 export async function handleFeasibilityBatch(
   input: FeasibilityBatchInput,
   deps: FeasibilityBatchDeps,
@@ -81,7 +57,7 @@ export async function handleFeasibilityBatch(
   const locale = deps.locale ?? "en";
   try {
     const previous = await repository.read();
-    const { accepted, rejectedCount } = sanitiseBatch(
+    const { accepted, rejectedCount } = sanitiseRawLocations(
       input.locations ?? [],
       nowMs,
       previous.lastTimestampMs,

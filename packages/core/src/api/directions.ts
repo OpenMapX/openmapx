@@ -8,6 +8,7 @@ import type {
   ScheduledDirectionsResult,
   TravelMode,
 } from "../types/routing";
+import { honoursRoadAvoidance } from "../utils/roadAvoidance";
 import { type ApiClient, type ApiRequestOptions, apiClient } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
 
@@ -33,13 +34,19 @@ export interface FetchDirectionsParams extends BikeRoutingOptions {
   avoidClosures?: boolean;
   units?: "metric" | "imperial";
   lang?: string;
+  /**
+   * Direction of travel at the first waypoint, so the route goes on that way
+   * instead of asking for a U-turn. Left out on foot and by bike, where people
+   * can turn on the spot.
+   */
+  heading?: number;
   departAt?: string;
   arriveBy?: string;
 }
 
 /**
- * Plain (hook-free) directions fetch, shared by useDirections, the browser
- * reroute path and the mobile background reroute.
+ * Plain (hook-free) directions fetch, shared by useDirections and the
+ * navigation session.
  *
  * The client is injectable so the native caller can pass one bound to the
  * compiled API origin with `credentials: "omit"`; existing callers keep the
@@ -61,6 +68,7 @@ export function fetchDirections(
     bikeSpeedKmh,
     units = "metric",
     lang,
+    heading,
     departAt,
     arriveBy,
   }: FetchDirectionsParams,
@@ -87,6 +95,8 @@ export function fetchDirections(
       ...(avoidClosures && { avoidClosures: "1" }),
       units,
       ...(lang && { lang }),
+      ...(heading !== undefined &&
+        honoursRoadAvoidance(mode) && { heading: String(Math.round(heading) % 360) }),
       ...(departAt && { departAt }),
       ...(arriveBy && { arriveBy }),
     },

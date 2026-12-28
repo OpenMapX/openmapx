@@ -10,28 +10,34 @@ jest.mock("../bridge/receiveCarDestinations", () => ({
   forgetCarDestinations: jest.fn(),
   readCarDestinations: () => null,
 }));
-jest.mock("../navigation/createCoordinator", () => ({
-  getSharedCoordinatorCore: async () => ({ repository: { loadActive: async () => null } }),
+const mockLoadActive = jest.fn(async (): Promise<unknown> => null);
+jest.mock("../navigation/tripCore", () => ({
+  getTripCore: async () => ({ repository: { loadActive: () => mockLoadActive() } }),
 }));
 jest.mock("../navigation/createForegroundNavigation", () => ({
   createInvisibleNavigation: jest.fn(),
 }));
 jest.mock("./CarCommands", () => ({
-  CarCommands: jest.fn(() => ({ handle: async () => false, disconnect: jest.fn() })),
+  CarCommands: jest.fn(() => ({
+    handle: async () => false,
+    cancel: jest.fn(),
+    disconnect: jest.fn(),
+  })),
 }));
 jest.mock("./publishCarState", () => ({ publishCarState: async () => {} }));
+const mockPrepareAutoDrive = jest.fn(async () => {});
 jest.mock("./testDrive", () => ({
   stopTestDrive: async () => {},
   startTestDrive: async () => {},
-  prepareAutoDrive: async () => {},
+  prepareAutoDrive: (...args: unknown[]) => mockPrepareAutoDrive(...(args as [])),
   simulatedSessionId: () => null,
 }));
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
 
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
 import { selectedConfig } from "../instances/instances";
 import { createInvisibleNavigation } from "../navigation/createForegroundNavigation";
 import { registerForegroundCoordinator } from "../navigation/foregroundCoordinator";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import { CarCommands } from "./CarCommands";
 import { carInstanceChanged, startCarRuntime } from "./carRuntime";
 import { nativeCar } from "./nativeCar";
@@ -110,6 +116,96 @@ it("composes once without an Activity and disposes the car chain when the phone 
   listener?.({ command: "detach" });
   await Promise.all([task, duplicate]);
   expect(dispose).toHaveBeenCalledTimes(1);
+  unregister();
+});
+it("ends the trip that the car showed, even if another has taken its place", async () => {
+  const stopNatively = jest.fn(async () => true);
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+    stopNatively,
+  } as unknown as NavigationCoordinator);
+  let listener: ((event: { command: string }) => void) | undefined;
+  let connected = true;
+  const native = {
+    destinations: jest.fn(),
+    configure: jest.fn(),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: jest.fn(async () => {}),
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: (_name: string, fn: typeof listener) => {
+      listener = fn;
+      return { remove: jest.fn() };
+    },
+  };
+  (nativeCar as jest.Mock).mockReturnValue(native);
+  const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const task = startCarRuntime();
+  await turn();
+
+  const { cancel } = (CarCommands as jest.Mock).mock.results.at(-1)?.value;
+
+  // The phone started a trip that the car has not shown yet.
+  mockLoadActive.mockResolvedValue({ sessionId: "next" });
+  listener?.({ command: "stop" });
+  await turn();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(native.acknowledge).toHaveBeenCalledWith("stop");
+  expect(stopNatively).not.toHaveBeenCalled();
+
+  listener?.({ command: "stop:shown" });
+  await turn();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(native.acknowledge).toHaveBeenCalledWith("stop:shown");
+  expect(stopNatively.mock.calls).toEqual([["shown"]]);
+  mockLoadActive.mockResolvedValue(null);
+
+  connected = false;
+  listener?.({ command: "detach" });
+  await task;
+  unregister();
+});
+it("simulates the location of a test drive only, and only while the car is there", async () => {
+  const startCarTrip = jest.fn();
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+    startCarTrip,
+  } as unknown as NavigationCoordinator);
+  let connected = true;
+  let listener: ((event: { command: string }) => void) | undefined;
+  (nativeCar as jest.Mock).mockReturnValue({
+    destinations: jest.fn(),
+    configure: jest.fn(),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: jest.fn(async () => {}),
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: (_name: string, fn: typeof listener) => {
+      listener = fn;
+      return { remove: jest.fn() };
+    },
+  });
+  const task = startCarRuntime();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const startTrip = (CarCommands as jest.Mock).mock.calls.at(-1)?.[3];
+  const start = { startPackage: { route: { geometry: [[13.41, 52.52]] } } };
+
+  await startTrip(start, false);
+  expect(startCarTrip.mock.calls.at(-1)?.[0]).not.toHaveProperty("prepareLocation");
+
+  await startTrip(start, true);
+  const { prepareLocation } = startCarTrip.mock.calls.at(-1)?.[0] ?? {};
+  await prepareLocation("car-trip");
+  expect(mockPrepareAutoDrive.mock.calls).toEqual([
+    [[[13.41, 52.52]], "car-trip", expect.any(Function), expect.anything()],
+  ]);
+
+  connected = false;
+  listener?.({ command: "detach" });
+  await task;
+  await expect(prepareLocation("car-trip")).rejects.toThrow("car-disconnected");
   unregister();
 });
 it("ignores a detach from an ended session once the next car session is connected", async () => {
@@ -196,5 +292,37 @@ it("reconfigures a connected car and its planner when the phone selects another 
   expect((CarCommands as jest.Mock).mock.calls.at(-1)?.slice(1, 3)).toEqual([origin, origin]);
   expect(native.attach).toHaveBeenCalledTimes(2);
   expect(native.detach).toHaveBeenCalledTimes(2);
+  unregister();
+});
+
+it("lets a start from the car ask the system whether a location stream may start", async () => {
+  const startCarTrip = jest.fn();
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+    startCarTrip,
+  } as unknown as NavigationCoordinator);
+  const startEligible = jest.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error());
+  let connected = true;
+  (nativeCar as jest.Mock).mockReturnValue({
+    startEligible,
+    destinations: jest.fn(),
+    configure: jest.fn(),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: async () => {
+      const startTrip = (CarCommands as jest.Mock).mock.calls.at(-1)?.[3];
+      await startTrip({});
+      connected = false;
+    },
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: () => ({ remove: jest.fn() }),
+  });
+  await startCarRuntime();
+  const { canStartLocation } = startCarTrip.mock.calls[0]?.[0] ?? {};
+  expect(await canStartLocation()).toBe(true);
+  // Without an answer, the stream that runs is the safer one.
+  expect(await canStartLocation()).toBe(false);
+  expect(startEligible).toHaveBeenCalledTimes(2);
   unregister();
 });

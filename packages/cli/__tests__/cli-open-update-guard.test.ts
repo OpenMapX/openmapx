@@ -251,23 +251,25 @@ describe("host commands while an update is open", () => {
     expect(result.error).not.toContain("openmapx update finish");
   });
 
-  it.each(refused)(
-    "refuses %s %s before it runs, naming the update and both ways out",
-    async (...args) => {
-      update("partial");
-      const result = await guardedProgram()(args);
-      expect(result.ran).toEqual([]);
-      expect(result.error).toContain(`update ${U} to v1.0.2 is open`);
-      expect(result.error).toContain("openmapx update status");
-      expect(result.error).toContain("openmapx update finish");
-      expect(result.error).toContain("return to v1.0.1 with openmapx update revert");
-    },
-  );
+  it("blocks all mutations before execution and names the update and both ways out", async () => {
+    update("partial");
+    const run = guardedProgram();
+    const guidance = `update ${U} to v1.0.2 is open. Run openmapx update status, then finish it with openmapx update finish or return to v1.0.1 with openmapx update revert.`;
+    for (const args of refused) {
+      expect.soft(await run(args), args.join(" ")).toEqual({
+        ran: [],
+        error: expect.stringContaining(guidance),
+      });
+    }
+  });
 
-  it.each(admitted)("lets %s run", async (command, args) => {
+  it("allows inspection and recovery commands during an open update", async () => {
     update("unknown");
-    const result = await guardedProgram()([...command.split(" "), ...args]);
-    expect(result).toEqual({ ran: [command], error: null });
+    const run = guardedProgram();
+    for (const [command, options] of admitted) {
+      const args = [...command.split(" "), ...options];
+      expect.soft(await run(args), args.join(" ")).toEqual({ ran: [command], error: null });
+    }
   });
 
   it("refuses when the update records cannot be read", async () => {

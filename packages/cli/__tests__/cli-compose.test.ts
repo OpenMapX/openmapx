@@ -501,7 +501,7 @@ describe("renderComposeForRepo", () => {
   it("bootstraps stable Redis auth files while keeping the raw password out of Compose", async () => {
     const secretDir = join(tmp, "infra", "docker", "secrets");
 
-    for (const id of ["redis", "api"]) {
+    for (const id of ["redis", "redis-control", "api"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown> & { bindMounts?: Array<{ source: string }> };
@@ -514,7 +514,7 @@ describe("renderComposeForRepo", () => {
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["redis,api"],
+      services: ["redis,redis-control,api"],
     });
     const composePath = generatedCompose();
     const firstYaml = readFileSync(composePath, "utf8");
@@ -534,19 +534,20 @@ describe("renderComposeForRepo", () => {
     expect(firstYaml).toContain(
       'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" exec redis-cli ping',
     );
-    expect(firstYaml.match(/redis-password:\/run\/secrets\/redis-password:ro/g)).toHaveLength(2);
+    expect(firstYaml.match(/redis-password:\/run\/secrets\/redis-password:ro/g)).toHaveLength(3);
+    expect(firstYaml).toContain("REDIS_CONTROL_URL: redis://openmapx-redis-control:6379");
 
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["redis,api"],
+      services: ["redis,redis-control,api"],
     });
     expect(readFileSync(passwordPath, "utf8")).toBe(firstPassword);
     expect(readFileSync(composePath, "utf8")).not.toContain(firstPassword);
   });
 
   it("bootstraps the offline principal key into the API only without rendering its bytes", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -591,7 +592,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("writes the instance id once beside the key files and keeps it across renders", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -611,7 +612,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("generates the API's secrets key once and mounts it into the API only", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -652,7 +653,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("creates the stores and selection view before mounting them read-only into the API", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -703,7 +704,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("mounts only the Transitous API keys directory into data-manager, where it reads them", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -862,7 +863,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("bootstraps distinct database role passwords that only their own services mount", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -913,7 +914,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("bootstraps one data-manager token per caller and mounts each only where it belongs", async () => {
-    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;

@@ -1,9 +1,12 @@
 import { NOTABLE_PLACES_SCHEMA_VERSION } from "@openmapx/core/published-data";
+import type { CacheClient } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
+  createPassthroughCache,
   fakeDatabaseClient,
 } from "@openmapx/integration-framework/testing";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BoundedSingleFlight } from "../../../apps/api/src/utils/bounded-single-flight.js";
 import { createNotablePlacesSuggestionProvider } from "../provider.js";
 
 const options = { signal: new AbortController().signal, deadlineAt: Number.POSITIVE_INFINITY };
@@ -291,5 +294,163 @@ describe("notable-places suggestion provider", () => {
 
     expect(result.suggestions).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("notable-places index_state reads", () => {
+  const search = { query: "louvre", lang: "en", limit: 8 };
+  const readsOf = (execute: ReturnType<typeof vi.fn>, table: string) =>
+    execute.mock.calls.filter(([sql]) => String(sql).includes(table)).length;
+
+  /** Shares work in flight as the host's cache does, and stores nothing. */
+  function sharingCache(): CacheClient {
+    const flights = new BoundedSingleFlight(10);
+    return {
+      ...createPassthroughCache(),
+      withCache: (key, _ttl, load, signal) => flights.run(key, load, signal),
+    };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads the index state again after 5 seconds and then answers from the new epoch", async () => {
+    vi.useFakeTimers();
+    let epoch = "epoch-1";
+    const execute = vi.fn(async (sql: string) => {
+      if (sql.includes("to_regclass")) return [{ exists: true }];
+      if (sql.includes("notable_places.index_state")) {
+        return [{ epoch, status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION }];
+      }
+      return [];
+    });
+    const entries = new Map<string, { value: unknown; until: number }>();
+    const cache: CacheClient = {
+      ...createPassthroughCache(),
+      withCache: async <T>(
+        key: string,
+        ttl: number,
+        load: (operationSignal: AbortSignal) => Promise<T>,
+      ) => {
+        const entry = entries.get(key);
+        if (entry && Date.now() < entry.until) return entry.value as T;
+        const value = await load(new AbortController().signal);
+        entries.set(key, { value, until: Date.now() + ttl * 1_000 });
+        return value;
+      },
+    };
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute), cache }),
+    );
+
+    await provider.searchSuggestions(search, options);
+    // Releases with another schema version share the cache during an update.
+    expect([...entries.keys()]).toContain(`index-state:${NOTABLE_PLACES_SCHEMA_VERSION}`);
+    const searchReads = readsOf(execute, "notable_places.names");
+    await provider.searchSuggestions({ ...search, query: "eiffel" }, options);
+    expect(readsOf(execute, "notable_places.index_state")).toBe(2);
+    expect(readsOf(execute, "notable_places.names")).toBe(2 * searchReads);
+
+    epoch = "epoch-2";
+    vi.advanceTimersByTime(4_999);
+    await provider.searchSuggestions(search, options);
+    expect(readsOf(execute, "notable_places.names")).toBe(2 * searchReads);
+
+    vi.advanceTimersByTime(1);
+    await provider.searchSuggestions(search, options);
+    expect(readsOf(execute, "notable_places.index_state")).toBe(4);
+    expect(readsOf(execute, "notable_places.names")).toBe(3 * searchReads);
+  });
+
+  it("shares the reads of equal searches and finishes them when one caller leaves", async () => {
+    const leaving = new AbortController();
+    const epoch = "epoch-1";
+    const execute = vi.fn(
+      async (sql: string, _params?: unknown[], call?: { signal?: AbortSignal }) => {
+        if (sql.includes("to_regclass")) return [{ exists: true }];
+        if (sql.includes("notable_places.index_state")) {
+          return [{ epoch, status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION }];
+        }
+        leaving.abort(new Error("caller left"));
+        call?.signal?.throwIfAborted();
+        return [];
+      },
+    );
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute), cache: sharingCache() }),
+    );
+
+    const left = provider.searchSuggestions(search, { ...options, signal: leaving.signal });
+    const others = Array.from({ length: 10 }, () => provider.searchSuggestions(search, options));
+
+    await expect(left).rejects.toThrow("caller left");
+    expect(await Promise.all(others)).toHaveLength(10);
+    expect(readsOf(execute, "notable_places.index_state")).toBe(2);
+  });
+
+  it("cancels an index state read nobody waits for, so the next search is not held up", async () => {
+    const epoch = "epoch-1";
+    const execute = vi.fn(
+      async (sql: string, _params?: unknown[], call?: { signal?: AbortSignal }) => {
+        if (execute.mock.calls.length === 1) {
+          return new Promise<never>((_resolve, reject) => {
+            call?.signal?.addEventListener("abort", () => reject(call.signal?.reason));
+          });
+        }
+        if (sql.includes("to_regclass")) return [{ exists: true }];
+        if (sql.includes("notable_places.index_state")) {
+          return [{ epoch, status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION }];
+        }
+        return [];
+      },
+    );
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute), cache: sharingCache() }),
+    );
+
+    const typing = new AbortController();
+    const abandoned = provider.searchSuggestions(search, { ...options, signal: typing.signal });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    typing.abort(new Error("kept typing"));
+    await expect(abandoned).rejects.toThrow("kept typing");
+
+    const next = await provider.searchSuggestions({ ...search, query: "eiffel" }, options);
+    expect(next.suggestions).toEqual([]);
+    expect(execute.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+  }, 2_000);
+
+  it("does not cache transient DB errors when reading index_state", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const execute = vi.fn(async (sql: string) => {
+      if (fail) throw new Error("ECONNRESET: connection dropped");
+      if (sql.includes("to_regclass")) return [{ exists: true }];
+      if (sql.includes("notable_places.index_state")) {
+        return [
+          { epoch: "epoch-1", status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION },
+        ];
+      }
+      return [];
+    });
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute) }),
+    );
+
+    await expect(
+      provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options),
+    ).rejects.toThrow("ECONNRESET: connection dropped");
+
+    // DB recovers immediately (0ms elapsed): next call must retry without waiting 5s.
+    fail = false;
+    const recovered = await provider.searchSuggestions(
+      { query: "louvre", lang: "en", limit: 8 },
+      options,
+    );
+    expect(recovered.suggestions).toEqual([]);
+    const metaQueries = execute.mock.calls.filter(([sql]) =>
+      String(sql).includes("notable_places.index_state"),
+    );
+    expect(metaQueries).toHaveLength(3);
   });
 });

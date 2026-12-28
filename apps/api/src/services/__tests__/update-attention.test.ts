@@ -369,17 +369,11 @@ describe("planUpdateAttention", () => {
     );
   });
 
-  it("raises no data-link or converge item, which no host command clears", () => {
+  it("leaves attention empty for failed or unknown hardlink status", () => {
     for (const hardlinks of ["failed", null] as const) {
       const plan = planUpdateAttention(input({ status: withHardlinks(hardlinks) }));
       expect(plan.raise).toEqual([]);
     }
-    const removed = [
-      "platform-update-links-owed",
-      "platform-converge-failed",
-      "platform-converge-incomplete",
-    ];
-    for (const key of allKeys()) expect(removed).not.toContain(key);
   });
 
   it("raises check-failing after seven days without success", () => {

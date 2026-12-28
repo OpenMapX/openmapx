@@ -4,9 +4,8 @@
 # Without one, Valkey grows until the kernel kills it. That loses everything
 # since the last snapshot, and loading the snapshot can end the same way.
 #
-# At the limit it drops the entries that were used least recently, only among
-# those with an expiry: cached results expire, the cache generation does not.
-# Active quota counters and leases are recently used, so they stay.
+# Each service passes its own policy. Cache entries can be evicted, while
+# coordination writes must fail at capacity so active limits stay in force.
 set -eu
 
 stock=${OPENMAPX_VALKEY_STOCK_ENTRYPOINT:-docker-entrypoint.sh}
@@ -27,7 +26,4 @@ esac
 
 # The remaining quarter covers fragmentation, client buffers and the pages that
 # change while a snapshot is written.
-exec "$stock" "$@" \
-  --maxmemory "$((limit / 4 * 3))" \
-  --maxmemory-policy volatile-lru \
-  --maxmemory-samples 10
+exec "$stock" "$@" --maxmemory "$((limit / 4 * 3))"

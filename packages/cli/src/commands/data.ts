@@ -22,6 +22,7 @@ import {
   planDataCleanup,
   pruneDataManagerStateForCleanup,
 } from "../lib/data-local";
+import { connectionFailed } from "../lib/data-manager-failure";
 import { cliDataManagerToken } from "../lib/data-manager-token";
 import { dataManagerUrl } from "../lib/data-manager-url";
 import { previewCliDataUpdate, runCliDataUpdate } from "../lib/data-update-command";
@@ -39,7 +40,7 @@ import { HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "../lib/openfreemap";
 import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
-import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
+import { failureMessage, formatBytes, log, routeLogsToStderr, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { changeTachyon, tachyonStatus, withTachyonWriter } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
@@ -136,29 +137,29 @@ function printOfflineStatus(): void {
   console.log(`\nTotal: ${snapshot.totalFiles} file(s), ${formatBytes(snapshot.totalBytes)}`);
 }
 
-async function runOsmDownload(
-  transport: ReturnType<typeof createCliTransport>,
-  region: string | undefined,
-): Promise<string> {
-  const resolvedRegion = resolveOsmRegion(region);
-  if (resolvedRegion.sourceEnv) {
-    log.dim(`using region "${resolvedRegion.value}" from $${resolvedRegion.sourceEnv}`);
-  }
-  if (!resolvedRegion.value) {
+/** The region given or configured for a data step. There is no default region. */
+function requireOsmRegion(region: string | undefined): string {
+  const { value, sourceEnv } = resolveOsmRegion(region);
+  if (sourceEnv) log.dim(`using region "${value}" from $${sourceEnv}`);
+  if (!value) {
     throw new Error(
       `region required (e.g. 'planet', 'europe/germany') or set $${OPENMAPX_REGION_ENV}`,
     );
   }
+  return value;
+}
 
-  const status = await runCliDataStep(
-    { kind: "download-osm", region: resolvedRegion.value },
-    transport,
-  );
+async function runOsmDownload(
+  transport: ReturnType<typeof createCliTransport>,
+  region: string | undefined,
+): Promise<string> {
+  const resolvedRegion = requireOsmRegion(region);
+  const status = await runCliDataStep({ kind: "download-osm", region: resolvedRegion }, transport);
   if (status.result?.kind !== "download-osm") throw Error("OSM execution result is unavailable");
   log.ok(
-    `Downloaded ${resolvedRegion.value} (${(status.result.sizeBytes / 1e9).toFixed(2)} GB); execution ${status.id}`,
+    `Downloaded ${resolvedRegion} (${(status.result.sizeBytes / 1e9).toFixed(2)} GB); execution ${status.id}`,
   );
-  return resolvedRegion.value;
+  return resolvedRegion;
 }
 
 async function runTransitSync(
@@ -186,8 +187,11 @@ async function runFontDownload(transport: ReturnType<typeof createCliTransport>)
   log.ok("Downloaded map glyphs");
 }
 
-function dataManagerHint(): void {
-  log.dim(`(is data-manager running? expected at ${dataManagerUrl()})`);
+function failDataCommand(command: string, error: unknown): void {
+  log.err(`${command} failed: ${failureMessage(error)}`);
+  if (connectionFailed(error))
+    log.dim(`(is data-manager running? expected at ${dataManagerUrl()})`);
+  completeCliCommand(1);
 }
 
 export function registerDataCommands(program: Command): void {
@@ -301,16 +305,19 @@ export function registerDataCommands(program: Command): void {
     .description("Check for new releases of CLI-managed Tachyon indexes from a host timer")
     .action(async () => {
       try {
-        await withHostTargets(
-          { kind: "data.tachyon.refresh", targets: ["tachyon"], budgetMs: 24 * 3600_000 },
-          () => changeTachyon(repoPaths().infraDir, "refresh", []),
+        const { infraDir } = repoPaths();
+        await withTachyonWriter(infraDir, "refresh", (cancel) =>
+          changeTachyon(infraDir, "refresh", [], false, undefined, cancel),
         );
       } catch (error) {
-        if (error instanceof HostTargetsBusyError) {
+        const holder = error instanceof HostTargetsBusyError ? error.holder : undefined;
+        if (holder && holder.owner.deadlineAt > Date.now()) {
           log.info("Tachyon refresh deferred during host maintenance.");
           return;
         }
         log.err((error as Error).message);
+        if (holder)
+          log.err("Its deadline has passed. Tachyon stays without updates until you resolve it.");
         completeCliCommand(1);
       }
     });
@@ -328,9 +335,11 @@ export function registerDataCommands(program: Command): void {
             .description("Restore previous files for the given codes");
     command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
       try {
-        const run = () => changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+        const { infraDir } = repoPaths();
+        const run = (cancel?: AbortSignal) =>
+          changeTachyon(infraDir, action, indexes, options.dryRun, undefined, cancel);
         if (options.dryRun) await run();
-        else await withTachyonWriter(repoPaths().infraDir, action, run);
+        else await withTachyonWriter(infraDir, action, run);
       } catch (error) {
         log.err((error as Error).message);
         completeCliCommand(1);
@@ -359,11 +368,7 @@ export function registerDataCommands(program: Command): void {
           completeCliCommand(1);
         }
       } catch (err) {
-        log.err(`download failed: ${(err as Error).message}`);
-        if (!(err as Error).message.startsWith("region required")) {
-          dataManagerHint();
-        }
-        completeCliCommand(1);
+        failDataCommand("download", err);
       }
     });
 
@@ -534,8 +539,7 @@ export function registerDataCommands(program: Command): void {
             );
           else log.info("Source data complete; preparing graph builds");
         } catch (error) {
-          log.err(`update failed: ${(error as Error).message}`);
-          completeCliCommand(1);
+          failDataCommand("update", error);
         }
       },
     );
@@ -569,9 +573,7 @@ export function registerDataCommands(program: Command): void {
           completeCliCommand(1);
         }
       } catch (err) {
-        log.err(`convert failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("convert", err);
       }
     });
 
@@ -605,9 +607,7 @@ export function registerDataCommands(program: Command): void {
       try {
         await runTransitSync(createCliTransport(), options);
       } catch (err) {
-        log.err(`sync failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("sync", err);
       }
     });
 
@@ -637,9 +637,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Search index published for ${resolvedRegion.value}; execution ${status.id}`);
       } catch (err) {
-        log.err(`search-index build failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("search-index build", err);
       }
     });
 
@@ -673,9 +671,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`search-index status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("search-index status", err);
       }
     });
 
@@ -691,9 +687,7 @@ export function registerDataCommands(program: Command): void {
         const status = await runCliDataStep({ kind: "notable-places-build" }, createCliTransport());
         log.ok(`Notable places published; execution ${status.id}`);
       } catch (err) {
-        log.err(`notable-places build failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("notable-places build", err);
       }
     });
 
@@ -725,9 +719,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`notable-places status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("notable-places status", err);
       }
     });
 
@@ -763,9 +755,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`source list failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source list", err);
       }
     });
 
@@ -813,9 +803,7 @@ export function registerDataCommands(program: Command): void {
           );
           log.ok(`Source ${result.sourceId} queued: jobId=${result.jobId}`);
         } catch (err) {
-          log.err(`source add failed: ${(err as Error).message}`);
-          dataManagerHint();
-          completeCliCommand(1);
+          failDataCommand("source add", err);
         }
       },
     );
@@ -846,9 +834,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} removal queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source remove failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source remove", err);
       }
     });
 
@@ -869,9 +855,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} disable queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source disable failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source disable", err);
       }
     });
 
@@ -893,9 +877,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} enable queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source enable failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source enable", err);
       }
     });
 
@@ -970,8 +952,8 @@ export function registerDataCommands(program: Command): void {
     .description("Atomically refresh Overture places and rebuild regional OSM links")
     .action(async (region: string | undefined) => {
       const transport = createCliTransport();
-      const resolvedRegion = region || process.env.OPENMAPX_REGION || "europe/germany/berlin";
       try {
+        const resolvedRegion = requireOsmRegion(region);
         log.dim(`Refreshing Overture places for "${resolvedRegion}"…`);
         const status = await runCliDataStep(
           { kind: "overture-sync", region: resolvedRegion },
@@ -979,9 +961,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Overture active for ${resolvedRegion}; execution ${status.id}`);
       } catch (err) {
-        log.err(`overture-sync failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-sync", err);
       }
     });
 
@@ -990,15 +970,13 @@ export function registerDataCommands(program: Command): void {
     .description("Pull Overture Maps places parquet for a region from S3")
     .action(async (region: string | undefined) => {
       const transport = createCliTransport();
-      const resolvedRegion = region || process.env.OPENMAPX_REGION || "europe/germany/berlin";
       try {
+        const resolvedRegion = requireOsmRegion(region);
         log.dim(`Pulling Overture places for "${resolvedRegion}"…`);
         await runCliDataStep({ kind: "overture-pull", region: resolvedRegion }, transport);
         log.ok(`Overture pull complete for "${resolvedRegion}"`);
       } catch (err) {
-        log.err(`overture-pull failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-pull", err);
       }
     });
 
@@ -1007,15 +985,13 @@ export function registerDataCommands(program: Command): void {
     .description("Ingest the latest completed local Overture partition into PostGIS for a region")
     .action(async (region: string | undefined) => {
       const transport = createCliTransport();
-      const resolvedRegion = region || process.env.OPENMAPX_REGION || "europe/germany/berlin";
       try {
+        const resolvedRegion = requireOsmRegion(region);
         log.dim(`Ingesting Overture places for "${resolvedRegion}"…`);
         await runCliDataStep({ kind: "overture-ingest", region: resolvedRegion }, transport);
         log.ok(`Overture ingest complete for "${resolvedRegion}"`);
       } catch (err) {
-        log.err(`overture-ingest failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-ingest", err);
       }
     });
 
@@ -1025,8 +1001,8 @@ export function registerDataCommands(program: Command): void {
     .option("--restart", "Discard saved phases and restart from OSM extraction")
     .action(async (region: string | undefined, options: { restart?: boolean }) => {
       const transport = createCliTransport();
-      const resolvedRegion = region || process.env.OPENMAPX_REGION || "europe/germany/berlin";
       try {
+        const resolvedRegion = requireOsmRegion(region);
         log.dim(`Running Overture conflation for "${resolvedRegion}"…`);
         const status = await runCliDataStep(
           { kind: "overture-conflate", region: resolvedRegion, restart: options.restart === true },
@@ -1034,9 +1010,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Overture conflation complete for ${resolvedRegion}; execution ${status.id}`);
       } catch (err) {
-        log.err(`overture-conflate failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-conflate", err);
       }
     });
 
@@ -1049,9 +1023,7 @@ export function registerDataCommands(program: Command): void {
         const result = dm.unwrapDataManagerResponse(await dm.getOvertureStatus({ transport }));
         console.log(JSON.stringify(result, null, 2));
       } catch (err) {
-        log.err(`overture-status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-status", err);
       }
     });
 
@@ -1060,15 +1032,13 @@ export function registerDataCommands(program: Command): void {
     .description("Extract OSM POIs from the local PBF and write them to overture_places.osm_pois")
     .action(async (region: string | undefined) => {
       const transport = createCliTransport();
-      const resolvedRegion = region || process.env.OPENMAPX_REGION || "europe/germany/berlin";
       try {
+        const resolvedRegion = requireOsmRegion(region);
         log.dim(`Extracting OSM POIs for "${resolvedRegion}"…`);
         await runCliDataStep({ kind: "overture-extract", region: resolvedRegion }, transport);
         log.ok(`OSM POI extraction complete for "${resolvedRegion}"`);
       } catch (err) {
-        log.err(`overture-extract failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-extract", err);
       }
     });
 
@@ -1124,7 +1094,7 @@ export function registerDataCommands(program: Command): void {
         printDataManagerStatusTable(datasets);
       } catch (err) {
         log.warn(
-          `status API unavailable (${(err as Error).message}); falling back to filesystem scan`,
+          `status API unavailable (${failureMessage(err)}); falling back to filesystem scan`,
         );
         printOfflineStatus();
       }

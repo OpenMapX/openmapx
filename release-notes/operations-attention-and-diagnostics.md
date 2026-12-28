@@ -291,29 +291,31 @@ The Operations settings group adds `operations.notifySeverity` (`warning`,
 **Notification delivery.** The API's periodic task `attention-notifications`
 runs every 30 seconds and applies the settings when a notification is due. It
 cancels a notification when its item is gone, acknowledged or downgraded, when
-the item escalated inside the delay (one message is sent at the higher
-severity), when the severity is below `operations.notifySeverity` or the
-channel is off, when the same key was sent on that channel within 24 hours at
-the same or a higher severity, when it is due more than 24 hours ago, or when
-it was created before the latest restore from a backup. A service that flaps
-therefore sends nothing, and a key that flaps for a day sends at most one
+the severity is below `operations.notifySeverity` or the channel is off, when
+it is due more than 24 hours ago, or when it was created before the latest
+restore from a backup. An item that escalates inside the delay sends one
+message at the higher severity, or at the lower one if it drops back before
+that. A channel sends the same key at the
+same or a lower severity at most once in 24 hours. An item that resolved and
+returned in that time is sent at its end if it is still open. A service that
+flaps therefore sends nothing, and a key that flaps for a day sends at most one
 message per channel. Nothing is sent when an item resolves. All due
 notifications of a channel go out together: one mail to every administrator
-who has an address and is not banned, in the instance's default language, with
+who has an address outside `.invalid` and is not banned, in the instance's default language, with
 one line per problem (severity and title, links and personal data removed,
 never the detail) and a link to `https://<DOMAIN>/admin`. Mail is recorded in
-the disclosure ledger as `admin-operations-alert`. A failed or partial send is
-retried after 1, 2, 4 and 8 minutes. A batch counts as sent only when every
-mail of it was accepted, so when one administrator's address is refused, the
-other administrators receive the same message again on each retry, up to five
-times. After the last retry the dispatcher raises
+the disclosure ledger as `admin-operations-alert`. A failed send is retried
+after 1, 2, 4, 8, 15 and 30 minutes and then every hour, for a day in all. A
+mail that reached at least one administrator counts as sent and is not
+repeated. After the fifth failed attempt, or when one administrator's address
+is refused, the dispatcher raises
 `notification-delivery-failing:<channel>`, notified only on the other channel,
 and the next successful batch on that channel clears it, as does turning that
 channel or all notifications off. Without a recipient
 the mail notifications are cancelled. While the notification settings cannot
 be read, due notifications wait. The operations sweep raises the information item
-`notifications-unconfigured` when notifications are on but neither mail is
-configured and enabled nor a webhook is set.
+`notifications-unconfigured` when notifications are on but no webhook is set and
+mail is off, not configured or has no administrator with an address to go to.
 
 **Notification webhook.** When `operations.notifyWebhookUrl` is set, each
 batch is also posted there as one JSON document with `format`

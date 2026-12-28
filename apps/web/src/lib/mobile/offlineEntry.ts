@@ -1,10 +1,16 @@
-import { formatMeasurementDistance, upcomingManeuverIndex } from "@openmapx/core/navigation";
+import { useNavigationStore } from "@openmapx/core";
+import {
+  formatMeasurementDistance,
+  travellerPosition,
+  upcomingManeuverIndex,
+} from "@openmapx/core/navigation";
 import * as libre from "maplibre-gl";
 import dark from "../../../public/styles/openmapx-dark.json";
 import light from "../../../public/styles/openmapx-streets.json";
-import { fitPackageBbox } from "../../app/settings/offline/fitPackageBbox";
+import { showPackage } from "../../app/settings/offline/fitPackageBbox";
 import { routeGeometryFeatures } from "../../components/map/layers/routeGeometryFeatures";
 import type { offlineMapCredits } from "../map";
+import { endTrip, showTrip } from "../navigation/trip/tripSnapshots";
 import { NativeOfflinePackageStorage } from "../offlineAreas/nativeArchiveStorage";
 import { registerOfflinePmtilesProtocol } from "../offlineAreas/packageProtocol";
 import { createOfflinePackageResolver } from "../offlineAreas/packageResolver";
@@ -12,12 +18,6 @@ import { resolveOfflinePackageStyle } from "../offlineAreas/packageStyle";
 import { buildScriptFontFaces } from "../scriptFontFaces";
 import { BridgeClient } from "./bridgeClient";
 import { resolveShellArchiveBridge } from "./nativeArchiveBridge";
-import {
-  applyNativeSnapshot,
-  envelopeOf,
-  type NativeReadModel,
-  projectionOf,
-} from "./nativeSnapshotReducer";
 import {
   fittingOfflinePackages,
   offlineCredits,
@@ -59,20 +59,26 @@ const footer = document.querySelector("footer") as HTMLElement;
 const client = new BridgeClient({ webBuildId: "bundled-offline" });
 let map: libre.Map | undefined;
 let marker: libre.Marker | undefined;
-let current: NativeReadModel | null = null;
+let units: "metric" | "imperial" = "metric";
 let following = true;
-let drawnRoute: string | undefined;
+let drawnRoute: string | null | undefined;
 let activePackages: Parameters<typeof offlineMapCredits>[0] = [];
 const coverage = document.createElement("div");
 banner.after(coverage);
 
+/** The trip under way, or null. */
+function shownTrip() {
+  const trip = useNavigationStore.getState();
+  return trip.tripSessionId === null ? null : trip;
+}
+
 function drawRoute(credited: boolean) {
-  const route =
-    credited && current?.kind === "ground" ? projectionOf(current, "full").route : undefined;
+  const trip = credited ? shownTrip() : null;
+  const route = trip?.route;
   const source = map?.getSource<libre.GeoJSONSource>("guidance");
-  const fingerprint = route ? current?.fingerprint : undefined;
-  if (!source || drawnRoute === fingerprint) return;
-  drawnRoute = fingerprint;
+  const routeId = route ? trip?.tripPlanId : undefined;
+  if (!source || drawnRoute === routeId) return;
+  drawnRoute = routeId;
   source.setData({
     type: "FeatureCollection",
     features: route?.geometry?.length ? routeGeometryFeatures(route, {}) : [],
@@ -80,7 +86,7 @@ function drawRoute(credited: boolean) {
 }
 
 function showGuidance() {
-  const view = current && projectionOf(current, "full");
+  const view = shownTrip();
   const credits = offlineCredits(activePackages, view, Boolean(map?.getSource("guidance")), labels);
   const credited = renderOfflineCredits(footer, credits, labels, OFFLINE_LOGOS);
   drawRoute(credited);
@@ -98,7 +104,8 @@ function showGuidance() {
     recenter.hidden = true;
     return;
   }
-  const point = view?.progress?.snapped ?? view?.transitProgress?.position;
+  const progress = view?.progress;
+  const point = progress ? travellerPosition(progress) : view?.transitProgress?.position;
   banner.hidden = !view;
   recenter.hidden = !point || !map;
   recenter.ariaLabel = navigation.recenter;
@@ -106,19 +113,20 @@ function showGuidance() {
     marker?.remove();
     marker = undefined;
   }
-  if (!view || !current) return;
+  if (!view) return;
   let cue = navigation.waitingForGps;
   if (view.status === "arrived") cue = navigation.arrived;
-  else if (view.weakGps) cue = navigation.weakGps;
-  else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
-  else if (view.progress && view.route?.steps) {
-    const { currentStepIndex, distanceToNextManeuver } = view.progress;
-    const step = view.route.steps[upcomingManeuverIndex(currentStepIndex, view.route.steps.length)];
-    const distance = formatMeasurementDistance(
-      distanceToNextManeuver,
-      current.snapshot.units === "imperial" ? "imperial" : "metric",
-      locale,
+  else if (view.weakGps && !view.coasting) cue = navigation.weakGps;
+  else if (view.offRoute && view.followsTrack && progress)
+    cue = navigation.offTrack.replace(
+      "{distance}",
+      formatMeasurementDistance(progress.deviationMeters, units, locale),
     );
+  else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
+  else if (progress && view.route?.steps) {
+    const { currentStepIndex, distanceToNextManeuver } = progress;
+    const step = view.route.steps[upcomingManeuverIndex(currentStepIndex, view.route.steps.length)];
+    const distance = formatMeasurementDistance(distanceToNextManeuver, units, locale);
     if (step) cue = `${distance}: ${step.instruction}`;
   } else if (view.transitProgress?.position) {
     const leg = view.itinerary?.legs[view.transitProgress.currentLegIndex];
@@ -142,24 +150,14 @@ function unavailable() {
 async function start() {
   if (!client.attach()) return;
   client.subscribe((message) => {
-    if (message.type === "session.stopped" && message.payload.sessionId === current?.sessionId) {
-      current = null;
-      showGuidance();
-    }
-    if (message.type !== "snapshot.update") return;
-    const incoming = envelopeOf(message.payload.snapshot);
-    if (!incoming) {
-      // An empty reply after suspension means native has already ended the trip.
-      current = null;
-      showGuidance();
-      return;
-    }
-    const result = applyNativeSnapshot(current, incoming);
-    if (!result.ok) {
-      if (result.reason === "need-full-snapshot") requestSnapshot();
-      return;
-    }
-    current = result.model;
+    if (message.type === "session.stopped") endTrip(message.payload.sessionId);
+    else if (message.type === "snapshot.update") {
+      const { snapshot } = message.payload;
+      showTrip(snapshot, requestSnapshot);
+      // Only a full snapshot of a road trip names them; they hold until the next one.
+      if ("units" in snapshot && (snapshot.units === "metric" || snapshot.units === "imperial"))
+        units = snapshot.units;
+    } else return;
     showGuidance();
   });
   const hello = await client.hello();
@@ -215,7 +213,7 @@ async function start() {
   // Measure the exact wrapped footer at its real width, including the safe
   // area, action and current cue. Leave at least two thirds for the map and controls.
   function selectPackages() {
-    const view = current && projectionOf(current, "full");
+    const view = shownTrip();
     const trial = document.createElement("footer");
     trial.className = "measure";
     trial.ariaHidden = "true";
@@ -333,8 +331,7 @@ async function start() {
   function frame(id: string) {
     const area = resolver.get(id);
     if (!area || !map) return;
-    fitPackageBbox(map, area.manifest.coverage.bbox, { padding: 20, duration: 0 });
-    if (map.getZoom() < area.manifest.coverage.minZoom) map.setZoom(area.manifest.coverage.minZoom);
+    showPackage(map, area.manifest.coverage);
   }
   frame(areas.value);
   areas.onchange = () => {

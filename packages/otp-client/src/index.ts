@@ -8,6 +8,7 @@ export { OtpError } from "./errors";
 export type {
   OtpPlanQuery,
   OtpPlanQueryVariables,
+  OtpTripStopsQuery,
   PlanModesInput,
   TransitMode,
 } from "./generated/sdk";

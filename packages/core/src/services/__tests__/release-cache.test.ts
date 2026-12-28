@@ -83,8 +83,17 @@ it("lists the releases of the configured repository, the one checked last first"
   const root = infra();
   const older = cacheReleaseManifest(root, manifest("release-1", "1"), { ociDigest: null });
   const newer = cacheReleaseManifest(root, manifest("release-2", "2"), { ociDigest: null });
-  const past = new Date(Date.now() - 60_000);
-  utimesSync(join(releaseCacheDirectory(root), `${older.manifestDigest}.json`), past, past);
+  for (const [cached, secondsAgo] of [
+    [older, 120],
+    [newer, 60],
+  ] as const) {
+    const checked = new Date(Date.now() - secondsAgo * 1000);
+    utimesSync(
+      join(releaseCacheDirectory(root), `${cached.manifestDigest}.json`),
+      checked,
+      checked,
+    );
+  }
   expect(cachedReleases(root, "ghcr.io/openmapx").map((entry) => entry.manifestDigest)).toEqual([
     newer.manifestDigest,
     older.manifestDigest,

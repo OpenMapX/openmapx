@@ -5,7 +5,7 @@
 import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 import { isBackNavigationIdle, resetBackNavigationForTests } from "@/lib/backNavigation";
 import { resetMapTouchForTests } from "@/lib/mapTouch";
 import { settleHistory } from "./history";
@@ -85,4 +85,12 @@ afterEach(async () => {
   // A touch one test made would otherwise pass for the source of the next
   // test's mouse events.
   resetMapTouchForTests();
+});
+
+// Components load their heavy parts lazily, and a test may end before they
+// arrive. The worker outlives the file and closes its module loader, so an
+// import that is still on its way would then fail the run of another test.
+afterAll(async () => {
+  vi.useRealTimers();
+  await vi.dynamicImportSettled();
 });

@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerControlCommands } from "../src/commands/control";
 import { dockerCompose } from "../src/lib/docker";
 
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
+
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
   dockerCompose: vi.fn(),

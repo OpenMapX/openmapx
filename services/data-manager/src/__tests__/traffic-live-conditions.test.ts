@@ -3,6 +3,10 @@
 // legacy-admission/configuration-maintenance suites, never by this collaborator.
 vi.mock("../jobs/execution/local.js", () => ({
   runLocalDataExecution: async (_input: unknown, run: () => Promise<unknown>) => run(),
+  startLocalDataExecution: async (_input: unknown, run: () => Promise<unknown>) => ({
+    status: {},
+    completion: run(),
+  }),
 }));
 
 import { mkdtempSync, rmSync } from "node:fs";

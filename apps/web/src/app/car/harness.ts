@@ -34,7 +34,7 @@ export function fixtureSnapshot(): CarNativeToWebMessage {
           kind: "ground",
           sessionId: "car-fixture",
           revision: 1,
-          routeFingerprint: "fixture-route",
+          routeId: "fixture-route",
           status: "navigating",
           mode: "driving",
           route: fixtureRoute,

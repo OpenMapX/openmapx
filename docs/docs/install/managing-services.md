@@ -39,8 +39,10 @@ After the index is ready, run `openmapx services start api` to apply the new sel
 openmapx services stop photon
 openmapx services disable photon
 openmapx services selected
-openmapx compose render
+openmapx services start api
 ```
+
+The last command renders the new selection and applies it to the API. Until then the API can still send requests to the stopped service.
 
 Use the same commands for an extension’s optional services, including those that started by default. To leave one off during installation, use [`--skip-service` on both preview and install](../administration/community-extensions.md#browsing-and-installing).
 

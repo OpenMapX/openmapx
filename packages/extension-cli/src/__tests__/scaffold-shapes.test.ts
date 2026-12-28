@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { validateServiceManifest } from "@openmapx/extension-contracts/service";
 import {
   packageIntegration,
   validateIntegrationDirectory,
@@ -155,26 +156,6 @@ describe.each([
     expect(license).toContain("Permission is hereby granted, free of charge");
     expect(readFileSync(join(dir, "README.md"), "utf8")).toContain("[copyright holder]");
   });
-  it.each(["../escape", "A", "9x", "x".repeat(49)])(
-    "refuses invalid id %s before writing",
-    (id) => {
-      expect(() => scaffoldExtension({ shape, id, outDir: tmp, ...extra })).toThrow(
-        /Invalid integration id/,
-      );
-      expect(existsSync(join(tmp, id))).toBe(false);
-    },
-  );
-
-  it("leaves an existing directory untouched", () => {
-    const dir = join(tmp, "existing");
-    mkdirSync(dir);
-    writeFileSync(join(dir, "manifest.json"), "keep these bytes");
-    expect(() => scaffoldExtension({ shape, id: "existing", outDir: tmp, ...extra })).toThrow(
-      /already exists/,
-    );
-    expect(readFileSync(join(dir, "manifest.json"), "utf8")).toBe("keep these bytes");
-  });
-
   it("creates a repository whose manifest validates and declares its entries", () => {
     const dir = scaffoldExtension({ shape, id: "my-demo", outDir: tmp, ...extra });
     for (const file of [
@@ -326,6 +307,24 @@ describe.each([
   });
 });
 
+// ID and destination checks run before scaffoldExtension selects a template.
+it.each(["../escape", "A", "9x", "x".repeat(49)])("refuses invalid id %s before writing", (id) => {
+  expect(() => scaffoldExtension({ shape: "overlay", id, outDir: tmp })).toThrow(
+    /Invalid integration id/,
+  );
+  expect(existsSync(join(tmp, id))).toBe(false);
+});
+
+it("leaves an existing directory untouched", () => {
+  const dir = join(tmp, "existing");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "manifest.json"), "keep these bytes");
+  expect(() => scaffoldExtension({ shape: "overlay", id: "existing", outDir: tmp })).toThrow(
+    /already exists/,
+  );
+  expect(readFileSync(join(dir, "manifest.json"), "utf8")).toBe("keep these bytes");
+});
+
 it("derives the schema name of the overlay from an id with hyphens", () => {
   const dir = scaffoldExtension({ shape: "overlay", id: "my-overlay", outDir: tmp });
   expect(readFileSync(join(dir, "migrations/0001_init.sql"), "utf8")).toContain("ext_my_overlay.");
@@ -340,6 +339,8 @@ it("gives the engine shape a service the integration requires and that asks to b
   expect(service.id).toBe("my-engine-engine");
   expect(service.requests).toEqual({ reachableByPlatform: true });
   expect(manifest.requires).toEqual([{ service: "my-engine-engine" }]);
+  // The author adds the digest after publishing the image.
+  service.container.digest = `sha256:${"a".repeat(64)}`;
   expect(validateServiceAuthoringInput(service)).toEqual({
     valid: true,
     errors: [],
@@ -366,9 +367,7 @@ it("keeps the derived engine service id within the contract limit", () => {
     /41/,
   );
   const dir = scaffoldExtension({ shape: "engine", id: "a".repeat(41), outDir: tmp });
-  expect(
-    validateServiceAuthoringInput(
-      JSON.parse(readFileSync(join(dir, "service/service.json"), "utf8")),
-    ).valid,
-  ).toBe(true);
+  const service = JSON.parse(readFileSync(join(dir, "service/service.json"), "utf8"));
+  expect(service.id).toHaveLength(48);
+  expect(validateServiceManifest(service, { firstParty: false }).errors).toEqual([]);
 });

@@ -17,6 +17,7 @@ import {
   Typography,
 } from "@mui/material";
 import * as sdk from "@openmapx/core/api-admin-sdk";
+import { shortRequestId } from "@openmapx/core/privacy";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -82,12 +83,12 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
         onChange={(e) => choose(e.target.value)}
       >
         {selected && !queue.data?.requests.some((r) => r.id === selected) && (
-          <MenuItem value={selected}>{t("case", { id: selected.slice(0, 8) })}</MenuItem>
+          <MenuItem value={selected}>{t("case", { id: shortRequestId(selected) })}</MenuItem>
         )}
         {queue.data?.requests.map((r) => (
           <MenuItem key={r.id} value={r.id}>
             {t("queueOption", {
-              id: r.id.slice(0, 8),
+              id: shortRequestId(r.id),
               stateLabel: t("requestState", { state: r.status }),
             })}
           </MenuItem>
@@ -112,7 +113,7 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
                     onClick={() => choose(r.id)}
                   >
                     <ListItemText
-                      primary={`${account("accessAndPortability")} ${r.id.slice(0, 8)}`}
+                      primary={`${account("accessAndPortability")} ${shortRequestId(r.id)}`}
                       secondary={t("queueItem", {
                         stateLabel: t("requestState", { state: r.status }),
                         date: `${format.dateTime(r.dueAt, { timeZone: r.timeZone })} (${r.timeZone})`,

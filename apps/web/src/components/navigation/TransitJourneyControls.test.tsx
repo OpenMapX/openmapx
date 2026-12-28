@@ -1,20 +1,28 @@
 import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
+import { sentToPageTrip, showTransitTrip } from "@/test/trips";
 
-const platform = vi.hoisted(() => ({
-  browserAuthority: true,
-  capabilities: { transitActions: true },
-}));
-vi.mock("@/lib/mobile/useMobileRuntime", () => ({ useMobileRuntime: () => platform }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
+  (await import("@/test/trips")).mockPageTripChannel(),
+);
 
 import { TransitJourneyControls } from "./TransitJourneyControls";
 
+const controls = () => (
+  <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+    <TransitJourneyControls onAlternatives={() => {}} />
+  </MobileRuntimeProvider>
+);
+
 afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
-  platform.browserAuthority = true;
+  useLocationAccessStore.setState({ denied: false });
+  useNavigationStore.getState().clearTrip();
+  sentToPageTrip.length = 0;
 });
 it("requires explicit boarding, then provides alighting and undo", async () => {
   const itinerary = {
@@ -42,17 +50,38 @@ it("requires explicit boarding, then provides alighting and undo", async () => {
     transfers: 0,
     walkDistance: 0,
   } as TripItinerary;
-  useNavigationStore.getState().startTransitNavigation(itinerary);
-  render(<TransitJourneyControls onAlternatives={() => {}} />);
+  const at = (phase: "waiting-to-board" | "riding") => ({
+    currentLegIndex: 0,
+    phase,
+    snapped: [0, 0] as [number, number],
+    fractionAlongLeg: 0,
+    deviationMeters: 0,
+    arrived: false,
+  });
+  showTransitTrip(itinerary, { transitProgress: at("waiting-to-board") });
+  render(controls());
   fireEvent.click(screen.getByRole("button", { name: "navigation.confirmBoard" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "navigation.confirmAlight" })).toBeTruthy(),
+  await waitFor(() => expect(sentToPageTrip).toHaveLength(1));
+  expect(sentToPageTrip[0]).toMatchObject({
+    type: "transit.action",
+    payload: { type: "board", legIndex: 0, expectedPhase: "waiting-to-board" },
+  });
+  // Boarding is shown once the trip says so, not because the button was pressed.
+  expect(screen.queryByRole("button", { name: "navigation.confirmAlight" })).toBeNull();
+  act(() =>
+    showTransitTrip(itinerary, {
+      transitProgress: { ...at("riding"), canUndo: true, lastActionLegIndex: 0 },
+    }),
   );
-  expect(useNavigationStore.getState().transitProgress?.phase).toBe("riding");
+  expect(screen.getByRole("button", { name: "navigation.confirmAlight" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "navigation.undoTransitAction" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeTruthy(),
-  );
+  await waitFor(() => expect(sentToPageTrip).toHaveLength(2));
+  expect(sentToPageTrip[1]).toMatchObject({
+    type: "transit.action",
+    payload: { type: "undo", legIndex: 0, expectedPhase: "riding" },
+  });
+  act(() => showTransitTrip(itinerary, { transitProgress: at("waiting-to-board") }));
+  expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
 });
 it("shows the captured boarding platform while walking toward a distant stop", () => {
   const itinerary = {
@@ -78,8 +107,7 @@ it("shows the captured boarding platform while walking toward a distant stop", (
       },
     ],
   } as TripItinerary;
-  useNavigationStore.getState().startTransitNavigation(itinerary);
-  useNavigationStore.setState({
+  showTransitTrip(itinerary, {
     transitCaptures: [
       {
         legIndex: 1,
@@ -97,46 +125,53 @@ it("shows the captured boarding platform while walking toward a distant stop", (
         ],
       },
     ],
+    transitProgress: {
+      currentLegIndex: 0,
+      phase: "walking",
+      position: [0.001, 0],
+      positionTimestampMs: Date.now(),
+      snapped: [0.001, 0],
+      deviationMeters: 0,
+      fractionAlongLeg: 0.05,
+      arrived: false,
+    },
   });
-  useNavigationStore.getState().applyTransitProgress({
-    currentLegIndex: 0,
-    phase: "walking",
-    position: [0.001, 0],
-    positionTimestampMs: Date.now(),
-    snapped: [0.001, 0],
-    deviationMeters: 0,
-    fractionAlongLeg: 0.05,
-    arrived: false,
-  });
-  render(<TransitJourneyControls onAlternatives={() => {}} />);
+  render(controls());
   expect(screen.queryByText("navigation.boardPrompt")).toBeNull();
   expect(screen.getByText("transit.platform 3")).toBeInTheDocument();
   expect(screen.queryByText("transit.platform 37")).toBeNull();
 });
 
 it.each([
+  { realtime: true, itineraryLive: true, unavailable: false, label: "navigation.departureLive" },
   {
     realtime: true,
-    unavailable: false,
-    token: undefined,
-    label: "navigation.departureLive",
-    native: true,
+    itineraryLive: true,
+    unavailable: true,
+    label: "navigation.departureLastKnown",
   },
-  { realtime: true, unavailable: true, token: "refresh", label: "navigation.departureLastKnown" },
-  { realtime: true, unavailable: false, token: "refresh", label: "navigation.departureLive" },
-  { realtime: false, unavailable: true, token: "refresh", label: "navigation.departureScheduled" },
-  { realtime: true, unavailable: false, token: undefined, label: "navigation.departureLastKnown" },
+  // The vehicle is followed again, but nothing refreshes the itinerary any more.
+  {
+    realtime: true,
+    itineraryLive: false,
+    unavailable: false,
+    label: "navigation.departureLastKnown",
+  },
+  {
+    realtime: false,
+    itineraryLive: true,
+    unavailable: true,
+    label: "navigation.departureScheduled",
+  },
 ])(
-  "labels departure freshness honestly: $label / unavailable=$unavailable",
-  ({ realtime, unavailable, token, label, native }) => {
-    platform.browserAuthority = !native;
-    useNavigationStore.getState().startTransitNavigation({
+  "labels departure freshness honestly: $label / live=$itineraryLive unavailable=$unavailable",
+  ({ realtime, itineraryLive, unavailable, label }) => {
+    const itinerary = {
       duration: 1200,
       startTime: "",
       endTime: "",
       transfers: 0,
       walkDistance: 0,
-      refreshToken: token,
       legs: [
         {
           mode: "bus",
@@ -156,46 +191,15 @@ it.each([
           endTime: "",
         },
       ],
-    } as TripItinerary);
-    useNavigationStore.getState().setLiveDataUnavailable(unavailable);
-    render(<TransitJourneyControls onAlternatives={() => {}} />);
+    } as TripItinerary;
+    showTransitTrip(itinerary, { itineraryLive, liveDataUnavailable: unavailable });
+    render(controls());
     expect(screen.getByText(label)).toBeTruthy();
     if (label !== "navigation.departureLive")
       expect(screen.queryByText("navigation.departureLive")).toBeNull();
     expect(!!screen.queryByText("navigation.transitLiveUpdatesUnavailable")).toBe(unavailable);
   },
 );
-
-it("keeps the departure last-known after vehicle data recovers a broken itinerary chain", () => {
-  useNavigationStore.getState().startTransitNavigation({
-    duration: 600,
-    startTime: "",
-    endTime: "",
-    transfers: 0,
-    walkDistance: 0,
-    refreshToken: "spent",
-    legs: [
-      {
-        mode: "bus",
-        tripId: "bus",
-        realtime: true,
-        route: { shortName: "12" },
-        from: { name: "A", lat: 0, lng: 0 },
-        to: { name: "B", lat: 0, lng: 0.01 },
-        startTime: new Date(Date.now() + 300000).toISOString(),
-        endTime: "",
-      },
-    ],
-  } as TripItinerary);
-  useNavigationStore
-    .getState()
-    .markTransitRefreshUnavailable(useNavigationStore.getState().transitRequestId);
-  useNavigationStore.getState().setLiveDataUnavailable(false);
-  render(<TransitJourneyControls onAlternatives={() => {}} />);
-  expect(screen.getByText("navigation.departureLastKnown")).toBeTruthy();
-  expect(screen.queryByText("navigation.departureLive")).toBeNull();
-  expect(screen.queryByText("navigation.transitLiveUpdatesUnavailable")).toBeNull();
-});
 
 it.each([
   { realtime: true, unavailable: true, label: "navigation.departureLastKnown" },
@@ -204,13 +208,12 @@ it.each([
 ])("keeps a +1 delay visible with $label", ({ realtime, unavailable, label }) => {
   const scheduled = new Date(Math.floor((Date.now() + 300000) / 60000) * 60000).toISOString();
   const expected = new Date(Date.parse(scheduled) + 60000).toISOString();
-  useNavigationStore.getState().startTransitNavigation({
+  const itinerary = {
     duration: 1200,
     startTime: scheduled,
     endTime: expected,
     transfers: 0,
     walkDistance: 0,
-    refreshToken: "refresh",
     legs: [
       {
         mode: "bus",
@@ -224,10 +227,63 @@ it.each([
         endTime: expected,
       },
     ],
-  } as TripItinerary);
-  useNavigationStore.getState().setLiveDataUnavailable(unavailable);
-  render(<TransitJourneyControls onAlternatives={() => {}} />);
+  } as TripItinerary;
+  showTransitTrip(itinerary, { itineraryLive: true, liveDataUnavailable: unavailable });
+  render(controls());
   expect(screen.getByText(label)).toBeInTheDocument();
   expect(screen.getByText("navigation.delayMinutes")).toBeInTheDocument();
   if (unavailable) expect(screen.queryByText("navigation.departureLive")).toBeNull();
+});
+
+it.each([
+  { cancelled: false, offered: true },
+  { cancelled: true, offered: false },
+])(
+  "near the stop offers to stay aboard, not to get off, while the vehicle goes on ($cancelled)",
+  ({ cancelled, offered }) => {
+    const ride = {
+      mode: "bus",
+      tripId: "bus",
+      route: { shortName: "12" },
+      from: { name: "A", lat: 0, lng: 0 },
+      to: { name: "B", lat: 0, lng: 0.01 },
+      startTime: "",
+      endTime: "",
+    };
+    const itinerary = {
+      duration: 1200,
+      startTime: "",
+      endTime: "",
+      transfers: 0,
+      walkDistance: 0,
+      legs: [ride, { ...ride, tripId: "bus-2", interlineWithPrevious: true, cancelled }],
+    } as TripItinerary;
+    showTransitTrip(itinerary, {
+      transitProgress: {
+        currentLegIndex: 0,
+        phase: "riding",
+        position: [0.01, 0],
+        snapped: [0.01, 0],
+        fractionAlongLeg: 1,
+        deviationMeters: 0,
+        arrived: false,
+        confidence: "gps",
+      },
+    });
+    render(controls());
+    const stay = screen.queryByRole("button", { name: "navigation.stayOnBoard" });
+    const alight = screen.getByRole("button", { name: "navigation.confirmAlight" });
+    expect(stay !== null).toBe(offered);
+    expect(stay ?? alight).toHaveClass("MuiButton-contained");
+    expect(alight.classList.contains("MuiButton-contained")).toBe(!offered);
+    expect(screen.queryByText("navigation.alightPrompt") === null).toBe(offered);
+  },
+);
+
+it("says that the browser blocks the location, before the trip has any position", () => {
+  showTransitTrip({ legs: [{ mode: "walking", from: {}, to: {} }] } as unknown as TripItinerary);
+  render(controls());
+  expect(screen.queryByRole("status")).toBeNull();
+  act(() => useLocationAccessStore.setState({ denied: true }));
+  expect(screen.getByRole("status")).toHaveTextContent("navigation.locationDenied");
 });

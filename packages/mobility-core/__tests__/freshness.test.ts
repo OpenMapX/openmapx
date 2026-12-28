@@ -4,9 +4,7 @@ import { freshnessNow } from "../src/types/freshness.js";
 describe("freshnessNow", () => {
   it("produces the expected shape with default flags", () => {
     const f = freshnessNow();
-    expect(typeof f.fetchedAt).toBe("string");
-    // ISO 8601 sanity check
-    expect(Number.isNaN(Date.parse(f.fetchedAt))).toBe(false);
+    expect(new Date(f.fetchedAt).toISOString()).toBe(f.fetchedAt);
     expect(f.hasRealtimeData).toBe(false);
     expect(f.isStale).toBe(false);
   });

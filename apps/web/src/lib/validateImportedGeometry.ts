@@ -1,8 +1,17 @@
 /** Bounds apply before rendering or converter traversal; no network resources are resolved. */
-export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
-export function boundedImportText(text: string): boolean {
-  if (text.length > MAX_IMPORT_BYTES || new TextEncoder().encode(text).length > MAX_IMPORT_BYTES)
-    return false;
+const MAX_FEATURES = 10_000;
+const MAX_POSITIONS = 100_000;
+/** Room for that many positions in a GPX file with a time and sensor readings for each. */
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
+
+/** The file is beyond these bounds, which does not make it unreadable. */
+export class ImportTooLargeError extends Error {}
+
+export function assertImportSize(bytes: number): void {
+  if (bytes > MAX_IMPORT_BYTES) throw new ImportTooLargeError();
+}
+
+export function boundedJsonNesting(text: string): boolean {
   let depth = 0;
   let quoted = false;
   let escaped = false;
@@ -18,8 +27,10 @@ export function boundedImportText(text: string): boolean {
   }
   return true;
 }
+
 export function validImportedCollection(fc: GeoJSON.FeatureCollection): boolean {
-  if (fc.features.length < 1 || fc.features.length > 10000) return false;
+  if (fc.features.length < 1) return false;
+  if (fc.features.length > MAX_FEATURES) throw new ImportTooLargeError();
   let positions = 0;
   function position(value: unknown): value is GeoJSON.Position {
     if (
@@ -29,7 +40,8 @@ export function validImportedCollection(fc: GeoJSON.FeatureCollection): boolean 
       !value.every((n) => typeof n === "number" && Number.isFinite(n))
     )
       return false;
-    return Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90 && ++positions <= 100000;
+    if (++positions > MAX_POSITIONS) throw new ImportTooLargeError();
+    return Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
   }
   function line(value: unknown, min: number): boolean {
     return Array.isArray(value) && value.length >= min && value.every(position);

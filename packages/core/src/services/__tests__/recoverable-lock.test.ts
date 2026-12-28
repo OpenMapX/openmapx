@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  fsyncSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acquireRecoverableLock,
   clearRecoverableLock,
@@ -23,8 +24,25 @@ import {
   recoverableLockHeld,
 } from "../recoverable-lock";
 
+const afterCreate = vi.hoisted(() => vi.fn<() => void>());
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return {
+    ...fs,
+    openSync: (...args: Parameters<typeof fs.openSync>) => {
+      const fd = fs.openSync(...args);
+      if (Number(args[1]) & fs.constants.O_EXCL) afterCreate();
+      return fd;
+    },
+    fsyncSync: vi.fn(fs.fsyncSync),
+  };
+});
+
+const real = await vi.importActual<typeof import("node:fs")>("node:fs");
 const roots: string[] = [];
 afterEach(() => {
+  afterCreate.mockReset();
+  vi.mocked(fsyncSync).mockReset();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function lockPath(): string {
@@ -53,6 +71,51 @@ describe("recoverable lock", () => {
     expect(readLockHolder(path)).toMatchObject({ purpose: "test writer", pid: process.pid });
     release();
     expect(existsSync(path)).toBe(false);
+  });
+
+  it("denies a writer paused before its first write when another writer wins the lock", async () => {
+    const path = lockPath();
+    let winner!: Promise<() => void>;
+    afterCreate.mockImplementationOnce(() => {
+      // Simulate the pause outlasting the grace for an empty public record.
+      // A contender can reclaim that record, but cannot see a private temporary.
+      if (existsSync(path)) unlinkSync(path);
+      winner = acquireRecoverableLock(path, { purpose: "winner", waitMs: 0 });
+    });
+    await expect(
+      acquireRecoverableLock(path, { purpose: "paused", waitMs: 0 }),
+    ).rejects.toMatchObject({ holder: { purpose: "winner" } });
+    const release = await winner;
+    expect(readLockHolder(path)?.purpose).toBe("winner");
+    release();
+    expect(readdirSync(join(path, ".."))).toEqual([]);
+  });
+
+  it.each(["file", "directory"])("cleans up after a failed %s sync", async (kind) => {
+    const path = lockPath();
+    vi.mocked(fsyncSync).mockImplementation((fd) => {
+      const target = real.fstatSync(fd).isDirectory() ? "directory" : "file";
+      if (target === kind) throw new Error("sync failed");
+      real.fsyncSync(fd);
+    });
+    await expect(acquireRecoverableLock(path, { purpose: "writer" })).rejects.toThrow(
+      "sync failed",
+    );
+    expect(readdirSync(join(path, ".."))).toEqual([]);
+  });
+
+  it("refuses to enter after the lock was replaced during directory sync", async () => {
+    const path = lockPath();
+    vi.mocked(fsyncSync).mockImplementation((fd) => {
+      real.fsyncSync(fd);
+      if (!real.fstatSync(fd).isDirectory()) return;
+      unlinkSync(path);
+      writeFileSync(path, JSON.stringify(currentLockHolder("replacement")));
+    });
+    await expect(acquireRecoverableLock(path, { purpose: "writer" })).rejects.toThrow(
+      /taken from this holder/,
+    );
+    expect(readLockHolder(path)?.purpose).toBe("replacement");
   });
 
   it("refuses a live holder after the wait and names it", async () => {

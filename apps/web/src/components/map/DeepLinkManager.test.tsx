@@ -22,6 +22,7 @@ import {
   registerOverlayEntry,
   runOverlayTransaction,
   STORAGE_KEYS,
+  sessionOwner,
   setOverlayLayerVisible,
   toggleOverlay,
   useCategorySearchStore,
@@ -31,11 +32,13 @@ import {
   useMergedPlace,
   useNavigationStore,
   usePlaceStore,
+  useSavedPlacesStore,
   useSearchStore,
   useSidebarStore,
   writeLastMapView,
 } from "@openmapx/core";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
 import { SavedPlacesMirror } from "@/components/pwa/SavedPlacesMirror";
@@ -45,11 +48,16 @@ import { requestDeepLinkUpdate, shareCurrentUrl } from "@/lib/deepLink";
 import * as idb from "@/lib/idbStore";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { localStorageAdapter } from "@/lib/storage";
-import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
+import {
+  SessionAuthorityBoundary,
+  useMarkMirrorAvailable,
+} from "@/providers/SessionAuthorityBoundary";
 import { nth } from "@/test";
 
+// The map provider hands out the same ref all the time.
+const mapRef = vi.hoisted(() => ({ current: null }));
 vi.mock("@/integration-api/map/MapContext", () => ({
-  useMap: () => ({ mapRef: { current: null }, mapReady: true }),
+  useMap: () => ({ mapRef, mapReady: true }),
   useMapOptional: () => null,
 }));
 
@@ -72,8 +80,17 @@ vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
   useSession: () => ({ data: session.data, isPending: session.isPending, error: session.error }),
 }));
 
+vi.mock("@/lib/navigation/trip/tripOwner", async (original) => ({
+  ...(await original<typeof import("@/lib/navigation/trip/tripOwner")>()),
+  currentAccount: () => session,
+  knownOwner: async () => {
+    await vi.waitUntil(() => sessionOwner(session as never) !== undefined);
+    return sessionOwner(session as never);
+  },
+}));
+
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";
-import { resetBackNavigationForTests } from "@/lib/backNavigation";
+import { openBackLayer, resetBackNavigationForTests } from "@/lib/backNavigation";
 import { DEEPLINK_OPEN_EVENT, DEEPLINK_UPDATE_EVENT } from "@/lib/deepLink";
 import { settleHistory } from "@/test/history";
 import { createQueryWrapper, createTestQueryClient } from "@/test/query";
@@ -395,7 +412,14 @@ describe("DeepLinkManager history entries", () => {
     expect(window.location.search).not.toContain("place=");
   });
 
-  it("rewrites the card's entry when its own close control is used, so Back does not reopen it", async () => {
+  it.each([
+    { entry: "the card's entry", depth: 1, open: () => undefined },
+    {
+      entry: "the entry of a board left with the card",
+      depth: 2,
+      open: () => openBackLayer(vi.fn()),
+    },
+  ])("rewrites $entry, so Back does not reopen a closed card", async ({ depth, open }) => {
     window.history.pushState(null, "", "/elsewhere");
     window.history.pushState(null, "", "/?panel=category&category=restaurants");
     resetBackNavigationForTests();
@@ -412,14 +436,16 @@ describe("DeepLinkManager history entries", () => {
       useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
     });
     writeNow();
-    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(1);
+    const board = open();
+    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(depth);
 
     act(() => {
+      board?.release();
       usePlaceStore.getState().setSelectedPlace(null);
       useSidebarStore.getState().closeDetail();
     });
     writeNow();
-    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(1);
+    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(depth);
     expect(window.location.search).not.toContain("place=");
 
     // The entry below shows the same list, so Back steps over it and closes
@@ -445,6 +471,18 @@ describe("DeepLinkManager history entries", () => {
     window.history.back();
     await settled();
     expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.IMPORTED);
+  });
+
+  it("opens a saved list without moving the map from the view of the link", () => {
+    window.history.replaceState(null, "", "/?panel=saved&savedTab=lists&savedList=list-1");
+    render(<DeepLinkManager />);
+
+    expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.SAVED);
+    expect(useSavedPlacesStore.getState()).toMatchObject({
+      selectedListId: "list-1",
+      listToFrame: null,
+    });
+    useSavedPlacesStore.getState().clearSelectedList();
   });
 
   it("restores a text search from its link", () => {
@@ -713,7 +751,7 @@ describe("DeepLinkManager directions waypoints", () => {
       { coords: berlin, label: "Berlin", schedule: undefined },
     ]);
     expect(
-      screen.getAllByRole("textbox").map((input) => (input as HTMLInputElement).value),
+      screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value),
     ).toEqual(["Aachen", "Koeln", "Berlin"]);
     expect(
       (screen.getByRole("radio", { name: "directions.cycling" }) as HTMLInputElement).checked,
@@ -768,6 +806,11 @@ describe("session map state", () => {
       <DeepLinkManager />
     </SessionAuthorityBoundary>
   );
+  const OfflineCopyOf = ({ owner }: { owner: string }) => {
+    const markMirrorAvailable = useMarkMirrorAvailable();
+    useEffect(() => markMirrorAvailable?.(owner), [markMirrorAvailable, owner]);
+    return null;
+  };
   const flyTo = (center: LngLat, zoom = 15) => {
     useMapStore.getState().setViewport({ center, zoom });
     writeLastMapView({ center, zoom });
@@ -805,6 +848,7 @@ describe("session map state", () => {
         note: null,
       };
       const shared = source === "shared";
+      if (!shared) session.data = authority("a");
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -872,6 +916,48 @@ describe("session map state", () => {
       }
     },
   );
+  it("reads a saved place of an account from a link once the account is known", async () => {
+    const row = {
+      id: "0193e4a0-0000-7000-8000-000000000101",
+      listId: "0193e4a0-0000-7000-8000-000000000001",
+      name: "Cafe",
+      address: "Main Street",
+      lat: 51,
+      lng: 6,
+      placeId: "osm:node/1",
+      createdAt: "2026-01-01T00:00:00Z",
+      sortOrder: 0,
+      note: null,
+    };
+    const fetcher = vi.fn(async () =>
+      Response.json({ places: [row] }, { headers: { "cache-control": "no-store" } }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    window.history.replaceState(
+      null,
+      "",
+      `/?panel=place&place=osm%3Anode%2F1&placeLocation=51%2C6&placeName=Cafe&savedReference=1#savedRow=${row.listId}:${row.id}`,
+    );
+    session.isPending = true;
+    const view = render(tree());
+    session.isPending = false;
+    session.error = new TypeError("offline");
+    view.rerender(tree());
+    expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Cafe", address: "" });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    session.data = authority("a");
+    session.error = null;
+    view.rerender(tree());
+    await waitFor(() =>
+      expect(usePlaceStore.getState().selectedPlace?.address).toBe("Main Street"),
+    );
+
+    session.data = null;
+    view.rerender(tree());
+    expect(usePlaceStore.getState().selectedPlace).toBeNull();
+  });
+
   it("keeps a shared place opened while the initial session lookup is pending", () => {
     window.history.replaceState(null, "", `/?panel=place&${grotesquePlace}`);
     session.isPending = true;
@@ -959,9 +1045,17 @@ describe("session map state", () => {
       remove: (k) => memory.delete(k),
     });
     try {
-      session.data = source.startsWith("offline") ? null : authority("a");
-      session.error = session.data ? null : new TypeError("offline");
-      const view = render(tree());
+      let offline = source.startsWith("offline");
+      session.data = offline ? null : authority("a");
+      session.error = offline ? new TypeError("offline") : null;
+      // Without a connection only the offline copy shows an account's places.
+      const page = () => (
+        <SessionAuthorityBoundary>
+          {offline && <OfflineCopyOf owner="a" />}
+          <DeepLinkManager />
+        </SessionAuthorityBoundary>
+      );
+      const view = render(page());
       act(() => {
         const directions = useDirectionsStore.getState();
         if (source === "autocomplete" || source === "empty search" || source === "phone stop") {
@@ -1035,7 +1129,8 @@ describe("session map state", () => {
       else expect(readLastMapView()?.center).toEqual([6, 50]);
       session.data = source === "autocomplete" || source === "directions" ? authority("b") : null;
       session.error = source === "offline 401" ? { status: 401 } : null;
-      view.rerender(tree());
+      offline = false;
+      view.rerender(page());
       expect.soft(window.location.search).toBe("");
       expect.soft(usePlaceStore.getState().selectedPlace).toBeNull();
       expect.soft(useSearchStore.getState().query).toBe("");

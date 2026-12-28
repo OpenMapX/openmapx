@@ -71,6 +71,18 @@ describe("buildElementXml", () => {
     expect([...xml.matchAll(/<tag /g)]).toHaveLength(2);
   });
 
+  it("writes line breaks and tabs as references, and every other escape exactly once", () => {
+    const xml = buildElementXml({
+      ...node,
+      tags: { inscription: "In memory\nof A & B\t<1900>\r\n", note: `literal &#10; &amp; "x"` },
+    });
+    expect(xml).toContain(
+      `<tag k="inscription" v="In memory&#10;of A &amp; B&#9;&lt;1900&gt;&#13;&#10;"/>` +
+        `<tag k="note" v="literal &amp;#10; &amp;amp; &quot;x&quot;"/>`,
+    );
+    expect(xml).not.toMatch(/[\t\n\r]/);
+  });
+
   it("preserves Unicode, including astral characters", () => {
     const xml = buildElementXml({ ...node, tags: { name: "Café 😀 Zürich" } });
     expect(xml).toContain(`v="Café 😀 Zürich"`);

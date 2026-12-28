@@ -5,11 +5,7 @@ import { envString } from "@openmapx/core/server-env";
 import { fetchCoveredWayIds } from "./covered-ways.js";
 import { tileSuffix } from "./graph-tiles.js";
 import { requestTrafficMaintenance } from "./maintenance.js";
-import {
-  encodePredictedSpeeds,
-  expandHourlyToBuckets,
-  HOURS_PER_WEEK,
-} from "./predicted-encode.js";
+import { encodeHourlyPredictedSpeeds, HOURS_PER_WEEK } from "./predicted-encode.js";
 import { PredictedTrafficInputError } from "./predicted-input-error.js";
 import { readProfiles } from "./road-conditions-documents.js";
 import {
@@ -191,6 +187,10 @@ function clampSpeedField(kph: number): number {
   return Math.min(SPEED_FIELD_MAX_KPH, Math.max(SPEED_FIELD_MIN_KPH, rounded));
 }
 
+/** Yield to the event loop periodically so large country-scale bakes never stall HTTP/health checks. */
+const YIELD_EVERY_ENCODED_PROFILES = 250;
+const YIELD_EVERY_SCANNED_PROFILES = 4096;
+
 interface TileGroup {
   level: number;
   tile: number;
@@ -265,22 +265,42 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   let rows = 0;
   let matched = 0;
   let resolvable = 0;
+  let encodedSinceYield = 0;
+  let scannedSinceYield = 0;
 
   for (const profile of profiles) {
+    scannedSinceYield++;
     const wayId = Number(profile.way_id);
-    if (!Number.isFinite(wayId)) continue;
+    if (!Number.isFinite(wayId)) {
+      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
+        scannedSinceYield = 0;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      continue;
+    }
 
     const edges = waysToEdges.get(wayId);
-    if (!edges || edges.length === 0) continue;
+    if (!edges || edges.length === 0) {
+      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
+        scannedSinceYield = 0;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      continue;
+    }
     resolvable++;
 
     const forward = profile.dir === "f";
     const matching = edges.filter((edge) => edge.forward === forward);
-    if (matching.length === 0) continue;
+    if (matching.length === 0) {
+      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
+        scannedSinceYield = 0;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      continue;
+    }
     matched++;
 
-    const buckets = expandHourlyToBuckets(profile.hourly, profile.free_flow_kph);
-    const base64 = encodePredictedSpeeds(buckets);
+    const base64 = encodeHourlyPredictedSpeeds(profile.hourly, profile.free_flow_kph);
     const freeflow = clampSpeedField(profile.free_flow_kph);
     const constrained = clampSpeedField(profile.constrained_kph);
 
@@ -295,6 +315,16 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
         `${edge.level}/${edge.tile}/${edge.index},${freeflow},${constrained},${base64}`,
       );
       rows++;
+    }
+
+    encodedSinceYield++;
+    if (
+      encodedSinceYield >= YIELD_EVERY_ENCODED_PROFILES ||
+      scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES
+    ) {
+      encodedSinceYield = 0;
+      scannedSinceYield = 0;
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
 

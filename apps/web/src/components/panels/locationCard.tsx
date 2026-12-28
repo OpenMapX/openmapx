@@ -9,8 +9,10 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTranslations } from "next-intl";
 import { type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
+import { useOnlyOpenCard } from "@/hooks/useOnlyOpenCard";
 import { ICON_SIZE, RADIUS } from "@/integration-api/runtime/theme";
-import { useMapFooterBox } from "@/lib/mapFooterCenter";
+import { MAP_FOOTER_OBSTRUCTION_ID, useMapFooterBox } from "@/lib/mapFooterCenter";
+import { useMapObstructionExtent } from "@/lib/mapObstructions";
 import { subscribeMobileFooterSurfaces, topMobileFooterSurface } from "@/lib/mobileFooterSurface";
 
 /**
@@ -59,6 +61,9 @@ export function LocationCard({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const phoneCardBottom = usePhoneCardBottom();
+  const panelWidth = useMapObstructionExtent("sidebar");
+  const bottom = Math.max(24, useMapObstructionExtent(MAP_FOOTER_OBSTRUCTION_ID) + CARD_GAP);
+  useOnlyOpenCard(onClose);
   return (
     <Paper
       elevation={3}
@@ -68,14 +73,16 @@ export function LocationCard({
         position: "absolute",
         zIndex: 11,
         borderRadius: RADIUS.surface,
-        overflow: "hidden",
+        overflow: "auto",
         ...(isMobile
           ? { left: CARD_GAP, right: CARD_GAP, bottom: phoneCardBottom }
           : {
-              bottom: 24,
-              left: "50%",
+              bottom,
+              maxHeight: `calc(100% - ${bottom + CARD_GAP}px)`,
+              // Centred on the part of the map beside an open panel.
+              left: `calc(50% + ${panelWidth / 2}px)`,
               transform: "translateX(-50%)",
-              width: "min(480px, calc(100% - 32px))",
+              width: `min(480px, calc(100% - ${panelWidth + 32}px))`,
             }),
       }}
     >

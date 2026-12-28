@@ -228,6 +228,7 @@ describe("personal data scrubbing", () => {
     ["one\u001b]0;title\u0007two", "one two"],
     ["one\u009btwo", "one two"],
     ["one\u200btwo", "one two"],
+    ["one\ntok\u0000en=two", "one token=two"],
   ])("spaces out controls instead of joining tokens: %s", (input, expected) => {
     expect(normalizeDiagnosticLine(input)).toBe(expected);
   });

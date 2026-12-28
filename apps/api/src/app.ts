@@ -32,9 +32,9 @@ import {
   recoverInterruptedIntegrationTasks,
   reloadIntegrations,
   setCompatibilityResolver,
-  setDisabledExtensionResolver,
   setDisallowedIntegrationResolver,
   setDisallowedSourceResolver,
+  setHeldBackExtensionResolver,
   setInstalledIntegrationResolver,
   setIntegrationSourcesChangedHook,
   setRoadConditionsPolicyResolver,
@@ -134,7 +134,7 @@ import {
   enforceRevocations,
   registerExtensionRevocationCheck,
 } from "./services/extension-revocation-check";
-import { disabledIntegrationIds } from "./services/extension-state";
+import { heldBackIntegrations } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
 import { pruneIntegrationTaskRuns } from "./services/integration-task-runs";
@@ -557,7 +557,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // Which installed integrations this release leaves out: those of a disabled
   // extension, those whose declared protocols it cannot run, and those of an
   // enabled extension the compatibility check found it cannot run.
-  setDisabledExtensionResolver(disabledIntegrationIds);
+  setHeldBackExtensionResolver(heldBackIntegrations);
   setCompatibilityResolver(
     (manifest) => integrationIncompatibility(manifest) ?? heldBackIncompatibility(manifest.id),
   );

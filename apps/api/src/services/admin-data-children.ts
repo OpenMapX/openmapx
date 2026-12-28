@@ -10,11 +10,7 @@ import {
   ordinaryDataExecutionInputSchema,
 } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
-import {
-  dataExecutionDiagnostic,
-  safeProcessDiagnostic,
-  scrubPersonalData,
-} from "@openmapx/core/diagnostics";
+import { dataJobMessage, dataRefusalMessage } from "@openmapx/core/diagnostics";
 import {
   canonicalJson,
   createControlRootOperationKey,
@@ -99,11 +95,6 @@ async function lookup(child: Child, signal?: AbortSignal) {
     if (error instanceof JobObservationPending) throw error;
     throw new JobObservationPending("transport");
   }
-}
-function diagnostic(message: string) {
-  return scrubPersonalData(safeProcessDiagnostic(dataExecutionDiagnostic(message).message), {})
-    .replace(/\s+/g, " ")
-    .slice(0, 1024);
 }
 // Version 1 updates may only observe the original fixed sequence.
 function targetedOrLegacySteps(operation: DataOperation, defaults: z.infer<typeof defaultsSchema>) {
@@ -329,12 +320,15 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       ) {
         children.pop();
         await save();
-        const reason = ("message" in response.data && response.data.message) || response.data.error;
+        const reason = dataRefusalMessage(
+          ("message" in response.data && response.data.message) || response.data.error,
+          "code" in response.data ? response.data.code : undefined,
+        );
         const id =
           "jobId" in response.data
             ? dataExecutionStatusSchema.shape.id.safeParse(response.data.jobId).data
             : undefined;
-        const message = `Data Manager refused ${input.kind} (HTTP ${response.status})${id ? ` (${id})` : ""}: ${diagnostic(reason)}`;
+        const message = `Data Manager refused ${input.kind} (HTTP ${response.status})${id ? ` (${id})` : ""}: ${reason}`;
         await ctx.log(message, "stderr");
         throw new AdminJobFailure(message, {});
       }
@@ -374,7 +368,7 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
     const success = status.status === "succeeded" && status.publication === "committed";
     const reason = success ? undefined : status.diagnostics.tail.at(-1)?.message;
     await ctx.log(
-      `${input.kind} (${status.id}): ${status.status}${reason ? `: ${diagnostic(reason)}` : ""}`,
+      `${input.kind} (${status.id}): ${status.status}${reason ? `: ${dataJobMessage(reason)}` : ""}`,
       success ? "stdout" : "stderr",
       `data:${status.id}`,
     );

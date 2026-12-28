@@ -895,6 +895,16 @@ export async function dropLeftoverPreviousDatabases(
 }
 
 /**
+ * How to remove the replaced database an earlier restore of `db` kept. A name
+ * may hold a `$`, which the shell would expand outside single quotes; it never
+ * holds a quote (`isSafePostgresIdentifier`).
+ */
+function removePreviousHint(serviceId: string, user: string, db: string): string {
+  const { previous } = coreServices.restoreDatabaseNames(db);
+  return `remove it with \`docker exec ${coreServices.serviceContainerName(serviceId)} dropdb --force -U '${user}' '${previous}'\` while ${serviceId} is running`;
+}
+
+/**
  * Checks a database backup against the live server before anything changes
  * and returns the passes that restore its custom-format archive. Throws when
  * the backup cannot be restored safely.
@@ -906,8 +916,24 @@ async function planDatabaseRestore(
   user: string,
   db: string,
 ): Promise<coreServices.RestorePass[]> {
-  coreServices.restoreDatabaseNames(db);
-  return coreServices.planArchiveRestore(databaseContainer(ctx, serviceId, file), user);
+  const { previous } = coreServices.restoreDatabaseNames(db);
+  const container = databaseContainer(ctx, serviceId, file);
+  // The swap renames the live database to this name, after the whole dump was loaded.
+  const leftover = await container.run(
+    [
+      ...["psql", "-X", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atc"],
+      `SELECT datname FROM pg_database WHERE datname = '${previous}'`,
+    ],
+    undefined,
+    true,
+  );
+  if (leftover.exitCode !== 0)
+    throw new Error(`Looking for a leftover ${previous} failed: ${leftover.stderr}`);
+  if (leftover.stdout.trim() === previous)
+    throw new Error(
+      `Database ${previous} still exists. An earlier restore replaced it but did not remove it, and this restore needs the name. Once you no longer need its data, ${removePreviousHint(serviceId, user, db)}, and run the restore again`,
+    );
+  return coreServices.planArchiveRestore(container, user);
 }
 
 /** The service's database container, as the restore reaches it. */
@@ -998,7 +1024,7 @@ async function pgRestoreFromFile(
   });
   if (kept)
     log.warn(
-      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
+      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}, because it could not be removed. Once you no longer need it, ${removePreviousHint(serviceId, user, db)}; the next restore of ${db} refuses until then. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
     );
 }
 

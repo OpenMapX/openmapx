@@ -18,7 +18,9 @@ Before accepting users, check both language versions of `/privacy` against your 
 - Identify each transfer outside the EEA, including onward transfers. Give the destination, applicable adequacy decision or other transfer mechanism and how to obtain a copy of the safeguards. Verify the recipient and scope before relying on an adequacy decision. A provider's address, an API approval or a publication checkbox alone cannot establish a lawful transfer. See the [Commission's adequacy decisions](https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/adequacy-decisions_en) and [EDPB guidance on derogations](https://www.edpb.europa.eu/system/files/documents/files/file1/edpb_guidelines_2_2018_derogations_en.pdf).
 - Test with the features you enable and compare actual requests with the named recipients. Resolve missing notices and transfer arrangements before enabling the affected service. Adapt the policy if your legal bases, audience or practices differ. Notify affected users of material changes in advance and obtain fresh consent where needed. Publishing the page does not send notifications.
 
-Missing information can prevent exports with `PRIVACY_CONFIGURATION_INCOMPLETE`. Keep `infra/docker/secrets/secrets-key` safe. It protects the details used to identify assisted requesters.
+An export needs the controller's name, postal address and contact email, the jurisdiction and the supervisory authority. While one of them is missing or invalid, exports fail with `PRIVACY_CONFIGURATION_INCOMPLETE`. **Download my data** still opens a case and tells the person that you have to complete the setup first. **Needs attention** shows the missing detail. Correct it, then tell the person that the download works now. The case links to their account. Until they download, the case stays open and its deadline keeps running. You cannot download the data of such a case yourself. The waiting cases show `privacy-setup-incomplete` under **Events**.
+
+Keep `infra/docker/secrets/secrets-key` safe. It protects the details used to identify assisted requesters.
 
 ## Access and portability requests
 
@@ -39,6 +41,8 @@ The archive includes account-owned OpenMapX data, disclosure information and the
 5. **Record the decision.** Use `waiting_on_requester` when you need more information. Record the actual notification time before extending a deadline. The app limits extensions to two calendar months after the original deadline. Close the case only when all tasks are resolved. Refusal requires a reason and confirmation. After a version conflict or account deletion, reload before acting.
 
 Requesters with an account receive acknowledgment and status notifications. Administrators receive alerts for new cases and reminders for approaching or overdue deadlines. Check **Events** for the recorded decisions.
+
+OpenMapX repeats a failed email for a day, as it does for [alerts](./monitoring.md#notifications). It drops a reminder or status message that no longer applies, for example because the case was closed. An email can arrive twice, for example when the server restarts right after the mail server accepted it. If an email still cannot be sent, or its delivery cannot be confirmed, **Needs attention** links to its case. Check the deadline and [the mail provider](../install/configuration.md#email), and inform the person another way. An account without an email address, as after a sign-in with OpenStreetMap or Mapillary, gets no email.
 
 ### Operator-held sources
 
@@ -71,7 +75,7 @@ Delete through account settings after a recent sign-in, or use **Admin → Users
 
 1. Confirm sign-in fails and account-owned resources are gone. Privacy case and audit events can remain with account references cleared. Refresh open cases before acting.
 2. Check journal completion without exposing its contents. An unavailable journal stops the deletion. If the database rolls back after the journal write, the account can still exist but a later restore will replay the erasure. Investigate any incomplete request. Never fabricate a completion record.
-3. Check **Needs attention** for extension failures. **Erasure pending** means an extension still owes a deletion. Repair or re-enable it, or remove its retained data after reviewing the impact. OpenMapX retries registered handlers after reload and daily. A disabled or uninstalled extension can still hold data. Review separately any storage outside its registered schema and handlers.
+3. Check **Needs attention** for extension failures. **Erasure pending** means an extension still owes a deletion. Repair, update, re-enable or reinstall it. The host refuses to remove the extension or purge its data until the deletion is done. OpenMapX retries registered handlers after reload and daily. A disabled or uninstalled extension can still hold data. Review separately any storage outside its registered schema and handlers.
 4. If an extension **blocks account deletion**, the database rolled back. The owner must correct the blocking foreign key or remove the affected data and schema. Uninstalling while keeping data leaves the key in place. Retry deletion after the correction.
 5. Check browser and device storage separately. The app attempts local cleanup, but browsers can block it and an operator cannot clear other devices remotely.
 

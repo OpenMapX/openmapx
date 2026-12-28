@@ -27,7 +27,6 @@ export interface ClosureExclusions {
 
 /** The lines a closure geometry lies along; a point is a line of one vertex, a polygon its outer ring. */
 function geometryLines(geometry: { type: string; coordinates?: unknown }): LngLat[][] {
-  const line = (coords: number[][]) => sampleCoords(coords);
   switch (geometry.type) {
     case "Point": {
       const p = toLngLat(geometry.coordinates as number[]);
@@ -39,13 +38,13 @@ function geometryLines(geometry: { type: string; coordinates?: unknown }): LngLa
         return p ? [[p]] : [];
       });
     case "LineString":
-      return [line(geometry.coordinates as number[][])];
+      return [sampleCoords(geometry.coordinates as number[][])];
     case "MultiLineString":
-      return (geometry.coordinates as number[][][]).map(line);
+      return (geometry.coordinates as number[][][]).map(sampleCoords);
     case "Polygon":
-      return [line((geometry.coordinates as number[][][])[0] ?? [])];
+      return [sampleCoords((geometry.coordinates as number[][][])[0] ?? [])];
     case "MultiPolygon":
-      return (geometry.coordinates as number[][][][]).map((poly) => line(poly[0] ?? []));
+      return (geometry.coordinates as number[][][][]).map((poly) => sampleCoords(poly[0] ?? []));
     case "GeometryCollection":
       return (
         (geometry as { geometries?: Array<{ type: string; coordinates?: unknown }> }).geometries ??

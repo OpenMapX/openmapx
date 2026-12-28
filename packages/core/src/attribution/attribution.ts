@@ -335,7 +335,7 @@ export function pickIntegrationForSources<T extends { dataSources?: IntegrationD
 
 /**
  * Extract source prefix from a source string (before first "/" or ":").
- * Examples: "tankerkoenig/uuid" → "tankerkoenig", "ocm:123" → "ocm", "felyx" → "felyx"
+ * Examples: "tankerkoenig/uuid" → "tankerkoenig", "ocm:123" → "ocm", "nextbike" → "nextbike"
  */
 export function extractSourcePrefix(source: string): string {
   const slashIdx = source.indexOf("/");

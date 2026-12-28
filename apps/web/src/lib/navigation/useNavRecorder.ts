@@ -5,6 +5,7 @@ import {
   NAV_RECORDING_VERSION,
   type NavRecording,
   type RecordedReroute,
+  useNavigationStore,
 } from "@openmapx/core";
 import type { Route, TravelMode } from "@openmapx/provider-kit/routing";
 import { useCallback, useEffect, useRef } from "react";
@@ -18,6 +19,7 @@ interface Buffer {
   lastRoute: Route;
   reroutes: RecordedReroute[];
   fixes: FixInput[];
+  followsTrack: boolean;
 }
 
 function assemble(b: Buffer): NavRecording {
@@ -28,22 +30,23 @@ function assemble(b: Buffer): NavRecording {
     route: b.route,
     reroutes: b.reroutes,
     fixes: b.fixes,
+    ...(b.followsTrack && { followsTrack: true }),
   };
 }
 
 /** Prompt a download of the recording as pretty-printed JSON. */
 function download(rec: NavRecording): void {
   const blob = new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" });
-  downloadFile(blob, `nav-recording-${rec.startedAtMs}.json`);
+  void downloadFile(blob, `nav-recording-${rec.startedAtMs}.json`);
 }
 
 /**
  * Capture the live navigation fix stream into a downloadable {@link NavRecording}
- * while {@link useNavRecordingStore} is recording. Returns a `capture(fix, route,
- * mode)` to call from the engine's fix handler; tracks route swaps as reroute
- * boundaries. When recording stops, the buffered session is downloaded as JSON.
+ * while {@link useNavRecordingStore} is recording. Returns a `capture(fix)` to
+ * call for each position of the device; tracks route swaps as reroute boundaries.
+ * When recording stops, the buffered session is downloaded as JSON.
  */
-export function useNavRecorder(): (fix: FixInput, route: Route, mode: TravelMode) => void {
+export function useNavRecorder(): (fix: FixInput) => void {
   const recording = useNavRecordingStore((s) => s.recording);
   const setFixCount = useNavRecordingStore((s) => s.setFixCount);
   const bufferRef = useRef<Buffer | null>(null);
@@ -73,8 +76,9 @@ export function useNavRecorder(): (fix: FixInput, route: Route, mode: TravelMode
   );
 
   return useCallback(
-    (fix, route, mode) => {
-      if (!useNavRecordingStore.getState().recording) return;
+    (fix) => {
+      const { route, mode, followsTrack } = useNavigationStore.getState();
+      if (!route || !useNavRecordingStore.getState().recording) return;
       let b = bufferRef.current;
       if (!b) {
         b = {
@@ -84,6 +88,7 @@ export function useNavRecorder(): (fix: FixInput, route: Route, mode: TravelMode
           lastRoute: route,
           reroutes: [],
           fixes: [],
+          followsTrack,
         };
         bufferRef.current = b;
       } else if (route !== b.lastRoute) {

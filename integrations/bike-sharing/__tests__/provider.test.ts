@@ -17,10 +17,6 @@ vi.mock("../providers/citybikes-client.js", () => ({
   searchCityBikes: vi.fn(),
 }));
 
-vi.mock("../providers/donkey-client.js", () => ({
-  searchDonkey: vi.fn(),
-}));
-
 const dbBikeMocks = vi.hoisted(() => ({ searchDbBikes: vi.fn() }));
 
 vi.mock("../providers/db-bike-client.js", () => ({
@@ -37,7 +33,6 @@ import {
   fetchSwissSharedMobilityDataForBbox,
 } from "@openmapx/mobility-core/gbfs-provider-base";
 import { searchCityBikes } from "../providers/citybikes-client.js";
-import { searchDonkey } from "../providers/donkey-client.js";
 import { searchNextbike } from "../providers/nextbike-client.js";
 import { createBikeSharingProvider } from "../providers/provider.js";
 
@@ -47,7 +42,6 @@ const bikeSharingProvider = createBikeSharingProvider({
   dataSources: [],
   searchCityBikes,
   searchDbBikes,
-  searchDonkey,
   searchNextbike,
 });
 
@@ -63,7 +57,6 @@ describe("bikeSharingProvider.search", () => {
       vehicles: [],
     });
     vi.mocked(searchCityBikes).mockResolvedValue([makeStation("cb1", "citybikes")]);
-    vi.mocked(searchDonkey).mockResolvedValue([makeStation("dk1", "donkey")]);
     vi.mocked(fetchGbfsData).mockResolvedValue({
       stations: [makeStation("gbfs1", "gbfs")],
       vehicles: [],
@@ -81,21 +74,13 @@ describe("bikeSharingProvider.search", () => {
 
     expect(searchNextbike).toHaveBeenCalledOnce();
     expect(searchCityBikes).toHaveBeenCalledOnce();
-    expect(searchDonkey).toHaveBeenCalledOnce();
     expect(fetchGbfsData).toHaveBeenCalledOnce();
     expect(fetchSwissSharedMobilityDataForBbox).toHaveBeenCalledOnce();
     expect(searchDbBikes).toHaveBeenCalledOnce();
     expect(fetchMotisRentals).toHaveBeenCalledOnce();
     expect(results.length).toBeGreaterThan(0);
     const dedupCall = nth(vi.mocked(dedupStations).mock.calls, 0)[0] as SharedMobilityStation[];
-    expect(dedupCall.map((station) => station.id)).toEqual([
-      "mo1",
-      "nb1",
-      "cb1",
-      "dk1",
-      "gbfs1",
-      "db1",
-    ]);
+    expect(dedupCall.map((station) => station.id)).toEqual(["mo1", "nb1", "cb1", "gbfs1", "db1"]);
   });
 
   it("merges Swiss sharedmobility.ch coverage when the bbox overlaps Switzerland", async () => {
@@ -107,7 +92,6 @@ describe("bikeSharingProvider.search", () => {
     });
     vi.mocked(searchNextbike).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(searchCityBikes).mockResolvedValue([]);
-    vi.mocked(searchDonkey).mockResolvedValue([]);
     vi.mocked(searchDbBikes).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(fetchMotisRentals).mockResolvedValue({ stations: [], vehicles: [] });
 
@@ -128,7 +112,6 @@ describe("bikeSharingProvider.search", () => {
     vi.mocked(mapStationToResult).mockImplementation((s) => makeResult(s.id));
     vi.mocked(searchNextbike).mockRejectedValue(new Error("down"));
     vi.mocked(searchCityBikes).mockRejectedValue(new Error("down"));
-    vi.mocked(searchDonkey).mockRejectedValue(new Error("down"));
     vi.mocked(fetchGbfsData).mockResolvedValue({
       stations: [makeStation("gbfs1", "gbfs")],
       vehicles: [],
@@ -142,10 +125,9 @@ describe("bikeSharingProvider.search", () => {
     expect(results[0]?.id).toBe("gbfs1");
   });
 
-  it("all 6 sources fail → returns empty array", async () => {
+  it("all sources fail → returns empty array", async () => {
     vi.mocked(searchNextbike).mockRejectedValue(new Error("down"));
     vi.mocked(searchCityBikes).mockRejectedValue(new Error("down"));
-    vi.mocked(searchDonkey).mockRejectedValue(new Error("down"));
     vi.mocked(fetchGbfsData).mockRejectedValue(new Error("down"));
     vi.mocked(searchDbBikes).mockRejectedValue(new Error("down"));
     vi.mocked(fetchMotisRentals).mockRejectedValue(new Error("down"));
@@ -163,7 +145,6 @@ describe("bikeSharingProvider.search", () => {
 
     vi.mocked(searchNextbike).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(searchCityBikes).mockResolvedValue([]);
-    vi.mocked(searchDonkey).mockResolvedValue([]);
     vi.mocked(fetchGbfsData).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(searchDbBikes).mockResolvedValue({
       stations: [makeStation("db-s1", "db")],

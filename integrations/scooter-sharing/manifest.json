@@ -86,11 +86,6 @@
       "url": "https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv"
     },
     {
-      "name": "Felyx",
-      "type": "ping",
-      "url": "https://felyx.frontend.fleetbird.eu/api/prod/v1.06/"
-    },
-    {
       "name": "Entur Mobility",
       "type": "ping",
       "url": "https://api.entur.io/mobility/v2/graphql"
@@ -231,65 +226,6 @@
           {
             "text": "CC-BY-3.0 (spec); per-operator data licenses",
             "url": "https://github.com/MobilityData/gbfs/blob/master/LICENSE"
-          }
-        ]
-      }
-    },
-    {
-      "sourceId": "felyx",
-      "name": "Felyx",
-      "url": "https://felyx.com/",
-      "apiHosts": ["felyx.frontend.fleetbird.eu"],
-      "commercialUse": "unknown",
-      "providerCountry": "NL",
-      "providerPrivacyUrl": "https://cooltra.com/en/privacy-policy/",
-      "endUserExposure": "server-only",
-      "personalData": false,
-      "cookies": false,
-      "dpaAvailable": false,
-      "licensing": {
-        "version": 1,
-        "bindings": [
-          {
-            "scope": "data",
-            "subject": "Felyx material",
-            "license": {
-              "kind": "unknown"
-            },
-            "attribution": {
-              "placement": "visible",
-              "surfaces": ["map", "content", "image"],
-              "basis": "unresolved",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": [
-                "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
-              ],
-              "reason": "Exact product/operator/file grant or placement remains unresolved; no generic licence-only collapse clearance"
-            }
-          },
-          {
-            "scope": "service",
-            "subject": "Felyx access/account contract",
-            "license": {
-              "kind": "unknown",
-              "url": "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
-            },
-            "attribution": {
-              "placement": "visible",
-              "surfaces": ["map", "content", "image"],
-              "basis": "unresolved",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": [
-                "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
-              ],
-              "reason": "Exact product/operator/file grant or placement remains unresolved; no generic licence-only collapse clearance"
-            }
-          }
-        ],
-        "declarations": [
-          {
-            "text": "Proprietary (undocumented API)",
-            "url": "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
           }
         ]
       }

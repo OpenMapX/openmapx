@@ -72,10 +72,14 @@ export async function removeOperatorSource(url: string): Promise<void> {
   await db.delete(extensionCatalogSource).where(eq(extensionCatalogSource.url, url));
 }
 
+/** Raise it when a catalogue cached by an earlier release must not be used. */
+const CACHE_FORMAT = 2;
+
 /**
  * Names the sources a catalogue was built from, so a cached catalogue is used
  * only for the same sources: the mode, both default addresses and the
  * operator's addresses in order. Labels are display text and not part of it.
+ * A catalogue cached in another format counts as one of other sources.
  */
 export function sourcesKey(
   defaultSource: DefaultCatalogSource,
@@ -84,6 +88,7 @@ export function sourcesKey(
   return createHash("sha256")
     .update(
       canonicalJson({
+        format: CACHE_FORMAT,
         mode: defaultSource.mode,
         url: defaultSource.url,
         fallbackUrl: defaultSource.fallbackUrl,

@@ -32,6 +32,10 @@ export {
 } from "./report";
 export {
   dataExecutionDiagnostic,
+  dataJobMessage,
+  dataRefusalMessage,
+  MAX_DIAGNOSTIC_LINE_LENGTH,
+  normalizeDiagnosticLine,
   type PersonalDataContext,
   removeLinks,
   safeProcessDiagnostic,

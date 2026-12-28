@@ -12,7 +12,9 @@ For journeys with several stops or route preferences, [save a trip in Directions
 
 ## Lists and labels
 
-In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
+In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to see all its places on the map, add or remove places and write notes. In a note, **Enter** saves and **Shift+Enter** starts a new line. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
+
+In an open list, the overflow (⋮) menu of a place moves the place to another list, with its note, or removes it from this one.
 
 Choose **Add label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
@@ -36,9 +38,9 @@ Supported formats are:
 - **KML** and **KMZ** bookmarks, including every KML file inside a KMZ. Folders remain together in their document's list. A KML that only links to online data must be exported again without the **keep data up to date** option.
 - **GPX waypoints** (favourites). Tracks and routes are ignored. A GPX containing several waypoint groups becomes one list per group.
 - **GeoJSON Point features**, with names, descriptions, and addresses.
-- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. Coordinates are decimal degrees with a decimal point or a decimal comma. Rows without usable coordinates are left out, and the review shows how many. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
+- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. Coordinates are decimal degrees with a decimal point or a decimal comma. Rows without usable coordinates are left out, and the review shows how many. Save a table from a spreadsheet as **CSV UTF-8** where it is offered: a plain CSV can lose letters that Western European languages do not use. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
 
-In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
+In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Your Google account can use any language. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
 
 Files are read in your browser. To locate missing or approximate points, OpenMapX can send place names, addresses and nearby locations to the instance's geocoder. The importer does not contact Google directly. Review the saved source credits and location quality before confirming.
 
@@ -66,7 +68,9 @@ Open a list, press **Share** and choose the link type. **Live** and **Snapshot**
 - **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
 - **Invitation**: one person with an account on the same instance adds the list to their own. See [Share a list with another account](#share-a-list-with-another-account).
 
-Links can be given an optional expiry (Never, 1, 7, or 30 days), **reset** (the old URL stops working immediately and a new one is issued), or **deleted** at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
+The page behind a share link shows the places on a map and in a list. Choose a place in the list to see it on the map, or tap a point on the map to find it in the list. People with an account can press **Save a copy** to add the places to a new list of their own, which later changes to yours don't reach.
+
+Invitations expire after 7 days by default. Live and snapshot links default to **Never**. Before creating a link, you can choose **Never** or an expiry of 1, 7 or 30 days. You can **reset** a link to replace its URL immediately or **delete** it at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
@@ -78,7 +82,7 @@ Manage every link you've created under **Account settings → Shared links**.
 
 ### Share a list with another account
 
-1. Create an **Invitation** and send its link to the person. Each invitation works for one account, so create another one for the next person. An expiry ends an open invitation, not the access of someone who accepted it.
+1. Create an **Invitation** and send the link privately. The first person with an account on this instance who accepts the link and does not already have access gets the list. This includes anyone the link is forwarded to. Create a separate invitation for each person. Expiry closes an unused invitation. Anyone who accepted keeps their access.
 2. They open the link, sign in and choose **Add to my lists**. Anyone with the link sees the list's name and your account name.
 3. The list appears for them in **Saved → Lists** under **Shared with me**. They see its places and your later edits, but not your notes, and they cannot change it. Source restrictions apply as in a share link.
 

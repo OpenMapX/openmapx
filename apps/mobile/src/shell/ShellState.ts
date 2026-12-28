@@ -53,8 +53,3 @@ export const SHELL_ACTIONS: Record<ShellState["kind"], readonly ShellAction[]> =
 export function actionsFor(state: ShellState): readonly ShellAction[] {
   return SHELL_ACTIONS[state.kind];
 }
-
-/** Whether this state hides the WebView entirely rather than overlaying it. */
-export function isBlocking(state: ShellState): boolean {
-  return state.kind === "fatal-config";
-}

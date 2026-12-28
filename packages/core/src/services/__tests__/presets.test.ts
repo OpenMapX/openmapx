@@ -10,6 +10,7 @@ it("preserves CLI preset order and leaves root deduplication to selection", () =
     "otp",
     "postgis",
     "redis",
+    "redis-control",
     "osrm",
     "valhalla",
   ]);

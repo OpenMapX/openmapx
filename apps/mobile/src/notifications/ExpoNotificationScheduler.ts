@@ -1,10 +1,10 @@
-import * as Notifications from "expo-notifications";
-import { Platform } from "react-native";
 import type {
   NotificationScheduler,
   PendingNotification,
   ScheduledNotification,
-} from "./NotificationScheduler";
+} from "@openmapx/navigation-session";
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
 
 /**
  * `expo-notifications`, restricted to local scheduling.

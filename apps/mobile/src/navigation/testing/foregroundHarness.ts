@@ -1,9 +1,20 @@
 import {
+  type GroundNavigationSettings,
   MOBILE_PROTOCOL_MAX,
   type MobileNavigationSession,
   type WebToNativeMessage,
   webToNativeSchema,
 } from "@openmapx/core/navigation";
+import type {
+  ConnectivityDriver,
+  ConnectivityState,
+  NavigationCoordinator,
+  NotificationScheduler,
+  RawLocation,
+  ScheduledNotification,
+  SessionEnded,
+} from "@openmapx/navigation-session";
+import { FakeClock, groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import {
   createNavigationAudio,
   type NativeNavigationAudio,
@@ -15,7 +26,7 @@ import {
   releaseHeadlessComposition,
 } from "../../background/createHeadlessCoordinator";
 import type { AuxiliaryCommandHandler } from "../../bridge/answerCommand";
-import type { ConnectivityDriver, ConnectivityState } from "../../connectivity/ConnectivityDriver";
+import type { BridgePort } from "../../bridge/bridgePort";
 import { selectedConfig } from "../../instances/instances";
 import type { RecoveryEvent } from "../../lifecycle/NavigationRecoveryController";
 import { type AppActivity, withBackgroundSafeProfiles } from "../../location/backgroundSafeDriver";
@@ -25,24 +36,18 @@ import type {
   LocationProfile,
   StartOptions,
 } from "../../location/LocationDriver";
-import type { RawLocation } from "../../location/sanitiseFixes";
-import type {
-  NotificationScheduler,
-  ScheduledNotification,
-} from "../../notifications/NotificationScheduler";
 import type { PermissionUi } from "../../permissions/permissionController";
 import { type Database, prepareDatabase } from "../../storage/database";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
 import { nth } from "../../testing/nth";
-import { resetCoordinatorCache } from "../createCoordinator";
 import {
   createForegroundNavigation,
   type ForegroundDevice,
   type ForegroundNavigation,
 } from "../createForegroundNavigation";
 import { foregroundCoordinator } from "../foregroundCoordinator";
-import type { BridgePort, NavigationCoordinator, SessionEnded } from "../NavigationCoordinator";
+import { resetTripCore } from "../tripCore";
 
 /**
  * The shipped foreground navigation composition, running on a fake phone.
@@ -64,58 +69,6 @@ import type { BridgePort, NavigationCoordinator, SessionEnded } from "../Navigat
  * process held in memory and composes again over the same device, so a test can
  * observe what a killed and restarted app finds.
  */
-
-export const HARNESS_START_MS = 1_700_000_100_000;
-
-export class FakeClock {
-  private timers: Array<{ dueAtMs: number; callback: () => void }> = [];
-  /**
-   * Whether JavaScript timers fire as time passes. Android pauses them while
-   * the app is in the background, even with a foreground service running.
-   */
-  timersPaused = false;
-
-  constructor(private value: number = HARNESS_START_MS) {}
-
-  readonly now = (): number => this.value;
-
-  readonly schedule = (callback: () => void, delayMs: number): (() => void) => {
-    const timer = { dueAtMs: this.value + Math.max(0, delayMs), callback };
-    this.timers.push(timer);
-    return () => {
-      this.timers = this.timers.filter((entry) => entry !== timer);
-    };
-  };
-
-  /** A killed process takes its timers with it; the clock itself carries on. */
-  dropTimers(): void {
-    this.timers = [];
-  }
-
-  /** Timers that have not fired or been cancelled. */
-  get pendingTimers(): number {
-    return this.timers.length;
-  }
-
-  /**
-   * Moves time forward, firing each timer that falls due at its own instant and
-   * in due order. Work a timer queues still has to be awaited, as with a real one.
-   */
-  advance(ms: number): void {
-    const target = this.value + ms;
-    for (;;) {
-      if (this.timersPaused) break;
-      const next = this.timers
-        .filter((timer) => timer.dueAtMs <= target)
-        .sort((a, b) => a.dueAtMs - b.dueAtMs)[0];
-      if (!next) break;
-      this.timers = this.timers.filter((timer) => timer !== next);
-      this.value = Math.max(this.value, next.dueAtMs);
-      next.callback();
-    }
-    this.value = target;
-  }
-}
 
 /** The operating system's location service for this app. */
 export class FakeLocation implements LocationDriver {
@@ -324,6 +277,8 @@ export class FakeStorage {
 /** Whether the user can see the app, which the start flow and keep-awake ask. */
 export class FakeApp implements AppActivity {
   visible = true;
+  /** Whether a native screen lies over the page. */
+  covered = false;
   private listeners = new Set<() => void>();
 
   isActive(): boolean {
@@ -436,8 +391,6 @@ export function createFakePhone(options: { os?: "ios" | "android" } = {}): FakeP
 export interface SentMessage {
   type: string;
   payload: unknown;
-  sessionId?: string;
-  revision?: number;
   forMessageId?: string;
   channelNonce?: string;
 }
@@ -457,10 +410,12 @@ export interface ForegroundHarness {
   command(
     type: WebToNativeMessage["type"],
     payload?: unknown,
-    stamp?: { sessionId?: string; revision?: number; messageId?: string },
+    stamp?: { sessionId?: string; messageId?: string },
   ): Promise<SentMessage | null>;
   /** Prepares and starts a session the way the page does, failing loudly on refusal. */
   start(startPackage: unknown): Promise<{ sessionId: string; revision: number }>;
+  /** Has the running trip follow another route or itinerary instead of its present one. */
+  replace(startPackage: unknown): Promise<SentMessage | null>;
   /**
    * Delivers a batch as the background task does when the app is alive. A
    * stopped stream delivers nothing, so this reports whether it was delivered.
@@ -544,6 +499,13 @@ function killProcess(phone: FakePhone): void {
   releaseHeadlessComposition();
 }
 
+/** The id of the route or itinerary that a trip follows, as a replacement has to name it. */
+function followedPlan({ kind, payload }: MobileNavigationSession): string {
+  return kind === "ground"
+    ? payload.startPackage.routeId
+    : payload.startPackage.itineraryFingerprint;
+}
+
 let messageCounter = 0;
 
 /** Composes the shipped foreground navigation on a fake phone. */
@@ -551,7 +513,7 @@ export async function startForegroundHarness(
   options: HarnessOptions = {},
 ): Promise<ForegroundHarness> {
   // A new process: nothing composed before survives except the phone itself.
-  resetCoordinatorCache();
+  resetTripCore();
   return openForegroundHarness(options);
 }
 
@@ -580,6 +542,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     },
     permissionUi: phone.permissionScreens,
     isAppActive: () => phone.app.visible,
+    isPageCovered: () => phone.app.covered,
     auxiliary: options.auxiliary ?? (async () => null),
     onNavigatingChanged: (navigating) => navigatingReports.push(navigating),
     onSessionEnded: (ended) => sessionEnds.push(ended),
@@ -615,7 +578,6 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
         sentAtMs: phone.clock.now(),
         payload,
         ...(stamp.sessionId === undefined ? {} : { sessionId: stamp.sessionId }),
-        ...(stamp.revision === undefined ? {} : { revision: stamp.revision }),
       });
       await navigation.dispatch(command);
       await settle();
@@ -626,12 +588,21 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
       if (prepared?.type !== "session.prepared") {
         throw new Error(`prepare refused: ${JSON.stringify(prepared?.payload)}`);
       }
-      const { sessionId, revision } = prepared.payload as { sessionId: string; revision: number };
-      const started = await harness.command("session.start", {}, { sessionId, revision });
+      const { sessionId } = prepared.payload as { sessionId: string };
+      const started = await harness.command("session.start", {}, { sessionId });
       if (started?.type !== "session.started") {
         throw new Error(`start refused: ${JSON.stringify(started?.payload)}`);
       }
       return started.payload as { sessionId: string; revision: number };
+    },
+    async replace(startPackage) {
+      const trip = await harness.session();
+      if (!trip) throw new Error("no trip to replace");
+      return harness.command(
+        "session.replace",
+        { startPackage, replaces: followedPlan(trip) },
+        { sessionId: trip.sessionId },
+      );
     },
     async deliver(locations) {
       if (!phone.location.running) return false;
@@ -655,6 +626,8 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     settle,
     async elapse(ms) {
       phone.clock.advance(ms);
+      // Nor is what a timer starts.
+      await new Promise((resolve) => setImmediate(resolve));
       await settle();
     },
     async standStill(lngLat, ms) {
@@ -709,7 +682,7 @@ export interface HeadlessHarness {
 /** Composes the shipped headless navigation on a fake phone, as the background task does. */
 export async function startHeadlessHarness(options: HarnessOptions = {}): Promise<HeadlessHarness> {
   const phone = options.phone ?? createFakePhone();
-  resetCoordinatorCache();
+  resetTripCore();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     writable: true,
@@ -789,13 +762,7 @@ export function straightRoutePoint(index: number): readonly [number, number] {
   return nth(STRAIGHT_ROUTE, index);
 }
 
-export function groundStartPackage(
-  settings: Partial<{
-    voiceEnabled: boolean;
-    keepScreenOn: boolean;
-    voiceTiming: "early" | "normal" | "late";
-  }> = {},
-) {
+export function groundStartPackage(settings: Partial<GroundNavigationSettings> = {}) {
   const destination = straightRoutePoint(-1);
   return {
     kind: "ground" as const,
@@ -830,12 +797,7 @@ export function groundStartPackage(
     routeOptions: {},
     locale: "en" as const,
     units: "metric" as const,
-    settings: {
-      voiceEnabled: true,
-      keepScreenOn: true,
-      voiceTiming: "normal" as const,
-      ...settings,
-    },
+    settings: groundSettingsFixture(settings),
   };
 }
 

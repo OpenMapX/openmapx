@@ -3,7 +3,6 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import {
-  isTimedGroundMode,
   selectedRouteIndex,
   timeZoneAt,
   useDirectionsStore,
@@ -24,7 +23,6 @@ import { TripScheduleCard } from "@/components/panels/directions/TripScheduleCar
 import { useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { downloadFile } from "@/lib/downloadFile";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { type RouteRecoveryActions, RouteResultStates } from "./RouteResultStates";
@@ -259,7 +257,6 @@ function GroundRouteDetailsBody({
   onBack: () => void;
 }) {
   const t = useTranslations("directions");
-  const { isInstalledShell } = useMobileRuntime();
   const { canStart, start, starting, startError } = useGroundRouteStart({
     route,
     waypoints,
@@ -283,7 +280,7 @@ function GroundRouteDetailsBody({
         ),
       },
     );
-    downloadFile(new Blob([gpx], { type: EXPORT_CONTENT_TYPE.gpx }), `${name}.gpx`);
+    void downloadFile(new Blob([gpx], { type: EXPORT_CONTENT_TYPE.gpx }), `${name}.gpx`);
   };
 
   return (
@@ -300,8 +297,7 @@ function GroundRouteDetailsBody({
       onStart={canStart && canStartGroundNavigation(mode) ? () => void start() : undefined}
       startDisabled={starting}
       startError={startError}
-      // The phone app's web view has no downloads.
-      onExportGpx={isInstalledShell ? undefined : exportGpx}
+      onExportGpx={exportGpx}
     />
   );
 }

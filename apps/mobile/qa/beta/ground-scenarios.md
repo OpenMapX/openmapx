@@ -39,6 +39,7 @@ confirm their integration with the installed candidate:
 | D-6 | Arrival at destination                          | One arrival cue, tracking stops promptly, storage cleaned                              | unverified |
 | D-7 | 60-minute journey, battery and thermal recorded | Numbers recorded, not judged; a regression threshold comes later                       | unverified |
 | D-8 | Phone in a pocket, screen off, whole journey    | Record delivery gaps and audible cues against the agreed beta budget                   | unverified |
+| D-9 | Two minutes at a red light, app open            | Position stays put; the turn is announced only after moving off                        | unverified |
 
 ## Walking, cycling, motorcycle
 

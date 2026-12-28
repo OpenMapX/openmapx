@@ -331,10 +331,6 @@ function dedupe(ids: string[]): string[] {
   return ordered;
 }
 
-function compareBuildOrder(a: string, b: string): number {
-  return compareServiceBuildOrder(a, b);
-}
-
 function validateBuildCommand(service: LoadedService): string {
   const buildCommand = service.manifest.buildCommand;
   if (!buildCommand) {
@@ -380,7 +376,7 @@ function planServiceBuildsWithRegistry(
               tileserverBasemapMode(process.env) !== "openfreemap",
           )
           .map((service) => service.manifest.id)
-          .sort(compareBuildOrder)
+          .sort(compareServiceBuildOrder)
       : dedupe(opts.serviceIds ?? []);
 
   return ids.map((id) => {

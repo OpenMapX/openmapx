@@ -24,7 +24,7 @@ describe("independent map grants", () => {
       expect(env).toMatchObject({
         basemapProvider: "selfhosted",
         mapStyleUrl: "/tiles",
-        basemapUnavailable: true,
+        basemapUnavailable: "unconfigured",
       });
       expect(JSON.stringify(env)).not.toContain("secret");
     },
@@ -140,13 +140,10 @@ describe("independent map grants", () => {
         ...config,
       };
       const withdrawn = withdrawHostedSources(buildClientEnv(config, {}));
-      expect(JSON.parse(JSON.stringify(withdrawn))).toEqual(
-        JSON.parse(
-          JSON.stringify(
-            buildClientEnv({ ...rest, onlineVectors: false, localQueriesOnly: true }, {}),
-          ),
-        ),
-      );
+      const omitted = buildClientEnv({ ...rest, onlineVectors: false, localQueriesOnly: true }, {});
+      // Only the reason differs: the base map was set up.
+      if (omitted.basemapUnavailable) omitted.basemapUnavailable = "unconfirmed";
+      expect(JSON.parse(JSON.stringify(withdrawn))).toEqual(JSON.parse(JSON.stringify(omitted)));
       expect(withdrawHostedSources(withdrawn)).toEqual(withdrawn);
     }
   });

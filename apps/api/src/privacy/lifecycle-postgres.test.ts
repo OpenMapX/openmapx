@@ -15,6 +15,7 @@ import { createMigratedPostgresFixture } from "../test/postgres-fixture.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { runPrivacyDatabaseCleanup } from "./cleanup.js";
 import { schedulePrivacyDeadlineReminders } from "./deadline-reminders.js";
+import { dispatchPrivacyNotifications } from "./notifications.js";
 import { preservationAllowsDeletion } from "./preservation.js";
 import { PrivacyRequestService } from "./request-service.js";
 
@@ -87,6 +88,7 @@ suite("privacy request lifecycle on PostgreSQL", () => {
 
   async function resolveAll(requestId: string) {
     for (const task of await tasks(requestId)) {
+      if (task.status !== "open") continue;
       const current = await service().getById(requestId);
       await service().resolveTask({
         requestId,
@@ -94,7 +96,7 @@ suite("privacy request lifecycle on PostgreSQL", () => {
         version: current.version,
         reasonCode: "checked-outside-openmapx",
         actorId: ADMINS[0],
-        idempotencyKey: `resolve-${task.id}`,
+        idempotencyKey: `resolve-${task.id}-${current.version}`,
       });
     }
   }
@@ -851,6 +853,133 @@ suite("privacy request lifecycle on PostgreSQL", () => {
     expect(
       (await notifications(request.id)).filter((row) => row.template === "admin_deadline"),
     ).toHaveLength(2 * ADMINS.length);
+  });
+
+  describe("a case reopened by an export that finished after its completion", () => {
+    const deliver = async (send: (mail: { to: string }) => Promise<unknown>) => {
+      const sent: string[] = [];
+      await dispatchPrivacyNotifications({
+        database: fixture.db,
+        now: () => now,
+        send: async (mail) => {
+          await send(mail);
+          sent.push(mail.to);
+        },
+      });
+      return sent.sort();
+    };
+    const complete = async (id: string) => {
+      const { version } = await service().getById(id);
+      return service().recordDecision({
+        requestId: id,
+        version,
+        decision: "completed",
+        reasonCode: "data-provided",
+        actorId: ADMINS[0],
+        idempotencyKey: `complete-${id}-${version}`,
+      });
+    };
+    const reopen = (id: string) =>
+      service().recordExtensionsLeftOut(id, [
+        { integrationId: "acme-tracker", warningCode: "extension-handler-failed" },
+      ]);
+    const unavailable = async () => {
+      throw new Error("mail server unavailable");
+    };
+    const pass = (minutes: number) => {
+      now = new Date(now.getTime() + minutes * 60_000);
+    };
+
+    async function onlyCase() {
+      await fixture.db.delete(dataSubjectRequest);
+      const userId = await subject();
+      const request = await service().create({
+        userId,
+        kind: "access",
+        channel: "self_service",
+        locale: "en",
+        timeZone: "UTC",
+      });
+      await resolveAll(request.id);
+      await fixture.db.delete(dataSubjectRequestNotification);
+      return { userId, request };
+    }
+
+    it("still reminds the administrators whom no reminder had reached", async () => {
+      const { request } = await onlyCase();
+      now = new Date(request.dueAt.getTime() - 24 * 3_600_000);
+      const remind = () => schedulePrivacyDeadlineReminders({ database: fixture.db, now });
+      await remind();
+      expect(
+        await deliver(async ({ to }) => {
+          if (to.startsWith(ADMINS[1])) await unavailable();
+        }),
+      ).toEqual([`${ADMINS[0]}@example.test`]);
+
+      await complete(request.id);
+      pass(10);
+      expect(await deliver(async () => {})).not.toContain(`${ADMINS[1]}@example.test`);
+      await reopen(request.id);
+      pass(10);
+      await remind();
+
+      expect(await deliver(async () => {})).toEqual([`${ADMINS[1]}@example.test`]);
+      await remind();
+      expect(await deliver(async () => {})).toEqual([]);
+    });
+
+    it.each([
+      ["in the same millisecond", 0],
+      ["a minute later", 1],
+    ])("sends only the message about its last completion when reopened %s", async (_, minutes) => {
+      const { userId, request } = await onlyCase();
+      for (let round = 0; round < 2; round += 1) {
+        await complete(request.id);
+        pass(minutes);
+        await reopen(request.id);
+        expect(await deliver(async () => {})).toEqual([]);
+        await resolveAll(request.id);
+      }
+      await complete(request.id);
+
+      expect(await deliver(async () => {})).toEqual([`${userId}@example.test`]);
+    });
+
+    it.each([
+      ["in the same millisecond", 0],
+      ["a minute later", 1],
+    ])("does not repeat a message whose sending failed when reopened %s", async (_, minutes) => {
+      const { request } = await onlyCase();
+      await complete(request.id);
+      pass(minutes);
+      expect(
+        await deliver(async () => {
+          await reopen(request.id);
+          await unavailable();
+        }),
+      ).toEqual([]);
+      pass(10);
+
+      expect(await deliver(async () => {})).toEqual([]);
+    });
+
+    it("records the reopening after the completion it had to wait for", async () => {
+      const { request } = await onlyCase();
+      const transact = fixture.db.transaction.bind(fixture.db);
+      const spy = vi.spyOn(fixture.db, "transaction").mockImplementationOnce(async (run) => {
+        pass(1);
+        await complete(request.id);
+        return transact(run);
+      });
+      await reopen(request.id);
+      spy.mockRestore();
+
+      expect(
+        (await events(request.id))
+          .filter(({ eventType }) => eventType === "status_changed")
+          .map(({ payload }) => payload.to),
+      ).toEqual(["in_progress", "completed", "in_progress"]);
+    });
   });
 
   it("purges closed cases after the case retention while an active sibling keeps them", async () => {

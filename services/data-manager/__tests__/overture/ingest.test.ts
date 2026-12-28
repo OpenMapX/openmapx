@@ -1,5 +1,11 @@
 import type postgres from "postgres";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
+import {
+  namedDatabaseUrl,
+  withDataExecutionScope,
+  workerDatabaseUrl,
+} from "../../src/jobs/execution/worker-scope.js";
 import {
   buildOvertureIngestSql,
   validateOvertureContributors,
@@ -46,6 +52,30 @@ describe("Overture staged-release contributor validation", () => {
     await expect(validateOvertureContributors(sql, "overture_places__staging")).rejects.toThrow(
       /unsupported contributor dataset\(s\): Unattributed New Dataset/,
     );
+  });
+});
+
+describe("workerDatabaseUrl", () => {
+  const url = "postgresql://postgres:s%40cret@postgis:5432/openmapx?sslmode=disable";
+
+  it("names the sessions a tool opens after the job, so that they end with it", async () => {
+    const executionId = "00000000-0000-4000-8000-000000000001";
+    const context = { execution: { executionId } } as unknown as DataExecutionContext;
+    await withDataExecutionScope(context, async () => {
+      expect(workerDatabaseUrl(url)).toBe(
+        `${url}&application_name=openmapx-data-worker-${executionId}`,
+      );
+    });
+  });
+
+  it("replaces a name the address brings along and keeps its other parameters", () => {
+    expect(
+      namedDatabaseUrl("postgresql://a,b/db?application_name=mine&options=-c%20jit=off", "job"),
+    ).toBe("postgresql://a,b/db?application_name=job&options=-c%20jit%3Doff");
+  });
+
+  it("leaves the address of a tool outside a job alone", () => {
+    expect(workerDatabaseUrl(url)).toBe(url);
   });
 });
 

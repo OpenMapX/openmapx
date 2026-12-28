@@ -411,6 +411,25 @@ integration("PostgreSQL offline-package accounting", () => {
     },
   );
 
+  it("drops an artifact whose last request is stale, unless somebody asks for it again", async () => {
+    const store = new PostgresOfflinePackageAccountingStore(sql);
+    const [first, second] = [record(1), record(2)];
+    for (const item of [first, second]) {
+      await store.admit(principal, item, artifactOptions);
+      await store.claim(item.jobId, "worker", 1, 60_000);
+      await publish(store, item.jobId, "worker", packageManifest(item));
+    }
+    await store.admit(principal, { ...first, createdAtMs: 100 }, artifactOptions);
+    const storage = { ...artifactOptions, remove: async (id: string) => artifacts.delete(id) };
+    const remove = (item: OfflinePackageJobRecord, staleBeforeMs?: number) =>
+      store.removeUnreferencedArtifact(item.packageId as string, storage, staleBeforeMs);
+    expect(await remove(second)).toEqual({ status: "retained" });
+    expect(await remove(first, 50)).toEqual({ status: "retained" });
+    expect(await remove(second, 50)).toEqual({ status: "removed" });
+    expect((await store.getOwnedJob(principal, second.jobId))?.status).toBe("expired");
+    expect(await store.retainedUsage(principal)).toMatchObject({ references: 1 });
+  });
+
   it("restores an existing owner's evicted reference while shared bytes remain", async () => {
     const store = new PostgresOfflinePackageAccountingStore(sql, { maxRetainedReferences: 1 });
     const first = record(1);

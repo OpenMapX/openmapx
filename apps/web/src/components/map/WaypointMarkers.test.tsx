@@ -4,6 +4,7 @@ import type { LngLat } from "@openmapx/core";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
+import { showGroundTrip } from "@/test/trips";
 
 interface FakeMarkerShape {
   element: HTMLElement;
@@ -256,22 +257,16 @@ describe("WaypointMarkers", () => {
     const [start, stop, end] = [A, B, D].map(([lng, lat]) => ({ lng, lat }));
     assert(start && stop && end);
     act(() =>
-      useNavigationStore
-        .getState()
-        .startGroundNavigation(
-          { mode: "driving", distance: 1, duration: 1, geometry: [A, B, D], legs: [], steps: [] },
-          "driving",
-          [A, B, D],
-          [],
-          undefined,
-          { journey: { version: 2, mode: "driving", waypoints: [start, stop, end] } },
-        ),
+      showGroundTrip(
+        { mode: "driving", distance: 1, duration: 1, geometry: [A, B, D], legs: [], steps: [] },
+        { journey: { version: 2, mode: "driving", waypoints: [start, stop, end] } },
+      ),
     );
     await waitFor(() => expect(live()).toHaveLength(3));
     expect(markerAt(B).element.textContent).toBe("1");
     expect(live().map((marker) => marker.draggable)).toEqual([false, false, false]);
 
-    act(() => useNavigationStore.getState().stopNavigation());
+    act(() => useNavigationStore.getState().clearTrip());
     await waitFor(() => expect(live()).toHaveLength(2));
     expect(live().map((marker) => marker.draggable)).toEqual([true, true]);
   });

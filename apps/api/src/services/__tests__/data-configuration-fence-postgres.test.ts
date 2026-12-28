@@ -298,11 +298,10 @@ describe.skipIf(
           overtureConflationRetryCronExpression: "disabled",
           runStalenessCheck: async () => {},
         });
-        try {
-          await cron.runSyncNow();
-        } finally {
-          cron.stop();
-        }
+        // The scheduled sync is refused as well and waits until Data Manager stops.
+        const sync = cron.runSyncNow();
+        cron.stop();
+        await sync;
         expect(dataEffects).toBe(0);
         expect(
           await sql`SELECT id,metadata,status,finished_at FROM data_manager.job ORDER BY id`,

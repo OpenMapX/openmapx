@@ -2,12 +2,14 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { OfflineMapPackageManifest, OfflinePackageCompatibility } from "@openmapx/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NativeCommandError } from "../mobile/bridgeClient";
 import type { OfflinePackageApi } from "./packageApi";
 import { createOfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import {
   downloadOfflinePackage,
   hasActiveOfflinePackageDownload,
   OFFLINE_PACKAGE_CHANGED_EVENT,
+  offlineErrorCode,
 } from "./packageDownload";
 import type { OfflinePackageResolver } from "./packageResolver";
 import { createOfflinePackageResolver } from "./packageResolver";
@@ -327,28 +329,35 @@ describe("downloadOfflinePackage", () => {
     expect((await storage.get(packageId))?.lastError?.code).toBe("QUOTA");
   });
 
-  it("repairs evicted glyph assets without downloading a valid ready archive again", async () => {
-    const bytes = new TextEncoder().encode("abcdef");
-    const current = manifest(bytes);
-    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
-    const storage = new MemoryOfflinePackageStorage();
-    await downloadOfflinePackage(api, storage, current);
-    let validationAttempts = 0;
-    const validateStyles = async (): Promise<void> => {
-      validationAttempts += 1;
-      if (validationAttempts === 1) throw new Error("glyph cache missing");
-    };
+  it.each([
+    ["OFFLINE_ASSETS_UNAVAILABLE", new Error("glyph cache missing")],
+    ["OFFLINE_ASSETS_QUOTA", new DOMException("glyph cache is full", "QuotaExceededError")],
+  ])(
+    "repairs glyph assets after %s without downloading a valid ready archive again",
+    async (code, reason) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+      const storage = new MemoryOfflinePackageStorage();
+      await downloadOfflinePackage(api, storage, current);
+      let validationAttempts = 0;
+      const validateStyles = async (): Promise<void> => {
+        validationAttempts += 1;
+        if (validationAttempts === 1) throw reason;
+      };
 
-    const error = await failure(() =>
-      downloadOfflinePackage(api, storage, current, { validateStyles }),
-    );
-    expect(error.message).toContain("glyph cache missing");
-    expect((await storage.get(packageId))?.lastError?.code).toBe("OFFLINE_ASSETS_UNAVAILABLE");
+      const error = await failure(() =>
+        downloadOfflinePackage(api, storage, current, { validateStyles }),
+      );
+      expect(error.message).toContain(reason.message);
+      expect(offlineErrorCode(error)).toBe(code);
+      expect((await storage.get(packageId))?.lastError?.code).toBe(code);
 
-    const repaired = await downloadOfflinePackage(api, storage, current, { validateStyles });
-    expect(repaired.status).toBe("ready");
-    expect(api.openArchive).toHaveBeenCalledTimes(1);
-  });
+      const repaired = await downloadOfflinePackage(api, storage, current, { validateStyles });
+      expect(repaired.status).toBe("ready");
+      expect(api.openArchive).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("shares one same-package download and keeps active state until it settles", async () => {
     const bytes = new TextEncoder().encode("abcdef");
@@ -524,4 +533,8 @@ describe("downloadOfflinePackage", () => {
 
     expect(changes.events).toEqual([]);
   });
+});
+
+it("keeps the reason when the phone app holds as many areas as it can", () => {
+  expect(offlineErrorCode(new NativeCommandError("archive-limit"))).toBe("ARCHIVE_LIMIT");
 });

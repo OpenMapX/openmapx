@@ -2,7 +2,11 @@ import type { HostIntegrationContext, TransitProvider } from "@openmapx/integrat
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  DEFAULT_DYNAMIC_REGISTRY_HYDRATION_WAIT_MS,
+  trackDynamicRegistryHydration,
+} from "../../transit-dynamic-registry/readiness.js";
 import { setup } from "../index.js";
 
 type Handler = (
@@ -80,7 +84,13 @@ function routes(
     getProviderOrder: () => [],
     getIntegrationsByDomain: (domain: string) =>
       domain === "transit"
-        ? [{ manifest: { dataSources: [] }, providers: new Map([["transit", providers]]) }]
+        ? [
+            {
+              id: "transit-dynamic-registry",
+              manifest: { dataSources: [] },
+              providers: new Map([["transit", providers]]),
+            },
+          ]
         : [],
     registerSearchSuggestionProvider: () => {},
     registerRoute: (method: string, path: string, handler: Handler) => {
@@ -164,6 +174,27 @@ describe("transit place response caching", () => {
     expect(captureWriter).toHaveBeenCalled();
     expect(res.body).toMatchObject({ freshness: { isPartial: true } });
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it("keeps stops for a minute only while the regional sources are still loading", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    onTestFinished(trackDynamicRegistryHydration(new Promise(() => {})));
+    const set = vi.fn(async () => {});
+    const res = reply();
+    const answered = routes([answering()], { set }).get("GET /stops/near-place")?.(
+      { query: place, params: {} },
+      res,
+    );
+    await vi.advanceTimersByTimeAsync(DEFAULT_DYNAMIC_REGISTRY_HYDRATION_WAIT_MS);
+    await answered;
+
+    expect(res.body).toMatchObject({
+      data: [{ id: "a:central" }],
+      freshness: { isPartial: true },
+    });
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(set).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.anything(), 60);
   });
 
   it("sets no cacheable header when the lookup fails", async () => {

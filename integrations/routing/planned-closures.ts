@@ -29,17 +29,25 @@ import { clearOfEndpoints } from "./local-access.js";
  * closed carriageway with the direction closed there, which the engine
  * applies to that direction alone. Only closures the returned route actually
  * travels are excluded, then the route is planned again, so a long trip
- * spends its exclusion budget on the closures in its way.
+ * spends its exclusion budget on the closures in its way. Every route is
+ * checked for the times and roads of its own: a detour changes both.
  */
 
 type PlannedClosure = PlannedTrafficClosures["closures"][number];
 type Sample = PlannedClosure["samples"][number];
+type Box = [number, number, number, number];
 
 /** A route vertex this near a sample, heading within `ON_ROUTE_HEADING_DEG` of it, travels the closure. */
 const ON_ROUTE_DISTANCE_M = 12;
 const ON_ROUTE_HEADING_DEG = 45;
-/** Planning again stops after this many rounds; a route still on a closure then says so. */
-export const MAX_PLANNED_CLOSURE_ROUNDS = 3;
+/** A route is planned again at most this often; one still on a closure then says so. */
+export const MAX_ROUTE_CLOSURE_PLANS = 3;
+/** And a trip with several parts at most this often. */
+export const MAX_TRIP_CLOSURE_PLANS = 6;
+/** One read of the closures may take this long. */
+const CLOSURE_READ_TIMEOUT_MS = 2_000;
+/** All reads and further plans of one trip take this long together; none starts after that. */
+const TRIP_CLOSURE_MS = 10_000;
 /**
  * Directed points one request may carry: the engine accepts 50 exclusion
  * points in all, and these must never be dropped, so a margin stays for the
@@ -47,51 +55,102 @@ export const MAX_PLANNED_CLOSURE_ROUNDS = 3;
  */
 export const MAX_DIRECTED_EXCLUSIONS = 40;
 /**
- * A sample this near an end of the trip is never excluded: the engine
- * excludes the whole edge under a point, and the end's own edge excluded
- * leaves the trip without a start or destination.
+ * A sample this near a waypoint is never excluded: the engine excludes the
+ * whole edge under a point, and the waypoint's own edge excluded leaves a leg
+ * without a start or end.
  */
 const END_CLEARANCE_M = 150;
 /** The box asked about grows by this much around the routes, in degrees. */
 const BOX_MARGIN_DEG = 0.02;
 
-/** The bound closures in force at `at` within `bbox`, or null when the evidence is unavailable. */
-export async function readPlannedClosures(
+/** A route, or one leg of it. */
+type Path = Pick<Route, "geometry">;
+
+/** The paths driven from, or reached at, one instant. Closures are checked for that moment, not for the whole drive. */
+export interface TravelledPart {
+  paths: readonly Path[];
+  at: Date;
+}
+
+/** What one trip has read about closures, and what it may still spend on them. */
+export interface TripClosures {
+  /** Further plans. */
+  plans: number;
+  /** Time for further reads and plans. */
+  budgetMs: number;
+  /** The closures did not answer: the rest of the trip does not wait for them. */
+  outage: boolean;
+  answers: { box: Box; at: number; planned: PlannedTrafficClosures }[];
+}
+
+export const tripClosures = (plans = MAX_TRIP_CLOSURE_PLANS): TripClosures => ({
+  plans,
+  budgetMs: TRIP_CLOSURE_MS,
+  outage: false,
+  answers: [],
+});
+
+/** The bound closures in force around a part of the trip, or null when they are unknown. */
+async function readPlannedClosures(
   ctx: IntegrationContext,
-  bbox: readonly [number, number, number, number],
-  at: Date,
+  trip: TripClosures,
+  { paths, at }: TravelledPart,
 ): Promise<PlannedTrafficClosures | null> {
+  const box = routesBox(paths);
+  // A detour well inside an area already asked about needs no new question.
+  const near = routesBox(paths, BOX_MARGIN_DEG / 2);
+  if (!box || !near) return null;
+  const known = trip.answers.find(
+    (answer) =>
+      answer.at === at.getTime() &&
+      answer.box[0] <= near[0] &&
+      answer.box[1] <= near[1] &&
+      answer.box[2] >= near[2] &&
+      answer.box[3] >= near[3] &&
+      Date.parse(answer.planned.validUntil) > Date.now(),
+  );
+  if (known) return known.planned;
+  const operation = dataManagerOperations.getPlannedTrafficClosures;
+  const [west, south, east, north] = box;
+  const query = { west, south, east, north, at: at.toISOString() };
+  // A part too wide for one question stays unchecked. That is no outage.
+  if (!operation.request.query.safeParse(query).success) return null;
+  if (trip.outage || trip.budgetMs <= 0) return null;
   try {
     const token = readDataManagerToken();
-    if (!token) return null;
+    if (!token) throw new Error("No data manager token");
     const base = validateDataManagerBaseUrl(
       ctx.getRequiredService("data-manager")?.url ??
         envString("DATA_MANAGER_URL", "http://localhost:4000"),
     );
-    const [west, south, east, north] = bbox;
-    const url = getGetPlannedTrafficClosuresUrl({ west, south, east, north, at: at.toISOString() });
-    const response = await ctx.http.get<unknown>(`${base}${url}`, {
-      timeoutMs: 2_000,
-      maxResponseBytes: 4 * 1024 * 1024,
-      cache: { ttl: 0 },
-      headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache" },
-    });
-    return dataManagerOperations.getPlannedTrafficClosures.responses[200].schema.parse(response);
+    const response = await ctx.http.get<unknown>(
+      `${base}${getGetPlannedTrafficClosuresUrl(query)}`,
+      {
+        timeoutMs: Math.min(CLOSURE_READ_TIMEOUT_MS, Math.ceil(trip.budgetMs)),
+        maxResponseBytes: 4 * 1024 * 1024,
+        cache: { ttl: 0 },
+        headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache" },
+      },
+    );
+    const planned = operation.responses[200].schema.parse(response);
+    trip.answers.push({ box, at: at.getTime(), planned });
+    return planned;
   } catch (err) {
     ctx.log.warn("[routing] planned closures unavailable", err as Error);
+    trip.outage = true;
     return null;
   }
 }
 
-/** The box around every route's geometry, grown by a margin; null without geometry. */
-export function routesBox(routes: readonly Route[]): [number, number, number, number] | null {
-  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+/** The box around every route's geometry, grown by `margin` degrees; null without geometry. */
+export function routesBox(routes: readonly Path[], margin = BOX_MARGIN_DEG): Box | null {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const route of routes) {
     for (const [lon, lat] of route.geometry) {
-      box[0] = Math.min(box[0], lon - BOX_MARGIN_DEG);
-      box[1] = Math.min(box[1], lat - BOX_MARGIN_DEG);
-      box[2] = Math.max(box[2], lon + BOX_MARGIN_DEG);
-      box[3] = Math.max(box[3], lat + BOX_MARGIN_DEG);
+      box[0] = Math.min(box[0], lon - margin);
+      box[1] = Math.min(box[1], lat - margin);
+      box[2] = Math.max(box[2], lon + margin);
+      box[3] = Math.max(box[3], lat + margin);
     }
   }
   return Number.isFinite(box[0]) ? box : null;
@@ -161,10 +220,11 @@ function travels(
  * samples it passed: those are where an exclusion would stop it.
  */
 export function closuresOnRoutes(
-  routes: readonly Route[],
+  routes: readonly Path[],
   closures: readonly PlannedClosure[],
 ): Map<string, Sample[]> {
   const hits = new Map<string, Sample[]>();
+  if (closures.length === 0) return hits;
   for (const route of routes) {
     const cells = segmentIndex(route.geometry);
     for (const closure of closures) {
@@ -180,8 +240,8 @@ export function closuresOnRoutes(
 
 /**
  * Whether a closure may be excluded for this trip. A road open to local
- * access stays open where an end of the route lies on it: excluding it would
- * cut the trip's own start or destination off.
+ * access stays open where an end of the trip lies on it: excluding it would
+ * cut the trip's own start or destination off. A stop on it is no such end.
  */
 function excludable(closure: PlannedClosure, waypoints: readonly LngLat[]): boolean {
   if (!closure.localAccess) return true;
@@ -191,87 +251,40 @@ function excludable(closure: PlannedClosure, waypoints: readonly LngLat[]): bool
   );
 }
 
-/** The first and last waypoints: the ends a trip must keep reachable. */
-function tripEnds(waypoints: readonly LngLat[]): LngLat[] {
-  const first = waypoints[0];
-  const last = waypoints[waypoints.length - 1];
-  return [first, last].filter((p): p is LngLat => p !== undefined);
-}
+/** An exclusion's place and direction: the way back passes the same points the other way. */
+const exclusionKey = ({ point: [lon, lat], heading }: DirectedExclusion) =>
+  `${lon},${lat},${heading}`;
 
-export interface PlannedClosureOutcome<T> {
-  result: T;
-  /** Closures a route travelled that later rounds excluded. */
-  excluded: string[];
-  /** Closures the final routes still travel. */
-  onRoute: string[];
-}
+const earliest = (instants: (string | null)[]): string | null =>
+  instants.filter((instant) => instant !== null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ??
+  null;
 
-/**
- * Plans again around the closures the routes of `first` travel, adding the
- * samples each route passed as directed exclusions, for up to
- * `MAX_PLANNED_CLOSURE_ROUNDS` more plans. Exclusions accumulate across
- * rounds; a closure entered past an excluded point is met again and excluded
- * there too. Stops at the directed-exclusion budget, keeping the last result.
- * A plan the exclusions leave impossible (the engine finds no path) keeps the
- * previous result, which still travels the closure and is reported so.
- */
-export async function routeAroundPlannedClosures<T extends { routes: Route[] }>(input: {
-  first: T;
-  closures: readonly PlannedClosure[];
-  waypoints: readonly LngLat[];
-  options: RoutingOptions;
-  plan: (options: RoutingOptions) => Promise<T>;
-}): Promise<PlannedClosureOutcome<T>> {
-  const byId = new Map(input.closures.map((c) => [c.id, c]));
-  const ends = tripEnds(input.waypoints);
-  const directed: DirectedExclusion[] = [...(input.options.directedExclusions ?? [])];
-  const excluded = new Set<string>();
-  let result = input.first;
-  let hits = closuresOnRoutes(result.routes, input.closures);
-  for (let round = 0; round < MAX_PLANNED_CLOSURE_ROUNDS && hits.size > 0; round++) {
-    const added: DirectedExclusion[] = [];
-    for (const [id, samples] of hits) {
-      const closure = byId.get(id);
-      if (!closure || !excludable(closure, input.waypoints)) continue;
-      for (const s of samples) {
-        if (directed.some((d) => d.point[0] === s.lon && d.point[1] === s.lat)) continue;
-        if (ends.some((end) => haversineDistance(end, [s.lon, s.lat]) < END_CLEARANCE_M)) continue;
-        added.push({ point: [s.lon, s.lat], heading: s.heading });
-      }
-      excluded.add(id);
-    }
-    if (added.length === 0 || directed.length + added.length > MAX_DIRECTED_EXCLUSIONS) break;
-    let next: T;
-    try {
-      next = await input.plan({ ...input.options, directedExclusions: [...directed, ...added] });
-    } catch {
-      break;
-    }
-    // No route around the closures: keep the route that travels them and say so.
-    if (next.routes.length === 0) break;
-    directed.push(...added);
-    result = next;
-    hits = closuresOnRoutes(result.routes, input.closures);
-  }
-  // A local-access road an end lies on is the trip's own way in or out.
-  const onRoute = [...hits.keys()].filter((id) => {
-    const closure = byId.get(id);
-    return closure !== undefined && excludable(closure, input.waypoints);
-  });
-  return { result, excluded: [...excluded].filter((id) => !hits.has(id)), onRoute };
+/** What the check of a route's planned closures came to. */
+export interface PlannedClosureOutcome {
+  /** Shadow evidence is logged, never excluded. */
+  shadow: boolean;
+  /** Closures an earlier route travelled and this one does not, as far as it was checked. */
+  avoided: number;
+  /** Closures the route still travels. */
+  onRoute: number;
+  /** Closures in force without a place on the road network. */
+  unrepresentable: number;
+  /** Whether the closures around every part of the route were known. */
+  complete: boolean;
+  /** When the evidence lapses; null without any. */
+  validUntil: string | null;
 }
 
 /**
- * The route impact once planned closures have been weighed: a route still
- * travelling one is `limited`; a failed read says so; otherwise the reasons
- * record that the closures in force then were routed around.
+ * The route impact once planned closures have been weighed, by one outcome for
+ * each route the trip was planned in: a trip still travelling a closure is
+ * `limited`; a check that failed for a part of the trip, or whose evidence has
+ * lapsed, says so; otherwise the reasons record that the closures in force then
+ * were routed around.
  */
 export function plannedClosureImpact(
   impact: RoadConditionRouteImpact | undefined,
-  outcome:
-    | { kind: "unavailable" }
-    | { kind: "shadow"; onRoute: number }
-    | { kind: "applied"; excluded: number; onRoute: number; unrepresentable: number },
+  ...outcomes: PlannedClosureOutcome[]
 ): RoadConditionRouteImpact {
   const base: RoadConditionRouteImpact = impact ?? {
     availability: "unsupported",
@@ -280,64 +293,145 @@ export function plannedClosureImpact(
     reasons: [],
   };
   const reasons = new Set(base.reasons);
-  let availability = base.availability;
-  if (outcome.kind === "unavailable") {
-    reasons.add("planned_closures_unavailable");
-  } else if (outcome.kind === "shadow") {
-    if (outcome.onRoute > 0) reasons.add("planned_closures_shadow");
-  } else {
-    if (outcome.excluded > 0) reasons.add("planned_closures_avoided");
-    if (outcome.unrepresentable > 0) reasons.add("planned_closures_unrepresentable");
-    if (outcome.onRoute > 0) {
+  let { availability, validUntil } = base;
+  const lapses = earliest(outcomes.map((outcome) => outcome.validUntil));
+  const until = lapses === null ? Infinity : Date.parse(lapses);
+  const checked = outcomes.every(({ complete }) => complete) && until > Date.now();
+  if (!checked) reasons.add("planned_closures_unavailable");
+  // A claim to be current holds no longer than the evidence behind it.
+  if (availability === "current" && validUntil && until < Date.parse(validUntil))
+    validUntil = lapses;
+  for (const { shadow, avoided, unrepresentable, onRoute } of outcomes) {
+    if (shadow) {
+      if (onRoute > 0) reasons.add("planned_closures_shadow");
+      continue;
+    }
+    if (avoided > 0 && checked) reasons.add("planned_closures_avoided");
+    if (unrepresentable > 0) reasons.add("planned_closures_unrepresentable");
+    if (onRoute > 0) {
       reasons.add("planned_closure_on_route");
       availability = "limited";
     }
   }
-  return { ...base, availability, reasons: [...reasons] };
+  return { ...base, availability, validUntil, reasons: [...reasons] };
 }
 
-export type PlannedClosureOutcomeKind = Parameters<typeof plannedClosureImpact>[1];
+export interface PlannedClosureInput<T extends { routes: Route[] }> {
+  first: T;
+  /** The waypoints of the route itself. */
+  waypoints: readonly LngLat[];
+  /** Those of the whole trip, where the route is one leg of it. */
+  tripWaypoints?: readonly LngLat[];
+  /**
+   * When each part of a result starts or is reached; null where it does not
+   * say. A part that starts now is left out: live traffic keeps it off closed
+   * roads.
+   */
+  parts: (result: T) => TravelledPart[] | null;
+  options: RoutingOptions;
+  plan: (options: RoutingOptions) => Promise<T>;
+  /** Further plans left to a later route of the same trip. */
+  keepPlans?: number;
+}
 
 /**
- * Weighs the planned closures for a car trip at `travelAt` against `first`
- * and plans again around those it travels. Shadow evidence is evaluated and
- * logged but never excluded. Returns the result to answer with and the
- * outcome its impact reports.
+ * Checks the route of `first` for the closures in force at the moment each
+ * part starts or is reached and plans again around all it met so far, until a
+ * route meets none or the trip's plans or time are spent. The samples a route
+ * passed become directed exclusions; a closure entered past an excluded point
+ * is met again and excluded there too. Stops at the directed-exclusion budget
+ * rather than dropping points. Where the exclusions leave no path, the route
+ * before them stays. Shadow evidence is evaluated and logged but never
+ * excluded. Returns the result to answer with and what its own check came to.
  */
 export async function avoidPlannedClosures<T extends { routes: Route[] }>(
   ctx: IntegrationContext,
-  input: {
-    first: T;
-    waypoints: readonly LngLat[];
-    travelAt: Date;
-    options: RoutingOptions;
-    plan: (options: RoutingOptions) => Promise<T>;
-  },
-): Promise<{ result: T; outcome: PlannedClosureOutcomeKind }> {
-  const box = routesBox(input.first.routes);
-  if (!box) return { result: input.first, outcome: { kind: "unavailable" } };
-  const planned = await readPlannedClosures(ctx, box, input.travelAt);
-  if (!planned) return { result: input.first, outcome: { kind: "unavailable" } };
-  if (planned.mode !== "active") {
-    const onRoute = closuresOnRoutes(input.first.routes, planned.closures).size;
-    if (onRoute > 0)
-      ctx.log.info(`[routing] shadow: ${onRoute} planned closure(s) on the route, not excluded`);
-    return { result: input.first, outcome: { kind: "shadow", onRoute } };
-  }
-  const { result, excluded, onRoute } = await routeAroundPlannedClosures({
-    first: input.first,
-    closures: planned.closures,
-    waypoints: input.waypoints,
-    options: input.options,
-    plan: input.plan,
-  });
-  return {
-    result,
-    outcome: {
-      kind: "applied",
-      excluded: excluded.length,
-      onRoute: onRoute.length,
-      unrepresentable: planned.unrepresentable,
-    },
+  input: PlannedClosureInput<T>,
+  trip: TripClosures = tripClosures(MAX_ROUTE_CLOSURE_PLANS),
+): Promise<{ result: T; outcome: PlannedClosureOutcome }> {
+  const directed: DirectedExclusion[] = [...(input.options.directedExclusions ?? [])];
+  const collected = new Set(directed.map(exclusionKey));
+  const excluded = new Set<string>();
+
+  const spend = async <R>(work: () => Promise<R>): Promise<R> => {
+    const startedAt = performance.now();
+    try {
+      return await work();
+    } finally {
+      trip.budgetMs -= performance.now() - startedAt;
+    }
   };
+
+  const planAgain = async (added: DirectedExclusion[]) => {
+    if (added.length === 0 || directed.length + added.length > MAX_DIRECTED_EXCLUSIONS) return null;
+    if (trip.plans <= (input.keepPlans ?? 0) || trip.budgetMs <= 0) return null;
+    trip.plans--;
+    directed.push(...added);
+    try {
+      const options = { ...input.options, directedExclusions: [...directed] };
+      const result = await spend(() => input.plan(options));
+      const parts = result.routes.length > 0 ? input.parts(result) : null;
+      return parts && { result, parts };
+    } catch {
+      return null;
+    }
+  };
+
+  let route = { result: input.first, parts: input.parts(input.first) };
+  for (;;) {
+    const parts = route.parts ?? [];
+    const answers = await spend(() =>
+      Promise.all(parts.map((part) => readPlannedClosures(ctx, trip, part))),
+    );
+
+    const known = answers.filter((answer) => answer !== null);
+    const shadow = known.some(({ mode }) => mode !== "active");
+    const onRoute = new Set<string>();
+    const added: DirectedExclusion[] = [];
+    for (const [index, { paths }] of parts.entries()) {
+      const closures = answers[index]?.closures ?? [];
+      const travelled = closuresOnRoutes(paths, closures);
+      for (const closure of closures) {
+        // A local-access road an end lies on is the trip's own way in or out.
+        if (
+          !travelled.has(closure.id) ||
+          !excludable(closure, input.tripWaypoints ?? input.waypoints)
+        )
+          continue;
+        onRoute.add(closure.id);
+        for (const { lon, lat, heading } of travelled.get(closure.id) ?? []) {
+          // One point past the budget already rules out another plan.
+          if (directed.length + added.length > MAX_DIRECTED_EXCLUSIONS) break;
+          const exclusion: DirectedExclusion = { point: [lon, lat], heading };
+          const key = exclusionKey(exclusion);
+          if (collected.has(key)) continue;
+          if (input.waypoints.some((w) => haversineDistance(w, exclusion.point) < END_CLEARANCE_M))
+            continue;
+          collected.add(key);
+          added.push(exclusion);
+        }
+      }
+    }
+    if (shadow && onRoute.size > 0)
+      ctx.log.info(
+        `[routing] shadow: ${onRoute.size} planned closure(s) on the route, not excluded`,
+      );
+
+    const next = shadow ? null : await planAgain(added);
+    if (!next) {
+      return {
+        result: route.result,
+        outcome: {
+          shadow,
+          avoided: [...excluded].filter((id) => !onRoute.has(id)).length,
+          onRoute: onRoute.size,
+          unrepresentable: Math.max(0, ...known.map(({ unrepresentable }) => unrepresentable)),
+          complete: route.parts !== null && known.length === parts.length,
+          validUntil: earliest(known.map(({ validUntil }) => validUntil)),
+        },
+      };
+    }
+    for (const id of onRoute) excluded.add(id);
+    route = next;
+  }
 }

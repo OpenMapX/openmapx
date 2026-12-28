@@ -8,6 +8,9 @@ import { setup } from "../index";
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Stations are shown with readings of the last hours only. */
+const measuredAt = new Date().toISOString();
+
 interface Box {
   _id: string;
   currentLocation: { coordinates: [number, number] };
@@ -24,7 +27,7 @@ const box = (id: string, lng: number, lat: number) => ({
       title: "Temperature",
       unit: "°C",
       sensorType: "t",
-      lastMeasurement: { value: "20", createdAt: "2026-01-01" },
+      lastMeasurement: { value: "20", createdAt: measuredAt },
     },
   ],
 });
@@ -59,11 +62,21 @@ const openSenseMapCalls = (fetch: ReturnType<typeof vi.fn>) =>
 
 function stationsRoute() {
   const cache = createFencedMemoryCache();
+  const shutdownHandlers: Array<() => Promise<void>> = [];
   const ctx = createMockIntegrationContext({ cache });
+  ctx.onShutdown = (fn) => {
+    shutdownHandlers.push(fn);
+  };
   setup(ctx);
   const route = ctx.registered.routes.find((r) => r.path === "/stations");
   if (!route) throw new Error("Missing /stations route");
-  return { route, cache };
+  return {
+    route,
+    cache,
+    shutdown: async () => {
+      for (const fn of shutdownHandlers) await fn();
+    },
+  };
 }
 
 type Route = ReturnType<typeof stationsRoute>["route"];
@@ -106,6 +119,17 @@ it("serves each viewport sharing a cache key the stations inside its own bbox", 
   const calls = openSenseMapCalls(fetch);
   expect(calls).toHaveLength(1);
   expect(String(calls[0]?.[0])).toContain("bbox=6.4,50.4,6.5,50.5");
+});
+
+it("does not serve readings that an earlier version stored unchecked", async () => {
+  const fetch = honoringUpstream([box("checked", 6, 51)]);
+  const { route, cache } = stationsRoute();
+  await cache.set("env:contributors-v2:temperature:outdoor:50.0,5.0,52.0,7.0", [
+    { id: "unchecked", lat: 51, lng: 6, value: -143, unit: "°C" },
+  ]);
+  const { body } = await request(route, wideArea);
+  expect(ids(body)).toEqual(["checked"]);
+  expect(openSenseMapCalls(fetch)).toHaveLength(1);
 });
 
 it("does not cache a failed upstream read, so the next request retries and returns data", async () => {
@@ -152,7 +176,7 @@ it("serves a partial read without caching it", async () => {
         : Response.json([
             {
               id: 1,
-              timestamp: "2026-01-01",
+              timestamp: "2026-01-01 00:00:00",
               location: { id: 7, latitude: "51", longitude: "6", indoor: 0 },
               sensor: { id: 1, sensor_type: { name: "BME280" } },
               sensordatavalues: [{ value_type: "temperature", value: "20" }],
@@ -177,4 +201,152 @@ it("still caches a complete successful read", async () => {
   expect(openSenseMapCalls(fetch)).toHaveLength(1);
   expect(cache.values.size).toBe(1);
   expect([...cache.ttls.values()]).toEqual([600]);
+});
+
+it("coalesces concurrent cold requests sharing a snapped cell and filters each caller bbox independently", async () => {
+  const gate = Promise.withResolvers<void>();
+  let osmCalls = 0;
+  let scCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (String(url).includes("opensensemap")) {
+        osmCalls++;
+        await gate.promise;
+        return Response.json([box("P1", 6.415, 50.415), box("P2", 6.445, 50.445)]);
+      }
+      scCalls++;
+      await gate.promise;
+      return Response.json([]);
+    }),
+  );
+  const { route, cache } = stationsRoute();
+
+  const reqA = request(route, { south: "50.41", west: "6.41", north: "50.44", east: "6.44" });
+  const reqB = request(route, { south: "50.43", west: "6.43", north: "50.449", east: "6.449" });
+  const reqC = request(route, { south: "50.41", west: "6.41", north: "50.449", east: "6.449" });
+
+  await vi.waitFor(() => expect(osmCalls).toBe(1));
+  gate.resolve();
+  const [resA, resB, resC] = await Promise.all([reqA, reqB, reqC]);
+
+  expect(osmCalls).toBe(1);
+  expect(scCalls).toBe(2); // temperature queries BME280 + DHT22 once
+  expect(ids(resA.body)).toEqual(["P1"]);
+  expect(ids(resB.body)).toEqual(["P2"]);
+  expect(ids(resC.body)).toEqual(["P1", "P2"]);
+  // Callers receive independent filtered arrays, never a shared mutable reference.
+  expect(resA.body).not.toBe(resC.body);
+  expect(cache.values.size).toBe(1);
+});
+
+it("coalesces concurrent partial reads without caching them, so a subsequent request retries", async () => {
+  const gate = Promise.withResolvers<void>();
+  let osmCalls = 0;
+  let scCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (String(url).includes("opensensemap")) {
+        osmCalls++;
+        await gate.promise;
+        return new Response("down", { status: 503 });
+      }
+      scCalls++;
+      await gate.promise;
+      return Response.json([
+        {
+          id: 1,
+          timestamp: "2026-01-01 00:00:00",
+          location: { id: 7, latitude: "51", longitude: "6", indoor: 0 },
+          sensor: { id: 1, sensor_type: { name: "BME280" } },
+          sensordatavalues: [{ value_type: "temperature", value: "20" }],
+        },
+      ]);
+    }),
+  );
+  const { route, cache } = stationsRoute();
+
+  const p1 = request(route, wideArea);
+  const p2 = request(route, wideArea);
+  await vi.waitFor(() => expect(osmCalls).toBe(1));
+  gate.resolve();
+  const [r1, r2] = await Promise.all([p1, p2]);
+
+  expect(osmCalls).toBe(1);
+  expect(scCalls).toBe(2);
+  expect(ids(r1.body)).toEqual(["sc-7"]);
+  expect(ids(r2.body)).toEqual(["sc-7"]);
+  expect(cache.values.size).toBe(0);
+
+  // Subsequent request must retry instead of reusing an old in-flight promise.
+  const r3 = await request(route, wideArea);
+  expect(osmCalls).toBe(2);
+  expect(ids(r3.body)).toEqual(["sc-7"]);
+  expect(cache.values.size).toBe(0);
+});
+
+it("clears in-flight coalescing state on shutdown", async () => {
+  const firstGate = Promise.withResolvers<void>();
+  let osmCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (String(url).includes("opensensemap")) {
+        osmCalls++;
+        if (osmCalls === 1) {
+          await firstGate.promise;
+          return Response.json([box("first", 6, 51)]);
+        }
+        return Response.json([box("after-shutdown", 6, 51)]);
+      }
+      return Response.json([]);
+    }),
+  );
+  const { route, shutdown } = stationsRoute();
+
+  const inflightReq = request(route, wideArea);
+  await vi.waitFor(() => expect(osmCalls).toBe(1));
+
+  await shutdown();
+
+  // After shutdown, a new request must not coalesce onto the retired generation's promise.
+  const secondRes = await request(route, wideArea);
+  expect(osmCalls).toBe(2);
+  expect(ids(secondRes.body)).toEqual(["after-shutdown"]);
+
+  firstGate.resolve();
+  const firstRes = await inflightReq;
+  expect(ids(firstRes.body)).toEqual(["first"]);
+});
+
+it("coalesces concurrent all-failed requests to 502 without caching and allows retry", async () => {
+  const gate = Promise.withResolvers<void>();
+  let osmCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (String(url).includes("opensensemap")) osmCalls++;
+      await gate.promise;
+      return new Response("down", { status: 503 });
+    }),
+  );
+  const { route, cache } = stationsRoute();
+
+  const p1 = request(route, wideArea);
+  const p2 = request(route, wideArea);
+  await vi.waitFor(() => expect(osmCalls).toBe(1));
+  gate.resolve();
+  const [r1, r2] = await Promise.all([p1, p2]);
+
+  expect(osmCalls).toBe(1);
+  expect(r1.status).toBe(502);
+  expect(r2.status).toBe(502);
+  expect(cache.values.size).toBe(0);
+
+  const fetch = honoringUpstream([box("recovered", 6, 51)]);
+  const r3 = await request(route, wideArea);
+  expect(r3.status).not.toBe(502);
+  expect(ids(r3.body)).toEqual(["recovered"]);
+  expect(openSenseMapCalls(fetch)).toHaveLength(1);
 });

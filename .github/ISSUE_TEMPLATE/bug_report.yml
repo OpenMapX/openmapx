@@ -1,15 +1,14 @@
-name: 🐛 Bug report
-description: Report something that does not work as expected
+name: Bug report
+description: Report something that does not work as expected.
 type: Bug
 labels: [needs-triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Describe one problem per report. [Search existing issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue)
-        for related reports and link any you find. For usage help, use [Discussions](https://github.com/OpenMapX/openmapx/discussions).
-        Report vulnerabilities privately through [SECURITY.md](https://github.com/OpenMapX/openmapx/blob/main/SECURITY.md).
-        Leave out secrets, personal coordinates and private route history.
+        Describe one problem per report and link any [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue). Intermittent reports are welcome. You do not need to know the cause. For usage help, try [Discussions](https://github.com/OpenMapX/openmapx/discussions).
+
+        Report suspected vulnerabilities privately through [SECURITY.md](https://github.com/OpenMapX/openmapx/blob/main/SECURITY.md). Leave out credentials, personal coordinates and private route history.
   - type: textarea
     id: observed
     attributes:
@@ -28,7 +27,7 @@ body:
     id: reproduction
     attributes:
       label: Steps to reproduce
-      description: Give the steps, or describe when the problem occurred and what you tried if you cannot reproduce it reliably. For intermittent problems, include how often it happens.
+      description: Give the steps or describe when the problem occurred and what you tried. Say how often it happens and whether it is safe to retry.
       placeholder: |
         1. Start from …
         2. …
@@ -89,11 +88,12 @@ body:
     attributes:
       label: Diagnostics report (self-hosted)
       description: |
-        Attach the report from System → Health → Create report, or from `openmapx system diagnostics --session-file <file>` on the host (`--offline` instead when the API does not start; see the CLI reference).
-        It is filtered for secrets and personal data, but a filter can miss free text a service logs: read it before you attach it.
+        Use System → Health → Create report, then Download, or run `openmapx system diagnostics --session-file <file>` on the host. If the API is down, use `openmapx system diagnostics --offline` without session options. See the [CLI reference](https://docs.openmapx.org/developer/cli-reference/).
+
+        Check the report before attaching it. Filters can miss secrets or personal data in log messages.
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: Paste only the relevant errors or log entries. Remove tokens, secrets and personal data; do not paste your full environment file.
+      description: Paste only the relevant errors or log entries. Remove tokens, secrets and personal data. Do not paste your full environment file.
       render: text

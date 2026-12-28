@@ -135,6 +135,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
     reason: z.enum([
       "invalid",
       "manifest-digest",
+      "catalog-version",
       "unavailable",
       "busy",
       "not-offered",

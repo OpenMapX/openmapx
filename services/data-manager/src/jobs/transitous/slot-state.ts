@@ -204,7 +204,10 @@ export function commitMotisSlotActivation(
   return record;
 }
 
-export function aliasSlot(layout: MotisSlotLayout, alias: "live" | "staging"): MotisSlot | null {
+export function aliasSlot(
+  layout: Pick<MotisSlotLayout, "slots" | "liveAlias" | "stagingAlias">,
+  alias: "live" | "staging",
+): MotisSlot | null {
   const path = alias === "live" ? layout.liveAlias : layout.stagingAlias;
   if (!existsSync(path) || !lstatSync(path).isSymbolicLink()) return null;
   const target = resolve(dirname(path), readlinkSync(path));
@@ -239,6 +242,29 @@ export function readMotisServing(
   } catch {
     return null;
   }
+}
+
+/**
+ * Points MOTIS back at the recorded slot after a transit job died: `live` names
+ * that slot and staging serves nothing. Returns the roles whose wrapper has not
+ * confirmed this yet and may still work on the other slot. A wrapper confirms
+ * by naming the latest request, which it does only after it stopped what it ran
+ * before; one that never wrote a state never ran on this data.
+ */
+export function settleMotisSlots(dataDir: string): ("live" | "staging")[] {
+  const layout = motisSlotPaths(dataDir),
+    record = readRecord(layout.statePath);
+  if (!record) return [];
+  return (["live", "staging"] as const).filter((role) => {
+    const slot = role === "live" ? record.activeSlot : null;
+    if (aliasSlot(layout, role) !== slot)
+      requestMotisSlot(layout, role, slot, randomUUID().replaceAll("-", ""));
+    if (!existsSync(join(layout.root, `serving-${role}.json`))) return false;
+    const requestPath = join(layout.root, `restart-${role}.request`),
+      request = existsSync(requestPath) ? readFileSync(requestPath, "utf8").trim() : "",
+      state = readMotisServing(layout, role);
+    return state?.request !== request || (state.slot !== "" && state.slot !== slot);
+  });
 }
 
 export class MotisServingTimeout extends Error {}

@@ -1,5 +1,5 @@
+import type { ConnectivityDriver, ConnectivityState } from "@openmapx/navigation-session";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
-import type { ConnectivityDriver, ConnectivityState } from "./ConnectivityDriver";
 
 /**
  * NetInfo behind the driver interface.
@@ -31,6 +31,3 @@ export class NetInfoConnectivityDriver implements ConnectivityDriver {
     return this.state;
   }
 }
-
-/** Exposed for the driver's own tests; the mapping is the only logic here. */
-export const netInfoStateToConnectivity = toState;

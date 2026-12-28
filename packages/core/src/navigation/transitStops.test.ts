@@ -2,7 +2,10 @@ import { assert, describe, expect, it } from "vitest";
 import { transitLegCaptureSchema } from "./mobileProtocol";
 import {
   captureTransitLegStops,
+  journeyOccupancy,
   journeyStopsWithContributors,
+  refreshTransitCaptures,
+  selectLegPlatform,
   sliceJourneyToLeg,
 } from "./transitStops";
 
@@ -80,6 +83,30 @@ describe("captureTransitLegStops", () => {
 
     expect(captures[0]?.stops.map((s) => s.stopId)).toEqual(["b", "c"]);
     expect(captures[0]?.status).toBe("captured");
+  });
+
+  it("keeps a delay apart from the times that the provider gives", () => {
+    const at = (stopId: string) => ({ ...s(stopId), lat: 50, lng: 8 });
+    const scheduledArrival = "2026-06-18T12:00:00.000Z";
+    const legs = [{ tripId: "t1", from: { stopId: "b" }, to: { stopId: "d" } }];
+    const captures = captureTransitLegStops(
+      legs,
+      {
+        t1: [
+          { ...at("b"), scheduledArrival, delaySeconds: 180 },
+          { ...at("c"), delaySeconds: 1e9 },
+          { ...at("d"), delaySeconds: "late" as never },
+        ],
+      },
+      1_000,
+    );
+    const kept = captures[0]?.stops ?? [];
+    expect(kept.map(({ delaySeconds }) => delaySeconds)).toEqual([180, undefined, undefined]);
+    expect(kept[0]?.expectedArrival).toBeUndefined();
+
+    const onTime = { t1: ["b", "c", "d"].map((stopId) => ({ ...at(stopId), delaySeconds: 0 })) };
+    const [renewed] = refreshTransitCaptures(captures, legs, onTime, 2_000);
+    expect(renewed?.stops[0]).toMatchObject({ scheduledArrival, delaySeconds: 0 });
   });
 
   it("keeps schedule, live, platform and cancellation fields", () => {
@@ -169,7 +196,6 @@ describe("captureTransitLegStops", () => {
   });
 });
 it("updates stop predictions only when the captured occurrence sequence is unchanged", async () => {
-  const { refreshTransitCaptures } = await import("./transitStops");
   const legs = [{ tripId: "t1", from: { stopId: "a" }, to: { stopId: "b" } }];
   const original = captureTransitLegStops(
     legs,
@@ -248,7 +274,6 @@ it("captures the scheduled boarding occurrence on a loop instead of its earlier 
 });
 
 it("selects captured event evidence and removes superseded bad platform state", async () => {
-  const { selectLegPlatform, refreshTransitCaptures } = await import("./transitStops");
   const leg = {
     tripId: "t",
     from: { stopId: "a", platformCode: "37" },
@@ -265,12 +290,21 @@ it("selects captured event evidence and removes superseded bad platform state", 
     },
     2,
   );
-  expect(selectLegPlatform(leg, 0, fresh, "departure")).toMatchObject({
+  expect(selectLegPlatform({}, leg, 0, fresh, "departure")).toMatchObject({
     code: "3",
     changed: false,
   });
-  expect(selectLegPlatform(leg, 0, fresh, "arrival").code).toBe("5 A-C");
-  expect(selectLegPlatform({ ...leg, tripId: "other" }, 0, fresh, "departure").code).toBe("37");
+  expect(selectLegPlatform({}, leg, 0, fresh, "arrival").code).toBe("5 A-C");
+  expect(selectLegPlatform({}, { ...leg, tripId: "other" }, 0, fresh, "departure").code).toBe("37");
+  // A later itinerary counts, unless it names no platform. Nor do stops without one.
+  const refreshedAt = new Date(3).toISOString();
+  expect(selectLegPlatform({ refreshedAt }, leg, 0, fresh, "departure").code).toBe("37");
+  const unnamed = { ...leg, from: { stopId: "a" } };
+  expect(selectLegPlatform({ refreshedAt }, unnamed, 0, fresh, "departure").code).toBe("3");
+  const [silent] = structuredClone(fresh);
+  assert.isDefined(silent);
+  for (const stop of silent.stops) stop.departurePlatform = undefined;
+  expect(selectLegPlatform({}, leg, 0, [silent], "departure").code).toBe("37");
   const old = captureTransitLegStops(
     [leg],
     {
@@ -287,12 +321,10 @@ it("selects captured event evidence and removes superseded bad platform state", 
   const refreshed = updated[0]?.stops[0];
   assert.isDefined(refreshed);
   expect(refreshed.scheduledPlatform).toBeUndefined();
-  expect(selectLegPlatform(leg, 0, updated, "departure").code).toBe("3");
+  expect(selectLegPlatform({}, leg, 0, updated, "departure").code).toBe("3");
 });
 
 it("captures only bounded known evidence fields on initial load and refresh", async () => {
-  const { transitLegCaptureSchema } = await import("./mobileProtocol");
-  const { refreshTransitCaptures } = await import("./transitStops");
   const legs = [{ tripId: "t", from: { stopId: "a" }, to: { stopId: "b" } }];
   const stops = [
     {
@@ -327,7 +359,6 @@ it("captures only bounded known evidence fields on initial load and refresh", as
   expect(transitLegCaptureSchema.safeParse(updated[0]).success).toBe(true);
 });
 it("changes only realtime field evidence on a matching refresh", async () => {
-  const { refreshTransitCaptures } = await import("./transitStops");
   const schedule = [{ name: "Static", sourceId: "s" }];
   const live = [{ name: "Live", sourceId: "l" }];
   const legs = [{ tripId: "t", from: { stopId: "A" }, to: { stopId: "B" } }];
@@ -355,4 +386,64 @@ it("changes only realtime field evidence on a matching refresh", async () => {
     "stopId",
   ]);
   expect(refreshTransitCaptures(changed, legs, {}, 30)).toEqual(changed);
+});
+
+describe("journey crowding", () => {
+  const credit = [{ sourceId: "train", name: "Train" }];
+  const journey = {
+    id: "t",
+    name: "Train",
+    provider: "rail",
+    stops: [],
+    occupancy: "medium" as const,
+  };
+  const freshness = { fetchedAt: "2026-06-01T10:00:00Z", hasRealtimeData: true, isStale: false };
+  const envelope = { data: journey, freshness, attributions: credit };
+  it("prefers the source's own timestamp and the service field's receipt", () => {
+    const serviceInfo = {
+      occupancy: "low" as const,
+      occupancyUpdatedAt: "2026-06-01T09:59:30Z",
+      fieldContributors: { occupancy: [] },
+    };
+    expect(
+      journeyOccupancy("t", {
+        ...envelope,
+        data: { ...journey, occupancy: undefined, serviceInfo },
+      }),
+    ).toEqual({
+      level: "low",
+      observedAtMs: Date.parse(serviceInfo.occupancyUpdatedAt),
+      contributors: [],
+    });
+  });
+  it.each([
+    { isStale: true },
+    { isPartial: true },
+    { hasRealtimeData: false },
+    { dataAsOf: "bad" },
+    { dataAsOf: "2026-06-01T09:56:00Z" },
+    { dataAsOf: "2026-06-01T10:01:00Z" },
+  ])("ignores unusable freshness %j", (overrides) => {
+    expect(
+      journeyOccupancy("t", { ...envelope, freshness: { ...freshness, ...overrides } }),
+    ).toBeUndefined();
+  });
+  it("excludes forecasts and unsupported levels", () => {
+    const serviceInfo = { occupancySource: "opentransportdata.swiss/occupancy-forecast" };
+    expect(
+      journeyOccupancy("t", { ...envelope, data: { ...journey, serviceInfo } }),
+    ).toBeUndefined();
+    expect(
+      journeyOccupancy("t", { ...envelope, data: { ...journey, occupancy: "invalid" as never } }),
+    ).toBeUndefined();
+  });
+});
+
+it("keeps a newer crowding report through an older reply on the same ride", () => {
+  const legs = [{ tripId: "t", from: { stopId: "a" }, to: { stopId: "b" } }];
+  const stops = ["a", "b"].map((stopId) => ({ stopId, name: stopId, lat: 50, lng: 8 }));
+  const fresh = { level: "medium" as const, observedAtMs: 2000, contributors: [] };
+  const first = captureTransitLegStops(legs, { t: stops }, 0, new Map([["t", fresh]]));
+  const older = new Map([["t", { ...fresh, level: "low" as const, observedAtMs: 1000 }]]);
+  expect(refreshTransitCaptures(first, legs, { t: stops }, 0, older)[0]?.occupancy).toEqual(fresh);
 });

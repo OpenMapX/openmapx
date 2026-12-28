@@ -1,7 +1,9 @@
+import { normalizeSearchTerm } from "@openmapx/core";
 import { buildChipOverlapSet } from "./chip-overlap";
 import { buildChipTranslations, type ChipTranslation } from "./chip-translations";
 import { ENABLED_LANGS, type EnabledLang, loadPresetIndex, resolveLang } from "./loader";
-import { searchPresets } from "./matcher";
+import { canonicalTagSet, searchPresets } from "./matcher";
+import { presetNamed } from "./named-presets";
 import type { PresetIndexEntry, PresetMatch } from "./types";
 
 let cachedIndex: ReturnType<typeof loadPresetIndex> | undefined;
@@ -26,13 +28,37 @@ function getSuppress() {
   return cachedSuppress;
 }
 
+/**
+ * The presets a text may mean, best first. One it names in full, in either
+ * language and by an everyday word as well, comes before those it only starts.
+ */
 export function suggestPresets(q: string, lang: string | undefined, limit: number): PresetMatch[] {
-  return searchPresets(getIndex(), {
+  const max = Math.min(Math.max(limit, 1), 20);
+  const matches = searchPresets(getIndex(), {
     q,
     lang: resolveLang(lang),
-    limit: Math.min(Math.max(limit, 1), 20),
+    limit: max,
     suppressTagSets: getSuppress(),
   });
+  const named = namedMatch(q, resolveLang(lang));
+  if (!named) return matches;
+  return [named, ...matches.filter(({ id }) => id !== named.id)].slice(0, max);
+}
+
+function namedMatch(q: string, lang: EnabledLang): PresetMatch | undefined {
+  const id = presetNamed(normalizeSearchTerm(q));
+  const preset = getIndex()
+    .get(lang)
+    ?.find(({ presetId }) => presetId === id);
+  if (!preset || getSuppress().has(canonicalTagSet(preset.tags))) return undefined;
+  return {
+    id: preset.presetId,
+    name: preset.displayName,
+    iconKey: preset.icon,
+    tags: preset.tags,
+    matchedOn: "alias",
+    matchedValue: q.trim(),
+  };
 }
 
 export function getPresetById(presetId: string): { tags: Record<string, string> } | undefined {
@@ -104,5 +130,5 @@ export type {
   SemanticCategoryLanguage,
 } from "./semantic-category-catalog";
 export { buildSemanticCategoryCatalog } from "./semantic-category-catalog";
-export { getCategoryLabel, getExactTagLabel, getTagLabel } from "./tag-labels";
+export { getCategoryLabel, getExactTagLabel, getPresetLabel, getTagLabel } from "./tag-labels";
 export type { PresetMatch } from "./types";

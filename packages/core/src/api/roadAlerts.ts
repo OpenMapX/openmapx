@@ -1,7 +1,7 @@
 import { type ContributingRecord, parseContributors } from "@openmapx/mobility-core/contributors";
 import type { RoadAlertType } from "../navigation/alerts";
 import type { LngLat } from "../types/geometry";
-import { apiClient } from "./client";
+import { type ApiClient, apiClient } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
 
 /**
@@ -41,28 +41,32 @@ export interface AlertBBox {
 
 /**
  * Fetch approach alerts (speed cameras, level crossings, stop signs, speed
- * bumps) within a bounding box, each with the roads it applies to. Returns []
+ * bumps) within a bounding box, each with the roads it applies to. Returns null
  * on any error or for a corridor too large for the server to query — this is
- * an optional layer that must never break navigation. An alert without road
- * information (an answer cached before the server sent it) gets no roads, so
- * it is never attached to a route.
+ * an optional layer that must never break navigation. An alert without an id
+ * is left out. One without road information (an answer cached before the server
+ * sent it) gets no roads, so it is never attached to a route.
  */
-export async function fetchRoadAlerts(bbox: AlertBBox): Promise<RawRoadAlert[]> {
+export async function fetchRoadAlerts(
+  bbox: AlertBBox,
+  { client = apiClient, signal }: { client?: ApiClient; signal?: AbortSignal } = {},
+): Promise<RawRoadAlert[] | null> {
   try {
-    const res = await apiClient.get<ContributingRecord & { alerts?: RawRoadAlert[] }>(
+    const res = await client.get<ContributingRecord & { alerts?: RawRoadAlert[] }>(
       API_ENDPOINTS.navigationAlerts,
-      {
-        bbox: `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`,
-      },
+      { bbox: `${bbox.south},${bbox.west},${bbox.north},${bbox.east}` },
+      signal ? { signal } : {},
     );
     // Alerts from multiple boxes are merged by the caller. Keep the receipt on each alert.
     const contributors = parseContributors(res.contributors);
-    return (res.alerts ?? []).map((alert) => ({
-      ...alert,
-      ...(contributors === undefined ? {} : { contributors }),
-      roads: Array.isArray(alert.roads) ? alert.roads : [],
-    }));
+    return (res.alerts ?? [])
+      .filter(({ id }) => typeof id === "string" && id !== "")
+      .map((alert) => ({
+        ...alert,
+        ...(contributors === undefined ? {} : { contributors }),
+        roads: Array.isArray(alert.roads) ? alert.roads : [],
+      }));
   } catch {
-    return [];
+    return null;
   }
 }

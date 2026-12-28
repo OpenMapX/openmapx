@@ -54,4 +54,27 @@ describe("roadConditionRouteNotice", () => {
       ),
     ).toBe("checkFailed");
   });
+
+  it("flags planned closures that could not be checked, also beside current traffic", () => {
+    for (const availability of ["current", "unavailable", "unsupported"] as const)
+      expect(
+        roadConditionRouteNotice(
+          impact(availability, ["planned_closures_avoided", "planned_closures_unavailable"]),
+        ),
+      ).toBe("checkFailed");
+    // The planned closures have a source of their own.
+    expect(
+      roadConditionRouteNotice(
+        impact("unsupported", ["no_road_condition_provider", "planned_closures_unavailable"]),
+      ),
+    ).toBe("checkFailed");
+  });
+
+  it("says nothing about a closure the route goes around", () => {
+    expect(
+      roadConditionRouteNotice(
+        impact("unsupported", ["unsupported_future_shared_traffic", "planned_closures_avoided"]),
+      ),
+    ).toBeNull();
+  });
 });

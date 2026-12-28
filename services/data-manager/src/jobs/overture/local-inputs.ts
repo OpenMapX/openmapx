@@ -21,23 +21,41 @@ function availableFile(directory: AnchoredDirectory, name: string): boolean {
     if (fd !== undefined) closeSync(fd);
   }
 }
+
+function osmExtractIn(root: AnchoredDirectory, slug: string): boolean {
+  let osm: AnchoredDirectory | undefined;
+  try {
+    osm = new AnchoredDirectory(root.name("osm"), root, "shared-data", true);
+    return availableFile(osm, `${slug}.osm.pbf`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  } finally {
+    osm?.close();
+  }
+}
+
+/** Whether the region's OSM extract is there with content, as the Overture jobs require. */
+export function osmExtractAvailable(dataDir: string, selectedRegion: string): boolean {
+  const slug = regionSchema.parse(selectedRegion).replaceAll("/", "-"),
+    root = new AnchoredDirectory(realpathSync(dataDir), undefined, "shared-data", true);
+  try {
+    return osmExtractIn(root, slug);
+  } finally {
+    root.close();
+  }
+}
+
 export function inspectOvertureLocalInputs(dataDir: string, selectedRegion: string) {
   const region = regionSchema.parse(selectedRegion),
     slug = region.replaceAll("/", "-"),
-    root = new AnchoredDirectory(realpathSync(dataDir), undefined, false, true);
+    root = new AnchoredDirectory(realpathSync(dataDir), undefined, "shared-data", true);
   const opened: AnchoredDirectory[] = [root];
   try {
-    let osmAvailable = false,
-      downloadedRelease: string | null = null,
+    const osmAvailable = osmExtractIn(root, slug);
+    let downloadedRelease: string | null = null,
       catalogueRefusal: string | null = null,
       metadataBytes = 0;
-    try {
-      const osm = new AnchoredDirectory(root.name("osm"), root, false, true);
-      opened.push(osm);
-      osmAvailable = availableFile(osm, `${slug}.osm.pbf`);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
     try {
       const directory = new AnchoredDirectory(root.name("overture"), root, false, true);
       opened.push(directory);

@@ -1,9 +1,28 @@
 import { STORAGE_KEYS } from "@openmapx/core";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const list = vi.fn();
 vi.mock("./offlineAreas", () => ({
   createOfflinePackageStorage: () => ({ list }),
+}));
+
+const kept = vi.hoisted(() => ({ trip: undefined as unknown }));
+vi.mock("./idbStore", () => ({ idbGet: async () => kept.trip, idbDelete: async () => {} }));
+const auth = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
+  authClient: {
+    $store: {
+      atoms: {
+        session: {
+          get value() {
+            return auth.current;
+          },
+        },
+      },
+    },
+  },
 }));
 
 import { collectPrivacyDeviceData } from "./privacyDeviceData";
@@ -34,6 +53,29 @@ describe("privacy browser supplement", () => {
       "openmapx:search:history-enabled": "false",
     });
     expect(JSON.stringify(result)).not.toContain("must-not-export");
+  });
+
+  it("exports the trip kept in the browser to its own account only", async () => {
+    const now = Date.now();
+    const session = groundSessionFixture({
+      status: "active",
+      startedAtMs: now,
+      updatedAtMs: now,
+      expiresAtMs: now + 60_000,
+    });
+    session.payload.progress = { strayed: { coords: [8.7, 50.1], heading: 90 } };
+    kept.trip = { ownerId: "me", session };
+    const exportFor = async (id: string, isPending = false) => {
+      auth.current = { data: { user: { id } }, isPending };
+      return (await collectPrivacyDeviceData()).activeNavigation;
+    };
+    await expect(exportFor("me")).resolves.toMatchObject({
+      kind: "ground",
+      status: "active",
+      trip: { progress: { strayed: { coordinates: [8.7, 50.1], heading: 90 } } },
+    });
+    await expect(exportFor("you")).resolves.toBeNull();
+    await expect(exportFor("me", true)).resolves.toBeNull();
   });
 
   it("exports offline metadata but never archive bytes or error text", async () => {

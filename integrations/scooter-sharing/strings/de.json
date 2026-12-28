@@ -1,6 +1,6 @@
 {
   "name": "Roller-Sharing",
-  "description": "E-Scooter- und Moped-Sharing von GBFS-Feeds, Felyx und Link",
+  "description": "E-Scooter- und Moped-Sharing: Standorte und Verfügbarkeit",
   "searchCategory": "E-Scooter",
   "vehicleName": "{vehicle} von {operator}",
   "section": {
@@ -120,11 +120,6 @@
       "purpose": "GBFS-kompatible Shared-Mobility-Systeme weltweit entdecken",
       "dataSent": "Keine Nutzerdaten (statischer Katalog)",
       "dataReceived": "Stationsstandorte/-kapazität/-verfügbarkeit, freifliegende Fahrzeugpositionen, Fahrzeugtypen, Preispläne"
-    },
-    "felyx": {
-      "purpose": "Felyx-Moped-/E-Scooter-Positionen (Niederlande, Belgien)",
-      "dataSent": "Keine Nutzerdaten (gesamter Datensatz wird abgerufen, serverseitig auf Begrenzungsrahmen gefiltert)",
-      "dataReceived": "Fahrzeuge mit ID, Koordinaten, Füllstand, Fahrzeugtyp"
     },
     "entur-mobility": {
       "purpose": "Anreicherung norwegischer E-Scooter und Mopeds mit Betreiber-Branding, Preisplänen, Verleih-Apps und Geofencing-Zonen über die Entur-Mobility-API",

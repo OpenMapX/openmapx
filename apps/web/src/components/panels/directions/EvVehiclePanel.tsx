@@ -17,12 +17,17 @@ import { styled } from "@mui/material/styles";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { itemAt, useDirectionsStore, useSettingsStore, useVehicles } from "@openmapx/core";
-import { COMMON_EV_NETWORKS, listVehicles } from "@openmapx/ev-charge-planner";
+import {
+  COMMON_EV_NETWORKS,
+  DEFAULT_AMBIENT_TEMP_C,
+  listVehicles,
+} from "@openmapx/ev-charge-planner";
 import { useTranslations } from "next-intl";
 import { forwardRef, type HTMLAttributes, type SyntheticEvent, useMemo, useState } from "react";
 import { List, type ListImperativeAPI, type RowComponentProps, useListRef } from "react-window";
 import { VehiclesDialog } from "@/components/settings/VehiclesDialog";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { garageVehicleId } from "@/lib/buildEvDirectionsRequest";
 
 const HOME_CURRENCIES = ["EUR", "USD", "GBP", "CHF"];
@@ -160,8 +165,8 @@ const VehiclePopper = styled(Popper)({
  * cheaper-charging bias and home electricity price. Persisted
  * fields (`vehicleId`, `socTargetPct`, network prefs, `preferCheaper`, home
  * price/currency) live in the settings store like other user prefs;
- * `socStartPct`/`socArrivalMinPct` are transient (in-memory only) in the
- * directions store, since the current battery level changes every trip.
+ * `socStartPct`/`socArrivalMinPct` and the outside temperature are transient
+ * (in-memory only) in the directions store, since they change every trip.
  */
 export function EvVehiclePanel() {
   const t = useTranslations("directions.ev");
@@ -171,6 +176,10 @@ export function EvVehiclePanel() {
   const setEvSocStartPct = useDirectionsStore((s) => s.setEvSocStartPct);
   const evSocArrivalMinPct = useDirectionsStore((s) => s.evSocArrivalMinPct);
   const setEvSocArrivalMinPct = useDirectionsStore((s) => s.setEvSocArrivalMinPct);
+  const evAmbientTempC = useDirectionsStore((s) => s.evAmbientTempC);
+  const setEvAmbientTempC = useDirectionsStore((s) => s.setEvAmbientTempC);
+  const imperial = useSettingsStore((s) => s.units === "imperial");
+  const { temperature } = useWeatherFormat();
 
   const evVehicleId = useSettingsStore((s) => s.evVehicleId);
   const setEvVehicleId = useSettingsStore((s) => s.setEvVehicleId);
@@ -299,6 +308,26 @@ export function EvVehiclePanel() {
         />
       </Box>
 
+      <TextField
+        size="small"
+        type="number"
+        label={t("outsideTemperature")}
+        value={evAmbientTempC === null ? "" : shownDegrees(evAmbientTempC, imperial)}
+        onChange={(e) => {
+          const v = e.target.value;
+          setEvAmbientTempC(v === "" ? null : toCelsius(Number(v), imperial));
+        }}
+        helperText={t("outsideTemperatureHint", {
+          temperature: temperature(DEFAULT_AMBIENT_TEMP_C),
+        })}
+        slotProps={{
+          input: {
+            endAdornment: <InputAdornment position="end">{imperial ? "°F" : "°C"}</InputAdornment>,
+          },
+        }}
+        fullWidth
+      />
+
       <Button size="small" onClick={() => setGarageOpen(true)}>
         {tVehicles("add")}
       </Button>
@@ -383,6 +412,16 @@ export function EvVehiclePanel() {
       </Box>
     </Box>
   );
+}
+
+/** A temperature in the reader's unit; the rounding hides what the conversion there and back leaves. */
+function shownDegrees(celsius: number, imperial: boolean): number {
+  return Math.round((imperial ? celsius * 1.8 + 32 : celsius) * 10) / 10;
+}
+
+/** A typed temperature in °C, within what the planner accepts. */
+function toCelsius(degrees: number, imperial: boolean): number {
+  return Math.min(60, Math.max(-60, imperial ? (degrees - 32) / 1.8 : degrees));
 }
 
 function clampPct(v: number): number {

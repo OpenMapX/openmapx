@@ -39,6 +39,7 @@ import { PlaceDeparturesView } from "../transit/PlaceDeparturesView";
 import { PlaceTransitSection } from "../transit/PlaceTransitSection";
 import { StopBoardView } from "../transit/StopBoardView";
 import { StopInfrastructureSection } from "../transit/StopInfrastructureSection";
+import type { BoardTab } from "../transit/TransitBoardHeader";
 import { TripDetailView } from "../transit/TripDetailView";
 import { PlaceActionButtons } from "./PlaceActionButtons";
 import { PlaceHeaderWeather } from "./PlaceHeaderWeather";
@@ -117,6 +118,14 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   const [activeStopBoard, setActiveStopBoard] = useState<{ stopId: string; title: string } | null>(
     null,
   );
+  // Held here for a board that a trip takes the place of.
+  const [boardTab, setBoardTab] = useState<BoardTab>("departures");
+  const closeBoard = () => {
+    setActiveStopBoard(null);
+    setShowDepartures(false);
+    setDeparturesModeFilter(null);
+    setBoardTab("departures");
+  };
   const activeTripDep = usePlaceStore((s) => s.activeTripDep);
   const setActiveTripDep = usePlaceStore((s) => s.setActiveTripDep);
 
@@ -261,7 +270,9 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
       <StopBoardView
         stopId={activeStopBoard.stopId}
         title={activeStopBoard.title}
-        onBack={() => setActiveStopBoard(null)}
+        tab={boardTab}
+        onTab={setBoardTab}
+        onBack={closeBoard}
         onDepartureClick={(dep) => setActiveTripDep(dep)}
         location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
       />
@@ -272,10 +283,9 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
     return (
       <PlaceDeparturesView
         place={place}
-        onBack={() => {
-          setShowDepartures(false);
-          setDeparturesModeFilter(null);
-        }}
+        tab={boardTab}
+        onTab={setBoardTab}
+        onBack={closeBoard}
         modeFilter={departuresModeFilter}
         onDepartureClick={(dep) => setActiveTripDep(dep)}
       />
@@ -284,7 +294,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
 
   if (isStopMode) {
     return (
-      <AttributionDetailsGroup key={place.id} placement="footer">
+      <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
         <Box>
           {/* Minimal stop header */}
           <Box
@@ -364,7 +374,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   };
 
   return (
-    <AttributionDetailsGroup key={place.id} placement="footer">
+    <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
       {/* Header photo with "View photos" — hidden at peek so the collapsed
           sheet shows the marked [data-omx-peek] subtree (title + chips)
           instead of a cropped slice of the photo. The photo sits ABOVE that

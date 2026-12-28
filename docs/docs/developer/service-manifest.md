@@ -23,7 +23,7 @@ pnpm openmapx services get valhalla
 
 Each manifest needs `id`, `name`, `version`, `quality` and `container`. Match the directory name with a lowercase ID of at most 48 characters made of letters, digits and single separating hyphens. The `openmapx-` prefix is reserved for network names. Avoid existing built-in or extension IDs. Retained data keeps its publisher association after removal.
 
-Built-ins use `quality: "built-in"`. Community services use `quality: "community"`, a semantic version and a `major.minor` `platform` requirement. The host checks provenance independently. Include a short description, code licence, homepage, documentation link and `ui.category` where they help an operator evaluate the service.
+Built-ins use `quality: "built-in"`. Reserve each new built-in service ID in `packages/extension-contracts/src/identifiers.ts`. The `openmapx-` prefix belongs to network names, so service IDs cannot start with it. Community services use `quality: "community"`, a semantic version and a `major.minor` `platform` requirement. The host checks provenance independently. Include a short description, code licence, homepage, documentation link and `ui.category` where they help an operator evaluate the service.
 
 ## `container`
 

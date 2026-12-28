@@ -17,9 +17,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyApiKeysOverlay,
   pruneUnresolvableSources,
+  runFetchPipeline,
   scheduleSourcesForFeed,
 } from "../../src/jobs/transitous/internal.js";
-import type { JobLogger } from "../../src/jobs/transitous/types.js";
+import { TransitousScriptError } from "../../src/jobs/transitous/script-runner.js";
+import type { FeedFileEntry, JobLogger } from "../../src/jobs/transitous/types.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -396,4 +398,50 @@ describe("canonical credential overlay consumption", () => {
       expect(readFileSync(feed, "utf8")).toBe(before);
     },
   );
+});
+
+describe("runFetchPipeline failure attribution", () => {
+  const source = (name: string): FeedFileEntry["activeScheduleSources"][number] => ({
+    id: `de_${name}`,
+    sourceId: `catalog:de:${name}`,
+    region: "de",
+    name,
+    format: "gtfs",
+    origin: "catalog",
+  });
+  const feed: FeedFileEntry = {
+    id: "de",
+    country: "de",
+    path: "feeds/de.json",
+    url: "catalog",
+    activeScheduleSources: [source("a"), source("b"), source("c")],
+  };
+  const failedIds = async (error: Error) =>
+    (await runFetchPipeline([feed], () => Promise.reject(error), silentLogger())).map(
+      (failure) => failure.id,
+    );
+
+  it("fails only the sources the script names", async () => {
+    expect(
+      await failedIds(
+        new TransitousScriptError("fetch exited 1: Error: Could not fetch de-b: HTTP 500"),
+      ),
+    ).toEqual(["de_b"]);
+  });
+
+  it("fails every source of the file when the run names none", async () => {
+    expect(
+      await failedIds(new TransitousScriptError("Transitous runner outcome is unresolved")),
+    ).toEqual(["de_a", "de_b", "de_c"]);
+  });
+
+  it("fails every source of the file when the script's output was cut off", async () => {
+    expect(
+      await failedIds(
+        new TransitousScriptError("fetch exited 1: Error: Could not fetch de-b: HTTP 500", {
+          truncated: true,
+        }),
+      ),
+    ).toEqual(["de_a", "de_b", "de_c"]);
+  });
 });

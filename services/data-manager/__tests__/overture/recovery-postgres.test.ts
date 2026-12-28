@@ -77,7 +77,7 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const { withOvertureOperationLock } = await import("../../src/jobs/overture/operation-lock");
       const { buildSchemaDDL } = await import("../../src/jobs/overture/schema");
       const { getInstalledOvertureRelease } = await import("../../src/cron");
-      expect(await getInstalledOvertureRelease()).toBeNull();
+      expect(await getInstalledOvertureRelease("europe/germany")).toBeNull();
       await fixture.sql.unsafe(buildSchemaDDL("overture_places"));
       await fixture.sql.unsafe(
         `INSERT INTO overture_places.places (gers_id, geom, h3_r8, release) VALUES ('published-place', ST_SetSRID(ST_MakePoint(13,52),4326), x'881f1d4887fffff'::BIGINT, '2026-10-21.0')`,
@@ -85,7 +85,8 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await fixture.sql.unsafe(
         `INSERT INTO overture_places.conflation_state (release,region,place_count,status,sources_catalogue,schema_version) VALUES ('2026-10-21.0','europe/germany',1,'pending','[{"sourceId":"overture","name":"Overture Maps"}]',1)`,
       );
-      expect(await getInstalledOvertureRelease()).toBe("2026-10-21.0");
+      expect(await getInstalledOvertureRelease("europe/germany")).toBe("2026-10-21.0");
+      expect(await getInstalledOvertureRelease("europe/monaco")).toBeNull();
       for (const kind of ["overture-ingest", "overture-extract", "overture-conflate"] as const) {
         await expect(
           withOvertureOperationLock(() =>

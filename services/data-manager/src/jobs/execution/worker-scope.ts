@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import type { DataExecutionContext } from "./runtime.js";
 
@@ -66,6 +65,35 @@ export interface CancellableSql {
   /** Ends the connections once their queries settle. */
   close(): Promise<void>;
 }
+/** The application name of one execution's worker connections. */
+const workerSessions = (executionId: string) => `openmapx-data-worker-${executionId}`;
+/** `url` whose sessions carry `name`, also when it brings an `application_name`
+ * of its own: PostgreSQL clients prefer the one in the URL over an option. */
+export function namedDatabaseUrl(url: string, name: string): string {
+  const [address, query] = url.split(/\?(.*)/s),
+    parameters = new URLSearchParams(query);
+  parameters.set("application_name", name);
+  // DuckDB's client does not read `+` as a space.
+  return `${address}?${parameters.toString().replaceAll("+", "%20")}`;
+}
+/** `url` for a tool that connects to PostgreSQL itself, so that its sessions count as the worker's. */
+export function workerDatabaseUrl(url: string): string {
+  const context = workers.getStore();
+  return context ? namedDatabaseUrl(url, workerSessions(context.execution.executionId)) : url;
+}
+/** Ends the database sessions named `name`, except the one `control` uses.
+ * PostgreSQL finishes a running statement even when the client of its session
+ * is gone. */
+export async function endSessions(control: postgres.Sql, name: string): Promise<void> {
+  await control`SELECT pg_terminate_backend(pid,5000) FROM pg_stat_activity WHERE application_name=${name} AND pid<>pg_backend_pid()`;
+  const left =
+    await control`SELECT pid FROM pg_stat_activity WHERE application_name=${name} AND pid<>pg_backend_pid()`;
+  if (left.length) throw Error("An earlier database session has not ended");
+}
+/** Ends the database sessions an execution's worker left behind. */
+export function endWorkerSessions(control: postgres.Sql, executionId: string): Promise<void> {
+  return endSessions(control, workerSessions(executionId));
+}
 /** How often a cancelled worker's connections are swept until the handle has ended. */
 const CANCEL_SWEEP_MS = 250;
 /**
@@ -83,8 +111,9 @@ export function openCancellableSql(
   connect: (applicationName: string) => postgres.Sql,
   control: postgres.Sql,
   signal: AbortSignal,
+  executionId: string,
 ): CancellableSql {
-  const applicationName = `openmapx-data-worker-${randomUUID()}`,
+  const applicationName = workerSessions(executionId),
     sql = connect(applicationName);
   const cancel = () => {
     const sweep = () =>

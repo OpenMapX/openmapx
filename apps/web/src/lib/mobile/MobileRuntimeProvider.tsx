@@ -1,10 +1,9 @@
 "use client";
 
-import { setNavigationAuthority, useNavigationStore } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
 import {
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -12,6 +11,10 @@ import {
   useState,
 } from "react";
 import { DEEPLINK_OPEN_EVENT } from "@/lib/deepLink";
+import { PageTripChannel } from "../navigation/trip/pageTripChannel";
+import type { TripChannel } from "../navigation/trip/tripChannel";
+import { TripCommands } from "../navigation/trip/tripCommands";
+import { endTrip, showTrip } from "../navigation/trip/tripSnapshots";
 import { BridgeClient, type HandshakeResult } from "./bridgeClient";
 import { isInstalledShell, shellFeatureBoundary } from "./mobileShellEnvironment";
 import {
@@ -21,23 +24,14 @@ import {
   resolveShellArchiveBridge,
 } from "./nativeArchiveBridge";
 import { applyNativeDeepLink, readNativeDeepLink } from "./nativeDeepLink";
-import {
-  applyNativeSnapshot,
-  envelopeOf,
-  type NativeReadModel,
-  projectionOf,
-} from "./nativeSnapshotReducer";
-import { applyNativeSurfaceStop } from "./nativeSurfaceStop";
-import { NativeNavigationCommands } from "./navigationCommands";
+import { setShellFileSave } from "./saveInApp";
 import { lockShellViewport } from "./shellViewport";
 
 /**
- * Which of the two runtimes this page is.
- *
- * The distinction that matters is not "is there a shell" but "who owns
- * navigation". Only `browser` permits the browser engine. `negotiating`,
- * `native-incompatible` and `native-error` all mean *no engine here* — they are
- * shell states, not a licence to fall back.
+ * Whether the installed app surrounds this page, and how far the two have got
+ * with each other. In the app the trip session runs outside the page, so
+ * `negotiating`, `native-incompatible` and `native-error` all mean that no trip
+ * can be started: they are not a licence to run one here.
  */
 export type MobileRuntimeState =
   "browser" | "negotiating" | "native-compatible" | "native-incompatible" | "native-error";
@@ -46,27 +40,41 @@ export interface MobileRuntime {
   state: MobileRuntimeState;
   /** True from the first render inside the shell, whatever the bridge did. */
   isInstalledShell: boolean;
-  /** Whether the browser may run its own navigation engine. */
-  browserAuthority: boolean;
   features: ReturnType<typeof shellFeatureBoundary>;
   handshake: HandshakeResult | null;
-  /** The native session as this page understands it. */
-  readModel: NativeReadModel | null;
+  /** The app reported a trip under way that this page does not show yet. */
+  awaitsTrip: boolean;
   client: BridgeClient | null;
-  /** The only way to mutate the native session; null in an ordinary browser. */
-  commands: NativeNavigationCommands | null;
+  /** The only way to change the trip under way; null until the app can be reached. */
+  commands: TripCommands | null;
+  /** The trip session in this page; null in the installed app, which runs it. */
+  pageTrip: PageTripChannel | null;
 }
 
 const BROWSER_RUNTIME: MobileRuntime = {
   state: "browser",
   isInstalledShell: false,
-  browserAuthority: true,
   features: shellFeatureBoundary({}),
   handshake: null,
-  readModel: null,
+  awaitsTrip: false,
   client: null,
   commands: null,
+  pageTrip: null,
 };
+
+/** The trip shown, which every command names so that a stale one can be refused. */
+const commandsOver = (channel: TripChannel) =>
+  new TripCommands(channel, () => useNavigationStore.getState().tripSessionId);
+
+/**
+ * The trip session of this page. It outlives the provider, which is mounted
+ * anew when the account changes: that must not end a trip under way.
+ */
+const pageTrip = new PageTripChannel({
+  show: (snapshot) => showTrip(snapshot, () => void pageCommands.requestSnapshot()),
+  ended: endTrip,
+});
+const pageCommands = commandsOver(pageTrip);
 
 const MobileRuntimeContext = createContext<MobileRuntime>(BROWSER_RUNTIME);
 
@@ -78,7 +86,9 @@ export interface MobileRuntimeProviderProps {
 }
 
 /**
- * Negotiates once per document and keeps the read model in step.
+ * Connects the page with its trip session: in a browser one it runs itself, in
+ * the installed app the one behind the bridge, which it negotiates with once
+ * per document. What the session publishes goes into the navigation store.
  *
  * The initial state is decided synchronously from the injected descriptor, not
  * from the handshake, because several feature guards read it on the first render
@@ -88,25 +98,9 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
   const inShell = useMemo(() => isInstalledShell(scope ?? globalThis), [scope]);
   const [state, setState] = useState<MobileRuntimeState>(inShell ? "negotiating" : "browser");
   const [handshake, setHandshake] = useState<HandshakeResult | null>(null);
-  const [readModel, setReadModelState] = useState<NativeReadModel | null>(null);
-  // The read model as of the last message, for the message handler. Bridge
-  // messages are applied as they arrive, never inside a state updater: React
-  // runs updaters while rendering, and applying the navigation store there
-  // updated every component subscribed to it in the middle of a render.
-  const readModelRef = useRef<NativeReadModel | null>(null);
-  const setReadModel = useCallback((next: NativeReadModel | null) => {
-    readModelRef.current = next;
-    setReadModelState(next);
-  }, []);
+  const [awaitsTrip, setAwaitsTrip] = useState(false);
   const clientRef = useRef<BridgeClient | null>(null);
-  const [commands, setCommands] = useState<NativeNavigationCommands | null>(null);
-
-  // Set before any effect runs, and before the handshake has said anything: the
-  // browser engine must be refused during negotiation too, not merely once
-  // negotiation has failed.
-  if (inShell && useNavigationStore.getState().navigationAuthority !== "native") {
-    setNavigationAuthority("native");
-  }
+  const [nativeCommands, setNativeCommands] = useState<TripCommands | null>(null);
 
   useEffect(() => {
     if (!inShell || typeof document === "undefined") return;
@@ -119,11 +113,8 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
     const client = new BridgeClient({ webBuildId, scope: scope ?? globalThis });
     clientRef.current = client;
     beginShellArchiveBridge();
-    const nativeCommands = new NativeNavigationCommands(client, () => {
-      const store = useNavigationStore.getState();
-      return { sessionId: store.nativeSessionId, revision: store.nativeRevision };
-    });
-    setCommands(nativeCommands);
+    const nativeCommands = commandsOver(client);
+    setNativeCommands(nativeCommands);
 
     if (!client.attach()) {
       // A descriptor with no transport is a broken shell, never a browser.
@@ -134,33 +125,12 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
 
     const unsubscribe = client.subscribe((message) => {
       if (message.type === "session.stopped") {
-        if (applyNativeSurfaceStop((message.payload as { sessionId?: unknown }).sessionId))
-          setReadModel(null);
+        endTrip(message.payload.sessionId);
         return;
       }
       if (message.type === "snapshot.update") {
-        const incoming = envelopeOf(message.payload.snapshot);
-        if (!incoming) return;
-        const outcome = applyNativeSnapshot(readModelRef.current, incoming);
-        if (!outcome.ok) {
-          // A changed route or an unknown session means the page is behind;
-          // ask for the whole thing rather than guess.
-          if (outcome.reason === "need-full-snapshot") void nativeCommands.requestSnapshot();
-          return;
-        }
-        // The store re-checks the step against what it actually rendered,
-        // which is what catches a batched render dropping one in between.
-        const projection = projectionOf(outcome.model, incoming.type, outcome.baseRevision);
-        const store = useNavigationStore.getState();
-        const applied =
-          incoming.type === "full"
-            ? store.applyNativeFullSnapshot(projection)
-            : store.applyNativeDelta(projection);
-        if (applied === "needs-full-snapshot") {
-          void nativeCommands.requestSnapshot();
-          return;
-        }
-        setReadModel(outcome.model);
+        showTrip(message.payload.snapshot, () => void nativeCommands.requestSnapshot());
+        setAwaitsTrip(false);
         return;
       }
 
@@ -176,16 +146,22 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
           notify: () => window.dispatchEvent(new Event(DEEPLINK_OPEN_EVENT)),
           // The navigation view mounts itself off store state, so bringing the
           // trip to the front is exactly reconciling with native.
-          showActiveNavigation: () => nativeCommands.requestSnapshot(),
-          requestSnapshot: () => nativeCommands.requestSnapshot(),
+          showActiveNavigation: () => void nativeCommands.requestSnapshot(),
         });
         return;
       }
     });
 
     let cancelled = false;
-    client
-      .hello()
+    const hello = client.hello();
+    setShellFileSave(
+      hello.then(
+        ({ selectedProtocolVersion, capabilities }) =>
+          selectedProtocolVersion !== null && capabilities.fileSave ? client : null,
+        () => null,
+      ),
+    );
+    hello
       .then((result) => {
         if (cancelled) return;
         setHandshake(result);
@@ -198,7 +174,10 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
           rejectShellArchiveBridge(new Error("native archive store unavailable"));
         }
         // A session that survived a reload is discovered here, not assumed.
-        if (result.activeSession) void nativeCommands.requestSnapshot();
+        if (result.activeSession) {
+          setAwaitsTrip(true);
+          void nativeCommands.requestSnapshot();
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -210,18 +189,19 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
     return () => {
       cancelled = true;
       clearShellArchiveBridge();
+      setShellFileSave(Promise.resolve(null));
       unsubscribe();
       client.close();
       clientRef.current = null;
-      setCommands(null);
+      setNativeCommands(null);
     };
-  }, [inShell, webBuildId, scope, setReadModel]);
+  }, [inShell, webBuildId, scope]);
 
   // Reconcile whenever the page could have missed something: returning to the
   // foreground, or coming back online. Native state wins in both directions —
   // the page asks what is true and never uploads its own guess as a recovery.
   useEffect(() => {
-    if (!commands || state !== "native-compatible") return;
+    if (!nativeCommands || state !== "native-compatible") return;
     const host = (scope ?? globalThis) as {
       addEventListener?: (type: string, handler: () => void) => void;
       removeEventListener?: (type: string, handler: () => void) => void;
@@ -236,7 +216,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
       // the honest answer to both.
       if (scheduled) return;
       scheduled = true;
-      void commands.requestSnapshot().finally(() => {
+      void nativeCommands.requestSnapshot().finally(() => {
         scheduled = false;
       });
     };
@@ -247,20 +227,20 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
       host.removeEventListener?.("visibilitychange", reconcile);
       host.removeEventListener?.("online", reconcile);
     };
-  }, [commands, state, scope]);
+  }, [nativeCommands, state, scope]);
 
   const value = useMemo<MobileRuntime>(
     () => ({
       state,
       isInstalledShell: inShell,
-      browserAuthority: state === "browser",
       features: shellFeatureBoundary(scope ?? globalThis),
       handshake,
-      readModel,
+      awaitsTrip,
       client: clientRef.current,
-      commands,
+      commands: inShell ? nativeCommands : pageCommands,
+      pageTrip: inShell ? null : pageTrip,
     }),
-    [state, inShell, handshake, readModel, scope, commands],
+    [state, inShell, handshake, awaitsTrip, scope, nativeCommands],
   );
 
   return <MobileRuntimeContext.Provider value={value}>{children}</MobileRuntimeContext.Provider>;

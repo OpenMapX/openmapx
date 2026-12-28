@@ -208,7 +208,16 @@ if [ "$1" = compose ]; then
         exit 78 ;;
     esac
   done
-  set -- compose --project-name "$(cat "$fixture/project")" "$@"
+  project=$(cat "$fixture/project")
+  set -- compose --project-name "$project" "$@"
+  # The stack names its containers itself. Docker holds each name once, so the
+  # fixture's container keeps its own and only the listing shows the stack's.
+  case "$*" in
+    *" ps --all --format json")
+      listed=$("$(cat "$fixture/real-docker")" "$@") || exit
+      printf '%s\\n' "$listed" | sed "s/$project-postgis-1/openmapx-postgis/g"
+      exit ;;
+  esac
 fi
 exec "$(cat "$fixture/real-docker")" "$@"
 `,

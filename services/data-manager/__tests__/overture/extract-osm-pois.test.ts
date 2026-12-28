@@ -6,6 +6,7 @@ import {
   cleanupFilteredOsmPbf,
   deduplicateOsmPoiRecords,
   featureToOsmPoiRecord,
+  osmTagsToCategory,
   representativePoint,
 } from "../../src/jobs/overture/extract-osm-pois.js";
 
@@ -70,6 +71,17 @@ describe("featureToOsmPoiRecord", () => {
       category: expect.anything(),
       tags: { name: "Späti", shop: "convenience" },
     });
+  });
+
+  it.each([
+    [{ amenity: "place_of_worship", religion: "muslim" }, "mosques"],
+    [{ amenity: "place_of_worship", religion: "christian" }, "churches"],
+    [{ amenity: "place_of_worship", religion: "bahai" }, undefined],
+    // It is still a bank, and a cafe belongs to the later of its categories.
+    [{ amenity: "bank", atm: "yes" }, "banks"],
+    [{ amenity: "cafe" }, "cafes"],
+  ])("puts %o into the category %s", (tags, category) => {
+    expect(osmTagsToCategory(tags)).toBe(category);
   });
 
   it("derives osmType from the way/relation id prefix and uses a representative point", () => {

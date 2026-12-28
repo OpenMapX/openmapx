@@ -7,8 +7,9 @@
 //     reasoning about cache behavior without an injected build manifest.
 // Trade-off: precaching is hand-rolled. We use a custom `install` event to
 // pre-cache the offline page + manifest into APP_SHELL_CACHE, which is enough
-// for the goals (offline fallback, installable). The Next build manifest is
-// not auto-precached; runtime caches handle everything else lazily.
+// for the goals (offline fallback, installable). The build's own files are kept
+// only for people with downloaded areas (see `lib/offlineApp.ts`); runtime
+// caches handle everything else lazily.
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import {
   CacheFirst,
@@ -21,6 +22,13 @@ import {
   StaleWhileRevalidate,
   type Strategy,
 } from "serwist";
+import {
+  KEEP_OFFLINE_APP_MESSAGE,
+  keepOfflineApp,
+  matchOfflineApp,
+  OFFLINE_APP_DOCUMENT_URL,
+  removeOfflineApp,
+} from "./lib/offlineApp";
 import {
   clearCacheExpirations,
   clearRecentMapExpirations,
@@ -39,6 +47,7 @@ import {
   isOnlineStyleReachabilityProbe,
   isPublicAssetPath,
   isStalePrecacheName,
+  isStorableAppFile,
   LEGACY_DEFAULT_CACHES,
   LEGACY_PROVIDER_CACHES,
   MAPLIBRE_RUNTIME_CACHE,
@@ -60,6 +69,7 @@ declare const self: ServiceWorkerGlobalScope;
 // SwUpdateNotice can surface the "update available" prompt — without it the
 // custom esbuild output is identical across builds and updates never fire.
 declare const __SW_BUILD_ID__: string;
+declare const __SW_BUILD_FILES__: readonly string[];
 declare const __MAPLIBRE_VERSION__: string;
 
 const OFFLINE_URL = STATIC_OFFLINE_FALLBACK_URL;
@@ -88,6 +98,19 @@ const APP_SHELL_URLS = [OFFLINE_URL, "/manifest.webmanifest", ...BUNDLED_MAP_ASS
 const storableOnly = {
   cacheWillUpdate: async ({ response }: { response: Response }) =>
     responseAllowsStorage(response) ? response : null,
+};
+/** Files of the app. What their cache lacks comes from the kept copy, which has to open by itself. */
+const appFiles = {
+  cacheWillUpdate: async ({ response }: { response: Response }) =>
+    isStorableAppFile(response) ? response : null,
+  cachedResponseWillBeUsed: async ({
+    cachedResponse,
+    request,
+  }: {
+    cachedResponse?: Response;
+    request: Request;
+  }) =>
+    cachedResponse && isStorableAppFile(cachedResponse) ? cachedResponse : matchOfflineApp(request),
 };
 const RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE = CACHE_STORAGE_NAMES.preferences;
 const RECENT_MAP_DATA_CACHE_PREFERENCE_URL = "/__openmapx/recent-map-data-cache-enabled";
@@ -267,8 +290,8 @@ const serwist = new Serwist({
         handler: new CacheFirst({
           cacheName: CACHE_STORAGE_NAMES.staticAssets,
           plugins: [
-            storableOnly,
             new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+            appFiles,
           ],
         }),
       },
@@ -400,12 +423,12 @@ const serwist = new Serwist({
         handler: new StaleWhileRevalidate({
           cacheName: CACHE_STORAGE_NAMES.publicAssets,
           plugins: [
-            storableOnly,
             new ExpirationPlugin({
               maxEntries: 64,
               maxAgeSeconds: 30 * 24 * 60 * 60,
               maxAgeFrom: "last-used",
             }),
+            appFiles,
           ],
         }),
       },
@@ -452,6 +475,8 @@ self.addEventListener("install", (event) => {
   );
 });
 
+let offlineAppWork = Promise.resolve();
+
 // Allow the page to trigger skipWaiting — gates SW updates behind a user
 // confirmation in the UI.
 self.addEventListener("message", (event) => {
@@ -474,6 +499,24 @@ self.addEventListener("message", (event) => {
         () => port?.postMessage({ ok: false }),
       ),
     );
+  }
+
+  if (event.data?.type === KEEP_OFFLINE_APP_MESSAGE) {
+    const { keep, language } = event.data;
+    const port = event.ports[0];
+    // One at a time: every open page asks. What fails is tried again when the
+    // next page opens, and an older copy stays until then.
+    offlineAppWork = offlineAppWork
+      .then(() =>
+        keep === true
+          ? keepOfflineApp({ buildId: __SW_BUILD_ID__, files: __SW_BUILD_FILES__, language })
+          : removeOfflineApp(),
+      )
+      .catch(() => {})
+      .then(() => matchOfflineApp(OFFLINE_APP_DOCUMENT_URL))
+      .then((page) => port?.postMessage({ kept: page !== undefined }))
+      .catch(() => {});
+    event.waitUntil(offlineAppWork);
   }
 });
 

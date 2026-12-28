@@ -4,6 +4,8 @@ import en from "../locales/en.json";
 import {
   extractICUVariables,
   flattenKeys,
+  hasFactSeparator,
+  hasFormalAddress,
   translationHints,
   translatorNamespaces,
 } from "./check-translations";
@@ -174,4 +176,40 @@ it("recognizes dotted metadata keys without matching unrelated namespaces", () =
   expect(hints.has("traffic.panel.speed")).toBe(true);
   expect(hints.has("traffic.network.rail")).toBe(false);
   expect(hints.has("elsewhere.rail")).toBe(false);
+});
+
+describe("dots between facts", () => {
+  it.each(["Hamburg · 15 min · 4 km", "3 stops • 2 transfers", "{stops} · {time}"])(
+    "flags %s",
+    (text) => {
+      expect(hasFactSeparator(text)).toBe(true);
+    },
+  );
+
+  it.each(["col·legi", "• Hamburg\n  • Bremen", "List\n • first", "·", "A ·\nB"])(
+    "allows %s",
+    (text) => {
+      expect(hasFactSeparator(text)).toBe(false);
+    },
+  );
+});
+
+describe("hasFormalAddress (German texts say du)", () => {
+  it.each([
+    "Wählen Sie einen Ort.",
+    "Prüfen Sie Ihre Verbindung.",
+    "Bitte warten, bis Sie angemeldet sind.",
+    "{count} Ihrer Orte",
+  ])("finds %s", (text) => {
+    expect(hasFormalAddress(text)).toBe(true);
+  });
+
+  it.each([
+    "Wähle einen Ort, um deine Listen zu sehen.",
+    "Zeiten konnten nicht aktualisiert werden. Sie können sich geändert haben.",
+    "Diese Integration läuft nicht: Ihr Code konnte nicht geladen werden.",
+    "Die Erweiterung hat ihre Daten gelöscht.",
+  ])("accepts %s", (text) => {
+    expect(hasFormalAddress(text)).toBe(false);
+  });
 });

@@ -43,6 +43,8 @@ export interface ShellContext {
   page: PageState;
   hostedReady: boolean;
   online: boolean;
+  /** Whether the phone had no network at some time since the document started to load. */
+  wasOffline: boolean;
 }
 
 export interface ShellSnapshot {
@@ -52,7 +54,13 @@ export interface ShellSnapshot {
 
 export const INITIAL_SHELL: ShellSnapshot = {
   state: { kind: "loading" },
-  context: { navigating: false, page: "initial", hostedReady: false, online: true },
+  context: {
+    navigating: false,
+    page: "initial",
+    hostedReady: false,
+    online: true,
+    wasOffline: false,
+  },
 };
 
 /** States a routine page or connectivity event must not overwrite. */
@@ -88,7 +96,12 @@ export function shellReducer(snapshot: ShellSnapshot, event: ShellEvent): ShellS
 
   switch (event.type) {
     case "document-load-started": {
-      const next: ShellContext = { ...context, page: "loading", hostedReady: false };
+      const next: ShellContext = {
+        ...context,
+        page: "loading",
+        hostedReady: false,
+        wasOffline: !context.online,
+      };
       if (STICKY.has(state.kind)) return { state, context: next };
       return { state: settle(next, { kind: "loading" }), context: next };
     }
@@ -108,12 +121,17 @@ export function shellReducer(snapshot: ShellSnapshot, event: ShellEvent): ShellS
     }
 
     case "document-load-failed": {
-      const next: ShellContext = { ...context, page: "failed", online: !event.offline };
+      const next: ShellContext = {
+        ...context,
+        page: "failed",
+        online: !event.offline,
+      };
       return { state: settle(next, state), context: next };
     }
 
     case "connectivity-changed": {
-      const next = { ...context, online: event.online };
+      const wasOffline = context.wasOffline || !event.online;
+      const next = { ...context, online: event.online, wasOffline };
       return { state: settle(next, state), context: next };
     }
 

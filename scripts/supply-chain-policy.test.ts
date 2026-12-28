@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -23,6 +24,18 @@ describe("production supply-chain policy", () => {
         `${dockerfile} must prime pnpm before offline build stages`,
       ).toContain("pnpm --version");
     }
+  });
+
+  it("leaves open Dependabot pull requests alone and puts minor updates in one of them", () => {
+    const { updates } = parse(read(".github/dependabot.yml")) as {
+      updates: { "rebase-strategy"?: string; groups: Record<string, Record<string, unknown>> }[];
+    };
+    for (const update of updates) expect(update["rebase-strategy"]).toBe("disabled");
+    const { "minor-and-patch": combined, ...stacks } = updates[0]?.groups ?? {};
+    expect(combined?.["update-types"]).toEqual(["minor", "patch"]);
+    expect(Object.keys(stacks).length).toBeGreaterThan(0);
+    for (const [name, stack] of Object.entries(stacks))
+      expect(stack["update-types"], name).toEqual(["major"]);
   });
 
   it("keeps the Dependabot note that the React Native Jest preset follows the runtime", () => {

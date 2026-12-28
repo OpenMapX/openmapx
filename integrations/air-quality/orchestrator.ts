@@ -48,12 +48,19 @@ interface EligibleProviders {
 }
 
 export interface AirQualityPreflight {
-  providersCandidate: string[];
   providersRunnable: string[];
   providersPolicyExcluded: string[];
   providersUnhealthy: string[];
   providersProbe: string[];
   providerPriorities: Readonly<Record<string, number>>;
+  /** What stands behind each candidate id, which another integration or version can take over. */
+  providerOrigins: ReadonlyArray<{
+    providerId: string;
+    integrationId: string;
+    integrationVersion: string | undefined;
+    priority: number;
+    sourceIds: readonly string[];
+  }>;
   /** Request-local dispatch state; callers must not persist or inspect it. */
   readonly prepared: EligibleProviders;
 }
@@ -370,13 +377,21 @@ export function createAirQualityOrchestrator(ctx: HostIntegrationContext) {
     ) => {
       const selection = await eligible(capability, point);
       return {
-        providersCandidate: selection.candidates.map(({ provider }) => provider.id).sort(),
         providersRunnable: selection.runnable.map(({ provider }) => provider.id).sort(),
         providersPolicyExcluded: selection.policyExcluded,
         providersUnhealthy: selection.unhealthy,
         providersProbe: selection.probes,
         providerPriorities: Object.fromEntries(
           selection.candidates.map(({ provider }) => [provider.id, provider.priority]),
+        ),
+        providerOrigins: selection.candidates.map(
+          ({ provider, integrationId, integrationVersion }) => ({
+            providerId: provider.id,
+            integrationId,
+            integrationVersion,
+            priority: provider.priority,
+            sourceIds: provider.sourceIds,
+          }),
         ),
         prepared: selection,
       };

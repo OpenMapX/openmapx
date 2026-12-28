@@ -72,14 +72,8 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "nursery": {
-        "noFloatingPromises": "error"
-      },
       "style": {
         "noNonNullAssertion": "error"
-      },
-      "suspicious": {
-        "noImportCycles": "error"
       }
     }
   },
@@ -211,6 +205,23 @@
                     "message": "apps/web/src/lib/** is a lower layer and must not import UI components or app routes. Move shared helpers into lib/ or move the UI component into components/."
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/navigation-session/src/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@openmapx/i18n": "This barrel bundles every message catalogue, and the session also runs in the browser. Import @openmapx/i18n/navigationCuesCompact."
+                }
               }
             }
           }

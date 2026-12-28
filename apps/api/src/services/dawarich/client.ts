@@ -112,6 +112,9 @@ function parseIntegerHeader(headers: Headers, name: string): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+/** Dawarich leaves out what lies in a user's privacy zones only for clients that ask. */
+const PRIVACY_ZONES = { mask_privacy_zones: "true" };
+
 export class DawarichClient {
   private readonly baseUrl: URL;
   private readonly apiKey: string;
@@ -139,7 +142,8 @@ export class DawarichClient {
     return this.request("/api/v1/settings", settingsSchema, this.limits.timelineOrSettingsMaxBytes);
   }
 
-  async getTimeline(range: DawarichRange, distanceUnit: string): Promise<DawarichTimelineResponse> {
+  /** Dawarich answers in the user's current distance unit and names it in each day's summary. */
+  async getTimeline(range: DawarichRange): Promise<DawarichTimelineResponse> {
     return this.request(
       "/api/v1/timeline",
       timelineResponseSchema,
@@ -147,7 +151,7 @@ export class DawarichClient {
       {
         start_at: range.startAt,
         end_at: range.endAt,
-        distance_unit: distanceUnit,
+        ...PRIVACY_ZONES,
       },
     );
   }
@@ -170,6 +174,7 @@ export class DawarichClient {
         end_at: range.endAt,
         page: String(page),
         per_page: String(this.limits.tracksPerPage),
+        ...PRIVACY_ZONES,
       },
     );
     const currentPage = parseIntegerHeader(result.headers, "x-current-page");
@@ -204,7 +209,8 @@ export class DawarichClient {
       page === expectedTotalPages
         ? totalCount - this.limits.tracksPerPage * (expectedTotalPages - 1)
         : this.limits.tracksPerPage;
-    if (featureCount !== expectedFeatureCount) {
+    // The total also counts the tracks that lie wholly inside a privacy zone and are left out.
+    if (featureCount > expectedFeatureCount) {
       throw new DawarichClientError("invalid_response");
     }
     return { data: result.data, pagination: { currentPage, totalPages, totalCount } };
@@ -242,6 +248,13 @@ export class DawarichClient {
     };
     try {
       const response = await this.fetchJsonResponse<unknown>(url.toString(), options);
+      // After a redirect that dropped the parameter or added another value, the answer can hold
+      // what it should leave out.
+      if (
+        url.searchParams.has("mask_privacy_zones") &&
+        new URL(response.finalUrl).searchParams.getAll("mask_privacy_zones").join() !== "true"
+      )
+        throw new DawarichClientError("invalid_response");
       return { ...response, data: schema.parse(response.data) };
     } catch (error) {
       if (error instanceof DawarichClientError) throw error;

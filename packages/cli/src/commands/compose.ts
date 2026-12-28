@@ -516,7 +516,7 @@ export function registerComposeCommands(program: Command): void {
           confirmClientsStopped: options.confirmClientsStopped === true,
         });
         log.ok(`Rotated Redis authentication files → ${result.passwordPath}, ${result.aclPath}`);
-        log.dim("Recreate Redis, then restart the api service.");
+        log.dim("Recreate redis and redis-control, then restart the api service.");
       } catch (err) {
         log.err(`Redis password rotation failed: ${(err as Error).message}`);
         process.exit(1);

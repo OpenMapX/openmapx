@@ -447,6 +447,9 @@ importers:
       '@openmapx/mobility-core':
         specifier: workspace:^
         version: link:../../packages/mobility-core
+      '@openmapx/navigation-session':
+        specifier: workspace:^
+        version: link:../../packages/navigation-session
       '@react-native-community/netinfo':
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.2(@babel/core@7.29.20(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -617,6 +620,9 @@ importers:
       '@iconify-json/meteocons':
         specifier: ^1.2.5
         version: 1.2.5
+      '@mapbox/vector-tile':
+        specifier: ^3.0.0
+        version: 3.0.0
       '@mui/icons-material':
         specifier: ^9.6.0
         version: 9.6.0(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react@19.3.1)
@@ -659,6 +665,9 @@ importers:
       '@openmapx/mobility-core':
         specifier: workspace:^
         version: link:../../packages/mobility-core
+      '@openmapx/navigation-session':
+        specifier: workspace:^
+        version: link:../../packages/navigation-session
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
@@ -737,6 +746,9 @@ importers:
       papaparse:
         specifier: 5.7.2
         version: 5.7.2
+      pbf:
+        specifier: ^5.2.1
+        version: 5.2.1
       pure-web-bottom-sheet:
         specifier: 1.1.1
         version: 1.1.1(react@19.3.1)
@@ -774,6 +786,9 @@ importers:
       '@maplibre/maplibre-gl-style-spec':
         specifier: ^27.4.0
         version: 27.4.0
+      '@maplibre/vt-pbf':
+        specifier: ^4.3.5
+        version: 4.3.5
       '@rapideditor/temaki':
         specifier: ^5.13.0
         version: 5.13.0
@@ -2182,6 +2197,9 @@ importers:
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
+      '@rapideditor/country-coder':
+        specifier: ^6.0.0
+        version: 6.0.0
 
   integrations/poi-overture:
     dependencies:
@@ -2379,6 +2397,9 @@ importers:
       '@openmapx/ev-charge-planner':
         specifier: workspace:^
         version: link:../../packages/ev-charge-planner
+      '@openmapx/i18n':
+        specifier: workspace:^
+        version: link:../../packages/i18n
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
@@ -3548,6 +3569,31 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/motis-feed-proxy-config:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/navigation-session:
+    dependencies:
+      '@openmapx/core':
+        specifier: workspace:^
+        version: link:../core
+      '@openmapx/i18n':
+        specifier: workspace:^
+        version: link:../i18n
+      '@openmapx/mobility-core':
+        specifier: workspace:^
+        version: link:../mobility-core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

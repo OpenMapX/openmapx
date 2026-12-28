@@ -52,6 +52,24 @@ describe("fetchDirections", () => {
     );
   });
 
+  it.each([
+    ["driving", "0"],
+    ["motorcycle", "0"],
+    ["cycling", undefined],
+    ["walking", undefined],
+  ] as const)("sends the direction of travel for %s as %s", async (mode, expected) => {
+    const spy = vi.spyOn(apiClient, "get").mockResolvedValue({ routes: [] } as never);
+    await fetchDirections({
+      waypoints: [
+        [1, 2],
+        [3, 4],
+      ],
+      mode,
+      heading: 359.7,
+    });
+    expect(spy.mock.calls[0]?.[1]?.heading).toBe(expected);
+  });
+
   it("accepts a reply with alternatives above the client's 8 MiB default through the transport", async () => {
     // Three alternatives of 140,000 points each: a long cross-country plan.
     const route = {

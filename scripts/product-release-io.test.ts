@@ -85,6 +85,9 @@ function expectLauncherPrintRun(calls: ExternalCall[], cliImage: string) {
     ],
   });
 }
+type ReleaseSnapshot = { approved: Record<string, unknown>; state: string };
+let staged: ReleaseSnapshot | undefined;
+let publishedBeforePreview: ReleaseSnapshot | undefined;
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -112,7 +115,8 @@ function setup() {
     calls: [],
     published: 0,
   };
-  writeFileSync(statePath, JSON.stringify(initial));
+  const pristine = JSON.stringify(initial);
+  writeFileSync(statePath, pristine);
   const read = (): SyntheticState => JSON.parse(readFileSync(statePath, "utf8"));
   const update = (fn: (state: SyntheticState) => void) => {
     const state = read();
@@ -142,7 +146,7 @@ function setup() {
       version: candidate.version,
       expectedCandidateHash: candidateHash(candidate),
     });
-  const stage = () => {
+  const stageAfresh = () => {
     prepare();
     update((state) => {
       releaseOf(state).assets["readiness.json"] = JSON.stringify({
@@ -172,9 +176,38 @@ function setup() {
     });
     return inspect();
   };
+  /**
+   * The staged draft with its readiness evidence, as most cases begin. Staging
+   * runs over fifty child processes, so an untouched fixture takes the state the
+   * first one ended in. The state file is all that staging leaves behind.
+   */
+  const stage = () => {
+    if (readFileSync(statePath, "utf8") !== pristine) return stageAfresh();
+    if (!staged) {
+      const approved = stageAfresh();
+      staged = { approved, state: readFileSync(statePath, "utf8") };
+    }
+    writeFileSync(statePath, staged.state);
+    return structuredClone(staged.approved);
+  };
   const publish = (approved: Record<string, unknown>) =>
     invoke("publish", { ...approved, expectedCandidateHash: candidateHash(candidate) });
-  return { read, update, invoke, prepare, inspect, stage, publish, candidate };
+  // All alias retries start at the same outage. Replay publication once,
+  // then restore the serialized state into each case's own directory.
+  const resumeAfterOutage = () => {
+    if (!publishedBeforePreview) {
+      const approved = stage();
+      update((state) => {
+        state.previewFailure = true;
+      });
+      expect(() => publish(approved)).toThrow();
+      expect(read().published).toBe(1);
+      publishedBeforePreview = { approved, state: readFileSync(statePath, "utf8") };
+    }
+    writeFileSync(statePath, publishedBeforePreview.state);
+    return structuredClone(publishedBeforePreview.approved);
+  };
+  return { read, update, invoke, prepare, inspect, stage, publish, resumeAfterOutage, candidate };
 }
 it("rejects a second eligible approver alongside the owner", () => {
   const t = setup();
@@ -224,11 +257,13 @@ it("pins producer attempt and frozen receipt after a newer attempt fails", () =>
     true,
   );
 });
-it.each(
-  ["scan", "tag"].flatMap((point) =>
-    ["body", "name", "readiness.json"].map((field) => ({ point, field })),
-  ),
-)("refuses $field mutation during $point before GitHub publication", ({ point, field }) => {
+// Both checkpoints re-read the same draft. Exercise each mutable field and
+// both checkpoints, including a changed asset after tagging.
+it.each([
+  { point: "scan", field: "body" },
+  { point: "tag", field: "name" },
+  { point: "tag", field: "readiness.json" },
+])("refuses $field mutation during $point before GitHub publication", ({ point, field }) => {
   const t = setup();
   const approved = t.stage();
   t.update((s) => {
@@ -238,18 +273,12 @@ it.each(
   expect(t.read().published).toBe(0);
   expect(t.read().registry["ghcr.io/openmapx/release-manifest:preview"]).toBeUndefined();
 });
-it.each(
-  ["changed", "deleted"].flatMap((mode) =>
-    ["api", "release-manifest"].map((image) => ({ mode, image })),
-  ),
-)("does not repair a $mode published $image alias on retry", ({ mode, image }) => {
+it.each([
+  { mode: "changed", image: "api" },
+  { mode: "deleted", image: "release-manifest" },
+])("does not repair a $mode published $image alias on retry", ({ mode, image }) => {
   const t = setup();
-  const approved = t.stage();
-  t.update((s) => {
-    s.previewFailure = true;
-  });
-  expect(() => t.publish(approved)).toThrow();
-  expect(t.read().published).toBe(1);
+  const approved = t.resumeAfterOutage();
   t.update((s) => {
     s.previewFailure = false;
     const ref = `ghcr.io/openmapx/${image}:2027.1.0-beta.1`;

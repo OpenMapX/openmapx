@@ -361,8 +361,15 @@ it("requires a matching receipt and settled publication before releasing cancell
 });
 it("does not reserve a job for a refused request", async () => {
   const { ctx, send, resume } = interruptedSubmission();
-  send.mockImplementationOnce(async () => Response.json({ error: "busy" }, { status: 409 }));
-  await expect(resume()).rejects.toThrow("HTTP 409");
+  send.mockImplementationOnce(async () =>
+    Response.json(
+      { error: "Conflict", message: "configuration_maintenance_busy" },
+      { status: 409 },
+    ),
+  );
+  await expect(resume()).rejects.toThrow(
+    /HTTP 409\).*: another data job or a configuration change is in progress\. Try again/,
+  );
   expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
 });
 function updateFixture() {
@@ -459,6 +466,16 @@ it("blocks a queued update whose policy changed, before creating children", asyn
   await expect(execute()).rejects.toThrow("plan changed");
   expect(ctx.checkpointResult?._dataExecutions).toBeUndefined();
   expect(send).toHaveBeenCalledTimes(1);
+});
+it("names the setting that keeps a region or country out of a refresh", () => {
+  const { evidence } = updateFixture();
+  expect(() => previewUpdatePlan({ kind: "update", countries: ["FR"] }, evidence)).toThrow(
+    "OPENMAPX_ALLOWED_COUNTRIES or the timetable selection (TRANSITOUS_COUNTRIES or MOTIS_FEED_ALLOW_LIST) does not allow FR",
+  );
+  evidence.allowedRegions.length = 0;
+  expect(() => previewUpdatePlan({ kind: "update" }, evidence)).toThrow(
+    "OPENMAPX_ALLOWED_REGIONS does not allow europe/germany",
+  );
 });
 it("observes an earlier attempt with the original identity but blocks a subsequent stale link", async () => {
   const { ctx, send, evidence, facts, completed, execute } = updateFixture();

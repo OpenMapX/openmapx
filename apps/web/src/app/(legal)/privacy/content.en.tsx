@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Privacy Policy
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Last updated: December 24, 2026
+        Last updated: December 27, 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="en" />
@@ -84,6 +84,15 @@ export default function PrivacyContent(props: PolicyProps) {
           alerts run on the device. Route requests, updates and replanning can send stops and your
           current position. To resume an interrupted trip, the device keeps the current session and
           last accepted position until navigation ends, with a 24-hour expiry.
+        </p>
+        <p>
+          <strong>Sharing your arrival.</strong> If you share your arrival during navigation, your
+          device sends your position, destination, means of transport and arrival time to this
+          server about every 20 seconds, until the trip ends or you stop sharing. Anyone with the
+          link can see and copy them, together with the name of your account. We hold only the
+          latest state, in memory and for up to one hour after the last update, and write it to no
+          database and no backup. If your device loses its connection, your last position stays
+          visible for up to one hour.
         </p>
         <p>
           Location and microphone access are optional (consent, Art. 6(1)(a) GDPR). Stop navigation
@@ -230,8 +239,9 @@ export default function PrivacyContent(props: PolicyProps) {
           </li>
           <li>
             <strong>Service Worker cache.</strong> Public app assets, fonts and local tiles can
-            remain. Local tiles expire after 30 days and extension files (
-            <code>openmapx:integration-files</code>) after 30 days without use. Downloads can
+            remain. While you have downloaded areas, the browser and the Android app also keep a
+            copy of OpenMapX without account data. Local tiles expire after 30 days and extension
+            files (<code>openmapx:integration-files</code>) after 30 days without use. Downloads can
             survive sign-out. Remove areas separately on each device and for each server in the app.
             Browser cleanup after account deletion can fail and cannot clear other devices.
           </li>

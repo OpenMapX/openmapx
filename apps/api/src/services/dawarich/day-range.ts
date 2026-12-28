@@ -29,14 +29,14 @@ export function computeDawarichDayRange(date: string, timeZone: string): Dawaric
 
   const start = plainDate.toZonedDateTime(timeZone);
   if (!start.toPlainDate().equals(plainDate)) throw new RangeError("Invalid calendar date");
-  const nextMidnight = start.add({ days: 1 });
+  const nextDayStart = plainDate.add({ days: 1 }).toZonedDateTime(timeZone);
   const durationSeconds = Number(
-    (nextMidnight.epochNanoseconds - start.epochNanoseconds) / 1_000_000_000n,
+    (nextDayStart.epochNanoseconds - start.epochNanoseconds) / 1_000_000_000n,
   );
 
   return {
     startAt: start.toInstant().toString(),
-    endAt: nextMidnight.subtract({ nanoseconds: 1 }).toInstant().toString(),
+    endAt: nextDayStart.subtract({ nanoseconds: 1 }).toInstant().toString(),
     durationSeconds,
   };
 }

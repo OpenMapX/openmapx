@@ -24,6 +24,7 @@ import {
 } from "../../../../../packages/core/src/hooks/useNlpSearch";
 import businessLocationFixture from "../../../../../packages/core/src/search/__tests__/fixtures/business-location-intent.json";
 import distinctBusinesses from "../../../../../packages/core/src/search/__tests__/fixtures/distinct-businesses.json";
+import { dbNavigatorExamples } from "../../../../../packages/core/src/travel-plans/__fixtures__/dbNavigator";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -162,6 +163,7 @@ import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresCont
 import { localStorageAdapter } from "@/lib/storage";
 import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { useSharedTripStore } from "@/stores/sharedTripStore";
 import { SearchBar } from "./SearchBar";
 
 // The bar's measured map registration observes its element, and jsdom ships no
@@ -1215,7 +1217,8 @@ describe("SearchBar", () => {
     fireEvent.change(input, { target: { value: "pizza" } });
     await screen.findByRole("listbox");
 
-    fireEvent.keyDown(input, { key: "Escape" });
+    // False: the event is used up, so what lies behind the list stays open.
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("listbox")).toBeInTheDocument();
@@ -1453,13 +1456,13 @@ describe("SearchBar", () => {
     await waitFor(() => expect(useCategorySearchStore.getState().activeCategory).toBe("cafes"));
   });
 
-  it("does not open Coffee County for a current coffee query without category data", () => {
-    useSearchStore.getState().setQuery("coffee");
+  it("does not open a distant county for a word that only starts its name", () => {
+    useSearchStore.getState().setQuery("clay");
     useGeocodingMock.mockReturnValue({
       data: [
         {
-          id: "geo:coffee-county",
-          label: "Coffee County, Georgia",
+          id: "geo:clay-county",
+          label: "Clay County, Georgia",
           coordinates: [-82.8, 31.55],
           type: "region",
           confidence: 1,
@@ -1529,6 +1532,27 @@ describe("SearchBar", () => {
       coordinates: [13.3777, 52.5163],
     });
     expect(screen.queryByRole("option", { name: /searchQueryInArea/ })).toBeNull();
+  });
+
+  it("opens a pasted train connection instead of searching for its text", () => {
+    renderBar();
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    const paste = (text: string) =>
+      fireEvent.paste(input, { clipboardData: { getData: () => text } });
+    try {
+      // `fireEvent` returns whether the browser goes on to insert the text.
+      expect(paste("Köln Hbf")).toBe(true);
+      expect(useSharedTripStore.getState().trip).toBeNull();
+
+      expect(paste(dbNavigatorExamples[0])).toBe(false);
+      expect(useSharedTripStore.getState().trip).toMatchObject({
+        plan: { origin: "Aachen Hbf", destination: "Köln Hbf" },
+      });
+      expect(useSearchStore.getState()).toMatchObject({ query: "", isFocused: false });
+    } finally {
+      useSharedTripStore.getState().close();
+    }
   });
 
   it("searches for the name in a pasted map link without a position", () => {

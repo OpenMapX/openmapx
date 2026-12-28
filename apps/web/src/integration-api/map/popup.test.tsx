@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { PopupCard } from "@/integration-api/components/PopupCard";
 import { render } from "@/test";
-import { buildPopup } from "./popup";
+import { buildPopup, buildPopupStack } from "./popup";
 
 const text = '<img src=x onerror="bad()"> & A';
 const href = "https://example.org/details?a=1&b=2";
@@ -44,4 +44,18 @@ it.each(["html", "react"])("escapes popup fields once and limits %s links to web
   expect(root.querySelector<HTMLElement>(".omx-overlay-popup__figure")?.style.color).toBe(
     "rgb(0, 0, 0)",
   );
+});
+
+it("lists several entries under their count, and shows a single one like any popup", () => {
+  const root = document.createElement("div");
+  root.innerHTML = buildPopupStack([content, { title: "Second" }], text);
+  expect(root.querySelector("img, [onclick]")).toBeNull();
+  expect(root.querySelector(".omx-overlay-popup__count")).toHaveTextContent(text);
+  // MapLibre focuses the first of these.
+  expect(root.querySelector("a[href], button, [tabindex]")).toBe(root.firstElementChild);
+  const entries = [...root.querySelectorAll(".omx-overlay-popup__section")];
+  expect(entries).toHaveLength(2);
+  expect(entries[1]).toHaveTextContent("Second");
+
+  expect(buildPopupStack([content], text)).toBe(buildPopup(content));
 });

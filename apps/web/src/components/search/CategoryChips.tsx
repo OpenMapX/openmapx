@@ -30,9 +30,11 @@ import { homeAndWork, openLabeledPlace } from "@/components/panels/saved/openLab
 import { useMap } from "@/integration-api/map/MapContext";
 import { transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
+import { OFFLINE_CATEGORIES } from "@/lib/offlineSearch";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { FINE_POINTER_QUERY } from "@/lib/useFinePointer";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { FLOATING_CHIP_HEIGHT, floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { useHorizontalScrollEdges } from "./useHorizontalScrollEdges";
 
@@ -57,8 +59,11 @@ const TRANSPORT_SOURCE_IDS = [
   "fuel",
 ] as const;
 
-function discoveryChips(sources: SourceChip[]): DiscoveryChip[] {
-  const categories = CATEGORY_DEFINITIONS.filter((category) => category.showInChipBar);
+function discoveryChips(
+  sources: SourceChip[],
+  definitions: readonly CategoryDefinition[],
+): DiscoveryChip[] {
+  const categories = definitions.filter((category) => category.showInChipBar);
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const sourceById = new Map<string, SourceChip>();
   for (const source of sources) {
@@ -112,13 +117,13 @@ export function CategoryChips() {
   const { data: labels } = useLabeledPlaces();
   const { flyTo } = useMap();
   const labelChips = homeAndWork(labels);
-  const { activeCategory, setActiveCategory, clearCategory } = useCategorySearchStore();
+  const activeCategory = useCategorySearchStore((s) => s.activeCategory);
   const textSearchActive = useCategorySearchStore((s) => s.mode === "text");
-  const { setQuery } = useSearchStore();
-  const { isOpen: directionsOpen } = useDirectionsStore();
-  const zoom = useMapStore((s) => s.zoom);
-  const { activeSource, toggleSource, setActiveSource } = useDataSourceStore();
+  const directionsOpen = useDirectionsStore((s) => s.isOpen);
+  const zoomedOut = useMapStore((s) => s.zoom < 9);
+  const activeSource = useDataSourceStore((s) => s.activeSource);
   const { data: sourcesData } = useDataSources();
+  const { online } = useNetworkStatus();
   const registry = useIntegrationRegistry();
   const categoryName = useCategoryName();
   const searchCategoryName = useSearchCategoryName();
@@ -129,43 +134,44 @@ export function CategoryChips() {
   const chipBarSources = (sourcesData?.sources ?? []).filter(
     (source) => integrationOf(source.id)?.frontend?.searchCategory?.showInChipBar !== false,
   );
-  const chips = discoveryChips(chipBarSources);
+  // Without a connection only what the downloaded maps show can be found.
+  const chips = online
+    ? discoveryChips(chipBarSources, CATEGORY_DEFINITIONS)
+    : discoveryChips([], OFFLINE_CATEGORIES);
 
-  const handleSourceClick = useCallback(
-    (sourceId: string, label: string, isActive: boolean) => {
-      if (isActive) {
-        toggleSource(sourceId);
-        setQuery("");
-        useSidebarStore.getState().closeSidebar();
-      } else {
-        clearCategory();
-        toggleSource(sourceId);
-        setQuery(label);
-        useSidebarStore.getState().openSidebar(PANEL.DATASOURCE);
-      }
-    },
-    [toggleSource, setQuery, clearCategory],
-  );
+  const handleSourceClick = useCallback((sourceId: string, label: string, isActive: boolean) => {
+    const { toggleSource } = useDataSourceStore.getState();
+    const { setQuery } = useSearchStore.getState();
+    if (isActive) {
+      toggleSource(sourceId);
+      setQuery("");
+      useSidebarStore.getState().closeSidebar();
+    } else {
+      useCategorySearchStore.getState().clearCategory();
+      toggleSource(sourceId);
+      setQuery(label);
+      useSidebarStore.getState().openSidebar(PANEL.DATASOURCE);
+    }
+  }, []);
 
-  const handleCategoryClick = useCallback(
-    (catId: CategoryId, label: string, isActive: boolean) => {
-      if (isActive) {
-        clearCategory();
-        setQuery("");
-        useSidebarStore.getState().closeSidebar();
-      } else {
-        setActiveSource(null);
-        setActiveCategory(catId);
-        setQuery(label);
-        useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
-      }
-    },
-    [clearCategory, setQuery, setActiveSource, setActiveCategory],
-  );
+  const handleCategoryClick = useCallback((catId: CategoryId, label: string, isActive: boolean) => {
+    const { clearCategory, setActiveCategory } = useCategorySearchStore.getState();
+    const { setQuery } = useSearchStore.getState();
+    if (isActive) {
+      clearCategory();
+      setQuery("");
+      useSidebarStore.getState().closeSidebar();
+    } else {
+      useDataSourceStore.getState().setActiveSource(null);
+      setActiveCategory(catId);
+      setQuery(label);
+      useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
+    }
+  }, []);
 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const selectedPlace = usePlaceStore((s) => s.selectedPlace);
+  const hasSelectedPlace = usePlaceStore((s) => s.selectedPlace !== null);
   const sidebarOpen = useSidebarStore((s) => s.activeSidebarId !== null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [chipsEl, setChipsEl] = useState<HTMLDivElement | null>(null);
@@ -192,10 +198,9 @@ export function CategoryChips() {
 
   // A phone's place sheet takes over the screen below the search bar, which
   // then names the place; the chips would only stand between the two.
-  const placeSheetOpen = isMobile && sidebarOpen && selectedPlace !== null;
+  const placeSheetOpen = isMobile && sidebarOpen && hasSelectedPlace;
   const hidden =
     directionsOpen || activeCategory || activeSource || textSearchActive || placeSheetOpen;
-  const zoomedOut = zoom < 9;
 
   // The chip row only lies across the map on mobile; on desktop it floats in
   // the margin beside the rail, whose own inset already frames the camera clear

@@ -1,6 +1,6 @@
+import { isOpenMapXNotificationId } from "@openmapx/navigation-session";
 import { createLocationDriver } from "../location/createLocationDriver";
 import { ExpoNotificationScheduler } from "../notifications/ExpoNotificationScheduler";
-import { isOpenMapXNotificationId } from "../notifications/notificationIds";
 
 /**
  * Called under the navigation executor with no active trip. Termination commits

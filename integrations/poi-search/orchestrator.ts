@@ -43,7 +43,7 @@ export interface PoiSearchResponse {
 
 const MAX_SHRINK_RETRIES = 3;
 const SHRINK_FACTOR = 0.6;
-const PRESET_PREFIX = "preset:";
+export const PRESET_PREFIX = "preset:";
 const PRESET_SENTINEL = "__preset__";
 
 interface ConflationLinkRow {

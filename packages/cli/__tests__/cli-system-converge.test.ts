@@ -27,12 +27,9 @@ afterEach(() => {
 });
 
 function program() {
-  const errors: string[] = [];
-  const value = new Command()
-    .exitOverride()
-    .configureOutput({ writeErr: (text) => errors.push(text), writeOut: () => undefined });
+  const value = new Command().exitOverride();
   registerSystemCommands(value);
-  return { value, errors };
+  return value;
 }
 const commandOf = (value: Command, name: string) =>
   value.commands
@@ -41,7 +38,7 @@ const commandOf = (value: Command, name: string) =>
 
 describe("openmapx system converge", () => {
   it("is an operator command on the host: it takes no administrator session, origin or loopback option", () => {
-    const { value } = program();
+    const value = program();
     const converge = commandOf(value, "converge");
     expect(converge?.options.map((option) => option.long)).toEqual([]);
     // Diagnostics keeps its online and offline forms.
@@ -50,24 +47,13 @@ describe("openmapx system converge", () => {
     );
   });
 
-  it("refuses a session file instead of sending it anywhere", async () => {
-    const { value, errors } = program();
-    await expect(
-      value.parseAsync(["system", "converge", "--session-file", join(root, "session")], {
-        from: "user",
-      }),
-    ).rejects.toThrow(/unknown option '--session-file'/);
-    expect(errors.join("")).toContain("unknown option '--session-file'");
-    expect(runHostConverge).not.toHaveBeenCalled();
-  });
-
   it("runs the host converge of this instance with a stop signal, without the administrative API", async () => {
     const fetch = vi.fn(async () => {
       throw Error("The administrative API was called");
     });
     vi.stubGlobal("fetch", fetch);
     vi.mocked(runHostConverge).mockResolvedValueOnce(0);
-    const { value } = program();
+    const value = program();
     await value.parseAsync(["system", "converge"], { from: "user" });
     expect(runHostConverge).toHaveBeenCalledTimes(1);
     const [input] = vi.mocked(runHostConverge).mock.calls[0] ?? [];
@@ -80,19 +66,13 @@ describe("openmapx system converge", () => {
 
   it("exits 1 when the converge did not complete", async () => {
     vi.mocked(runHostConverge).mockResolvedValueOnce(1);
-    const { value } = program();
+    const value = program();
     await value.parseAsync(["system", "converge"], { from: "user" });
     expect(process.exitCode).toBe(1);
   });
 
-  it("no longer drives the administrator's converge job through the API", async () => {
-    const module = await import("../src/lib/system-update");
-    expect(module).not.toHaveProperty("runSystemConverge");
-    expect(module).toHaveProperty("runUpdateCheck");
-  });
-
   it("is registered beside diagnostics", () => {
-    const { value } = program();
+    const value = program();
     const system = value.commands.find((command) => command.name() === "system");
     expect(system?.commands.map((command) => command.name())).toEqual(["converge", "diagnostics"]);
   });

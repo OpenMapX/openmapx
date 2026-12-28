@@ -20,6 +20,7 @@ import {
   agentStoreLeases,
   type LeaseSettlement,
   provisionControlDirectories,
+  rootLeaseAdmission,
 } from "@openmapx/core/build-artifacts";
 import { createCatalogPinSet, readCatalogPinSet } from "@openmapx/core/catalog-pins";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
@@ -51,6 +52,9 @@ import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError } from "../src/lib/host-effect";
 import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 const {
   RESTORE_INSTANCE_CONFIGURATION_FILE,

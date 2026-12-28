@@ -37,6 +37,7 @@ describe("lowercaseFirstWord", () => {
 
   it("leaves refs/acronyms (no lowercase second letter) untouched", () => {
     expect(lowercaseFirstWord("B 477 toward …")).toBe("B 477 toward …");
+    expect(lowercaseFirstWord("Ankunft am Zwischenstopp")).toBe("Ankunft am Zwischenstopp");
     expect(lowercaseFirstWord("")).toBe("");
   });
 });

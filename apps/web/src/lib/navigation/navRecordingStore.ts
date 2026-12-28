@@ -15,25 +15,25 @@ interface NavRecordingState {
   fixCount: number;
   /** A recording loaded from disk, available to replay. */
   loaded: NavRecording | null;
-  /** Replaying `loaded` through the live engine. */
-  replaying: boolean;
+  /** Set while a recording is replayed as a trip of its own; aborting it ends that trip. */
+  replay: AbortController | null;
   startRecording: () => void;
   stopRecording: () => void;
   setFixCount: (n: number) => void;
   loadRecording: (rec: NavRecording) => void;
-  startReplay: () => void;
-  stopReplay: () => void;
 }
 
 export const useNavRecordingStore = create<NavRecordingState>((set) => ({
   recording: false,
   fixCount: 0,
   loaded: null,
-  replaying: false,
+  replay: null,
   startRecording: () => set({ recording: true, fixCount: 0 }),
   stopRecording: () => set({ recording: false }),
   setFixCount: (fixCount) => set({ fixCount }),
-  loadRecording: (loaded) => set({ loaded, replaying: false }),
-  startReplay: () => set({ replaying: true }),
-  stopReplay: () => set({ replaying: false }),
+  loadRecording: (loaded) =>
+    set(({ replay }) => {
+      replay?.abort();
+      return { loaded };
+    }),
 }));

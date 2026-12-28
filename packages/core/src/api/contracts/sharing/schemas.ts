@@ -4,6 +4,7 @@ import {
   type journeyWaypointSchema,
   journeyIntentSchema as sharingRouteSchema,
 } from "../../../routing/journeyIntent";
+import { nativeTripProgressBodySchema, nativeTripProgressSchema } from "../native-client/schemas";
 import {
   savedCreateListSchema,
   savedCreatePlaceSchema,
@@ -50,11 +51,33 @@ export const sharingPublicInviteSchema = z.strictObject({
   icon: sharingListSnapshotSchema.shape.icon,
   ownerName: z.string(),
 });
+const [activeTripSchema, arrivedTripSchema, endedTripSchema] = nativeTripProgressSchema.options;
+/** Accounts may have longer names. */
+export const MAX_TRIP_OWNER_NAME = 256;
+const publicTripFields = {
+  type: z.literal("trip"),
+  ownerName: z.string().max(MAX_TRIP_OWNER_NAME),
+};
+/** A trip someone shares while they travel. Once it is over, only that is left of it. */
+export const sharingPublicTripSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...publicTripFields, status: z.literal("waiting") }),
+  activeTripSchema.extend(publicTripFields),
+  arrivedTripSchema.extend(publicTripFields),
+  endedTripSchema.extend({ type: publicTripFields.type }),
+]);
 export const sharingPublicSchema = z.discriminatedUnion("type", [
   sharingPublicListSchema,
   sharingPublicRouteSchema,
   sharingPublicInviteSchema,
+  sharingPublicTripSchema,
 ]);
+/** The key writes the trip's progress; the link's token only reads it. */
+export const sharingTripCreatedSchema = z.strictObject({ publishKey: token, token });
+export const sharingTripProgressSchema = nativeTripProgressBodySchema;
+/** The progress of a trip whose share is unknown or over was refused. */
+export const TRIP_SHARE_OVER = "TRIP_SHARE_OVER";
+/** The server holds as many shared trips as it takes. */
+export const TRIP_SHARES_FULL = "TRIP_SHARES_FULL";
 /** A live or snapshot link opens for anyone; one account can accept an invite, once. */
 export const sharingModeSchema = z.enum(["live", "snapshot", "invite"]);
 export const sharingOwnerSchema = z.strictObject({
@@ -136,5 +159,7 @@ export type PublicSharePlace = z.infer<typeof sharingPlaceSchema>;
 export type PublicListShare = z.infer<typeof sharingPublicListSchema>;
 export type PublicRouteShare = z.infer<typeof sharingPublicRouteSchema>;
 export type PublicInvite = z.infer<typeof sharingPublicInviteSchema>;
+export type PublicTrip = z.infer<typeof sharingPublicTripSchema>;
+export type CreatedTripShare = z.infer<typeof sharingTripCreatedSchema>;
 export type PublicShare = z.infer<typeof sharingPublicSchema>;
 export type CreateShareInput = z.infer<typeof sharingCreateSchema>;

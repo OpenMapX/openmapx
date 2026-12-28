@@ -17,6 +17,7 @@ import {
   enableSelectedServices,
   getServiceSelectionSummary,
   readServiceSelection,
+  serviceSelectionPath,
 } from "../src/lib/service-selection";
 
 // A start's lifecycle needs Docker; here only the guard in front of it runs.
@@ -205,6 +206,7 @@ describe("service selection persistence", () => {
     writeManifest("web", { ...baseManifest, id: "web" });
     writeManifest("postgis", { ...baseManifest, id: "postgis" });
     writeManifest("redis", { ...baseManifest, id: "redis" });
+    writeManifest("redis-control", { ...baseManifest, id: "redis-control" });
     writeManifest("data-manager", { ...baseManifest, id: "data-manager" });
     writeManifest("valhalla", { ...baseManifest, id: "valhalla" });
 
@@ -218,6 +220,32 @@ describe("service selection persistence", () => {
     expect(readServiceSelection(tmp)?.selected).not.toContain("api");
     expect((await getServiceSelectionSummary(tmp)).selection.enabledIdsOrdered).not.toContain(
       "api",
+    );
+  });
+
+  it("saves nothing when an added service is not installed, and names the repair for one saved earlier", async () => {
+    writeManifest("motis", { ...baseManifest, id: "motis" });
+    writeManifest("valhalla", { ...baseManifest, id: "valhalla" });
+    coreServices.writeServiceSelectionFile(join(tmp, "infra/docker"), ["motis"]);
+    await expect(enableSelectedServices(["valhalla", "valhala"], tmp)).rejects.toThrow(
+      "Not installed: valhala. The selection was not changed.",
+    );
+    expect(readServiceSelection(tmp)?.selected).toEqual(["motis"]);
+
+    coreServices.writeServiceSelectionFile(join(tmp, "infra/docker"), ["motis", "valhala"]);
+    await expect(getServiceSelectionSummary(tmp)).rejects.toThrow(
+      "openmapx services disable valhala",
+    );
+    await disableSelectedServices(["valhala"], tmp);
+    expect((await getServiceSelectionSummary(tmp)).selection.enabledIdsOrdered).toEqual(["motis"]);
+
+    // A name that is no service id could change what the command does.
+    coreServices.writeServiceSelectionFile(join(tmp, "infra/docker"), ["motis", "--bad\u001b[2J"]);
+    await expect(getServiceSelectionSummary(tmp)).rejects.toThrow(
+      `Selected service(s) are not installed: --bad\\u001b[2J. Remove them from ${serviceSelectionPath(tmp)}.`,
+    );
+    await expect(enableSelectedServices(["valhala\u001b[2J"], tmp)).rejects.toThrow(
+      "Not installed: valhala\\u001b[2J.",
     );
   });
 

@@ -27,6 +27,16 @@ export function parseTravelMode(value: string | undefined): TravelMode {
   return candidate as TravelMode;
 }
 
+/** Validate a direction of travel in degrees clockwise from north, 0 up to but not including 360. */
+export function parseHeading(value: string | undefined): number | undefined {
+  if (value === undefined || value === "") return undefined;
+  const heading = Number(value);
+  if (!(heading >= 0 && heading < 360)) {
+    throw new Error("Invalid heading: expected degrees from 0 to below 360");
+  }
+  return heading;
+}
+
 /**
  * Validate and normalise an ISO-8601 date-time query param to the routing API's
  * `YYYY-MM-DDTHH:mm` wall-clock format. Accepts inputs with optional seconds,

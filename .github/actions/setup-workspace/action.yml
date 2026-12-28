@@ -1,8 +1,8 @@
 name: Set up the workspace
 description: >-
-  Installs the pinned pnpm and the Node version from .nvmrc with the pnpm store
-  cache, then installs the workspace from the frozen lockfile. Run it after
-  actions/checkout. Trusted and release workflows keep these steps inline.
+  Installs the pinned pnpm and the Node version from .nvmrc, then installs the
+  workspace from the frozen lockfile. Run it after actions/checkout. Trusted and
+  release workflows keep these steps inline.
 runs:
   using: composite
   steps:
@@ -11,7 +11,10 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
-        cache: pnpm
+        # No pnpm store cache: on GitHub's runners, downloading and unpacking its
+        # 600 MB takes longer than fetching the packages, and each lockfile's
+        # copy pushes build caches out of the repository's 10 GB.
+        package-manager-cache: false
 
     - run: pnpm install --frozen-lockfile
       shell: bash

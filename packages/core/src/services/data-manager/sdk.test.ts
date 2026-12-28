@@ -4,15 +4,6 @@ import * as sdk from "./generated/data-manager.generated";
 import { createDataManagerTransport, unwrapDataManagerResponse } from "./transport";
 
 describe("generated complete internal data-manager SDK", () => {
-  it("exposes only void data for every generated explicit HEAD status", () => {
-    expectTypeOf<
-      Awaited<ReturnType<typeof sdk.headOfflinePackageArchive>>["data"]
-    >().toEqualTypeOf<void>();
-    expectTypeOf<Awaited<ReturnType<typeof sdk.headOfflineGlyph>>["data"]>().toEqualTypeOf<void>();
-    expectTypeOf<
-      Extract<Awaited<ReturnType<typeof sdk.getOfflinePackageArchive>>, { status: 416 }>["data"]
-    >().toEqualTypeOf<void>();
-  });
   it("has a generated callable for every declared internal operation", () => {
     for (const key of Object.keys(dataManagerOperations))
       expect(sdk).toHaveProperty(key, expect.any(Function));
@@ -104,3 +95,12 @@ describe("generated complete internal data-manager SDK", () => {
     expect(raw.bodyUsed).toBe(false);
   });
 });
+
+// HEAD responses and a range error carry no data.
+expectTypeOf<
+  Awaited<ReturnType<typeof sdk.headOfflinePackageArchive>>["data"]
+>().toEqualTypeOf<void>();
+expectTypeOf<Awaited<ReturnType<typeof sdk.headOfflineGlyph>>["data"]>().toEqualTypeOf<void>();
+expectTypeOf<
+  Extract<Awaited<ReturnType<typeof sdk.getOfflinePackageArchive>>, { status: 416 }>["data"]
+>().toEqualTypeOf<void>();

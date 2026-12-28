@@ -22,12 +22,13 @@ import { cancellableTransaction, openCancellableSql, publishDataChange } from ".
 
 /** Opens each worker's handle as production does: a pool of its own on `url`. */
 function workerHandles(url: string, control: postgres.Sql) {
-  return (signal: AbortSignal) =>
+  return (signal: AbortSignal, executionId: string) =>
     openCancellableSql(
       (applicationName) =>
         postgres(url, { max: 4, connection: { application_name: applicationName } }),
       control,
       signal,
+      executionId,
     );
 }
 
@@ -209,6 +210,7 @@ describe.skipIf(
         },
       });
       await runtime.reconcile();
+      await runtime.settled(id);
       expect((await store.inspect(id))?.status).toMatchObject({
         status: "succeeded",
         publication: "committed",
@@ -346,11 +348,11 @@ describe.skipIf(
               { timeout: 15000 },
             )
             .toMatch(/^(idle|closed)$/);
-          expect((await store.inspect(id))?.status).toMatchObject({
-            status: "cancel_pending",
-            publication: "unknown",
-          });
-          expect((await store.inspect(id))?.finishedAt).toBeNull();
+          // Whether the COMMIT took effect is uncertain, so the job may have changed data.
+          await expect
+            .poll(async () => (await store.inspect(present(id)))?.status, { timeout: 15000 })
+            .toMatchObject({ status: "cancelled", publication: "committed" });
+          expect((await store.inspect(id))?.finishedAt).not.toBeNull();
         }
         expect(
           (await sql.unsafe(`SELECT count(*)::int AS count FROM data_manager.${child}`))[0]?.count,
@@ -439,6 +441,7 @@ describe.skipIf(
         },
       });
       await runtime.reconcile();
+      await runtime.settled(id);
       const retained = await store.inspect(id);
       expect(retained?.status).toMatchObject({
         status: "partially_succeeded",
@@ -521,10 +524,18 @@ describe.skipIf(
           { timeout: 15000 },
         )
         .toBe(true);
+      // The job ends as one that may have changed data, and blocks nothing.
+      await expect.poll(() => heldTargets(dirname(data)), { timeout: 15000 }).toEqual([]);
       expect(forwards).toBe(0);
-      expect((await store.inspect(id))?.finishedAt).toBeNull();
-      expect((await store.inspect(id))?.status.publication).toBe("unknown");
-      expect(heldTargets(dirname(data)).includes("motis")).toBe(true);
+      const ended = await store.inspect(id);
+      expect(ended?.finishedAt).not.toBeNull();
+      expect(ended?.status).toMatchObject({
+        status: "failed",
+        publication: "committed",
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "Synthetic lost local publication response" }],
+        },
+      });
     } finally {
       await runtime.close();
       if (id) await sql`DELETE FROM data_manager.job WHERE id=${id}`;

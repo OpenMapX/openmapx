@@ -27,7 +27,7 @@ The first hosted tile also triggers a request for the provider’s TileJSON meta
 
 ## Host a worldwide basemap
 
-Use the [OpenFreeMap planet archive](https://btrfs.openfreemap.com/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
+Use the planet archive of [OpenFreeMap](https://openfreemap.org/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
 
 ### Plan disk space and updates
 
@@ -147,6 +147,8 @@ For **MapTiler**, verify that your written agreement covers forwarding satellite
 ## Offline packages
 
 [Offline maps](../features/offline-maps.md) require local glyphs and either `tiles.mbtiles` or the active worldwide PMTiles archive. Packages contain checksummed vector data, fonts, coverage and attribution. They omit terrain, street detail and forests. Existing downloads keep their original data after a server rebuild. Prepare and download the area again to refresh it.
+
+The server stores up to 32 prepared packages or 20 GB. When it needs room, it deletes the oldest ones that nobody requested in the last 24 hours. Areas already on a device stay there. Change the limits with `OFFLINE_PACKAGE_MAX_COUNT` and `OFFLINE_PACKAGE_MAX_TOTAL_BYTES` in `infra/docker/.env`.
 
 ## Martin overlays
 

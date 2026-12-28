@@ -1,3 +1,4 @@
+import type { EvVehicleSpec } from "@openmapx/core";
 import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
@@ -5,10 +6,10 @@ import {
   type HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
-import type { ChargingSite, EnergyTariff } from "@openmapx/mobility-core/ev-charging";
+import type { ChargingSite, EnergyTariff, EvseStatus } from "@openmapx/mobility-core/ev-charging";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { stubClosureExclusions } from "./__tests__/support/closure-exclusion-stub.js";
-import { type ResolvedRoutingProvider, runEvPlan } from "./ev-plan.js";
+import { type EvPlanArgs, type ResolvedRoutingProvider, runEvPlan } from "./ev-plan.js";
 
 vi.mock("./closures.js", async (importOriginal) => {
   const { withStubbedClosureExclusions } = await import(
@@ -74,10 +75,28 @@ function sitesProvider(sites: ChargingSite[] = [chargingSite()], partial?: "area
   };
 }
 
+const compactCar: EvVehicleSpec = {
+  batteryKwh: 60,
+  baseWhPerKm: 200,
+  massTonnes: 2,
+  maxDcKw: 150,
+  maxAcKw: 11,
+  vehicleTaperSocPct: 80,
+  connectors: ["ccs2"],
+};
+
 const chargingDomain = (provider: ReturnType<typeof sitesProvider>) => (d: string) =>
   d === "charging-sites"
     ? [{ id: "openconditions", providers: new Map([["charging-sites", [provider]]]) }]
     : [];
+
+const straightLegs = (waypoints: [number, number][]) =>
+  waypoints.slice(1).map((to, i) => ({
+    distance: Math.abs(to[0] - nth(waypoints, i)[0]) * 71_500,
+    duration: 6000,
+    geometry: [nth(waypoints, i), to],
+    steps: [],
+  }));
 
 function fakeCtx(overrides: Record<string, unknown> = {}) {
   const cache = { withCache: vi.fn((_k: string, _t: number, fn: () => unknown) => fn()) };
@@ -94,9 +113,11 @@ function fakeCtx(overrides: Record<string, unknown> = {}) {
     id: "valhalla",
     supportsExclusions: true,
     // getRoute returns a DirectionsResult (routes[] + activeRouteIndex), NOT a bare Route.
-    getRoute: vi
-      .fn()
-      .mockResolvedValue({ routes: [baseRoute], activeRouteIndex: 0, waypoints: [] }),
+    getRoute: vi.fn().mockImplementation(async (waypoints: [number, number][] = []) => ({
+      routes: [{ ...baseRoute, legs: straightLegs(waypoints) }],
+      activeRouteIndex: 0,
+      waypoints: [],
+    })),
     getMatrix: vi
       .fn()
       .mockImplementation(async (s: unknown[], t: unknown[]) =>
@@ -120,6 +141,7 @@ function fakeCtx(overrides: Record<string, unknown> = {}) {
 
 describe("runEvPlan", () => {
   afterEach(() => {
+    vi.useRealTimers();
     stubClosureExclusions();
   });
 
@@ -240,7 +262,7 @@ describe("runEvPlan", () => {
     expect(baseOpts.excludeLocations).toEqual([closurePoint]);
     expect(baseOpts.excludeLocations.length).toBeGreaterThan(0);
     // Same exclusions threaded into BOTH the base route and the re-route.
-    expect(rerouteOpts).toEqual(baseOpts);
+    expect(rerouteOpts).toEqual({ ...baseOpts, dwellSeconds: rerouteOpts.dwellSeconds });
   });
 
   it("falls back to a great-circle matrix when getMatrix throws", async () => {
@@ -264,6 +286,27 @@ describe("runEvPlan", () => {
     // still produces a plan (or a clean warning) rather than throwing
     expect(result.warnings.length + result.stops.length).toBeGreaterThan(0);
     expect(result.warnings).toContainEqual({ kind: "straight-line-distances" });
+  });
+
+  it("does not ask an engine again whose road distances failed", async () => {
+    // Two stops, each found with two matrices.
+    const sites = [0.7, 2].map((lng) => chargingSite({ id: `at-${lng}`, coordinates: [lng, 50] }));
+    const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider(sites)) });
+    ctx._valhalla.getMatrix = vi.fn().mockRejectedValue(new Error("boom"));
+    const result = await runEvPlan(
+      ctx as unknown as HostIntegrationContext,
+      () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+      {
+        waypoints: [
+          [0, 50],
+          [2.7, 50],
+        ],
+        vehicle: { ...compactCar, batteryKwh: 30 },
+        socStartPct: 60,
+      },
+    );
+    expect(result.stops).toHaveLength(2);
+    expect(ctx._valhalla.getMatrix).toHaveBeenCalledTimes(2);
   });
 
   it("says nothing of straight-line distances when the road matrix answered", async () => {
@@ -310,6 +353,120 @@ describe("runEvPlan", () => {
     expect(adHoc.stops[0]).not.toHaveProperty("contractTariff");
     const untyped = await plan(energyTariff("u", 0.59));
     expect(untyped.stops[0]).not.toHaveProperty("contractTariff");
+  });
+
+  it("marks a stop that only customers may use", async () => {
+    const plan = async (over: Partial<ChargingSite>) => {
+      const ctx = fakeCtx({
+        getIntegrationsByDomain: chargingDomain(sitesProvider([chargingSite(over)])),
+      });
+      return runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicleId: "tesla:model_3:2024:model_3_long_range",
+          socStartPct: 40,
+        },
+      );
+    };
+    const parkingFor = (code: string) => ({
+      audience: "public" as const,
+      evses: chargingSite().evses.map((evse) => ({ ...evse, parkingRestrictions: [code] })),
+    });
+    expect(nth((await plan({ audience: "customers" })).stops, 0).customersOnly).toBe(true);
+    expect(nth((await plan(parkingFor("customers"))).stops, 0).customersOnly).toBe(true);
+    expect(nth((await plan(parkingFor("ev_only"))).stops, 0)).not.toHaveProperty("customersOnly");
+  });
+
+  it("counts and credits only the stalls the car could use like the planned one", async () => {
+    const [visitors] = chargingSite().evses;
+    assert.isDefined(visitors);
+    const type2 = {
+      ...nth(visitors.connectors, 0),
+      standard: "IEC_62196_T2",
+      current: "ac" as const,
+    };
+    const dual = (ccs: EvseStatus, other: EvseStatus) => [
+      { ...type2, key: "type2", status: other },
+      { ...nth(visitors.connectors, 0), status: ccs },
+    ];
+    const stalls = [
+      { ...visitors, status: "occupied" as const },
+      { ...visitors, key: "e2", parkingRestrictions: ["employees"] },
+      { ...visitors, key: "e3", parkingRestrictions: ["customers"] },
+      { ...visitors, key: "e4", connectors: [type2] },
+      { ...visitors, key: "e5", lifecycle: "planned" },
+      // Without a status of its own, only that of the plug the car uses counts.
+      { ...visitors, key: "e6", status: undefined, connectors: dual("unknown", "available") },
+      { ...visitors, key: "e7", status: undefined, connectors: dual("available", "occupied") },
+    ];
+    const credit = (sourceId: string) => [{ sourceId, name: sourceId }];
+    const site = chargingSite({
+      evses: stalls,
+      fieldContributors: {
+        "evses.0": credit("visitors"),
+        "evses.1": credit("staff"),
+        "evses.2": credit("customers"),
+        "evses.3": credit("type 2"),
+        "evses.4": credit("planned"),
+        "evses.5": credit("free for others"),
+        "evses.6.quantity": credit("dual"),
+        "evses.6.connectors.0": credit("dual type 2"),
+        "evses.6.connectors.1": credit("dual ccs"),
+      },
+    });
+    const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
+    const result = await runEvPlan(
+      ctx as unknown as HostIntegrationContext,
+      () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+      {
+        waypoints: [
+          [0, 50],
+          [2.7, 50],
+        ],
+        vehicle: compactCar,
+        socStartPct: 50,
+      },
+    );
+    const stop = nth(result.stops, 0);
+    expect(stop.availability).toMatchObject({ available: 1, total: 2 });
+    expect(stop.fieldContributors.availability?.map((c) => c.sourceId)).toEqual([
+      "visitors",
+      "dual ccs",
+      "dual",
+    ]);
+  });
+
+  it("reads a charger's opening hours on its own clock at the time of arrival", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Monday noon in France; the charger is more than an hour away.
+    vi.setSystemTime(new Date("2026-10-05T10:00:00Z"));
+    const plan = async (openingHours: string, timeZone?: string) => {
+      const site = chargingSite({ openingHours, timeZone });
+      const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
+      return runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicleId: "tesla:model_3:2024:model_3_long_range",
+          socStartPct: 40,
+        },
+      );
+    };
+    expect((await plan("Mo-Fr 13:00-20:00")).stops).toHaveLength(1);
+    expect((await plan("Mo-Fr 08:00-12:30")).stops).toHaveLength(0);
+    expect((await plan("Tu-Su 00:00-24:00")).stops).toHaveLength(0);
+    expect((await plan("Mo-Fr 13:00-20:00", "America/New_York")).stops).toHaveLength(0);
+    // Hours that cannot be read rule nothing out.
+    expect((await plan("ask at the desk")).stops).toHaveLength(1);
   });
 
   it("omits trip cost when a planned stop has no tariff, even with a home price", async () => {
@@ -491,7 +648,7 @@ describe("runEvPlan", () => {
           [2.7, 50],
         ],
         vehicleId: "tesla:model_3:2024:model_3_long_range",
-        socStartPct: 80,
+        socStartPct: 70,
         socArrivalMinPct,
         socTargetPct: 80,
         ambientTempC: 20,
@@ -505,8 +662,199 @@ describe("runEvPlan", () => {
     expect(relaxed.warnings.some((w) => w.kind === "unreachable")).toBe(false);
     // The cautious plan charges at least as much, so it cannot be the tighter one.
     expect(cautious.totals.chargeSeconds).toBeGreaterThanOrEqual(relaxed.totals.chargeSeconds);
-    const tight = (r: typeof cautious) => r.warnings.some((w) => w.kind === "tight-margin");
-    expect(tight(cautious)).toBe(tight(relaxed));
+    const tight = (r: typeof cautious) => r.warnings.filter((w) => w.kind === "tight-margin");
+    expect(tight(cautious)).toHaveLength(tight(relaxed).length);
+    // Not even a full battery keeps this one.
+    expect((await plan(95)).warnings).toEqual([{ kind: "below-reserve" }]);
+  });
+
+  describe("on the final route", () => {
+    const charger: [number, number] = [1.35, 50];
+    const plan = async (ctx: ReturnType<typeof fakeCtx>, args: Partial<EvPlanArgs> = {}) => {
+      const result = await runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicle: compactCar,
+          socStartPct: 50,
+          ...args,
+        },
+      );
+      return { ...result, arrival: result.totals.arrivalSocPct };
+    };
+    /** The way through the halfway charger, driving on for some km before and after charging. */
+    const runVia = async (
+      extraKm: [number, number],
+      {
+        legCount = 2,
+        legHours = [1, 1],
+        site = {} as Partial<ChargingSite>,
+        args = {} as Partial<EvPlanArgs>,
+      } = {},
+    ) => {
+      const priced = chargingSite({ tariffs: [energyTariff("t", 0.5)], ...site });
+      const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([priced])) });
+      const answerBaseRoute = ctx._valhalla.getRoute.getMockImplementation();
+      assert.isDefined(answerBaseRoute, "the fake Valhalla has no route answer");
+      const legs = extraKm.map((km, i) => ({
+        distance: (96.5 + km) * 1000,
+        duration: nth(legHours, i) * 3600,
+        geometry: [
+          i ? charger : [0, 50],
+          charger,
+          [1.35, 50 + km / 2 / 111.195],
+          charger,
+          i ? [2.7, 50] : charger,
+        ],
+      }));
+      ctx._valhalla.getRoute.mockImplementation(async (waypoints: [number, number][]) => {
+        const answer = await answerBaseRoute(waypoints);
+        if (waypoints.length === 2) return answer;
+        const geometry = legs.flatMap((leg) => leg.geometry);
+        const route = { ...answer.routes[0], geometry, legs: legs.slice(0, legCount) };
+        return { ...answer, routes: [route] };
+      });
+      return plan(ctx, args);
+    };
+    const planVia = async (...via: Parameters<typeof runVia>) => {
+      const { stops, ...result } = await runVia(...via);
+      expect(stops).toHaveLength(1);
+      return { stop: nth(stops, 0), ...result };
+    };
+
+    it("works the session out again from the legs", async () => {
+      const planned = await planVia([0, 0]);
+      expect(planned.stop).toMatchObject({ arriveSocPct: 15, departSocPct: 80, addedKwh: 39.2 });
+      expect(planned).toMatchObject({ arrival: 45, warnings: [] });
+
+      const { stop, totals, warnings, arrival } = await planVia([20, 140]);
+      // The last leg takes 52 kWh and the reserve is 6 of 60 kWh.
+      expect(stop).toMatchObject({ arriveSocPct: 7, departSocPct: 97, addedKwh: 53.7 });
+      expect(stop.chargeSeconds).toBeGreaterThan(planned.stop.chargeSeconds);
+      expect(totals.chargeSeconds).toBe(stop.chargeSeconds);
+      expect(stop.estimatedCost?.amount).toBeCloseTo(53.7 * 0.5, 1);
+      expect(totals.energyKwh).toBeCloseTo((193 + 160) * 0.22, 0);
+      expect(arrival).toBe(10);
+      expect(warnings).toEqual([{ kind: "tight-margin", legIndex: 1 }]);
+    });
+
+    it("counts only the climbs of the last leg for the charge on arrival", async () => {
+      const arrival = async (elevation: number[]) => {
+        const ctx = fakeCtx();
+        const flat = ctx._valhalla.getRoute.getMockImplementation();
+        assert.isDefined(flat, "the fake Valhalla has no route answer");
+        ctx._valhalla.getRoute.mockImplementation(async (waypoints: [number, number][]) => {
+          const result = await flat(waypoints);
+          const [route] = result.routes;
+          return { ...result, routes: [{ ...route, elevation, elevationInterval: 1000 }] };
+        });
+        return (await plan(ctx)).arrival;
+      };
+      const flat = Array.from({ length: 194 }, () => 0);
+      const climbAtTheStart = flat.map((_, km) => Math.min(km, 20) * 50);
+      expect(await arrival(climbAtTheStart)).toBe(await arrival(flat));
+      expect(await arrival(climbAtTheStart.toReversed().map((m) => -m))).toBeLessThan(
+        (await arrival(flat)) ?? 0,
+      );
+    });
+
+    it("ends the plan at a leg that takes more than the car has", async () => {
+      for (const [extraKm, afterStopIndex] of [
+        [[50, 0], -1],
+        [[0, 190], 0],
+      ] as const) {
+        const { arrival, warnings } = await planVia([...extraKm]);
+        expect(arrival).toBeUndefined();
+        expect(warnings).toEqual([{ kind: "unreachable", afterStopIndex }]);
+      }
+    });
+
+    it("names the leg that ends with little left", async () => {
+      expect((await planVia([30, 0])).warnings).toEqual([{ kind: "tight-margin", legIndex: 0 }]);
+      expect((await planVia([0, 90])).warnings).toEqual([{ kind: "tight-margin", legIndex: 1 }]);
+    });
+
+    it("says when the reserve cannot be kept", async () => {
+      const { stop, arrival, warnings } = await planVia([0, 0], { args: { socArrivalMinPct: 70 } });
+      expect(stop.departSocPct).toBe(100);
+      expect(arrival).toBe(65);
+      expect(warnings).toEqual([{ kind: "below-reserve" }]);
+    });
+
+    it("goes without a stop for the reserve that takes more than the car has", async () => {
+      // The trip takes 42.5 kWh, and the way to the charger 45 kWh or more.
+      const args = { socStartPct: 75 };
+      expect((await planVia([0, 0], { args })).warnings).toEqual([]);
+      const { stops, totals, warnings, routes } = await runVia([110, 0], { args });
+      expect(stops).toEqual([]);
+      expect(warnings).toEqual([{ kind: "below-reserve" }]);
+      expect(totals).toMatchObject({
+        chargeSeconds: 0,
+        driveSeconds: 12_000,
+        energyKwh: 42.5,
+        arrivalSocPct: 4,
+      });
+      expect(nth(routes, 0).geometry).toHaveLength(7);
+    });
+
+    it.each([0, 1])("checks the trip as a whole when it names %i of its legs", async (legCount) => {
+      const check = async (extraKm: number) => {
+        const { stop, totals, warnings, arrival } = await planVia([extraKm, 0], { legCount });
+        expect(stop).toMatchObject({ arriveSocPct: 15, departSocPct: 80, addedKwh: 39.2 });
+        expect(totals.energyKwh).toBeCloseTo((193 + extraKm) * 0.22, 0);
+        expect(arrival).toBeUndefined();
+        return warnings;
+      };
+      expect(await check(50)).toEqual([]);
+      expect(await check(90)).toEqual([{ kind: "tight-margin", legIndex: 1 }]);
+      expect(await check(110)).toEqual([{ kind: "below-reserve" }]);
+      expect(await check(130)).toEqual([{ kind: "unreachable", afterStopIndex: 0 }]);
+    });
+
+    it("warns of little charge at the destination also without a stop", async () => {
+      const direct = async (socStartPct: number) => {
+        const { stops, warnings } = await plan(fakeCtx(), { socStartPct });
+        expect(stops).toHaveLength(0);
+        return warnings;
+      };
+      // The trip takes 71 % of the battery and the reserve is 10 %.
+      expect(await direct(84)).toEqual([{ kind: "tight-margin", legIndex: 0 }]);
+      expect(await direct(88)).toEqual([]);
+    });
+
+    it.each([undefined, 0])("leaves what the start had without a stop at %s °C", async (tempC) => {
+      const result = await plan(fakeCtx(), { socStartPct: 100, ambientTempC: tempC });
+      expect(result.stops).toHaveLength(0);
+      expect(result.totals.ambientTempC).toBe(tempC ?? 20);
+      expect(result.arrival).toBe(
+        Math.round(100 - (result.totals.energyKwh / compactCar.batteryKwh) * 100),
+      );
+    });
+
+    it("shows no charge on arrival when the plan ends before the destination", async () => {
+      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }));
+      expect(result.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
+      expect(result.totals).not.toHaveProperty("arrivalSocPct");
+    });
+
+    it("marks a stop that may be closed by the time the car charges there", async () => {
+      const site = { openingHours: "Mo-Su 08:00-14:00", timeZone: "Europe/Paris" };
+      // The trip starts at 10:00 on the charger's clock.
+      const leaving = (legHours: number) =>
+        planVia([0, 0], {
+          legHours: [legHours, 1],
+          site,
+          args: { departAt: "2026-10-05T09:00" },
+        });
+      expect((await leaving(2)).stop).not.toHaveProperty("mayBeClosed");
+      // Open on arrival at 13:50, closed before the session ends.
+      expect((await leaving(3 + 5 / 6)).stop.mayBeClosed).toBe(true);
+      expect((await leaving(5)).stop.mayBeClosed).toBe(true);
+    });
   });
 
   it("the planner reads charging-sites providers and passes disallowed sources down", async () => {
@@ -570,7 +918,7 @@ describe("runEvPlan", () => {
         [2.7, 50],
       ],
       vehicleId: "tesla:model_3:2024:model_3_long_range",
-      socStartPct: 40,
+      socStartPct: 20,
       avoidClosures: false,
     });
     expect(result.stops).toHaveLength(0);
@@ -613,7 +961,7 @@ describe("runEvPlan", () => {
         [2.7, 50],
       ],
       vehicleId: "tesla:model_3:2024:model_3_long_range",
-      socStartPct: 40,
+      socStartPct: 20,
       avoidClosures: false,
     });
     expect(result.warnings.map((w) => w.kind)).toEqual([
@@ -909,16 +1257,25 @@ it("projects selected connector receipts without borrowing an unused connector s
   expect(nth(result.stops, 0).contributors).not.toContainEqual(d);
 });
 
-it("keeps planned model and total receipts from the base acquisition after rerouting", async () => {
+it.each([
+  [2, "final"],
+  [0, "base"],
+])("credits a stop on a final route with %i legs to the %s route", async (legCount, source) => {
   const base = { sourceId: "same", name: "Engine", attributionText: "Base model notice" };
   const final = { sourceId: "same", name: "Engine", attributionText: "Reroute notice" };
   const matrix = { sourceId: "matrix", name: "Matrix" };
+  const byLeg = { sourceId: "legs", name: "Legs" };
   const ctx = fakeCtx({
     getIntegrationsByDomain: chargingDomain(
       sitesProvider([chargingSite({ tariffs: [energyTariff("price", 0.4)] })]),
     ),
   });
   const resultRoute = await ctx._valhalla.getRoute();
+  const legs = straightLegs([
+    [0, 50],
+    [1.35, 50],
+    [2.7, 50],
+  ]);
   ctx._valhalla.getRoute
     .mockReset()
     .mockResolvedValueOnce({
@@ -933,6 +1290,7 @@ it("keeps planned model and total receipts from the base acquisition after rerou
       routes: resultRoute.routes.map((r: Record<string, unknown>) => ({
         ...r,
         contributors: [final],
+        legs: legs.slice(0, legCount).map((leg) => ({ ...leg, contributors: [byLeg] })),
       })),
     });
   ctx._valhalla.getMatrix.mockImplementation(async (s: unknown[], t: unknown[]) =>
@@ -955,13 +1313,14 @@ it("keeps planned model and total receipts from the base acquisition after rerou
   );
   expect(result.stops.length).toBeGreaterThan(0);
   expect(nth(result.routes, 0).contributors).toEqual([final]);
-  expect(nth(result.stops, 0).fieldContributors?.arriveSocPct).toContainEqual(base);
-  expect(nth(result.stops, 0).fieldContributors?.arriveSocPct).toContainEqual(matrix);
-  expect(nth(result.stops, 0).fieldContributors?.arriveSocPct).not.toContainEqual(final);
-  expect(result.totals.fieldContributors?.energyKwh).toEqual([base]);
+  const model = source === "base" ? [base, matrix] : [final, byLeg];
+  const credits = nth(result.stops, 0).fieldContributors?.arriveSocPct;
+  expect(credits).toEqual(expect.arrayContaining(model));
+  for (const other of [base, matrix, final, byLeg])
+    if (!model.includes(other)) expect(credits).not.toContainEqual(other);
+  expect(result.totals.fieldContributors?.energyKwh).toEqual([final]);
   expect(result.totals.fieldContributors?.driveSeconds).toEqual([final]);
-  expect(result.totals.fieldContributors?.estimatedCost).toContainEqual(base);
-  expect(result.totals.fieldContributors?.estimatedCost).not.toContainEqual(final);
+  expect(result.totals.fieldContributors?.estimatedCost).toContainEqual(final);
 });
 
 it.each([false, true])(

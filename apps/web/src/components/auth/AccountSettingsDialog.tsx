@@ -21,6 +21,7 @@ import { type EmailFlowHandle, EmailSection } from "./accountSettings/EmailSecti
 import { PasskeysSection } from "./accountSettings/PasskeysSection";
 import { PasswordSection } from "./accountSettings/PasswordSection";
 import { ProfileSection } from "./accountSettings/ProfileSection";
+import { SignedInDevicesSection } from "./accountSettings/SignedInDevicesSection";
 import { TwoFactorSection } from "./accountSettings/TwoFactorSection";
 import { type AccountMessage, FreshSignInPrompt } from "./freshSignIn";
 import { MangroveAccountSection } from "./MangroveAccountSection";
@@ -121,10 +122,11 @@ function AccountSettingsDialogContent({
         <Divider sx={{ mb: 2 }} />
         <EmailSection ref={emailFlow} open={open} email={user.email} setMessage={setMessage} />
         <Divider sx={{ mb: 2 }} />
-        <PasswordSection setMessage={setMessage} />
+        <PasswordSection credentials={credentials} email={user.email} setMessage={setMessage} />
         <Divider sx={{ mb: 2 }} />
         <TwoFactorSection
           initiallyEnabled={Boolean((user as Record<string, unknown>).twoFactorEnabled)}
+          hasPassword={credentials.hasPassword}
           setMessage={setMessage}
         />
         <ConnectedAccountsSection credentials={credentials} />
@@ -137,9 +139,11 @@ function AccountSettingsDialogContent({
         <Divider sx={{ my: 2 }} />
         <PasskeysSection credentials={credentials} />
         <Divider sx={{ mb: 2 }} />
+        <SignedInDevicesSection setMessage={setMessage} />
+        <Divider sx={{ my: 2 }} />
         <MangroveAccountSection />
         <Divider sx={{ mb: 2 }} />
-        <DeletionSection onDeleted={onAccountDeleted} email={user.email} />
+        <DeletionSection onDeleted={onAccountDeleted} user={user} />
       </DialogContent>
     </Dialog>
   );

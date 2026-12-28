@@ -62,7 +62,8 @@ export type CompleteOsmDraft = OsmDraft & { evidence: OsmEvidence };
 
 export interface OsmNoteDraft {
   text: string;
-  submissionId?: string;
+  /** The id each text was sent under, so the same text is never posted twice. */
+  attempts: ReadonlyMap<string, string>;
   submitting: boolean;
 }
 
@@ -101,7 +102,8 @@ export type OsmContributionState =
       step: "conflict";
       previous: OsmContributionContext;
       latest: OsmContributionContext;
-      draft: CompleteOsmDraft;
+      draft: OsmDraft;
+      confirmingDiscard: boolean;
     }
   | { step: "note"; context: OsmContributionContext; note: OsmNoteDraft }
   | { step: "success"; result: OsmContributionPublishResult | OsmNoteResult };
@@ -155,6 +157,10 @@ export function emptyDraft(): OsmDraft {
     reviewRequested: false,
     comment: "",
   };
+}
+
+function emptyNote(): OsmNoteDraft {
+  return { text: "", attempts: new Map(), submitting: false };
 }
 
 function fieldOf(context: OsmContributionContext, field: OsmEditableFieldName) {
@@ -318,7 +324,7 @@ export function osmContributionReducer(
 
     case "contextLoaded":
       if (state.step === "gate" && state.intent === "note") {
-        return { step: "note", context: event.context, note: { text: "", submitting: false } };
+        return { step: "note", context: event.context, note: emptyNote() };
       }
       if (state.step === "gate") {
         return {
@@ -332,7 +338,7 @@ export function osmContributionReducer(
 
     case "openNote":
       if (state.step !== "edit" && state.step !== "note") return state;
-      return { step: "note", context: state.context, note: { text: "", submitting: false } };
+      return { step: "note", context: state.context, note: emptyNote() };
 
     case "setNoteText":
       if (state.step !== "note" || state.note.submitting) return state;
@@ -342,16 +348,16 @@ export function osmContributionReducer(
       if (state.step !== "note" || state.note.submitting) return state;
       return {
         ...state,
-        note: { ...state.note, submissionId: event.submissionId, submitting: true },
+        note: {
+          ...state.note,
+          attempts: new Map(state.note.attempts).set(state.note.text.trim(), event.submissionId),
+          submitting: true,
+        },
       };
 
     case "noteFailed":
       if (state.step !== "note") return state;
-      // A new identity is required before another attempt.
-      return {
-        ...state,
-        note: { text: state.note.text, submitting: false },
-      };
+      return { ...state, note: { ...state.note, submitting: false } };
 
     case "noteCreated":
       return { step: "success", result: event.result };
@@ -481,16 +487,6 @@ export function osmContributionReducer(
       case "setReviewRequested":
         return { ...state, draft: { ...draft, reviewRequested: event.value } };
 
-      case "requestClose":
-        if (state.step !== "edit") return { step: "closed" };
-        return isDraftDirty(draft) ? { ...state, confirmingDiscard: true } : { step: "closed" };
-
-      case "cancelDiscard":
-        return state.step === "edit" ? { ...state, confirmingDiscard: false } : state;
-
-      case "confirmDiscard":
-        return { step: "closed" };
-
       default:
         break;
     }
@@ -571,12 +567,13 @@ export function osmContributionReducer(
       return { step: "success", result: event.result };
 
     case "conflict": {
-      if (state.step !== "publishing") return state;
+      if (state.step !== "reviewing" && state.step !== "publishing") return state;
       return {
         step: "conflict",
         previous: state.context,
         latest: event.latest,
         draft: state.draft,
+        confirmingDiscard: false,
       };
     }
 
@@ -595,6 +592,14 @@ export function osmContributionReducer(
     }
 
     case "requestClose":
+      return (state.step === "edit" || state.step === "conflict") && isDraftDirty(state.draft)
+        ? { ...state, confirmingDiscard: true }
+        : { step: "closed" };
+
+    case "cancelDiscard":
+      return "confirmingDiscard" in state ? { ...state, confirmingDiscard: false } : state;
+
+    case "confirmDiscard":
       return { step: "closed" };
 
     default:

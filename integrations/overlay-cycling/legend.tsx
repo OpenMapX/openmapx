@@ -8,9 +8,8 @@ import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useCyclingStore } from "./store";
 
 const LINE_ITEMS = [
-  { colorKey: "track" as const, labelKey: "dedicatedCycleway", style: "solid" },
-  { colorKey: "lane" as const, labelKey: "bikeLane", style: "dashed" },
-  { colorKey: "designated" as const, labelKey: "bicycleDesignated", style: "solid" },
+  { colorKey: "path" as const, labelKey: "cyclePath", style: "solid" },
+  { colorKey: "road" as const, labelKey: "signedRoad", style: "dashed" },
   { colorKey: "permitted" as const, labelKey: "bicyclePermitted", style: "dashdot" },
 ] as const;
 

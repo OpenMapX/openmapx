@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMapObstructionInsets, publishMapObstruction } from "@/lib/mapObstructions";
 import { act, fireEvent, render, screen } from "@/test";
@@ -32,6 +33,7 @@ import {
   useDirectionsStore,
   useMapStore,
   usePlaceStore,
+  useSearchStore,
   useSidebarStore,
 } from "@openmapx/core";
 import { CategoryChips } from "./CategoryChips";
@@ -194,6 +196,30 @@ describe("CategoryChips discovery order", () => {
     expect(labels.indexOf("Webcams")).toBeGreaterThan(labels.indexOf("Gas Stations"));
   });
 
+  it("offers only what the downloaded maps show without a connection", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    sourcesRef.current = [
+      { id: "webcam", categoryChipLabel: "Webcams" },
+      { id: "ev-charging", categoryChipLabel: "EV Charging" },
+    ];
+
+    render(<CategoryChips />);
+    const labels = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "category.names.restaurants",
+        "category.names.ev_charging",
+        "category.names.fuel",
+      ]),
+    );
+    for (const missing of ["Webcams", "EV Charging", "category.names.gyms"])
+      expect(labels).not.toContain(missing);
+
+    fireEvent.click(screen.getByRole("button", { name: "category.names.fuel" }));
+    expect(useCategorySearchStore.getState().activeCategory).toBe("fuel");
+    vi.restoreAllMocks();
+  });
+
   it("leaves out sources whose manifest keeps them out of the chip bar", () => {
     sourcesRef.current = [
       { id: "webcam", categoryChipLabel: "Webcams" },
@@ -292,5 +318,32 @@ describe("CategoryChips scroll arrows", () => {
     fireEvent.click(screen.getByLabelText(LEFT));
     expect(row.scrollLeft).toBe(0);
     expect(screen.queryByLabelText(LEFT)).toBeNull();
+  });
+
+  it("does not re-render on unrelated search query, hover, data-source viewport, or same-side zoom updates", () => {
+    let renders = 0;
+    const view = render(
+      <Profiler
+        id="category-chips"
+        onRender={() => {
+          renders += 1;
+        }}
+      >
+        <CategoryChips />
+      </Profiler>,
+    );
+    renders = 0;
+
+    act(() => {
+      useSearchStore.getState().setQuery("pizza");
+      useCategorySearchStore.getState().setHoveredCategoryPlaceId("osm:node/1");
+      useDataSourceStore
+        .getState()
+        .setViewport({ south: 48, west: 11, north: 48.2, east: 11.2 }, 13);
+      useMapStore.setState({ zoom: 13.5 });
+    });
+
+    expect(renders).toBe(0);
+    view.unmount();
   });
 });

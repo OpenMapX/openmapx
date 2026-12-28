@@ -18,6 +18,7 @@ export interface RoutingProviderFixture {
   supportsExclusions?: boolean;
   supportsDirectedExclusions?: boolean;
   supportsTimeAware?: boolean;
+  temporal?: RoutingProvider["temporal"];
   admissionCeiling?: RoutingProvider["admissionCeiling"];
 }
 
@@ -100,6 +101,7 @@ export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironme
                   supportsExclusions: fixture.supportsExclusions,
                   supportsDirectedExclusions: fixture.supportsDirectedExclusions,
                   supportsTimeAware: fixture.supportsTimeAware,
+                  temporal: fixture.temporal,
                   getRoute: fixture.getRoute,
                   ...(fixture.optimizeRoute ? { optimizeRoute: fixture.optimizeRoute } : {}),
                   ...(fixture.getMatrix ? { getMatrix: fixture.getMatrix } : {}),

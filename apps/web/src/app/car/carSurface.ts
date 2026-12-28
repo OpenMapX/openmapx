@@ -1,4 +1,4 @@
-import { type BBox, geoJsonBBox, setNavigationAuthority, useNavigationStore } from "@openmapx/core";
+import { type BBox, geoJsonBBox, useNavigationStore } from "@openmapx/core";
 import {
   type CarCamera,
   type CarNativeToWebMessage,
@@ -10,11 +10,10 @@ import {
 } from "@openmapx/core/navigation";
 import type { Map as LibreMap } from "maplibre-gl";
 import {
-  applyNativeSnapshot,
-  envelopeOf,
-  type NativeReadModel,
-  projectionOf,
-} from "@/lib/mobile/nativeSnapshotReducer";
+  type ShownSnapshot,
+  tripProgressOf,
+  tripSnapshotOf,
+} from "@/lib/navigation/trip/tripSnapshots";
 
 export interface CarHost {
   postMessage(data: string): void;
@@ -216,39 +215,30 @@ export function attachCarHost(
   };
 }
 export function createCarSnapshotReceiver(error: (code: string) => void) {
-  let model: NativeReadModel | null = null;
   return (message: Extract<CarNativeToWebMessage, { type: "car-snapshot" }>["message"]) => {
-    setNavigationAuthority("native");
+    const store = useNavigationStore.getState();
     if (message.type === "session.stopped") {
-      if (
-        !model ||
-        model.sessionId !== message.payload.sessionId ||
-        message.payload.revision < model.revision
-      )
-        return;
-      // Like the phone page: drop the trip's whole read model, route and puck included.
-      // An idle full snapshot would keep drawing the route that just ended.
-      useNavigationStore.getState().clearNativeReadModel();
-      useNavigationStore.getState().setCameraMode("follow");
-      model = null;
+      const { sessionId, revision } = message.payload;
+      // Like the phone page: drop the whole trip, route and puck included. An
+      // idle full snapshot would keep drawing the route that just ended.
+      if (store.tripSessionId === sessionId && revision >= (store.tripRevision ?? 0))
+        store.clearTrip();
       return;
     }
     if (message.type !== "snapshot.update") return;
-    const envelope = envelopeOf(message.payload.snapshot);
-    if (envelope?.kind !== "ground") {
+    const { snapshot } = message.payload;
+    if (!("kind" in snapshot) || snapshot.kind !== "ground") {
       error("invalid-snapshot");
       return;
     }
-    const raw = envelope.data;
-    if (
-      envelope.type === "full" &&
-      !groundStartPackageSchema.shape.route.safeParse(raw.route).success
-    ) {
+    const placed = snapshot as Extract<ShownSnapshot, { kind: "ground" }>;
+    const { type, route, progress } = placed;
+    if (type === "full" && !groundStartPackageSchema.shape.route.safeParse(route).success) {
       error("invalid-snapshot");
       return;
     }
-    if (raw.progress != null) {
-      const p = raw.progress as Record<string, unknown>;
+    if (progress != null) {
+      const p = progress as Record<string, unknown>;
       if (
         !Array.isArray(p.snapped) ||
         p.snapped.length !== 2 ||
@@ -261,21 +251,10 @@ export function createCarSnapshotReceiver(error: (code: string) => void) {
         return;
       }
     }
-    const outcome = applyNativeSnapshot(model, envelope);
-    if (!outcome.ok) {
-      if (outcome.reason !== "stale") error("snapshot-gap");
-      return;
-    }
-    const store = useNavigationStore.getState();
-    const projection = projectionOf(outcome.model, envelope.type, outcome.baseRevision);
-    const result =
-      envelope.type === "full"
-        ? store.applyNativeFullSnapshot(projection)
-        : store.applyNativeDelta(projection);
-    if (result === "needs-full-snapshot") {
-      error("snapshot-gap");
-      return;
-    }
-    model = outcome.model;
+    const outcome =
+      type === "full"
+        ? store.applyTripSnapshot(tripSnapshotOf(placed))
+        : store.applyTripProgress(tripProgressOf(placed));
+    if (outcome === "needs-full-snapshot") error("snapshot-gap");
   };
 }

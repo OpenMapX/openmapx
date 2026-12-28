@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 
 SCRIPT = pathlib.Path(__file__).parents[1] / "scripts" / "traffic-watchdog.py"
@@ -89,9 +89,13 @@ class HttpFixture:
             lambda: self.child_alive,
             **proxy_options,
         )
+        # Poll for fixture shutdown promptly. Both servers still drain their
+        # handlers and the real proxy keeps its production request deadlines.
         self.threads = [
-            threading.Thread(target=self.backend.serve_forever, daemon=True),
-            threading.Thread(target=self.proxy.serve_forever, daemon=True),
+            threading.Thread(
+                target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+            )
+            for server in (self.backend, self.proxy)
         ]
         for thread in self.threads:
             thread.start()
@@ -821,6 +825,91 @@ class TrafficWatchdogTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 watchdog.service_command(graph, {})
 
+    def test_a_changed_release_configuration_serves_the_existing_graph(self):
+        release = pathlib.Path(__file__).parent.parent / "config" / "valhalla.json"
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "data.osm.pbf").write_bytes(b"A")
+            graph_tiles(graph)
+            (graph / "valhalla_tiles.tar").write_bytes(fixture())
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, watchdog.street_inputs(graph))
+            config = graph / "valhalla.json"
+            config.write_bytes(release.read_bytes())
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {})
+
+            def merge(command, **_):
+                self.assertEqual(command, ["valhalla_build_config", "--merge-config", str(config)])
+                merged = json.loads(config.read_text())
+                merged["mjolnir"].update(tile_extract="/data/valhalla/tiles.tar",
+                                         admin="/data/valhalla/admin.sqlite",
+                                         timezone="/data/valhalla/tz_world.sqlite")
+                merged["loki"]["actions"] = ["route"]
+                return Mock(stdout=json.dumps(merged).encode())
+
+            with patch.object(watchdog.subprocess, "run", side_effect=merge) as run:
+                watchdog.complete_config(graph)
+                watchdog.complete_config(graph)
+            run.assert_called_once()
+            self.assertEqual(watchdog.service_command(graph, {})[1], str(config))
+            served = json.loads(config.read_text())
+            self.assertEqual(served["loki"]["actions"], ["route"])
+            self.assertEqual(served["mjolnir"]["admin"], str(graph / "admins.sqlite"))
+            self.assertEqual(served["mjolnir"]["timezone"], str(graph / "timezones.sqlite"))
+            self.assertEqual(served["service_limits"]["motorcycle"]["max_distance"], 5_000_000)
+
+    def test_a_restart_repeats_a_configuration_write_that_was_cut_short(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            config = graph / "valhalla.json"
+            finished = {"mjolnir": {"tile_extract": str(graph / "valhalla_tiles.tar")}}
+
+            dump = json.dump
+
+            def fill_the_disk(value, output, **options):
+                if str(output.name) != str(config):
+                    return dump(value, output, **options)
+                output.write(json.dumps(value)[:20])
+                raise OSError("No space left on device")
+
+            config.write_text("{}")
+            with patch.object(watchdog.json, "dump", side_effect=fill_the_disk):
+                with self.assertRaises(OSError):
+                    watchdog.write_config(graph, finished)
+            with self.assertRaises(ValueError):
+                json.loads(config.read_text())
+
+            inode = config.stat().st_ino
+            watchdog.complete_config(graph)
+            self.assertEqual(json.loads(config.read_text()), finished)
+            self.assertEqual(config.stat().st_ino, inode)
+
+            # A newer file from render wins over what an earlier start left behind.
+            watchdog.atomic_json(graph / watchdog.PENDING_CONFIG, {"stale": True})
+            watchdog.complete_config(graph)
+            self.assertEqual(json.loads(config.read_text()), finished)
+            self.assertFalse((graph / watchdog.PENDING_CONFIG).exists())
+
+    def test_streets_activate_after_a_configuration_write_that_was_cut_short(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            finished = {"mjolnir": {}, "additional_data": {}}
+            (graph / "valhalla.json").write_text('{"mjolnir"')
+            watchdog.atomic_json(graph / watchdog.PENDING_CONFIG, finished)
+            (graph / "road.pbf").write_bytes(b"A")
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+
+            def build(stage, env, until):
+                self.assertEqual(json.loads((stage / "valhalla.json").read_text()), finished)
+                graph_tiles(stage)
+                (stage / "valhalla_tiles.tar").write_bytes(b"A")
+
+            with patch.object(watchdog, "build_staged_graph", side_effect=build):
+                watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+            self.assertEqual(watchdog.street_status(graph)["state"], "current")
+            self.assertEqual(json.loads((graph / "valhalla.json").read_text()), finished)
+
     def test_external_tiles_do_not_claim_a_managed_graph_or_authorize_its_replacement(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
@@ -917,6 +1006,24 @@ class TrafficWatchdogTest(unittest.TestCase):
                     watchdog, "build_staged_graph", side_effect=AssertionError("unapproved input")):
                 with self.assertRaises(ValueError):
                     watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+
+    def test_a_configuration_changed_while_pinning_inputs_starts_no_build(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "valhalla.json").write_text("{}")
+            (graph / "road.pbf").write_bytes(b"A")
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+            link = os.link
+            def change(*args, **kwargs):
+                link(*args, **kwargs)
+                (graph / "valhalla.json").write_text('{"service_limits":{}}')
+            with patch.object(os, "link", side_effect=change), patch.object(
+                    watchdog, "build_staged_graph", side_effect=AssertionError("changed configuration")):
+                with self.assertRaises(ValueError):
+                    watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+            self.assertEqual(watchdog.street_status(graph)["state"], "unknown")
+            self.assertFalse((graph / watchdog.STREET_ATTEMPT).exists())
 
     def test_activation_cannot_change_a_traffic_request(self):
         with tempfile.TemporaryDirectory() as root:

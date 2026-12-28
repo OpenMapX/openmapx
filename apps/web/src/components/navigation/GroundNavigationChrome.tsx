@@ -16,11 +16,11 @@ import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
+import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
-import { useSheetFollowTrack } from "@/lib/sheetFollow";
 import { ArrivalCard } from "./ArrivalCard";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { FasterRouteBanner } from "./FasterRouteBanner";
@@ -32,10 +32,12 @@ import { NavMenu } from "./NavMenu";
 import { NavOfflineBannerSlot } from "./NavOfflineBannerSlot";
 import { NavPerfControl } from "./NavPerfControl";
 import { NavSimControl } from "./NavSimControl";
-import { NavSpeedLimitSlot } from "./NavSpeedLimitSlot";
+import { NavSpeedSlot } from "./NavSpeedSlot";
 import { NavStatusSlot } from "./NavStatusSlot";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { RouteSearchControl } from "./RouteSearchControl";
+import { ShareArrival } from "./ShareArrival";
+import { TripStopsDialog } from "./TripStopsDialog";
 
 interface Props {
   coverage: OfflineRouteCoverage;
@@ -45,7 +47,7 @@ interface Props {
  * Builds the ground-navigation chrome's structure — layout, the menu/dialog
  * state machine, the arrived/live branch — without ever reading `progress`
  * itself. Every value that changes on a GPS fix lives in one of the hot slots
- * this renders (`NavManeuverSlot`, `NavBottomBarSlot`, `NavSpeedLimitSlot`,
+ * this renders (`NavManeuverSlot`, `NavBottomBarSlot`, `NavSpeedSlot`,
  * `NavAlertSlot`, `NavStatusSlot`), so an accepted fix re-renders only those,
  * not this component or the controls (`RouteSearchControl`, `NavMenu`, the
  * dialogs) it owns.
@@ -68,12 +70,18 @@ export function GroundNavigationChrome({ coverage }: Props) {
   useNavChromeObstructions("ground", { isMobile, arrived: status === "arrived", bannerEl });
 
   const [rerouteToastOpen, setRerouteToastOpen] = useState(false);
+  // A reloaded page gets the last failure of a session that went on without it.
+  const [knownRerouteFailure] = useState(rerouteFailedNonce);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [directionsOpen, setDirectionsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<"directions" | "stops" | "share" | "settings" | null>(null);
+  const closeDialog = () => setDialog(null);
+  // The picker of the search along the route lies over the banners at the top.
+  const covered = useRouteSearchStore((s) => s.open) || dialog !== null;
   useEffect(() => {
-    if (rerouteFailedNonce > 0) setRerouteToastOpen(true);
-  }, [rerouteFailedNonce]);
+    if (rerouteFailedNonce > 0 && rerouteFailedNonce !== knownRerouteFailure) {
+      setRerouteToastOpen(true);
+    }
+  }, [rerouteFailedNonce, knownRerouteFailure]);
 
   // The mobile sheet is a fixed-position host (it lives above the map, not in
   // this column's flow), so nothing here reserves space for it any more —
@@ -81,7 +89,6 @@ export function GroundNavigationChrome({ coverage }: Props) {
   // and LegendHost lift the map's own bottom-anchored chrome.
   const vh = useWindowHeight();
   const sheetClearance = useMobilePanelClearance(vh);
-  const followTrack = useSheetFollowTrack();
 
   const rerouting = status === "rerouting";
 
@@ -109,11 +116,13 @@ export function GroundNavigationChrome({ coverage }: Props) {
 
   const navMenu = (
     <NavMenu
-      // Directions/Settings open a full-screen dialog over the sheet; leave the
+      // Directions, Stops, Share arrival and Settings open a dialog over the sheet; leave the
       // sheet expanded (don't collapse) so returning shows the menu correctly.
       // Collapsing while the dialog mounts corrupts the sheet's measured height.
-      onOpenDirections={() => setDirectionsOpen(true)}
-      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenDirections={() => setDialog("directions")}
+      onOpenStops={() => setDialog("stops")}
+      onShareArrival={() => setDialog("share")}
+      onOpenSettings={() => setDialog("settings")}
       // Overview reveals the map, so collapse the sheet (no dialog to interfere).
       onOverview={() => {
         setMenuOpen(false);
@@ -205,7 +214,8 @@ export function GroundNavigationChrome({ coverage }: Props) {
                 </Typography>
               </Box>
             )}
-            <FasterRouteBanner />
+            {/* It takes the route by itself, so it is there only while it can be seen. */}
+            {!covered && <FasterRouteBanner />}
             <NavStatusSlot />
           </Box>
 
@@ -220,7 +230,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
               ...(isMobile ? {} : { minHeight: 0 }),
             }}
           >
-            <NavSpeedLimitSlot isMobile={isMobile} sheetClearance={sheetClearance} />
+            <NavSpeedSlot isMobile={isMobile} sheetClearance={sheetClearance} />
             {route &&
               (isMobile ? (
                 <NavSwipeSheet
@@ -278,13 +288,19 @@ export function GroundNavigationChrome({ coverage }: Props) {
       />
       {route && (
         <NavDirectionsDialog
-          open={directionsOpen}
-          onClose={() => setDirectionsOpen(false)}
+          open={dialog === "directions"}
+          onClose={closeDialog}
           route={route}
           units={units}
         />
       )}
-      <NavigationSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <TripStopsDialog open={dialog === "stops"} onClose={closeDialog} units={units} />
+      <ShareArrival
+        open={dialog === "share"}
+        onOpen={() => setDialog("share")}
+        onClose={closeDialog}
+      />
+      <NavigationSettingsDialog open={dialog === "settings"} onClose={closeDialog} />
     </Box>
   );
 }

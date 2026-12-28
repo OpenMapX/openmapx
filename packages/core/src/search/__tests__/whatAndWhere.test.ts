@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
-import { categoryNamed, findWhere, placeCategoryAnswer, splitWhatAndWhere } from "../whatAndWhere";
+import { categoryNamed } from "../categoryNames";
+import { findWhere, placeCategoryAnswer, splitWhatAndWhere } from "../whatAndWhere";
 
 /** The names the German app gives some categories, one of them owned by an integration. */
 const GERMAN: Record<string, string> = {
@@ -93,6 +94,7 @@ describe("splitWhatAndWhere", () => {
     "Muse Berlin",
     // What is left names a category too, or nothing at all.
     "Hotel Restaurant",
+    "coffee shop",
     "Hotel am Park",
     "Apotheke in",
     "near me",

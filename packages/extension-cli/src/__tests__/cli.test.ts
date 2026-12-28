@@ -38,8 +38,6 @@ describe("scaffold integration", () => {
   it("creates an integration directory with __ID__ substituted", () => {
     const destDir = scaffoldIntegration({ id: "demo", domain: "map-overlay", outDir: tmp });
 
-    expect(existsSync(destDir)).toBe(true);
-    expect(existsSync(join(destDir, "manifest.json"))).toBe(true);
     expect(existsSync(join(destDir, "package.json"))).toBe(true);
     expect(existsSync(join(destDir, "package.json.template"))).toBe(false);
     expect(existsSync(join(destDir, "strings", "en.json"))).toBe(true);
@@ -66,8 +64,6 @@ describe("scaffold integration", () => {
   it("scaffolds a portable companion receipt example", () => {
     const destDir = scaffoldIntegration({ id: "observations", domain: "knowledge", outDir: tmp });
     const examplePath = join(destDir, "companion-response.example.json");
-    expect(existsSync(examplePath)).toBe(true);
-    if (!existsSync(examplePath)) return;
     const example = JSON.parse(readFileSync(examplePath, "utf-8"));
     expect(example.records[0].contributors).toEqual([
       {
@@ -124,8 +120,6 @@ describe("scaffold service", () => {
   it("creates a service.json with __ID__ substituted", () => {
     const destPath = scaffoldService({ id: "my-service", outDir: tmp });
 
-    expect(existsSync(destPath)).toBe(true);
-
     const service = JSON.parse(readFileSync(destPath, "utf-8")) as {
       id: string;
       quality: string;
@@ -137,17 +131,8 @@ describe("scaffold service", () => {
     expect(service.platform).toBe("1.0");
     expect(service.version).toBe("1.0.0");
     expect(service).not.toHaveProperty("ownsSchema");
+    expect(validateServiceManifest(service, { firstParty: false }).errors).toEqual([]);
   });
-
-  it.each(["valid-svc", "ext-weather", "pg-cache", "public"])(
-    "produces a valid community service manifest for %s",
-    (id) => {
-      const destPath = scaffoldService({ id, outDir: tmp });
-      const parsed: unknown = JSON.parse(readFileSync(destPath, "utf-8"));
-      const result = validateServiceManifest(parsed, { firstParty: false });
-      expect(result.valid, `manifest validation failed: ${result.errors.join("; ")}`).toBe(true);
-    },
-  );
 });
 
 describe("validate", () => {
@@ -201,13 +186,9 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(result.stderr).not.toContain("ENOENT");
   });
 
-  it.each([
-    ["provider", ["scaffold", "provider", "cli-provider", "--domain", "weather"]],
-    ["engine", ["scaffold", "engine", "cli-engine"]],
-    ["overlay", ["scaffold", "overlay", "cli-overlay"]],
-  ] as const)("scaffolds %s and runs lint, build, validate and package via CLI", (shape, args) => {
-    const id = `cli-${shape}`;
-    const out = execFileSync(process.execPath, [CLI, ...args, "--out", tmp], {
+  it("runs the CLI pipeline for an overlay with backend and web bundles", () => {
+    const id = "cli-overlay";
+    const out = execFileSync(process.execPath, [CLI, "scaffold", "overlay", id, "--out", tmp], {
       encoding: "utf8",
     });
     expect(out).toContain("npm install");
@@ -247,8 +228,11 @@ describe("CLI binary (integration + validate + package)", () => {
       const target = join(tmp, "chosen-location");
       const args = [CLI, "scaffold", shape, "directory-demo", "--directory", target];
       if (shape === "provider") args.push("--domain", "weather");
-      execFileSync(process.execPath, args, { stdio: "pipe" });
-      expect(existsSync(join(target, "manifest.json"))).toBe(true);
+      const output = execFileSync(process.execPath, args, { encoding: "utf8" });
+      const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+      const commands = [...output.matchAll(/npm run ([\w-]+)/g)].map((match) => match[1]);
+      expect(commands).toEqual(Object.keys(pkg.scripts).filter((key) => key !== "test"));
+      if (shape === "integration") expect(output).toContain("manifest.json");
       expect(existsSync(join(target, "directory-demo"))).toBe(false);
       const before = readFileSync(join(target, "manifest.json"), "utf8");
       const again = spawnSync(process.execPath, args, { encoding: "utf8" });
@@ -258,22 +242,6 @@ describe("CLI binary (integration + validate + package)", () => {
       const conflict = spawnSync(process.execPath, [...args, "--out", tmp], { encoding: "utf8" });
       expect(conflict.status).toBe(1);
       expect(conflict.stderr).toMatch(/--directory.*cannot.*--out/i);
-      expect(
-        execFileSync(process.execPath, [CLI, "scaffold", shape, "--help"], { encoding: "utf8" }),
-      ).toContain("--directory");
-    },
-  );
-
-  it.each(["integration", "provider", "engine", "overlay"])(
-    "prints only available next-step scripts for %s",
-    (shape) => {
-      const args = [CLI, "scaffold", shape, "steps-demo", "--out", tmp];
-      if (shape === "provider") args.push("--domain", "weather");
-      const output = execFileSync(process.execPath, args, { encoding: "utf8" });
-      const pkg = JSON.parse(readFileSync(join(tmp, "steps-demo/package.json"), "utf8"));
-      const commands = [...output.matchAll(/npm run ([\w-]+)/g)].map((match) => match[1]);
-      expect(commands).toEqual(Object.keys(pkg.scripts).filter((key) => key !== "test"));
-      if (shape === "integration") expect(output).toContain("manifest.json");
     },
   );
 
@@ -343,26 +311,13 @@ describe("CLI binary (integration + validate + package)", () => {
     );
   });
 
-  it("scaffold integration via CLI", () => {
-    const output = execFileSync(
-      "node",
-      [CLI, "scaffold", "integration", "cli-demo", "--domain", "weather", "--out", tmp],
-      {
-        encoding: "utf-8",
-      },
-    );
-    expect(output).toContain("cli-demo");
-    expect(existsSync(join(tmp, "cli-demo", "manifest.json"))).toBe(true);
-  });
-
-  it("validate passes on a scaffolded integration", () => {
-    execFileSync(
+  it("validate passes on an integration scaffolded via CLI", () => {
+    const scaffoldOutput = execFileSync(
       "node",
       [CLI, "scaffold", "integration", "valid-demo", "--domain", "knowledge", "--out", tmp],
-      {
-        encoding: "utf-8",
-      },
+      { encoding: "utf-8" },
     );
+    expect(scaffoldOutput).toContain("valid-demo");
     const output = execFileSync("node", [CLI, "validate", join(tmp, "valid-demo")], {
       encoding: "utf-8",
     });

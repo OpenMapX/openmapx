@@ -5,7 +5,7 @@ import {
   TRANSITOUS_ARTIFACT_BASE_URL,
 } from "@openmapx/transitous-core";
 import { curlAtomicWithResult } from "../atomic-download.js";
-import { feedKeyForSource, recordFetchOutcome } from "./feed-state-writer.js";
+import { type FetchOutcome, feedKeyForSource, recordFetchOutcomes } from "./feed-state-writer.js";
 import type { FeedDownloadFailure, StageFn, StageResult, StageStatus } from "./types.js";
 
 /**
@@ -67,27 +67,32 @@ export const run: StageFn = async (ctx): Promise<StageResult> => {
     );
 
     const failures: FeedDownloadFailure[] = [];
+    const outcomes: FetchOutcome[] = [];
     for (const feed of selectedFeedFiles) {
       for (const source of feed.activeScheduleSources.filter(
         (candidate) => candidate.origin === "catalog",
       )) {
         const present = !missing.has(`${feed.id}\u0000${source.name}`);
         const key = feedKeyForSource(feed, source.name, source.region);
-        try {
-          await recordFetchOutcome({ region: key.region, name: key.name, ok: present });
-        } catch (err) {
-          ctx.logger.warn(
-            `transitous-mirror: feed_state write failed for ${key.region}/${key.name}: ${(err as Error).message}`,
-          );
-        }
+        outcomes.push({ region: key.region, name: key.name, ok: present });
         if (!present) {
           failures.push({
             id: source.id,
+            region: feed.id,
             country: feed.country,
             url: feed.url,
             message: `mirror: no published archive for ${feed.id}_${source.name}`,
           });
         }
+      }
+    }
+    if (outcomes.length > 0) {
+      try {
+        await recordFetchOutcomes(outcomes);
+      } catch (err) {
+        ctx.logger.warn(
+          `transitous-mirror: feed_state write failed for ${outcomes.length} source(s): ${(err as Error).message}`,
+        );
       }
     }
     ctx.state.fetchFailures = [...(ctx.state.fetchFailures ?? []), ...failures];

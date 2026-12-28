@@ -5,7 +5,8 @@
  *   - `/api/v1/health`      — liveness gate
  *   - `/api/v1/map/initial` — bounded initial map view (NOT `/api/v1/initial`)
  *   - `/api/v1/map/stops`   — stops in a bbox (NOT `/api/v1/stops`)
- *   - `/api/v1/plan`        — routing between two coordinates
+ *   - `/api/v1/stoptimes`   — departures around a point
+ *   - `/api/v1/plan`        — routing between two places
  */
 
 export interface BboxQuery {
@@ -15,14 +16,26 @@ export interface BboxQuery {
   maxLng: number;
 }
 
-export interface PlanQuery {
+/** A journey between two places as MOTIS names them: a stop id or `latitude,longitude`. */
+export interface JourneyQuery {
+  from: string;
+  to: string;
+  /** When to leave; now without it. */
+  time?: string;
+}
+
+export interface DeparturesQuery {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  count: number;
+}
+
+export interface RentalPlanQuery {
   fromLat: number;
   fromLng: number;
   toLat: number;
   toLng: number;
-}
-
-export interface RentalPlanQuery extends PlanQuery {
   providerGroups?: string[];
   providers?: string[];
   formFactors?: string[];
@@ -44,14 +57,40 @@ export function mapStopsUrl(base: string, q: BboxQuery): string {
   return `${base}/api/v1/map/stops?min=${q.minLat},${q.minLng}&max=${q.maxLat},${q.maxLng}`;
 }
 
-export function planUrl(base: string, q: PlanQuery): string {
-  return `${base}/api/v1/plan?fromPlace=${q.fromLat},${q.fromLng}&toPlace=${q.toLat},${q.toLng}`;
+/** The next scheduled departures around a point, each with the stops its vehicle serves afterwards. */
+export function departuresUrl(base: string, q: DeparturesQuery): string {
+  const params = new URLSearchParams({
+    center: `${q.lat},${q.lng}`,
+    radius: String(q.radiusMeters),
+    exactRadius: "true",
+    n: String(q.count),
+    fetchStops: "true",
+    withAlerts: "false",
+    realtimeMode: "OFF",
+  });
+  return `${base}/api/v1/stoptimes?${params}`;
 }
 
-export function routedTransferPlanUrl(base: string, q: PlanQuery): string {
-  const params = new URLSearchParams({
-    fromPlace: `${q.fromLat},${q.fromLng}`,
-    toPlace: `${q.toLat},${q.toLng}`,
+function journeyParams({ from, to, time }: JourneyQuery, options: Record<string, string> = {}) {
+  return new URLSearchParams({
+    fromPlace: from,
+    toPlace: to,
+    ...(time !== undefined && { time }),
+    ...options,
+  });
+}
+
+export function planUrl(base: string, q: JourneyQuery): string {
+  return `${base}/api/v1/plan?${journeyParams(q)}`;
+}
+
+/** A journey by public transport as scheduled: no walk instead of it, and no cancelled trip. */
+export function scheduledPlanUrl(base: string, q: JourneyQuery): string {
+  return `${base}/api/v1/plan?${journeyParams(q, { maxDirectTime: "0", realtimeMode: "OFF" })}`;
+}
+
+export function routedTransferPlanUrl(base: string, q: JourneyQuery): string {
+  const params = journeyParams(q, {
     useRoutedTransfers: "true",
     detailedTransfers: "true",
     numItineraries: "1",
@@ -59,10 +98,8 @@ export function routedTransferPlanUrl(base: string, q: PlanQuery): string {
   return `${base}/api/v1/plan?${params}`;
 }
 
-export function elevationPlanUrl(base: string, q: PlanQuery): string {
-  const params = new URLSearchParams({
-    fromPlace: `${q.fromLat},${q.fromLng}`,
-    toPlace: `${q.toLat},${q.toLng}`,
+export function elevationPlanUrl(base: string, q: JourneyQuery): string {
+  const params = journeyParams(q, {
     directModes: "BIKE",
     elevationCosts: "LOW",
     numItineraries: "1",
@@ -70,14 +107,23 @@ export function elevationPlanUrl(base: string, q: PlanQuery): string {
   return `${base}/api/v1/plan?${params}`;
 }
 
-export function rentalsUrl(base: string, q: BboxQuery): string {
+const WORLD: BboxQuery = { minLat: -90, minLng: -180, maxLat: 90, maxLng: 180 };
+
+/**
+ * The rental providers in a box with what they offer there, or only the
+ * providers of the whole world. A box leaves out providers without any data,
+ * which MOTIS lists when no box is given.
+ */
+export function rentalsUrl(base: string, box?: BboxQuery): string {
+  const { minLat, minLng, maxLat, maxLng } = box ?? WORLD;
+  const inventory = String(box !== undefined);
   const params = new URLSearchParams({
-    min: `${q.minLat},${q.minLng}`,
-    max: `${q.maxLat},${q.maxLng}`,
+    min: `${minLat},${minLng}`,
+    max: `${maxLat},${maxLng}`,
     withProviders: "true",
-    withStations: "true",
-    withVehicles: "true",
-    withZones: "true",
+    withStations: inventory,
+    withVehicles: inventory,
+    withZones: inventory,
   });
   return `${base}/api/v1/rentals?${params}`;
 }

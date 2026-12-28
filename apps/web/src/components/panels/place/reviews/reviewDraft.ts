@@ -61,7 +61,7 @@ export function takeReviewDraft(
           typeof (image as { src?: unknown }).src === "string",
       ) ||
       (value.stars !== null &&
-        (!Number.isInteger(value.stars) || value.stars < 0 || value.stars > 5)) ||
+        (!Number.isFinite(value.stars) || value.stars < 0 || value.stars > 5)) ||
       (value.license !== "CC-BY-4.0" && value.license !== "CC-BY-SA-4.0") ||
       (value.experience !== null && typeof value.experience !== "string") ||
       typeof value.isAffiliated !== "boolean"

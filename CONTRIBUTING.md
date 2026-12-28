@@ -1,6 +1,6 @@
 # Contributing to OpenMapX
 
-Start with the problem you want to solve. Use [Discussions](https://github.com/OpenMapX/openmapx/discussions) for questions, the [issue forms](https://github.com/OpenMapX/openmapx/issues/new/choose) for bugs and proposals, and [private reporting](SECURITY.md) for vulnerabilities. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [CLA](#licensing-and-the-cla).
+Use [Discussions](https://github.com/OpenMapX/openmapx/discussions) for questions and open-ended ideas, the [issue forms](https://github.com/OpenMapX/openmapx/issues/new/choose) for bugs and proposals, and [private reporting](SECURITY.md) for suspected vulnerabilities. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [CLA](#licensing-and-the-cla).
 
 ## Ways to contribute
 
@@ -14,18 +14,24 @@ Start with the problem you want to solve. Use [Discussions](https://github.com/O
 
 ## Issues and triage
 
-Give the issue a descriptive title. For a bug, include observed and expected behavior, reproduction steps, version and environment. Use public examples and remove secrets and location history. For a feature or integration, describe who needs it and why. Report what you know even if the cause, access requirements or data rights are unclear.
+Search [existing issues](https://github.com/OpenMapX/openmapx/issues) first. Give the issue a descriptive title. For a bug, describe what happened, what you expected and how to reproduce it. If it happens only occasionally, say what you tried and how often it fails. Include your environment and running app or server version when known. A local Git commit identifies only that checkout. Use public places or synthetic routes. Remove credentials, private URLs and location history from screenshots, logs and diagnostics.
 
-Use native issue types for bugs, features and tasks. New and reopened issues enter `needs-triage`. Keep `needs-info` while a specific linked question awaits an answer. Check the history before restoring a label after a concurrent close or reopen. [Label definitions](.github/labels.json) describe the queues. Link blockers using GitHub dependencies. Use native Priority and Effort fields and keep internal planning dates private.
+For a feature, describe who needs it and why. Use the integration request form for a provider, data source or backend. Link any public documentation or terms you have. Leave unknown details for triage. Use Task for a bounded change or investigation.
+
+Before enabling a provider, verify access conditions, rate limits and reuse rights. Follow the [data source contract](docs/docs/developer/integration-system.md#data-sources) for privacy, localized disclosures and attribution. Credit the sources that supplied each result.
+
+Maintainers use the native Bug, Feature and Task types. Integration requests use Feature with `integration`. The [label definitions](.github/labels.json) list the expected names, colors and descriptions. New and reopened issues enter `needs-triage`. Keep `needs-info` while a specific linked question awaits an answer. Closing an issue clears these two labels. Check the history before restoring either after a concurrent close or reopen. Link blockers using GitHub dependencies.
+
+Priority and Effort are optional public fields. Estimate the full scope of the issue, including completed work. Keep Start date and Target date visible only to organization members.
 
 ### Ready for implementation
 
-Before scheduling implementation, maintainers check that an issue has:
+Maintainers check the following before scheduling implementation.
 
 - [ ] A verified problem or desired outcome, with reproduction evidence or a clear use case. Code claims reference the relevant files and revision; observations, hypotheses, and upstream behavior are distinguished.
 - [ ] A bounded scope, explicit exclusions, and any unresolved decisions.
 - [ ] Testable acceptance criteria and a verification approach. For an investigation, define the questions to answer and evidence to deliver.
-- [ ] An appropriate issue type and any useful labels. A maintainer has considered **Priority** and **Effort** in the native issue fields; assign values when justified and leave uncertain estimates unset. Initial triage does not require speculative estimates.
+- [ ] An appropriate issue type and any useful labels. Consider Priority and Effort and leave uncertain values unset.
 - [ ] Dependencies and blockers recorded as linked issues where possible, or an explicit statement that none are known.
 
 An open issue can remain in the backlog while these details are incomplete. Keep `needs-triage` until the initial review is complete; removing it does not by itself mean the issue is ready for implementation. Resolve or assign blocking decisions before starting the work. Large efforts should be split into linked tasks with independently verifiable outcomes.
@@ -96,15 +102,15 @@ For upstream schema refreshes, see the Entur [GraphQL](packages/mobility-formats
 
 Give each contract a clear test owner. Prefer a real public entry point with controlled external dependencies; a fake should not implement the behavior the test claims to verify. Keep distinct security, persistence, lifecycle, wire and platform risks, including static checks that enforce operational contracts. Combine repeated scenarios and carry their unique assertions into the surviving owner before deleting them. For repaired or transferred regression coverage, confirm that a temporary production defect makes the intended assertion fail, restore the source, and rerun the owner. Test size and coverage overlap alone do not establish redundancy.
 
-Run the repository suite from the root. `vitest.config.ts` defines two projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom. Check individual package scripts for additional suites.
+Run the repository suite from the root. `vitest.config.ts` defines the projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom, with one shared process per worker. A web test that needs Node's own `crypto.subtle`, `ReadableStream` or decompression, or that redefines `window` or `location`, fails there. Add it to the `webOwnProcess` list in that file. Check individual package scripts for additional suites.
 
 ```bash
 pnpm test                            # whole suite
-pnpm test --project web              # scope to one environment (web | node)
+pnpm test --project 'web*'           # scope to one environment ('web*' | node)
 pnpm exec vitest run packages/core   # scope by path or test-name substring
 pnpm test:database api-privacy       # migrated disposable PostGIS + Docker required
 pnpm test:database ingestion         # isolated ingestion fixtures + Docker required
-pnpm test:database ingestion 1/2     # run just the first CI partition
+pnpm test:database crash-points 1/7  # run just the first CI partition
 pnpm test:database export-restore    # migrated disposable PostGIS + Docker required
 pnpm test:database crash-points      # process-level crash points (Linux, sudo)
 pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
@@ -114,7 +120,9 @@ pnpm check-packed-packages           # clean tarball consumer smoke test
 pnpm test:coverage                   # V8 coverage report (written to coverage/)
 ```
 
-The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. Suites stay serial within a group because some fixtures mutate shared state. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
+A local run takes the share of the processor cores that other work leaves free. Pass `--maxWorkers` to decide yourself. When several agents or worktrees share the machine, keep to one heavy job at a time: run the tests of the files you changed and check types with `pnpm exec turbo run check-types --filter=<package>`, which reuses results from every worktree. Leave complete suites, database groups and image builds to CI unless the change is about them.
+
+The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. CI runs four files of `api-privacy` and `ingestion` at a time and gives each worker its own copy of the migrated database. Set `OPENMAPX_TEST_DATABASE_WORKERS` to do the same locally. Put the database name in the URL path and use a role that can create databases. Each parallel run creates fresh copies and drops only the copies it created. Without this setting, and in every other group, files run one after another. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
 
 For a local run, use an owned disposable PostgreSQL 19 / PostGIS 3.7 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
 
@@ -150,6 +158,7 @@ Conventions:
 ### Code style
 
 - Biome handles formatting and basic linting; configuration lives in `biome.json`. Don't reformat unrelated code in a feature PR.
+- `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
 - Don't add divider comments (`// ----` or `// ====`).
@@ -194,18 +203,20 @@ Release preparation combines the fragments with merged PRs in a versioned page. 
 
 ## Pull request workflow
 
-1. Discuss substantive work in an issue. Create a feature branch from `main` in your fork or the shared repository.
-2. Run the [required checks](#quality-bar) and open a PR. Give it a Conventional Commit title.
-3. Review the CI results and address review comments. Pull-request builds do not publish artifacts.
-4. Keep the final title, description and attribution accurate. They become the squash commit message.
+1. Discuss substantive work in an issue. A small, well-defined fix can go straight to a PR. Create a branch from `main` in your fork or the shared repository.
+2. [Update the existing guide](docs/docs/developer/documentation.md) when your change affects a reader's task. Remove obsolete steps and check the examples and links.
+3. Run the [required checks](#quality-bar) and open a PR with a [Conventional Commit title](#commit-messages). Workflows from external forks need maintainer approval before they run.
+4. Check the CI results, address review comments and keep the final title, description and attribution accurate. They become the squash commit message. PR builds do not publish releases.
 
 ### Descriptions and visual evidence
 
-Explain what changed and why, related work, verification, and release/upgrade impact. Use a concrete problem and result; do not narrate the coding session. Small PRs can combine prompts or omit empty sections. State relevant checks and material limits accurately. Put long evidence ledgers in a collapsed section or a durable public link. Use closing keywords only when the PR completes the issue.
+Explain the problem and the resulting behavior. Link related work and use closing keywords only if the PR completes the issue. Describe how to repeat your checks, what you observed and which checks remain. Distinguish local results from hosted CI, live provider responses, device tests and deployed behavior. Follow the [release information rules](#release-information) before combining or dropping unused template sections. Put long logs in a collapsed section or link to a durable public copy.
 
-Changes that visibly affect the OpenMapX application UI need screenshots prominently in the PR description. Documentation-only changes do not require screenshots. Show labeled before/after views for existing behavior, with comparable data and viewport; show an after view with context for a new surface. Include affected states and relevant mobile/desktop views. Capture the real result, inspect the images, and redact personal data. A recording can supplement screenshots for interactions.
+Write natural paragraphs without manual line wrapping. Preserve intentional Markdown breaks, code, tables, diagnostic logs and attribution.
 
-Upload images with the installed GitHub CLI, referencing their paths in the body so they appear beside the explanation:
+Changes that visibly affect the OpenMapX application UI need screenshots prominently in the PR description. Documentation and configuration changes with no visible UI effect need no screenshots. Show labeled before/after views for existing behavior, with comparable data and viewports. Show an after view with context for a new surface. Include affected states and relevant mobile/desktop views. Capture the real result, inspect the images, and redact personal data, credentials and private locations. A recording can supplement screenshots for interactions.
+
+Use the GitHub CLI to upload images. Reference their paths in the body so they appear beside the explanation.
 
 ```bash
 gh pr create --body-file /tmp/pr-body.md --attach ./before.png --attach ./after.png
@@ -217,31 +228,33 @@ After upload, inspect the rendered description and hosted images. Local paths an
 
 ### AI assistance and accountability
 
-AI assistance and coding agents working on authorized tasks are welcome. The submitting contributor or maintainer owns the accuracy, understanding, verification, evidence and review follow-up. The same checks and screenshot requirements apply. Do not invent experience, results or claims. No AI declaration, footer or tool/model inventory is required; answer honestly if asked and attribute quoted AI output where relevant. Preserve meaningful existing provenance.
+You can use AI tools and coding agents for authorized work. You are responsible for understanding the change, checking its accuracy, verifying it and responding to review. The same checks and screenshot requirements apply. Report only what you observed. Preserve meaningful provenance and credit quoted AI output where relevant. No AI declaration, footer or list of tools or models is required. Answer honestly if asked.
 
 ### Branch protection and review
 
-Routine changes, including maintainer changes, reach `main` through a PR with required checks. While the project has one active maintainer, no independent approval is mandatory. Resolve review threads after fixing the finding, explaining why it does not apply, or agreeing on a follow-up.
+All changes to `main`, including maintainer changes, go through a PR. Independent approval is optional. Required checks must pass and every review conversation must be resolved. Address the finding, explain a disagreement or agree on a follow-up before resolving a thread. Approval to run a fork workflow is separate from code review.
 
-Branches do not have to be updated after every merge to `main`. Merge with **Merge when ready**: the merge queue tests the pull request on top of `main`, including the recovery database groups that pull-request runs leave out, and merges it when that passes. Post-merge CI checks the result again; repair a failing `main` before unrelated merges continue. Administrator bypass is reserved for documented emergencies through a PR. See the [protection runbook](docs/docs/developer/repository-governance.md) for required checks and recovery.
+Branches do not have to be updated after every merge to `main`. Choose **Merge when ready**. The merge queue tests the PR on top of `main`, including the recovery database groups that PR runs leave out, and squash merges it when those checks pass. Post-merge CI checks the result again. Repair a failing `main` before unrelated merges continue. Administrator bypass is reserved for documented emergencies through a PR. See the [protection runbook](docs/docs/developer/repository-governance.md) for required checks and recovery.
 
 ## Licensing and the CLA
 
 OpenMapX uses a two-license split: the product is AGPL-3.0-or-later and the reusable libraries are Apache-2.0. See [LICENSING.md](LICENSING.md) for the full breakdown.
 
-Contributions are accepted under a Contributor License Agreement ([CLA.md](CLA.md)). You keep ownership of your contributions; the CLA grants the maintainer the rights needed to keep the project sustainable, including offering a commercial license alongside the AGPL.
+Read the [individual Contributor License Agreement v2](CLA.md) before signing. You keep ownership of your work. The project steward can license it under other terms, including proprietary ones. Recipients get no separate copyright license from the CLA’s Section 2.
 
-You don't sign anything by hand. When you open your first pull request, an automated assistant comments asking you to confirm you agree to the CLA by replying:
+When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
 
 ```text
-I have read the CLA Document and I hereby sign the CLA
+I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).
 ```
 
-Your agreement is recorded against your GitHub account and applies to future contributions, so you only confirm once. If you contribute as part of your job, make sure you're authorized to agree on your own or your employer's behalf.
+Your comment and signature record are public. Sign once per repository and version. This covers your contributions in open PRs and later submissions under the same version. A v1 signature stays with v1. If your PR is still open when v2 takes effect, read and sign v2 before merge. If the check stays red, comment `recheck` or ask the maintainer for help.
+
+List co-authors and identify third-party material, its source, license and attribution. If your employer holds rights, obtain permission first. Contact the maintainer before submitting work that needs a corporate agreement.
 
 ## Reporting security issues
 
-Please don't file public issues for security vulnerabilities. See [SECURITY.md](SECURITY.md) for the private disclosure process.
+Report suspected vulnerabilities privately through [SECURITY.md](SECURITY.md) before opening a public issue or PR.
 
 ## Code of Conduct
 

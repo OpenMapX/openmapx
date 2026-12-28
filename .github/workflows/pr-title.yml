@@ -81,7 +81,7 @@ jobs:
         if: github.event_name != 'merge_group'
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          package-manager-cache: false
       - run: pnpm install --filter . --frozen-lockfile --ignore-scripts
         if: github.event_name != 'merge_group'
       - name: Validate current release classification with trusted code

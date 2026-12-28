@@ -751,7 +751,6 @@ export async function enrichEnturMobilityItems(
     );
 
     station.systemId = station.systemId ?? enturStation.system.id;
-    station.nativeId = station.nativeId ?? enturStation.id;
     station.operator =
       branding?.name ?? station.operator ?? pickTranslatedString(enturStation.system.name);
     station.branding = mergeBranding(station.branding, branding);
@@ -807,7 +806,6 @@ export async function enrichEnturMobilityItems(
     const vehicleType = enturVehicle.vehicleType;
 
     vehicle.systemId = vehicle.systemId ?? enturVehicle.system.id;
-    vehicle.nativeId = vehicle.nativeId ?? enturVehicle.id;
     vehicle.vehicleTypeId = vehicle.vehicleTypeId ?? vehicleType.id;
     vehicle.typeName ??= mapVehicleTypeDetail(vehicleType).name || undefined;
     vehicle.operator =

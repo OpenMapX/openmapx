@@ -1,5 +1,5 @@
 import type { LngLat, ManeuverLane, ManeuverSign } from "@openmapx/core";
-import type { GroundFullSnapshot } from "@openmapx/core/navigation";
+import type { GroundFullSnapshot, GroundMobileSession } from "@openmapx/core/navigation";
 import {
   type GuidanceIconName,
   guidanceApproachMeters,
@@ -189,8 +189,9 @@ function upcomingRoundabout(
 export function buildCarTripProjection(
   snapshot: Pick<
     GroundFullSnapshot,
-    "status" | "route" | "progress" | "reroute" | "locale" | "units" | "sessionId" | "revision"
-  >,
+    "status" | "route" | "progress" | "reroute" | "sessionId" | "revision"
+  > &
+    Pick<GroundMobileSession, "locale" | "units">,
   now: number,
 ): CarTripProjection | null {
   if (snapshot.status !== "active") return null;

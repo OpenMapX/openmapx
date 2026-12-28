@@ -5,7 +5,7 @@ import { crossingPaint } from "./derive/crossings";
 import { type DecodedTile, decodeLayers } from "./derive/decode";
 import { isLeftHandTraffic } from "./derive/driving-side";
 import { type Instances, plantForest } from "./derive/forest";
-import { clipRingsToSquare, type Pt, type Ring, ringArea } from "./derive/geometry";
+import { clipRingToSquare, type Pt, type Ring, ringArea } from "./derive/geometry";
 import { type LaneHighlightAnswer, laneHighlight } from "./derive/lane-highlight";
 import { junctionCuts, lanePaint } from "./derive/lanes";
 import { streetObjects } from "./derive/objects";
@@ -144,7 +144,8 @@ export function encodePaintTile(
       const area = ringArea(units);
       if (area === 0) continue;
       if (area < 0) units.reverse();
-      geometry.push([...units, units[0] as Pt]);
+      units.push(units[0] as Pt);
+      geometry.push(units);
     }
     if (geometry.length > 0)
       features.push({
@@ -187,9 +188,67 @@ function derivePaint(tile: DecodedTile, x: number, y: number): PaintPolygon[] {
   return [...merged.values()];
 }
 
+interface IndexedPaintPolygon {
+  polygon: PaintPolygon;
+  ringBoxes: Float64Array;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const CLIP_EPSILON = 1e-9;
+const CLIP_BBOX_PAD = 1e-7;
+
+function indexPaintPolygons(polygons: PaintPolygon[]): IndexedPaintPolygon[] {
+  const out: IndexedPaintPolygon[] = [];
+  for (let p = 0; p < polygons.length; p++) {
+    const polygon = polygons[p] as PaintPolygon;
+    const rings = polygon.rings;
+    const ringBoxes = new Float64Array(rings.length * 4);
+    let pMinX = Number.POSITIVE_INFINITY;
+    let pMinY = Number.POSITIVE_INFINITY;
+    let pMaxX = Number.NEGATIVE_INFINITY;
+    let pMaxY = Number.NEGATIVE_INFINITY;
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r] as Ring;
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < ring.length; i++) {
+        const pt = ring[i] as Pt;
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] > maxY) maxY = pt[1];
+      }
+      const base = r * 4;
+      ringBoxes[base] = minX;
+      ringBoxes[base + 1] = minY;
+      ringBoxes[base + 2] = maxX;
+      ringBoxes[base + 3] = maxY;
+      if (minX < pMinX) pMinX = minX;
+      if (minY < pMinY) pMinY = minY;
+      if (maxX > pMaxX) pMaxX = maxX;
+      if (maxY > pMaxY) pMaxY = maxY;
+    }
+    out.push({ polygon, ringBoxes, minX: pMinX, minY: pMinY, maxX: pMaxX, maxY: pMaxY });
+  }
+  return out;
+}
+
 function mergeInstances(sets: Instances[]): Instances[] {
   const byKind = new Map<string, Instances[]>();
-  for (const set of sets) byKind.set(set.kind, [...(byKind.get(set.kind) ?? []), set]);
+  for (let i = 0; i < sets.length; i++) {
+    const set = sets[i] as Instances;
+    let group = byKind.get(set.kind);
+    if (!group) {
+      group = [];
+      byKind.set(set.kind, group);
+    }
+    group.push(set);
+  }
   return [...byKind.values()].map((group) => {
     if (group.length === 1) return group[0] as Instances;
     const data = new Float32Array(group.reduce((sum, set) => sum + set.data.length, 0));
@@ -210,7 +269,7 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
   const downloads = new TileQueue(fetchImpl);
   const bytes = new LRU<string, Uint8Array | null>(160);
   const decoded = new LRU<string, DecodedTile>(48);
-  const paint16 = new LRU<string, PaintPolygon[] | null>(64);
+  const paint16 = new LRU<string, IndexedPaintPolygon[] | null>(64);
   const cells = new LRU<string, Instances[]>(CELL_CACHE_SIZE);
   const active = new Map<number, AbortController>();
 
@@ -239,7 +298,7 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
     if (cached !== undefined) return cached;
     const tile = await decodedTile(expand(template, 16, x, y), STREET_LAYERS, signal);
     signal.throwIfAborted();
-    const polygons = tile && (paint16.get(key) ?? derivePaint(tile, x, y));
+    const polygons = tile && (paint16.get(key) ?? indexPaintPolygons(derivePaint(tile, x, y)));
     paint16.set(key, polygons);
     return polygons;
   };
@@ -313,16 +372,75 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
           if (!polygons) return { response: { id, kind: "paint", bytes: null }, transfer: [] };
           // Metres per z16 tile (one unit of a one-unit tile), then per requested tile.
           const size = metresPerUnit(16, y16, 1) / f;
-          const origin: Pt = [(request.x - x16 * f) * size, (request.y - y16 * f) * size];
+          const ox = (request.x - x16 * f) * size;
+          const oy = (request.y - y16 * f) * size;
           const unitMetres = size / PAINT_EXTENT;
           const margin = PAINT_MARGIN_UNITS * unitMetres;
-          const clipped = polygons.flatMap((polygon) => {
-            const local: Ring[] = polygon.rings.map((ring) =>
-              ring.map(([px, py]): Pt => [px - origin[0], py - origin[1]]),
-            );
-            const rings = clipRingsToSquare(local, -margin, size + margin);
-            return rings.length > 0 ? [{ ...polygon, rings }] : [];
-          });
+          const clipMinX = ox - margin;
+          const clipMaxX = ox + size + margin;
+          const clipMinY = oy - margin;
+          const clipMaxY = oy + size + margin;
+          const rejectMinX = clipMinX - CLIP_BBOX_PAD;
+          const rejectMaxX = clipMaxX + CLIP_BBOX_PAD;
+          const rejectMinY = clipMinY - CLIP_BBOX_PAD;
+          const rejectMaxY = clipMaxY + CLIP_BBOX_PAD;
+          const acceptMinX = clipMinX + CLIP_BBOX_PAD;
+          const acceptMaxX = clipMaxX - CLIP_BBOX_PAD;
+          const acceptMinY = clipMinY + CLIP_BBOX_PAD;
+          const acceptMaxY = clipMaxY - CLIP_BBOX_PAD;
+          const localMin = -margin;
+          const localMax = size + margin;
+
+          const clipped: PaintPolygon[] = [];
+          for (let p = 0; p < polygons.length; p++) {
+            const indexed = polygons[p] as IndexedPaintPolygon;
+            if (
+              indexed.maxX < rejectMinX ||
+              indexed.minX > rejectMaxX ||
+              indexed.maxY < rejectMinY ||
+              indexed.minY > rejectMaxY
+            ) {
+              continue;
+            }
+            const sourceRings = indexed.polygon.rings;
+            const boxes = indexed.ringBoxes;
+            const outRings: Ring[] = [];
+            for (let r = 0; r < sourceRings.length; r++) {
+              const base = r * 4;
+              const rMinX = boxes[base] as number;
+              const rMinY = boxes[base + 1] as number;
+              const rMaxX = boxes[base + 2] as number;
+              const rMaxY = boxes[base + 3] as number;
+              if (
+                rMaxX < rejectMinX ||
+                rMinX > rejectMaxX ||
+                rMaxY < rejectMinY ||
+                rMinY > rejectMaxY
+              ) {
+                continue;
+              }
+              const ring = sourceRings[r] as Ring;
+              const localRing: Ring = new Array(ring.length);
+              for (let i = 0; i < ring.length; i++) {
+                const pt = ring[i] as Pt;
+                localRing[i] = [pt[0] - ox, pt[1] - oy];
+              }
+              if (
+                rMinX >= acceptMinX &&
+                rMaxX <= acceptMaxX &&
+                rMinY >= acceptMinY &&
+                rMaxY <= acceptMaxY
+              ) {
+                if (localRing.length >= 3 && Math.abs(ringArea(localRing)) > CLIP_EPSILON) {
+                  outRings.push(localRing);
+                }
+              } else {
+                const clippedRing = clipRingToSquare(localRing, localMin, localMax);
+                if (clippedRing) outRings.push(clippedRing);
+              }
+            }
+            if (outRings.length > 0) clipped.push({ ...indexed.polygon, rings: outRings });
+          }
           const encoded = encodePaintTile(clipped, [0, 0], unitMetres);
           const bytes = encoded.buffer.slice(
             encoded.byteOffset,

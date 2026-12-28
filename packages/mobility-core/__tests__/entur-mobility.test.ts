@@ -37,7 +37,12 @@ const transport: MobilityHttpTransport = {
 };
 const cache = {} as CacheClient;
 const loadCatalog = vi.fn();
-const catalog: GbfsCatalogClient = { clearCache: vi.fn(), loadCatalog, probeSystem: vi.fn() };
+const catalog: GbfsCatalogClient = {
+  clearCache: vi.fn(),
+  loadCatalog,
+  mayOperateIn: () => true,
+  probeSystem: vi.fn(),
+};
 
 function dependencies() {
   return { cache, catalog, transport };

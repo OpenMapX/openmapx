@@ -115,14 +115,15 @@ const TRACK_INTERVAL_M = 30;
  * The length of a track and its profile from the heights in its coordinates,
  * which is null without any. A recording's heights swing by metres between two
  * samples, which would add up to climbs nobody made, so they are averaged. The
- * way between two lines is not part of the track.
+ * way between two lines is not part of the track. `reversed` gives the same
+ * heights from its end to its start.
  */
-export function measureTrack(lines: readonly GeoJSON.Position[][]): {
-  distance: number;
-  profile: ElevationProfile | null;
-} {
+export function measureTrack(
+  lines: readonly GeoJSON.Position[][],
+  reversed = false,
+): { distance: number; profile: ElevationProfile | null } {
   let distance = 0;
-  const profiles: ElevationPoint[][] = [];
+  let profiles: ElevationPoint[][] = [];
   for (const line of lines) {
     const geometry = line.map(([lng = 0, lat = 0]): LngLat => [lng, lat]);
     const distances = cumulativeGeometryDistances(geometry);
@@ -134,6 +135,10 @@ export function measureTrack(lines: readonly GeoJSON.Position[][]): {
     });
     profiles.push(averageHeights(samples));
     distance += distances.at(-1) ?? 0;
+  }
+  if (reversed) {
+    const mirrored = (point: ElevationPoint) => ({ ...point, distance: distance - point.distance });
+    profiles = profiles.map((line) => line.map(mirrored).reverse()).reverse();
   }
   const points = profiles.flat();
   // Some programs write one height, mostly 0, for every point.

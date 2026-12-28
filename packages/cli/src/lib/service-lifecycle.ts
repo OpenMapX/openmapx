@@ -8,6 +8,8 @@ import {
 } from "@openmapx/core/build-artifacts";
 import type { CoordinatorMode, ExecutionRef, ServicePreparationResult } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { hardlinkPlanHasWork } from "@openmapx/hardlinks";
+import { coordinatorUnavailable } from "./coordinator-ready";
 import { cliDataManagerToken } from "./data-manager-token";
 
 export type LifecycleOwnershipRequest = {
@@ -448,7 +450,11 @@ export async function runCliServiceLifecycle(options: {
         requestTimeoutMs: 15000,
         maxJsonBytes: 65536,
       });
-      if (plan.length) {
+      // Data Manager answers only once the API has migrated the database, so
+      // the first start of a new instance, which has no data yet, cannot wait for it.
+      const linking =
+        plan.length > 0 && hardlinkPlanHasWork(plan, { rootDir: join(paths.infraDir, "data") });
+      if (linking) {
         const ready = async () => {
           try {
             return sdk.unwrapDataManagerResponse(await sdk.getStatus({ transport })).ok;
@@ -457,8 +463,7 @@ export async function runCliServiceLifecycle(options: {
           }
         };
         if (!(await ready())) {
-          if (coordinatorMode !== "ensure-running")
-            throw Error("Configuration coordinator unavailable");
+          if (coordinatorMode !== "ensure-running") throw coordinatorUnavailable();
           await ensureComposeImages(["data-manager"], {
             withDependencies: true,
             loaded: registry.list(),
@@ -470,7 +475,7 @@ export async function runCliServiceLifecycle(options: {
             throw new ServiceLifecycleCommandError(code, "Configuration coordinator Start failed");
           const until = Math.min(Date.now() + 30000, execution.deadlineAt);
           while (!(await ready())) {
-            if (Date.now() >= until) throw Error("Configuration coordinator unavailable");
+            if (Date.now() >= until) throw coordinatorUnavailable();
             await new Promise((resolve) => setTimeout(resolve, 100));
           }
         }
@@ -479,13 +484,22 @@ export async function runCliServiceLifecycle(options: {
         assertConfigurationUnchanged(rendered.revisionId, conflict);
         let hardlinks: ServicePreparationResult["hardlinks"];
         try {
-          hardlinks = await control.applyGenerationLinks({
-            infraDir: paths.infraDir,
-            revisionId: rendered.revisionId,
-            transport,
-            issuer: authority.execution,
-            leaseId: owned.lease.leaseId,
-          });
+          hardlinks = linking
+            ? await control.applyGenerationLinks({
+                infraDir: paths.infraDir,
+                revisionId: rendered.revisionId,
+                transport,
+                issuer: authority.execution,
+                leaseId: owned.lease.leaseId,
+              })
+            : {
+                applied: true,
+                entries: plan.length,
+                linked: 0,
+                skipped: 0,
+                pruned: 0,
+                via: "none",
+              };
         } catch (error) {
           if (error instanceof control.GenerationLinkUnknown) hardlinkOutcomeUnknown = true;
           throw error;

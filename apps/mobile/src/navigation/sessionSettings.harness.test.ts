@@ -20,12 +20,6 @@ afterEach(async () => {
   await harness?.shutdown();
 });
 
-async function currentRevision(): Promise<number> {
-  const session = await harness.session();
-  if (!session) throw new Error("no session");
-  return session.revision;
-}
-
 /** The fix index at which each stage of the first turn was announced. */
 async function announcementIndexes(from: number, to: number): Promise<Record<string, number>> {
   const at: Record<string, number> = {};
@@ -53,10 +47,10 @@ describe("voice guidance switched off and on during a trip", () => {
       const reply = await harness.command(
         "settings.update",
         { voiceEnabled: false },
-        { sessionId, revision: await currentRevision() },
+        { sessionId },
       );
 
-      expect(reply?.type).toBe("snapshot.update");
+      expect(reply?.type).toBe("session.updated");
       expect(harness.phone.speech.stops).toBeGreaterThan(stopsBefore);
       const spokenWhileMuted = harness.phone.speech.cueIds.length;
       await driveStraightRoute(harness, 120, 150);
@@ -68,26 +62,6 @@ describe("voice guidance switched off and on during a trip", () => {
     },
     WHOLE_ROUTE_TIMEOUT_MS,
   );
-
-  it("applies a change sent against a revision the page saw before newer progress", async () => {
-    harness = await startForegroundHarness();
-    const { sessionId, revision: acknowledged } = await harness.start(groundStartPackage());
-    // Progress commits about once a second, so the page's last snapshot is
-    // routinely a revision or two behind by the time the user taps.
-    await driveStraightRoute(harness, 0, 3);
-
-    const reply = await harness.command(
-      "settings.update",
-      { voiceEnabled: false },
-      { sessionId, revision: acknowledged },
-    );
-
-    expect(reply?.type).toBe("snapshot.update");
-    const session = await harness.session();
-    expect(session?.kind === "ground" && session.payload.startPackage.settings.voiceEnabled).toBe(
-      false,
-    );
-  });
 
   it("refuses a change addressed to another trip", async () => {
     harness = await startForegroundHarness();
@@ -135,7 +109,7 @@ describe("voice timing changed during a trip", () => {
 });
 
 describe("keep-screen-on", () => {
-  it("holds the screen only while the trip runs, the app is visible and the setting is on", async () => {
+  it("holds the screen only while the trip runs, the page can be seen and the setting is on", async () => {
     harness = await startForegroundHarness();
     const { keepAwake } = harness.phone;
     const { sessionId } = await harness.start(groundStartPackage({ keepScreenOn: true }));
@@ -152,6 +126,14 @@ describe("keep-screen-on", () => {
     await harness.setVisible(false);
     expect(keepAwake.held).toBe(false);
     await harness.setVisible(true);
+    expect(keepAwake.held).toBe(true);
+
+    // A native screen over the page hides the trip as well.
+    harness.phone.app.covered = true;
+    await harness.navigation.reviewForegroundWork();
+    expect(keepAwake.held).toBe(false);
+    harness.phone.app.covered = false;
+    await harness.navigation.reviewForegroundWork();
     expect(keepAwake.held).toBe(true);
 
     await harness.command("session.stop", {}, { sessionId });

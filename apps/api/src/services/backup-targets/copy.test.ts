@@ -119,8 +119,9 @@ installBackupStream(async (name) => {
   };
 });
 
-const copyModule = await import("./copy");
-const { handleBackupCopyJob, INTERRUPTED_BY_DELETION, INTERRUPTED_BY_UPDATE } = copyModule;
+const { handleBackupCopyJob, INTERRUPTED_BY_DELETION, INTERRUPTED_BY_UPDATE } = await import(
+  "./copy"
+);
 const { interruptedJobError } = await import("../job-interruption");
 const { invalidateTargetListing, readTargetListing } = await import("./listing");
 
@@ -416,11 +417,6 @@ describe("handleBackupCopyJob", () => {
     streamEndsEarly(100);
     state.cut = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
-  });
-
-  it("has no restore interruption, since no API job restores a backup", () => {
-    expect(copyModule).not.toHaveProperty("INTERRUPTED_BY_RESTORE");
-    expect(interruptedJobError("interrupted by restore")).toBe(false);
   });
 
   it("ends a stream cut by the deletion of its backup as interrupted by deletion, which does not count", async () => {

@@ -10,14 +10,15 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { haversineDistance, useNavigationStore } from "@openmapx/core";
-import { selectLegPlatform } from "@openmapx/core/navigation";
+import { continuingRideFor, selectLegPlatform } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useTransitRiderAction } from "@/lib/mobile/useTransitRiderAction";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
+import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 export function TransitJourneyControls({
@@ -30,10 +31,12 @@ export function TransitJourneyControls({
   const t = useTranslations("navigation");
   const now = useNow(5000);
   const liveUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
-  const refreshUnavailable = useNavigationStore((s) => s.transitRefreshUnavailable);
+  // The vehicle may be followed again while the itinerary cannot be refreshed any more.
+  const itineraryLive = useNavigationStore((s) => s.itineraryLive);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const p = useNavigationStore((s) => s.transitProgress);
+  const denied = useLocationAccessStore((s) => s.denied);
   const act = useTransitRiderAction();
   const runtime = useMobileRuntime();
   const [pending, setPending] = useState(false);
@@ -51,7 +54,7 @@ export function TransitJourneyControls({
     !ride.cancelled &&
     !arrived &&
     p?.phase !== "transferring";
-  const supported = runtime.browserAuthority || runtime.capabilities?.transitActions;
+  const supported = !runtime.isInstalledShell || runtime.capabilities?.transitActions;
   const run = async (type: "board" | "alight" | "continue" | "undo") => {
     setPending(true);
     setFailed(false);
@@ -68,12 +71,11 @@ export function TransitJourneyControls({
     }
   };
   const departureTime = ride ? legTransitTime(ride) : {};
-  const boarding = ride ? selectLegPlatform(ride, rideIndex, captures, "departure") : undefined;
+  const boarding = ride
+    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+    : undefined;
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
   const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
-  const liveDeparture =
-    !liveUnavailable &&
-    (!runtime.browserAuthority || (!!itinerary.refreshToken && !refreshUnavailable));
   const departurePassed =
     !riding && canBoard && Number.isFinite(departure) && now > departure + 120000;
   const uncertain = p?.confidence === "uncertain" || p?.confidence === "stale";
@@ -85,8 +87,10 @@ export function TransitJourneyControls({
     p?.position &&
     p.deviationMeters < 75 &&
     haversineDistance(p.position, [ride.from.lng, ride.from.lat]) > 150;
-  const alightNudge =
+  const continuing = riding && !!continuingRideFor(itinerary.legs, current);
+  const nearStop =
     riding && leg && p?.position && haversineDistance(p.position, [leg.to.lng, leg.to.lat]) < 75;
+  const alightNudge = nearStop && !continuing;
   const undoAvailable = p?.canUndo && (!p.lastActionAtMs || now - p.lastActionAtMs <= 120000);
   const walking = leg?.mode === "walking";
   const recovering = !riding && (!!ride?.cancelled || !!p?.offPlan);
@@ -143,7 +147,7 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && liveDeparture
+                ride.realtime && itineraryLive && !liveUnavailable
                   ? "departureLive"
                   : !ride.realtime && !timeChanged
                     ? "departureScheduled"
@@ -173,7 +177,7 @@ export function TransitJourneyControls({
           {t("alightPrompt")}
         </Typography>
       )}
-      {uncertain && (
+      {(denied || uncertain) && (
         <Box
           sx={{ display: "flex", gap: 0.75, alignItems: "flex-start", color: "text.secondary" }}
           role="status"
@@ -181,11 +185,13 @@ export function TransitJourneyControls({
           <GpsNotFixedIcon fontSize="small" sx={{ flexShrink: 0, mt: 0.15 }} />
           <Typography variant="caption">
             {t(
-              p?.confidence === "stale"
-                ? "transitGpsStale"
-                : walking
-                  ? "transitWalkPositionUncertain"
-                  : "transitProgressUncertain",
+              denied
+                ? "locationDenied"
+                : p?.confidence === "stale"
+                  ? "transitGpsStale"
+                  : walking
+                    ? "transitWalkPositionUncertain"
+                    : "transitProgressUncertain",
             )}
           </Typography>
         </Box>
@@ -214,9 +220,9 @@ export function TransitJourneyControls({
           {t("transitActionFailed")}
         </Alert>
       )}
-      {riding && itinerary.legs[current + 1]?.interlineWithPrevious && (
+      {continuing && (
         <Button
-          variant="outlined"
+          variant={nearStop ? "contained" : "outlined"}
           disabled={pending || !supported}
           onClick={() => void run("continue")}
           sx={{ minHeight: 44 }}

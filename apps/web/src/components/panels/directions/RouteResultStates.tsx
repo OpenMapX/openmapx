@@ -79,20 +79,34 @@ function OtherEngines({ actions }: { actions: RouteRecoveryActions }) {
   ));
 }
 
+/** The text for a trip no engine plans as asked, where asking again changes nothing. */
+function declinedText(error: unknown) {
+  const { code } = ((isApiClientError(error) && error.payload) || {}) as { code?: unknown };
+  if (code === "ROUTE_TOO_FAR") return "routeTooFar";
+  return code === "ROUTE_OPTIONS_UNSUPPORTED" ? "routeOptionsUnsupported" : undefined;
+}
+
+/** The text for a trip that could not be planned. */
+export function planErrorText(error: unknown) {
+  const unavailable = isApiClientError(error) && [502, 503, 504].includes(error.status);
+  return declinedText(error) ?? (unavailable ? "routeServiceUnavailable" : "routeRequestFailed");
+}
+
 function RouteRecovery({
   failed,
+  emptyText = "noRoutesFound",
   error,
   onRetry,
   actions,
 }: {
   failed: boolean;
+  emptyText?: "noRoutesFound" | "routeTooFar" | "routeOptionsUnsupported";
   error?: unknown;
   onRetry?: () => void;
   actions: RouteRecoveryActions;
 }) {
   const t = useTranslations("directions");
   const tc = useTranslations("common");
-  const unavailable = isApiClientError(error) && [502, 503, 504].includes(error.status);
   if (failed && !actions.offered) {
     return (
       <Typography
@@ -106,13 +120,7 @@ function RouteRecovery({
   return (
     <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
       <Typography variant="body2" sx={{ color: failed ? "error.main" : "text.secondary" }}>
-        {t(
-          failed
-            ? unavailable
-              ? "routeServiceUnavailable"
-              : "routeRequestFailed"
-            : "noRoutesFound",
-        )}
+        {t(failed ? planErrorText(error) : emptyText)}
       </Typography>
       {failed ? (
         <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 1, mt: 1 }}>
@@ -166,8 +174,11 @@ export function RouteResultStates({
           <CircularProgress size={28} sx={{ color: BRAND }} />
         </Box>
       );
-    case "error":
+    case "error": {
+      const declined = declinedText(state.error);
+      if (declined) return <RouteRecovery failed={false} emptyText={declined} actions={recovery} />;
       return <RouteRecovery failed error={state.error} onRetry={state.retry} actions={recovery} />;
+    }
     case "empty":
       return <NoRoutesFound actions={recovery} />;
     case "ready":

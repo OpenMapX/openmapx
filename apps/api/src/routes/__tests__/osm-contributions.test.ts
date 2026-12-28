@@ -1,3 +1,4 @@
+import { osmContributionErrorBodySchema } from "@openmapx/core";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockRequireAuth } from "../../test/auth.js";
@@ -407,7 +408,11 @@ describe("rate limiting", () => {
     expect(limited.length).toBeGreaterThan(0);
     const last = limited[limited.length - 1];
     expect(last?.headers["retry-after"]).toBeDefined();
-    expect(last?.json()).toMatchObject({ code: "RATE_LIMITED" });
+    expect(osmContributionErrorBodySchema.parse(last?.json())).toEqual({
+      code: "RATE_LIMITED",
+      error: "You have made too many contribution requests. Try again shortly.",
+      retryAfterSeconds: Number(last?.headers["retry-after"]),
+    });
     expect(vi.mocked(service.publish).mock.calls.length).toBeLessThan(12);
   });
 

@@ -1,8 +1,3 @@
-/**
- * Global styles. The classic template bundles Infima, a CSS framework
- * designed for content-centric sites. Override Infima variables here.
- */
-
 /* Brand typeface: Google Sans Flex (SIL Open Font License 1.1).
    Self-hosted latin + latin-ext subsets; see static/fonts/GoogleSansFlex/OFL.txt. */
 @font-face {
@@ -42,7 +37,6 @@
   --ifm-color-primary-light: #3bb03f;
   --ifm-color-primary-lighter: #79c87c;
   --ifm-color-primary-lightest: #a6d9a7;
-  --ifm-code-font-size: 95%;
   --ifm-line-height-base: 1.7;
   --ifm-heading-line-height: 1.25;
   --ifm-font-family-base:

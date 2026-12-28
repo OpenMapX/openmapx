@@ -8,7 +8,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { geoJsonBBox, useNavigationStore, useSettingsStore, useSidebarStore } from "@openmapx/core";
-import { nextTransferFor } from "@openmapx/core/navigation";
+import { continuingRideFor, nextTransferFor } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { TransitLegChain } from "@/components/panels/directions/TransitLegChain";
@@ -18,16 +18,15 @@ import { useMapOptional } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstructionExtent } from "@/lib/mapObstructions";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
+import { useTripHaptics } from "@/lib/navigation/trip/useTripHaptics";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
 import { useTransitFollowCamera } from "@/lib/navigation/useTransitFollowCamera";
-import { useTransitLiveRefresh } from "@/lib/navigation/useTransitLiveRefresh";
-import { useTransitNavigationEngine } from "@/lib/navigation/useTransitNavigationEngine";
 import { useTransitWalkRepair } from "@/lib/navigation/useTransitWalkRepair";
-import { useWakeLock } from "@/lib/useWakeLock";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { NavSwipeSheet } from "./NavSwipeSheet";
+import { PageTripRuntime } from "./PageTripRuntime";
+import { ShareArrival } from "./ShareArrival";
 import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 import { TransitArrivalCard } from "./TransitArrivalCard";
@@ -39,22 +38,6 @@ import { TransitNavBottomBar } from "./TransitNavBottomBar";
 import { TransitNavMenu } from "./TransitNavMenu";
 import { TransitWalkBanner } from "./TransitWalkBanner";
 
-/**
- * The engine, live-refresh polling and wake lock a browser transit trip needs.
- *
- * A child rather than a set of guarded hooks so the exclusion is structural: in
- * the installed shell the component is never mounted, so nothing added to it can
- * quietly start a second refresh-token consumer or a second alight owner beside
- * the native one.
- */
-function BrowserTransitRuntime({ active }: { active: boolean }) {
-  const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
-  useTransitNavigationEngine();
-  useTransitLiveRefresh(active);
-  useWakeLock(active && keepScreenOn);
-  return null;
-}
-
 /** Everything a live transit trip runs and shows. Mounted while the trip runs. */
 export function TransitNavigation() {
   const status = useNavigationStore((s) => s.status);
@@ -62,10 +45,10 @@ export function TransitNavigation() {
   const itinerary = useNavigationStore((s) => s.itinerary);
   const transitProgress = useNavigationStore((s) => s.transitProgress);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
-  const { browserAuthority } = useMobileRuntime();
   const { completeArrival } = useNavigationMutations();
   const walkRepair = useTransitWalkRepair();
   useTransitFollowCamera();
+  useTripHaptics();
   const units = useSettingsStore((s) => s.units);
 
   const mapCtx = useMapOptional();
@@ -77,6 +60,7 @@ export function TransitNavigation() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const bannerClearance = useMapObstructionExtent("transit-nav-banner");
   const [bannerEl, setBannerEl] = useState<HTMLDivElement | null>(null);
@@ -140,7 +124,11 @@ export function TransitNavigation() {
   );
 
   const menu = (
-    <TransitNavMenu onOverview={handleOverview} onOpenSettings={() => setSettingsOpen(true)} />
+    <TransitNavMenu
+      onOverview={handleOverview}
+      onShareArrival={() => setShareOpen(true)}
+      onOpenSettings={() => setSettingsOpen(true)}
+    />
   );
   // Desktop reveals the menu with a chevron; mobile drags the sheet up.
   const desktopMenuToggle = (
@@ -165,7 +153,7 @@ export function TransitNavigation() {
         justifyContent: "space-between",
       }}
     >
-      {browserAuthority && <BrowserTransitRuntime active={active} />}
+      <PageTripRuntime />
       {status === "arrived" ? (
         // A sheet on a phone's bottom edge, as the drive's arrival; centred on wider screens.
         <ArrivalFrame>
@@ -215,6 +203,7 @@ export function TransitNavigation() {
                   legIndex={currentLegIndex}
                   transitProgress={transitProgress}
                   transfer={transfer}
+                  continuesAs={continuingRideFor(legs, currentLegIndex)}
                 />
               ))}
             <TransitAlertBanner
@@ -222,9 +211,7 @@ export function TransitNavigation() {
               currentLegIndex={currentLegIndex}
               transitProgress={transitProgress}
             />
-            {currentLeg?.route && transfer && (
-              <TransitConnectionRisk leg={currentLeg} transfer={transfer} />
-            )}
+            {currentLeg?.route && <TransitConnectionRisk legIndex={currentLegIndex} />}
           </Box>
 
           <Box
@@ -248,13 +235,12 @@ export function TransitNavigation() {
                     {controls}
                   </>
                 }
-                footer={<TransitNavBottomBar itinerary={itinerary} currentLeg={currentLeg} />}
+                footer={<TransitNavBottomBar itinerary={itinerary} />}
               >
                 <TransitJourneySheet
                   itinerary={itinerary}
                   currentLegIndex={currentLegIndex}
                   transitProgress={transitProgress}
-                  showQueryNotice={false}
                 />
                 {menu}
               </NavSwipeSheet>
@@ -283,11 +269,7 @@ export function TransitNavigation() {
                 <Box sx={{ flexShrink: 0 }}>
                   {chain}
                   {controls}
-                  <TransitNavBottomBar
-                    itinerary={itinerary}
-                    currentLeg={currentLeg}
-                    menuToggle={desktopMenuToggle}
-                  />
+                  <TransitNavBottomBar itinerary={itinerary} menuToggle={desktopMenuToggle} />
                 </Box>
                 {/* Header stays pinned; the expanded journey + menu scroll. */}
                 <Box sx={{ minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
@@ -297,7 +279,6 @@ export function TransitNavigation() {
                       currentLegIndex={currentLegIndex}
                       transitProgress={transitProgress}
                       scroll={false}
-                      showQueryNotice={false}
                     />
                     {menu}
                   </Collapse>
@@ -310,6 +291,11 @@ export function TransitNavigation() {
       <TransitAlternativesDialog
         open={alternativesOpen}
         onClose={() => setAlternativesOpen(false)}
+      />
+      <ShareArrival
+        open={shareOpen}
+        onOpen={() => setShareOpen(true)}
+        onClose={() => setShareOpen(false)}
       />
       <NavigationSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </Box>

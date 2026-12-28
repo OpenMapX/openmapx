@@ -7,7 +7,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { type TransitProgress, useNavigationStore, useVehicleJourney } from "@openmapx/core";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import { selectLegPlatform } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
@@ -18,14 +18,10 @@ import {
   visibleJourneyContributors,
 } from "@/components/panels/directions/TransitLegTimeline";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
-import {
-  TransitDataStatus,
-  TransitQueryNotice,
-} from "@/components/panels/transit/TransitDataStatus";
+import { TransitDataStatus } from "@/components/panels/transit/TransitDataStatus";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { RailDot, TimelineRow } from "@/components/ui/TimelineRail";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
 import { stopTransitTime } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
@@ -110,7 +106,6 @@ export function TransitJourneySheet({
   currentLegIndex,
   transitProgress,
   scroll = true,
-  showQueryNotice = true,
 }: {
   itinerary: TripItinerary;
   currentLegIndex: number;
@@ -121,8 +116,6 @@ export function TransitJourneySheet({
    * the menu below stays reachable instead of adding a nested scrollbar.
    */
   scroll?: boolean;
-  /** Navigation already displays the same query warning above the map. */
-  showQueryNotice?: boolean;
 }) {
   const t = useTranslations("navigation");
   const now = useNow(30_000);
@@ -131,13 +124,6 @@ export function TransitJourneySheet({
   const legs = itinerary.legs;
   const currentLeg = legs[currentLegIndex];
   const isTransitLeg = !!currentLeg && currentLeg.mode !== "walking" && !!currentLeg.route;
-  // The shell follows the trip's live data itself; a second owner here would
-  // be the one that stops working underground.
-  const { browserAuthority } = useMobileRuntime();
-  const journeyQuery = useVehicleJourney(
-    browserAuthority && isTransitLeg ? (currentLeg?.tripId ?? null) : null,
-  );
-
   const captures = useNavigationStore((s) => s.transitCaptures);
   const capture = captures.find(
     (c) =>
@@ -167,25 +153,9 @@ export function TransitJourneySheet({
             <TransitDataStatus
               now={now}
               realtime={currentLeg.realtime}
-              freshness={journeyQuery.freshness}
               source={itinerary.source ?? itinerary.instance}
-              queryFailed={journeyQuery.isError}
             />
           </Box>
-        )}
-        {isTransitLeg && showQueryNotice && (
-          <TransitQueryNotice
-            failed={journeyQuery.isError}
-            partial={journeyQuery.freshness?.isPartial}
-            onRetry={
-              browserAuthority
-                ? () => {
-                    void journeyQuery.refetch();
-                  }
-                : undefined
-            }
-            retrying={journeyQuery.isFetching}
-          />
         )}
         {isTransitLeg && legStops.length === 0 && (
           <Typography variant="body2" sx={{ px: 2, py: 1 }}>
@@ -210,9 +180,12 @@ export function TransitJourneySheet({
           originLabel={labels.origin}
           destinationLabel={labels.destination}
           selectedAttributions={displayedCredits}
-          live={browserAuthority}
+          // The trip follows its live data itself.
+          live={false}
           fromLegIndex={firstLeg}
-          legPlatform={(leg, index, event) => selectLegPlatform(leg, index, captures, event)}
+          legPlatform={(leg, index, event) =>
+            selectLegPlatform(itinerary, leg, index, captures, event)
+          }
           renderStops={(leg, index) =>
             index === currentLegIndex && legStops.length > 0 ? (
               <RideStops stops={legStops} nextIdx={nextIdx} leg={leg} />

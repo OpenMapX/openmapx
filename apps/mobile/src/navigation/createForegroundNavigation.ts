@@ -1,19 +1,32 @@
-import type { MobileNavigationSession, WebToNativeMessage } from "@openmapx/core/navigation";
+import type { WebToNativeMessage } from "@openmapx/core/navigation";
+import {
+  type ConnectivityDriver,
+  createAlertPort,
+  createTripHost,
+  type DiagnosticType,
+  isTripMessage,
+  type NavigationCoordinator,
+  type NotificationScheduler,
+  profileForSession,
+  type SessionEnded,
+} from "@openmapx/navigation-session";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as Notifications from "expo-notifications";
 import type { MobileLocale } from "../../config/nativeCopy";
+import { createNativeApiClient } from "../api/nativeApiClient";
 import type { NavigationAudio } from "../audio/navigationAudio";
 import { getNavigationAudio, isNavigationAudioAvailable } from "../audio/navigationAudioModule";
 import {
   type AuxiliaryCommandHandler,
   answerCommand,
-  isAuxiliaryCommand,
+  createTripCommandAnswerer,
 } from "../bridge/answerCommand";
+import type { BridgePort } from "../bridge/bridgePort";
 import type { ShellDescription } from "../bridge/nativeBridge";
-import { ConfirmedConnectivity } from "../connectivity/ConfirmedConnectivity";
-import type { ConnectivityDriver } from "../connectivity/ConnectivityDriver";
+import { publishCarState } from "../car/publishCarState";
+import { simulatedSessionId } from "../car/testDrive";
 import { NetInfoConnectivityDriver } from "../connectivity/NetInfoConnectivityDriver";
-import { DiagnosticRepository, type DiagnosticType } from "../diagnostics/DiagnosticRepository";
+import { DiagnosticRepository } from "../diagnostics/DiagnosticRepository";
 import {
   NavigationRecoveryController,
   type RecoveryEvent,
@@ -22,35 +35,28 @@ import type { AppActivity } from "../location/backgroundSafeDriver";
 import { appActivity, createLocationDriver } from "../location/createLocationDriver";
 import { readLocationPermissionSnapshot } from "../location/ExpoLocationDriver";
 import type { LocationDriver } from "../location/LocationDriver";
-import { initialProfileFor, type LocationProfileKind, profileFor } from "../location/profiles";
+import { profileFor } from "../location/profiles";
 import { ExpoNotificationScheduler } from "../notifications/ExpoNotificationScheduler";
-import type { NotificationScheduler } from "../notifications/NotificationScheduler";
 import { PermissionController, type PermissionUi } from "../permissions/permissionController";
 import type { PermissionSnapshot } from "../permissions/permissionMachine";
 import { withPermissionPrompt } from "../permissions/permissionPromptLock";
 import { currentPlatform } from "../platform/currentPlatform";
 import { type Database, getDatabase } from "../storage/database";
-import { createCoordinator } from "./createCoordinator";
-import { createRemoteWork } from "./createRemoteWork";
 import { foregroundCoordinator, registerForegroundCoordinator } from "./foregroundCoordinator";
-import { GroundCoastingScheduler } from "./ground/GroundCoastingScheduler";
-import { GroundReferenceService } from "./ground/GroundReferenceService";
-import { GroundRerouteService } from "./ground/GroundRerouteService";
-import type { BridgePort, NavigationCoordinator, SessionEnded } from "./NavigationCoordinator";
-import { createPublishPort } from "./snapshots/createPublishPort";
-import type { NavigationStartContext } from "./startContext";
 import { clearNavigationSurface, reconcileNavigationSurface } from "./surfaces/createSurfacePort";
-import { createAlertPort } from "./transit/createAlertPort";
-import { TransitRefreshService } from "./transit/TransitRefreshService";
+import { getTripCore } from "./tripCore";
 
 /**
- * Native navigation, composed once per runtime from one set of device ports.
+ * The app's trip host: `createTripHost` over one set of device ports, with what
+ * only a phone has to handle around it. That is permission, location while the
+ * screen is off, the get-off notification, the trip card and a trip that
+ * outlived its process.
  *
  * The visible app, the Android Auto runtime and a process the operating system
  * starts for a background location batch all compose through here, over the
- * same coordinator class, repository and executor and the same location
- * driver, so reroutes, refreshes, alerts and Android's background restrictions
- * behave the same whichever runtime owns a batch. The visible app's ports
+ * same repository and executor and the same location driver, so Android's
+ * background restrictions and the alerts behave the same whichever runtime owns
+ * a batch. The visible app's ports
  * reach its page: replies and snapshots go over the bridge and the start flow
  * shows the native permission screens. While that composition exists, the
  * background task hands its location batches to it, so the page sees progress
@@ -65,6 +71,8 @@ export interface ForegroundNavigationOptions {
   send: BridgePort["send"];
   permissionUi: PermissionUi;
   isAppActive(): boolean;
+  /** Whether a native screen lies over the page, which then shows the user nothing. */
+  isPageCovered?(): boolean;
   /** Answers the page's one-shot requests, beside the navigation queue. */
   auxiliary: AuxiliaryCommandHandler;
   /**
@@ -75,7 +83,6 @@ export interface ForegroundNavigationOptions {
   /** Told once whenever a session ends, whoever ended it. */
   onSessionEnded?(ended: SessionEnded): void;
   registerAsForeground?: boolean;
-  startContext?(): NavigationStartContext;
   /** Replaces device services; production binds the Expo modules. */
   device?: Partial<ForegroundDevice>;
 }
@@ -163,11 +170,18 @@ export interface ForegroundNavigation {
    */
   dispatch(command: WebToNativeMessage): Promise<void>;
   capabilities(): ShellDescription["capabilities"];
+  /** The trip a page can show, which one that was only prepared is not. */
   activeSession(): Promise<ShellDescription["activeSession"]>;
   /**
+   * Whether a start waits for the user to grant the location. It holds the queue
+   * until then, so nothing that covers its question may wait for the queue.
+   */
+  isAskingToStart(): boolean;
+  /**
    * Re-reads visibility and the durable session for the work that runs only
-   * while the app is visible: keep-awake and coasting. Call it when the app's
-   * visibility changes and after anything outside this composition resumed or
+   * while the user can see the trip: keep-awake, coasting and a route on offer.
+   * Call it when the app's visibility changes, when a native screen covers or
+   * uncovers the page, and after anything outside this composition resumed or
    * ended the session.
    */
   reviewForegroundWork(): Promise<void>;
@@ -223,7 +237,6 @@ export async function createForegroundNavigation(
 ): Promise<ForegroundNavigation> {
   const device: ForegroundDevice = { ...productionDevice(), ...options.device };
   const { driver, audio } = device;
-  const scheduler = device.notifications.scheduler;
   const now = () => device.clock();
 
   let promptingForStart = false;
@@ -238,66 +251,11 @@ export async function createForegroundNavigation(
   };
   await refreshNotificationGrant();
 
-  // The coordinator is created below, after the ports that need to reach it.
-  let coordinatorRef: NavigationCoordinator | null = null;
-  let repositoryRef: Awaited<ReturnType<typeof createCoordinator>>["repository"] | null = null;
-  let diagnosticsRef: DiagnosticRepository | null = null;
+  const core = await getTripCore(options.webOrigin, () => device.openStorage());
+  const { repository, executor } = core;
+  const diagnostics = new DiagnosticRepository(repository);
   const record = (type: DiagnosticType, fields: Record<string, unknown>) => {
-    diagnosticsRef?.recordAsync(type, fields);
-  };
-
-  /**
-   * Keep-awake and coasting follow the durable session, not what the page or
-   * the shell last heard. The screen is held only while the app is visible, a
-   * tracked session is active and that session's keep-screen-on setting is on.
-   * The puck coasts only while the app is visible and the session allows it
-   * (`canCoast`). Both are re-checked after every published change, so a
-   * setting, a new fix, an arrival or an end takes effect with the commit that
-   * caused it. Neither runs for a composition that is not visible, such as the
-   * car runtime's or a headless process's.
-   */
-  let disposed = false;
-  let screenHeld = false;
-  let keepAwakeReview = 0;
-  let coaster: GroundCoastingScheduler | null = null;
-  const holdScreen = (wanted: boolean) => {
-    if (wanted === screenHeld) return;
-    screenHeld = wanted;
-    if (wanted) {
-      device.keepAwake.activate().catch(() => {
-        // Not held after all; the next review asks again.
-        screenHeld = false;
-      });
-    } else {
-      device.keepAwake.deactivate().catch(() => undefined);
-    }
-  };
-  /**
-   * `loaded` is the committed row when the caller has just read it. The driver
-   * is asked only when the screen is not already held: a held screen was
-   * checked against a running stream, and anything that stops the stream for
-   * an active session also ends that session or the app's visibility.
-   */
-  const reviewForegroundWork = async (loaded?: MobileNavigationSession | null) => {
-    const review = ++keepAwakeReview;
-    let wanted = false;
-    let session: MobileNavigationSession | null = null;
-    const visible = !disposed && options.isAppActive();
-    if (visible && repositoryRef) {
-      try {
-        session = loaded === undefined ? await repositoryRef.loadActive(now()) : loaded;
-        wanted =
-          session?.status === "active" &&
-          session.payload.startPackage.settings.keepScreenOn &&
-          (screenHeld || (await driver.isRunning()));
-      } catch {
-        wanted = false;
-      }
-    }
-    // Only the newest review decides; an older one may have read older state.
-    if (review !== keepAwakeReview || disposed) return;
-    holdScreen(wanted);
-    coaster?.sync(session?.kind === "ground" ? session : null, visible ? "active" : "background");
+    diagnostics.recordAsync(type, fields);
   };
 
   const permissions = new PermissionController({
@@ -308,12 +266,7 @@ export async function createForegroundNavigation(
     snapshot: () => device.readLocationPermission(),
   });
 
-  const rerouteService = new GroundRerouteService({ apiOrigin: options.apiOrigin, now });
-  const referenceService = new GroundReferenceService({ apiOrigin: options.apiOrigin });
-  let remote: ReturnType<typeof createRemoteWork> | null = null;
-
-  const bridge: BridgePort = { send: options.send };
-
+  let disposed = false;
   /**
    * Whether guidance is running, as the shell was last told. It follows the
    * committed row after every publish: active means guiding, anything else
@@ -336,33 +289,38 @@ export async function createForegroundNavigation(
     options.onNavigatingChanged(value);
   };
 
-  const connectivity = new ConfirmedConnectivity({
-    driver: device.connectivity,
+  const alerts = createAlertPort({
+    repository,
+    scheduler: device.notifications.scheduler,
     now,
-    schedule: (callback, delayMs) => device.schedule(callback, delayMs),
+    isAvailable: () => notificationsGranted,
+    canSchedule: () => !disposed && !heldByRecovery,
   });
 
-  const composition = await createCoordinator({
-    instance: options.webOrigin,
-    openStorage: () => device.openStorage(),
+  const host = createTripHost({
+    core,
+    client: createNativeApiClient(options.apiOrigin),
     clock: now,
-    connectivity,
-    onSessionEnded: (ended) => {
-      navigating = false;
-      heldByRecovery = false;
-      options.onSessionEnded?.(ended);
-      void reviewForegroundWork(null);
-    },
     schedule: (callback, delayMs) => device.schedule(callback, delayMs),
-    bridge,
+    connectivity: device.connectivity,
+    keepAwake: device.keepAwake,
+    page: {
+      show: (snapshot) => {
+        const outcome = options.send("snapshot.update", { snapshot });
+        return outcome === "sent" || outcome === "queued";
+      },
+      ended: (ended) => {
+        options.send("session.stopped", ended);
+      },
+    },
+    isVisible: () => options.isAppActive() && !options.isPageCovered?.(),
+    simulated: (session) => simulatedSessionId() === session.sessionId,
     permissions: {
       state: () => driver.getPermissionState(),
-      isAppActive: options.isAppActive,
-      ...(options.startContext ? { startContext: options.startContext } : {}),
       // The whole flow is one prompt sequence, so no other prompt interleaves.
-      requestForStart: () =>
-        withPermissionPrompt(async () => {
-          promptingForStart = true;
+      requestForStart: () => {
+        promptingForStart = true;
+        return withPermissionPrompt(async () => {
           const decision = await permissions.requestForStart();
           // The tracking notification and the get-off alert both need the
           // notification permission on Android 13 and later; the start is the
@@ -378,110 +336,62 @@ export async function createForegroundNavigation(
           return decision;
         }).finally(() => {
           promptingForStart = false;
-        }),
+        });
+      },
     },
-    driver: { isRunning: () => driver.isRunning() },
-    ports: {
-      reconcileSurface: async () => {
-        if (repositoryRef) await reconcileNavigationSurface(repositoryRef);
+    driver: {
+      start: async (permissionMode) => {
+        const session = await repository.loadActive(now());
+        driver.setLocale?.(session?.locale ?? options.locale);
+        const profile = session ? profileForSession(session, now()) : "driving";
+        await driver.start(profileFor(profile, device.platform.os), {
+          foregroundOnly: permissionMode === "foreground-only",
+        });
       },
-      driver: {
-        start: async (permissionMode) => {
-          const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
-          driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(initialProfileFor(session), device.platform.os), {
-            foregroundOnly: permissionMode === "foreground-only",
-          });
-        },
-        stop: () => driver.stop(),
-        updateProfile: async (profile) => {
-          const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
-          driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(profile as LocationProfileKind, device.platform.os), {
-            foregroundOnly: session?.permissionMode === "foreground-only",
-          });
-        },
-        isRunning: () => driver.isRunning(),
+      stop: () => driver.stop(),
+      updateProfile: async (profile) => {
+        // Starting is how a profile is applied, and only Resume may start a
+        // stream that recovery left stopped. It reads the profile it needs then.
+        if (heldByRecovery || !(await driver.isRunning())) return;
+        const session = await repository.loadActive(now());
+        driver.setLocale?.(session?.locale ?? options.locale);
+        await driver.start(profileFor(profile, device.platform.os), {
+          foregroundOnly: session?.permissionMode === "foreground-only",
+        });
       },
-      audio: {
-        speak: async (cueId, text, locale) => {
-          const result = await audio.speak({ cueId, text, locale });
-          // Only the stable result code is recorded, never the spoken text.
-          record("audio.result", { result });
-        },
-        stop: () => audio.stop(),
-      },
-      alerts: {
-        reconcile: async (sessionId) => {
-          // A refresh may finish after recovery paused guidance. It can update
-          // journey data but only resuming tracking may arm a new request.
-          if (disposed) return;
-          await alerts.reconcile(sessionId);
-        },
-        cancelSession: (sessionId) => alerts.cancelSession(sessionId),
-      },
-      publish: {
-        snapshot: async (immediate) => {
-          if (disposed) return;
-          await publish?.port.snapshot(immediate);
-          const active = repositoryRef ? await repositoryRef.loadActive(now()) : null;
-          // With no row the session ended, which `onSessionEnded` reports.
-          if (active) reportNavigating(active.status === "active");
-          await reviewForegroundWork(active);
-        },
-      },
-      remote: {
-        reroute: async (requestId) => remote?.port.reroute(requestId),
-        transitRefresh: async (requestId) => remote?.port.transitRefresh(requestId),
-        references: async (requestId) => remote?.port.references?.(requestId),
-      },
-      diagnostics: { record },
+      isRunning: () => driver.isRunning(),
     },
-  });
-
-  const { coordinator, repository, executor } = composition;
-  coordinatorRef = coordinator;
-  coaster = new GroundCoastingScheduler({
-    now,
-    schedule: (callback, delayMs) => device.schedule(callback, delayMs),
-    dispatch: (fix, origin) => {
-      void coordinator.handleCoastedFix(fix, origin);
+    audio: {
+      speak: async (cueId, text, locale) => {
+        const result = await audio.speak({ cueId, text, locale });
+        // Only the stable result code is recorded, never the spoken text.
+        record("audio.result", { result });
+      },
+      stop: () => audio.stop(),
     },
-  });
-  repositoryRef = repository;
-  diagnosticsRef = new DiagnosticRepository(repository);
-  const alerts = createAlertPort({
-    repository,
-    scheduler,
-    now,
-    isAvailable: () => notificationsGranted,
-    canSchedule: () => !disposed && !heldByRecovery,
-  });
-  const publish = createPublishPort({
-    repository,
+    alerts: {
+      reconcile: async (sessionId) => {
+        // A refresh may finish after recovery paused guidance. It can update
+        // journey data but only resuming tracking may arm a new request.
+        if (disposed) return;
+        await alerts.reconcile(sessionId);
+      },
+      cancelSession: (sessionId) => alerts.cancelSession(sessionId),
+    },
     reconcileSurface: () => reconcileNavigationSurface(repository),
-    send: (type, payload) => {
-      if (disposed) return false;
-      const outcome = options.send(type, payload);
-      return outcome === "sent" || outcome === "queued";
+    publishElsewhere: (nowMs, immediate) => publishCarState(repository, nowMs, immediate),
+    onPublished: (session) => reportNavigating(session.status === "active"),
+    onSessionEnded: (ended) => {
+      navigating = false;
+      heldByRecovery = false;
+      options.onSessionEnded?.(ended);
     },
-    now,
-  });
-  remote = createRemoteWork({
-    repository,
-    reroute: rerouteService,
-    transitRefresh: new TransitRefreshService({ apiOrigin: options.apiOrigin, now }),
-    // Only the answer carries the replacement token. Hand it to the current
-    // owner on the shared queue, or still commit it if no live ports remain.
+    // The current owner commits the answer, or this composition if no live one remains.
     applyTransitRefresh: (outcome) =>
-      (foregroundCoordinator(options.webOrigin) ?? coordinator).applyTransitRefresh(outcome),
-    applyReroute: (outcome) => coordinatorRef?.applyReroute(outcome) ?? Promise.resolve(),
-    references: referenceService,
-    applyReferences: (outcome) => coordinatorRef?.applyReferences(outcome) ?? Promise.resolve(),
-    now,
+      (foregroundCoordinator(options.webOrigin) ?? host.coordinator).applyTransitRefresh(outcome),
     diagnostics: { record },
-    track: (work) => coordinator.trackRemoteWork(work),
   });
+  const { coordinator } = host;
 
   const recoveryController = new NavigationRecoveryController({
     store: { inspect: (nowMs) => repository.inspectActive(nowMs) },
@@ -525,12 +435,24 @@ export async function createForegroundNavigation(
     return event;
   };
 
-  const unregister =
-    options.registerAsForeground === false ? () => {} : registerForegroundCoordinator(coordinator);
-  const stopWatchingConnectivity = connectivity.start();
-  const stopApplyingConnectivity = connectivity.onConfirmed(() => {
-    void coordinator.connectivityChanged();
+  const answerTripCommand = createTripCommandAnswerer({
+    coordinator,
+    repository,
+    now,
+    send: options.send,
   });
+
+  let unregister = () => {};
+  if (options.registerAsForeground === false) {
+    // An app update can drop the trip a reminder was for. The visible app's
+    // recovery takes such a reminder back; a runtime without it does so here,
+    // before the first command or batch it was started for.
+    void executor
+      .run(async () => {
+        if (!(await repository.loadActive(now()))) await alerts.clear();
+      })
+      .catch(() => record("typed.error", { scope: "effect", kind: "cancel-session-alerts" }));
+  } else unregister = registerForegroundCoordinator(coordinator);
   // On Android a cadence change asked for in the background was not applied,
   // and the runtime that asked may no longer exist. Apply the session's cadence
   // whenever the app becomes active, including a cold open where the app is
@@ -546,29 +468,27 @@ export async function createForegroundNavigation(
 
   return {
     coordinator,
-    dispatch: async (command) => {
-      if (isAuxiliaryCommand(command.type)) {
-        await answerCommand(command, options.auxiliary, (type, payload, sendOptions) =>
-          options.send(type, payload, sendOptions),
-        );
-        return;
-      }
-      await coordinator.dispatch(command);
-    },
+    dispatch: (command) =>
+      isTripMessage(command)
+        ? answerTripCommand(command)
+        : answerCommand(command, options.auxiliary, options.send),
     capabilities: () => ({
       groundNavigation: true,
       transitNavigation: true,
       transitActions: true,
+      followsTracks: true,
       backgroundLocation: true,
       localNotifications: notificationsGranted,
       speech: device.speechAvailable(),
+      tripSharing: true,
     }),
     activeSession: async () => {
       const session = await repository.loadActive(now());
-      if (!session) return null;
+      if (!session || session.status === "preparing") return null;
       return { sessionId: session.sessionId, revision: session.revision, kind: session.kind };
     },
-    reviewForegroundWork: () => reviewForegroundWork(),
+    isAskingToStart: () => promptingForStart,
+    reviewForegroundWork: () => host.reviewForegroundWork(),
     recovery: {
       reconcile: (visibility) => recovered(recoveryController.reconcile(visibility)),
       resume: () => recovered(recoveryController.resume()),
@@ -578,13 +498,9 @@ export async function createForegroundNavigation(
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      remote?.abortReroutes();
       unregister();
-      stopApplyingConnectivity();
-      stopWatchingConnectivity();
       stopWatchingActivity();
-      holdScreen(false);
-      coaster?.stop();
+      host.dispose();
     },
   };
 }

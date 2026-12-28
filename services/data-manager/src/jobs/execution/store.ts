@@ -438,7 +438,10 @@ export function createPostgresDataExecutionStore(
         if (!short) {
           const active =
             await tx`SELECT id FROM data_manager.job WHERE finished_at IS NULL AND kind <> ALL(${[...SHORT_DATA_EXECUTION_KINDS]}) LIMIT 1`;
-          if (active.length) throw new DataConfigurationMaintenanceBusy();
+          if (active.length)
+            throw Object.assign(new DataConfigurationMaintenanceBusy(), {
+              code: "DATA_JOB_RUNNING",
+            });
         }
         const normalized = normalizeExecutionAdmission({
           kind: input.kind,
@@ -588,10 +591,14 @@ export function createPostgresDataExecutionStore(
       if (!options.controlJournal) throw Error("Durable data journal is unavailable");
       const record = await find(sql, "id", id);
       if (!record || record.version !== version) return null;
-      const status = dataExecutionStatusSchema.parse({
-        ...record.status,
-        ...validateDataExecutionPatch(patch),
-      });
+      // A terminal prepared before a failed commit is final. A cancellation
+      // that reached the row since came after the job's end.
+      const status =
+        (await options.controlJournal.preparedTerminal(record.execution)) ??
+        dataExecutionStatusSchema.parse({
+          ...record.status,
+          ...validateDataExecutionPatch(patch),
+        });
       const terminalAt = await options.controlJournal.prepareTerminal(completion, status, now());
       return sql.begin(async (tx) => {
         const current = await find(tx, "id", id, true);

@@ -36,18 +36,27 @@ vi.mock("../src/db/index.js", () => {
     sql: {
       end: async () => {},
       begin: vi.fn(async (run: (tx: unknown) => Promise<void>) => run({})),
+      unsafe: vi.fn(),
     },
   };
 });
 
-import type { DataExecutionStatus } from "@openmapx/core/data-manager-contracts";
+import type {
+  DataExecutionInput,
+  DataExecutionStatus,
+} from "@openmapx/core/data-manager-contracts";
+import { OSM_SEARCH_SCHEMA_VERSION } from "@openmapx/core/published-data";
 import {
   awaitInflightSync,
   type CronHandles,
   type CronSetupOptions,
   setupCron as setupProductionCron,
 } from "../src/cron.js";
+import { sql } from "../src/db/index.js";
+import { ScheduledJobDeferred } from "../src/jobs/execution/admission.js";
 import type { DataExecutionReceiver } from "../src/jobs/execution/api.js";
+import { startLocalDataExecution } from "../src/jobs/execution/local.js";
+import { DataConfigurationMaintenanceBusy } from "../src/jobs/execution/store.js";
 import * as trafficEvidence from "../src/jobs/traffic/evidence.js";
 import * as spanEdges from "../src/jobs/traffic/span-edges.js";
 import { resolveOperationsProfile } from "../src/jobs/transitous/operations-profile.js";
@@ -56,8 +65,27 @@ import {
   type SingleFlightController,
 } from "../src/jobs/transitous/single-flight.js";
 
+// Vitest's fake timers leave node:timers/promises alone, so the wait for another
+// job goes through the global timer here.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: (ms: number, value: unknown, options?: { signal?: AbortSignal }) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms, value);
+      const abort = () => {
+        clearTimeout(timer);
+        reject(options?.signal?.reason);
+      };
+      if (options?.signal?.aborted) abort();
+      else options?.signal?.addEventListener("abort", abort, { once: true });
+    }),
+}));
 vi.mock("../src/jobs/execution/local.js", () => ({
   runLocalDataExecution: async (_input: unknown, run: () => Promise<unknown>) => run(),
+  startLocalDataExecution: vi.fn(async (_input: unknown, run: () => Promise<unknown>) => ({
+    status: {},
+    completion: run(),
+  })),
 }));
 function receipt(patch: Partial<DataExecutionStatus> = {}): DataExecutionStatus {
   return {
@@ -383,6 +411,400 @@ describe("setupCron", () => {
           }
         },
       );
+    });
+  });
+
+  describe("a scheduled job that meets another data job", () => {
+    const minute = 60_000;
+    const busy = async (): Promise<never> => {
+      throw new DataConfigurationMaintenanceBusy();
+    };
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const start = (extra: Partial<CronSetupOptions>) =>
+      setupCron({
+        dataDir,
+        countries: ["de"],
+        store: {} as never,
+        singleFlight: makeController(),
+        logger,
+        githubIssueSink: null,
+        syncCronExpression: "disabled",
+        feedProxyReloadCronExpression: "disabled",
+        stalenessCheckCronExpression: "disabled",
+        autoBumpCronExpression: "disabled",
+        overtureEnabled: false,
+        trafficExtractCronExpression: "disabled",
+        trafficLiveCronExpression: "disabled",
+        trafficPredictedCronExpression: "disabled",
+        roadConditionsFeedUrl: "https://traffic.example.test",
+        roadConditionsFeedToken: "",
+        isTrafficExtractStale: async () => false,
+        runStalenessCheck: async () => {},
+        ...extra,
+      });
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits until that job has finished and then runs once", async () => {
+      const admitLocal = vi
+        .fn(async () => receipt())
+        .mockImplementationOnce(busy)
+        .mockImplementationOnce(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(5 * minute);
+      await run;
+
+      expect(admitLocal).toHaveBeenCalledTimes(3);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(
+        logger.info.mock.calls.filter(([message]) => message.includes("waiting for")),
+      ).toHaveLength(1);
+      handles.stop();
+    });
+
+    it("waits while that job publishes its result", async () => {
+      // The configuration fence answers with an error class of its own.
+      const admitLocal = vi
+        .fn(async () => receipt())
+        .mockImplementationOnce(async () => {
+          throw Object.assign(Error("configuration_maintenance_busy"), { statusCode: 409 });
+        });
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(minute);
+      await run;
+
+      expect(admitLocal).toHaveBeenCalledTimes(2);
+      handles.stop();
+    });
+
+    it("applies to maintenance and in-process jobs too", async () => {
+      const confDir = join(dataDir, "motis-feed-proxy", "conf");
+      mkdirSync(confDir, { recursive: true });
+      writeFileSync(join(confDir, "default.conf"), "server { listen 80; }\n");
+      const admitMaintenance = vi
+        .fn(async () => receipt({ kind: "transit-maintenance" }))
+        .mockImplementationOnce(busy);
+      const bakePredicted = vi.fn(async () => ({}) as never);
+      const isTrafficExtractStale = vi.fn(async () => false);
+      const resolveCatalogProposal = vi
+        .fn(async () => ({ proposalId: "00000000-0000-4000-8000-000000000001" }))
+        .mockImplementationOnce(busy);
+      vi.mocked(startLocalDataExecution).mockImplementationOnce(busy).mockImplementationOnce(busy);
+      const handles = start({
+        executionReceiver: receiverFixture({ admitMaintenance }),
+        catalogReview: { resolveCatalogProposal } as unknown as CronSetupOptions["catalogReview"],
+        bakePredicted,
+        isTrafficExtractStale,
+      });
+
+      const runs = Promise.all([
+        handles.runFeedProxyReloadNow(),
+        handles.runAutoBumpNow(),
+        handles.runTrafficPredictedNow(),
+        handles.runTrafficExtractGuardNow(),
+      ]);
+      await vi.advanceTimersByTimeAsync(minute);
+      await runs;
+
+      expect(admitMaintenance).toHaveBeenCalledTimes(2);
+      expect(resolveCatalogProposal).toHaveBeenCalledTimes(2);
+      expect(bakePredicted).toHaveBeenCalledOnce();
+      expect(isTrafficExtractStale).toHaveBeenCalledOnce();
+      handles.stop();
+    });
+
+    it("lets the jobs Data Manager starts elsewhere wait in the same way", async () => {
+      const admit = vi.fn(async () => "admitted").mockImplementationOnce(busy);
+      const handles = start({});
+
+      const run = handles.admitInTurn("search-index-build", admit);
+      await vi.advanceTimersByTimeAsync(minute);
+
+      await expect(run).resolves.toBe("admitted");
+      expect(admit).toHaveBeenCalledTimes(2);
+      handles.stop();
+    });
+
+    it("does not repeat work that failed after its admission", async () => {
+      const bakePredicted = vi.fn(async () => {
+        throw Error("bake failed");
+      });
+      const handles = start({ bakePredicted });
+
+      await handles.runTrafficPredictedNow();
+      await vi.advanceTimersByTimeAsync(5 * minute);
+
+      expect(bakePredicted).toHaveBeenCalledOnce();
+      expect(logger.error).toHaveBeenCalledWith("traffic-predicted: cycle failed", {
+        err: "bake failed",
+      });
+      handles.stop();
+    });
+
+    it("gives up after an hour and reports the lost run", async () => {
+      const admitLocal = vi.fn(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(59 * minute);
+      expect(logger.error).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * minute);
+      await run;
+
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+        "transitous-cron: sync remains failed or pending",
+        { err: expect.stringContaining("still running after 60 minutes") },
+      );
+      const attempts = admitLocal.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60 * minute);
+      expect(admitLocal).toHaveBeenCalledTimes(attempts);
+      handles.stop();
+    });
+
+    it("keeps one run waiting per job", async () => {
+      let free = false;
+      const admitLocal = vi.fn(async () => (free ? receipt() : busy()));
+      const handles = start({
+        syncCronExpression: "* * * * *",
+        executionReceiver: receiverFixture({ admitLocal }),
+      });
+
+      // Later ticks of the schedule, and a run from elsewhere, find one waiting.
+      await vi.advanceTimersByTimeAsync(10 * minute);
+      await handles.runSyncNow();
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringContaining("an earlier run is pending"),
+      );
+      handles.syncCron?.pause();
+      admitLocal.mockClear();
+      free = true;
+      // Nor does a run overtake the one that sleeps until its next attempt.
+      await handles.runSyncNow();
+      expect(admitLocal).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10 * minute);
+
+      expect(admitLocal).toHaveBeenCalledOnce();
+      expect(logger.error).not.toHaveBeenCalled();
+      handles.stop();
+    });
+
+    it("ends the wait when Data Manager stops", async () => {
+      const admitLocal = vi.fn(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(minute);
+      const attempts = admitLocal.mock.calls.length;
+      handles.stop();
+      await run;
+      await vi.advanceTimersByTimeAsync(5 * minute);
+
+      expect(admitLocal).toHaveBeenCalledTimes(attempts);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("OSM refresh", () => {
+    const region = "europe/germany/berlin";
+    const revisionId = `cfg1_${"a".repeat(43)}`;
+    const sourceIdentity = "b".repeat(64);
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const extract = { type: "osm-pbf", id: region, region, sha256: "new" };
+
+    const apply = (applied: string, streetConsumer = true) => {
+      const dir = join(dataDir, "state/data-manager/applied");
+      mkdirSync(dir, { recursive: true });
+      const facts = { version: 1, enabled: [], countries: [], region: applied, basemap: "build" };
+      writeFileSync(
+        join(dir, "plan.json"),
+        JSON.stringify({
+          revisionId,
+          region: applied,
+          plan: [],
+          facts: { ...facts, streetConsumer },
+        }),
+      );
+    };
+    const publishIndex = (index: { region: string; fingerprint: string } | null) =>
+      vi.mocked(sql.unsafe).mockImplementation((async (query: string) =>
+        query.includes("to_regclass")
+          ? [{ exists: index !== null }]
+          : [
+              {
+                region: index?.region,
+                source_fingerprint: index?.fingerprint,
+                schema_version: OSM_SEARCH_SCHEMA_VERSION,
+                started_at: null,
+                published_at: null,
+                updated_at: null,
+              },
+            ]) as never);
+    /** Every job succeeds unless `outcomes` says otherwise for its kind. */
+    const start = (
+      outcomes: Partial<Record<DataExecutionInput["kind"], () => DataExecutionStatus>> = {},
+    ) => {
+      const admitLocal = vi.fn(
+        async (input: DataExecutionInput, _source: unknown) =>
+          outcomes[input.kind]?.() ??
+          receipt({
+            kind: input.kind,
+            ...(input.kind === "download-osm" && {
+              result: { kind: input.kind, region, sizeBytes: 1, sourceIdentity },
+            }),
+          }),
+      );
+      const handles = setupCron({
+        dataDir,
+        configurationInfraDir: dataDir,
+        countries: [],
+        store: { getAll: () => [extract] } as never,
+        singleFlight: makeController(),
+        logger,
+        githubIssueSink: null,
+        trafficExtractCronExpression: "disabled",
+        roadConditionsFeedUrl: "",
+        executionReceiver: receiverFixture({ admitLocal }),
+      });
+      const admitted = () => admitLocal.mock.calls.map(([input]) => input.kind);
+      return { handles, admitLocal, admitted };
+    };
+    const busy = (): never => {
+      throw new DataConfigurationMaintenanceBusy();
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.stubEnv("OPENMAPX_REGION", region);
+      apply(region);
+      publishIndex({ region, fingerprint: "sha256:old" });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it("runs only with both a schedule and a region", () => {
+      for (const [expression, configured, scheduled] of [
+        [undefined, region, false],
+        ["", region, false],
+        ["off", region, false],
+        ["0 8 * * 0", "", false],
+        ["0 8 * * 0", region, true],
+      ] as const) {
+        vi.stubEnv("OSM_REFRESH_CRON", expression);
+        vi.stubEnv("OPENMAPX_REGION", configured);
+        const { handles } = start();
+        expect(handles.osmRefreshCron !== null, `${expression} ${configured}`).toBe(scheduled);
+        handles.stop();
+      }
+    });
+
+    it("downloads the extract, links it and rebuilds an index made from another one", async () => {
+      const { handles, admitLocal } = start();
+      await handles.runOsmRefreshNow();
+      expect(admitLocal.mock.calls).toEqual([
+        [{ kind: "download-osm", region }, { trigger: "cron" }],
+        [
+          {
+            kind: "link-current",
+            revisionId,
+            sources: ["osm"],
+            expectedSources: { osm: sourceIdentity },
+          },
+          { trigger: "cron" },
+        ],
+        [{ kind: "search-index-build", region }, { trigger: "cron" }],
+      ]);
+    });
+
+    it.each([
+      ["is current", { region, fingerprint: "sha256:new" }],
+      ["covers another region", { region: "europe/monaco", fingerprint: "sha256:old" }],
+      ["does not exist", null],
+    ])("builds no index when it %s", async (_case, index) => {
+      publishIndex(index);
+      const { handles, admitted } = start();
+      await handles.runOsmRefreshNow();
+      expect(admitted()).toEqual(["download-osm", "link-current"]);
+    });
+
+    it("links nothing without a consumer of the extract", async () => {
+      apply(region, false);
+      const { handles, admitted } = start();
+      await handles.runOsmRefreshNow();
+      expect(admitted()).toEqual(["download-osm", "search-index-build"]);
+    });
+
+    it("leaves a region alone that the host has applied since Data Manager started", async () => {
+      const { handles, admitted } = start({
+        "download-osm": () => {
+          apply("europe/monaco");
+          return receipt({ kind: "download-osm" });
+        },
+      });
+      for (const _run of ["during", "after"])
+        await expect(handles.runOsmRefreshNow()).rejects.toThrow("the region has changed");
+      expect(admitted()).toEqual(["download-osm"]);
+    });
+
+    it("ends with a download that failed or never had its turn", async () => {
+      const failed = start({
+        "download-osm": () => receipt({ kind: "download-osm", status: "failed" }),
+      });
+      await expect(failed.handles.runOsmRefreshNow()).rejects.toThrow("failed");
+      expect(failed.admitted()).toEqual(["download-osm"]);
+      failed.handles.stop();
+
+      vi.useFakeTimers();
+      const waiting = start({ "download-osm": busy });
+      const run = expect(waiting.handles.runOsmRefreshNow()).rejects.toThrow("after 60 minutes");
+      await vi.advanceTimersByTimeAsync(61 * 60_000);
+      await run;
+      expect(new Set(waiting.admitted())).toEqual(new Set(["download-osm"]));
+    });
+
+    it.each([
+      ["failed", () => receipt({ kind: "link-current", status: "failed" })],
+      [
+        "was deferred",
+        () => {
+          throw new ScheduledJobDeferred("link-current");
+        },
+      ],
+    ])("still rebuilds the index when linking %s", async (_case, outcome) => {
+      const { handles, admitted } = start({ "link-current": outcome });
+      await handles.runOsmRefreshNow();
+      expect(admitted()).toEqual(["download-osm", "link-current", "search-index-build"]);
+    });
+
+    it("starts no further job once Data Manager stops", async () => {
+      vi.useFakeTimers();
+      const { handles, admitted } = start({ "link-current": busy });
+      const run = expect(handles.runOsmRefreshNow()).rejects.toThrow("Data Manager is stopping");
+      await vi.advanceTimersByTimeAsync(60_000);
+      handles.stop();
+      await run;
+      expect(admitted()).not.toContain("search-index-build");
+    });
+
+    it("starts no index build when Data Manager stops while it reads the index", async () => {
+      const { handles, admitted } = start();
+      vi.mocked(sql.unsafe).mockImplementationOnce((async () => {
+        handles.stop();
+        return [{ exists: true }];
+      }) as never);
+      await expect(handles.runOsmRefreshNow()).rejects.toThrow("Data Manager is stopping");
+      expect(admitted()).toEqual(["download-osm", "link-current"]);
     });
   });
 

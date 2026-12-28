@@ -5,16 +5,14 @@ import { pickSpeedLimit } from "./speedLimits";
 import type { FixInput, NavTickState } from "./types";
 
 /**
- * The rules a road session follows around the engine, shared by the browser's
- * navigation and the installed app's native session so that the same trip
- * behaves the same way in both.
+ * The rules a road session follows around the engine.
  *
  * `processFix` decides where the user is and what the engine wants. This
  * module decides what the session does about it: how early cues fire for the
  * user's timing preference, when a reroute may be asked for, which speed limit
  * is shown, when and how far the position coasts through a gap in location
  * delivery, and which route of a directions answer is followed. Everything
- * here is pure; each shell supplies its state and runs the effects.
+ * here is pure; the session supplies its state and runs the effects.
  */
 
 export type VoiceTiming = "early" | "normal" | "late";
@@ -45,15 +43,18 @@ export interface SpeedLimitRoute {
  * limit comes first, then a limit matched along the route for this journey
  * (`liveSpeedLimits`, indexed by the same segment), then the current step's
  * limit. A zero or negative value is a "no data" marker, never a limit.
+ *
+ * Off the route there is none: every limit here belongs to a road of the route.
  */
 export function groundSpeedLimit(input: {
   mode: string;
+  offRoute: boolean;
   route: SpeedLimitRoute;
   liveSpeedLimits?: ReadonlyArray<number | null> | null;
   segmentIndex: number;
   stepIndex: number;
 }): number | null {
-  if (input.mode !== "driving" && input.mode !== "motorcycle") return null;
+  if (input.offRoute || (input.mode !== "driving" && input.mode !== "motorcycle")) return null;
   const stepLimit = input.route.steps[input.stepIndex]?.speedLimit;
   return pickSpeedLimit(
     input.route.segmentSpeedLimits?.[input.segmentIndex],
@@ -68,8 +69,6 @@ export const COAST_START_DELAY_MS = 3_000;
 export const MAX_COAST_MS = 120_000;
 /** The furthest a coast may travel, whatever the speed suggests. */
 export const MAX_COAST_METERS = 3_000;
-/** How often a visible shell redraws a coasting position. */
-export const COAST_TICK_MS = 250;
 
 /** The last real fix's place on the route, which every estimate starts from. */
 export interface CoastAnchor {
@@ -289,13 +288,19 @@ export function onRerouteFailed(
 }
 
 /**
- * The user asked for a reroute again. Their request skips the failure delay,
- * but not an open request or the churn pause.
+ * Off route, a request whose answer is overdue has failed. The user would
+ * otherwise read that a route is on its way until the engine asks again, which
+ * it does not do for someone who has stopped. It failed at its deadline, so
+ * noticing it late does not put off the next request.
  */
-export function onRerouteRetryRequested(runtime: RerouteRuntime): RerouteRuntime {
-  if (runtime.nextAttemptAtMs === undefined) return runtime;
-  const { nextAttemptAtMs: _skipped, ...rest } = runtime;
-  return rest;
+export function onStillOffRoute(
+  runtime: RerouteRuntime,
+  nowMs: number,
+  jitter01: number,
+): RerouteRuntime {
+  if (runtime.status !== "in-flight" || awaitingReroute(runtime, nowMs)) return runtime;
+  const deadlineMs = (runtime.requestedAtMs ?? nowMs) + REROUTE_IN_FLIGHT_STALE_MS;
+  return onRerouteFailed(runtime, "timeout", Math.min(deadlineMs, nowMs), jitter01);
 }
 
 /** The network was the obstacle: keep the captured route and wait for it. */

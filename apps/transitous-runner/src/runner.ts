@@ -91,6 +91,65 @@ function assertInsideCatalog(catalogDir: string, relativePath: string, confinedT
   }
 }
 
+/**
+ * Decode captured stdout/stderr chunks lossily as UTF-8 and bound the resulting
+ * encoded UTF-8 byte length to `maxOutputBytes`.
+ *
+ * Valid UTF-8 never expands during decoding, so the common case returns after a
+ * single native `Buffer.byteLength` check with zero per-codepoint JS iteration.
+ * Only when invalid or split byte sequences expand into 3-byte U+FFFD
+ * replacement characters beyond `maxOutputBytes` do we scan UTF-16 code units
+ * to find the exact prefix that fits without splitting a surrogate pair.
+ */
+export function boundCapturedOutput(
+  outputChunks: readonly Buffer[],
+  capturedBytes: number,
+  maxOutputBytes: number,
+  initialTruncated: boolean,
+): { output: string; truncated: boolean } {
+  if (capturedBytes <= 0 || outputChunks.length === 0) {
+    return { output: "", truncated: initialTruncated };
+  }
+  const single = outputChunks.length === 1 ? outputChunks[0] : undefined;
+  const raw =
+    single && single.byteLength === capturedBytes
+      ? single
+      : Buffer.concat(outputChunks, capturedBytes);
+  const decoded = raw.toString("utf8");
+  if (Buffer.byteLength(decoded, "utf8") <= maxOutputBytes) {
+    return { output: decoded, truncated: initialTruncated };
+  }
+  let end = 0;
+  let outputBytes = 0;
+  while (end < decoded.length) {
+    const code = decoded.charCodeAt(end);
+    let step = 1;
+    let charBytes: number;
+    if (code <= 0x7f) {
+      charBytes = 1;
+    } else if (code <= 0x7ff) {
+      charBytes = 2;
+    } else if (
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      end + 1 < decoded.length &&
+      decoded.charCodeAt(end + 1) >= 0xdc00 &&
+      decoded.charCodeAt(end + 1) <= 0xdfff
+    ) {
+      step = 2;
+      charBytes = 4;
+    } else {
+      charBytes = 3;
+    }
+    if (outputBytes + charBytes > maxOutputBytes) {
+      break;
+    }
+    outputBytes += charBytes;
+    end += step;
+  }
+  return { output: decoded.slice(0, end), truncated: true };
+}
+
 export function createTransitousRunner(options: TransitousRunnerOptions) {
   const timeoutMs = options.timeoutMs ?? TRANSITOUS_RUNNER_TIMEOUT_MS;
   const maxOutputBytes = options.maxOutputBytes ?? TRANSITOUS_RUNNER_MAX_OUTPUT_BYTES;
@@ -163,9 +222,10 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
       const outputChunks: Buffer[] = [];
       let capturedBytes = 0;
       let truncated = false;
+      let timedOut = false;
       let settled = false;
       const capture = (chunk: Buffer) => {
-        if (truncated) return;
+        if (truncated || chunk.byteLength === 0) return;
         const remaining = maxOutputBytes - capturedBytes;
         if (remaining <= 0) {
           truncated = true;
@@ -194,6 +254,7 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
       signal.addEventListener("abort", abort, { once: true });
       if (signal.aborted) abort();
       const timer = setTimeout(() => {
+        timedOut = true;
         truncated = true;
         terminate();
       }, timeoutMs);
@@ -206,24 +267,13 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
         // Child output is arbitrary bytes. Decode lossily, then bound the
         // resulting UTF-8 string too: a replacement character for a partial or
         // invalid sequence can occupy more bytes than the input it replaced.
-        const decoded = Buffer.concat(outputChunks, capturedBytes).toString("utf8");
-        let output = "";
-        let outputBytes = 0;
-        for (const character of decoded) {
-          const characterBytes = Buffer.byteLength(character, "utf8");
-          if (outputBytes + characterBytes > maxOutputBytes) {
-            truncated = true;
-            break;
-          }
-          output += character;
-          outputBytes += characterBytes;
-        }
+        const bounded = boundCapturedOutput(outputChunks, capturedBytes, maxOutputBytes, truncated);
         resolvePromise({
           version: TRANSITOUS_RUNNER_PROTOCOL_VERSION,
           ok: exitCode === 0,
           exitCode,
-          output,
-          truncated,
+          output: bounded.output,
+          truncated: bounded.truncated,
           durationMs: Date.now() - startedAt,
         });
       };
@@ -242,7 +292,8 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
             }
             await processGroupDelay(100);
           }
-          settle(signal.aborted ? 1 : (code ?? 1));
+          // A clean parent exit can precede the deadline that kills its descendants.
+          settle(signal.aborted || (timedOut && code === 0) ? 1 : (code ?? 1));
         })();
       });
       child.on("error", () => {

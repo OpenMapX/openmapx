@@ -29,9 +29,14 @@ const LABELLED_TYPES = new Set([
   "other",
 ]);
 
-/** The `navigation` catalog key naming an incident's type; an unknown type reads as "other". */
+/** The incident's type as it is shown and spoken: one that has no label reads as "other". */
+export function labelledIncidentType({ eventType }: Pick<IncidentAlert, "eventType">): string {
+  return LABELLED_TYPES.has(eventType) ? eventType : "other";
+}
+
+/** The `navigation` catalog key naming an incident's type. */
 export function incidentTypeLabelKey(alert: Pick<IncidentAlert, "eventType">): string {
-  return `incidentType.${LABELLED_TYPES.has(alert.eventType) ? alert.eventType : "other"}`;
+  return `incidentType.${labelledIncidentType(alert)}`;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { assert, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { parseGeoFile } from "./importGeoFile";
+import { ImportTooLargeError } from "./validateImportedGeometry";
 
 describe("bounded geographic imports", () => {
   it.each([
@@ -12,22 +13,33 @@ describe("bounded geographic imports", () => {
   ])("rejects invalid geometry %j", (geometry) => {
     expect(parseGeoFile("shared.geojson", JSON.stringify(geometry))).toBeNull();
   });
-  it("rejects deep collections, huge feature sets and JSON nesting before parsing", () => {
+  it("rejects deep collections and JSON nesting before parsing", () => {
     let geometry: unknown = { type: "Point", coordinates: [8, 50] };
     for (let i = 0; i < 10; i++) geometry = { type: "GeometryCollection", geometries: [geometry] };
     expect(parseGeoFile("shared.geojson", JSON.stringify(geometry))).toBeNull();
-    const feature = {
-      type: "Feature",
-      properties: {},
-      geometry: { type: "Point", coordinates: [8, 50] },
-    };
-    expect(
+    const nested = (depth: number) =>
+      `{"type":"Feature","geometry":{"type":"Point","coordinates":[8,50]},"properties":{"a":${"[".repeat(depth)}${"]".repeat(depth)}}}`;
+    expect(parseGeoFile("shared.json", nested(60))?.features).toHaveLength(1);
+    expect(parseGeoFile("shared.json", nested(1000))).toBeNull();
+  });
+  it("tells more than the map can show from a file it cannot read", () => {
+    const parse = (geometry: GeoJSON.Geometry, count: number) =>
       parseGeoFile(
         "shared.json",
-        JSON.stringify({ type: "FeatureCollection", features: Array(10001).fill(feature) }),
-      ),
-    ).toBeNull();
-    expect(parseGeoFile("shared.json", `${"[".repeat(1000)}0${"]".repeat(1000)}`)).toBeNull();
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: Array(count).fill({ type: "Feature", properties: {}, geometry }),
+        }),
+      );
+    const point: GeoJSON.Point = { type: "Point", coordinates: [8, 50] };
+    const track = (length: number): GeoJSON.LineString => ({
+      type: "LineString",
+      coordinates: Array.from({ length }, () => [8, 50]),
+    });
+    expect(parse(point, 10_000)?.features).toHaveLength(10_000);
+    expect(() => parse(point, 10_001)).toThrow(ImportTooLargeError);
+    expect(parse(track(50_000), 2)?.features).toHaveLength(2);
+    expect(() => parse(track(50_001), 2)).toThrow(ImportTooLargeError);
   });
   it("rejects XML declarations before invoking DOMParser", () => {
     const parser = vi.spyOn(globalThis, "DOMParser");

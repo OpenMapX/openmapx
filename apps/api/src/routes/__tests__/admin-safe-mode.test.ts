@@ -86,11 +86,10 @@ describe("safe mode administration", () => {
 
   it.each([
     ["operator", '{"mode":"operator"}'],
-    ["automatic", '{"mode":"automatic","integrationId":"installed-demo"}'],
     ["unreadable", "invalid marker"],
     ["environment", null],
   ] as const)(
-    "keeps %s safe mode active after a signed-in Admin tries to leave",
+    "reading %s safe mode leaves the marker and disabled integration intact",
     async (_, file) => {
       await boot(file === null ? { OPENMAPX_SAFE_MODE: "1" } : {}, file);
       const marker = join(runtimeDir, "boot-marker.json");
@@ -99,11 +98,6 @@ describe("safe mode administration", () => {
       const state = await app.inject({ method: "GET", url: "/api/admin/safe-mode" });
       expect(state.statusCode).toBe(200);
       expect(state.json().active).toBe(true);
-      const request = { method: "POST" as const, url: "/api/admin/safe-mode/leave" };
-      const response = await app.inject(request);
-
-      expect(response.statusCode).toBe(404);
-      expect(app.findRoute(request)).toBeNull();
       if (file !== null)
         expect(readFileSync(join(runtimeDir, "safe-mode.json"), "utf8")).toBe(file);
       expect(readFileSync(marker, "utf8")).toBe(crashes);
@@ -111,8 +105,6 @@ describe("safe mode administration", () => {
       expect(isSafeModeActive()).toBe(true);
       expect(getAttentionMocks().resolveAttention).not.toHaveBeenCalledWith("safe-mode");
       expect(writeAuditLog).not.toHaveBeenCalled();
-      const listed = await app.inject({ method: "GET", url: "/api/admin/safe-mode" });
-      expect(listed.json()).toEqual(state.json());
     },
   );
 

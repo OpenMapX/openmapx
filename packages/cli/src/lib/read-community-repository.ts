@@ -50,7 +50,8 @@ function createCommunityReadBudget(): CommunityReadBudget {
  * than thrown, so a preview can explain them; the authority loader rejects a
  * checkout with any problem. With `only`, a manifest that does not parse or
  * names another service is skipped without a problem: an extension answers
- * only for the services it declares.
+ * only for the services it declares. Each of these that no manifest names is a
+ * problem.
  */
 export function readCommunityRepository(
   filesystem: TrustedAuthorityFilesystem,
@@ -61,6 +62,7 @@ export function readCommunityRepository(
   const services: CommunityRepositoryService[] = [];
   const problems: string[] = [];
   const ids = new Set<string>();
+  const named = new Set<string>();
   const walk = (directory: string, path: string, depth: number): boolean => {
     budget.directories += 1;
     if (budget.directories > MAX_DIRECTORIES) {
@@ -106,6 +108,7 @@ export function readCommunityRepository(
       if (only) {
         const id = (raw as { id?: unknown } | null)?.id;
         if (typeof id !== "string" || !only.has(id)) return true;
+        named.add(id);
       }
       const manifestProblems = coreServices.communityServiceManifestProblems(raw);
       if (manifestProblems.length > 0) {
@@ -136,6 +139,10 @@ export function readCommunityRepository(
     }
     return true;
   };
-  walk(repositoryDirectory, "", 0);
+  // A search that stopped early cannot tell what is missing.
+  if (walk(repositoryDirectory, "", 0))
+    for (const id of only ?? [])
+      if (!named.has(id))
+        problems.push(`No readable service.json in the repository declares service "${id}"`);
   return { services, problems };
 }

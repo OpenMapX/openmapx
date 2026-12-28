@@ -8,7 +8,11 @@ import type {
   TravelMode,
 } from "@openmapx/core";
 import { decodePolyline, parseEngineJson } from "@openmapx/core";
-import { type HttpClient, isStadiaValhalla } from "@openmapx/integration-framework";
+import {
+  type HttpClient,
+  isStadiaValhalla,
+  RouteTooFarError,
+} from "@openmapx/integration-framework";
 import type {
   IsochroneResult,
   IsochroneTravelMode,
@@ -97,6 +101,9 @@ interface ValhallaClient {
   readonly bidirectionalAlternates: boolean;
 }
 
+/** Valhalla's code for a trip above its distance limit for the mode. */
+const TOO_FAR = 154;
+
 /** Valhalla's error code and a bounded copy of its diagnostic body. */
 function errorDetail(body: string): { code?: number; detail?: string } {
   const detail = body.replace(/\s+/g, " ").trim().slice(0, 512) || undefined;
@@ -132,6 +139,7 @@ function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaC
           });
       if (response.status < 200 || response.status >= 300) {
         const { code, detail } = errorDetail(response.body);
+        if (response.status === 400 && code === TOO_FAR) throw new RouteTooFarError();
         throw new ValhallaHttpError(
           response.status,
           code,
@@ -341,6 +349,8 @@ interface ValhallaManeuver {
   sign?: ValhallaSign;
   /** Serialised only when true — absent (never false) on ramps and unflagged edges. */
   highway?: boolean;
+  /** Serialised only when true. A ferry is a maneuver of its own, also where a route starts aboard. */
+  ferry?: boolean;
   bearing_before?: number;
   bearing_after?: number;
 }
@@ -419,7 +429,8 @@ type ValhallaDateTime = { type: 0 } | { type: 1; value: string } | { type: 2; va
  * costs nothing and unlocks both behaviours.
  *
  * Per Valhalla API: type 0 = current depart, 1 = depart at, 2 = arrive by.
- * `value` is `YYYY-MM-DDTHH:mm` in the local time zone of the route origin.
+ * `value` is `YYYY-MM-DDTHH:mm` in the local time zone of the origin, or of the
+ * destination for an arrival time.
  *
  * Throws if both `departAt` and `arriveBy` are set; the API handler also
  * rejects this case with 400, but enforcing it here protects future callers
@@ -446,11 +457,13 @@ export function valhallaManeuverType(t: number): { type: string; modifier?: stri
     case 2:
     case 3:
       return { type: "depart" };
-    // 4-6 kDestination{,Right,Left}
+    // 4-6 kDestination{,Right,Left}. The modifier is the side of the road.
     case 4:
-    case 5:
-    case 6:
       return { type: "arrive" };
+    case 5:
+      return { type: "arrive", modifier: "right" };
+    case 6:
+      return { type: "arrive", modifier: "left" };
     // Turns (9-16). NB Valhalla's left family is 14 kSharpLeft, 15 kLeft,
     // 16 kSlightLeft — mirror of the right family, NOT shifted.
     case 9:
@@ -630,6 +643,7 @@ function transformLeg(
     roundaboutExitCount: m.roundabout_exit_count,
     sign: valhallaSign(m.sign),
     motorway: m.highway === true ? true : undefined,
+    ferry: m.ferry === true ? true : undefined,
     bearingBefore: typeof m.bearing_before === "number" ? m.bearing_before : undefined,
     bearingAfter: typeof m.bearing_after === "number" ? m.bearing_after : undefined,
     drivingSide: sides[i],
@@ -936,6 +950,12 @@ export function buildTrafficRequestExtras(
  */
 const DIRECTED_EXCLUSION_TOLERANCE_DEG = 45;
 
+/**
+ * How far from the direction of travel the street at the start may run. The
+ * engine prefers such a street and takes another one when there is none.
+ */
+const DEPARTURE_HEADING_TOLERANCE_DEG = 60;
+
 type ValhallaExclusions = {
   exclude_locations?: Array<{
     lon: number;
@@ -988,6 +1008,8 @@ interface ValhallaLocation {
   lat: number;
   type: "break" | "through" | "via";
   waiting?: number;
+  heading?: number;
+  heading_tolerance?: number;
   /** 0 lets an end snap onto a street only reachable through a closed road. */
   minimum_reachability?: number;
   search_filter?: { exclude_closures: false };
@@ -1017,6 +1039,9 @@ export function buildLocations(
       lat: wp[1],
       type: "break" as const,
       ...(waiting > 0 ? { waiting } : {}),
+      ...(index === 0 && options.heading !== undefined
+        ? { heading: options.heading, heading_tolerance: DEPARTURE_HEADING_TOLERANCE_DEG }
+        : {}),
       ...(end ? { minimum_reachability: 0 } : {}),
       ...(end?.snapOntoClosure ? { search_filter: { exclude_closures: false as const } } : {}),
     };

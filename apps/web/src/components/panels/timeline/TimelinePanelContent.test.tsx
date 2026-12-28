@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appTheme } from "@/lib/appTheme";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
-import { act, render, screen, userEvent, waitFor } from "@/test";
+import { act, fireEvent, render, screen, userEvent, waitFor } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -169,15 +169,24 @@ describe("TimelinePanelContent", () => {
     expect(useAccountSettingsStore.getState()).toMatchObject({ open: true, section: "timeline" });
   });
 
-  it("initializes a null date to today in the connection timezone", async () => {
+  it("follows today in the connection's time zone until a day is chosen", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-28T23:30:00.000Z"));
     usePersonalTimelineStore.getState().resetForSession();
-    render(<TimelinePanelContent />);
+    const view = render(<TimelinePanelContent />);
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-03-29", "Europe/Berlin", true);
 
-    await act(async () => {});
-    expect(usePersonalTimelineStore.getState().selectedDate).toBe("2026-03-29");
-    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-03-29", true);
+    const berlin = connected();
+    const inNewYork = { ...berlin.connection, timeZone: "America/New_York" };
+    connectionState.data = { ...berlin, connection: inNewYork };
+    view.rerender(<TimelinePanelContent />);
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-03-28", "America/New_York", true);
+    expect(screen.queryByText("timeline.futureDay")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "timeline.previousDay" }));
+    connectionState.data = berlin;
+    view.rerender(<TimelinePanelContent />);
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-03-27", "Europe/Berlin", true);
   });
 
   it.each([
@@ -192,7 +201,7 @@ describe("TimelinePanelContent", () => {
 
       expect(screen.getByText(`timeline.connection.${status}`)).toBeInTheDocument();
       expect(usePersonalTimelineStore.getState().selectedDate).toBe("2026-08-09");
-      expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-08-09", enabled);
+      expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-08-09", "Europe/Berlin", enabled);
       await user.click(screen.getByRole("button", { name: "timeline.replaceConnection" }));
       expect(useAccountSettingsStore.getState()).toMatchObject({ open: true, section: "timeline" });
       await user.click(screen.getByRole("button", { name: "timeline.testConnection" }));
@@ -298,6 +307,6 @@ describe("TimelinePanelContent", () => {
     render(<TimelinePanelContent />);
 
     expect(screen.getByText("timeline.futureDay")).toBeInTheDocument();
-    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2999-01-01", false);
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2999-01-01", "Europe/Berlin", false);
   });
 });

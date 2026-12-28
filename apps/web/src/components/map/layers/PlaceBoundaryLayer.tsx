@@ -1,6 +1,5 @@
 "use client";
 
-import type { AreaGeometry, BBox } from "@openmapx/core";
 import { usePlaceDetails, usePlaceStore } from "@openmapx/core";
 import {
   contributorsForRecordFields,
@@ -16,7 +15,8 @@ import {
 } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
-import { positionBounds } from "@/lib/positionBounds";
+import { isUnanswered } from "@/lib/navigation/navigationConnectivity";
+import { boundaryDisplayBounds, searchDisplayBounds } from "@/lib/placeDisplayBounds";
 
 const SOURCE_ID = "place-boundary-source";
 const LAYER_FILL = "place-boundary-fill";
@@ -25,17 +25,10 @@ const LAYER_LINE = "place-boundary-line";
 // Muted red for the administrative boundary outline.
 const BOUNDARY_COLOR = "#A52714";
 
-/** Derive a [west, south, east, north] extent from a Polygon/MultiPolygon; null without positions. */
-function bboxFromGeometry(geometry: AreaGeometry): BBox | null {
-  const rings = geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
-  const bounds = positionBounds(rings.flat());
-  return bounds && [bounds.west, bounds.south, bounds.east, bounds.north];
-}
-
 /**
  * Draws the administrative-boundary outline of the selected place (city,
  * region, country) as a dashed red border with a faint fill, and fits the map
- * to the whole area once per selection.
+ * to its main group of polygons once per selection.
  *
  * The boundary geometry is supplied by `/api/places/:id` (see the server's
  * `enrichPlace`). We re-read it through `usePlaceDetails` with the same query
@@ -49,7 +42,7 @@ export function PlaceBoundaryLayer() {
   // The search shows a place of known extent itself. For another area result
   // (`type: "region"`, carried onto the place as `category`) it leaves the camera
   // to us.
-  const isFramed = selectedPlace?.boundingBox !== undefined;
+  const isFramed = selectedPlace !== null && searchDisplayBounds(selectedPlace) !== undefined;
   const isAreaSelection = selectedPlace?.category === "region";
   const selectedCoords = selectedPlace?.coordinates ?? null;
 
@@ -57,7 +50,7 @@ export function PlaceBoundaryLayer() {
   // Query serves the panel's already-fetched detail from cache.
   const isCoordinatePlace = selectedPlace?.primaryScheme === "coordinate";
   const placeDetailsId = isCoordinatePlace ? null : (selectedPlace?.id ?? null);
-  const { data } = usePlaceDetails(
+  const { data, isPaused, isError, failureReason } = usePlaceDetails(
     placeDetailsId,
     selectedPlace?.coordinates,
     selectedPlace?.name,
@@ -67,7 +60,9 @@ export function PlaceBoundaryLayer() {
   );
 
   const boundary = data?.boundary ?? null;
-  const boundingBox = data?.boundingBox ?? null;
+  const boundingBox = data?.boundingBox;
+  const boundaryMissing =
+    !boundary && (data !== undefined || isPaused || isError || isUnanswered(failureReason));
   const lastFittedId = useRef<string | null>(null);
 
   const boundaryFeatures = useMemo(
@@ -127,9 +122,9 @@ export function PlaceBoundaryLayer() {
       return;
     }
     if (!boundary) {
-      // Area selection whose admin boundary couldn't be fetched: SearchBar
-      // skipped its fly, so move the camera here once so the search still lands.
-      if (data && isAreaSelection && selectedCoords && placeDetailsId) {
+      // Area selection without a boundary, or without a server to ask for it:
+      // SearchBar skipped its fly, so move the camera here once so the search still lands.
+      if (boundaryMissing && isAreaSelection && selectedCoords && placeDetailsId) {
         if (lastFittedId.current !== placeDetailsId) {
           lastFittedId.current = placeDetailsId;
           flyTo(selectedCoords, 11);
@@ -141,7 +136,7 @@ export function PlaceBoundaryLayer() {
     const fitId = placeDetailsId;
     if (fitId && lastFittedId.current !== fitId) {
       lastFittedId.current = fitId;
-      const extent = boundingBox ?? bboxFromGeometry(boundary);
+      const extent = boundaryDisplayBounds(boundary, boundingBox);
       // A boundary without a single position has no extent to fit.
       if (!extent) return;
       const [west, south, east, north] = extent;
@@ -157,7 +152,7 @@ export function PlaceBoundaryLayer() {
     boundary,
     boundingBox,
     placeDetailsId,
-    data,
+    boundaryMissing,
     isFramed,
     isAreaSelection,
     selectedCoords,

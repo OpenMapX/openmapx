@@ -177,8 +177,9 @@ export function isOsmContributionError(value: unknown): value is OsmContribution
 /**
  * An upstream transport/protocol failure. `requestMayHaveBeenApplied` is the
  * only signal that decides whether reconciliation is required — it is true when
- * a change was transmitted but the outcome is unknown: no answer arrived, or a
- * 2xx whose body was unusable. A completed non-2xx exchange applied nothing.
+ * a change was transmitted but the outcome is unknown: no answer arrived, a 2xx
+ * whose body was unusable, or a 5xx for a note, which has no version to stop a
+ * second one. Any other completed non-2xx exchange applied nothing.
  */
 export class OsmUpstreamError extends Error {
   readonly status: number | null;

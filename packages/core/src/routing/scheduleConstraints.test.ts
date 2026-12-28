@@ -213,6 +213,19 @@ describe("resolveScheduleConstraints", () => {
     expect(result.violations).toEqual([]);
   });
 
+  it("leaves an appointment at the origin once it is over", () => {
+    const result = resolveScheduleConstraints({
+      waypoints: [
+        { coords: COLOGNE, schedule: { fixedAt: "2026-09-01T14:00", dwellSeconds: 1800 } },
+        { coords: PARIS, schedule: { fixedAt: "2026-09-01T20:00", dwellSeconds: 1800 } },
+      ],
+      anchor: { kind: "now" },
+      nowMs: NOW,
+    });
+    expect(result.stops[0]?.earliestDepartureMs).toBe(at("2026-09-01T14:30", "Europe/Berlin"));
+    expect(result.stops.map((stop) => stop.dwellIgnored)).toEqual([false, true]);
+  });
+
   it("reports inverted order across two waypoints, counting dwell in between", () => {
     const result = resolveScheduleConstraints({
       waypoints: [

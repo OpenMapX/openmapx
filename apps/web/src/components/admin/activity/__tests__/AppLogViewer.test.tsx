@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, nth, render, screen, userEvent, waitFor } from "@/test";
+import {
+  act,
+  createQueryWrapper,
+  fireEvent,
+  nth,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+} from "@/test";
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "http://test.local" }),
@@ -89,6 +98,49 @@ describe("AppLogViewer", () => {
       expect(url.searchParams.get("offset")).toBe("0");
       expect(url.searchParams.get("search")).toBe("boom");
     });
+  });
+
+  it("searches once typing pauses", async () => {
+    vi.useFakeTimers();
+    render(<AppLogViewer />, { wrapper: createQueryWrapper() });
+    const searches = () =>
+      fetchMock.mock.calls.flatMap(([url]) => new URL(url).searchParams.getAll("search"));
+    for (const value of ["bo", "boom"]) {
+      fireEvent.change(screen.getByPlaceholderText("Search…"), { target: { value } });
+      await act(() => vi.advanceTimersByTimeAsync(200));
+    }
+    expect(searches()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(searches()).toEqual(["boom"]);
+  });
+
+  it("shows the date of stored lines, which can be weeks old", async () => {
+    render(<AppLogViewer />, { wrapper: createQueryWrapper() });
+    const line = async () => (await screen.findByText("entry 0")).parentElement;
+    expect(await line()).not.toHaveTextContent("2023");
+    await userEvent.click(screen.getByRole("button", { name: "Stored warnings and errors" }));
+    await waitFor(async () => expect(await line()).toHaveTextContent("2023"));
+  });
+
+  it("returns from another page to the newest line when auto-refresh resumes", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<AppLogViewer />, { wrapper: createQueryWrapper() });
+    await screen.findByText("entry 0");
+    await user.click(screen.getByRole("button", { name: "Pause auto-refresh" }));
+    await user.click(screen.getByRole("button", { name: /next page/i }));
+    await screen.findByText("entry 0");
+    expect(lastFetchUrl().searchParams.get("offset")).toBe("100");
+    expect(scroll).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Resume auto-refresh" }));
+    await waitFor(() => expect(lastFetchUrl().searchParams.get("offset")).toBe("0"));
+    const target = scroll.mock.contexts[0] as Element;
+    // Newest first: the target stands before the first line.
+    expect(
+      target.compareDocumentPosition(screen.getByText("entry 0")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    scroll.mockRestore();
   });
 
   it("reads the stored warnings and errors without polling once switched to them", async () => {

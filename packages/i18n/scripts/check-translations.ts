@@ -10,6 +10,7 @@
  *  5. Empty values     — keys whose value is an empty string
  *  6. Placeholder consistency — ICU variable names that differ between locales
  *  7. Dots between facts — "a · b", in every catalog above
+ *  8. Form of address — German texts say "du", in every catalog above
  *
  * Usage:
  *   pnpm check-translations
@@ -31,14 +32,16 @@ const REPO_ROOT = join(PKG_ROOT, "..", "..");
 const MESSAGES_DIR = join(PKG_ROOT, "locales");
 const INTEGRATIONS_DIR = join(REPO_ROOT, "integrations");
 /**
- * Catalogues keyed by server codes and read with a computed key. Their keys
- * are checked against the code that writes the codes, in both directions, by
- * `scripts/admin-code-catalogue.test.ts`, so they are not reported as unused.
+ * Catalogues read with a computed key, so not reported as unused. The admin ones
+ * are keyed by server codes and checked against the code that writes them, in both
+ * directions, by `scripts/admin-code-catalogue.test.ts`; `osmValues` is keyed by
+ * OpenStreetMap tag values.
  */
 const CODE_KEYED_NAMESPACES = [
   "adminShared.jobTypes.",
   "adminShared.jobStages.",
   "adminShared.auditActions.",
+  "osmValues.",
 ];
 const SRC_DIRS = [
   join(REPO_ROOT, "apps", "web", "src"),
@@ -63,6 +66,8 @@ const EXTRA_SRC_FILES = [
   join(PKG_ROOT, "navigationCues.ts"),
   join(PKG_ROOT, "navigationCueFormatter.ts"),
 ];
+/** The legal pages, and the disclosures of the integrations they show, say "Sie". */
+const FORMAL_GERMAN_KEYS = /^(?:legal|dataSources)\./;
 const FIX_MISSING = process.argv.includes("--fix-missing");
 
 // Helpers
@@ -177,9 +182,20 @@ export function extractICUVariables(value: string): string[] {
   return [...vars].sort();
 }
 
-function main() {
-  // Load locale files
+// Match a spaced separator inside a line. Leave words and list markers alone.
+export function hasFactSeparator(value: string): boolean {
+  return /\S[^\S\r\n]+[·•][^\S\r\n]+\S/u.test(value);
+}
 
+/**
+ * Whether a German text addresses the reader formally. A capital "Sie" or "Ihr"
+ * within a sentence always does; at its start it can also mean "they".
+ */
+export function hasFormalAddress(value: string): boolean {
+  return /[\p{L}\d}>] (?:Sie|Ihnen|Ihr(?:e[mnrs]?)?)\b/u.test(value);
+}
+
+function main() {
   const localeFiles = readdirSync(MESSAGES_DIR)
     .filter((f) => f.endsWith(".json"))
     .sort();
@@ -545,13 +561,28 @@ function main() {
   let dotCount = 0;
   for (const [file, keys] of allCatalogs) {
     for (const [key, value] of keys) {
-      if (/[·•]/.test(value)) {
+      if (hasFactSeparator(value)) {
         error("DOT", `${file} "${key}": use a comma, brackets or a colon between facts`);
         dotCount++;
       }
     }
   }
   if (dotCount === 0) console.log("  No dots between facts.");
+
+  // 8. Form of address
+
+  console.log("\n\x1b[1m8. Form of address in German\x1b[0m\n");
+
+  let formalCount = 0;
+  for (const [file, keys] of allCatalogs) {
+    if (!file.endsWith("de.json")) continue;
+    for (const [key, value] of keys) {
+      if (FORMAL_GERMAN_KEYS.test(key) || !hasFormalAddress(value)) continue;
+      error("ADDRESS", `${file} "${key}": address people with "du"`);
+      formalCount++;
+    }
+  }
+  if (formalCount === 0) console.log("  All texts say du.");
 
   // Fix mode
 

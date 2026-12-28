@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
-import { buildPopup } from "@/integration-api/map/popup";
+import { buildPopupStack, type PopupContent } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -25,7 +25,7 @@ import {
   useDateTimeFormat,
 } from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
-import { useWeatherAlertStore } from "./store";
+import { ALL_SEVERITIES, useWeatherAlertStore } from "./store";
 
 const SOURCE_ID = "openmapx-weather-alerts-source";
 const FILL_LAYER_ID = "openmapx-weather-alerts-fill";
@@ -76,6 +76,14 @@ function buildSeverityColorExpr(): maplibregl.ExpressionSpecification {
   ] as maplibregl.ExpressionSpecification;
 }
 
+/** Draws a stronger alert over a weaker one: where areas overlap, and on the border they share. */
+const SEVERITY_SORT_KEY = [
+  "match",
+  ["get", "severity"],
+  ...ALL_SEVERITIES.flatMap((severity, index) => [severity, -index]),
+  -ALL_SEVERITIES.length,
+] as unknown as maplibregl.ExpressionSpecification;
+
 function buildPolygonFilter(active: Set<string>): maplibregl.ExpressionSpecification {
   return [
     "all",
@@ -103,6 +111,7 @@ function weatherAlertsGroup(activeSeverities: Set<string>): MapLayerGroup {
         filter: buildPolygonFilter(activeSeverities),
         slot: "area-overlays",
         order: 1,
+        layout: { "fill-sort-key": SEVERITY_SORT_KEY },
         paint: {
           "fill-color": buildSeverityColorExpr(),
           "fill-opacity": 0.25,
@@ -115,6 +124,7 @@ function weatherAlertsGroup(activeSeverities: Set<string>): MapLayerGroup {
         filter: buildPolygonFilter(activeSeverities),
         slot: "overlay-lines",
         order: 10,
+        layout: { "line-sort-key": SEVERITY_SORT_KEY },
         paint: {
           "line-color": buildSeverityColorExpr(),
           "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 8, 2, 12, 3],
@@ -128,6 +138,7 @@ function weatherAlertsGroup(activeSeverities: Set<string>): MapLayerGroup {
         filter: buildPointFilter(activeSeverities),
         slot: "overlay-points",
         order: 24,
+        layout: { "circle-sort-key": SEVERITY_SORT_KEY },
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 6, 5, 10, 8, 14],
           "circle-color": buildSeverityColorExpr(),
@@ -169,12 +180,28 @@ export interface AlertPopupSource {
   url?: string | null;
 }
 
-export function buildAlertPopupHtml(
+/**
+ * The alerts among the clicked features, each once: an area is hit by its fill
+ * and by its outline. The strongest come first, then the earliest, as in the
+ * place panel.
+ */
+export function clickedAlerts(
+  features: readonly { properties: Record<string, unknown> }[],
+): Record<string, unknown>[] {
+  const severity = (p: Record<string, unknown>) =>
+    (ALL_SEVERITIES as readonly unknown[]).indexOf(p.severity);
+  return [...new Map(features.map(({ properties }) => [properties.id, properties])).values()].sort(
+    (a, b) =>
+      severity(a) - severity(b) || Date.parse(String(a.onset)) - Date.parse(String(b.onset)),
+  );
+}
+
+export function alertPopupContent(
   p: Record<string, unknown>,
   labels: AlertPopupLabels,
   dataSource: AlertPopupSource,
   dates: Pick<DateTimeFormatters, "dateTime">,
-): string {
+): PopupContent {
   const title = String(p.title || labels.untitled);
   const severity = String(p.severity || "Unknown");
   const sevColor = SEVERITY_COLORS[severity] || SEVERITY_COLORS.Unknown;
@@ -190,7 +217,7 @@ export function buildAlertPopupHtml(
   const alertUrl = String(p.sourceUrl ?? "");
   const sourceUrl = dataSource.url ?? "";
   // Keep the publisher's full text and instructions together, including line breaks.
-  return buildPopup({
+  return {
     title,
     subtitle: event !== title ? event : "",
     tags: [{ text: labels.severityText, color: sevColor }],
@@ -205,7 +232,7 @@ export function buildAlertPopupHtml(
       { label: dataSource.name, href: sourceUrl },
       { label: labels.moreInfo, href: alertUrl },
     ],
-  });
+  };
 }
 
 export function WeatherAlertLayer() {
@@ -227,8 +254,8 @@ export function WeatherAlertLayer() {
   useOverlayExclusion("weather-alerts", layerVisible);
 
   const { show: showPopup, close: closePopup } = useMapOverlayPopup(layerVisible);
-  /** The alert the popup shows: it closes once that alert is no longer drawn. */
-  const openAlertRef = useRef<{ id: string; severity: string } | null>(null);
+  /** The alerts the popup shows: it closes once one of them is no longer drawn. */
+  const openAlertsRef = useRef<Record<string, unknown>[]>([]);
   /** The last successful load and when it arrived; null once it is too old to show. */
   const lastLoadRef = useRef<{ at: number; data: AlertCollection } | null>(null);
   /** Clears the layer when the last successful load passes the bound, whatever the refreshes do. */
@@ -245,10 +272,10 @@ export function WeatherAlertLayer() {
       const current = currentAlerts(data, Date.now());
       publishGeoJson([{ sourceId: SOURCE_ID, data: current }]);
       setAlertCount(current.features.length);
-      const open = openAlertRef.current;
-      if (open && !current.features.some((f) => String(f.properties?.id) === open.id)) {
+      const drawn = new Set(current.features.map((f) => f.properties?.id));
+      if (openAlertsRef.current.some(({ id }) => !drawn.has(id))) {
         closePopup();
-        openAlertRef.current = null;
+        openAlertsRef.current = [];
       }
     },
     [publishGeoJson, setAlertCount, closePopup],
@@ -342,10 +369,9 @@ export function WeatherAlertLayer() {
 
   // A hidden severity takes its open popup with it.
   useEffect(() => {
-    const open = openAlertRef.current;
-    if (open && !activeSeverities.has(open.severity)) {
+    if (openAlertsRef.current.some(({ severity }) => !activeSeverities.has(String(severity)))) {
       closePopup();
-      openAlertRef.current = null;
+      openAlertsRef.current = [];
     }
   }, [activeSeverities, closePopup]);
 
@@ -393,35 +419,36 @@ export function WeatherAlertLayer() {
     priority: 20,
     enabled: layerVisible,
     onClick: ({ event, features }) => {
-      const f = features[0];
-      if (!f) return;
-      const p = f.properties as Record<string, unknown>;
-      const severity = String(p.severity || "Unknown");
-      const sourceId = String(p.source ?? "");
-      const captured = readCapturedContributors(p._mapAttributions);
-      const dataSource = captured === undefined ? registry.findDataSource(sourceId) : undefined;
+      const top = features[0];
+      if (!top) return;
+      const alerts = clickedAlerts(features);
 
-      // Get click coordinates — for polygons use the click point, for points use feature coords
+      // A single point has one place to open at; everything else opens where it was clicked.
       const coords: [number, number] =
-        p.geometryType === "point"
-          ? ((f.geometry as { coordinates: number[] }).coordinates as [number, number])
+        top.geometry.type === "Point"
+          ? (top.geometry.coordinates as [number, number])
           : [event.lngLat.lng, event.lngLat.lat];
 
-      const html = buildAlertPopupHtml(
-        p,
-        {
-          untitled: t("untitled"),
-          issued: t("issued"),
-          issuer: t("issuer"),
-          severityText: t(severity),
-          moreInfo: t("moreInfo"),
-        },
-        {
-          name: captured === undefined ? (dataSource?.name ?? sourceId) : "",
-          url: dataSource?.url,
-        },
-        dates,
-      );
+      const captured = alerts.map((p) => readCapturedContributors(p._mapAttributions));
+      const contents = alerts.map((p, index) => {
+        const sourceId = String(p.source ?? "");
+        const uncredited = captured[index] === undefined;
+        const dataSource = uncredited ? registry.findDataSource(sourceId) : undefined;
+        return alertPopupContent(
+          p,
+          {
+            untitled: t("untitled"),
+            issued: t("issued"),
+            issuer: t("issuer"),
+            severityText: t(String(p.severity || "Unknown")),
+            moreInfo: t("moreInfo"),
+          },
+          { name: uncredited ? (dataSource?.name ?? sourceId) : "", url: dataSource?.url },
+          dates,
+        );
+      });
+      const html = buildPopupStack(contents, t("alertsShowing", { count: alerts.length }));
+      const credits = captured.flatMap((contributors) => contributors ?? []);
 
       showPopup(
         new maplibregl.Popup({
@@ -430,9 +457,9 @@ export function WeatherAlertLayer() {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html + buildPopupCreditsHtml(captured ?? [], creditOptions)),
+          .setHTML(html + buildPopupCreditsHtml(credits, creditOptions)),
       );
-      openAlertRef.current = { id: String(p.id ?? ""), severity: String(p.severity ?? "") };
+      openAlertsRef.current = alerts;
     },
   });
 

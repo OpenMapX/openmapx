@@ -27,7 +27,7 @@ export {
   type MapConfig,
   mapConfigSchema,
 } from "./map-config";
-export { fetchNavigationLandmarks, type NavigationLandmarkResult } from "./navigationLandmarks";
+export { fetchNavigationLandmarks } from "./navigationLandmarks";
 export {
   connectTimeline,
   disconnectTimeline,
@@ -46,6 +46,7 @@ export {
   EXPORT_IN_PROGRESS,
   getPrivacyDataRequest,
   getPrivacyDataRequests,
+  PRIVACY_CONFIGURATION_INCOMPLETE,
   PRIVACY_SERVICE_UNAVAILABLE,
   type PrivacyRequestDetail,
   type PrivacyRequestKind,
@@ -80,7 +81,7 @@ export {
   fetchRouteFlow,
   roadConditionFeatureToEvent,
 } from "./roadConditions";
-export { fetchRouteMatchWindow, type RouteMatchWindow } from "./routeAttributes";
+export { fetchRouteMatchWindow } from "./routeAttributes";
 export { serverNow } from "./serverClock";
 export { fetchSpeedLimit } from "./speedLimit";
 export { searchStreetLevelImages } from "./streetLevel";

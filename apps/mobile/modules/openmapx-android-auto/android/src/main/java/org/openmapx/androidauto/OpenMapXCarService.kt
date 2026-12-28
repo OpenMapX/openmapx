@@ -145,7 +145,7 @@ class NavigationScreen(context: CarContext) : Screen(context), DefaultLifecycleO
       context.mainExecutor,
       object : NavigationManagerCallback {
         override fun onStopNavigation() {
-          CarState.command("stop")
+          CarState.stopTrip()
         }
 
         // NF-7: Play review asks for a simulated drive. The next trip started from the car

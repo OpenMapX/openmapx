@@ -63,7 +63,7 @@ current_step="starting"
 built_services=(api web cli data-manager)
 # The default selection and its dependencies; store-extension runs also enable
 # Martin so flow-tile providers are exercised against the live tile server.
-expected_services=(traefik well-known api web postgis redis data-manager)
+expected_services=(traefik well-known api web postgis redis redis-control data-manager)
 if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
   expected_services+=(martin)
 fi
@@ -701,7 +701,7 @@ set_env_secret() {
 # count against their waits.
 pull_third_party_images() {
   step "Pull the third-party images"
-  local services=(postgis redis traefik well-known) service
+  local services=(postgis redis redis-control traefik well-known) service
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     services+=(martin)
   fi
@@ -710,17 +710,38 @@ pull_third_party_images() {
   done
 }
 
+# The images build side by side and start from the layers main published with its
+# releases (.github/workflows/docker.yml), so only what this checkout changed is
+# built. Without that cache a build is only slower. Each log is printed whole.
 build_images() {
-  local service image
+  local service image index logs failed=""
+  local building=() pids=()
   for service in "${built_services[@]}"; do
     image="$(manifest_image "$service")"
     if [[ -n "${INSTALL_SMOKE_SKIP_BUILD:-}" ]]; then
       docker image inspect "$image" >/dev/null 2>&1 || fail "image $image is not available locally"
       continue
     fi
-    step "Build $image"
-    docker build --file "$(dockerfile_of "$service")" --tag "$image" .
+    building+=("$image")
   done
+  if [[ "${#building[@]}" == 0 ]]; then return; fi
+
+  step "Build ${building[*]}"
+  logs="$(mktemp -d)"
+  for index in "${!building[@]}"; do
+    service="${built_services[$index]}"
+    docker build --file "$(dockerfile_of "$service")" --tag "${building[$index]}" \
+      --cache-from "type=registry,ref=ghcr.io/openmapx/$service:buildcache" \
+      . >"$logs/$index" 2>&1 &
+    pids+=("$!")
+  done
+  for index in "${!pids[@]}"; do
+    wait "${pids[$index]}" || failed="$failed ${building[$index]}"
+    echo "==> Build log of ${building[$index]}"
+    cat "$logs/$index"
+  done
+  rm -r "$logs"
+  if [[ -n "$failed" ]]; then fail "could not build$failed"; fi
 }
 
 # Documented steps 1 and 2: protect the checkout, then write an env file from
@@ -795,15 +816,24 @@ assert_data_manager_status() {
 }
 
 # `check` logs ownership problems as errors without failing the command, so the
-# assertion reads its output as well as its status.
+# assertion reads its output as well as its status. With a service that is not
+# started yet as argument, the check has to fail and name it, and may report
+# nothing but stopped services.
 assert_check_clean() {
   step "Check the deployment with openmapx check"
-  local status=0
+  local not_started="${1:-}" status=0 problems
   logged check openmapx check --no-probe || status=$?
-  ((status == 0)) || fail "openmapx check exited with $status"
-  if grep -q '✗' "$work/check.log"; then
+  if [[ -n "$not_started" ]]; then
+    ((status == 1)) || fail "openmapx check exited with $status while $not_started is not running"
+    grep 'Not running: ' "$work/check.log" | grep -qw -- "$not_started" ||
+      fail "openmapx check did not name $not_started as not running"
+  else
+    ((status == 0)) || fail "openmapx check exited with $status"
+  fi
+  problems="$(grep '✗' "$work/check.log" | grep -v 'Not running: ' || true)"
+  if [[ -n "$problems" ]]; then
     echo "--- problems reported by openmapx check ---" >&2
-    grep '✗' "$work/check.log" >&2
+    echo "$problems" >&2
     fail "openmapx check reported problems"
   fi
   assert_no_legacy_warnings check
@@ -883,7 +913,7 @@ assert_installed_code_loading() {
 
 start_infrastructure() {
   step "Start the infrastructure services"
-  logged start openmapx services start postgis redis traefik api data-manager ||
+  logged start openmapx services start postgis redis redis-control traefik api data-manager ||
     service_start_failed "services start failed"
   logged status openmapx services status || fail "services status failed"
   assert_data_manager_status
@@ -895,7 +925,7 @@ case_install() {
   configure_environment
   render_stack
   start_infrastructure
-  assert_check_clean
+  assert_check_clean web
   step "Bring up the full stack"
   logged up openmapx compose up || service_start_failed "compose up failed"
   assert_stack_healthy
@@ -915,7 +945,7 @@ case_retry_after_failed_start() {
   docker run --detach --name "$blocker" --publish 80:80 --entrypoint tail \
     "$(manifest_image redis)" -f /dev/null >/dev/null
   step "Start while port 80 is taken"
-  if logged blocked openmapx services start postgis redis traefik api data-manager; then
+  if logged blocked openmapx services start postgis redis redis-control traefik api data-manager; then
     fail "services start succeeded although port 80 was taken"
   fi
   grep -qiE 'already allocated|address already in use' "$work/blocked.log" ||
@@ -923,7 +953,7 @@ case_retry_after_failed_start() {
   step "Free port 80 and retry"
   docker rm --force "$blocker" >/dev/null
   start_infrastructure
-  assert_check_clean
+  assert_check_clean web
 }
 
 record_extension_baseline() {

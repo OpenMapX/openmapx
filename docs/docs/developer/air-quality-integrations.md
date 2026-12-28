@@ -86,7 +86,7 @@ Register an `AirQualityProvider` with `ctx.registerAirQualityProvider(provider)`
 - `published-index` and `pollutants` accompany at least one retrieval method;
 - coverage declares uppercase country codes and/or a valid WGS84 bounding box.
 
-Every method receives `ProviderCallContext`. Pass `call.signal` through cache refresh and all upstream I/O. The orchestrator combines the provider timeout with the request deadline and does not dispatch after the parent deadline expires. Point/viewport inputs and returned evidence must remain bounded; providers return no final headline.
+Every method receives `ProviderCallContext`. Pass `call.signal` through cache refresh and all upstream I/O. The orchestrator combines the provider timeout with the request deadline and does not dispatch after the parent deadline expires. Point/viewport inputs and returned evidence must remain bounded; providers return no final headline. Every `forecastFor` must fall on a quarter hour, because a cached forecast is reused until the next one begins. A pollutant without a valid sample that reaches `forecastFor` is left out of that forecast; its earlier samples only serve averages.
 
 ```ts
 ctx.registerAirQualityProvider({

@@ -1,6 +1,5 @@
 import {
   type MobileNavigationSession,
-  type NavigationStartPackage,
   parseMobileSession,
   parseMobileSessionState,
   type SessionParseResult,
@@ -16,7 +15,7 @@ export interface StoredSession {
 
 export interface KnownStartPackage {
   id: number;
-  startPackage: NavigationStartPackage;
+  startPackage: MobileNavigationSession["payload"]["startPackage"];
 }
 
 /**
@@ -62,6 +61,16 @@ export class SessionParseMemo {
     if (!parsed.ok || packageId === null) {
       this.clear();
       return parsed;
+    }
+    if (known && !startPackage) {
+      // The package is also written anew when the session learns something about
+      // its route, such as the hazards ahead. The line is then still the same, and
+      // with its array everything is kept that navigation has derived from it.
+      const next = parsed.session.payload.startPackage;
+      const last = known.startPackage;
+      if ("routeId" in next && "routeId" in last && next.routeId === last.routeId) {
+        next.route.geometry = last.route.geometry;
+      }
     }
     this.known = { id: packageId, startPackage: deepFreeze(parsed.session.payload.startPackage) };
     this.state = { packageId, text, validated: encodeSessionState(parsed.session) };

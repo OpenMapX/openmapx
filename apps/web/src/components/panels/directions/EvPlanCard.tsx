@@ -17,11 +17,13 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
+import { RoadConditionNotice } from "./RoadConditionNotice";
 
 export function EvPlanCard({
   result,
@@ -36,6 +38,7 @@ export function EvPlanCard({
 }) {
   const t = useTranslations("directions.ev");
   const locale = useLocale();
+  const { percent, temperature } = useWeatherFormat();
   // Looked up once for the whole card so every stop opens the place card with
   // the same category the data-source layer applies.
   const { data: dataSourcesData } = useDataSources();
@@ -45,16 +48,25 @@ export function EvPlanCard({
   // answer, is unreachable for that reason alone; say so.
   const hasNoChargers = result.warnings.some((w) => w.kind === "no-charger-data");
   const hasSourcesDown = result.warnings.some((w) => w.kind === "charger-sources-unavailable");
-  const hasUnreachable =
-    !hasNoChargers && !hasSourcesDown && result.warnings.some((w) => w.kind === "unreachable");
+  const isUnreachable = result.warnings.some((w) => w.kind === "unreachable");
+  const hasUnreachable = !hasNoChargers && !hasSourcesDown && isUnreachable;
   const hasPartialChargers = result.warnings.some((w) => w.kind === "partial-charger-data");
   const hasNoAllowedNetwork = result.warnings.some((w) => w.kind === "no-allowed-network");
-  const hasTightMargin = result.warnings.some((w) => w.kind === "tight-margin");
+  const isBelowReserve = result.warnings.some((w) => w.kind === "below-reserve");
+  const tightLegs = result.warnings.flatMap((w) => (w.kind === "tight-margin" ? w.legIndex : []));
+  /** Where more charge helps before a leg: at the start, or at an open stop that leaves the battery room. */
+  const moreCharge = (legIndex: number) => {
+    const from = result.stops[legIndex - 1];
+    if (!from) return t("chargeBeforeLeaving");
+    const hasRoom = from.departSocPct < 100 && !from.mayBeClosed;
+    return hasRoom ? t("chargeLongerAt", { stop: from.station.name }) : "";
+  };
   const hasStraightLineDistances = result.warnings.some(
     (w) => w.kind === "straight-line-distances",
   );
 
   const totalSeconds = result.totals.driveSeconds + result.totals.chargeSeconds;
+  const { arrivalSocPct, ambientTempC } = result.totals;
   const estimatedCost = result.totals.estimatedCost;
   const costFmt = estimatedCost
     ? new Intl.NumberFormat(locale, {
@@ -101,6 +113,16 @@ export function EvPlanCard({
             {`${formatDecimal(result.totals.energyKwh, 1, locale)} kWh`}
           </Typography>
         </Box>
+        {arrivalSocPct !== undefined && (
+          <Box>
+            <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+              {t("arrivalCharge")}
+            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {percent(arrivalSocPct)}
+            </Typography>
+          </Box>
+        )}
         {estimatedCost && costFmt && (
           <Tooltip
             title={t("tripCostBreakdown", {
@@ -121,6 +143,15 @@ export function EvPlanCard({
           </Tooltip>
         )}
       </Box>
+      {ambientTempC !== undefined && (
+        <Typography
+          variant="caption"
+          sx={{ color: "text.secondary", display: "block", px: 2, pb: 1 }}
+        >
+          {t("assumedTemperature", { temperature: temperature(ambientTempC) })}
+        </Typography>
+      )}
+      <RoadConditionNotice impact={result.roadConditionImpact} sx={{ px: 2, pb: 1 }} />
 
       <AttributionStrip
         attributions={
@@ -129,6 +160,7 @@ export function EvPlanCard({
                 "driveSeconds",
                 "chargeSeconds",
                 "energyKwh",
+                ...(arrivalSocPct !== undefined ? ["arrivalSocPct"] : []),
                 ...(estimatedCost && costFmt ? ["estimatedCost"] : []),
               ])
             : contributorsForRecords(
@@ -143,6 +175,7 @@ export function EvPlanCard({
               )
         }
         variant="plain"
+        inset
       />
       {actions}
       <Divider />
@@ -197,11 +230,22 @@ export function EvPlanCard({
         </Alert>
       )}
 
-      {hasTightMargin && !hasUnreachable && !hasNoChargers && !hasNoAllowedNetwork && (
+      {isBelowReserve && (
         <Alert severity="warning" sx={{ mx: 2, my: 1.5 }}>
-          {t("tightMargin")}
+          {t("belowReserve")} {moreCharge(result.stops.length)}
         </Alert>
       )}
+
+      {!isUnreachable &&
+        !hasNoAllowedNetwork &&
+        tightLegs.map((legIndex) => {
+          const stop = result.stops[legIndex]?.station.name;
+          return (
+            <Alert key={legIndex} severity="warning" sx={{ mx: 2, my: 1.5 }}>
+              {stop ? t("tightMarginStop", { stop }) : t("tightMargin")} {moreCharge(legIndex)}
+            </Alert>
+          );
+        })}
 
       {result.stops.length > 0 && (
         <Box sx={{ px: 2, py: 1 }}>
@@ -228,6 +272,7 @@ function EvPlanStopRow({
 }) {
   const t = useTranslations("directions.ev");
   const locale = useLocale();
+  const notesId = useId();
   const connectorLabel = t(`connector.${stop.connector}`);
   const costFmt = stop.estimatedCost
     ? new Intl.NumberFormat(locale, {
@@ -261,6 +306,8 @@ function EvPlanStopRow({
           "arriveSocPct",
           "departSocPct",
           ...(stop.operator || stop.isPreferredNetwork ? ["operator"] : []),
+          ...(stop.customersOnly ? ["customersOnly"] : []),
+          ...(stop.mayBeClosed ? ["mayBeClosed"] : []),
           ...(stop.availability ? ["availability"] : []),
           ...(tariffFmt ? ["tariffPrice"] : []),
           ...(costFmt ? ["estimatedCost"] : []),
@@ -276,6 +323,7 @@ function EvPlanStopRow({
           })
         }
         aria-label={stop.station.name}
+        aria-describedby={notesId}
         sx={{
           display: "block",
           width: "100%",
@@ -304,6 +352,18 @@ function EvPlanStopRow({
             {stop.operator}
           </Typography>
         )}
+        <Box id={notesId}>
+          {stop.customersOnly && (
+            <Typography variant="caption" sx={{ color: "warning.main", display: "block" }}>
+              {t("customersOnly")}
+            </Typography>
+          )}
+          {stop.mayBeClosed && (
+            <Typography variant="caption" sx={{ color: "warning.main", display: "block" }}>
+              {t("mayBeClosed")}
+            </Typography>
+          )}
+        </Box>
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 0.5 }}>
           <Chip label={connectorLabel} size="small" variant="outlined" />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>

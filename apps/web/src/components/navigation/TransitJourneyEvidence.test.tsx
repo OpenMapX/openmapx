@@ -1,6 +1,8 @@
+import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showTransitTrip } from "@/test/trips";
 
 vi.mock("@/lib/navigation/useTransferInfo", () => ({
   useTransferInfo: () => ({
@@ -15,38 +17,17 @@ vi.mock("@/lib/navigation/useTransferInfo", () => ({
 import { TransitJourneySheet } from "./TransitJourneySheet";
 import { TransitLegBanner } from "./TransitLegBanner";
 
-const state = vi.hoisted(() => ({ browser: true, speak: vi.fn(), journey: vi.fn() }));
+const journeyQuery = vi.hoisted(() => vi.fn((_tripId: string | null) => ({ data: undefined })));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({ time: (v: string) => v.slice(11, 16) }),
 }));
-vi.mock("@/lib/mobile/useMobileRuntime", () => ({
-  useMobileRuntime: () => ({ browserAuthority: state.browser }),
-}));
-vi.mock("@/lib/navigation/useNavigationVoice", () => ({ useNavigationVoice: () => state.speak }));
-vi.mock("@/lib/navigation/transitCueLedger", () => ({ claimBrowserTransitCue: () => true }));
 vi.mock("@/lib/navigation/navNotify", () => ({ notifyGetOff: vi.fn(), playAlarmTone: vi.fn() }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
-  useVehicleJourney: state.journey,
+  useVehicleJourney: journeyQuery,
   useRouteAlerts: () => ({ data: undefined }),
   useStopTransfers: () => ({ data: undefined }),
-  useNavigationStore: (selector: (s: unknown) => unknown) =>
-    selector({
-      voiceEnabled: true,
-      transitCaptures: [
-        {
-          legIndex: 0,
-          tripId: "ms:trip-a",
-          status: "captured",
-          capturedAtMs: 0,
-          stops: [
-            { stopId: leg.from.stopId, name: leg.from.name, lat: leg.from.lat, lng: leg.from.lng },
-            { stopId: leg.to.stopId, name: leg.to.name, lat: leg.to.lat, lng: leg.to.lng },
-          ],
-        },
-      ],
-    }),
 }));
 const leg: TripLeg = {
   mode: "rail",
@@ -86,40 +67,31 @@ const itinerary: TripItinerary = {
   legs: [leg, { ...leg, tripId: "mo:trip-b", cancelled: true }],
 };
 beforeEach(() => {
-  state.browser = true;
-  state.speak.mockReset();
-  state.journey.mockReset();
-  state.journey.mockReturnValue({
-    data: {
-      stops: [
-        {
-          stopId: "ms:stop-4",
-          name: "Parent station / platform 4",
-          lat: 52.52,
-          lng: 13.37,
-          platform: "4",
-          scheduledPlatform: "3",
-          scheduledDeparture: "2026-10-07T08:05:00Z",
-          expectedDeparture: "2026-10-07T08:08:00Z",
-        },
-        {
-          stopId: "ms:stop-b",
-          name: "Sibling station",
-          lat: 52.53,
-          lng: 13.38,
-          scheduledArrival: "2026-10-07T08:20:00Z",
-        },
-      ],
-    },
-    isError: false,
+  journeyQuery.mockClear();
+  showTransitTrip(itinerary, {
+    transitCaptures: [
+      {
+        legIndex: 0,
+        tripId: "ms:trip-a",
+        status: "captured",
+        capturedAtMs: 0,
+        stops: [leg.from, leg.to].map(({ stopId = "", name, lat, lng }) => ({
+          stopId,
+          name,
+          lat,
+          lng,
+        })),
+      },
+    ],
   });
 });
+afterEach(() => useNavigationStore.getState().clearTrip());
+
 describe("journey and navigation use the same transit evidence", () => {
   it("keeps source-aware trip and platform context and labels an upcoming cancellation", () => {
     render(
       <TransitJourneySheet itinerary={itinerary} currentLegIndex={0} transitProgress={null} />,
     );
-    expect(state.journey).toHaveBeenCalledWith("ms:trip-a");
     for (const platform of screen.getAllByText(/3 → 4/))
       expect(platform).toHaveTextContent("platformChanged");
     // The upcoming cancelled ride is labelled in the trip's timeline.
@@ -129,7 +101,7 @@ describe("journey and navigation use the same transit evidence", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/dataStatus.fresh/)).not.toBeInTheDocument();
   });
-  it("does not announce boarding a cancelled leg and makes cancellation prominent", () => {
+  it("makes the cancellation of the current ride prominent", () => {
     render(
       <TransitLegBanner
         leg={{ ...leg, cancelled: true }}
@@ -139,25 +111,22 @@ describe("journey and navigation use the same transit evidence", () => {
       />,
     );
     expect(screen.getByText("RE1: transit.canceled")).toBeInTheDocument();
-    expect(state.speak).not.toHaveBeenCalled();
   });
-  it("keeps browser live queries disabled in the installed shell", () => {
-    state.browser = false;
+  it("leaves the live data of the ride to the trip", () => {
     render(
       <>
         <TransitJourneySheet itinerary={itinerary} currentLegIndex={0} transitProgress={null} />
         <TransitLegBanner leg={leg} legIndex={0} transitProgress={null} source="ms" />
       </>,
     );
-    expect(state.journey).toHaveBeenCalled();
-    expect(state.journey.mock.calls.every((call) => call[0] === null)).toBe(true);
+    expect(journeyQuery.mock.calls.every(([tripId]) => tripId === null)).toBe(true);
     expect(
       screen.queryByText(/dataStatus.realtime|dataStatus.unknown|dataStatus.local/),
     ).not.toBeInTheDocument();
   });
 });
 
-it("announces alighting rather than boarding a cancelled next transfer", () => {
+it("asks the rider to get off rather than to change to a cancelled ride", () => {
   render(
     <TransitLegBanner
       leg={leg}
@@ -166,7 +135,7 @@ it("announces alighting rather than boarding a cancelled next transfer", () => {
       transitProgress={{
         currentLegIndex: 0,
         snapped: [13.3798, 52.5298],
-        position: [13.3798, 52.5298],
+        approachingAlight: true,
         fractionAlongLeg: 0.98,
         phase: "riding",
         confidence: "gps",
@@ -181,21 +150,6 @@ it("announces alighting rather than boarding a cancelled next transfer", () => {
     />,
   );
   expect(screen.getByText(/transit.nextServiceCanceled/)).toBeInTheDocument();
+  expect(screen.getByText("navigation.alightNext")).toBeInTheDocument();
   expect(screen.queryByText("navigation.changeAt")).not.toBeInTheDocument();
-  expect(state.speak).toHaveBeenCalledWith("navigation.voiceAlight");
-  expect(state.speak).not.toHaveBeenCalledWith("navigation.voiceTransfer");
-});
-
-it("does not duplicate the navigation banner's refresh warning in the journey sheet", () => {
-  state.journey.mockReturnValue({ data: { stops: [] }, isError: true });
-  render(
-    <TransitJourneySheet
-      itinerary={itinerary}
-      currentLegIndex={0}
-      transitProgress={null}
-      showQueryNotice={false}
-    />,
-  );
-  expect(screen.queryByText(/dataStatus.refreshFailed/)).not.toBeInTheDocument();
-  expect(screen.getByText(/directions.journeyCancelled/)).toBeInTheDocument();
 });

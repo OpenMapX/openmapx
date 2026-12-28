@@ -10,10 +10,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setup } from "./index";
 import manifest from "./manifest.json";
 
-vi.mock("@openmapx/core", async (importActual) => ({
-  ...(await importActual<typeof import("@openmapx/core")>()),
-  fetchJson: async () => null,
-}));
 afterEach(() => vi.unstubAllGlobals());
 
 it("keeps the real shared NOAA catalog receipt through normalization on a different bbox after metadata refresh", async () => {

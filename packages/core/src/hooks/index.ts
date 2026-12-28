@@ -36,7 +36,6 @@ export {
   useTransitReachability,
   useTransitReachabilityCheck,
   useTransitRoute,
-  useTransitStopAreas,
   useTransitStops,
   useVehicleJourney,
   useVehiclePositions,
@@ -50,6 +49,13 @@ export {
   transitChainQueryKey,
   useTransitChainPlan,
 } from "./transit/useTransitChainPlan";
+export {
+  ACCOUNT_SESSIONS_QUERY_KEY,
+  useAccountSessions,
+  useEndAccountSession,
+  useEndOtherAccountSessions,
+  useRefreshAccountSessions,
+} from "./useAccountSessions";
 export { useActiveSidePanel } from "./useActiveSidePanel";
 export { useAdaptiveDebounce } from "./useAdaptiveDebounce";
 export { type AirportSearchHit, useAirportSearch } from "./useAirportSearch";
@@ -118,7 +124,6 @@ export {
   GARAGE_QUERY_KEY,
   useClearParkedLocation,
   useCreateVehicle,
-  useDefaultVehicle,
   useDeleteVehicle,
   useGarageIdentity,
   useParkedLocations,
@@ -179,6 +184,7 @@ export {
 } from "./usePersonalTimeline";
 export { usePlaceDetails } from "./usePlaceDetails";
 export { usePlacePhotos } from "./usePlacePhotos";
+export { sharesPrefix } from "./usePrefixPlaceholder";
 export { useResolvedHotelProviders } from "./useResolvedHotelProviders";
 export { useRestaurantLinks } from "./useRestaurantLinks";
 export { useRestaurantMenu } from "./useRestaurantMenu";
@@ -200,6 +206,7 @@ export {
   useLabeledPlaces,
   useRemovePlace,
   useSavedJourneys,
+  useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSavedOwner,

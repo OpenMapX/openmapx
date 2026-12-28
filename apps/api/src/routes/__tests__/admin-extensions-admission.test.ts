@@ -88,7 +88,7 @@ const defaultSourcesKey = sourcesKey(
   [],
 );
 /** A cached catalogue that lists the extension. */
-function catalog() {
+function catalog(listed = {}) {
   ports.cache.set(
     "extstore:catalog",
     JSON.stringify({
@@ -98,6 +98,7 @@ function catalog() {
           catalogUrl: LATEST_CATALOG_URL,
           manifest: url,
           trust: "community",
+          ...listed,
         },
       ],
       killSwitch: { removed: [], critical: [] },
@@ -182,6 +183,37 @@ describe("catalogue sources and refresh through extension routes and final SDK",
     expect(ports.provider.mock.calls.some(([input]) => input === unsafeManifest)).toBe(false);
     expect(ports.persist).not.toHaveBeenCalled();
     expect(ports.enqueue).not.toHaveBeenCalled();
+  });
+  it("describes the version whose components it lists, also when the cached one is older", async () => {
+    catalog({ version: "1.9.0", minPlatform: "9999.0", versionFromManifest: true });
+    ports.provider.mockImplementation(
+      async (input: string) =>
+        new Response(
+          JSON.stringify(
+            input === url
+              ? manifest
+              : { ...advisory, critical: [{ id: manifest.id, maxVersion: "1.9.9" }] },
+          ),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const read = () => sdk.getAdminExtensionCatalogEntry(manifest.id, options());
+    expect(await read()).toMatchObject({
+      status: 200,
+      data: {
+        version: "2.0.0",
+        minPlatform: "1.0",
+        compatible: true,
+        critical: null,
+        componentList: [{ kind: "integration", id: "safe-integration" }],
+      },
+    });
+
+    ports.provider.mockRejectedValue(new Error(sensitive));
+    expect(await read()).toMatchObject({
+      status: 200,
+      data: { version: "1.9.0", compatible: false, critical: {}, componentList: [] },
+    });
   });
   it.each(["provider", "JSON", "source storage"])(
     "bounds %s failures and logs without reflecting dependency data",

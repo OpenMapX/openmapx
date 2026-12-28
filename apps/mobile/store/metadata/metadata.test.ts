@@ -85,7 +85,7 @@ describe.each(all)("%s metadata", (_locale, metadata) => {
     expect(metadata.google.containsAds).toBe(false);
   });
 
-  it.each(FORBIDDEN_CLAIMS)("makes no claim about %j", (claim) => {
+  it("makes no unsupported claims in either store", () => {
     const copy = [
       metadata.apple.description,
       metadata.apple.subtitle,
@@ -96,7 +96,7 @@ describe.each(all)("%s metadata", (_locale, metadata) => {
       .join(" ")
       .toLowerCase();
 
-    expect(copy).not.toContain(claim);
+    expect(FORBIDDEN_CLAIMS.filter((claim) => copy.includes(claim))).toEqual([]);
   });
 
   it("says a connection is needed to load and to plan", () => {

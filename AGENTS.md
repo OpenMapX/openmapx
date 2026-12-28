@@ -58,11 +58,22 @@ Run Docker and host operations through the host CLI and host timers. No applicat
 [host-authority gate](scripts/check-ops-authority.ts). For service definitions and
 configuration changes, follow the [service manifest contract](docs/docs/developer/service-manifest.md).
 
+## Scope and shared machines
+
+- Keep read-only investigations read-only. When an experiment needs changes, use an isolated checkout and disposable data within the authorized scope.
+- Keep Git hooks and signing enabled. Fix a failing check or report the blocker.
+- Stop only processes you started for the task. Track their process IDs or container IDs and verify ownership before cleanup. Avoid broad process-name matches.
+- Keep follow-up work within the requested scope. Explain any behavior you remove, including changes made while resolving conflicts. Merge, deploy or publish releases only with explicit authorization.
+
 ## Verification
 
 Select checks and shared test fixtures from [Contributing: Quality bar](CONTRIBUTING.md#quality-bar)
 and the affected packages' current scripts. Verify the affected runtime and report which
 checks ran, including any database, browser or native-device verification left unperformed.
+
+Other agents may share this machine. Run the tests of the files you changed, one heavy command at
+a time, and leave complete suites, database groups and image builds to CI unless the change is
+about them. [Testing](CONTRIBUTING.md#testing) has the commands.
 
 Before every push to a pull request, run `pnpm lint`, `pnpm check:policy` and
 `pnpm check-release-information` as [Contributing](CONTRIBUTING.md#quality-bar) describes.

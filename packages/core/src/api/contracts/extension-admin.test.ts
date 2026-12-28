@@ -354,9 +354,9 @@ describe("complete extension administration contracts", () => {
       latestVersion: null,
       critical: null,
       enabled: false,
+      incompatible: false,
       disabledReason: "admin",
       advisoryKey: "d".repeat(64),
-
       pendingErasures: 0,
       showPrereleases: false,
       prereleaseAvailable: false,

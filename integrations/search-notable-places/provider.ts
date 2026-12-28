@@ -197,6 +197,10 @@ function mapRow(row: SearchRow, normalizedQuery: string, near = false): SearchSu
   };
 }
 
+const INDEX_STATE_TTL_SECONDS = 5;
+
+type IndexState = { ready: true; epoch: string } | { ready: false };
+
 /**
  * Places known well beyond their own town, by name in any of the indexed
  * languages, with how widely known each is. It answers what a geocoder's
@@ -206,33 +210,51 @@ function mapRow(row: SearchRow, normalizedQuery: string, near = false): SearchSu
 export function createNotablePlacesSuggestionProvider(
   ctx: IntegrationContext,
 ): SearchSuggestionProvider {
+  /** The host's cache shares one read between searches and cancels it once none waits for it. */
+  function readIndexState(
+    db: NonNullable<IntegrationContext["db"]>,
+    callerSignal: AbortSignal,
+  ): Promise<IndexState> {
+    return ctx.cache.withCache(
+      `index-state:${NOTABLE_PLACES_SCHEMA_VERSION}`,
+      INDEX_STATE_TTL_SECONDS,
+      async (signal): Promise<IndexState> => {
+        // Until the data-manager publishes a first snapshot there is no schema
+        // to read, which is not a fault of the provider.
+        const published = await db.execute<{ exists: boolean }[]>(
+          "SELECT to_regclass('notable_places.index_state') IS NOT NULL AS exists",
+          undefined,
+          { signal },
+        );
+        if (!published[0]?.exists) return { ready: false };
+        const states = await db.execute<IndexStateRow[]>(
+          "SELECT epoch, status, schema_version FROM notable_places.index_state WHERE singleton = 1",
+          undefined,
+          { signal },
+        );
+        const state = states[0];
+        // A snapshot of another layout version waits for data-manager's rebuild.
+        if (state?.status !== "ready" || state.schema_version !== NOTABLE_PLACES_SCHEMA_VERSION) {
+          return { ready: false };
+        }
+        return { ready: true, epoch: state.epoch };
+      },
+      callerSignal,
+    );
+  }
+
   return {
     id: "search-notable-places",
     async searchSuggestions(
       query: SearchSuggestionQuery,
-      { signal },
+      { signal: callerSignal },
     ): Promise<SearchSuggestionProviderResult> {
-      signal.throwIfAborted();
+      callerSignal.throwIfAborted();
       const empty = { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
       const normalized = normalizeSearchTerm(query.query);
       if (!ctx.db || normalized.length < MIN_NOTABLE_QUERY_LENGTH) return empty;
-      // Until the data-manager publishes a first snapshot there is no schema
-      // to read, which is not a fault of the provider.
-      const published = await ctx.db.execute<{ exists: boolean }[]>(
-        "SELECT to_regclass('notable_places.index_state') IS NOT NULL AS exists",
-        undefined,
-        { signal },
-      );
-      if (!published[0]?.exists) return empty;
-      const states = await ctx.db.execute<IndexStateRow[]>(
-        "SELECT epoch, status, schema_version FROM notable_places.index_state WHERE singleton = 1",
-        undefined,
-        { signal },
-      );
-      const state = states[0];
-      // A snapshot of another layout version waits for data-manager's rebuild.
-      if (state?.status !== "ready" || state.schema_version !== NOTABLE_PLACES_SCHEMA_VERSION)
-        return empty;
+      const state = await readIndexState(ctx.db, callerSignal);
+      if (!state.ready) return empty;
       const proximity = query.proximity;
       const key = [
         "notable-places-v2-contributors",
@@ -242,8 +264,7 @@ export function createNotablePlacesSuggestionProvider(
         proximity?.map((value) => Math.round(value * 10) / 10).join(",") ?? "none",
         query.limit,
       ].join(":");
-      return ctx.cache.withCache(key, 86_400, async () => {
-        signal.throwIfAborted();
+      const load = async (signal: AbortSignal): Promise<SearchSuggestionProviderResult> => {
         const rows = await ctx.db?.execute<SearchRow[]>(
           SEARCH_SQL,
           [normalized, query.limit, query.lang, proximity?.[0] ?? null, proximity?.[1] ?? null],
@@ -272,7 +293,8 @@ export function createNotablePlacesSuggestionProvider(
           attributions: suggestions.length > 0 ? [WIKIDATA_ATTRIBUTION] : [],
           freshnessSeconds: 86_400,
         };
-      });
+      };
+      return ctx.cache.withCache(key, 86_400, load, callerSignal);
     },
   };
 }

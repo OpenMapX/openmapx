@@ -15,6 +15,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { transitionFor } from "@/integration-api/runtime/theme";
+import { useEmailText } from "@/lib/accountEmail";
 import {
   type AdminNavigationAccess,
   adminDestinationForPath,
@@ -58,6 +59,7 @@ function useBreadcrumbs(access: AdminNavigationAccess) {
 
 export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: AdminTopBarProps) {
   const ta = useTranslations("adminShared");
+  const emailText = useEmailText();
   const pathname = usePathname();
   const breadcrumbs = useBreadcrumbs({ role: user.role, selfHosted });
   const avatarSrc = user.image ? proxyImageUrl(user.image) : undefined;
@@ -170,7 +172,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
           </IconButton>
         </Tooltip>
 
-        <Tooltip title={ta("nameEmail", { name: user.name, email: user.email })}>
+        <Tooltip title={ta("nameEmail", { name: user.name, email: emailText(user.email) })}>
           <Avatar
             src={avatarSrc}
             alt={user.name}

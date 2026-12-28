@@ -1,5 +1,6 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
 import {
+  createFakePhone,
   driveStraightRoute,
   type ForegroundHarness,
   groundStartPackage,
@@ -107,6 +108,23 @@ describe("coasting through a gap in location delivery", () => {
     expect(after.revision).toBe(before.revision);
     expect(after.payload.coasting).toBe(false);
   });
+
+  it.each(["ios", "android"] as const)(
+    "keeps the position where the user stands still on %s",
+    async (os) => {
+      harness = await startForegroundHarness({ phone: createFakePhone({ os }) });
+      await harness.start(groundStartPackage());
+      await driveStraightRoute(harness, 0, 12);
+      const stopped = await ground();
+
+      await harness.standStill(straightRoutePoint(11), 60_000);
+
+      const waiting = await ground();
+      expect(waiting.payload.coasting).toBe(false);
+      expect(along(waiting)).toBeCloseTo(along(stopped), 0);
+      expect(coastedSnapshots()).toBe(0);
+    },
+  );
 
   it("does not coast while the app is out of sight", async () => {
     harness = await startForegroundHarness();

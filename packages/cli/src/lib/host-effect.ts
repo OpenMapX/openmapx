@@ -179,7 +179,7 @@ export async function withHostTargets<T>(
   },
   run: () => Promise<T>,
 ): Promise<T> {
-  const targets = input.targets === "all" ? await registeredServiceIds() : input.targets;
+  const targets = input.targets === "all" ? await allServiceIds() : input.targets;
   const leases = agentStoreLeases(input.infraDir ?? repoPaths().infraDir, "host-cli");
   const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000, input.releaseUpdateId);
   const { owner } = root;
@@ -350,14 +350,27 @@ export async function recoverServiceLease(
   await settleHostRoot(leases, leaseId, owner, lease.ownerKind, "contained", true);
 }
 
-/** Every registered service, for effects that may touch any container. */
-export async function registeredServiceIds(): Promise<string[]> {
+async function loadedRegistry() {
   const registry = new services.ServiceRegistry({ rootDir: repoPaths().root });
   await registry.load();
-  return registry
+  return registry;
+}
+
+/** Every registered service, for effects that may touch any container. */
+export async function registeredServiceIds(): Promise<string[]> {
+  return (await loadedRegistry())
     .list()
     .map((service) => service.manifest.id)
     .sort();
+}
+
+/** Every installed service: also those this release cannot run, whose data stays and can be restored. */
+async function allServiceIds(): Promise<string[]> {
+  const registry = await loadedRegistry();
+  return [
+    ...registry.list().map((service) => service.manifest.id),
+    ...registry.retiredServiceIds(),
+  ];
 }
 
 /**

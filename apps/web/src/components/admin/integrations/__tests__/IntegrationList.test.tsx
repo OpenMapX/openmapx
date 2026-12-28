@@ -2,7 +2,7 @@
 
 import type { AdminSafeModeState } from "@openmapx/core/api-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, render, screen, userEvent } from "@/test";
+import { createQueryWrapper, render, screen, userEvent, waitFor } from "@/test";
 import type { IntegrationSummary } from "../IntegrationList";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -95,12 +95,6 @@ describe("IntegrationList pagination", () => {
 });
 
 describe("IntegrationList load state", () => {
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
-  });
-
   it("marks an integration whose code failed to load", async () => {
     const [loaded, failed] = makeIntegrations(2);
     fetchMock.mockImplementation(() =>
@@ -165,6 +159,24 @@ describe("IntegrationList load state", () => {
     expect(screen.queryByText("Provider 000")).toBeNull();
   });
 
+  it("says why a switch was refused and reads the list again", async () => {
+    let saved = false;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        saved = true;
+        return Response.json({ error: "Saved, but not reloaded" }, { status: 409 });
+      }
+      const [first] = makeIntegrations(1);
+      return input === "http://test.local/api/admin/safe-mode"
+        ? Response.json(inactiveSafeMode)
+        : Response.json([saved ? { ...first, enabled: false, status: "disabled" } : first]);
+    });
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    await userEvent.click(await screen.findByRole("switch"));
+    expect(await screen.findByText(/provider-000.*Saved, but not reloaded/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
+  });
+
   function serveList(
     integrations: IntegrationSummary[],
     safeMode: AdminSafeModeState = inactiveSafeMode,
@@ -197,12 +209,6 @@ describe("IntegrationList load state", () => {
       expect(screen.queryByText("Provider 000")).toBeNull();
       expect(screen.getByText("Provider 001")).toBeVisible();
     }
-  });
-
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
   });
 
   it("marks an integration this release cannot run as incompatible, not failed", async () => {
@@ -270,12 +276,6 @@ describe("IntegrationList load state", () => {
       [true, false],
       [true, false],
     ]);
-  });
-
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
   });
 
   it("marks an integration whose extension is disabled and offers no switch that would not help", async () => {

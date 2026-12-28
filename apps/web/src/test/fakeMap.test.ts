@@ -1,5 +1,4 @@
 import { nth } from "@openmapx/integration-framework/testing/nth";
-import { Evented } from "maplibre-gl";
 import { describe, expect, it } from "vitest";
 import { createFakeMap } from "./fakeMap";
 
@@ -335,37 +334,12 @@ describe("camera recording", () => {
   });
 });
 
-// Run the same observable contract against the installed implementation and our
-// shared fake. Literal expectations keep upstream drift visible.
-class RealEvented extends Evented {}
+describe("fake map events", () => {
+  function create() {
+    const fake = createFakeMap();
+    return { map: fake.map, emit: () => fake.emit("idle") };
+  }
 
-interface EventHarness {
-  map: {
-    on(event: "idle", listener: () => void): { unsubscribe(): void };
-    once(event: "idle", listener: () => void): unknown;
-    off(event: "idle", listener: () => void): unknown;
-  };
-  emit(): void;
-}
-
-const eventHarnesses: Array<{ name: string; create(): EventHarness }> = [
-  {
-    name: "installed MapLibre Evented",
-    create: () => {
-      const map = new RealEvented();
-      return { map, emit: () => map.fire("idle") };
-    },
-  },
-  {
-    name: "fake map Evented",
-    create: () => {
-      const fake = createFakeMap();
-      return { map: fake.map, emit: () => fake.emit("idle") };
-    },
-  },
-];
-
-describe.each(eventHarnesses)("$name", ({ create }) => {
   it("calls a one-time listener only once across repeated emissions", () => {
     const { map, emit } = create();
     let calls = 0;

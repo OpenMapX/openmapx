@@ -149,7 +149,7 @@ async function exercise() {
           const target = registry.get("traefik");
           if (!target) throw Error("Missing backup target");
           target.extension = { id, approvedGrants: [] };
-          return prepareExtensionBackup(record, registry);
+          return prepareExtensionBackup(record, registry, []);
         }
         // The parent pins the child transaction before the store renames its tree.
         const { store, artifact, sha256 } = await artifactFor(child);

@@ -20,10 +20,6 @@ type LegInput = NonNullable<TripInput["legs"]>[number];
 /** A leg mapped as a trip of its own. */
 const mapLeg = (leg: LegInput) => mapTrip({ legs: [leg] })?.legs[0] ?? null;
 
-function mockOk(data: unknown) {
-  return data;
-}
-
 const at = (time: string, latitude = 50.9, longitude = 6.9) => ({
   time,
   position: { latitude, longitude },
@@ -356,30 +352,28 @@ describe("planJourney", () => {
   });
 
   it("posts a routing request and maps the first trip's endpoints into a plan", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        trips: [
-          {
-            legs: [
-              {
-                type: "JOURNEY",
-                departure: {
-                  name: "Köln Hbf",
-                  time: "2026-03-10T10:00:00Z",
-                  position: { latitude: 50.9, longitude: 6.9 },
-                },
-                arrival: {
-                  name: "Frankfurt Hbf",
-                  time: "2026-03-10T11:00:00Z",
-                  position: { latitude: 50.1, longitude: 8.6 },
-                },
-                transport: { category: "HIGH_SPEED_TRAIN", line: "ICE 521" },
+    mockFetch.mockResolvedValueOnce({
+      trips: [
+        {
+          legs: [
+            {
+              type: "JOURNEY",
+              departure: {
+                name: "Köln Hbf",
+                time: "2026-03-10T10:00:00Z",
+                position: { latitude: 50.9, longitude: 6.9 },
               },
-            ],
-          },
-        ],
-      }),
-    );
+              arrival: {
+                name: "Frankfurt Hbf",
+                time: "2026-03-10T11:00:00Z",
+                position: { latitude: 50.1, longitude: 8.6 },
+              },
+              transport: { category: "HIGH_SPEED_TRAIN", line: "ICE 521" },
+            },
+          ],
+        },
+      ],
+    });
 
     const plan = await planJourney(risClient, 50.9, 6.9, 50.1, 8.6, "2026-03-10", "10:00");
 
@@ -398,16 +392,14 @@ describe("planJourney", () => {
       arrival: at("2026-03-10T11:00:00Z", 50.1, 8.6),
       transport: { category: "HIGH_SPEED_TRAIN", line: "ICE 521" },
     });
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        trips: [
-          { legs: [leg({ name: "Untimed", ...at("", 50.9, 6.9) })] },
-          {
-            legs: [leg({ name: "Köln Hbf", evaNumber: "8000207", time: "2026-03-10T10:05:00Z" })],
-          },
-        ],
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      trips: [
+        { legs: [leg({ name: "Untimed", ...at("", 50.9, 6.9) })] },
+        {
+          legs: [leg({ name: "Köln Hbf", evaNumber: "8000207", time: "2026-03-10T10:05:00Z" })],
+        },
+      ],
+    });
 
     const plan = await planJourney(risClient, 50.94, 6.96, 50.1, 8.6, "2026-03-10", "10:00");
 
@@ -422,7 +414,7 @@ describe("planJourney", () => {
   });
 
   it("returns null when the routing response has no trips", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ trips: [] }));
+    mockFetch.mockResolvedValueOnce({ trips: [] });
     expect(await planJourney(risClient, 50, 6, 51, 7, "2026-03-10", "10:00")).toBeNull();
   });
 });

@@ -269,4 +269,20 @@ describe("managed OAuth provider policy", () => {
       expect(["http:", "https:"]).toContain(new URL(origin).protocol);
     }
   });
+
+  it.each([
+    ["42@osm.invalid", 0],
+    ["person@example.test", 1],
+  ])("sends %s %i confirmation mails after a sign-up", async (email, count) => {
+    const { auth } = await import("./auth");
+    const mail = await import("./utils/email");
+    const send = vi.spyOn(mail, "sendAuthMail").mockResolvedValue();
+    const { user } = policyIdentity("member", "user");
+    await auth.options.emailVerification?.sendVerificationEmail?.(
+      { user: { ...user, email }, url: "https://maps.example.test/confirm", token: "fixture" },
+      undefined,
+    );
+    expect(send).toHaveBeenCalledTimes(count);
+    send.mockRestore();
+  });
 });

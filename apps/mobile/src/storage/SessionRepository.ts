@@ -1,4 +1,14 @@
 import type { MobileNavigationSession, MobileTerminalAck } from "@openmapx/core/navigation";
+import {
+  type CommitResult,
+  type NavigationSessionStore,
+  type ScheduledAlertInput,
+  type ScheduledAlertStore,
+  type SessionEffect,
+  type SessionMutation,
+  sessionEndEffects,
+  TERMINAL_SESSION_STATUSES,
+} from "@openmapx/navigation-session";
 import type { Database } from "./database";
 import {
   encodeSessionState,
@@ -24,6 +34,7 @@ import {
   INSERT_START_PACKAGE,
   SELECT_ACTIVE,
   SELECT_ACTIVE_IDENTITY,
+  SELECT_DATA_VERSION,
   SELECT_DIAGNOSTICS,
   SELECT_PROCESSED_COMMAND,
   SELECT_QUARANTINE,
@@ -37,55 +48,10 @@ import {
 } from "./sql";
 
 /**
- * The single writer of native session authority.
- *
- * Two rules give everything above it its guarantees:
- *
- *  - **Compare and swap.** Every mutation names the revision it was computed
- *    from. A command derived from stale state loses instead of overwriting newer
- *    progress, which is what makes a late web command and a concurrent location
- *    callback safe to race.
- *  - **Persist before effects.** A mutation returns typed post-commit intents;
- *    it never speaks, notifies or publishes. If the process dies between commit
- *    and effect, a prompt is lost rather than repeated.
+ * The app's trip store, in SQLite: a trip survives its process, and the
+ * background task works on the same row. `NavigationSessionStore` states the
+ * rules every store keeps.
  */
-
-/**
- * Post-commit intents. Data only — a serialised closure could not survive the
- * process recreation these records exist to tolerate.
- */
-export type SessionEffect =
-  | { kind: "reconcile-surface" }
-  | { kind: "start-location"; permissionMode: "background" | "foreground-only" }
-  | { kind: "stop-location" }
-  | { kind: "update-location-profile"; profile: string }
-  | { kind: "speak"; cueId: string; text: string; locale: "en" | "de" }
-  | { kind: "stop-audio" }
-  | { kind: "reconcile-alerts"; sessionId: string }
-  | { kind: "cancel-session-alerts"; sessionId: string }
-  | { kind: "publish-snapshot"; immediate: boolean }
-  | { kind: "request-reroute"; requestId: string }
-  /** Fetch voice references for the route with this fingerprint. */
-  | { kind: "request-references"; requestId: string }
-  | { kind: "request-transit-refresh"; requestId: string };
-
-interface ScheduledAlertInput {
-  alertId: string;
-  legIndex: number;
-  triggerAtMs: number;
-}
-
-export interface RepositoryMutation {
-  session: MobileNavigationSession;
-  effects?: SessionEffect[];
-}
-
-export type CommitFailure =
-  "revision-conflict" | "no-active-session" | "session-active" | "corrupt-session";
-
-export type CommitResult =
-  | { ok: true; session: MobileNavigationSession; effects: SessionEffect[] }
-  | { ok: false; code: CommitFailure };
 
 export interface QuarantineRecord {
   quarantinedAtMs: number;
@@ -108,11 +74,11 @@ export const MAX_PROCESSED_COMMANDS = 1_024;
 export const PROCESSED_COMMAND_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_DIAGNOSTIC_ROWS = 5_000;
 export const MAX_DIAGNOSTIC_BYTES = 1024 * 1024;
+/** Must match the per-row fixed overhead summed in `DIAGNOSTIC_USAGE`. */
+const DIAGNOSTIC_ROW_OVERHEAD_BYTES = 32;
 export const MAX_QUARANTINE_RECORDS = 3;
 /** A quarantine reason is a short code; anything longer risks carrying content. */
 const MAX_QUARANTINE_REASON_LENGTH = 64;
-
-const TERMINAL_STATUSES = new Set(["arrived", "stopped", "expired", "error"]);
 
 interface ActiveIdentityRow {
   session_id: string;
@@ -124,9 +90,26 @@ interface ActiveRow extends StoredSession {
   session_id: string;
 }
 
-export class SessionRepository {
+interface DiagnosticUsageCache {
+  rows: number;
+  bytes: number;
+  lastId: number;
+  dataVersion: number | null;
+}
+
+export class SessionRepository implements NavigationSessionStore, ScheduledAlertStore {
   /** Skips re-reading and re-validating what is unchanged since the last read. */
   private readonly parseMemo = new SessionParseMemo();
+  /**
+   * Tracks `diagnostic_events` usage across consecutive writes so steady-state
+   * inserts stay O(1) instead of scanning the full ring on every write.
+   *
+   * Any concurrent insert from another repository or connection advances the
+   * `AUTOINCREMENT` sequence past `lastId + 1` or increments `PRAGMA data_version`,
+   * triggering a full resync. Crossing a ceiling also re-reads exact SQLite
+   * usage before deleting so an unseen clear or delete never trims early.
+   */
+  private diagnosticUsage: DiagnosticUsageCache | null = null;
 
   constructor(
     private readonly database: Database,
@@ -224,7 +207,7 @@ export class SessionRepository {
       const existing = await this.readActive(tx);
       if (existing) {
         const { sessionId, parsed } = existing;
-        if (parsed.ok && !TERMINAL_STATUSES.has(parsed.session.status)) {
+        if (parsed.ok && !TERMINAL_SESSION_STATUSES.has(parsed.session.status)) {
           result = { ok: false, code: "session-active" };
           return;
         }
@@ -265,7 +248,7 @@ export class SessionRepository {
         )
           return;
         if (previous) {
-          if (!TERMINAL_STATUSES.has(previous.status)) {
+          if (!TERMINAL_SESSION_STATUSES.has(previous.status)) {
             await tx.runAsync(UPSERT_TERMINAL_ACK, [
               this.instance,
               previous.sessionId,
@@ -301,7 +284,7 @@ export class SessionRepository {
   async compareAndSwap(
     sessionId: string,
     expectedRevision: number,
-    mutate: (current: MobileNavigationSession) => RepositoryMutation,
+    mutate: (current: MobileNavigationSession) => SessionMutation,
   ): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "no-active-session" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
@@ -376,15 +359,7 @@ export class SessionRepository {
 
     return {
       ack,
-      effects: ack
-        ? [
-            { kind: "stop-location" },
-            { kind: "stop-audio" },
-            { kind: "cancel-session-alerts", sessionId },
-            { kind: "reconcile-surface" },
-            { kind: "publish-snapshot", immediate: true },
-          ]
-        : [],
+      effects: ack ? sessionEndEffects(sessionId) : [],
     };
   }
 
@@ -486,20 +461,50 @@ export class SessionRepository {
     fields: Record<string, unknown>,
     nowMs: number,
   ): Promise<void> {
-    await this.database.withExclusiveTransactionAsync(async (tx) => {
-      await tx.runAsync(INSERT_DIAGNOSTIC, [nowMs, type, JSON.stringify(fields)]);
-      let usage = await readDiagnosticUsage(tx);
-      while (usage.rows > MAX_DIAGNOSTIC_ROWS || usage.bytes > MAX_DIAGNOSTIC_BYTES) {
-        // Trim proportionally rather than one row at a time, so a burst of large
-        // rows does not turn into thousands of delete statements.
-        const excessRows = Math.max(0, usage.rows - MAX_DIAGNOSTIC_ROWS);
-        const trim = Math.min(usage.rows, Math.max(1, excessRows, Math.ceil(usage.rows * 0.1)));
-        await tx.runAsync(DELETE_OLDEST_DIAGNOSTICS, [trim]);
-        const next = await readDiagnosticUsage(tx);
-        if (next.rows === usage.rows) break;
-        usage = next;
-      }
-    });
+    const fieldsJson = JSON.stringify(fields);
+    const entryBytes =
+      sqliteTextLength(fieldsJson) + sqliteTextLength(type) + DIAGNOSTIC_ROW_OVERHEAD_BYTES;
+
+    try {
+      await this.database.withExclusiveTransactionAsync(async (tx) => {
+        const inserted = await tx.runAsync(INSERT_DIAGNOSTIC, [nowMs, type, fieldsJson]);
+        const lastId = inserted.lastInsertRowId;
+        const dataVersion = await readDataVersion(tx);
+        const cached = this.diagnosticUsage;
+        const cacheHit =
+          cached !== null &&
+          lastId > 0 &&
+          lastId === cached.lastId + 1 &&
+          cached.dataVersion === dataVersion;
+
+        let usage = cacheHit
+          ? { rows: cached.rows + 1, bytes: cached.bytes + entryBytes }
+          : await readDiagnosticUsage(tx);
+
+        if (cacheHit && (usage.rows > MAX_DIAGNOSTIC_ROWS || usage.bytes > MAX_DIAGNOSTIC_BYTES)) {
+          // Verify exact SQLite totals before deleting so an unseen delete on
+          // the same connection cannot trigger a premature trim.
+          usage = await readDiagnosticUsage(tx);
+        }
+
+        while (usage.rows > MAX_DIAGNOSTIC_ROWS || usage.bytes > MAX_DIAGNOSTIC_BYTES) {
+          // Trim proportionally rather than one row at a time, so a burst of large
+          // rows does not turn into thousands of delete statements.
+          const excessRows = Math.max(0, usage.rows - MAX_DIAGNOSTIC_ROWS);
+          const trim = Math.min(usage.rows, Math.max(1, excessRows, Math.ceil(usage.rows * 0.1)));
+          await tx.runAsync(DELETE_OLDEST_DIAGNOSTICS, [trim]);
+          const next = await readDiagnosticUsage(tx);
+          if (next.rows === usage.rows) break;
+          usage = next;
+        }
+
+        this.diagnosticUsage =
+          lastId > 0 ? { rows: usage.rows, bytes: usage.bytes, lastId, dataVersion } : null;
+      });
+    } catch (error) {
+      this.diagnosticUsage = null;
+      throw error;
+    }
   }
 
   async listDiagnostics(): Promise<DiagnosticRow[]> {
@@ -531,7 +536,12 @@ export class SessionRepository {
   }
 
   async clearDiagnostics(): Promise<void> {
-    await this.database.runAsync(DELETE_ALL_DIAGNOSTICS);
+    this.diagnosticUsage = null;
+    try {
+      await this.database.runAsync(DELETE_ALL_DIAGNOSTICS);
+    } finally {
+      this.diagnosticUsage = null;
+    }
   }
 
   /* ---------------------------------------------------------- quarantine --- */
@@ -643,4 +653,30 @@ async function deleteSessionRows(tx: Database, instance: string, sessionId: stri
 async function readDiagnosticUsage(tx: Database): Promise<{ rows: number; bytes: number }> {
   const row = await tx.getFirstAsync<{ rows_used: number; bytes_used: number }>(DIAGNOSTIC_USAGE);
   return { rows: row?.rows_used ?? 0, bytes: row?.bytes_used ?? 0 };
+}
+
+async function readDataVersion(tx: Database): Promise<number | null> {
+  try {
+    const row = await tx.getFirstAsync<{ data_version: number }>(SELECT_DATA_VERSION);
+    return typeof row?.data_version === "number" ? row.data_version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mirrors SQLite `LENGTH(text)`: Unicode code points prior to the first NUL.
+ */
+function sqliteTextLength(text: string): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code === 0) break;
+    if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+    }
+    count += 1;
+  }
+  return count;
 }

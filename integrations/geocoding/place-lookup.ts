@@ -10,7 +10,6 @@ import {
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors, withContributors } from "@openmapx/mobility-core/contributors";
 import { LRUCache } from "lru-cache";
-import { boundaryExtent } from "./boundary-extent.js";
 import { buildOsmFilterLookupQuery } from "./place-lookup-query.js";
 /**
  * Nominatim place detail lookups.
@@ -28,6 +27,7 @@ import {
   contactsFromOsmTags,
   coordinateId,
   createPlace,
+  geoJsonBBox,
   haversineMeters,
   type OsmFilter,
   type OsmIdentity,
@@ -448,8 +448,8 @@ interface NominatimBoundaryResult {
 
 /**
  * Fetch the administrative-boundary outline for an OSM element via Nominatim
- * `/lookup?polygon_geojson=1`. Returns the boundary polygon plus the extent to
- * show for it, or null when the element has no area geometry (e.g. a point/way
+ * `/lookup?polygon_geojson=1`. Returns the boundary polygon and its full
+ * geographic extent, or null when the element has no area geometry (e.g. a point/way
  * that isn't a boundary, or Nominatim is unreachable).
  *
  * `polygon_threshold` applies a small Douglas-Peucker
@@ -493,7 +493,7 @@ export async function fetchOsmBoundary(
 
     return {
       boundary,
-      boundingBox: boundaryExtent(boundary),
+      boundingBox: geoJsonBBox(boundary) ?? undefined,
       contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
     };
   } catch (error) {

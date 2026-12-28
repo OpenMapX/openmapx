@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { services as coreServices } from "@openmapx/core/server";
@@ -19,6 +19,34 @@ export function copyFormatOneFixture(backupsRoot: string, name: string): string 
 }
 
 type Fields = Record<string, unknown>;
+
+/** Writes a complete scheduled backup of the instance, which this release restores in full. */
+export function writeScheduledBackup(
+  infraDir: string,
+  name: string,
+  changes: Fields = {},
+): coreServices.BackupManifest {
+  const directory = join(infraDir, "backups", name);
+  mkdirSync(directory, { mode: 0o700 });
+  const manifest = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8"));
+  for (const member of manifest.components) {
+    member.sizeBytes = 1;
+    writeFileSync(join(directory, member.file), "x", { mode: 0o600 });
+  }
+  Object.assign(
+    manifest,
+    {
+      name,
+      instanceId: coreServices.readInstanceId(infraDir),
+      keys: coreServices.readBackupKeyFingerprints(infraDir),
+      labels: { "openmapx.purpose": "scheduled" },
+      databaseMigration: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
+    },
+    changes,
+  );
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), { mode: 0o400 });
+  return coreServices.parseBackupManifest(manifest, "fixture");
+}
 
 function isFields(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);

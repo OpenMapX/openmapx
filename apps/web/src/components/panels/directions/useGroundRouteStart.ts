@@ -10,8 +10,8 @@ import {
 import { useLocale } from "next-intl";
 import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
-import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
-import { groundRouteOptions } from "@/lib/navigation/groundTripPlan";
+import { groundRouteOptions } from "@/lib/navigation/trip/groundTripPlan";
+import { type StartFailure, useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import { placedCoordinates } from "./directionsRequests";
 
@@ -75,7 +75,7 @@ export interface UseGroundRouteStartParams {
 
 /**
  * Shared ground-navigation start flow for route cards, multi-stop summaries,
- * and route details views (browser and installed-app authority).
+ * and route details views.
  */
 export function useGroundRouteStart({
   route,

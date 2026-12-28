@@ -17,10 +17,11 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
-import { calendarDateInTimeZone, TimelineDayHeader } from "./TimelineDayHeader";
+import { TimelineDayHeader } from "./TimelineDayHeader";
 import { TimelineEntryList } from "./TimelineEntryList";
 import { TimelineSummary } from "./TimelineSummary";
-import { useCloseTimelineWhenSignedOut, useDefaultTimelineDate } from "./useTimelinePanelSync";
+import { useTimelineDate } from "./useTimelineDate";
+import { useCloseTimelineWhenSignedOut } from "./useTimelinePanelSync";
 
 function stableErrorKey(error: PersonalTimelineApiError | null): string {
   switch (error?.code) {
@@ -85,17 +86,13 @@ function ConnectedTimeline({
 }) {
   const t = useTranslations("timeline");
   const tc = useTranslations("common");
-  const selectedDate = usePersonalTimelineStore((state) => state.selectedDate);
   const setSelectedDate = usePersonalTimelineStore((state) => state.setSelectedDate);
 
   const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const today = calendarDateInTimeZone(new Date(), connection.timeZone);
-  const effectiveDate = selectedDate ?? today;
+  const { date: effectiveDate, today } = useTimelineDate(connection.timeZone);
   const future = effectiveDate > today;
   const canRead = connection.status !== "invalid" && !future;
-  const dayQuery = usePersonalTimelineDay(ownerId, effectiveDate, canRead);
-
-  useDefaultTimelineDate(selectedDate, today, setSelectedDate);
+  const dayQuery = usePersonalTimelineDay(ownerId, effectiveDate, connection.timeZone, canRead);
 
   return (
     <>

@@ -75,20 +75,20 @@ describe("formatShortcut", () => {
   });
 });
 
-describe("matchChord", () => {
-  function evt(
-    key: string,
-    opts: Partial<{ ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }> = {},
-  ): KeyEventLike {
-    return {
-      key,
-      ctrlKey: opts.ctrl ?? false,
-      metaKey: opts.meta ?? false,
-      shiftKey: opts.shift ?? false,
-      altKey: opts.alt ?? false,
-    };
-  }
+function evt(
+  key: string,
+  opts: Partial<{ ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }> = {},
+): KeyEventLike {
+  return {
+    key,
+    ctrlKey: opts.ctrl ?? false,
+    metaKey: opts.meta ?? false,
+    shiftKey: opts.shift ?? false,
+    altKey: opts.alt ?? false,
+  };
+}
 
+describe("matchChord", () => {
   const target: KeyChord = { key: "k", ctrl: true };
 
   it("matches Ctrl+K on non-mac", () => {
@@ -119,19 +119,6 @@ describe("matchChord", () => {
 });
 
 describe("matchSequence", () => {
-  function evt(
-    key: string,
-    opts: Partial<{ ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }> = {},
-  ): KeyEventLike {
-    return {
-      key,
-      ctrlKey: opts.ctrl ?? false,
-      metaKey: opts.meta ?? false,
-      shiftKey: opts.shift ?? false,
-      altKey: opts.alt ?? false,
-    };
-  }
-
   it("matches shifted punctuation by the produced key", () => {
     const result = matchSequence([], evt("?", { shift: true }), [parseShortcut("?")], "mac");
     expect(result.kind).toBe("match");

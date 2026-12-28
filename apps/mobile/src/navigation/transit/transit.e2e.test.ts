@@ -1,27 +1,25 @@
+import type { TransitMobileSession } from "@openmapx/core/navigation";
 import {
-  MOBILE_PROTOCOL_MAX,
-  type TransitMobileSession,
-  type WebToNativeMessage,
-} from "@openmapx/core/navigation";
-import type { RawLocation } from "../../location/sanitiseFixes";
+  type CoordinatorDeps,
+  createProcessors,
+  EffectRunner,
+  NavigationCoordinator,
+  type RawLocation,
+  type TripCommand,
+} from "@openmapx/navigation-session";
+import { FIXTURE_TOKEN, transitStartPackageFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "../../storage/database";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
 import { nth } from "../../testing/nth";
-import { EffectRunner } from "../effects";
-import { type CoordinatorDeps, NavigationCoordinator } from "../NavigationCoordinator";
-import { ProcessorRegistry } from "../processor";
-import { createPublishPort } from "../snapshots/createPublishPort";
-import { TransitNavigationProcessor } from "./TransitNavigationProcessor";
-import { FIXTURE_TOKEN, transitStartPackageFixture } from "./testing/transitFixture";
 
 /**
  * A whole transit journey through the production boundaries.
  *
  * The real coordinator, the real repository over a real SQLite engine, the real
- * processor, effect runner and snapshot publisher. Only the outside world is
- * faked: the clock, the location stream, speech and the network.
+ * processor and effect runner. Only the outside world is faked: the clock, the
+ * location stream, the page, speech and the network.
  *
  * The failures this is here to catch are the ones that only appear when those
  * meet — a token spent twice, a leg that jumps backwards, an alert surviving a
@@ -43,7 +41,6 @@ interface Harness {
   database: Database;
   spoken: string[];
   driverEvents: string[];
-  sent: Array<{ type: string; payload: unknown }>;
   clock: { value: number };
   advance: (ms: number) => void;
   restart: () => Harness;
@@ -51,29 +48,13 @@ interface Harness {
 
 function build(
   database: Database,
-  carried: {
-    spoken: string[];
-    driverEvents: string[];
-    sent: Array<{ type: string; payload: unknown }>;
-  },
+  carried: { spoken: string[]; driverEvents: string[] },
   clock: { value: number },
 ): Harness {
   const repository = new SessionRepository(database, "https://openmapx.com");
-  const processors = new ProcessorRegistry();
-  processors.register(new TransitNavigationProcessor());
-
-  const publish = createPublishPort({
-    repository,
-    send: (type, payload) => {
-      carried.sent.push({ type, payload });
-      return true;
-    },
-    now: () => clock.value,
-  });
-
   const deps: CoordinatorDeps = {
     repository,
-    processors,
+    processors: createProcessors(),
     effects: new EffectRunner({
       driver: {
         start: async () => {
@@ -94,22 +75,22 @@ function build(
         stop: async () => undefined,
       },
       alerts: { reconcile: async () => undefined, cancelSession: async () => undefined },
-      publish: publish.port,
+      publish: { snapshot: async () => undefined },
       remote: {
         reroute: async () => undefined,
         transitRefresh: async () => undefined,
+        references: async () => undefined,
+        hazards: async () => undefined,
+        routeCheck: async () => undefined,
+        shareUpdate: async () => undefined,
+        endShare: async () => undefined,
       },
       diagnostics: { record: () => undefined },
     }),
-    bridge: {
-      send: (type, payload) => {
-        carried.sent.push({ type, payload });
-        return "sent";
-      },
-    },
+    page: { show: () => true, ended: () => undefined },
+    isVisible: () => true,
     permissions: {
       state: async () => "background",
-      isAppActive: () => true,
       requestForStart: async () => "background",
     },
     driver: { isRunning: async () => true },
@@ -124,7 +105,6 @@ function build(
     database,
     spoken: carried.spoken,
     driverEvents: carried.driverEvents,
-    sent: carried.sent,
     clock,
     advance: (ms) => {
       clock.value += ms;
@@ -137,26 +117,15 @@ async function harness(): Promise<Harness> {
   const database = openTestDatabase();
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
-  return build(database, { spoken: [], driverEvents: [], sent: [] }, { value: START });
+  return build(database, { spoken: [], driverEvents: [] }, { value: START });
 }
 
-let messageCounter = 0;
 function cmd(
-  type: WebToNativeMessage["type"],
+  type: TripCommand["type"],
   payload: unknown,
-  extra: { sessionId?: string; revision?: number; messageId?: string } = {},
-): WebToNativeMessage {
-  messageCounter += 1;
-  return {
-    protocolVersion: MOBILE_PROTOCOL_MAX,
-    type,
-    messageId: extra.messageId ?? `t-e2e-${messageCounter}`,
-    channelNonce: "nonce",
-    sentAtMs: START,
-    payload,
-    ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
-    ...(extra.revision === undefined ? {} : { revision: extra.revision }),
-  } as WebToNativeMessage;
+  about: { sessionId?: string; revision?: number } = {},
+): TripCommand {
+  return { type, payload, ...about } as TripCommand;
 }
 
 function locationAt(timestampMs: number, longitude = 8.68): RawLocation {
@@ -192,9 +161,7 @@ function journeyPackage() {
 
 async function begin(context: Harness) {
   await context.coordinator.dispatch(cmd("session.prepare", { startPackage: journeyPackage() }));
-  await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId: "journey-t1", revision: 1 }),
-  );
+  await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-t1" }));
 }
 
 /** Ticks the coordinator once a minute between two instants. */
@@ -213,7 +180,7 @@ async function riderAction(context: Harness, type: "board" | "alight") {
     cmd(
       "transit.action",
       {
-        actionId: type + ":confirmed",
+        actionId: `${type}:confirmed`,
         itineraryFingerprint: session.payload.startPackage.itineraryFingerprint,
         expectedPhase: session.payload.tickState.phase,
         type,
@@ -222,11 +189,11 @@ async function riderAction(context: Harness, type: "board" | "alight") {
       { sessionId: session.sessionId },
     ),
   );
-  expect(response?.type).toBe("snapshot.update");
+  expect(response.type).toBe("session.updated");
 }
 
 describe("transit navigation end to end", () => {
-  it("persists a moving journey across processor restarts, deduplicates its cues, and redacts published snapshots", async () => {
+  it("persists a moving journey across processor restarts, deduplicates its cues, and redacts the snapshot", async () => {
     let context = await harness();
     await begin(context);
     const initial = (await context.repository.loadActive(
@@ -271,21 +238,19 @@ describe("transit navigation end to end", () => {
       initial.payload.startPackage.itineraryFingerprint,
     );
     expect(context.driverEvents.filter((event) => event === "start")).toHaveLength(1);
-    context.sent.length = 0;
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
-    expect(context.sent).toHaveLength(1);
-    expect(context.sent[0]).toMatchObject({
+    const answer = await context.coordinator.dispatch(cmd("snapshot.request", {}));
+    expect(answer).toMatchObject({
       type: "snapshot.update",
       payload: {
         snapshot: {
           kind: "transit",
           sessionId: "journey-t1",
           revision: final.revision,
-          currentLegIndex: 2,
+          transitProgress: { currentLegIndex: 2 },
         },
       },
     });
-    expect(JSON.stringify(context.sent)).not.toContain(FIXTURE_TOKEN);
+    expect(JSON.stringify(answer)).not.toContain(FIXTURE_TOKEN);
   });
   it("starts one location stream and reports the session as active", async () => {
     const context = await harness();
@@ -344,7 +309,11 @@ describe("transit navigation end to end", () => {
       itinerary: { ...transitStartPackageFixture().itinerary, refreshToken: "tok_new_journey" },
     });
     await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: replacement }, { sessionId: "journey-t1" }),
+      cmd(
+        "session.replace",
+        { startPackage: replacement, replaces: journeyPackage().itineraryFingerprint },
+        { sessionId: "journey-t1" },
+      ),
     );
 
     const session = (await context.repository.loadActive(
@@ -355,6 +324,50 @@ describe("transit navigation end to end", () => {
     // Combining a new itinerary with an old capture set would describe a journey
     // that never existed.
     expect(session?.payload.tickState.currentLegIndex).toBe(0);
+  });
+
+  it("prompts for a first ride before any position, when a trip starts and when it is replaced", async () => {
+    const context = await harness();
+    // Underground: the trip begins at the platform and no fix arrives.
+    const fromPlatform = (fingerprint: string) => {
+      const full = journeyPackage();
+      return {
+        ...full,
+        itineraryFingerprint: fingerprint,
+        itinerary: { ...full.itinerary, legs: full.itinerary.legs.slice(1) },
+        captures: full.captures.map((capture) => ({ ...capture, legIndex: 0 })),
+      };
+    };
+    await context.coordinator.dispatch(
+      cmd("session.prepare", { startPackage: fromPlatform("it-first") }),
+    );
+    expect(context.spoken).toEqual([]);
+    const start = cmd("session.start", {}, { sessionId: "journey-t1" });
+    await context.coordinator.dispatch(start);
+    const first = `journey-t1:transit:it-first:boarding:0:${START}`;
+    expect(context.spoken).toEqual([first]);
+    const revision = async () => (await context.repository.loadActive(START))?.revision;
+    const started = await revision();
+    await context.coordinator.dispatch(start);
+    expect(await revision()).toBe(started);
+
+    const replaceWith = async (replaces: string, fingerprint: string) => {
+      context.advance(60_000);
+      await context.coordinator.dispatch(
+        cmd(
+          "session.replace",
+          { startPackage: fromPlatform(fingerprint), replaces },
+          { sessionId: "journey-t1" },
+        ),
+      );
+    };
+    await replaceWith("it-first", "it-second");
+    await replaceWith("it-second", "it-second");
+    expect(context.spoken).toEqual([
+      first,
+      `journey-t1:transit:it-second:boarding:0:${START + 60_000}`,
+      `journey-t1:transit:it-second:boarding:0:${START + 120_000}`,
+    ]);
   });
 
   it("stops the stream and leaves nothing location-bearing behind", async () => {
@@ -396,14 +409,12 @@ describe("transit navigation end to end", () => {
     const response = await context.coordinator.dispatch(
       cmd(
         "session.replace",
-        { startPackage: transitStartPackageFixture() },
-        {
-          sessionId: "journey-t1",
-        },
+        { startPackage: transitStartPackageFixture(), replaces: "it-fixture" },
+        { sessionId: "journey-t1" },
       ),
     );
 
-    expect(response?.type).toBe("native.error");
+    expect(response.type).toBe("native.error");
   });
 
   it("applies a settings change without disturbing the leg", async () => {
@@ -423,31 +434,5 @@ describe("transit navigation end to end", () => {
     )) as TransitMobileSession;
     expect(after.locale).toBe("de");
     expect(after.payload.tickState.currentLegIndex).toBe(before.payload.tickState.currentLegIndex);
-  });
-
-  it("answers a snapshot request from what was committed", async () => {
-    const context = await harness();
-    await begin(context);
-    await travel(context, START, RIDE_START);
-    context.sent.length = 0;
-
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
-
-    const session = (await context.repository.loadActive(
-      context.clock.value,
-    )) as TransitMobileSession;
-    expect(context.sent).toHaveLength(1);
-    expect(context.sent[0]).toMatchObject({
-      type: "snapshot.update",
-      payload: {
-        snapshot: {
-          kind: "transit",
-          sessionId: session.sessionId,
-          revision: session.revision,
-          currentLegIndex: session.payload.tickState.currentLegIndex,
-        },
-      },
-    });
-    expect(JSON.stringify(context.sent)).not.toContain(FIXTURE_TOKEN);
   });
 });

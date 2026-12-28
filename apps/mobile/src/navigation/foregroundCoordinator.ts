@@ -1,4 +1,4 @@
-import type { NavigationCoordinator } from "./NavigationCoordinator";
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
 
 /**
  * The coordinator the visible app composed, if this process has one.

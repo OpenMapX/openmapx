@@ -8,6 +8,7 @@ import {
 export interface DiscoveredAirQualityProvider {
   provider: AirQualityProvider;
   integrationId: string;
+  integrationVersion: string | undefined;
 }
 
 function providerLike(value: unknown): value is AirQualityProvider {
@@ -33,7 +34,11 @@ export function discoverAirQualityProviders(
       if (!providerLike(candidate)) continue;
       try {
         assertAirQualityProviderContract(candidate, sourceIds);
-        found.push({ provider: candidate, integrationId: integration.id });
+        found.push({
+          provider: candidate,
+          integrationId: integration.id,
+          integrationVersion: integration.manifest.version,
+        });
       } catch (error) {
         ctx.log.warn(
           `Skipping invalid air-quality provider registration from ${integration.id}: ${error instanceof Error ? error.message : "unknown contract error"}`,

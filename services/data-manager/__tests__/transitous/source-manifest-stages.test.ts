@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordFetchOutcomes } from "../../src/jobs/transitous/feed-state-writer.js";
 import * as fetchStage from "../../src/jobs/transitous/fetch.js";
 import * as fetchOperatorStage from "../../src/jobs/transitous/fetch-operator.js";
 import { runFetchPipeline } from "../../src/jobs/transitous/internal.js";
@@ -27,7 +28,11 @@ vi.mock("../../src/jobs/transitous/internal.js", async (importOriginal) => {
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/jobs/transitous/feed-state-writer.js")>();
-  return { ...actual, recordFetchOutcome: vi.fn(async () => undefined) };
+  return {
+    ...actual,
+    recordFetchOutcome: vi.fn(async () => undefined),
+    recordFetchOutcomes: vi.fn(async () => undefined),
+  };
 });
 
 interface Deferred {
@@ -150,7 +155,7 @@ describe("fetch stage manifest finalization", () => {
 
   it("does not finalize when the fetch reports failures", async () => {
     vi.mocked(runFetchPipeline).mockResolvedValue([
-      { id: "de_bvg", country: "de", url: "catalog", message: "download failed" },
+      { id: "de_bvg", region: "de", country: "de", url: "catalog", message: "download failed" },
     ]);
 
     const result = await fetchStage.run(makeCtx([feedWith("catalog")]));
@@ -224,12 +229,59 @@ describe("fetch-operator stage manifest finalization", () => {
 
   it("does not finalize when an acquisition failure was recorded", async () => {
     vi.mocked(runFetchPipeline).mockResolvedValue([
-      { id: "de_bvg", country: "de", url: "https://operator.example/gtfs", message: "boom" },
+      {
+        id: "de_bvg",
+        region: "de",
+        country: "de",
+        url: "https://operator.example/gtfs",
+        message: "boom",
+      },
     ]);
 
     const result = await fetchOperatorStage.run(makeCtx([feedWith("operator")]));
 
     expect(result.status).toBe("failed");
     expect(finalizeTransitSourceManifest).not.toHaveBeenCalled();
+  });
+});
+
+describe("recorded fetch outcomes", () => {
+  const regional = (id: string, origin: "catalog" | "operator"): FeedFileEntry => ({
+    id,
+    country: "us",
+    path: `feeds/${id}.json`,
+    url: "catalog",
+    // Both regions of the country have a feed of this name, so the ids are equal.
+    activeScheduleSources: [
+      {
+        id: "us_bus",
+        sourceId: `${origin}:${id}:bus`,
+        region: id,
+        name: "bus",
+        format: "gtfs",
+        origin,
+      },
+    ],
+  });
+
+  it.each([
+    ["catalog", fetchStage],
+    ["operator", fetchOperatorStage],
+  ] as const)("fail only in the region that failed (%s)", async (origin, stage) => {
+    vi.mocked(runFetchPipeline).mockResolvedValue([
+      { id: "us_bus", region: "us-ca", country: "us", url: "https://a.example", message: "boom" },
+    ]);
+    vi.mocked(recordFetchOutcomes).mockClear();
+
+    await stage.run(makeCtx([regional("us-ca", origin), regional("us-ny", origin)]));
+
+    expect(vi.mocked(recordFetchOutcomes).mock.calls).toEqual([
+      [
+        [
+          { region: "us-ca", name: "bus", ok: false },
+          { region: "us-ny", name: "bus", ok: true },
+        ],
+      ],
+    ]);
   });
 });

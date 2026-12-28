@@ -7,7 +7,7 @@
   {
     "id": "poi-preset",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"brand\"][\"name\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-preset-list",
@@ -17,12 +17,12 @@
   {
     "id": "poi-text",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[aàáâãäåāăąạảấầẩẫậắằẳẵặ][rŕŗř][aàáâãäåāăąạảấầẩẫậắằẳẵặ][lĺļľł]\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-text-punctuation",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"[nñńņň][eèéêëēĕėęěẹẻẽếềểễệ][uùúûüũūŭůűųưụủứừửữự]([sśŝşšș][sśŝşšș]|ß) \\\\([hĥ]bf\\\\.\\\\)\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-attributes",
@@ -70,9 +70,14 @@
     "ql": "[out:json][timeout:25][bbox:-90,-180,90,180];relation(id:899188)[\"route\"];out body geom;way(r);out body;"
   },
   {
+    "id": "nautical-harbours",
+    "caller": "integrations/overlay-nautical/index.ts",
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"leisure\"=\"marina\"](51.16,6.6,51.24,6.8);\n  nwr[\"harbour\"=\"yes\"](51.16,6.6,51.24,6.8);\n  nwr[\"industrial\"=\"port\"](51.16,6.6,51.24,6.8);\n  nwr[\"seamark:type\"~\"^(harbour|anchorage)$\"](51.16,6.6,51.24,6.8);\n);\nout center;"
+  },
+  {
     "id": "nautical",
     "caller": "integrations/overlay-nautical/index.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"seamark:type\"=\"small_craft_facility\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"berth\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"mooring\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"bunker_station\"](around:500,51.2,6.7);\n  node[\"amenity\"=\"fuel\"][\"seamark:type\"](around:500,51.2,6.7);\n);\nout body;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"leisure\"=\"marina\"](around:500,51.2,6.7);\n  nwr[\"harbour\"=\"yes\"](around:500,51.2,6.7);\n  nwr[\"industrial\"=\"port\"](around:500,51.2,6.7);\n  nwr[\"seamark:type\"~\"^(harbour|anchorage)$\"](around:500,51.2,6.7);\n  nwr[\"seamark:type\"~\"^(small_craft_facility|bunker_station)$\"](around:500,51.2,6.7);\n  nwr[\"leisure\"=\"slipway\"](around:500,51.2,6.7);\n  nwr[\"mooring\"=\"guest\"](around:500,51.2,6.7);\n  nwr[\"waterway\"~\"^(fuel|boatyard|sanitary_dump_station)$\"](around:500,51.2,6.7);\n  nwr[\"shop\"~\"boat|ship_chandler\"](around:500,51.2,6.7);\n  nwr[\"craft\"~\"boatbuilder|sailmaker\"](around:500,51.2,6.7);\n);\nout center tags;"
   },
   {
     "id": "neighborhoods",

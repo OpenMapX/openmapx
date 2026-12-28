@@ -39,6 +39,7 @@ import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import { appliesBetween, mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
+import { motisPlatform, motisTrack } from "@openmapx/mobility-core/motis-platform";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
 import type {
   Departure,
@@ -50,7 +51,6 @@ import type {
   TransitLegAlternative,
   TransitRentalInfo,
   TransitRoute,
-  TransitStep,
   TransitStop,
   TripFare,
   TripItinerary,
@@ -60,7 +60,7 @@ import type {
   VehicleJourneyStop,
 } from "@openmapx/mobility-core/transit";
 import { type AlternativeContext, alternativeReplacement } from "./alternative-itinerary.js";
-import { delfiTripIdentity, motisPlatform, quarantinedDelfiTrack } from "./delfi-platforms.js";
+import { delfiTripIdentity } from "./delfi-platforms.js";
 import { motisLegMode, uniqueModes } from "./mode-map.js";
 import { diversifyPlan, isRegional, type PlanQuery } from "./plan-diversity.js";
 import {
@@ -70,6 +70,7 @@ import {
   validateMotisLineReferenceEpoch,
   validateMotisRoutePatternEpoch,
 } from "./route-pattern-id.js";
+import { streetSteps } from "./street-steps.js";
 
 /**
  * The language asked for wherever a response is shown to people: boards, trips,
@@ -977,6 +978,30 @@ function mapRental(rental: Rental): TransitRentalInfo {
   };
 }
 
+/** The ride of an alternative, which comes with the walks to and from it. */
+function rideOf(chain: Leg[]): Leg | undefined {
+  return chain.find((l) => l.routeShortName || l.routeLongName || l.routeId) ?? chain[1];
+}
+
+/**
+ * A leg's usable alternatives, each ride once. A train that two feeds carry comes
+ * back as an alternative to itself, or twice, and one of them may lack a place.
+ */
+function distinctAlternatives(leg: Leg): Leg[][] {
+  const key = (ride: Leg) => {
+    const { name, trainNumber } = motisLineName(ride);
+    return [name, trainNumber, Date.parse(ride.startTime), Date.parse(ride.endTime)].join("|");
+  };
+  const seen = new Set([key(leg)]);
+  return (leg.alternatives ?? []).filter((chain) => {
+    const ride = rideOf(chain);
+    if (!ride?.startTime || !ride.endTime || !chain.every(legIsPlaceable)) return false;
+    if (seen.has(key(ride))) return false;
+    seen.add(key(ride));
+    return true;
+  });
+}
+
 /**
  * Map MOTIS leg alternatives (each a `[ingress, transit, egress]` leg chain) to
  * our compact alternative-departure shape by extracting the transit leg.
@@ -984,7 +1009,7 @@ function mapRental(rental: Rental): TransitRentalInfo {
 function mapAlternatives(instance: MotisInstance, alternatives: Leg[][]): TransitLegAlternative[] {
   const out: TransitLegAlternative[] = [];
   for (const chain of alternatives) {
-    const transit = chain.find((l) => l.routeShortName || l.routeLongName || l.routeId) ?? chain[1];
+    const transit = rideOf(chain);
     if (!transit?.startTime || !transit?.endTime) continue;
     out.push({
       startTime: transit.startTime,
@@ -1141,7 +1166,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     distanceMeters: leg.distance,
     durationSeconds: leg.duration,
     realtime: leg.realTime,
-    cancelled: leg.cancelled,
+    // MOTIS marks some walks between two running trains as cancelled.
+    cancelled: isTransit ? leg.cancelled : undefined,
     interlineWithPrevious: leg.interlineWithPreviousLeg,
     bikesAllowed: leg.bikesAllowed,
     wheelchairAccessible:
@@ -1150,25 +1176,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
         : leg.wheelchairAccessible === "NOT_ACCESSIBLE"
           ? false
           : undefined,
-    steps: leg.steps?.map((step): TransitStep => {
-      const coordinates = step.polyline?.points
-        ? decodePolyline(step.polyline.points, step.polyline.precision ?? 6)
-        : undefined;
-      return {
-        instruction: step.relativeDirection,
-        streetName: step.streetName || undefined,
-        coordinates: coordinates?.length ? coordinates : undefined,
-        fromLevel: step.fromLevel,
-        toLevel: step.toLevel,
-        distanceMeters: step.distance,
-        stairs: step.relativeDirection === "STAIRS",
-        elevator: step.relativeDirection === "ELEVATOR",
-        accessibility: step.accessRestriction ? "restricted" : "unknown",
-        accessRestriction: step.accessRestriction,
-        ascentMeters: step.elevationUp,
-        descentMeters: step.elevationDown,
-      };
-    }),
+    steps: streetSteps(leg),
     ascentMeters: leg.steps?.reduce((sum, step) => sum + (step.elevationUp ?? 0), 0),
     descentMeters: leg.steps?.reduce((sum, step) => sum + (step.elevationDown ?? 0), 0),
     tripId: isTransit && leg.tripId ? `${instance.prefix}${leg.tripId}` : undefined,
@@ -1179,7 +1187,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     rental: leg.rental ? mapRental(leg.rental) : undefined,
     flex: mapFlex(leg) ?? undefined,
     alternatives: leg.alternatives?.length
-      ? mapAlternatives(instance, leg.alternatives)
+      ? mapAlternatives(instance, distinctAlternatives(leg))
       : undefined,
     _intermediateStopCount: Array.isArray(leg.intermediateStops)
       ? leg.intermediateStops.length
@@ -1205,35 +1213,37 @@ export function mapItinerary(
     for (const [index, raw] of it.legs.entries()) {
       const leg = legs[index];
       if (!leg || !raw.alternatives?.length) continue;
-      leg.alternatives = raw.alternatives.slice(0, 2).flatMap((chain) => {
-        const compact = mapAlternatives(instance, [chain])[0];
-        if (!compact || !chain.every(legIsPlaceable)) return [];
-        const replaces = alternativeReplacement(it, index, chain, context);
-        if (replaces) {
-          compact.replaces = replaces;
-          compact.legs = chain.map((l) => {
-            const {
-              alternatives: _a,
-              fareTransferIndex: _f,
-              effectiveFareLegIndex: _e,
-              ...retained
-            } = l;
-            return mapLeg(instance, retained, datasetEpoch);
-          });
-          if (
-            supplemented &&
-            isRegional({
-              legs: [
-                ...it.legs.slice(0, replaces.fromLegIndex),
-                ...chain,
-                ...it.legs.slice(replaces.toLegIndex + 1),
-              ],
-            })
-          )
-            compact.regionalOnly = true;
-        }
-        return [compact];
-      });
+      leg.alternatives = distinctAlternatives(raw)
+        .slice(0, 2)
+        .flatMap((chain) => {
+          const compact = mapAlternatives(instance, [chain])[0];
+          if (!compact) return [];
+          const replaces = alternativeReplacement(it, index, chain, context);
+          if (replaces) {
+            compact.replaces = replaces;
+            compact.legs = chain.map((l) => {
+              const {
+                alternatives: _a,
+                fareTransferIndex: _f,
+                effectiveFareLegIndex: _e,
+                ...retained
+              } = l;
+              return mapLeg(instance, retained, datasetEpoch);
+            });
+            if (
+              supplemented &&
+              isRegional({
+                legs: [
+                  ...it.legs.slice(0, replaces.fromLegIndex),
+                  ...chain,
+                  ...it.legs.slice(replaces.toLegIndex + 1),
+                ],
+              })
+            )
+              compact.regionalOnly = true;
+          }
+          return [compact];
+        });
     }
   }
 
@@ -1276,6 +1286,27 @@ export function mapItinerary(
   return result;
 }
 
+/** Notes the required options that MOTIS does not confirm for a trip. */
+function markUnmetRequirements(
+  trip: TripItinerary,
+  required?: { wheelchair?: boolean; requireBikeTransport?: boolean; maxTransfers?: number },
+): void {
+  const unmet: string[] = [];
+  if (required?.wheelchair && trip.legs.some((leg) => leg.wheelchairAccessible === false)) {
+    unmet.push("wheelchairRequired");
+  }
+  if (
+    required?.requireBikeTransport &&
+    trip.legs.some((leg) => leg.route && leg.bikesAllowed === false)
+  ) {
+    unmet.push("bikeTransport");
+  }
+  if (required?.maxTransfers !== undefined && trip.transfers > required.maxTransfers) {
+    unmet.push("maxTransfers");
+  }
+  if (unmet.length > 0) trip.invalidRequirements = unmet;
+}
+
 export async function refreshTrip(
   instance: MotisInstance,
   itineraryId: string,
@@ -1310,11 +1341,18 @@ export async function refreshTrip(
     if (!mapped) return null;
     mapped.datasetEpoch = opts?.datasetEpoch;
     mapped.refreshedAt = new Date().toISOString();
+    markUnmetRequirements(mapped, opts);
     return mapped;
   } catch {
     throw new Error("MOTIS itinerary refresh unavailable");
   }
 }
+
+/**
+ * How long the way to and from the stops may take when MOTIS finds no trip within its 15 minutes.
+ * Not the limit of every trip, where a long walk would replace a ride that leaves a little later.
+ */
+const FAR_STOP_SECONDS = 45 * 60;
 
 /** Plan a trip between two coordinates. */
 export async function planTrip(
@@ -1436,15 +1474,31 @@ export async function planTrip(
       ...(opts?.wheelchair ? { pedestrianProfile: "WHEELCHAIR" as const } : {}),
       withFares: true,
     };
-    const diversified = await diversifyPlan(
-      query,
-      (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
-      {
-        enabled: opts?.regionalAlternatives,
-        instance: instance.provider,
-        epoch: opts?.datasetEpoch ?? "",
-      },
-    );
+    const search = (query: PlanQuery) =>
+      diversifyPlan(
+        query,
+        (query, signal) => plan({ client: instance.client, query, ...(signal ? { signal } : {}) }),
+        {
+          enabled: opts?.regionalAlternatives,
+          instance: instance.provider,
+          epoch: opts?.datasetEpoch ?? "",
+        },
+      );
+    const far = { maxPreTransitTime: FAR_STOP_SECONDS, maxPostTransitTime: FAR_STOP_SECONDS };
+    let wanted = query;
+    let diversified = await search(wanted);
+    if (opts?.requireBikeTransport && diversified && !diversified.data.itineraries.length) {
+      // A ride that takes the bike for certain is worth a longer way to its stop.
+      diversified = await search({ ...query, ...far });
+      if (diversified && !diversified.data.itineraries.length) {
+        // MOTIS takes a timetable that says nothing about bikes for a "no", which is most of them.
+        wanted = { ...query, requireBikeTransport: undefined };
+        diversified = await search(wanted);
+      }
+    }
+    if (diversified && !diversified.data.itineraries.length && !diversified.data.direct?.length) {
+      diversified = await search({ ...wanted, ...far });
+    }
     // A non-2xx response can resolve as an error envelope. Only a usable
     // primary timetable may stop the planner waterfall with an empty answer.
     if (!diversified && opts?.throwOnError) throw new Error("MOTIS plan unavailable");
@@ -1475,20 +1529,7 @@ export async function planTrip(
       if (!mapped) return [];
       mapped.datasetEpoch = opts?.datasetEpoch;
       if (diversified?.supplemented && isRegional(it)) mapped.regionalOnly = true;
-      const invalidRequirements: string[] = [];
-      if (opts?.wheelchair && mapped.legs.some((leg) => leg.wheelchairAccessible === false)) {
-        invalidRequirements.push("wheelchairRequired");
-      }
-      if (
-        opts?.requireBikeTransport &&
-        mapped.legs.some((leg) => leg.route && leg.bikesAllowed === false)
-      ) {
-        invalidRequirements.push("bikeTransport");
-      }
-      if (opts?.maxTransfers !== undefined && mapped.transfers > opts.maxTransfers) {
-        invalidRequirements.push("maxTransfers");
-      }
-      if (invalidRequirements.length > 0) mapped.invalidRequirements = invalidRequirements;
+      markUnmetRequirements(mapped, opts);
       return [mapped];
     };
     const transitItins = (data?.itineraries ?? []).flatMap(normalizeItinerary);
@@ -1559,8 +1600,8 @@ export function motisPlaceToJourneyStop(
     lat: place.lat,
     lng: place.lon,
     ...motisPlatform(place),
-    ...((place.scheduledTrack && !motisPlatform(place).scheduledPlatform) ||
-    (place.track && quarantinedDelfiTrack(place.stopId, place.track) === undefined)
+    ...((place.scheduledTrack && !motisTrack(place.stopId, place.scheduledTrack)) ||
+    (place.track && !motisTrack(place.stopId, place.track))
       ? { platformQuarantined: true }
       : {}),
     scheduledArrival: place.scheduledArrival ?? undefined,

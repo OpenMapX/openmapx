@@ -79,7 +79,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const labels = () => useDirectionsStore.getState().waypoints.map((wp) => wp.label);
 const inputValues = () =>
-  screen.getAllByRole("textbox").map((input) => (input as HTMLInputElement).value);
+  screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value);
 
 async function startOptimize() {
   render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
@@ -119,12 +119,16 @@ describe("Optimize through the real mutation", () => {
     expect(inputValues()).toEqual(["Berlin", "Munich", "Leipzig"]);
   });
 
-  it("keeps the order and reports a failed optimization", async () => {
+  it.each([
+    { code: "ROUTING_UNAVAILABLE", status: 502, text: "routeServiceUnavailable" },
+    { code: "ROUTE_TOO_FAR", status: 422, text: "routeTooFar" },
+    { code: "ROUTE_OPTIONS_UNSUPPORTED", status: 422, text: "routeOptionsUnsupported" },
+  ])("keeps the order and gives the reason for $code", async ({ code, status, text }) => {
     const request = await startOptimize();
 
-    await answer(request, Response.json({ error: "upstream" }, { status: 502 }));
+    await answer(request, Response.json({ error: "refused", code }, { status }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("directions.noRoutesFound");
+    expect((await screen.findByRole("alert")).textContent).toBe(`directions.${text}`);
     expect(labels()).toEqual(["Berlin", "Leipzig", "Munich"]);
     expect(inputValues()).toEqual(["Berlin", "Leipzig", "Munich"]);
   });

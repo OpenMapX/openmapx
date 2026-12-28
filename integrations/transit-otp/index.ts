@@ -51,6 +51,18 @@ export function setup(ctx: HostIntegrationContext): void {
       };
     }
   });
+  async function answer<T>(load: () => Promise<T>, isRealtime: (data: T) => boolean) {
+    await client.assertAvailable();
+    const data = await load();
+    await client.assertAvailable();
+    if (generation.signal.aborted) throw new OtpError("cancelled");
+    const credited = captureTransitContributors(data, receipts);
+    return withAttribution(
+      credited,
+      transitDataContributors(credited),
+      freshnessNow({ hasRealtimeData: isRealtime(credited) }),
+    );
+  }
   ctx.registerTransitProvider({
     id: "transit-otp",
     prefix: "otp:",
@@ -73,27 +85,27 @@ export function setup(ctx: HostIntegrationContext): void {
       routes: { lookup: false, forStop: false, stops: false, geometry: false },
       planning: true,
       vehiclePositions: false,
-      vehicleJourney: false,
+      vehicleJourney: true,
       alerts: { byStop: false, byRoute: false, byBbox: false },
       facilities: false,
     },
-    async planTrip(params) {
-      await client.assertAvailable();
-      // OTP's RAIL includes long-distance trains, so defer the D-ticket request.
-      const data = params.deutschlandticketOnly ? [] : [await provider.plan(params)];
-      await client.assertAvailable();
-      if (generation.signal.aborted) throw new OtpError("cancelled");
-      const credited = captureTransitContributors(data, receipts);
-      return withAttribution(
-        credited,
-        transitDataContributors(credited),
-        freshnessNow({
-          hasRealtimeData: credited.some((plan) =>
+    planTrip(params) {
+      return answer(
+        // OTP's RAIL includes long-distance trains, so defer the D-ticket request.
+        async () => (params.deutschlandticketOnly ? [] : [await provider.plan(params)]),
+        (plans) =>
+          plans.some((plan) =>
             plan.itineraries.some((itinerary) =>
               itinerary.legs.some((leg) => leg.realtime === true),
             ),
           ),
-        }),
+      );
+    },
+    getVehicleJourney(tripId) {
+      return answer(
+        () => provider.journey(tripId),
+        (journey) =>
+          !!journey?.stops.some((stop) => stop.canceled || stop.delaySeconds !== undefined),
       );
     },
   });

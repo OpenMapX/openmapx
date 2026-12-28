@@ -1,9 +1,9 @@
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "./database";
 import { LATEST_SCHEMA_VERSION, migrateSessionSchema, SESSION_MIGRATIONS } from "./migrations";
 import { SessionRepository } from "./SessionRepository";
 import { CREATE_SCHEMA_MIGRATIONS, INSERT_APPLIED_MIGRATION, RELEASE_TABLES } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "./testing/sessionFixture";
 
 /**
  * These run against a real in-memory SQLite engine rather than a mock: a mock

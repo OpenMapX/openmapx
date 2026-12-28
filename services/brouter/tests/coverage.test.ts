@@ -83,6 +83,20 @@ describe("BRouter coverage", () => {
     }
   });
 
+  it("ends a transfer it has just started and removes the staged data when it is stopped", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "brouter-stop-"));
+    directories.push(directory);
+    const stopped = shell(
+      `fetch_file() { sleep 60 & kill -TERM $$; wait; }
+       rm() { kill -TERM $$; command rm "$@"; }
+       prepare_generation "$1" planet segments lookups`,
+      [directory],
+    );
+    // The transfer holds the output open, so this settles only once it has ended.
+    await expect(stopped).rejects.toMatchObject({ code: 143 });
+    expect(await readdir(directory)).toEqual([]);
+  });
+
   it("stages complete data and rejects truncated replacements without modifying the current generation", async () => {
     const directory = await mkdtemp(join(tmpdir(), "brouter-download-"));
     directories.push(directory);

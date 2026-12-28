@@ -180,10 +180,7 @@ export interface Place extends Identified, ContributingRecord {
    * map as a dashed border to highlight the area.
    */
   boundary?: AreaGeometry;
-  /**
-   * [west, south, east, north] extent of the place or its {@link boundary} — used
-   * to fit the map to the whole area instead of zooming to the centre point.
-   */
+  /** Geographic extent [west, south, east, north], including all parts of the boundary. */
   boundingBox?: BBox;
   /** Brand identity enriched from Overture Places (name + optional Wikidata Q-id). */
   brand?: { name: string; wikidata?: string };

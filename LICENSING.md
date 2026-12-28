@@ -33,12 +33,13 @@ permissive ones, and the product that ties them together is copyleft.
 
 The intent is for it to become Apache-2.0, so that the shell is as reusable as
 the libraries beneath it. That has not happened yet, and the reason is specific:
-the shell links `@openmapx/i18n`, which is AGPL-3.0-or-later. An Apache-2.0
-`apps/mobile` linking it would be a combined work distributable only under the
-AGPL, so the label would be wrong rather than merely early.
+the shell links `@openmapx/i18n` and `@openmapx/navigation-session`, which are
+AGPL-3.0-or-later. An Apache-2.0 `apps/mobile` linking them would be a combined
+work distributable only under the AGPL, so the label would be wrong rather than
+merely early.
 
-Relicensing `packages/i18n` to Apache-2.0 would clear it — the code is ours and
-the CLA supports it, and the AGPL product could keep consuming it unchanged. But
+Relicensing both packages to Apache-2.0 would clear it — the code is ours and
+the CLA supports it, and the AGPL product could keep consuming them unchanged. But
 that changes the terms third parties receive, so it is a maintainer decision
 rather than a refactor. See
 [the mobile release runbook](docs/docs/developer/mobile-release.md) for the full
@@ -84,9 +85,4 @@ notice text is reproduced on the `/licenses` page.
 
 ## Contributing and relicensing
 
-Contributions are accepted under a Contributor License Agreement
-([`CLA.md`](CLA.md)). The CLA lets You keep ownership of Your contributions
-while granting the maintainer the right to license the combined work under other
-terms — for example, a commercial license alongside the AGPL. This preserves the
-Project's ability to sustain itself without changing the open-source promise to
-the community. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how signing works.
+Under the [individual CLA](CLA.md), you retain ownership. The steward may sublicense and relicense your contributions, including on commercial terms. Recipients rely on the applicable distribution license for copyright permissions. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material. See [how to sign](CONTRIBUTING.md#licensing-and-the-cla).

@@ -131,21 +131,27 @@ export async function readAmbientTile(
       [generation],
     );
     if (known?.version !== AMBIENT_FORMAT_VERSION) return null;
-    const lineage = `,${AMBIENT_FORMAT_VERSION} AS format_version,coalesce(contributors,'[]'::JSONB)::TEXT AS "_mapAttributions",field_contributors::TEXT AS field_contributors,source_lineage::TEXT AS source_lineage`;
+    const columns =
+      "id,gers_id,name,name_de,name_en,category,rank,min_zoom,tenant,sources,contributors,field_contributors,source_lineage";
     const worldWidth = 40075016.68557849;
     const shift = x === 0 ? worldWidth : x === 2 ** z - 1 ? -worldWidth : 0;
     const rows = await tx.unsafe<{ tile: Buffer }[]>(
       `
       WITH spatial AS (
-        SELECT id,gers_id,name,name_de,name_en,category,rank,min_zoom,tenant,sources${lineage},geom
+        SELECT ${columns},geom
         FROM ${PUBLISHED_AMBIENT_FEATURES} f
         WHERE generation=$1 AND min_zoom<=$2 AND geom && ST_TileEnvelope($2,$3,$4,margin=>64.0/4096)
         UNION ALL
-        SELECT id,gers_id,name,name_de,name_en,category,rank,min_zoom,tenant,sources${lineage},ST_Translate(geom,-$5::FLOAT8,0) AS geom
+        SELECT ${columns},ST_Translate(geom,-$5::FLOAT8,0) AS geom
         FROM ${PUBLISHED_AMBIENT_FEATURES} f
         WHERE $5::FLOAT8<>0 AND generation=$1 AND min_zoom<=$2 AND geom && ST_Translate(ST_TileEnvelope($2,$3,$4,margin=>64.0/4096),$5::FLOAT8,0)
-      ), candidates AS MATERIALIZED (
+      ), best AS MATERIALIZED (
         SELECT * FROM spatial ORDER BY rank DESC,id COLLATE "C" LIMIT ${AMBIENT_LIMITS.tileFeatures}
+      ), candidates AS (
+        -- Only after the limit: a tile can hold thousands of places that it does not show.
+        SELECT id,gers_id,name,name_de,name_en,category,rank,min_zoom,tenant,sources,${AMBIENT_FORMAT_VERSION} AS format_version,
+          coalesce(contributors,'[]'::JSONB)::TEXT AS "_mapAttributions",field_contributors::TEXT AS field_contributors,source_lineage::TEXT AS source_lineage,geom
+        FROM best
       ), lineage_ranked AS (
         -- MVT interns string values. Charge each receipt/lineage string once, while
         -- retaining per-feature overhead; repeated notices must not displace POIs.

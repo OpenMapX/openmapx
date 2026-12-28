@@ -70,13 +70,13 @@ describe("resolveToken", () => {
     ).toBe("2,00 CHF");
   });
 
-  it("passes a null or undefined placeholder through as before", () => {
+  it("renders null and undefined placeholders as empty values", () => {
     const values = { free: null, capacity: undefined } as unknown as Record<string, number>;
     const out = resolveToken(
       { $t: "summary.spacesOf", values },
       { locale: "en", fallbackLocale: "en", shared, integration: parking },
     );
-    expect(typeof out).toBe("string");
+    expect(out).toBe("/ free");
   });
 
   it("resolves an integration-scoped token against the integration catalog", () => {

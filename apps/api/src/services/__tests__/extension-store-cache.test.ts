@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { canonicalJson } from "@openmapx/core/ops";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ports = vi.hoisted(() => ({
@@ -238,6 +240,41 @@ describe("extension source and catalog coherence", () => {
     }
   });
 
+  it("follows a manifest to a newer version only if the listed one was read from it", async () => {
+    const manifestUrl = "https://extra.example.test/latest/extension.json";
+    const integrations = [
+      { id: "extra", artifact: "https://example.test/a.tgz", sha256: "a".repeat(64) },
+    ];
+    const published = (version: string) => () => ({
+      ...entry,
+      version,
+      platform: "1.0",
+      integrations,
+    });
+    // Only the store may say where a version came from.
+    const listed = { ...entry, version: "1.0.0", manifest: manifestUrl, versionFromManifest: true };
+    const source = { [LATEST_CATALOG_URL]: () => listing([listed]) };
+
+    serve({ ...source, [manifestUrl]: published("1.1.0") });
+    const [live] = await getExtensionCatalog(true);
+    assert.isDefined(live);
+    expect(live.version).toBe("1.1.0");
+    const [fromCache] = await getExtensionCatalog();
+    assert.isDefined(fromCache);
+    serve({ ...source, [manifestUrl]: published("1.2.0") });
+    for (const offered of [live, fromCache])
+      await expect(resolveExtensionManifest(offered)).resolves.toMatchObject({ version: "1.2.0" });
+
+    serve({ ...source, [manifestUrl]: status(503) });
+    const [declared] = await getExtensionCatalog(true);
+    assert.isDefined(declared);
+    expect(declared.version).toBe("1.0.0");
+    serve({ ...source, [manifestUrl]: published("1.2.0") });
+    await expect(resolveExtensionManifest(declared)).rejects.toMatchObject({
+      category: "version_mismatch",
+    });
+  });
+
   it("keeps the winning inline catalog URL across cache hits and source loss", async () => {
     const first = "https://extra.example.test/team/releases/a.json";
     const second = "https://extra.example.test/team/releases/b.json";
@@ -297,6 +334,7 @@ describe("extension source and catalog coherence", () => {
         manifest: canonicalManifest,
         catalogUrl: extraUrl,
         version: "2.0.0",
+        versionFromManifest: true,
         integrations: [
           {
             ...item.integrations[0],
@@ -310,6 +348,7 @@ describe("extension source and catalog coherence", () => {
         ...emptyItem,
         catalogUrl: extraUrl,
         version: "3.0.0",
+        versionFromManifest: true,
         trust: "community",
         prereleaseAvailable: false,
       },
@@ -483,6 +522,20 @@ describe("extension source and catalog coherence", () => {
     );
     await expect(getExtensionCatalog()).resolves.toHaveLength(1);
     expect(fetchCount(LATEST_CATALOG_URL)).toBe(1);
+  });
+  it("ignores a catalogue cached before the store recorded where a version came from", async () => {
+    serve({ [LATEST_CATALOG_URL]: () => listing([entry]) });
+    const { mode, url, fallbackUrl } = await defaultCatalogSource();
+    ports.values.set(
+      catalogKey,
+      JSON.stringify({
+        ...JSON.parse(await old()),
+        sourcesKey: createHash("sha256")
+          .update(canonicalJson({ mode, url, fallbackUrl, operator: [] }))
+          .digest("hex"),
+      }),
+    );
+    expect((await getExtensionCatalog()).map(({ id }) => id)).toEqual([entry.id]);
   });
   it("ignores a cached catalogue built for another source list", async () => {
     const other = "https://other.example.test/catalog.json";

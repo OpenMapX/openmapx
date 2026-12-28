@@ -2,36 +2,41 @@
 
 import AccessibleIcon from "@mui/icons-material/Accessible";
 import DirectionsBikeIcon from "@mui/icons-material/DirectionsBike";
+import DirectionsTransitIcon from "@mui/icons-material/DirectionsTransit";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { type TransitProgress, useNavigationStore, useVehicleJourney } from "@openmapx/core";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
-import { isApproachingTransitAlight, selectLegPlatform } from "@openmapx/core/navigation";
+import {
+  expectedArrivalMs,
+  isApproachingTransitAlight,
+  JOURNEY_OCCUPANCY_MAX_AGE_MS,
+  selectLegPlatform,
+} from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
-import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect } from "react";
 import { tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
-import {
-  TransitDataStatus,
-  TransitQueryNotice,
-} from "@/components/panels/transit/TransitDataStatus";
+import { TransitDataStatus } from "@/components/panels/transit/TransitDataStatus";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
-import { claimBrowserTransitCue } from "@/lib/navigation/transitCueLedger";
-import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
 import { trainLabel } from "@/lib/trainLabel";
 import { useNow } from "@/lib/useNow";
 import { NavBannerShell } from "./NavBannerShell";
 import { TransitTransferCard } from "./TransitTransferCard";
+
+/** The ride whose get-off alarm sounded last. Kept beyond the banner, which comes and goes with a ride. */
+let alarmedRide: string | null = null;
 
 /**
  * Transit follow-along banner for the current leg. Reuses {@link NavBannerShell}
@@ -46,6 +51,7 @@ export function TransitLegBanner({
   legIndex,
   transitProgress,
   transfer,
+  continuesAs,
   source,
 }: {
   source?: string;
@@ -54,30 +60,21 @@ export function TransitLegBanner({
   transitProgress: TransitProgress | null;
   /** The upcoming change onto another line, when this ride is not the last. */
   transfer?: TransitTransfer | null;
+  /** The ride this vehicle goes on to, when the rider stays seated at the end of this one. */
+  continuesAs?: TripLeg | null;
 }) {
   const t = useTranslations("navigation");
   const tt = useTranslations("transit");
-  const now = useNow(30_000);
-  const locale = useLocale();
-  const speak = useNavigationVoice(locale);
-  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
   const isTransitLeg = leg.mode !== "walking" && !!leg.route;
   const endLabels = useTripEndLabels();
-  // The shell captured this leg's stops before the trip started and keeps them
-  // in the session. Querying again would be a second live-data owner, and the
-  // one that stops working underground.
-  const { browserAuthority } = useMobileRuntime();
-  const journeyQuery = useVehicleJourney(
-    browserAuthority && isTransitLeg ? (leg.tripId ?? null) : null,
-  );
-  const { data: journey } = journeyQuery;
-  const alertedRef = useRef(false);
   const line = leg.route?.shortName || leg.route?.longName || "";
 
+  const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const capture = captures.find(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
   );
+  const now = useNow(capture?.occupancy ? 5_000 : 30_000);
   const legStops = capture?.stops ?? [];
   const cursor = transitProgress?.stopCursor ?? 1;
   const nextStopName = legStops[cursor]?.name ?? null;
@@ -92,16 +89,36 @@ export function TransitLegBanner({
     departed &&
     transitProgress?.confidence === "gps" &&
     !leg.cancelled &&
-    isApproachingTransitAlight(legStops, cursor, transitProgress.position);
-  const boarding = selectLegPlatform(leg, legIndex, captures, "departure");
-  const alighting = selectLegPlatform(leg, legIndex, captures, "arrival");
+    // An older app sends no answer; a ride whose stops are known then gets it from them.
+    (transitProgress.approachingAlight ??
+      (!!transitProgress.position &&
+        isApproachingTransitAlight(legStops, cursor, transitProgress.position)));
+  const boarding = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "departure");
+  const alighting = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "arrival");
   const boardingPlatform = boarding.code;
   const alightPlatform = alighting.code;
   // Show the vehicle's destination sign when it adds information beyond the
   // alight stop already named in the title.
   const headsign = leg.headsign && leg.headsign !== leg.to.name ? leg.headsign : undefined;
-  // Prefer the live vehicle's crowding, falling back to the planned leg value.
-  const occupancy = journey?.occupancy ?? leg.occupancy;
+  const liveUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
+  const observation = capture?.occupancy;
+  const plannedAt = leg.serviceInfo?.occupancyUpdatedAt;
+  // A vehicle can work another service before this one starts.
+  const boardingSoon =
+    transitProgress?.phase === "waiting-to-board" &&
+    Math.abs(Date.parse(leg.startTime) - now) <= 5 * 60_000;
+  const recent =
+    observation &&
+    !liveUnavailable &&
+    isTransitLeg &&
+    !leg.cancelled &&
+    transitProgress?.currentLegIndex === legIndex &&
+    (departed || boardingSoon) &&
+    (!plannedAt || observation.observedAtMs >= Date.parse(plannedAt)) &&
+    observation.observedAtMs <= now &&
+    now - observation.observedAtMs <= JOURNEY_OCCUPANCY_MAX_AGE_MS;
+  const occupancy = recent ? observation.level : leg.occupancy;
+  useMapAttributions("nav-ride-occupancy", recent ? observation.contributors : []);
   // Specific vehicle identity ("RE 10123, DB Regio") to find the right train.
   const identity = [trainLabel(leg), leg.operatorName].filter(Boolean).join(", ");
   // Bus-stop signage code, shown while boarding when there's no platform.
@@ -110,48 +127,24 @@ export function TransitLegBanner({
   const boardingLevel = leg.from.level != null && leg.from.level !== 0 ? leg.from.level : null;
   const alightLevel = leg.to.level != null && leg.to.level !== 0 ? leg.to.level : null;
 
-  // Fire the haptic pulse — and, when voice is on, the alight/transfer cue —
-  // once per entry into the alight window; reset when we leave it so a re-entry
-  // can announce again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce on the alightSoon transition only.
-  useEffect(() => {
-    if (!browserAuthority) return;
-    if (alightSoon && !alertedRef.current && claimBrowserTransitCue(`alight:${legIndex}`)) {
-      alertedRef.current = true;
-      haptics.warn();
-      // Get-off alarm: an attention tone always, and a system notification when
-      // the app is backgrounded / screen locked so the rider is woken in time.
-      playAlarmTone();
-      if (typeof document !== "undefined" && document.hidden) {
-        void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
-      }
-      if (voiceEnabled) {
-        speak(
-          transfer && !transfer.nextLeg.cancelled
-            ? t("voiceTransfer", {
-                stop: leg.to.name,
-                line: transfer.nextLeg.route?.shortName || transfer.nextLeg.route?.longName || "",
-              })
-            : t("voiceAlight", { stop: leg.to.name }),
-        );
-      }
-    } else if (!alightSoon) {
-      alertedRef.current = false;
-    }
-  }, [alightSoon]);
+  // Other stops can come first when the ride's stops are not known, or have just
+  // become known and wait for the next position to be counted.
+  const alightTitle = t(capture && stopsRemaining <= 1 ? "alightNext" : "alightSoon");
 
-  // Speak the boarding cue once when a transit leg becomes current, before you've
-  // boarded (it's moot once under way).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per leg (keyed on tripId).
+  // Get-off alarm, once per ride: an attention tone, and a system notification
+  // when the page is in the background or the screen locked, so the rider is
+  // woken in time. The installed app has an alarm of its own.
+  const { isInstalledShell } = useMobileRuntime();
+  const alightNow = alightSoon && !continuesAs && !isInstalledShell;
+  const ride = useNavigationStore((s) => `${s.tripSessionId}:${s.tripPlanId}:${legIndex}`);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one alarm per ride, not for each change of its wording.
   useEffect(() => {
-    if (!browserAuthority || !isTransitLeg || !voiceEnabled || departed || leg.cancelled) return;
-    if (!claimBrowserTransitCue(`boarding:${legIndex}`)) return;
-    speak(
-      boardingPlatform
-        ? t("voiceBoardPlatform", { line, destination: leg.to.name, platform: boardingPlatform })
-        : t("voiceBoard", { line, destination: leg.to.name }),
-    );
-  }, [leg.tripId]);
+    if (!alightNow || alarmedRide === ride) return;
+    alarmedRide = ride;
+    haptics.warn();
+    playAlarmTone();
+    if (document.hidden) void notifyGetOff(alightTitle, t("alightAt", { place: leg.to.name }));
+  }, [alightNow, ride]);
 
   const leading =
     leg.mode === "walking" || !leg.route ? (
@@ -169,23 +162,24 @@ export function TransitLegBanner({
   // Aboard, what matters is where to get off and how long until then; the
   // next stop moves to the sub-row, where driving shows its "Then" line.
   const riding = departed && isTransitLeg && !leg.cancelled && legStops.length > 0;
-  const alightStop = legStops[legStops.length - 1];
-  const alightIso = alightStop?.expectedArrival ?? leg.endTime;
-  const minutesToAlight = alightIso
-    ? Math.max(0, Math.round((new Date(alightIso).getTime() - now) / 60_000))
-    : null;
+  const alightMs = itinerary ? expectedArrivalMs(itinerary, captures, legIndex) : null;
+  const minutesToAlight =
+    alightMs === null ? null : Math.max(0, Math.round((alightMs - now) / 60_000));
 
   const title =
     leg.mode === "walking"
       ? t("walkTo", { place: tripPlaceName(leg.to, endLabels.destination) })
       : leg.cancelled
         ? [line, tt("canceled")].filter(Boolean).join(": ")
-        : riding
+        : riding && !continuesAs
           ? t("alightAt", { place: leg.to.name })
           : t(departed ? "ride" : "boardSelectedLine", {
               line,
               to: !departed ? (leg.headsign ?? leg.to.name) : leg.to.name,
             });
+
+  const stopCount = (count: number) =>
+    continuesAs ? t("stopsToGo", { count }) : t("alightAtCount", { place: leg.to.name, count });
 
   // Sub-row: the live next-stop / alight preview for transit legs. Hidden while
   // `alightSoon`, since the prominent card below carries that message instead,
@@ -197,9 +191,9 @@ export function TransitLegBanner({
           ? t("nextStop", { stop: nextStopName })
           : !departed && legStops.length > 1
             ? // Still at the boarding stop: the whole ride lies ahead.
-              t("alightAtCount", { place: leg.to.name, count: legStops.length - 1 })
+              stopCount(legStops.length - 1)
             : stopsRemaining > 0
-              ? t("alightAtCount", { place: leg.to.name, count: stopsRemaining })
+              ? stopCount(stopsRemaining)
               : t("stopCountUnavailable")}
       </Typography>
     ) : undefined;
@@ -212,7 +206,18 @@ export function TransitLegBanner({
         trailing={
           isTransitLeg && (occupancy || leg.bikesAllowed || leg.wheelchairAccessible) ? (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-              {occupancy && <OccupancyIndicator level={occupancy} size={24} />}
+              {occupancy && (
+                <Box
+                  sx={{
+                    display: "flex",
+                    bgcolor: "background.paper",
+                    borderRadius: RADIUS.full,
+                    p: 0.5,
+                  }}
+                >
+                  <OccupancyIndicator level={occupancy} size={24} />
+                </Box>
+              )}
               {leg.bikesAllowed && (
                 <Tooltip title={t("bikesAllowed")} placement="left" arrow>
                   <DirectionsBikeIcon aria-label={t("bikesAllowed")} fontSize="small" />
@@ -241,14 +246,7 @@ export function TransitLegBanner({
           </Typography>
         )}
         {isTransitLeg && (
-          <TransitDataStatus
-            now={now}
-            realtime={leg.realtime}
-            freshness={journeyQuery.freshness}
-            source={source}
-            queryFailed={journeyQuery.isError}
-            onBanner
-          />
+          <TransitDataStatus now={now} realtime={leg.realtime} source={source} onBanner />
         )}
         {isTransitLeg &&
           (((departed || leg.cancelled) && headsign) ||
@@ -285,21 +283,6 @@ export function TransitLegBanner({
           </Typography>
         )}
       </NavBannerShell>
-      {isTransitLeg && (
-        <TransitQueryNotice
-          onMap
-          failed={journeyQuery.isError}
-          partial={journeyQuery.freshness?.isPartial}
-          onRetry={
-            browserAuthority
-              ? () => {
-                  void journeyQuery.refetch();
-                }
-              : undefined
-          }
-          retrying={journeyQuery.isFetching}
-        />
-      )}
       {alightSoon && transfer && !transfer.nextLeg.cancelled ? (
         <TransitTransferCard
           fromLeg={leg}
@@ -323,10 +306,14 @@ export function TransitLegBanner({
             boxShadow: 1,
           }}
         >
-          <NotificationImportantIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          {continuesAs ? (
+            <DirectionsTransitIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          ) : (
+            <NotificationImportantIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          )}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {t("alightSoon")}
+              {continuesAs ? t("stayOnBoard") : alightTitle}
             </Typography>
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>
@@ -334,23 +321,39 @@ export function TransitLegBanner({
                 {transfer.nextLeg.route?.shortName ? `: ${transfer.nextLeg.route.shortName}` : ""}
               </Typography>
             )}
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
-              <Typography variant="caption" noWrap>
-                {t("alightAt", { place: leg.to.name })}
-              </Typography>
-              {alightPlatform && (
-                <PlatformBadge
-                  code={alightPlatform}
-                  scheduledCode={alighting.scheduledCode}
-                  tone="surface"
-                />
-              )}
-              {alightLevel != null && (
+            {continuesAs ? (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                {continuesAs.route && (
+                  <RouteBadge
+                    shortName={continuesAs.route.shortName}
+                    color={continuesAs.route.color}
+                    textColor={continuesAs.route.textColor}
+                    mode={continuesAs.mode}
+                  />
+                )}
                 <Typography variant="caption" noWrap>
-                  {t("levelShort", { level: alightLevel })}
+                  {t("towards", { headsign: continuesAs.headsign ?? continuesAs.to.name })}
                 </Typography>
-              )}
-            </Box>
+              </Box>
+            ) : (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                <Typography variant="caption" noWrap>
+                  {t("alightAt", { place: leg.to.name })}
+                </Typography>
+                {alightPlatform && (
+                  <PlatformBadge
+                    code={alightPlatform}
+                    scheduledCode={alighting.scheduledCode}
+                    tone="surface"
+                  />
+                )}
+                {alightLevel != null && (
+                  <Typography variant="caption" noWrap>
+                    {t("levelShort", { level: alightLevel })}
+                  </Typography>
+                )}
+              </Box>
+            )}
           </Box>
         </Box>
       ) : null}

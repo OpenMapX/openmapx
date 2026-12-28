@@ -12,7 +12,7 @@ import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapCo
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { type Capabilities, GIBS_LAYERS, useSatelliteStore } from "./store";
+import { type Capabilities, GIBS_LAYERS, shownDate, useSatelliteStore } from "./store";
 
 const SOURCE_ID = "openmapx-satellite-gibs-source";
 const LAYER_ID = "openmapx-satellite-gibs-layer";
@@ -35,11 +35,9 @@ export function SatelliteLayer() {
     layerVisible,
   );
   const activeLayer = useSatelliteStore((s) => s.activeLayer);
-  const date = useSatelliteStore((s) => s.date);
+  const date = useSatelliteStore((s) => shownDate(s.date, s.capabilities?.[s.activeLayer]));
   const opacity = useSatelliteStore((s) => s.opacity);
-  const capabilities = useSatelliteStore((s) => s.capabilities);
 
-  const setDate = useSatelliteStore((s) => s.setDate);
   const setCapabilities = useSatelliteStore((s) => s.setCapabilities);
 
   useOverlayExclusion("satellite", layerVisible);
@@ -55,21 +53,11 @@ export function SatelliteLayer() {
     try {
       const res = await fetch(`${env.apiUrl}/api/integrations/overlay-satellite/capabilities`);
       if (!res.ok) return;
-      const data = (await res.json()) as Capabilities;
-      setCapabilities(data);
-
-      // Auto-adjust date to the latest available for the active layer
-      const layerCap = data[useSatelliteStore.getState().activeLayer];
-      if (layerCap) {
-        const currentDate = useSatelliteStore.getState().date;
-        if (currentDate > layerCap.defaultDate) {
-          setDate(layerCap.defaultDate);
-        }
-      }
+      setCapabilities((await res.json()) as Capabilities);
     } catch {
       // silent — capabilities unavailable, keep defaults
     }
-  }, [env.apiUrl, setCapabilities, setDate]);
+  }, [env.apiUrl, setCapabilities]);
 
   useEffect(() => {
     if (!layerVisible) {
@@ -78,20 +66,6 @@ export function SatelliteLayer() {
     }
     fetchCapabilities();
   }, [layerVisible, fetchCapabilities]);
-
-  // Clamp date when active layer changes
-  useEffect(() => {
-    if (!capabilities) return;
-    const layerCap = capabilities[activeLayer];
-    if (!layerCap) return;
-
-    const currentDate = useSatelliteStore.getState().date;
-    if (currentDate > layerCap.defaultDate) {
-      setDate(layerCap.defaultDate);
-    } else if (currentDate < layerCap.startDate) {
-      setDate(layerCap.startDate);
-    }
-  }, [activeLayer, capabilities, setDate]);
 
   // Manage map source + layer
   useMapStyleEffect(

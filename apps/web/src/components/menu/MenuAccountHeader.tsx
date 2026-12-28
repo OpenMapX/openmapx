@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import type { User } from "@openmapx/core";
 import { getInitials, proxyImageUrl } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useEmailText } from "@/lib/accountEmail";
 
 /**
  * The top of the phone menu, which the avatar opens: who is signed in, with
@@ -28,6 +29,7 @@ export function MenuAccountHeader({
   onAccountSettings: () => void;
 }) {
   const t = useTranslations("account");
+  const emailText = useEmailText();
   const tMap = useTranslations("map");
   const tCommon = useTranslations("common");
   const tMenu = useTranslations("menu");
@@ -59,7 +61,7 @@ export function MenuAccountHeader({
                 {user.name}
               </Typography>
               <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>
-                {user.email}
+                {emailText(user.email)}
               </Typography>
             </Box>
             {close}

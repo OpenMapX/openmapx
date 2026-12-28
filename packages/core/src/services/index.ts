@@ -164,6 +164,7 @@ export {
   type RecordedCommunityState,
   type RecordedManifest,
   RecordedRepositoryIncompatible,
+  type RetiredService,
   readCommunityRepositoryRecord,
   type VerifiedCommunityService,
   verifyRecordedRepository,

@@ -242,14 +242,3 @@ describe("garage response contracts", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
   });
 });
-
-it("does not register parking endpoints", async () => {
-  for (const [method, url] of [
-    ["GET", "/api/parking"],
-    ["PUT", "/api/parking"],
-    ["PATCH", "/api/parking/:id"],
-    ["DELETE", "/api/parking/:id"],
-  ] as const) {
-    expect(app.hasRoute({ method, url })).toBe(false);
-  }
-});

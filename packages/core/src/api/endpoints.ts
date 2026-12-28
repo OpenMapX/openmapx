@@ -104,6 +104,9 @@ export const API_ENDPOINTS = {
   osmContributionNotes: "/api/osm/contributions/notes",
   privacyDataRequests: "/api/privacy/data-requests",
   privacyExport: "/api/privacy/export",
+  tripProgress: "/api/shares/trips/progress",
+  mobileAuthIssue: "/api/mobile-auth/issue",
+  mobileAuthExchange: "/api/mobile-auth/exchange",
 } as const;
 
 type TransitIdPath = Extract<

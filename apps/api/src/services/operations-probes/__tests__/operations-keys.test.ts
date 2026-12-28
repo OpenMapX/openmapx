@@ -132,9 +132,11 @@ const siblingKeys = [
   SAFE_MODE_ATTENTION_KEY,
   "extension-withdrawn:",
   "extension-advisory:",
+  "privacy-mail-failed:",
   "integration-schema-ahead:",
   "account-deletion-blocked:",
   "subject-erasure-pending:",
+  "privacy-setup-incomplete",
   "extension-selection-retired",
   "extension-selection-dependency",
   "extension-incompatible:",
@@ -163,7 +165,6 @@ describe("operations attention keys", () => {
   });
 
   it("forms keys, sources and actions the attention contract accepts", () => {
-    expect("operations").toMatch(/^[a-z][a-z0-9.-]{0,63}$/);
     for (const { key, text } of SAMPLES) {
       expect(key).toMatch(ATTENTION_KEY_PATTERN);
       expect(attentionActionSchema.safeParse(text.action).success, text.action.href).toBe(true);

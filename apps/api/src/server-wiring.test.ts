@@ -3,7 +3,11 @@ import { type AddressInfo, connect } from "node:net";
 import { Writable } from "node:stream";
 import cors from "@fastify/cors";
 import { ApiClientError, createApiClient } from "@openmapx/core";
-import { getApiDataManagerTransitState, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
+import {
+  exportPrivacyAdminCase,
+  getApiDataManagerTransitState,
+  unwrapAdminResponse,
+} from "@openmapx/core/api-admin-sdk";
 import {
   MOBILE_PROTOCOL_HEADER,
   MOBILE_PROTOCOL_MAX,
@@ -15,6 +19,7 @@ import { httpError } from "@openmapx/integration-framework";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { exportResponseHeaders } from "./privacy/export-response.js";
 import { metaRoute } from "./routes/meta";
 import { registerSavedRoute } from "./routes/saved-contract";
 import {
@@ -210,6 +215,15 @@ describe("uniformErrorHandler", () => {
     await app.close();
   });
 
+  it("keeps the codes of the framework out of the answer", async () => {
+    const app = await appThatThrows(
+      Object.assign(new Error("Bad body"), { statusCode: 400, code: "FST_ERR_VALIDATION" }),
+    );
+    const res = await app.inject({ method: "GET", url: "/boom" });
+    expect(res.json()).toEqual({ error: "Bad body" });
+    await app.close();
+  });
+
   it.each([
     ["an object without a prototype", () => Object.create(null)],
     [
@@ -357,6 +371,63 @@ describe("corsOptions", () => {
     },
   );
 
+  /** Fetch exposes only safelisted headers plus the server's explicit CORS list. */
+  function asSeenCrossOrigin(response: Awaited<ReturnType<FastifyInstance["inject"]>>): Response {
+    expect(response.headers["access-control-allow-origin"]).toBe("https://web.example");
+    expect(response.headers["access-control-allow-credentials"]).toBe("true");
+    const visible = new Set([
+      "cache-control",
+      "content-language",
+      "content-length",
+      "content-type",
+      "expires",
+      "last-modified",
+      "pragma",
+      ...String(response.headers["access-control-expose-headers"] ?? "")
+        .toLowerCase()
+        .split(/,\s*/),
+    ]);
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) {
+      if (visible.has(name) && value !== undefined) headers.set(name, String(value));
+    }
+    return new Response(response.body, { status: response.statusCode, headers });
+  }
+
+  it("lets a cross-origin generated client download the export of a privacy case", async () => {
+    const app = Fastify({ logger: false });
+    await app.register(cors, corsOptions(["https://web.example"]));
+    app.post("/api/privacy/admin/requests/:id/export", async (_request, reply) =>
+      reply.headers(exportResponseHeaders("openmapx-data-export.zip")).send(Buffer.from("PK")),
+    );
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) =>
+      asSeenCrossOrigin(
+        await app.inject({
+          method: "POST",
+          url: "/api/privacy/admin/requests/0193e4a0-0000-7000-8000-000000000001/export",
+          headers: { origin: "https://web.example", "content-type": "application/json" },
+          payload: String(init.body),
+        }),
+      ),
+    );
+    const received: number[] = [];
+    try {
+      const response = await exportPrivacyAdminCase(
+        "0193e4a0-0000-7000-8000-000000000001",
+        {},
+        { "x-admin-reauth-proof": "0193e4a0-0000-7000-8000-000000000002" },
+        {
+          client: createApiClient({ baseUrl: "https://api.example", credentials: "include" }),
+          onByteChunk: (chunk) => void received.push(...chunk),
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(Buffer.from(received).toString()).toBe("PK");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("lets a cross-origin generated client retain rate-limit retry metadata", async () => {
     const app = Fastify({ logger: false });
     await app.register(cors, corsOptions(["https://web.example"]));
@@ -372,26 +443,7 @@ describe("corsOptions", () => {
         url: "/api/data-manager/transit/state",
         headers: { origin: "https://web.example" },
       });
-      expect(response.headers["access-control-allow-origin"]).toBe("https://web.example");
-      expect(response.headers["access-control-allow-credentials"]).toBe("true");
-      // Fetch exposes only safelisted headers plus the server's explicit CORS list.
-      const visible = new Set([
-        "cache-control",
-        "content-language",
-        "content-length",
-        "content-type",
-        "expires",
-        "last-modified",
-        "pragma",
-        ...String(response.headers["access-control-expose-headers"] ?? "")
-          .toLowerCase()
-          .split(/,\s*/),
-      ]);
-      const headers = new Headers();
-      for (const [name, value] of Object.entries(response.headers)) {
-        if (visible.has(name) && value !== undefined) headers.set(name, String(value));
-      }
-      return new Response(response.body, { status: response.statusCode, headers });
+      return asSeenCrossOrigin(response);
     });
     try {
       const response = await getApiDataManagerTransitState({
@@ -723,21 +775,22 @@ describe("makeRateLimitTierHook", () => {
     { url: "/%68ealth/missing", tier: "unmatched" },
   ];
 
-  for (const { method = "GET", url, tier } of cases) {
-    it(`routes ${method} ${url} to the ${tier ?? "no"} tier`, async () => {
-      const { hook, stubs } = stubTiers();
-      const app = await tierApp(hook);
-      await app.inject({ method, url, remoteAddress: "198.51.100.7" });
-      for (const key of Object.keys(stubs) as Array<keyof RateLimitTiers>) {
-        if (key === tier) {
-          expect(stubs[key]).toHaveBeenCalledTimes(1);
-        } else {
-          expect(stubs[key]).not.toHaveBeenCalled();
-        }
+  it("dispatches each request to exactly its expected rate limit tier", async () => {
+    const { hook, stubs } = stubTiers();
+    const app = await tierApp(hook);
+    try {
+      for (const { method = "GET", url, tier } of cases) {
+        await app.inject({ method, url, remoteAddress: "198.51.100.7" });
+        const called = Object.entries(stubs).flatMap(([name, stub]) =>
+          stub.mock.calls.map(() => name),
+        );
+        expect.soft(called, `${method} ${url}`).toEqual(tier ? [tier] : []);
+        for (const stub of Object.values(stubs)) stub.mockClear();
       }
+    } finally {
       await app.close();
-    });
-  }
+    }
+  });
 
   it("rate limits the satellite handler before the settings lookup on plain and encoded paths", async () => {
     const { hook } = stubTiers();

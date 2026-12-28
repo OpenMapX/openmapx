@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import {
   type CategoryPlace,
+  type DistanceReference,
   type Place,
   type PlaceSelection,
   presentOpeningHoursInfo,
@@ -15,6 +16,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { captureFieldContributors } from "@openmapx/mobility-core/contributors";
 import { onlineManager } from "@tanstack/react-query";
 import {
+  memo,
   type ReactNode,
   useCallback,
   useMemo,
@@ -29,7 +31,14 @@ import { useNearbySavedRows, useSavedPlaceResolution } from "./useSavedListRowsE
 
 const MAX_CONCURRENT_DETAILS = 3;
 
-function rowPlace(saved: Place, details: Place | null | undefined, now: number): CategoryPlace {
+function rowPlace(
+  saved: Place,
+  hasStoredName: boolean,
+  details: Place | null | undefined,
+  now: number,
+): CategoryPlace {
+  // A row saved without a name shows its coordinates until the details name it.
+  const detailsName = hasStoredName ? undefined : details?.name;
   const fields: Record<string, readonly Attribution[]> = {};
   if (details) {
     for (const field of Object.keys(details)) {
@@ -38,7 +47,11 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
     }
   }
   // Stored values retain their captured owners even when a nearby resolver has a different title.
-  for (const field of ["name", "coordinates", ...(saved.address ? ["address"] : [])]) {
+  for (const field of [
+    ...(detailsName ? [] : ["name"]),
+    "coordinates",
+    ...(saved.address ? ["address"] : []),
+  ]) {
     for (const key of Object.keys(fields)) {
       if (key === field || key.startsWith(`${field}.`)) delete fields[key];
     }
@@ -49,7 +62,7 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
   return {
     ...details,
     id: saved.id,
-    name: saved.name,
+    name: detailsName || saved.name,
     coordinates: saved.coordinates,
     address: saved.address || details?.address,
     openingHoursInfo: presentOpeningHoursInfo(
@@ -64,12 +77,12 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
 export function SavedListRows<T extends ReceivedPlace>({
   places,
   onSelect,
-  renderNote,
+  renderFooter,
 }: {
   places: T[];
   onSelect: (place: T) => void;
-  /** Notes belong to the owner of the list; a list shared by someone else has none. */
-  renderNote?: (place: T) => ReactNode;
+  /** The note and the menu of a row, for the owner of the list only. */
+  renderFooter?: (place: T) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<Map<string, Place | null | undefined>>(() => new Map());
@@ -88,11 +101,15 @@ export function SavedListRows<T extends ReceivedPlace>({
     }
   }
   const userLocation = useMapStore((s) => s.userLocation);
-  const distanceReference = resolveDistanceReference({
-    anchor: null,
-    searchBbox: null,
-    userLocation,
-  });
+  const distanceReference = useMemo(
+    () =>
+      resolveDistanceReference({
+        anchor: null,
+        searchBbox: null,
+        userLocation,
+      }),
+    [userLocation],
+  );
   const rows = useMemo(
     () =>
       places.map((saved) => {
@@ -128,31 +145,70 @@ export function SavedListRows<T extends ReceivedPlace>({
         getKey={(row) => row.saved.id}
         renderItem={(row) => {
           const details = settled.get(row.key);
-          const place = rowPlace(row.place, details, now);
-          const summary = details?.photos?.[0]
-            ? { id: place.id, photo: details.photos[0] }
-            : undefined;
+          const openingHoursNow = details?.openingHoursInfo || details?.openingHours ? now : 0;
           return (
-            <Box
-              key={row.saved.id}
-              data-saved-place-id={row.saved.id}
-              data-saved-place-key={row.key}
-            >
-              <PlaceResultRow
-                place={place}
-                summary={summary}
-                onSelect={() => onSelect(row.saved)}
-                distanceReference={distanceReference}
-                loading={online && nearby.has(row.key) && !settled.has(row.key)}
-                footer={renderNote?.(row.saved)}
-              />
-            </Box>
+            <SavedListRow
+              saved={row.saved}
+              basePlace={row.place}
+              rowKey={row.key}
+              details={details}
+              openingHoursNow={openingHoursNow}
+              distanceReference={distanceReference}
+              onSelect={onSelect}
+              renderFooter={renderFooter}
+            />
           );
         }}
       />
     </Box>
   );
 }
+
+interface SavedListRowProps<T extends ReceivedPlace> {
+  saved: T;
+  basePlace: Place;
+  rowKey: string;
+  details: Place | null | undefined;
+  openingHoursNow: number;
+  distanceReference: DistanceReference | null;
+  onSelect: (place: T) => void;
+  renderFooter?: (place: T) => ReactNode;
+}
+
+const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
+  saved,
+  basePlace,
+  rowKey,
+  details,
+  openingHoursNow,
+  distanceReference,
+  onSelect,
+  renderFooter,
+}: SavedListRowProps<T>) {
+  const hasStoredName = Boolean(saved.name.trim());
+  const place = useMemo(
+    () => rowPlace(basePlace, hasStoredName, details, openingHoursNow),
+    [basePlace, hasStoredName, details, openingHoursNow],
+  );
+  const summary = useMemo(
+    () => (details?.photos?.[0] ? { id: place.id, photo: details.photos[0] } : undefined),
+    [details, place.id],
+  );
+  const handleSelect = useCallback(() => onSelect(saved), [onSelect, saved]);
+  const footer = useMemo(() => renderFooter?.(saved), [renderFooter, saved]);
+
+  return (
+    <Box data-saved-place-id={saved.id} data-saved-place-key={rowKey}>
+      <PlaceResultRow
+        place={place}
+        summary={summary}
+        onSelect={handleSelect}
+        distanceReference={distanceReference}
+        footer={footer}
+      />
+    </Box>
+  );
+}) as <T extends ReceivedPlace>(props: SavedListRowProps<T>) => ReactNode;
 
 function SavedPlaceResolver({
   place,

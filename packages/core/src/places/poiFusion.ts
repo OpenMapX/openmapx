@@ -33,7 +33,7 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
   const result: PoiSearchResult = {
     ...osmR,
     gersId: overtR.gersId ?? overtR.id,
-    name: osmR.name ?? overtR.name,
+    name: osmR.name || overtR.name,
     coordinates: osmR.coordinates,
     openingHours: osmR.openingHours ?? overtR.openingHours,
     openingHoursSource: osmR.openingHours ? osmR.openingHoursSource : overtR.openingHoursSource,
@@ -73,8 +73,7 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
     "names",
     "category",
   ] as const) {
-    if (result[field] !== undefined)
-      capture(field, osmR[field] === null || osmR[field] === undefined ? overtR : osmR);
+    if (result[field] !== undefined) capture(field, (osmR[field] ?? "") === "" ? overtR : osmR);
   }
   for (const key of Object.keys(result.osmTags ?? {})) {
     capture(`osmTags.${key}`, key in overtureBrandTags ? overtR : osmR);

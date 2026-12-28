@@ -1,13 +1,14 @@
-import { setNavigationAuthority, useNavigationStore } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { getMapObstructionInsets } from "@/lib/mapObstructions";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
+import { createQueryWrapper } from "@/test";
+import { moveTrip, showTransitTrip } from "@/test/trips";
 
-const calls = { engine: 0, liveRefresh: [] as boolean[], wakeLock: [] as boolean[] };
+const calls = { watch: [] as boolean[], wakeLock: [] as boolean[] };
 const mapCtx = { fitBounds: vi.fn() };
 
 vi.mock("@/integration-api/map/MapContext", async () => ({
@@ -17,14 +18,9 @@ vi.mock("@/integration-api/map/MapContext", async () => ({
   useMapOptional: () => mapCtx,
 }));
 
-vi.mock("@/lib/navigation/useTransitNavigationEngine", () => ({
-  useTransitNavigationEngine: () => {
-    calls.engine += 1;
-  },
-}));
-vi.mock("@/lib/navigation/useTransitLiveRefresh", () => ({
-  useTransitLiveRefresh: (active: boolean) => {
-    calls.liveRefresh.push(active);
+vi.mock("@/lib/useWatchPosition", () => ({
+  useWatchPosition: (enabled: boolean) => {
+    calls.watch.push(enabled);
   },
 }));
 vi.mock("@/lib/useWakeLock", () => ({
@@ -69,70 +65,42 @@ const shellScope = () => ({
   ReactNativeWebView: { postMessage: () => {} },
 });
 
-// The bottom bar loads the ridden trip's stops; these tests check what the
-// view owns while that load is still on its way.
-beforeEach(() => {
-  const unmocked = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input).includes("/api/integrations/transit/vehicles/")
-      ? new Promise<Response>(() => {})
-      : unmocked(input, init),
-  );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 function mount(scope?: unknown) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={client}>
-      <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
-        <TransitNavigation />
-      </MobileRuntimeProvider>
-    </QueryClientProvider>,
+    <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
+      <TransitNavigation />
+    </MobileRuntimeProvider>,
+    { wrapper: createQueryWrapper() },
   );
 }
 
 describe("TransitNavigation runtime ownership", () => {
   beforeEach(() => {
-    calls.engine = 0;
-    calls.liveRefresh = [];
+    calls.watch = [];
     calls.wakeLock = [];
-    useNavigationStore.setState({
-      status: "navigating",
-      kind: "transit",
-      itinerary,
-      transitProgress: null,
-      keepScreenOn: true,
-    });
+    useNavigationStore.setState({ keepScreenOn: true });
+    showTransitTrip(itinerary);
   });
 
   afterEach(() => {
     cleanup();
-    setNavigationAuthority("browser");
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
-  it("runs the engine, live refresh and wake lock in an ordinary browser", () => {
+  it("watches the position and holds the screen in an ordinary browser", () => {
     mount({});
 
-    expect(calls.engine).toBeGreaterThan(0);
-    expect(calls.liveRefresh).toContain(true);
+    expect(calls.watch).toContain(true);
     expect(calls.wakeLock).toContain(true);
   });
 
-  it("runs none of them inside the installed shell", () => {
+  it("does neither inside the installed shell", () => {
     const view = mount(shellScope());
     fireEvent.click(view.getByLabelText("navigation.moreOptions"));
     expect(view.getByText("navigation.overview")).toBeInTheDocument();
 
-    // Native holds the rotating refresh token, schedules the alight alert, and
-    // owns the wake lock. A second consumer of any of the three is a second
-    // answer to "when do I get off".
-    expect(calls.engine).toBe(0);
-    expect(calls.liveRefresh).toEqual([]);
+    // The app watches the position and holds the screen itself.
+    expect(calls.watch).toEqual([]);
     expect(calls.wakeLock).toEqual([]);
   });
 });
@@ -140,11 +108,11 @@ describe("TransitNavigation runtime ownership", () => {
 describe("TransitNavigation overview", () => {
   beforeEach(() => {
     mapCtx.fitBounds.mockClear();
-    useNavigationStore.setState({ status: "navigating", kind: "transit", itinerary });
+    showTransitTrip(itinerary);
   });
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
   it("frames the whole trip north-up and level", () => {
@@ -168,17 +136,17 @@ describe("TransitNavigation overview", () => {
 describe("TransitNavigation map coverage", () => {
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
   it("releases the column on arrival, where only the floating card remains", () => {
-    useNavigationStore.setState({ status: "idle", kind: "transit", itinerary });
+    showTransitTrip(itinerary, { status: "idle" });
     mount({});
     expect(getMapObstructionInsets().left).toBe(0);
-    act(() => useNavigationStore.setState({ status: "navigating" }));
+    act(() => moveTrip({ status: "navigating" }));
     expect(getMapObstructionInsets().left).toBe(NAV_LANDSCAPE_PANEL_WIDTH + 32);
 
-    act(() => useNavigationStore.setState({ status: "arrived" }));
+    act(() => moveTrip({ status: "arrived" }));
     expect(getMapObstructionInsets().left).toBe(0);
   });
 });

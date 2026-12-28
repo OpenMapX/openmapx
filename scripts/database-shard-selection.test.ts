@@ -11,11 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type ShardReceipt, verifyShardReceipts } from "./database-test-shards.mjs";
+import { databaseMatrix, type ShardReceipt, verifyShardReceipts } from "./database-test-shards.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 describe("actual database launcher scenario partitions", () => {
-  it("executes every parameter-expanded case exactly once across four fresh runners", () => {
+  it("executes every parameter-expanded case exactly once across the configured crash-point runners", () => {
     const temp = mkdtempSync(join(tmpdir(), "openmapx-shard-contract-"));
     try {
       mkdirSync(join(temp, "scripts"));
@@ -28,45 +28,34 @@ describe("actual database launcher scenario partitions", () => {
         "database-test-timings.json",
       ])
         copyFileSync(resolve(root, "scripts", name), join(temp, "scripts", name));
+      const matrix = databaseMatrix.filter(({ group }) => group === "crash-points");
+      const files = matrix.map(({ part }) => `cases${part}.test.mjs`);
       writeFileSync(
         join(temp, "scripts/database-test-groups.json"),
-        JSON.stringify({
-          "crash-points": [
-            "cases0.test.mjs",
-            "cases1.test.mjs",
-            "cases2.test.mjs",
-            "cases3.test.mjs",
-          ],
-        }),
+        JSON.stringify({ "crash-points": files }),
       );
       writeFileSync(
         join(temp, "vitest.config.mjs"),
         `export default {test:{projects:[{test:{name:'node',include:['*.test.mjs']}}]}};`,
       );
-      const cases = [
-        "simple",
-        "case (one)",
-        "regex [two] a|b",
-        "literal > delimiter",
-        "five",
-        "six",
-        "seven",
-        "eight",
-      ];
-      for (let i = 0; i < 4; i++)
+      const cases: string[] = [];
+      for (const file of files) {
+        const names = [`case (${file})`, `regex [${file}] a|b > delimiter`];
+        cases.push(...names);
         writeFileSync(
-          join(temp, `cases${i}.test.mjs`),
+          join(temp, file),
           `import {it} from 'vitest';import {appendFileSync} from 'node:fs';
-        it.each(${JSON.stringify(cases.slice(i * 2, i * 2 + 2))})('scenario %s',(name)=>{
+        it.each(${JSON.stringify(names)})('scenario %s',(name)=>{
           appendFileSync('executions.jsonl',JSON.stringify(name)+'\\n');
         });`,
         );
+      }
       const receipts: ShardReceipt[] = [];
-      for (let part = 1; part <= 4; part++) {
+      for (const { part, total } of matrix) {
         const receipt = join(temp, `receipt-${part}.json`);
         const result = spawnSync(
           process.execPath,
-          [join(temp, "scripts/test-database.mjs"), "crash-points", `${part}/4`],
+          [join(temp, "scripts/test-database.mjs"), "crash-points", `${part}/${total}`],
           {
             cwd: temp,
             env: {
@@ -89,13 +78,7 @@ describe("actual database launcher scenario partitions", () => {
           .map((line) => JSON.parse(line))
           .sort(),
       ).toEqual([...cases].sort());
-      expect(() =>
-        verifyShardReceipts(
-          receipts,
-          [1, 2, 3, 4].map((part) => ({ group: "crash-points", part, total: 4 })),
-          "a".repeat(40),
-        ),
-      ).not.toThrow();
+      expect(() => verifyShardReceipts(receipts, matrix, "a".repeat(40))).not.toThrow();
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }

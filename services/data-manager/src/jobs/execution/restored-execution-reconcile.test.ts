@@ -32,15 +32,19 @@ describe("reconciling an execution closed by a restore", () => {
       const checkpoint = vi.fn();
       const finalize = vi.fn();
       const dispatch = vi.fn();
-      const verify = vi.fn().mockRejectedValue(new Error("no evidence"));
+      // Nothing restores the control records of such an execution.
+      const inspect = vi.fn(async () => closedByRestore(status));
       const store = {
-        controlJournal: { verifyContainedTerminal: verify },
+        controlJournal: {},
         listUnsettled: async () => [closedByRestore(status)],
+        inspect,
         checkpoint,
         finalize,
       } as unknown as DataExecutionStore;
-      await createDataExecutionRuntime({ store, dispatch }).reconcile();
-      expect(verify).toHaveBeenCalledOnce();
+      const runtime = createDataExecutionRuntime({ store, dispatch });
+      await runtime.reconcile();
+      await vi.waitFor(() => expect(inspect).toHaveBeenCalled());
+      await runtime.close();
       expect(checkpoint).not.toHaveBeenCalled();
       expect(finalize).not.toHaveBeenCalled();
       expect(dispatch).not.toHaveBeenCalled();

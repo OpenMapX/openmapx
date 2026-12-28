@@ -18,6 +18,7 @@ import { MAP_LINK_PARAMS } from "@openmapx/core/map-link-params";
 import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { showPackage } from "@/app/settings/offline/fitPackageBbox";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import {
@@ -41,6 +42,7 @@ import { captureNativeBasemapRequest } from "@/lib/nativeBasemapAcquisition";
 import {
   ensureOfflinePackageRuntime,
   OFFLINE_PACKAGE_CHANGED_EVENT,
+  offlineStartArea,
   registerOfflinePmtilesProtocol,
   selectOnlineFirstOpenMapXStyle,
   setOfflinePackageActive,
@@ -133,6 +135,7 @@ export function MapCanvas({
   // Whether the camera belongs to someone other than the first fix: a view the
   // page opened on, the view the map was last left on, or a move the user made.
   const cameraTakenRef = useRef(false);
+  const startedOfflineRef = useRef(false);
   // The attempt whose first location fix has been asked for.
   const initialFixAttemptRef = useRef<number | null>(null);
   const { mode, systemMode } = useColorScheme();
@@ -150,10 +153,13 @@ export function MapCanvas({
   const styleRequestRef = useRef(0);
   // Loads the current selection into the map. Only a ready map has one.
   const applySelectionRef = useRef<(() => void) | null>(null);
-  const { setCenter, setZoom, setBearing, setPitch, setUserLocation } = useMapStore();
+  const setCenter = useMapStore((s) => s.setCenter);
+  const setZoom = useMapStore((s) => s.setZoom);
+  const setBearing = useMapStore((s) => s.setBearing);
+  const setPitch = useMapStore((s) => s.setPitch);
+  const setUserLocation = useMapStore((s) => s.setUserLocation);
   const requestFix = useForegroundLocation();
-  const { browserAuthority, permission: nativePermission } = useMobileRuntime();
-  const locationAuthority = browserAuthority ? "browser" : "native";
+  const { isInstalledShell, permission: nativePermission } = useMobileRuntime();
   useEffect(() => {
     if (!containerRef.current) return;
     if (!carSurface) initializeMapClickModes();
@@ -304,6 +310,11 @@ export function MapCanvas({
       });
 
       mapRef.current = map;
+      startedOfflineRef.current = viewportStyle.offline;
+      if (!carSurface && !linkedView && viewportStyle.offline) {
+        const area = offlineStartArea({ center: initialCenter, zoom: initialZoom });
+        if (area) showPackage(map, area);
+      }
       if (carSurface) {
         const canvas = map.getCanvas();
         const onContextLost = () => onSurfaceError?.("webgl-lost");
@@ -460,11 +471,13 @@ export function MapCanvas({
           if (!current() || !map || mapRef.current !== map) return;
           setUserLocation(lngLat);
           if (cameraTakenRef.current) return;
+          // Without a connection the map is empty outside the downloaded areas.
+          if (startedOfflineRef.current && offlineStartArea({ center: lngLat, zoom: 14 })) return;
           map.jumpTo({ center: lngLat, zoom: 14 }, { programmatic: true });
         });
       });
     };
-    if (locationAuthority === "native") {
+    if (isInstalledShell) {
       // The shell already told us what the OS granted it, so no query is needed
       // and none would be meaningful inside a WebView anyway.
       if (nativePermission === "foreground" || nativePermission === "background") takeFix();
@@ -482,7 +495,7 @@ export function MapCanvas({
     };
   }, [
     carSurface,
-    locationAuthority,
+    isInstalledShell,
     mapRef,
     nativePermission,
     requestFix,

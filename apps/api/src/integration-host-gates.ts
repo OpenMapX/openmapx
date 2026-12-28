@@ -12,7 +12,12 @@ import {
   WEB_PLATFORM_VERSION,
 } from "@openmapx/integration-framework";
 import type { FastifyInstance } from "fastify";
-import type { ConfigValueWithSource } from "./integration-config";
+import {
+  type ConfigValueWithSource,
+  type GenerationConfigSnapshot,
+  loadGenerationConfigSnapshot,
+  resolveConfigWithSources,
+} from "./integration-config";
 import {
   type DiscoveredManifest,
   getExtensionLoadGate,
@@ -20,7 +25,7 @@ import {
 } from "./integration-host-discovery";
 import { processLogger } from "./process-logger";
 import { isSafeModeActive } from "./safe-mode";
-import { disabledExtensionIntegrationIds } from "./services/installed-extension-state";
+import { heldBackExtensionIntegrations } from "./services/installed-extension-state";
 import { secretsKeyProblem } from "./services/secrets";
 import {
   type ResolveRequiresOptions,
@@ -38,15 +43,17 @@ export interface IntegrationIncompatibility {
 }
 
 /**
- * The integration ids whose extension an operator disabled. `null` restores
- * the default, which reads `installed_extension.enabled`.
+ * The integrations an extension's installed state holds back: `null` for one
+ * an operator disabled, otherwise why this release cannot run it. `null` as
+ * the resolver restores the default, which reads `installed_extension`.
  */
-let disabledExtensionResolver: (() => Promise<ReadonlySet<string>>) | null = null;
+type HeldBackExtensionResolver = () => Promise<
+  ReadonlyMap<string, IntegrationIncompatibility | null>
+>;
+let heldBackExtensionResolver: HeldBackExtensionResolver | null = null;
 
-export function setDisabledExtensionResolver(
-  fn: (() => Promise<ReadonlySet<string>>) | null,
-): void {
-  disabledExtensionResolver = fn;
+export function setHeldBackExtensionResolver(fn: HeldBackExtensionResolver | null): void {
+  heldBackExtensionResolver = fn;
 }
 
 /**
@@ -121,19 +128,20 @@ export async function readInstalledLoadGates(
     return gates;
   }
   const read = async () => {
-    const disabled = await withinGateDeadline(() =>
-      disabledExtensionResolver ? disabledExtensionResolver() : disabledExtensionIntegrationIds(),
+    const heldBack = await withinGateDeadline(() =>
+      heldBackExtensionResolver ? heldBackExtensionResolver() : heldBackExtensionIntegrations(),
     );
     const incompatibility = compatibilityResolver ?? platformIncompatibility;
     const loadExtension = getExtensionLoadGate();
     const result = new Map<string, InstalledLoadGate>();
     for (const { manifest: raw, directory, extensionId } of installed) {
       const manifest = raw as unknown as IntegrationManifest;
-      if (disabled.has(manifest.id)) {
+      const held = heldBack.get(manifest.id);
+      if (held === null) {
         result.set(directory, { loadState: "disabled" });
         continue;
       }
-      const refused = incompatibility(manifest);
+      const refused = held ?? incompatibility(manifest);
       if (refused)
         result.set(directory, {
           loadState: "incompatible",
@@ -217,19 +225,26 @@ export async function prepareGenerationConfig(
   resolve: (
     manifest: IntegrationManifest,
     directory: string,
+    snapshot?: GenerationConfigSnapshot,
   ) => Promise<Record<string, ConfigValueWithSource>>,
   gates: ReadonlyMap<string, InstalledLoadGate>,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
+  snapshot?: GenerationConfigSnapshot,
 ): Promise<{
   configOf: (manifest: IntegrationManifest, directory: string) => Promise<Record<string, unknown>>;
   hostedTransitousAllowed: boolean;
   orders: ReadonlyMap<string, () => readonly string[]>;
 }> {
+  const effectiveSnapshot =
+    snapshot ??
+    (resolve === resolveConfigWithSources && sorted.length > 0
+      ? await loadGenerationConfigSnapshot()
+      : undefined);
   const configs = new Map<string, Promise<Record<string, ConfigValueWithSource>>>();
   const withSourcesOf = (manifest: IntegrationManifest, directory: string) => {
     let pending = configs.get(directory);
     if (!pending) {
-      pending = resolve(manifest, directory);
+      pending = resolve(manifest, directory, effectiveSnapshot);
       configs.set(directory, pending);
     }
     return pending;

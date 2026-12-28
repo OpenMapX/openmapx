@@ -48,6 +48,18 @@ const SERVER_CALL_ONLY_PATHS = new Set([
 ]);
 
 /**
+ * Routes that list or end the caller's sessions. They hand out session tokens,
+ * addresses and user agents, and let an impersonating administrator sign the
+ * person out without a record. `/me/sessions` takes their place.
+ */
+const REPLACED_SESSION_PATHS = new Set([
+  "/list-sessions",
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+]);
+
+/**
  * The request field that names a new account address, per route. Provider
  * sign-in gives OpenStreetMap and Mapillary accounts `<id>@osm.invalid` and
  * `<id>@mapillary.invalid`, so nobody may claim an address in the reserved
@@ -122,6 +134,7 @@ export function applyPasswordVerificationPolicy(policy: AuthPolicySnapshot) {
     if (
       EMAIL_ONLY_SIGN_IN_PATHS.has(ctx.path) ||
       UNUSED_EMAIL_CODE_PATHS.has(ctx.path) ||
+      REPLACED_SESSION_PATHS.has(ctx.path) ||
       (ctx.request && SERVER_CALL_ONLY_PATHS.has(ctx.path))
     )
       throw new APIError("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });

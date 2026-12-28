@@ -40,9 +40,12 @@ beforeEach(() => {
   answer.mockReset();
   vi.stubGlobal("fetch", answer);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
-function renderEnv(config: MapConfig) {
+function renderEnv(config: MapConfig | undefined) {
   const initial = buildClientEnv(config, {});
   const wrapper = ({ children }: { children: ReactNode }) => (
     <EnvProvider config={initial}>{children}</EnvProvider>
@@ -73,7 +76,7 @@ describe("map configuration refresh", () => {
     expect(view.result.current.env).toMatchObject({
       localQueriesOnly: true,
       trafficTileUrlTemplate: "",
-      basemapUnavailable: false,
+      basemapUnavailable: undefined,
       tilesUrl: "/tiles/data/openmapx.json",
       streetDetailTilesUrl: "/tiles/data/street_detail.json",
       imagery: selfHosted.imagery,
@@ -102,7 +105,7 @@ describe("map configuration refresh", () => {
       await poll();
       expect(view.result.current.env).toMatchObject({
         basemapProvider: "selfhosted",
-        basemapUnavailable: true,
+        basemapUnavailable: "unconfirmed",
         localQueriesOnly: true,
         mapStyleUrl: "/tiles",
         tilesUrl: "/tiles/data/openmapx.json",
@@ -118,4 +121,47 @@ describe("map configuration refresh", () => {
       expect(view.result.current.env).toEqual(initial);
     },
   );
+
+  it("asks again after ten seconds while the server does not answer, then every minute", async () => {
+    vi.useFakeTimers();
+    const { initial, view } = renderEnv(hosted);
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    answer.mockRejectedValue(new Error("offline"));
+    await pass(59_999);
+    expect(answer).not.toHaveBeenCalled();
+    await pass(1);
+    expect(view.result.current.env.basemapUnavailable).toBe("unconfirmed");
+
+    answer.mockImplementation(async () => Response.json(hosted));
+    await pass(10_000);
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect(view.result.current.env).toEqual(initial);
+    await pass(59_999);
+    expect(answer).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(answer).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves only the last of several requests running, and none after the page is gone", async () => {
+    const { view } = renderEnv(hosted);
+    answer.mockImplementation(() => new Promise(() => {}));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+    });
+    const stopped = () => answer.mock.calls.map(([, init]) => init?.signal?.aborted);
+    expect(stopped()).toEqual([true, false]);
+    view.unmount();
+    expect(stopped()).toEqual([true, true]);
+  });
+
+  it("asks soon when the page itself was loaded without an answer", async () => {
+    vi.useFakeTimers();
+    answer.mockImplementation(async () => Response.json(hosted));
+    const { view } = renderEnv(undefined);
+    expect(view.result.current.env.basemapUnavailable).toBe("unconfirmed");
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(view.result.current.env.basemapProvider).toBe("openfreemap");
+    expect(view.result.current.env.basemapUnavailable).toBeUndefined();
+  });
 });

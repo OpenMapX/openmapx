@@ -19,6 +19,7 @@ import {
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
+import { SHELTER_COLORS } from "./colors";
 import { useHikingStore } from "./store";
 
 const SOURCE_ID = "openmapx-shelters-source";
@@ -27,20 +28,13 @@ const LABEL_LAYER_ID = "openmapx-shelters-labels";
 const INTERACTIVE_LAYERS = [CIRCLE_LAYER_ID] as const;
 const MIN_ZOOM = 10;
 
-const SHELTER_COLORS = {
-  refuge: "#D84315",
-  cabane: "#795548",
-  gite: "#5D4037",
-  pt_eau: "#0288D1",
-  pt_passage: "#546E7A",
-} satisfies Record<string, string>;
-
 const SHELTER_TYPE_KEYS: Record<string, string> = {
   refuge: "refuge",
   cabane: "cabin",
   gite: "guesthouse",
   pt_eau: "waterPoint",
-  pt_passage: "mountainPass",
+  pt_passage: "difficultPassage",
+  abri: "naturalShelter",
 };
 
 const shelterGroup = (dark: boolean): MapLayerGroup => ({
@@ -55,19 +49,24 @@ const shelterGroup = (dark: boolean): MapLayerGroup => ({
       order: 7,
       paint: {
         "circle-color": [
-          "match",
-          ["get", "type"],
-          "refuge",
-          SHELTER_COLORS.refuge,
-          "cabane",
-          SHELTER_COLORS.cabane,
-          "gite",
-          SHELTER_COLORS.gite,
-          "pt_eau",
-          SHELTER_COLORS.pt_eau,
-          "pt_passage",
-          SHELTER_COLORS.pt_passage,
-          "#795548",
+          "case",
+          ["==", ["get", "status"], "closed"],
+          SHELTER_COLORS.closed,
+          [
+            "match",
+            ["get", "type"],
+            "refuge",
+            SHELTER_COLORS.refuge,
+            "gite",
+            SHELTER_COLORS.gite,
+            "pt_eau",
+            SHELTER_COLORS.pt_eau,
+            "pt_passage",
+            SHELTER_COLORS.pt_passage,
+            "abri",
+            SHELTER_COLORS.abri,
+            SHELTER_COLORS.cabane,
+          ],
         ],
         "circle-radius": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 4, 16, 8],
         "circle-stroke-color": "#ffffff",
@@ -170,9 +169,18 @@ export function MountainShelterLayer() {
       const type = String(props.type || "");
       const typeLabel = shelterLabelsRef.current[type] || type;
       const altitude = props.altitude ? t("elevation", { metres: Number(props.altitude) }) : "";
-      const beds = props.capacity ? t("beds", { count: Number(props.capacity) }) : "";
+      const closed = props.status === "closed";
+      const beds = props.capacity && !closed ? t("beds", { count: Number(props.capacity) }) : "";
 
-      const html = buildPopup({ title: name, subtitle: typeLabel, facts: [altitude, beds] });
+      const html = buildPopup({
+        title: name,
+        subtitle: typeLabel,
+        tags: props.status
+          ? [{ text: t(String(props.status)), tone: closed ? "error" : "warning" }]
+          : [],
+        facts: [altitude, beds],
+        links: [{ label: t("moreInfo"), href: String(props.url ?? "") }],
+      });
 
       popup.show(
         new maplibregl.Popup({

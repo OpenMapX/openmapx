@@ -1,10 +1,5 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createGoogle } from "@ai-sdk/google";
-import { createOpenAI } from "@ai-sdk/openai";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { IntegrationContext, NlpProvider } from "@openmapx/integration-framework";
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { generateText, type JSONValue, type LanguageModel, Output } from "ai";
+import type { JSONValue, LanguageModel } from "ai";
 import { normalizeSearchIntent, SearchIntentWireSchema } from "../intent-schema";
 import { buildSystemPrompt, buildUserMessage } from "../prompt";
 import {
@@ -18,6 +13,25 @@ import {
 import type { ParseContext } from "../types";
 
 type AiProviderOptions = Record<string, Record<string, JSONValue>>;
+type AiCoreModule = Pick<typeof import("ai"), "generateText" | "Output">;
+
+let cachedAiCore: AiCoreModule | undefined;
+let pendingAiCore: Promise<AiCoreModule> | undefined;
+
+function loadAiCore(): Promise<AiCoreModule> {
+  if (cachedAiCore !== undefined) return Promise.resolve(cachedAiCore);
+  pendingAiCore ??= import("ai").then(
+    (mod) => {
+      cachedAiCore = { generateText: mod.generateText, Output: mod.Output };
+      return cachedAiCore;
+    },
+    (error) => {
+      pendingAiCore = undefined;
+      throw error;
+    },
+  );
+  return pendingAiCore;
+}
 
 function describeWarning(warning: unknown): string {
   try {
@@ -30,7 +44,7 @@ function describeWarning(warning: unknown): string {
 export interface AiSdkNlpProviderOptions {
   id: string;
   label: string;
-  model: LanguageModel;
+  model: LanguageModel | (() => Promise<LanguageModel>);
   timeoutMs: number;
   requiresNetwork: boolean;
   cloudProcessors: NlpProvider["cloudProcessors"];
@@ -46,6 +60,27 @@ export function createAiSdkNlpProvider(options: AiSdkNlpProviderOptions): NlpPro
   // operator choices and allow finer coordinates only for local models.
   const precision = options.roundDecimals ?? 2;
   const promptDecimals = options.requiresNetwork ? Math.min(precision, 2) : precision;
+  const modelInput = options.model;
+  let cachedModel: LanguageModel | undefined =
+    typeof modelInput === "function" ? undefined : modelInput;
+  let pendingModel: Promise<LanguageModel> | undefined;
+
+  function resolveModel(): Promise<LanguageModel> {
+    if (cachedModel !== undefined) return Promise.resolve(cachedModel);
+    if (typeof modelInput !== "function") return Promise.resolve(modelInput);
+    pendingModel ??= modelInput().then(
+      (loaded) => {
+        cachedModel = loaded;
+        return loaded;
+      },
+      (error) => {
+        pendingModel = undefined;
+        throw error;
+      },
+    );
+    return pendingModel;
+  }
+
   return {
     id: options.id,
     label: options.label,
@@ -54,6 +89,7 @@ export function createAiSdkNlpProvider(options: AiSdkNlpProviderOptions): NlpPro
     requiresNetwork: options.requiresNetwork,
     cloudProcessors: options.cloudProcessors,
     async parseQuery(query: string, ctx: ParseContext) {
+      const [{ generateText, Output }, model] = await Promise.all([loadAiCore(), resolveModel()]);
       const instructions = options.cacheSystemPrompt
         ? {
             role: "system" as const,
@@ -65,7 +101,7 @@ export function createAiSdkNlpProvider(options: AiSdkNlpProviderOptions): NlpPro
         : buildSystemPrompt();
 
       const result = await generateText({
-        model: options.model,
+        model,
         instructions,
         prompt: buildUserMessage(query, ctx, promptDecimals),
         output: Output.object({
@@ -142,14 +178,18 @@ export function createConfiguredAiProvider(
         );
         return null;
       }
-      const ollama = createOpenAICompatible({
-        name: `ollama-${definition.id}`,
-        baseURL: withV1(endpoint),
-        supportsStructuredOutputs: true,
-      });
+      const baseURL = withV1(endpoint);
       return createAiSdkNlpProvider({
         ...common,
-        model: ollama(definition.model),
+        model: async () => {
+          const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
+          const ollama = createOpenAICompatible({
+            name: `ollama-${definition.id}`,
+            baseURL,
+            supportsStructuredOutputs: true,
+          });
+          return ollama(definition.model);
+        },
         requiresNetwork: false,
         cloudProcessors: [],
       });
@@ -159,7 +199,10 @@ export function createConfiguredAiProvider(
       if (!apiKey) return null;
       return createAiSdkNlpProvider({
         ...common,
-        model: createAnthropic({ apiKey })(definition.model),
+        model: async () => {
+          const { createAnthropic } = await import("@ai-sdk/anthropic");
+          return createAnthropic({ apiKey })(definition.model);
+        },
         requiresNetwork: true,
         cloudProcessors: providerProcessors(definition),
         cacheSystemPrompt: true,
@@ -168,13 +211,15 @@ export function createConfiguredAiProvider(
     case "openai": {
       const apiKey = requireSecret(ctx, definition, "openaiApiKey");
       if (!apiKey) return null;
-      const openai = createOpenAI({ apiKey });
       return createAiSdkNlpProvider({
         ...common,
-        model:
-          definition.api === "chat"
+        model: async () => {
+          const { createOpenAI } = await import("@ai-sdk/openai");
+          const openai = createOpenAI({ apiKey });
+          return definition.api === "chat"
             ? openai.chat(definition.model)
-            : openai.responses(definition.model),
+            : openai.responses(definition.model);
+        },
         requiresNetwork: true,
         cloudProcessors: providerProcessors(definition),
       });
@@ -184,7 +229,10 @@ export function createConfiguredAiProvider(
       if (!apiKey) return null;
       return createAiSdkNlpProvider({
         ...common,
-        model: createGoogle({ apiKey })(definition.model),
+        model: async () => {
+          const { createGoogle } = await import("@ai-sdk/google");
+          return createGoogle({ apiKey })(definition.model);
+        },
         requiresNetwork: true,
         cloudProcessors: providerProcessors(definition),
         providerOptions: { google: { structuredOutputs: true } },
@@ -202,16 +250,19 @@ export function createConfiguredAiProvider(
       if (definition.providerOrder.length > 0) {
         providerRouting.order = definition.providerOrder;
       }
-      const openrouter = createOpenRouter({
-        apiKey,
-        compatibility: "strict",
-        appName: "OpenMapX",
-        appUrl: "https://openmapx.org",
-        extraBody: { provider: providerRouting },
-      });
       return createAiSdkNlpProvider({
         ...common,
-        model: openrouter.chat(definition.model),
+        model: async () => {
+          const { createOpenRouter } = await import("@openrouter/ai-sdk-provider");
+          const openrouter = createOpenRouter({
+            apiKey,
+            compatibility: "strict",
+            appName: "OpenMapX",
+            appUrl: "https://openmapx.org",
+            extraBody: { provider: providerRouting },
+          });
+          return openrouter.chat(definition.model);
+        },
         requiresNetwork: true,
         cloudProcessors: providerProcessors(definition),
       });
@@ -222,15 +273,18 @@ export function createConfiguredAiProvider(
           ? undefined
           : requireSecret(ctx, definition, definition.credential);
       if (definition.credential !== "none" && !apiKey) return null;
-      const compatible = createOpenAICompatible({
-        name: definition.id,
-        apiKey,
-        baseURL: definition.baseURL,
-        supportsStructuredOutputs: definition.supportsStructuredOutputs,
-      });
       return createAiSdkNlpProvider({
         ...common,
-        model: compatible(definition.model),
+        model: async () => {
+          const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
+          const compatible = createOpenAICompatible({
+            name: definition.id,
+            apiKey,
+            baseURL: definition.baseURL,
+            supportsStructuredOutputs: definition.supportsStructuredOutputs,
+          });
+          return compatible(definition.model);
+        },
         requiresNetwork: !definition.local,
         cloudProcessors: providerProcessors(definition),
       });

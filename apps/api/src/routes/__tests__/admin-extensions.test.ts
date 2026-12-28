@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockAdminSession } from "../../test/auth.js";
 import { callArg } from "../../test/mock-calls";
 
@@ -16,18 +16,9 @@ vi.mock("../../utils/audit-log.js", () => ({
 }));
 
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
-const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
-const mockFindActive = vi.fn(async (_type: string): Promise<{ id: string } | null> => null);
-const closedRelease = { update: null, progress: null, open: false };
-const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
-vi.mock("../../services/release-status.js", () => ({
-  readReleaseStatus: (...a: unknown[]) => mockReadReleaseStatus(...a),
-}));
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => mockEnqueue(...a),
-    enqueueMaintenance: (...a: unknown[]) => mockEnqueueMaintenance(...a),
-    findActive: (type: string) => mockFindActive(type),
     wake: () => {},
   },
 }));
@@ -149,8 +140,6 @@ const MANIFEST = {
 };
 
 const mockGetCatalog = vi.fn().mockResolvedValue([ENTRY]);
-const mockGetEntry = vi.fn().mockResolvedValue(ENTRY);
-const mockResolveManifest = vi.fn().mockResolvedValue(MANIFEST);
 const emptyKill = { removed: new Map(), critical: new Map(), stale: false };
 const mockKillSwitch = vi.fn().mockResolvedValue(emptyKill);
 const mockListInstalled = vi.fn().mockResolvedValue([]);
@@ -158,7 +147,7 @@ const mockCatalogStatus = vi.fn().mockResolvedValue({ mode: "latest", read: "lat
 
 vi.mock("../../services/extension-store.js", () => ({
   getExtensionCatalog: (...a: unknown[]) => mockGetCatalog(...a),
-  getExtensionCatalogEntry: (...a: unknown[]) => mockGetEntry(...a),
+  getExtensionCatalogEntry: async () => ENTRY,
   getKillSwitch: (...a: unknown[]) => mockKillSwitch(...a),
   getCatalogStatus: (...a: unknown[]) => mockCatalogStatus(...a),
   getCatalogListing: async () => ({
@@ -166,7 +155,7 @@ vi.mock("../../services/extension-store.js", () => ({
     kill: await mockKillSwitch(),
     catalogSource: await mockCatalogStatus(),
   }),
-  resolveExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
+  resolveExtensionManifest: async () => MANIFEST,
   isExtensionCompatible: vi.fn().mockReturnValue(true),
   listExtensionSources: vi.fn().mockResolvedValue([]),
   listInstalledExtensions: (...a: unknown[]) => mockListInstalled(...a),
@@ -190,6 +179,7 @@ vi.mock("../../services/extension-state.js", () => ({
   extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
 }));
 vi.mock("../../services/extension-compatibility.js", () => ({
+  extensionHeldBack: () => false,
   installedExtensionRequirements: async (ids: string[]) =>
     new Map(ids.map((id) => [id, lifecycle.requirements.get(id) ?? []])),
 }));
@@ -240,44 +230,6 @@ afterEach(() => {
 });
 
 describe("host-controlled extension changes", () => {
-  const fetchSpy = vi.fn(async () => new Response(null, { status: 599 }));
-
-  it.each([
-    ["POST", "/admin/extensions/install-preview", { id: "openconditions" }],
-    [
-      "POST",
-      "/admin/extensions/install",
-      { id: "openconditions", confirmation: "b".repeat(64), settings: { instanceId: "inst-1" } },
-    ],
-    ["POST", "/admin/extensions/openconditions/update", { backup: false }],
-    ["POST", "/admin/extensions/openconditions/enable", { acknowledgeAdvisory: "e".repeat(64) }],
-    ["POST", "/admin/extensions/openconditions/disable", {}],
-    ["DELETE", "/admin/extensions/openconditions", { data: "keep" }],
-    ["POST", "/admin/extensions/openconditions/purge", {}],
-  ] as const)(
-    "does not serve %s %s, even to an authenticated administrator",
-    async (method, url, payload) => {
-      vi.stubGlobal("fetch", fetchSpy);
-      onTestFinished(() => {
-        vi.unstubAllGlobals();
-      });
-
-      expect(app.hasRoute({ method, url })).toBe(false);
-      const response = await app.inject({ method, url, payload });
-
-      expect(response.statusCode).toBe(404);
-      expect(mockEnqueue).not.toHaveBeenCalled();
-      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-      expect(mockFindActive).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-      expect(mockReadReleaseStatus).not.toHaveBeenCalled();
-      expect(mockGetEntry).not.toHaveBeenCalled();
-      expect(mockResolveManifest).not.toHaveBeenCalled();
-      expect(mockInstalledManifest).not.toHaveBeenCalled();
-      expect(fetchSpy).not.toHaveBeenCalled();
-    },
-  );
-
   it("still lists what is installed and kept to an administrator", async () => {
     mockListInstalled.mockResolvedValueOnce([
       {
@@ -614,7 +566,7 @@ describe("kept data, pre-releases and installed state", () => {
     ).toBe(400);
   });
 
-  it("reports why an extension is disabled", async () => {
+  it("reports why an extension is disabled and whether this release can run it", async () => {
     const row = (id: string, enabled: boolean) => ({
       id,
       name: id,
@@ -633,7 +585,8 @@ describe("kept data, pre-releases and installed state", () => {
       row("handoff", false),
       row("running", true),
     ]);
-    lifecycle.requirements.set("old", [{ kind: "extension", id: "old", platform: "9.0" }]);
+    for (const id of ["old", "running"])
+      lifecycle.requirements.set(id, [{ kind: "extension", id, platform: "9.0" }]);
     lifecycle.feedCritical = [["advised", { reason: "credential theft", maxVersion: "1.0.0" }]];
     lifecycle.pendingErasures.set("handoff", 2);
     lifecycle.optIns = ["running"];
@@ -647,11 +600,16 @@ describe("kept data, pre-releases and installed state", () => {
     const byId = Object.fromEntries(
       response.json().extensions.map((extension: { id: string }) => [extension.id, extension]),
     );
-    expect(byId.old).toMatchObject({ enabled: false, disabledReason: "incompatible" });
+    expect(byId.old).toMatchObject({
+      enabled: false,
+      incompatible: true,
+      disabledReason: "incompatible",
+    });
     // The feed never disables anything: a disabled extension under an
     // advisory was disabled by an operator, and the advisory is reported beside it.
     expect(byId.advised).toMatchObject({
       enabled: false,
+      incompatible: false,
       disabledReason: "admin",
       advisoryKey: key,
       hasSettings: true,
@@ -665,6 +623,7 @@ describe("kept data, pre-releases and installed state", () => {
     });
     expect(byId.running).toMatchObject({
       enabled: true,
+      incompatible: true,
       disabledReason: null,
       showPrereleases: true,
       prereleaseAvailable: false,

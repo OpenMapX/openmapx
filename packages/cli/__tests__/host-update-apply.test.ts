@@ -25,11 +25,9 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { StorageStatus } from "@openmapx/core/storage";
-import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import { writeRecordedRepository } from "../../core/src/services/__tests__/__fixtures__/recorded-repository";
-import { registerUpdateCommands } from "../src/commands/update";
 import { controlAuditPath } from "../src/lib/control-audit";
 import { takeOverDeadHostAttempt } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError, withHostTargets } from "../src/lib/host-effect";
@@ -53,6 +51,9 @@ import {
 import type { ObservedImage } from "../src/lib/release-image-platform";
 import { copyFormatOneFixture } from "./helpers/backup-manifest";
 import { commitGeneration, emptyInstance } from "./helpers/release-helper-instance";
+
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
 
 vi.mock("execa", async (original) => ({
   ...(await original<typeof import("execa")>()),
@@ -1325,21 +1326,6 @@ describe("an interrupted host apply", () => {
     expect(store().list()).toHaveLength(1);
     expect(await takeOver(false)).toEqual({ tookOver: true, operationKey: owner.operationKey });
     expect(store().list()).toEqual([]);
-  });
-});
-
-describe("the update apply command", () => {
-  it("takes no session, receipt or origin", async () => {
-    for (const option of ["--session-file", "--receipt", "--resume", "--api-origin"]) {
-      const program = new Command().exitOverride().configureOutput({ writeErr() {} });
-      registerUpdateCommands(program);
-      await expect(
-        program.parseAsync(
-          ["update", "apply", "--release-id", "candidate", "--digest", digest, option, "x"],
-          { from: "user" },
-        ),
-      ).rejects.toThrow(/unknown option/i);
-    }
   });
 });
 

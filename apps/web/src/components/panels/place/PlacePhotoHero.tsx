@@ -137,7 +137,6 @@ export function PlacePhotoHero({ photos, placeName, onClose, onViewPhotos, onPho
       >
         <PhotoAttribution key={photo.url} photo={photo} color={OVER_PHOTO.text} compact />
       </Box>
-      {/* Close button */}
       {onClose && (
         <IconButton
           onClick={(e) => {

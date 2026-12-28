@@ -4,6 +4,7 @@ import {
   inspectDataExecutionAdmission,
   inspectSenderLease,
   loadConfiguredResourceAuthority,
+  notAllowedInAdmin,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -108,15 +109,20 @@ export function createDataExecutionReceiver(deps: {
         throw Object.assign(Error("Service-internal data input"), { statusCode: 403 });
       if (options.transportPrincipal === "api") {
         const authority = loadConfiguredResourceAuthority();
-        if (
-          ("region" in input && !authority.regions.has(input.region)) ||
-          (input.kind === "transit-sync" &&
-            (input.countries.length === 0 ||
-              input.countries.some((country) => !authority.countries.has(country.toUpperCase()))))
-        )
-          throw Object.assign(Error("Data operation outside the deployment allow-list"), {
-            statusCode: 403,
-          });
+        const forbidden = (message: string) => Object.assign(Error(message), { statusCode: 403 });
+        if ("region" in input && !authority.regions.has(input.region))
+          throw forbidden(notAllowedInAdmin("OPENMAPX_ALLOWED_REGIONS", [input.region]));
+        if (input.kind === "transit-sync") {
+          if (!input.countries.length)
+            throw forbidden(
+              "Admin can only refresh timetables of countries named in OPENMAPX_ALLOWED_COUNTRIES.",
+            );
+          const outside = input.countries
+            .map((country) => country.toUpperCase())
+            .filter((country) => !authority.countries.has(country));
+          if (outside.length)
+            throw forbidden(notAllowedInAdmin("OPENMAPX_ALLOWED_COUNTRIES", outside));
+        }
       }
       const verified = inspectDataExecutionAdmission(installation, {
         ...options,

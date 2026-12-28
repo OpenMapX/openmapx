@@ -7,6 +7,7 @@ import {
   DawarichClient,
   DawarichClientError,
   type DawarichClientOptions,
+  type DawarichRange,
   type DawarichTracksPage,
 } from "./client.js";
 import {
@@ -100,23 +101,19 @@ function emptyDay(date: string, distanceUnit: string): DawarichTimelineDay {
       time_moving_minutes: 0,
       time_stationary_minutes: 0,
     },
-    bounds: null,
     entries: [],
   };
 }
 
+/** The requested day, or null when Dawarich split the requested interval into other days. */
 function selectDay(
   response: DawarichTimelineResponse,
   date: string,
   distanceUnit: string,
-): DawarichTimelineDay {
-  if (response.days.length === 0) return emptyDay(date, distanceUnit);
-  const matches = response.days.filter((day) => day.date === date);
-  const [match] = matches;
-  if (matches.length !== 1 || response.days.length !== 1 || !match) {
-    throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
-  }
-  return match;
+): DawarichTimelineDay | null {
+  const [day] = response.days;
+  if (!day) return emptyDay(date, distanceUnit);
+  return response.days.length === 1 && day.date === date ? day : null;
 }
 
 interface TracksResult {
@@ -185,47 +182,31 @@ export class TimelineDayService {
     let timeZone = credential.timeZone.trim();
     let distanceUnit = credential.distanceUnit?.trim() || "";
     if (!timeZone || !distanceUnit) {
-      let settings: DawarichSettings;
-      try {
-        settings = await client.getSettings();
-      } catch (error) {
-        return throwRequiredError(this.connectionService, userId, snapshot, error);
+      ({ timeZone, distanceUnit } = await this.readSettings(client, userId, snapshot));
+      snapshot = await this.saveSettings(userId, snapshot, { timeZone, distanceUnit });
+    }
+
+    let { range, timeline } = await this.fetchTimeline(client, userId, snapshot, date, timeZone);
+    let day = selectDay(timeline, date, distanceUnit);
+    if (!day) {
+      // Dawarich splits days in its own time zone, which may have changed since it was saved here.
+      const current = await this.readSettings(client, userId, snapshot);
+      if (current.timeZone !== timeZone) {
+        ({ timeZone, distanceUnit } = current);
+        ({ range, timeline } = await this.fetchTimeline(client, userId, snapshot, date, timeZone));
+        day = selectDay(timeline, date, distanceUnit);
+        // Only a time zone that gave a day replaces the saved one.
+        if (day) snapshot = await this.saveSettings(userId, snapshot, current);
       }
-      timeZone = settings.settings.timezone.trim();
-      distanceUnit = settings.settings.maps?.distance_unit.trim() || "km";
-      if (!timeZone) throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
-      const updatedSnapshot = await this.connectionService.updateReadMetadata(userId, snapshot, {
-        timeZone,
-        distanceUnit,
-      });
-      if (!updatedSnapshot) {
-        throw new TimelineConnectionError("TIMELINE_UPSTREAM_UNAVAILABLE");
-      }
-      snapshot = updatedSnapshot;
     }
+    if (!day) throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
 
-    let range: { startAt: string; endAt: string };
-    try {
-      const computed = computeDawarichDayRange(date, timeZone);
-      range = { startAt: computed.startAt, endAt: computed.endAt };
-    } catch {
-      throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
-    }
-
-    let timeline: DawarichTimelineResponse;
-    try {
-      timeline = await client.getTimeline(range, distanceUnit);
-    } catch (error) {
-      return throwRequiredError(this.connectionService, userId, snapshot, error);
-    }
-
-    const day = selectDay(timeline, date, distanceUnit);
     const trackResult = await this.fetchTracks(client, range);
     const normalized = normalizeDawarichDay({
       day,
       selectedDate: date,
       timeZone,
-      distanceUnit,
+      distanceUnit: day.summary.distance_unit,
       tracks: trackResult.tracks,
       trackFetchFailed: trackResult.unavailable,
       acceptedPartialTrackPageLimit: trackResult.pageLimitReached,
@@ -237,9 +218,56 @@ export class TimelineDayService {
     return normalized;
   }
 
+  private async readSettings(
+    client: TimelineDayClient,
+    userId: string,
+    snapshot: TimelineConnectionSnapshot,
+  ): Promise<{ timeZone: string; distanceUnit: string }> {
+    let settings: DawarichSettings["settings"];
+    try {
+      ({ settings } = await client.getSettings());
+    } catch (error) {
+      return throwRequiredError(this.connectionService, userId, snapshot, error);
+    }
+    const timeZone = settings.timezone.trim();
+    if (!timeZone) throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
+    return { timeZone, distanceUnit: settings.maps?.distance_unit.trim() || "km" };
+  }
+
+  private async saveSettings(
+    userId: string,
+    snapshot: TimelineConnectionSnapshot,
+    settings: { timeZone: string; distanceUnit: string },
+  ): Promise<TimelineConnectionSnapshot> {
+    const updated = await this.connectionService.updateReadMetadata(userId, snapshot, settings);
+    if (!updated) throw new TimelineConnectionError("TIMELINE_UPSTREAM_UNAVAILABLE");
+    return updated;
+  }
+
+  private async fetchTimeline(
+    client: TimelineDayClient,
+    userId: string,
+    snapshot: TimelineConnectionSnapshot,
+    date: string,
+    timeZone: string,
+  ): Promise<{ range: DawarichRange; timeline: DawarichTimelineResponse }> {
+    let range: DawarichRange;
+    try {
+      const { startAt, endAt } = computeDawarichDayRange(date, timeZone);
+      range = { startAt, endAt };
+    } catch {
+      throw new TimelineConnectionError("TIMELINE_RESPONSE_INVALID");
+    }
+    try {
+      return { range, timeline: await client.getTimeline(range) };
+    } catch (error) {
+      return throwRequiredError(this.connectionService, userId, snapshot, error);
+    }
+  }
+
   private async fetchTracks(
     client: TimelineDayClient,
-    range: { startAt: string; endAt: string },
+    range: DawarichRange,
   ): Promise<TracksResult> {
     const features: DawarichTrackFeatureCollection["features"] = [];
     let page = 1;

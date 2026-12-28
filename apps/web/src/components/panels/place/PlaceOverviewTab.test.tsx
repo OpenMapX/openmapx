@@ -6,7 +6,7 @@ import { createQueryWrapper } from "@/test/query";
 import { MobileSheetContext } from "../sheet/sheetState";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => false }),
   useLocale: () => "en",
 }));
 
@@ -29,7 +29,9 @@ vi.mock("@openmapx/mangrove-react", () => ({
 }));
 
 vi.mock("./PlacePhotoGallery", () => ({ PlacePhotoGallery: () => null }));
-vi.mock("./PlaceHarborFacilities", () => ({ PlaceHarborFacilities: () => null }));
+vi.mock("./PlaceHarborFacilities", () => ({
+  PlaceHarborFacilities: () => <div data-testid="harbor-facilities" />,
+}));
 vi.mock("./PlaceLocalTime", () => ({
   PlaceLocalTime: () => <div data-testid="place-local-time" />,
 }));
@@ -392,8 +394,12 @@ describe("visit order", () => {
     }
   });
 
-  it("keeps marine conditions prominent for a harbor", () => {
-    renderOverview({ ...ENRICHED, primaryScheme: "openseamap-harbour" } as unknown as Place);
+  it.each([
+    ["from the nautical layer", { rawCategory: "nautical/anchorage" }],
+    ["found in a search", { osmTags: { leisure: "marina" } }],
+  ])("keeps marine conditions prominent for a harbor %s", (_, harbor) => {
+    renderOverview({ ...ENRICHED, ...harbor } as unknown as Place);
+    expect(screen.getByTestId("harbor-facilities")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "weather" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "conditions" })).not.toBeInTheDocument();
     expect(marineRequests.some((path) => path.endsWith("/tides"))).toBe(true);

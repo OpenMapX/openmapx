@@ -304,7 +304,13 @@ dbDescribe("secret settings encrypted at rest", () => {
     );
     const { loadEmailConfig, getEmailDisclosure } = await import("../utils/email");
 
-    // Without an override, the send fails with the reason.
+    // A relay without a login needs no password, so mail still works.
+    await expect(loadEmailConfig()).resolves.toMatchObject({
+      smtp: { host: "mail.example.test", user: "", pass: "" },
+    });
+
+    // With a username but no override, the send fails with the reason.
+    vi.stubEnv("SMTP_USER", "mailer");
     await expect(loadEmailConfig()).rejects.toThrow(
       /secret setting smtp\.password cannot be read: A stored secret cannot be decrypted/,
     );

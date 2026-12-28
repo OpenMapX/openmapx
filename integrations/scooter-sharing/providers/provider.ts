@@ -1,6 +1,6 @@
 /**
  * Scooter Sharing data source provider.
- * Combines GBFS scooter feeds + Felyx + NRW Mobidrom + MOTIS/Transitous.
+ * Combines GBFS scooter feeds + NRW Mobidrom + MOTIS/Transitous.
  * Handles both free-floating vehicles and docked stations.
  */
 
@@ -14,7 +14,6 @@ import {
 import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility";
 import type { SharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
 import type { createDeNwMobidromScooterClient } from "./de-nw-mobidrom-scooter-client.js";
-import type { searchFelyx } from "./felyx-client.js";
 
 const META: DataSourceMeta = {
   minZoom: 13,
@@ -52,7 +51,6 @@ export function createScooterSharingProvider(options: {
   canSupply?: SharedMobilityProviderConfig["canSupply"];
   dataSources: IntegrationDataSource[];
   searchDeNwMobidromScooter: ReturnType<typeof createDeNwMobidromScooterClient>;
-  searchFelyx: typeof searchFelyx;
 }) {
   const resolveContributors = createSharedMobilityContributorResolver(options.dataSources);
   const loadScooterInventory = (bbox: BoundingBox) =>
@@ -73,13 +71,6 @@ export function createScooterSharingProvider(options: {
               SCOOTER_FORM_FACTORS,
               "other",
             ),
-        },
-        {
-          id: "felyx",
-          fetch: async (bounds) => ({
-            stations: [],
-            vehicles: await options.searchFelyx(bounds, resolveContributors(["felyx"])),
-          }),
         },
         {
           id: "nrw-mobidrom",

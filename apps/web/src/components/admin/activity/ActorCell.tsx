@@ -4,6 +4,7 @@ import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { useEmailText } from "@/lib/accountEmail";
 import { JOB_ACTOR_LABELS, jobActorKey } from "./jobActorCatalog";
 
 interface Actor {
@@ -26,6 +27,7 @@ interface ActorCellProps {
  */
 export function ActorCell({ actorId, actor, fallbackLabel: fallback }: ActorCellProps) {
   const t = useTranslations("adminActivity");
+  const emailText = useEmailText();
   const fallbackLabel =
     fallback === undefined
       ? t("system")
@@ -56,7 +58,7 @@ export function ActorCell({ actorId, actor, fallbackLabel: fallback }: ActorCell
               fontWeight: 500,
             }}
           >
-            {actor.name || actor.email}
+            {actor.name || emailText(actor.email, actor.id)}
           </Typography>
           {actor.name && (
             <Typography
@@ -65,7 +67,7 @@ export function ActorCell({ actorId, actor, fallbackLabel: fallback }: ActorCell
                 color: "text.secondary",
               }}
             >
-              {actor.email}
+              {emailText(actor.email, actor.id)}
             </Typography>
           )}
         </Stack>

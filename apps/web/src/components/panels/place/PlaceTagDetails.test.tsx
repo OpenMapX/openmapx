@@ -1,9 +1,9 @@
 import type { DataSourceDetail } from "@openmapx/core";
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@/test";
+import { render, screen } from "@/test";
 import { PlaceTagDetails } from "./PlaceTagDetails";
 
-vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
 /** A café with most of the tags the details know, including some that are never shown. */
 const CAFE: Record<string, string> = {
@@ -36,7 +36,9 @@ const CAFE: Record<string, string> = {
   delivery: "yes",
   takeaway: "only",
   outdoor_seating: "yes",
+  indoor_seating: "yes",
   internet_access: "wlan",
+  "internet_access:fee": "customers",
   manufacturer: "Siemens",
   model: "S1",
   cuisine: "coffee_shop;cake",
@@ -53,19 +55,20 @@ const CAFE: Record<string, string> = {
 
 const PRACTICAL = [
   "info@example.com <mailto:info@example.com>",
-  "place.wheelchairLimited",
-  "place.accessCustomers",
-  "place.feeYes (2 EUR)",
-  "Coffee shop, Cake",
-  "place.smokingOutside",
-  "place.dogYes",
-  "place.delivery",
-  "place.takeawayOnly",
-  "place.outdoorSeating",
-  "place.wifiAvailable",
-  "place.drinkingWater",
-  "place.toilets, place.toiletsWheelchairYes",
-  "place.changingTable",
+  "Partially wheelchair accessible",
+  "Customers only",
+  "Fee required (2 EUR)",
+  "Coffee, Cakes",
+  "Smoking outside only",
+  "Dogs welcome",
+  "Delivery",
+  "Takeaway only",
+  "Outdoor seating",
+  "Indoor seating",
+  "Wi-Fi available (free for customers)",
+  "Drinking water",
+  "Toilets, wheelchair accessible",
+  "Changing table",
   "Facebook <https://facebook.com/cafekram>",
   "Instagram <https://www.instagram.com/cafekram>",
   "Mastodon <https://social.example/@kram>",
@@ -75,18 +78,18 @@ const REMAINING = [
   "Stadtwerke Aachen <https://www.wikidata.org/wiki/Q1>",
   "Café Kram (Kram Group)",
   "Christian, Catholic",
-  "place.indoor",
-  "place.level 1",
-  "place.unlocked",
-  "place.capacity 40",
+  "Indoor",
+  "Level 1",
+  "Unlocked",
+  "Capacity 40",
   "★★★★",
-  "173 m",
+  "Elevation 173 m",
   "Paving stones",
-  "12 m",
-  "3 place.floors",
+  "12 m high",
+  "3 floors",
   "1898–1902",
-  "place.heritageYes",
-  "place.minAge",
+  "Heritage site",
+  "Min. age 18",
   "Siemens S1",
   "Small café",
 ];
@@ -145,11 +148,11 @@ describe("PlaceTagDetails", () => {
       <PlaceTagDetails osmTags={{ ...CHARGERS, "fuel:diesel": "yes", "fuel:lpg": "no" }} />,
     );
     expect(rows(container)).toEqual([
-      "directions.ev.connector.type2",
-      "station.connectors, station.power",
-      "station.household",
+      "Type 2",
+      "2 connectors, 22 kW",
+      "Household socket",
       "",
-      "station.fuel.diesel",
+      "Diesel",
     ]);
   });
 
@@ -157,11 +160,7 @@ describe("PlaceTagDetails", () => {
     const { container } = render(
       <PlaceTagDetails osmTags={{ "socket:type2": "2", "charging_station:output": "22 kW" }} />,
     );
-    expect(rows(container)).toEqual([
-      "directions.ev.connector.type2",
-      "station.connectors",
-      "station.powerUpTo",
-    ]);
+    expect(rows(container)).toEqual(["Type 2", "2 connectors", "Up to 22 kW"]);
   });
 
   it.each([
@@ -176,7 +175,7 @@ describe("PlaceTagDetails", () => {
     const { container } = render(
       <PlaceTagDetails osmTags={CHARGERS} place={{ dataSourceDetail }} />,
     );
-    expect(rows(container).includes("station.household")).toBe(shown);
+    expect(rows(container).includes("Household socket")).toBe(shown);
   });
 
   it.each([
@@ -186,5 +185,59 @@ describe("PlaceTagDetails", () => {
   ] as const)("renders nothing for the %s section without a row to show", (section, tags) => {
     const { container } = render(<PlaceTagDetails osmTags={tags} section={section} />);
     expect(container.innerHTML).toBe("");
+  });
+
+  it.each<[string, Record<string, string>, string[]]>([
+    ["a room or area is indoors", { indoor: "room" }, ["Indoor"]],
+    ["only indoor=no is outdoors", { indoor: "no" }, ["Outdoor"]],
+    ["kinds of seating", { outdoor_seating: "terrace" }, ["Outdoor seating"]],
+    ["a place that only delivers", { delivery: "only" }, ["Delivery only"]],
+    [
+      "paid internet that is not Wi-Fi",
+      { internet_access: "terminal", "internet_access:fee": "yes" },
+      ["Internet access (for a fee)"],
+    ],
+    ["dogs off the leash", { dog: "unleashed" }, ["Dogs welcome"]],
+    ["several levels", { level: "0;1" }, ["Level 0, 1"]],
+    ["a single floor", { "building:levels": "1" }, ["1 floor"]],
+    ["a superior hotel", { stars: "4S" }, ["★★★★S"]],
+    ["half a star", { stars: "2.5" }, ["2.5 ★"]],
+    ["a year", { start_date: "1898" }, ["Since 1898"]],
+    ["a month", { start_date: "1898-05" }, ["Since May 1898"]],
+    ["an inexact date", { start_date: "C19" }, ["C19"]],
+    ["a height with its own unit", { height: "40 ft" }, ["40 ft high"]],
+    ["one name for two tags", { cuisine: "noodle; noodles;ramen" }, ["Noodles, Ramen"]],
+  ])("reads %s", (_name, tags, expected) => {
+    const { container } = render(<PlaceTagDetails osmTags={tags} />);
+    expect(rows(container)).toEqual(expected);
+  });
+
+  it("leaves out what is unknown or does not apply", () => {
+    const tags = {
+      access: "unknown",
+      wheelchair: "unknown",
+      fee: "unknown",
+      dog: "unknown",
+      internet_access: "unknown",
+      outdoor_seating: "no",
+      indoor_seating: "unknown",
+      heritage: "no",
+      stars: "no",
+    };
+    const { container } = render(<PlaceTagDetails osmTags={tags} />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows texts for visitors, and leaves notes between mappers to the raw tags", () => {
+    const tags = {
+      "description:fr": "Petit café",
+      "description:en": "Small café",
+      "wheelchair:description": "Ramp at the side",
+      note: "Check the opening hours",
+      "source:description": "survey",
+    };
+    const { container } = render(<PlaceTagDetails osmTags={tags} />);
+    expect(rows(container)).toEqual(["Small café", "Ramp at the side"]);
+    expect(screen.getByText("Wheelchair access")).toBeVisible();
   });
 });

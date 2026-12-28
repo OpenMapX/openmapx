@@ -201,6 +201,10 @@ export async function validateGbfsAddition(
   }
 }
 
+/**
+ * The systems that passed within the last day. A failed one is checked again on
+ * every run, so an outage cannot fail the retries that follow it.
+ */
 function readValidationCache(path: string, registrySha256: string): Map<string, ValidationResult> {
   if (!existsSync(path)) return new Map();
   try {
@@ -213,7 +217,7 @@ function readValidationCache(path: string, registrySha256: string): Map<string, 
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     return new Map(
       parsed.results
-        .filter((entry) => Date.parse(entry.checkedAt) >= cutoff)
+        .filter((entry) => entry.ok && Date.parse(entry.checkedAt) >= cutoff)
         .map((entry) => [entry.sourceId, entry]),
     );
   } catch {

@@ -11,6 +11,10 @@ describe("isRecentMapDataQueryKey", () => {
     });
   }
 
+  it("rejects the position of somebody who shares their arrival", () => {
+    expect(isRecentMapDataQueryKey(["shared-trip", "token"])).toBe(false);
+  });
+
   it("rejects personal timeline days from persisted query storage", () => {
     expect(isRecentMapDataQueryKey(["personalTimeline", "day", "2026-08-09"])).toBe(false);
   });

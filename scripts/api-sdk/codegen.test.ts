@@ -25,6 +25,17 @@ function pinnedArtifacts() {
   return pinned;
 }
 
+/** The generated files another administrator family owns, without the bindings all families share. */
+function filesOutsideFamily(files: { filename: string; content: string }[], family: string) {
+  const outside = files.filter(
+    ({ filename }) =>
+      filename !== "admin/operation-bindings.generated.ts" &&
+      !filename.startsWith(`admin/${family}-`),
+  );
+  if (outside.length === files.length - 1) throw new Error(`No committed ${family} family`);
+  return outside;
+}
+
 it("binds native JSON attachment downloads, and no other binary JSON, to the byte transport", () => {
   const binaryJson = {
     200: { content: { "application/json": { schema: { type: "string", format: "binary" } } } },
@@ -151,30 +162,10 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       // @ts-expect-error Native navigation cannot send custom headers.
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{Authorization:"x"}});
       getAdminPlatformConfiguration().then(response => {if (response.status === 200) {const domain: string = response.data.values.domain;}});
-      // @ts-expect-error Only the host renders deployment configuration.
-      import("./service-admin.generated").then(sdk => sdk.getAdminComposePreview);
-      // @ts-expect-error Deployment settings are read-only.
-      import("./service-admin.generated").then(sdk => sdk.applyAdminPlatformConfiguration);
       getAdminServiceSelection().then(response => {if (response.status === 200) {const roots: string[] = response.data.selectedRoots;}});
-      // @ts-expect-error Only the host chooses which services to deploy.
-      import("./service-admin.generated").then(sdk => sdk.setAdminServiceSelection);
-      // @ts-expect-error Only the host can start the whole stack.
-      import("./service-admin.generated").then(sdk => sdk.startAdminCompose);
-      // @ts-expect-error No administrator stack shutdown operation exists.
-      import("./service-admin.generated").then(sdk => sdk.stopAdminCompose);
-      // @ts-expect-error The operator pulls images on the host.
-      import("./service-admin.generated").then(sdk => sdk.pullAdminServiceImages);
-      // @ts-expect-error The operator starts, stops, restarts and builds services on the host.
-      import("./service-admin.generated").then(sdk => sdk.runAdminServicesBulkAction);
-      // @ts-expect-error Service settings are set on the host.
-      import("./service-admin.generated").then(sdk => sdk.updateAdminServiceConfig);
       copyAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error A copy requires an explicit idempotency key even with no body.
       copyAdminServiceBackup("sample");
-      // @ts-expect-error Only the host deletes a local backup.
-      import("./service-admin.generated").then(sdk => sdk.deleteAdminServiceBackup);
-      // @ts-expect-error Live restores are unavailable to administrator clients.
-      import("./service-admin.generated").then(sdk => sdk.restoreAdminServiceBackup);
     `,
     );
   }
@@ -300,9 +291,13 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     read = host.readFile.bind(host),
     source = host.getSourceFile.bind(host);
   const directoryExists = host.directoryExists?.bind(host);
+  // TypeScript asks for a directory many times for each import it resolves.
+  const virtualDirectories = new Set<string>();
+  for (const file of virtual.keys())
+    for (let path = dirname(file); !virtualDirectories.has(path); path = dirname(path))
+      virtualDirectories.add(path);
   host.directoryExists = (path: string) =>
-    Array.from(virtual.keys()).some((file) => file.startsWith(`${path}/`)) ||
-    directoryExists?.(path) === true;
+    virtualDirectories.has(path) || directoryExists?.(path) === true;
   host.fileExists = (path: string) => virtual.has(path) || fileExists(path);
   host.readFile = (path: string) => virtual.get(path) ?? read(path);
   host.getSourceFile = (path, language, ...rest) => {
@@ -662,7 +657,7 @@ describe("SDK artifact gate", () => {
 });
 
 describe("activity generation", () => {
-  // Both full generations run a real Biome batch with its own 90s limit.
+  // Each full generation runs a real Biome batch with its own 90s limit.
   it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -674,10 +669,6 @@ describe("activity generation", () => {
       ["getAdminActivityJobStreamMetrics", "get", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "get", "/api/admin/jobs/{id}/events"],
     ];
-    const previousInput = structuredClone(input);
-    // Once Activity is adopted, the committed spec also contains its full schemas.
-    // Compare the other families against a baseline without this fixture family.
-    for (const [, method, path] of ids) delete previousInput.paths[path]?.[method];
     for (const [id, method, path] of ids) {
       const stream = id === "streamAdminActivityJobEvents";
       input.paths[path] ??= {};
@@ -738,14 +729,12 @@ describe("activity generation", () => {
     });
     try {
       const files = await generateArtifacts({ document: input });
-      // Every other committed family/model stays byte-stable when adding Activity.
-      const previous = await generateArtifacts({ document: previousInput });
-      for (const file of previous.filter(
-        (f: { filename: string }) => f.filename !== "admin/operation-bindings.generated.ts",
-      ))
-        expect(files.find((f: { filename: string }) => f.filename === file.filename)?.content).toBe(
-          file.content,
-        );
+      // Every other committed family/model stays byte-stable with this Activity.
+      for (const file of filesOutsideFamily(await pinnedArtifacts(), "activity"))
+        expect(
+          files.find((f: { filename: string }) => f.filename === file.filename)?.content,
+          file.filename,
+        ).toBe(file.content);
       const activity = files.find(
         (f: { filename: string }) => f.filename === "admin/activity-admin.generated.ts",
       );
@@ -843,16 +832,9 @@ describe("integration administration generation", () => {
       "../../packages/core/src/api/contracts/integration-admin"
     );
     const { routeJsonSchema } = await import("../../packages/core/src/api/schema");
-    const previousInput = JSON.parse(
+    const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
-    const input = structuredClone(previousInput);
-    // Keep the synthetic emitter probe; compare old families to a document without
-    // this family now that actual producers are adopted and separately qualified.
-    for (const operation of Object.values(integrationAdminOperations)) {
-      const path = operation.path.replace(/:([^/]+)/g, "{$1}");
-      delete previousInput.paths[path]?.[operation.method.toLowerCase()];
-    }
     input.components ??= {};
     input.components.schemas ??= {};
     const definitions = input.components.schemas;
@@ -944,13 +926,12 @@ describe("integration administration generation", () => {
         (file: { filename: string }) => file.filename === "admin/integration-admin.generated.ts",
       );
       expect(integration).toBeDefined();
-      const previous = await generateArtifacts({ document: previousInput });
-      for (const file of previous.filter(
-        (file: { filename: string }) => file.filename !== "admin/operation-bindings.generated.ts",
-      ))
+      // Every other committed family/model stays byte-stable with this synthetic one.
+      for (const file of filesOutsideFamily(await pinnedArtifacts(), "integration"))
         expect(
           files.find((candidate: { filename: string }) => candidate.filename === file.filename)
             ?.content,
+          file.filename,
         ).toBe(file.content);
       expect(
         files.some((file: { filename: string }) =>
@@ -1019,7 +1000,7 @@ describe("integration administration generation", () => {
 });
 
 describe("service administration custom-client generation", () => {
-  it("generates adopted service operations without container logs, statistics, checks or deployment commands", async () => {
+  it("generates exactly the approved service operations and their URL and download helpers", async () => {
     const { serviceAdminOperations } = await import(
       "../../packages/core/src/api/contracts/service-admin"
     );
@@ -1140,8 +1121,6 @@ describe("service administration custom-client generation", () => {
       );
       expect(service, "The service-admin tag needs its own supported custom client").toBeDefined();
       if (!service) throw new Error("Missing service family");
-      for (const id of Object.keys(serviceAdminOperations))
-        expect(service.content).toContain(`export const ${id}`);
       expect(
         files.some((file: { filename: string }) =>
           file.filename.startsWith("admin/service-models/"),
@@ -1194,28 +1173,18 @@ describe("service administration custom-client generation", () => {
       const sdk = await import(
         `data:text/javascript;base64,${Buffer.from(nth(bundled.outputFiles, 0).text).toString("base64")}`
       );
-      expect(sdk).not.toHaveProperty("getRestoreAdminServiceBackupUrl");
-      expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
+      const exports = Object.keys(serviceAdminOperations).flatMap((id) => [
+        id,
+        `get${id[0]?.toUpperCase()}${id.slice(1)}Url`,
+      ]);
+      exports.push(
+        "getDownloadAdminServiceBackupTarget",
+        "getDownloadAdminDiagnosticsReportTarget",
+      );
+      expect(Object.keys(sdk).sort()).toEqual(exports.sort());
       expect(sdk.getDeleteAdminServiceBackupCopyUrl("a/b?#")).toBe(
         "/api/admin/services/backups/a%2Fb%3F%23/copy",
       );
-      for (const name of [
-        "streamAdminServiceLogs",
-        "getAdminServiceStats",
-        "checkAdminServices",
-        "checkAdminSystemUpdates",
-        "getAdminComposePreview",
-        "renderAdminComposeConfiguration",
-        "previewAdminPlatformConfiguration",
-        "applyAdminPlatformConfiguration",
-        "setAdminServiceSelection",
-        "startAdminCompose",
-        "stopAdminCompose",
-        "pullAdminServiceImages",
-      ]) {
-        expect(sdk).not.toHaveProperty(name);
-        expect(sdk).not.toHaveProperty(`get${name[0]?.toUpperCase()}${name.slice(1)}Url`);
-      }
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

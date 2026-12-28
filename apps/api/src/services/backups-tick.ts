@@ -53,6 +53,7 @@ export interface BackupsTickDeps {
   /** The scheduled-backup settings through the settings service. */
   readSettings(): Promise<{
     scheduleEnabled: boolean;
+    scheduleTime: string;
     verifyWeekly: boolean;
   }>;
   observeSchedule(enabled: boolean, now: Date): Promise<void>;
@@ -282,6 +283,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     const { raise, resolve } = evaluateBackupAttention({
       now,
       scheduleEnabled: settings.scheduleEnabled,
+      scheduleTime: settings.scheduleTime,
       inventory,
       scheduledRuns: scheduledRuns.map((run) => ({
         status: run.status,

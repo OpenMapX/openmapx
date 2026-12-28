@@ -124,7 +124,7 @@ describe("useNavLaneGuidance", () => {
   });
 
   afterEach(() => {
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     useNavLaneGuidanceStore.getState().reset();
   });
 
@@ -450,7 +450,7 @@ describe("useNavLaneGuidance", () => {
       expect(fetchJunctionLookups).toHaveBeenCalledTimes(3);
 
       act(() => {
-        useNavigationStore.getState().stopNavigation();
+        useNavigationStore.getState().clearTrip();
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600_000);
@@ -501,7 +501,7 @@ describe("useNavLaneGuidance", () => {
     renderHook(() => useNavLaneGuidance());
     expect(useNavLaneGuidanceStore.getState().byStep.size).toBe(1);
     act(() => {
-      useNavigationStore.getState().stopNavigation();
+      useNavigationStore.getState().clearTrip();
     });
     expect(useNavLaneGuidanceStore.getState().routeIdentity).toBeNull();
     expect(useNavLaneGuidanceStore.getState().byStep.size).toBe(0);

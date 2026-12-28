@@ -13,6 +13,7 @@ import {
   communityServiceManifestSchema,
   deriveGrants,
   type ServiceManifest,
+  serviceImagePinProblem,
   validateServiceManifest,
 } from "@openmapx/extension-contracts/service";
 
@@ -45,7 +46,8 @@ export function validateExtensionAuthoringInput(raw: unknown): AuthoringResult {
 
 /**
  * A community service manifest, checked against this tool's supported extension
- * protocol, with the grants an administrator approves when installing it.
+ * protocol and the host's rule for its image, with the grants an administrator
+ * approves when installing it.
  */
 export function validateServiceAuthoringInput(
   raw: unknown,
@@ -57,5 +59,8 @@ export function validateServiceAuthoringInput(
     { kind: "service", id: manifest.id, platform: manifest.platform },
     result,
   );
-  return { ...checked, grants: checked.valid ? deriveGrants(manifest as ServiceManifest) : [] };
+  const unpinned = serviceImagePinProblem(manifest);
+  const errors = unpinned ? [...checked.errors, unpinned] : checked.errors;
+  const valid = errors.length === 0;
+  return { valid, errors, grants: valid ? deriveGrants(manifest as ServiceManifest) : [] };
 }

@@ -17,7 +17,7 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 ## Hosted transit
 
-Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Requests can contain stops, origin, destination, times and preferences.
+Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Transitous can receive search text, locations, times and travel preferences, including wheelchair access, bicycle transport and transport modes. To reopen a specific connection, OpenMapX sends its legs in order with trip and stop IDs, stop coordinates and scheduled times.
 
 For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
 
@@ -127,7 +127,7 @@ Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for r
 
 ### Schedule refresh and review catalog pins {/* #catalog-pins */}
 
-Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
+Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. Data Manager runs one data job at a time. A scheduled run that meets another job waits up to an hour for it to finish, then logs an error and leaves the work to its next date. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
 
 Before using `TRANSIT_SOURCE=mirror`, confirm that your installation may fetch the prepared artifacts and use the selected feeds. Set `TRANSITOUS_MIRROR_APPROVED=true` on the host and apply the configuration. Approval of runtime requests does not authorize downloads. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
 
@@ -150,6 +150,6 @@ curl -fsS http://127.0.0.1:8090/otp/gtfs/v1 \
   -d '{"query":"query OtpReadiness { __typename }"}'
 ```
 
-A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. The adapter does not provide departure boards or stop search. For a [separately hosted OTP](../install/configuration.md#backend-endpoint-overrides), deselect the local service and apply the API configuration. Enter the same base URL, including any path, in **OpenTripPlanner endpoint URL** and **Operator-controlled endpoint**. The planner stays unconfigured if these differ. Check the server details on `/privacy` before accepting queries.
+A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. Each ride also lists its stops, with live times if your router configuration has real-time updaters. The adapter does not provide departure boards or stop search. For a [separately hosted OTP](../install/configuration.md#backend-endpoint-overrides), deselect the local service and apply the API configuration. Enter the same base URL, including any path, in **OpenTripPlanner endpoint URL** and **Operator-controlled endpoint**. The planner stays unconfigured if these differ. Check the server details on `/privacy` before accepting queries.
 
 Rebuild after replacing schedules, street data or `otp/config/build-config.json`. Apply [router configuration changes](../install/managing-services.md#service-file-overrides) with `openmapx services start otp`. A MOTIS sync does not rebuild OTP.

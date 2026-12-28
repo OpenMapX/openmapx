@@ -49,6 +49,8 @@ const NOT_ENV_LITERALS = new Set([
   "COEFFICIENT_COUNT",
   "ERR_ASSERTION",
   "UNKNOWN_TRAFFIC_SPEED_RAW",
+  // MOTIS says so of a stop where a trip lets nobody off.
+  "NOT_ALLOWED",
   // Error codes the daemon replies with or stores, which are UPPER_SNAKE too.
   "CAPACITY",
   "CATALOG_NOT_CLONED",
@@ -57,6 +59,7 @@ const NOT_ENV_LITERALS = new Set([
   "DATA_ADMISSION_IN_PROGRESS",
   "DATA_EXECUTION_EXPIRED",
   "DATA_EXECUTION_NOT_FOUND",
+  "DATA_JOB_RUNNING",
   "DUPLICATE_IDEMPOTENCY_KEY",
   "EXPIRED",
   "GENERATION_FAILED",
@@ -92,11 +95,16 @@ const INTENTIONALLY_UNDECLARED = new Set([
 ]);
 
 /**
- * Runtime knobs consumed by Node rather than by our own code, and the
- * connection settings `resolveDatabaseUrl` in
- * `@openmapx/core/service-secret-files` reads for the daemon.
+ * Runtime knobs consumed by Node rather than by our own code, the connection
+ * settings `resolveDatabaseUrl` in `@openmapx/core/service-secret-files` reads
+ * for the daemon, and the domain `@openmapx/core` names as contact in requests.
  */
-const DECLARED_WITHOUT_SOURCE_READ = new Set(["HOME", "DATABASE_URL", "DATABASE_PASSWORD_FILE"]);
+const DECLARED_WITHOUT_SOURCE_READ = new Set([
+  "HOME",
+  "DATABASE_URL",
+  "DATABASE_PASSWORD_FILE",
+  "DOMAIN",
+]);
 
 const manifest = JSON.parse(
   readFileSync(join(process.cwd(), "services/data-manager/service.json"), "utf-8"),
@@ -105,11 +113,23 @@ const manifest = JSON.parse(
 };
 
 describe("data-manager service environment contract", () => {
+  it("lets an unset region list of Admin follow the region of the instance", () => {
+    expect(manifest.container.environment.OPENMAPX_ALLOWED_REGIONS).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a Compose reference
+      "${OPENMAPX_ALLOWED_REGIONS-${OPENMAPX_REGION:-europe/germany}}",
+    );
+  });
+
   it("does not pass the operator's whole .env into the container", () => {
     expect(
       manifest.container.envFile,
       "data-manager must not receive the operator's credential file",
     ).toBeUndefined();
+  });
+
+  it("names the domain of the instance as contact in its requests", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a Compose reference
+    expect(manifest.container.environment.DOMAIN).toBe("${DOMAIN:-localhost}");
   });
 
   it("keeps image and renderer-owned values out of the manifest", () => {

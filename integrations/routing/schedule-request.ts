@@ -2,6 +2,7 @@ import {
   type BikeRoutingOptions,
   bicycleOptions,
   MAX_DWELL_SECONDS,
+  type ResolvedSchedule,
   resolveScheduleConstraints,
   type ScheduleAnchor,
   type TravelMode,
@@ -73,6 +74,12 @@ function parseWaypointSchedule(raw: unknown, index: number): WaypointSchedule | 
   return Object.keys(schedule).length > 0 ? schedule : null;
 }
 
+function parseAnchorTime(value: unknown, field: "departAt" | "arriveBy"): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") fail(`${field} must be a string`);
+  return value;
+}
+
 export function parseScheduleRequest(body: unknown): ParsedScheduleRequest {
   const raw = (body ?? {}) as Record<string, unknown>;
 
@@ -95,14 +102,15 @@ export function parseScheduleRequest(body: unknown): ParsedScheduleRequest {
   const travelMode = parseTravelMode(typeof raw.mode === "string" ? raw.mode : undefined);
   if (travelMode === "transit") fail("Use /api/transit/plan/chain for scheduled transit trips");
 
-  const departAt = typeof raw.departAt === "string" ? raw.departAt : undefined;
-  const arriveBy = typeof raw.arriveBy === "string" ? raw.arriveBy : undefined;
-  if (departAt && arriveBy) fail("departAt and arriveBy are mutually exclusive");
-  const anchor: ScheduleAnchor = arriveBy
-    ? { kind: "arriveBy", wallClock: arriveBy }
-    : departAt
-      ? { kind: "departAt", wallClock: departAt }
-      : { kind: "now" };
+  const departAt = parseAnchorTime(raw.departAt, "departAt");
+  const arriveBy = parseAnchorTime(raw.arriveBy, "arriveBy");
+  if (departAt !== null && arriveBy !== null) fail("departAt and arriveBy are mutually exclusive");
+  const anchor: ScheduleAnchor =
+    arriveBy !== null
+      ? { kind: "arriveBy", wallClock: arriveBy }
+      : departAt !== null
+        ? { kind: "departAt", wallClock: departAt }
+        : { kind: "now" };
 
   const hasWindows = schedules.some(
     (schedule) =>
@@ -144,6 +152,21 @@ export function parseScheduleRequest(body: unknown): ParsedScheduleRequest {
   };
 }
 
+/** The request's times as instants, with everything that contradicts in them. */
+export function resolveRequestedSchedule(
+  request: ParsedScheduleRequest,
+  nowMs?: number,
+): ResolvedSchedule {
+  return resolveScheduleConstraints({
+    waypoints: request.waypoints.map((coords, index) => ({
+      coords,
+      schedule: request.schedules[index] ?? undefined,
+    })),
+    anchor: request.anchor,
+    nowMs,
+  });
+}
+
 /**
  * Identity for the response cache. Every temporal input is included **after**
  * zone resolution, so two requests that name the same wall clock in different
@@ -159,15 +182,7 @@ export function createScheduleCacheIdentity(
   exclusionsHash: string | null,
   providerOrder: string,
 ): Record<string, unknown> {
-  const resolved = resolveScheduleConstraints({
-    waypoints: request.waypoints.map((coords, index) => ({
-      coords,
-      schedule: request.schedules[index] ?? undefined,
-    })),
-    ...bicycleOptions(request.travelMode, request.routingOptions),
-    anchor: request.anchor,
-    nowMs: 0,
-  });
+  const resolved = resolveRequestedSchedule(request, 0);
 
   return {
     ...bicycleOptions(request.travelMode, request.routingOptions),
@@ -183,6 +198,7 @@ export function createScheduleCacheIdentity(
     optimize: request.optimize,
     providerOrder,
     stops: resolved.stops.map((stop) => ({
+      dwellIgnored: stop.dwellIgnored,
       dwellSeconds: stop.dwellSeconds,
       earliestDepartureMs: stop.earliestDepartureMs,
       latestArrivalMs: stop.latestArrivalMs,

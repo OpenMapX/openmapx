@@ -59,7 +59,7 @@ curl -fsS --get \
 
 Expect matching nodes in `elements`. For the CLI installation, run `openmapx services start api` after verifying the index. This can briefly interrupt the API. Starting only the new engine leaves the previous API selection in place.
 
-To refresh, download a replacement for the same region and run `openmapx data link`. Never overwrite the linked file in place or modify a mapped index. The server checks every 300 seconds by default. After two stable observations, it builds the replacement while the active index serves requests. Run `openmapx check` to verify the active index, source timestamp and build state. A failed rebuild produces a warning while the previous index still answers queries. No scheduled download or daily replication runs for regol.
+To refresh, download a replacement for the same region and run `openmapx data link`. Never overwrite the linked file in place or modify a mapped index. The server checks every 300 seconds by default. After two stable observations, it builds the replacement while the active index serves requests. Run `openmapx check` to verify the active index, source timestamp and build state. A failed rebuild produces a warning while the previous index still answers queries. regol has no replication. To download and link a new extract automatically, [set a schedule](../install/preparing-data.md#refresh-the-extract-on-a-schedule).
 
 ### Sizing and troubleshooting
 

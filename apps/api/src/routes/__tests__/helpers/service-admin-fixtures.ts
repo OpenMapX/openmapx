@@ -68,14 +68,6 @@ export const serviceDataFixture: DataInventory = {
     },
   },
 };
-export const serviceHardlinksFixture = {
-  applied: true,
-  linked: 1,
-  skipped: 2,
-  pruned: 3,
-  entries: 6,
-  via: "ops-agent",
-};
 export function serviceFixture(id = "motis") {
   return {
     manifest: {

@@ -80,7 +80,11 @@ export {
   safeFetchTextResponse,
   safePostJson,
 } from "./http/safe-download";
-export { currentlyOpen, currentOpeningHoursInfo } from "./opening-hours/currentOpeningHours";
+export {
+  currentlyOpen,
+  currentOpeningHoursInfo,
+  openThroughout,
+} from "./opening-hours/currentOpeningHours";
 // Server-only opening-hours runtime (imports the LGPL-3 `opening_hours`
 // package). Web code never touches this barrel — see `./opening-hours/openingHours`
 // for details on why this is kept out of the main client-facing index.

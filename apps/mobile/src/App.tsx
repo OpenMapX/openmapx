@@ -38,9 +38,8 @@ import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
-import { getSharedCoordinatorCore } from "./navigation/createCoordinator";
-import { navigationExecutor } from "./navigation/serialExecutor";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
+import { getTripCore, navigationExecutor } from "./navigation/tripCore";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
 import { LoadingOverlay } from "./shell/LoadingOverlay";
@@ -56,6 +55,8 @@ import { getDatabase } from "./storage/database";
 import { HAS_TRIP } from "./storage/sql";
 
 const MAX_RENDERER_RESTARTS = 2;
+/** How long a stored copy of the web app may take to connect. The page itself allows 15 seconds. */
+const STORED_COPY_CONNECT_TIMEOUT_MS = 20_000;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -91,6 +92,20 @@ function ProductShell({
   useEffect(() => {
     detached?.();
   }, [detached]);
+  /**
+   * Ends a trip that was only prepared. Nothing is guided yet, so another server
+   * is the later wish, and a start of that trip is refused from now on.
+   */
+  async function dropPreparation() {
+    const { repository } = await getTripCore(config.webOrigin);
+    const session = await repository.loadActive(Date.now());
+    if (session?.status !== "preparing") return;
+    await (await navigation)?.coordinator.closeFinishedSession(session.sessionId);
+  }
+
+  /** Its question is below the list of servers, where nobody can answer it. */
+  const startIsAsking = async () => Boolean((await navigation)?.isAskingToStart());
+
   async function clear(origin: string | null) {
     if (switching.current) throw new Error("Selection in progress");
     const replace = origin === config.webOrigin;
@@ -99,6 +114,8 @@ function ProductShell({
     switching.current = replace || origin === null;
     let committed = false;
     try {
+      if (await startIsAsking()) return "removeTrip" as const;
+      if (replace) await dropPreparation();
       return await navigationExecutor.run(async () => {
         const db = await getDatabase();
         if (replace) {
@@ -153,13 +170,15 @@ function ProductShell({
     switching.current = true;
     let committed = false;
     try {
-      const { executor, repository } = await getSharedCoordinatorCore(config.webOrigin);
+      if (await startIsAsking()) return "activeTrip" as const;
+      await dropPreparation();
+      const { executor, repository } = await getTripCore(config.webOrigin);
       const session = await repository.loadActive(Date.now());
       if (session) {
         const blocked = await checkInbox();
         if (blocked) return blocked;
         const composed = await navigation;
-        // A start may be waiting for a permission screen below this modal.
+        // One prepared since then is about to start.
         if (!composed || session.status === "preparing") return "activeTrip" as const;
         if (!confirmedTrip) return { sessionId: session.sessionId };
         // Stop through the normal terminal path, outside its own executor.
@@ -204,6 +223,9 @@ function ProductShell({
   const visibilityRef = useRef(visibility);
   visibilityRef.current = visibility;
   const connectivity = useConnectivity();
+  const [serversOpen, setServersOpen] = useState(false);
+  const serversOpenRef = useRef(serversOpen);
+  serversOpenRef.current = serversOpen;
 
   const webViewRef = useRef<WebView>(null);
   const webSource = useMemo(
@@ -220,13 +242,14 @@ function ProductShell({
   // Shell states follow the composition, which reports each guidance change
   // once and every end once, whoever caused it. A recomposed runtime reloads
   // the page so that it handshakes with the fresh bridge.
-  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort } =
+  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort, files } =
     useShellRuntime(
       {
         config,
         locale,
         inject: (script) => webViewRef.current?.injectJavaScript(script),
         isAppActive: () => visibilityRef.current === "active",
+        isPageCovered: () => serversOpenRef.current,
         onNavigatingChanged: (navigating) =>
           dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
         onSessionEnded: () => dispatchShell({ type: "session-ended" }),
@@ -261,7 +284,9 @@ function ProductShell({
               text: copy.end,
               style: "destructive",
               onPress: () => {
-                void composed.coordinator.stopNatively(sessionId).catch(() => undefined);
+                void composed.coordinator
+                  .stopNatively(sessionId)
+                  .catch(() => Alert.alert(copy.endFailed));
               },
             },
           ]);
@@ -290,6 +315,7 @@ function ProductShell({
       if (loadAttempt !== currentAttempt.current) return;
       documentInFlight.current = false;
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.invalidate();
       shell.bridge.discardQueue();
@@ -304,7 +330,7 @@ function ProductShell({
           : { type: "document-load-started" },
       );
     },
-    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice],
+    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice, files],
   );
 
   const handleLoadFailure = useCallback(() => {
@@ -319,6 +345,27 @@ function ProductShell({
     shell.bridge.discardQueue();
     setOfflineReady(false);
   }, [bundled, loadAttempt, replaceDocument, shell]);
+
+  // A stored copy can lack scripts or not fit this version of the app, and then
+  // never connects. The app has its built-in map, which "/offline" opens, and the
+  // server a page that fits, once the network is back. Only the document knows
+  // that it is a copy: the phone can have a network that does not reach the
+  // server, and a sign-in page of the server does not connect either.
+  const { page, hostedReady, online, wasOffline } = shellState.context;
+  const waitsForBridge = page === "loaded" && !hostedReady;
+  const networkReturned = online && wasOffline;
+  useEffect(() => {
+    if (!waitsForBridge) return;
+    const leave = networkReturned ? "location.reload()" : 'location.replace("/offline")';
+    const timer = setTimeout(
+      () =>
+        webViewRef.current?.injectJavaScript(
+          `if(document.documentElement.hasAttribute("data-openmapx-stored-copy")) ${leave};true;`,
+        ),
+      STORED_COPY_CONNECT_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [waitsForBridge, networkReturned]);
 
   // Only an explicit retry or a change of mode starts a new recovery budget.
   // A crash can happen even after a successful load and handshake.
@@ -367,9 +414,10 @@ function ProductShell({
       documentInFlight.current = true;
       // A real top-level navigation or reload.
       //
-      // Navigation and its location driver survive a reload. Voice input is
-      // owned by this document and must be cancelled before channel replacement.
+      // Navigation and its location driver survive a reload. Voice input and a
+      // file being handed over belong to this document and end with it.
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.adoptDocument(publishedNonce, Date.now(), bundled);
       shell.bridge.discardQueue();
@@ -381,6 +429,7 @@ function ProductShell({
       shell,
       incomingLinks,
       voice,
+      files,
       bundled,
       loadAttempt,
       handleLoadFailure,
@@ -452,6 +501,7 @@ function ProductShell({
             outcome.type === "web.hello" &&
             shell.registry.handshake()
           ) {
+            files.discard();
             if (bundled) {
               setOfflineReady(true);
               return;
@@ -463,7 +513,7 @@ function ProductShell({
         })
         .catch(() => undefined);
     },
-    [shell, incomingLinks, announceIntake, bundled, loadAttempt],
+    [shell, incomingLinks, announceIntake, bundled, loadAttempt, files],
   );
 
   const openExternally = useCallback((url: string) => {
@@ -523,21 +573,22 @@ function ProductShell({
   }, [navigation, visibility]);
 
   /**
-   * Keep-awake and coasting, narrowly.
+   * Keep-awake, coasting and offered routes, narrowly.
    *
    * The navigation composition holds the screen only while the app is
    * foregrounded, a session is being tracked and its keep-screen-on setting is
    * on, and moves the puck through a gap in location delivery only while the
-   * app is foregrounded. It re-checks after its own commits; visibility changes
-   * and recovery outcomes (which change `navigating`) happen here, so they ask
-   * it to look again. Neither is part of the background task: holding a wake
+   * app is foregrounded. The list of servers covers the page, which counts as
+   * not seeing the trip. It re-checks after its own commits; visibility changes,
+   * that list and recovery outcomes (which change `navigating`) happen here, so
+   * they ask it to look again. Neither is part of the background task: holding a wake
    * lock or running a timer from a headless callback would drain the battery
    * for a screen nobody is looking at.
    */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility and navigating are the triggers for a fresh review, not values the effect reads.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility, the list of servers and navigating are the triggers for a fresh review, not values the effect reads.
   useEffect(() => {
     void navigation.then((composed) => composed?.reviewForegroundWork()).catch(() => undefined);
-  }, [navigation, visibility, shellState.context.navigating]);
+  }, [navigation, visibility, serversOpen, shellState.context.navigating]);
 
   const handleShellAction = useCallback(
     (action: ShellAction) => {
@@ -563,20 +614,27 @@ function ProductShell({
             .then((event) => {
               if (event) dispatchShell({ type: event });
             })
-            .catch(() => undefined);
+            .catch(() => Alert.alert(surfaceCopy[locale].endFailed));
           return;
         case "dismiss":
           dispatchShell({ type: "dismissed" });
       }
     },
-    [navigation, replaceDocument],
+    [navigation, replaceDocument, locale],
   );
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <ShellStatusBar palette={palette} />
       {!config.feasibilityMode && (
-        <ServerPicker config={config} locale={locale} select={select} clear={clear} />
+        <ServerPicker
+          config={config}
+          locale={locale}
+          open={serversOpen}
+          setOpen={setServersOpen}
+          select={select}
+          clear={clear}
+        />
       )}
       {/* Touching the server picker must not authorize web voice input. */}
       <View

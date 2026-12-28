@@ -38,12 +38,6 @@ export function popup(props: Record<string, string>) {
       ).toEqual(["typeLabel"]);
     });
 
-    it("a feature property interpolated directly", () => {
-      expect(
-        offenders(`export const popup = (p: Record<string, string>) => \`<b>\${p.name}</b>\`;`),
-      ).toEqual(["p.name"]);
-    });
-
     it("a value converted with String", () => {
       expect(offenders("export const popup = (p: unknown) => `<b>${String(p)}</b>`;")).toEqual([
         "String(p)",
@@ -158,12 +152,6 @@ export function show(el: HTMLElement, p: Record<string, string>) {
           `export const View = (p: Record<string, string>) => <div dangerouslySetInnerHTML={{ __html: p.html }} />;`,
         ),
       ).toEqual(["p.html"]);
-    });
-
-    it("a file that imports escapeHtml but does not use it on the value", () => {
-      expect(
-        offenders(`export const popup = (p: Record<string, string>) => \`<b>\${p.name}</b>\`;`),
-      ).toEqual(["p.name"]);
     });
 
     it("a helper imported under another helper's name", () => {

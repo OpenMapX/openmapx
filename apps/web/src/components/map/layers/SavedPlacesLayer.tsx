@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  geoJsonBBox,
   matchesSavedPlace,
   PANEL,
   type ReceivedPlace,
   usePlaceStore,
   useReceivedListPlaces,
   useReceivedLists,
+  useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSavedPlacesStore,
@@ -90,7 +92,7 @@ function projectSavedPlaces(places: readonly ReceivedPlace[], imageId: string) {
 }
 
 export function SavedPlacesLayer() {
-  const { mapRef, flyTo } = useMap();
+  const { mapRef, mapReady, flyTo, fitBounds } = useMap();
   const dark = useDarkMap();
   const isPanelOpen = useSidebarStore((s) => s.activeSidebarId === PANEL.SAVED);
   const selectedListId = useSavedPlacesStore((s) => s.selectedListId);
@@ -136,6 +138,14 @@ export function SavedPlacesLayer() {
     [shown, places, imageId],
   );
   useRenderedMapAttributions("saved-places", LAYERS, Boolean(projected?.hasContributors), {
+    featureContributorKey: (feature) => {
+      const raw =
+        feature.properties?.[
+          feature.layer.id === LABEL_LAYER_ID ? "_mapLabelAttributions" : "_mapAttributions"
+        ];
+      if (raw === undefined) return "";
+      return typeof raw === "string" ? raw : undefined;
+    },
     resolveFeatureContributors: (feature) =>
       readCapturedContributors(
         feature.properties?.[
@@ -143,6 +153,28 @@ export function SavedPlacesLayer() {
         ],
       ) ?? [],
   });
+
+  // Show every place of a list the user opens, once they are known. Right after an import, that
+  // is when the imported places have been read too.
+  const outdated = useSavedListOutdated(received ? null : activeListId);
+  const listToFrame = useSavedPlacesStore((s) => s.listToFrame);
+  const toFrame = mapReady && !outdated && activeListId === listToFrame ? places : null;
+  useEffect(() => {
+    if (!toFrame) return;
+    useSavedPlacesStore.getState().listFramed();
+    const box = projected && geoJsonBBox(projected.data);
+    if (!box) return;
+    fitBounds(
+      [
+        [box[0], box[1]],
+        [box[2], box[3]],
+      ],
+      undefined,
+      // A list of one place has an extent without a size.
+      { maxZoom: 16 },
+    );
+  }, [toFrame, projected, fitBounds]);
+
   const currentImage = useRef<string | null>(null);
   currentImage.current = shown ? imageId : null;
   useEffect(() => {

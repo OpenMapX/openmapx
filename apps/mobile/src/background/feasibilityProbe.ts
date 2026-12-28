@@ -1,7 +1,8 @@
+import type { RawLocation } from "@openmapx/navigation-session";
 import { getNavigationAudio } from "../audio/navigationAudioModule";
 import { getDatabase } from "../storage/database";
 import { FeasibilityRepository } from "../storage/feasibilityRepository";
-import { handleFeasibilityBatch, type RawLocation } from "./handleFeasibilityBatch";
+import { handleFeasibilityBatch } from "./handleFeasibilityBatch";
 
 /**
  * The qualification probe's side of the background callback.

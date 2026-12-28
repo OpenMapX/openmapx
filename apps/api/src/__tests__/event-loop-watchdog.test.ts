@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   eventLoopWatchdogThresholdMs,
-  STARTUP_EVENT_LOOP_WATCHDOG_MS,
   startEventLoopWatchdog,
   startupEventLoopWatchdogThresholdMs,
 } from "../event-loop-watchdog.js";
@@ -402,7 +401,7 @@ describe("start-up through installed code", () => {
       import { beginBoot, onInstalledCodeStart } from ${JSON.stringify(SAFE_MODE)};
       import {
         initIntegrations,
-        setDisabledExtensionResolver,
+        setHeldBackExtensionResolver,
         setInstalledIntegrationResolver,
       } from ${JSON.stringify(HOST)};
       const runtimeDir = ${JSON.stringify(runtimeDir)};
@@ -417,7 +416,7 @@ describe("start-up through installed code", () => {
         });
       });
       setInstalledIntegrationResolver(null);
-      setDisabledExtensionResolver(async () => new Set());
+      setHeldBackExtensionResolver(async () => new Map());
       await initIntegrations(Fastify({ logger: false }), [
         { directory: ${JSON.stringify(installedRoot)}, isBuiltIn: false },
       ]);
@@ -502,10 +501,6 @@ describe("startupEventLoopWatchdogThresholdMs", () => {
     [null, null],
   ])("turns a run-time threshold of %j into %j for start-up", (runtime, expected) => {
     expect(startupEventLoopWatchdogThresholdMs(runtime)).toBe(expected);
-  });
-
-  it("waits a minute at start-up", () => {
-    expect(STARTUP_EVENT_LOOP_WATCHDOG_MS).toBe(60_000);
   });
 });
 

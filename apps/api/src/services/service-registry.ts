@@ -302,12 +302,6 @@ export function communityServiceRepository(serviceId: string): string | undefine
   return lastCommunityServices?.repositoryByService.get(serviceId);
 }
 
-/** Restore job-local IDs without losing unloaded services or changing the reload policy. */
-export function restoreEnabledServiceIds(ids: readonly string[]): void {
-  if (!registry) throw new Error("Service registry not initialized");
-  registry.installEnabledIds(new Set([...appliedIds, ...ids]));
-}
-
 export function getServiceRegistry(): InstanceType<typeof ServiceRegistry> {
   if (!registry) throw new Error("Service registry not initialized");
   return registry;

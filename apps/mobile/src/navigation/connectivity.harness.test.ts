@@ -1,10 +1,11 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
-import { CONNECTIVITY_DEBOUNCE_MS } from "../connectivity/ConnectivityDriver";
-import { type ForegroundHarness, startForegroundHarness } from "./testing/foregroundHarness";
+import { CONNECTIVITY_DEBOUNCE_MS } from "@openmapx/navigation-session";
 import {
+  groundSessionFixture,
   transitItineraryFixture,
   transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { type ForegroundHarness, startForegroundHarness } from "./testing/foregroundHarness";
 
 /**
  * A rider underground loses the network for a minute or more. The itinerary
@@ -98,16 +99,16 @@ describe("losing the network on a transit ride", () => {
     await harness.start(transitStartPackageFixture());
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS);
     expect((await transitSession()).connectivity).toBe("online");
-    const revision = (await transitSession()).revision;
+    const sentBefore = harness.sent.length;
 
     harness.phone.connectivity.set("offline");
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS - 1_000);
     harness.phone.connectivity.set("online");
     await harness.elapse(CONNECTIVITY_DEBOUNCE_MS * 2);
 
-    const session = await transitSession();
-    expect(session.connectivity).toBe("online");
-    expect(session.revision).toBe(revision);
+    const told = harness.sent.slice(sentBefore).map(({ payload }) => JSON.stringify(payload));
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.filter((payload) => !payload.includes('"connectivity":"online"'))).toEqual([]);
   });
 
   it("applies an outage on the next batch when the app's timers are paused", async () => {
@@ -124,5 +125,41 @@ describe("losing the network on a transit ride", () => {
 
     await harness.deliver([]);
     expect((await transitSession()).connectivity).toBe("offline");
+  });
+});
+
+describe("losing the network on a drive", () => {
+  const MATCH_PATH = "/api/integrations/routing/match";
+  const matchRequests = () =>
+    harness.phone.network.requests.filter((url) => url.includes(MATCH_PATH)).length;
+
+  it("asks for the route's traffic lights and speed limits once the network returns", async () => {
+    harness = await startForegroundHarness();
+    harness.phone.connectivity.set("offline");
+    harness.phone.network.respond = async () => new Response(null, { status: 404 });
+    const { startPackage } = groundSessionFixture().payload;
+    const { geometry } = startPackage.route;
+    Object.assign(startPackage.route.steps[0] ?? {}, { coordinates: geometry });
+    await harness.start(startPackage);
+    await harness.elapse(CONNECTIVITY_DEBOUNCE_MS);
+    expect((await harness.session())?.connectivity).toBe("offline");
+    const requestsWhileOffline = matchRequests();
+    expect(requestsWhileOffline).toBeGreaterThan(0);
+
+    harness.phone.network.respond = async (url) =>
+      url.includes(MATCH_PATH)
+        ? Response.json({
+            geometry,
+            points: geometry.map(() => ({ edgeIndex: 0 })),
+            edges: [{ endShapeIndex: 1, speedLimit: 50 }],
+          })
+        : new Response(null, { status: 404 });
+    harness.phone.connectivity.set("online");
+    await harness.elapse(CONNECTIVITY_DEBOUNCE_MS);
+
+    expect(matchRequests()).toBe(requestsWhileOffline + 1);
+    const session = await harness.session();
+    if (session?.kind !== "ground") throw new Error("no ground session");
+    expect(session.payload.startPackage.speedLimits).toEqual([50]);
   });
 });

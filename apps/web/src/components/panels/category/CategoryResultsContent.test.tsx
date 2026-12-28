@@ -410,6 +410,29 @@ describe("CategoryResultsContent recovery", () => {
   });
 
   it.each([
+    ["ready", "search.offlineAreasSearched"],
+    ["around", "search.offlineAreasAroundMiddle"],
+    ["not-covered", "search.offlineViewNotDownloaded"],
+    ["searching", undefined],
+  ])("says what a list from this device covers (%s)", (device, text) => {
+    mockUseExploreReachResults.mockReturnValue({
+      filtered: device === "ready" ? [] : undefined,
+      isLoading: device === "searching",
+      isError: false,
+      error: null,
+      partial: false,
+      truncated: false,
+      relaxed: [],
+      isTransitCategory: false,
+      device,
+    });
+    renderPanel(vi.fn());
+    expect(screen.queryAllByText(/^search\.offline/).map((note) => note.textContent)).toEqual(
+      text ? [text] : [],
+    );
+  });
+
+  it.each([
     [false, "search.placesNotOffered"],
     [true, "search.stopsNotOffered"],
   ])(
@@ -1617,7 +1640,7 @@ describe("category result details", () => {
     renderPanel(vi.fn());
     const row = screen.getByRole("button", { name: /Café/ });
     expect(row).toHaveTextContent("1.1 km");
-    expect(row).toHaveTextContent("Italian");
+    expect(row).toHaveTextContent("osmValues.cuisine.italian");
     expect(row).toHaveTextContent("place.outdoorSeating");
     expect(row).not.toHaveTextContent("place.wheelchairLimited");
     expect(screen.getByText("search.distanceFromOrigin")).toBeInTheDocument();

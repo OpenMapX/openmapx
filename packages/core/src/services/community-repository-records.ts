@@ -89,6 +89,14 @@ class BuiltInServiceIdTaken extends Error {
   }
 }
 
+/** What an unchanged manifest that this release cannot run declares, not checked against any schema. */
+export interface RetiredService {
+  id: string;
+  version: unknown;
+  digest: unknown;
+  volumes: unknown;
+}
+
 /**
  * The recorded manifests are unchanged, but this release cannot run them: one
  * needs an extension protocol it lacks, or its manifest rules refuse one.
@@ -101,7 +109,7 @@ export class RecordedRepositoryIncompatible extends Error {
   constructor(
     readonly platform: string,
     readonly reason: "platform" | "rules",
-    readonly inventory: { id: string; digest: unknown }[],
+    readonly inventory: RetiredService[],
     readonly extensionId: string | null,
   ) {
     super(FAILED);
@@ -435,10 +443,14 @@ function verifyCheckout(
   }
   // Only expose inventory after every recorded path and digest checked out.
   // An older schema must never be treated as a runnable ServiceManifest.
-  const inventory = read.map(({ id, raw }) => ({
-    id,
-    digest: (raw as { container?: { digest?: unknown } }).container?.digest,
-  }));
+  const inventory = read.map(({ id, raw }) => {
+    const { version, container, volumes } = raw as {
+      version?: unknown;
+      container?: { digest?: unknown };
+      volumes?: unknown;
+    };
+    return { id, version, digest: container?.digest, volumes };
+  });
   const unsatisfied = read.filter((entry) => !satisfiesPlatformVersion(entry.platform));
   if (unsatisfied.length > 0)
     throw new RecordedRepositoryIncompatible(

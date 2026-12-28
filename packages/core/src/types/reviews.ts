@@ -26,7 +26,7 @@ export interface ReviewAggregate {
   confirmedCount: number;
   /** Aggregate quality score, 0..100 (Mangrove's normalized rating). */
   quality: number;
-  /** Convenience: quality / 20 (0..5). */
+  /** Mean of the reviews' stars (up to 5); 0 when no review has a rating. */
   stars: number;
   /**
    * `ReviewProvider.id` (= manifest `sourceId`, e.g. "mangrove") of the provider
@@ -71,7 +71,7 @@ export interface Review {
   subject: ReviewSubject;
   /** Raw rating as stored (0..100). UI should prefer `stars`. */
   rating?: number;
-  /** Rating rescaled to 0..5. */
+  /** Rating in stars (up to 5; one star is a stored rating of 0). */
   stars?: number;
   /** Free-form text (max 1000 chars). */
   opinion?: string;

@@ -1,172 +1,57 @@
-# OpenMapX Individual Contributor License Agreement
+# OpenMapX Individual Contributor License Agreement v2
 
-Thank you for your interest in contributing to OpenMapX (the **"Project"**).
+This agreement covers contributions to [OpenMapX/openmapx](https://github.com/OpenMapX/openmapx) (the **Project**). The **Steward** is Florian Rachmann acting as steward of this Project. **You** are the individual signing this agreement.
 
-This Contributor License Agreement (**"Agreement"**) sets out the terms under
-which You contribute to the Project. It protects You, the Project, and everyone
-who uses the Project by making the licensing of contributions clear and
-unambiguous.
+The Project publishes software under AGPL-3.0-or-later and selected libraries under Apache-2.0. You keep ownership of your work. The Steward may also offer it under other terms, including proprietary licenses, without asking you again or sharing revenue, subject to mandatory law. Read the full terms before signing.
 
-**Why this Agreement exists.** OpenMapX is, and is intended to remain, free and
-open-source software. Most of the Project is published under the GNU Affero
-General Public License v3.0 or later (AGPL-3.0-or-later), and several reusable
-libraries are published under the Apache License 2.0. To keep the Project
-sustainable, the Project maintainer also needs the ability to license the
-combined work under other terms — for example, to offer a commercial license to
-organizations that cannot use AGPL-licensed software. This Agreement grants the
-maintainer the rights needed to do that, **without taking ownership of Your
-work away from You**: You keep full ownership of Your Contributions and may use
-them however else You wish (see Section 5).
+## 1. Contributions and acceptance
 
-By submitting a Contribution to the Project (for example, by opening a pull
-request), You accept and agree to the following terms for Your present and
-future Contributions submitted to the Project.
+A **Contribution** is original material you intentionally submit for inclusion in the Project, such as code, patches, documentation, tests, configuration or metadata. Ordinary discussion, bug reports, material you mark “Not a Contribution” and third-party material are excluded.
 
-## 1. Definitions
+To accept, post the exact version-specific statement shown by CLA Assistant as a comment from your own GitHub account on a pull request containing your Contribution. Opening a pull request alone does not sign this agreement. Your statement and the signature record, including your public account identifiers and a reference to the comment, are public.
 
-- **"You"** (or **"Your"**) means the individual who Submits a Contribution to
-  the Project, or the legal entity authorized by that individual. For a legal
-  entity, the entity making a Contribution and all other entities that control,
-  are controlled by, or are under common control with that entity are
-  considered to be a single Contributor.
+This version covers your Contributions in pull requests still open when you sign and each Contribution you voluntarily submit afterwards under this version. The grants take effect on signing for those open submissions and on submission for later ones. You have no obligation to contribute again. Signing does not change the terms of earlier grants, cover previously closed pull requests or accept future versions or agreements for other repositories. The [previous agreement (v1)](https://github.com/OpenMapX/openmapx/blob/6493d2791c8203b91fb5662500eaac40219e539f/CLA.md) and its signature records remain separate.
 
-- **"We"**, **"Us"**, and **"Our"** mean the maintainer of the Project,
-  currently **Florian Rachmann**, acting as steward of the OpenMapX project, and
-  any successor maintainer or legal entity to which stewardship of the Project
-  is transferred.
+## 2. Copyright and related rights
 
-- **"Contribution"** means any original work of authorship, including any
-  modifications or additions to an existing work, that is intentionally
-  Submitted by You to the Project for inclusion in, or documentation of, any of
-  the products owned or managed by the Project. This includes source code,
-  object code, patches, documentation, configuration, and associated materials.
+You grant **only the Steward** a worldwide, non-exclusive, royalty-free license for the full duration of your copyright and related rights in each Contribution. To the extent permitted by law this license is irrevocable. It covers the following uses known at the time of the grant, in whole or in part, alone or combined with other work, in source, binary and other forms.
 
-- **"Submit"** (or **"Submitted"**) means any form of electronic, verbal, or
-  written communication sent to the Project or its representatives, including
-  but not limited to communication on pull requests, issues, and source-code
-  management systems that are managed by, or on behalf of, the Project, but
-  excluding communication that is conspicuously marked or otherwise designated
-  in writing by You as **"Not a Contribution."**
+The Steward may reproduce, modify, translate, combine, prepare derivative works, distribute, publicly display, perform, host and make the Contribution and those derivative works available over networks. You expressly authorize the Steward to grant sublicenses and relicense these rights under any terms the Steward chooses, including current or future open-source licenses and separate commercial or proprietary licenses. The Steward need not publish or accept any Contribution.
 
-## 2. Grant of Copyright License
+Recipients get **no independent copyright or relicensing rights from this section**. Their rights come from the applicable distribution license or another independent grant. Nothing here restricts rights already granted under an open-source license, public dedication or other agreement. Section 3 grants patent rights separately.
 
-Subject to the terms and conditions of this Agreement, You hereby grant to Us
-and to recipients of software distributed by Us a perpetual, worldwide,
-non-exclusive, no-charge, royalty-free, irrevocable, **sublicensable, and
-transferable** copyright license to reproduce, prepare derivative works of,
-publicly display, publicly perform, sublicense, relicense, and distribute Your
-Contributions and such derivative works.
+The Steward may transfer this license only to a successor that takes over stewardship of this Project and accepts these obligations in writing. The Steward must publicly identify the successor and the effective date in the repository. You consent to such a transfer to the extent permitted by law. Any further consent required by law must be obtained before transfer. Repository access alone does not confer stewardship.
 
-This license expressly includes the right for Us to license and distribute Your
-Contributions, and any work that incorporates them, **under any license terms We
-choose**, including without limitation:
+## 3. Patent license
 
-1. the Project's then-current open-source license(s) (AGPL-3.0-or-later,
-   Apache-2.0, or any successor license the Project adopts);
-2. any later version of those licenses; and
-3. separate, commercial, or otherwise proprietary terms, including as part of a
-   dual-licensing or "open-core" offering.
+You grant the Steward and recipients of software distributed by the Steward a perpetual, worldwide, non-exclusive, no-charge, royalty-free patent license to make, have made, use, offer to sell, sell, import and otherwise transfer your Contributions. The license covers only patent claims you can license that are necessarily infringed by your Contribution alone or combined with the work to which you submitted it.
 
-You acknowledge that this right to relicense is essential to the Project's
-ability to sustain itself, and that We are under no obligation to license the
-Project, or Your Contributions, under any particular terms.
+This patent license is irrevocable except as follows. If a licensee initiates patent litigation against anyone, including a cross-claim or counterclaim, alleging that your Contribution or the work to which you contributed directly or contributorily infringes a patent, the patent licenses granted to that licensee under this agreement for that Contribution or work terminate on the filing date.
 
-## 3. Grant of Patent License
+## 4. Authorship and mandatory rights
 
-Subject to the terms and conditions of this Agreement, You hereby grant to Us
-and to recipients of software distributed by Us a perpetual, worldwide,
-non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this
-section) patent license to make, have made, use, offer to sell, sell, import,
-and otherwise transfer Your Contributions, where such license applies only to
-those patent claims licensable by You that are necessarily infringed by Your
-Contributions alone or by combination of Your Contributions with the work to
-which they were Submitted.
+You consent to the editing, adaptation and combination of your Contributions for the uses described above. You retain your moral rights, including rights of attribution and integrity. Nothing in this agreement waives any mandatory right, including any non-waivable right to remuneration, information or revocation.
 
-If any entity institutes patent litigation against You or any other entity
-(including a cross-claim or counterclaim in a lawsuit) alleging that Your
-Contribution, or the work to which You contributed, constitutes direct or
-contributory patent infringement, then any patent licenses granted to that
-entity under this Agreement for that Contribution or work shall terminate as of
-the date such litigation is filed.
+## 5. Ownership
 
-## 4. Moral Rights
+You retain ownership of your Contributions and may use and license them elsewhere on terms you choose, subject to others’ rights.
 
-To the fullest extent permitted under applicable law, You waive, and agree not
-to assert against Us or any recipient of the Project, any "moral rights" in Your
-Contributions, so that the licenses granted in Sections 2 and 3 may be fully
-exercised. Where such rights cannot be waived, You agree not to enforce them in
-a manner that would prevent Us from exercising the rights granted above.
+## 6. Authority to contribute
 
-## 5. You Retain Ownership of Your Contributions
+You represent that your Contributions are your original work, that you have authority to grant all rights described here and that, to your knowledge, your Contributions do not infringe anyone else's rights. If your employer or another party holds rights, obtain the necessary permission before signing or contributing. This individual agreement does not bind your employer or other contributors. If a separate corporate agreement is needed, arrange it with the Steward before submission.
 
-The licenses granted in this Agreement are **non-exclusive**. You retain all
-right, title, and interest in and to Your Contributions. Nothing in this
-Agreement restricts You from using, licensing, or otherwise exploiting Your
-Contributions for any other purpose, including contributing them to other
-projects under any terms.
+## 7. Third-party material
 
-## 6. Your Representations
+Identify any third-party material separately, with its source, license, attribution and known restrictions. Do not submit it without permission to do so. This agreement does not relicense third-party software, provider data, trademarks or other rights you do not control.
 
-You represent and warrant that:
+## 8. Warranty and support
 
-1. You are legally entitled to grant the licenses in this Agreement. If Your
-   employer(s) or any third party has rights to intellectual property that You
-   create that includes Your Contributions, You represent that You have received
-   permission to make Your Contributions on behalf of that party, that that
-   party has waived such rights for Your Contributions to the Project, or that
-   that party has executed a separate corporate agreement with Us.
+You have no duty to provide support. Subject to Section 6, applicable law and any separate written agreement, you provide Contributions as is, without express or implied warranties, including title, non-infringement, merchantability or fitness for a particular purpose.
 
-2. Except as disclosed under Section 7, each of Your Contributions is Your
-   original creation.
+## 9. Notice
 
-3. Each of Your Contributions does not, to the best of Your knowledge, violate
-   any third party's copyrights, trademarks, patents, or other intellectual
-   property rights.
+Promptly notify the Steward if you learn that any representation you made here is inaccurate.
 
-## 7. Third-Party Works
+## 10. Governing law and scope
 
-Should You wish to Submit work that is not Your original creation, You may
-Submit it to the Project separately from any Contribution, identifying the
-complete details of its source and of any license or other restriction
-(including, but not limited to, related patents, trademarks, and license
-agreements) of which You are personally aware, and conspicuously marking the
-work as **"Submitted on behalf of a third party: [named here]."** We may, at Our
-discretion, decline to accept such work.
-
-## 8. No Warranty or Support Obligation
-
-You are not expected to provide support for Your Contributions, except to the
-extent You desire to provide support. Unless required by applicable law or
-agreed to in writing, You provide Your Contributions on an **"AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND**, either express or implied,
-including, without limitation, any warranties or conditions of TITLE,
-NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE.
-
-## 9. Notice of Inaccuracy
-
-You agree to notify Us of any facts or circumstances of which You become aware
-that would make the representations in this Agreement inaccurate in any respect.
-
-## 10. Miscellaneous
-
-This Agreement is governed by the laws of **Germany**, without regard to its
-conflict-of-laws provisions. This Agreement sets out the entire agreement
-between You and Us concerning Your Contributions to the Project and supersedes
-any prior agreement on that subject. If any provision of this Agreement is held
-to be unenforceable, the remaining provisions remain in full force and effect.
-
----
-
-## How to sign
-
-You do not need to sign anything by hand. When You open Your first pull request,
-an automated assistant will ask You to confirm that You have read and agree to
-this Agreement by leaving a short comment. Your agreement is then recorded
-against Your GitHub account and applies to Your future Contributions, so You
-only confirm once.
-
-**Contributing for a company?** If You are contributing as part of Your
-employment, or Your employer otherwise has rights to Your work, please ensure
-You are authorized to contribute under the terms above before You sign. For
-contributions by a team or organization, contact the maintainer to arrange a
-Corporate Contributor License Agreement.
+German law governs this agreement, excluding its conflict-of-laws rules and subject to any mandatory protections. This agreement concerns only the Contributions defined in Section 1. If a provision is unenforceable, the remaining provisions continue to the extent permitted by law.

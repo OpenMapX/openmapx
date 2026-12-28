@@ -17,7 +17,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminDraftRoot } from "@/components/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
 import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
+import { AuthNotice } from "../components/auth/AuthNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";
+import { FileSaveNotice } from "../components/FileSaveNotice";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
 import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
 import { ThemeColorSync } from "../components/pwa/ThemeColorSync";
@@ -26,6 +28,8 @@ import { createAppQueryClient } from "../lib/appQueryClient";
 import { localizedAppTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
+import { ArrivalShareGuard } from "../lib/navigation/trip/ArrivalShareGuard";
+import { TripSettingsSync } from "../lib/navigation/trip/TripSettingsSync";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
 import { createIdbPersister } from "../lib/queryPersister";
 import { RecentMapDataQueryProvider } from "../lib/RecentMapDataQueryProvider";
@@ -135,14 +139,18 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
       />
       <MutationErrorNotice />
       <AccountCleanupNotice />
+      <AuthNotice />
       <AdminDraftRoot>
         <SessionAuthorityBoundary>
           <KeypairSessionGuard />
           <ImpersonationBanner />
           <SavedPlacesMirror />
+          <FileSaveNotice />
           <MangroveTransportProvider>
             <MobileRuntimeProvider webBuildId={WEB_BUILD_ID}>
               <CarDestinationsPublisher />
+              <TripSettingsSync />
+              <ArrivalShareGuard />
               <AuthPromptHost />
               <IntegrationProvider>{children}</IntegrationProvider>
             </MobileRuntimeProvider>

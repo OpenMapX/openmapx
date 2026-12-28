@@ -1,9 +1,9 @@
-import type { WebToNativeMessage } from "@openmapx/core/navigation";
-import type { AuthPurpose, SystemAuthResult } from "../auth/SystemAuthSession";
+import type { AuthPurpose, WebToNativeMessage } from "@openmapx/core/navigation";
+import type { SystemAuthResult } from "../auth/SystemAuthSession";
 import type { AuxiliaryCommandHandler } from "../bridge/answerCommand";
+import type { BridgeReply } from "../bridge/bridgePort";
 import type { ForegroundFixResult } from "../location/ForegroundLocationService";
 import type { CurrentFixOptions, LocationFix } from "../location/LocationDriver";
-import type { CommandResponse } from "../navigation/NavigationCoordinator";
 import type { SettingsOpenStatus, SettingsTarget } from "../settings/openAppSettings";
 
 /**
@@ -63,7 +63,7 @@ export function wireFix(fix: LocationFix): {
 const MAX_WIRE_ID = 128;
 
 export function createAuxiliaryCommandHandler(deps: AuxiliaryCommandDeps): AuxiliaryCommandHandler {
-  return async (command: WebToNativeMessage): Promise<CommandResponse | null> => {
+  return async (command: WebToNativeMessage): Promise<BridgeReply | null> => {
     switch (command.type) {
       case "location.request": {
         const { requestId, accuracy, timeoutMs, maxAgeMs } = command.payload;

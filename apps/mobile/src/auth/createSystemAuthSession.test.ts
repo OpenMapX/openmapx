@@ -1,3 +1,4 @@
+import { AUTH_PURPOSES } from "@openmapx/core/navigation";
 import { getRandomValues } from "expo-crypto";
 import { openAuthSessionAsync } from "expo-web-browser";
 import { createSystemAuthSession } from "./createSystemAuthSession";
@@ -16,7 +17,7 @@ jest.mock("expo-crypto", () => ({
   digestStringAsync: async () => "digest",
 }));
 
-it.each(["sign-in", "link-provider", "add-passkey"] as const)(
+it.each(AUTH_PURPOSES)(
   "rejects %s on an added server before creating any credentials",
   async (purpose) => {
     const auth = createSystemAuthSession({ webOrigin: "https://other.example" });

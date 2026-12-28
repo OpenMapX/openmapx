@@ -66,6 +66,13 @@ export function shouldReroute(
   return true;
 }
 
+/** Distance along the route up to which its stops count as visited. */
+export function visitedRouteMeters(
+  progress: { alongMeters?: number; visitedMeters?: number } | null,
+): number {
+  return progress?.visitedMeters ?? progress?.alongMeters ?? 0;
+}
+
 /**
  * Re-anchor the itinerary at `from` and drop passed intermediate stops. Resolve
  * occurrences in itinerary order from the route origin before comparing them
@@ -76,7 +83,7 @@ export function remainingWaypoints(
   route: RouteMatcherInput,
   destinationWaypoints: LngLat[],
   from: LngLat,
-  alongMeters: number,
+  visitedMeters: number,
 ): LngLat[] {
   // Origin + destination only: nothing to prune, just re-anchor the start.
   if (destinationWaypoints.length <= 2) {
@@ -85,7 +92,7 @@ export function remainingWaypoints(
   return [
     from,
     ...resolveWaypointOccurrences(route, destinationWaypoints)
-      .filter((waypoint) => waypoint.final || waypoint.alongMeters > alongMeters)
+      .filter((waypoint) => waypoint.final || waypoint.alongMeters > visitedMeters)
       .map((waypoint) => waypoint.coordinates),
   ];
 }

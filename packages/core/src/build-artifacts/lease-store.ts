@@ -691,17 +691,20 @@ export function dataManagerLeaseBackend(
   };
 }
 
+/** How long a holder that is finishing has to release its lease. Tests of a refusal shorten it. */
+export const rootLeaseAdmission = { waitMs: 5_000 };
+
 /**
  * Acquires the root lease of `owner`, or returns the one it already holds. A
- * holder that is finishing gets five seconds to release, within the deadline;
- * after that a held target refuses with the holder named.
+ * holder that is finishing gets `rootLeaseAdmission.waitMs` to release, within
+ * the deadline; after that a held target refuses with the holder named.
  */
 export async function admitRootLease(
   backend: Pick<LeaseBackend, "acquire">,
   input: Parameters<LeaseBackend["acquire"]>[0],
   signal?: AbortSignal,
 ): Promise<StoredLeaseRecord> {
-  const until = Math.min(Date.now() + 5000, input.owner.deadlineAt);
+  const until = Math.min(Date.now() + rootLeaseAdmission.waitMs, input.owner.deadlineAt);
   for (;;) {
     try {
       return await backend.acquire(input);

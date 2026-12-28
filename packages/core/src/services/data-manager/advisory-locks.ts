@@ -29,6 +29,9 @@ export const DATA_ADVISORY_LOCKS = {
   ambientPartitionCleanup: [1_330_466_120, 4],
   /** Creating the Overture embedding cache, which concurrent builds share. */
   overtureEmbeddingCacheSetup: [1_330_466_120, 5],
+  /** The one data-manager process that runs and settles data jobs, held for as
+   * long as it lives. */
+  dataManagerProcess: [1_330_466_120, 6],
   /** Offline package accounting: the global lock, then the seeds that hash a
    * principal and a request key into their own locks. */
   offlineAccountingGlobal: 606,

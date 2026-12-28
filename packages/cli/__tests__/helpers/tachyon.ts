@@ -48,7 +48,8 @@ export function registry(
     annotations: { "org.opencontainers.image.title": "shards.json" },
   };
   const transfers: Buffer[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
     if (url.includes("/token?")) return Response.json({ token: "anonymous" });
     if (url.endsWith("/manifests/v4-index")) return Response.json({ layers: [layer] });
     const bytes = blobs.get(url.slice(-64));

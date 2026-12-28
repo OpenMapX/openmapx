@@ -1,5 +1,5 @@
 import { Writable } from "node:stream";
-import { and, asc, count, desc, eq, gte, ilike, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
 import { db } from "../db/index";
 import { appLog } from "../db/schema";
 import { sanitizeLogMetadata, sanitizeLogString } from "../utils/safe-log-fields.js";
@@ -37,20 +37,32 @@ const OMIT_KEYS = new Set([
   "responseTime",
 ]);
 
+const DEFAULT_PERSIST_BATCH_SIZE = 100;
+
 export interface AppLoggerOptions {
   maxSize?: number;
   /** Most entries waiting to be written to `app_log`; later ones are counted and dropped. */
   maxPersistQueue?: number;
+  /** Most entries written in a single batched database insert. */
+  persistBatchSize?: number;
   persist?: (entry: AppLogEntry) => Promise<void>;
+  persistBatch?: (entries: AppLogEntry[]) => Promise<void>;
 }
 
-async function persistAppLog(entry: AppLogEntry): Promise<void> {
-  await db.insert(appLog).values({
-    level: entry.level,
-    source: entry.source,
-    message: entry.message,
-    metadata: entry.metadata ?? null,
-  });
+export async function persistAppLogBatch(
+  entries: AppLogEntry[],
+  database: typeof db = db,
+): Promise<void> {
+  if (entries.length === 0) return;
+  await database.insert(appLog).values(
+    entries.map((entry) => ({
+      level: entry.level,
+      source: entry.source,
+      message: entry.message,
+      // Drizzle cannot take the sanitizer's objects, which have no prototype.
+      metadata: entry.metadata ? { ...entry.metadata } : null,
+    })),
+  );
 }
 
 function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
@@ -64,11 +76,23 @@ function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
   };
 }
 
+/**
+ * Whether the server refused a value (SQLSTATE class 22 or 23), so it stored
+ * none of the statement's rows. After other failures, such as a lost
+ * connection, it may have stored them.
+ */
+function isRefusedValue(error: unknown): boolean {
+  const { code } = ((error as Error | null)?.cause ?? error ?? {}) as { code?: unknown };
+  return typeof code === "string" && /^2[23][0-9A-Z]{3}$/.test(code);
+}
+
 export class AppLogger {
   private buffer: AppLogEntry[] = [];
   private readonly maxSize: number;
-  private readonly persistAdapter: (entry: AppLogEntry) => Promise<void>;
+  private readonly persistAdapter: ((entry: AppLogEntry) => Promise<void>) | null;
+  private readonly persistBatchAdapter: ((entries: AppLogEntry[]) => Promise<void>) | null;
   private readonly maxPersistQueue: number;
+  private readonly persistBatchSize: number;
   private readonly persistQueue: AppLogEntry[] = [];
   private draining: Promise<void> | null = null;
   private droppedPersists = 0;
@@ -77,7 +101,17 @@ export class AppLogger {
   constructor(options: AppLoggerOptions = {}) {
     this.maxSize = options.maxSize ?? 10_000;
     this.maxPersistQueue = Math.max(1, options.maxPersistQueue ?? 1_000);
-    this.persistAdapter = options.persist ?? persistAppLog;
+    this.persistBatchSize = Math.max(1, options.persistBatchSize ?? DEFAULT_PERSIST_BATCH_SIZE);
+    if (options.persistBatch) {
+      this.persistBatchAdapter = options.persistBatch;
+      this.persistAdapter = null;
+    } else if (options.persist) {
+      this.persistBatchAdapter = null;
+      this.persistAdapter = options.persist;
+    } else {
+      this.persistBatchAdapter = (entries) => persistAppLogBatch(entries);
+      this.persistAdapter = null;
+    }
   }
 
   add(entry: Omit<AppLogEntry, "id">) {
@@ -89,10 +123,10 @@ export class AppLogger {
     if (PERSIST_LEVELS.has(entry.level)) this.enqueuePersist(full);
   }
 
-  // Rows are written one at a time from a bounded queue, so a burst of log
-  // lines holds at most one database connection and a fixed amount of memory.
-  // Entries past the bound stay in the in-memory buffer; the database gets one
-  // row saying how many were left out.
+  // Rows are written serially (batched when a batch adapter is configured) from
+  // a bounded queue, so a burst of log lines holds at most one database
+  // connection and a fixed amount of memory. Entries past the bound stay in the
+  // in-memory buffer; the database gets one row saying how many were left out.
   private enqueuePersist(entry: AppLogEntry): void {
     if (this.persistQueue.length >= this.maxPersistQueue) {
       this.droppedPersists += 1;
@@ -112,10 +146,20 @@ export class AppLogger {
   }
 
   private async drainPersistQueue(): Promise<void> {
+    if (this.persistBatchAdapter) {
+      // Yield one microtask so synchronous bursts coalesce into the first batch
+      // instead of issuing a single-row insert before enqueuing completes.
+      await Promise.resolve();
+    }
     for (;;) {
-      const entry = this.persistQueue.shift();
-      if (entry) {
-        await this.persist(entry);
+      if (this.persistQueue.length > 0) {
+        if (this.persistBatchAdapter) {
+          const batch = this.persistQueue.splice(0, this.persistBatchSize);
+          await this.persistBatch(batch);
+        } else {
+          const entry = this.persistQueue.shift();
+          if (entry) await this.persist(entry);
+        }
         continue;
       }
       if (this.droppedPersists === 0) return;
@@ -136,12 +180,28 @@ export class AppLogger {
   }
 
   private async persist(entry: AppLogEntry) {
+    if (!this.persistAdapter) return;
     try {
       // Re-sanitize at the adapter boundary so later buffer readers cannot
       // mutate a retained entry into a persistence bypass.
       await this.persistAdapter(sanitizeEntry(entry));
     } catch {
       // silently fail — DB may not be available during startup
+    }
+  }
+
+  private async persistBatch(entries: AppLogEntry[]): Promise<void> {
+    if (!this.persistBatchAdapter || entries.length === 0) return;
+    try {
+      // Re-sanitize at the adapter boundary so later buffer readers cannot
+      // mutate a retained entry into a persistence bypass.
+      await this.persistBatchAdapter(entries.map(sanitizeEntry));
+    } catch (error) {
+      // Other failures are ignored — DB may not be available during startup
+      if (entries.length === 1 || !isRefusedValue(error)) return;
+      const middle = entries.length >> 1;
+      await this.persistBatch(entries.slice(0, middle));
+      await this.persistBatch(entries.slice(middle));
     }
   }
 
@@ -176,7 +236,10 @@ export class AppLogger {
     if (opts.search) {
       const q = opts.search.toLowerCase();
       filtered = filtered.filter(
-        (e) => e.message.toLowerCase().includes(q) || e.source.toLowerCase().includes(q),
+        (e) =>
+          e.message.toLowerCase().includes(q) ||
+          e.source.toLowerCase().includes(q) ||
+          (e.metadata !== undefined && JSON.stringify(e.metadata).toLowerCase().includes(q)),
       );
     }
 
@@ -268,9 +331,14 @@ export async function listStoredAppLogs(
     query.level?.toLowerCase() as (typeof STORED_LEVELS)[number],
   );
   const levels = STORED_LEVELS.slice(Math.max(0, minimum));
-  const conditions: SQL[] = [inArray(appLog.level, [...levels])];
+  const conditions: (SQL | undefined)[] = [inArray(appLog.level, [...levels])];
   if (query.source && query.source !== "all") conditions.push(eq(appLog.source, query.source));
-  if (query.search) conditions.push(ilike(appLog.message, literalLikePattern(query.search)));
+  if (query.search) {
+    const pattern = literalLikePattern(query.search);
+    conditions.push(
+      or(ilike(appLog.message, pattern), ilike(sql`${appLog.metadata}::text`, pattern)),
+    );
+  }
   if (query.since !== undefined && Number.isFinite(query.since)) {
     // PostgreSQL parses a leading plus on an extended ISO year as a time zone.
     const since = new Date(query.since).toISOString().replace(/^\+/, "");

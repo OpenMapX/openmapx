@@ -456,13 +456,67 @@ describe("operator admission through the installed API", () => {
           sourceTrust: "community",
         }),
       });
-      mocks.repository.mockResolvedValueOnce({ valid: false });
+      mocks.repository.mockResolvedValueOnce({ valid: false, problems: [] });
       const admitted = ref !== "_release";
       await expect(previewHostExtension({ id })).rejects.toThrow();
       expect(mocks.repository).toHaveBeenCalledTimes(admitted ? 1 : 0);
       expect(mocks.run).toHaveBeenCalledOnce();
     },
   );
+
+  it("names every problem the host found in a component", async () => {
+    const repo = "https://github.com/example/demo.git";
+    const manifest = {
+      ...preview.extension,
+      platform: "1.0",
+      services: [{ repo, service: "demo" }],
+      integrations: [
+        { id: "layer", artifact: "https://example.test/layer.tar.gz", sha256: "c".repeat(64) },
+      ],
+    };
+    mocks.run.mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        outcome: "resolved",
+        manifest,
+        installedVersion: null,
+        sourceTrust: "community",
+      }),
+    });
+    const refusal = async () => {
+      const error = await previewHostExtension({ id }).catch((failure: unknown) => failure);
+      expect(error).toBeInstanceOf(HostExtensionError);
+      return (error as Error).message;
+    };
+    const problems = [
+      'service.json: Service "demo" must pin its container image by sha256 digest',
+      'Service id "demo" is already used by another service',
+    ];
+    mocks.repository.mockResolvedValueOnce({ valid: false, url: repo, problems });
+    expect(await refusal()).toBe(
+      `This extension cannot be installed here. Repository ${repo}: ${problems.join("; ")}. Nothing was changed.`,
+    );
+    const repository = { valid: true, url: repo, problems: [], services: [] };
+    mocks.repository.mockResolvedValue(repository);
+    mocks.repository.mockResolvedValueOnce({ ...repository, url: `${repo}/canonical` });
+    expect(await refusal()).toContain(`Its address must be ${repo}/canonical`);
+    mocks.inspect.mockResolvedValueOnce({
+      valid: false,
+      integrationId: null,
+      problems: ["The archive does not have the expected SHA-256"],
+      manifest: null,
+    });
+    expect(await refusal()).toBe(
+      'This extension cannot be installed here. Integration "layer": The archive does not have the expected SHA-256. Nothing was changed.',
+    );
+    mocks.inspect.mockResolvedValueOnce({
+      valid: true,
+      integrationId: "other",
+      problems: [],
+      manifest: {},
+    });
+    expect(await refusal()).toContain('Integration "layer": The archive installs "other"');
+  });
 
   it("fits 256 integrations and keeps only target fields and constraints for defaults", async () => {
     const integrations = Array.from({ length: 256 }, (_, i) => ({
@@ -717,12 +771,27 @@ describe("operator admission through the installed API", () => {
     await expect(previewHostExtension({ id })).rejects.toThrow(/extension.json.*manifestSha256/);
     expect(mocks.run).toHaveBeenCalledOnce();
   });
+  it.each(["catalog-version", "manifest-digest"])(
+    "says who has to act when refreshing the catalog does not resolve %s",
+    async (reason) => {
+      mocks.run.mockResolvedValue({
+        exitCode: 0,
+        stdout: JSON.stringify({ outcome: "refused", reason }),
+      });
+      await expect(previewHostExtension({ id })).rejects.toThrow(
+        /Refresh catalogue.*Admin → Extensions.*catalog's maintainer/s,
+      );
+    },
+  );
   it("explains refusals using local messages", async () => {
     mocks.run.mockResolvedValue({
       exitCode: 0,
       stdout: JSON.stringify({ outcome: "refused", reason: "revoked" }),
     });
-    await expect(reconcile()).rejects.toThrow(/advisory|withdrawn/);
+    await expect(reconcile()).rejects.toMatchObject({
+      message: expect.stringMatching(/advisory|withdrawn/),
+      reason: "revoked",
+    });
     expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
       action: "extension.reconcile",
       phase: "refused",

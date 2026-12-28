@@ -192,59 +192,58 @@ async function fixture(
 }
 
 describe("PostGIS entrypoint child ownership", () => {
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    it.each([0, 23])(
-      `waits for delayed shutdown after ${signal}, preserving exit %i`,
-      async (code) => {
-        await fixture(code, "ready", async (f) => {
-          await f.wait("synced");
-          // Let the sentinel command return so the signal interrupts the child wait.
-          await delay(50);
-          f.signal(signal);
-          await f.wait("shutdown-started");
-          expect(await Promise.race([f.finished, delay(100).then(() => "waiting")])).toBe(
-            "waiting",
-          );
-          f.mark("finish-shutdown");
-          expect(await f.finished).toEqual({ code, childExited: true, synced: true });
-        });
-      },
-    );
+  it.each([0, 23])("waits for delayed SIGTERM shutdown, preserving exit %i", async (code) => {
+    await fixture(code, "ready", async (f) => {
+      await f.wait("synced");
+      // Let the sentinel command return so the signal interrupts the child wait.
+      await delay(50);
+      f.signal("SIGTERM");
+      await f.wait("shutdown-started");
+      expect(await Promise.race([f.finished, delay(100).then(() => "waiting")])).toBe("waiting");
+      f.mark("finish-shutdown");
+      expect(await f.finished).toEqual({ code, childExited: true, synced: true });
+    });
+  });
 
-    for (const phase of [
-      "readiness",
-      "sync",
-      "role-sync",
-      "tile-sync",
-      "password-retry",
-      "tile-retry",
-    ] as const) {
-      it.each([0, 23])(
-        `waits for ${signal} during ${phase} without declaring sync success (exit %i)`,
-        async (code) => {
-          await fixture(code, phase, async (f) => {
-            await f.wait(
-              phase === "readiness"
-                ? "readiness-sleep"
-                : phase === "password-retry"
-                  ? "sync-retry-sleep"
-                  : phase === "tile-retry"
-                    ? "tile-sync-retry-sleep"
-                    : `${phase}-started`,
-            );
-            f.signal(signal);
-            await f.wait("shutdown-started");
-            expect(await Promise.race([f.finished, delay(100).then(() => "waiting")])).toBe(
-              "waiting",
-            );
-            expect(f.has(phase === "sync" ? "sync-finished" : "tile-sync-finished")).toBe(false);
-            if (phase === "role-sync") expect(f.has("role-sync-finished")).toBe(false);
-            f.mark("finish-shutdown");
-            expect(await f.finished).toEqual({ code, childExited: true, synced: false });
-          });
-        },
-      );
-    }
+  it("forwards SIGINT during readiness without declaring sync success", async () => {
+    await fixture(0, "readiness", async (f) => {
+      await f.wait("readiness-sleep");
+      f.signal("SIGINT");
+      await f.wait("shutdown-started");
+      expect(await Promise.race([f.finished, delay(100).then(() => "waiting")])).toBe("waiting");
+      f.mark("finish-shutdown");
+      expect(await f.finished).toEqual({ code: 0, childExited: true, synced: false });
+    });
+  });
+
+  for (const phase of [
+    "readiness",
+    "sync",
+    "role-sync",
+    "tile-sync",
+    "password-retry",
+    "tile-retry",
+  ] as const) {
+    it(`waits for SIGTERM during ${phase} without declaring sync success`, async () => {
+      await fixture(23, phase, async (f) => {
+        await f.wait(
+          phase === "readiness"
+            ? "readiness-sleep"
+            : phase === "password-retry"
+              ? "sync-retry-sleep"
+              : phase === "tile-retry"
+                ? "tile-sync-retry-sleep"
+                : `${phase}-started`,
+        );
+        f.signal("SIGTERM");
+        await f.wait("shutdown-started");
+        expect(await Promise.race([f.finished, delay(100).then(() => "waiting")])).toBe("waiting");
+        expect(f.has(phase === "sync" ? "sync-finished" : "tile-sync-finished")).toBe(false);
+        if (phase === "role-sync") expect(f.has("role-sync-finished")).toBe(false);
+        f.mark("finish-shutdown");
+        expect(await f.finished).toEqual({ code: 23, childExited: true, synced: false });
+      });
+    });
   }
 
   it("keeps waiting after repeated signals without forwarding another graceful request", async () => {

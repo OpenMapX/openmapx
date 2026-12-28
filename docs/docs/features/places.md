@@ -21,7 +21,9 @@ When you reopen a [saved place](./saved-places.md), OpenMapX looks up its exact 
 
 ## Check the source
 
-Look at the credits beside the information you want to use. The photo gallery starts with photos of the place itself. Those under **Photos from nearby** can come from [nearby streets](./street-level-imagery.md) and may show another building. The caption gives their distance when it is known. Opening a photo's original source connects to that website.
+Open **Credits** at the bottom of the place panel to check the sources for the title and current tab. When the map already covers all those sources and terms, the panel leaves out this button. Open **Map credits** instead. Some providers require a link beside their data, so you may also see a credit next to a weather reading.
+
+The photo gallery starts with photos of the place itself. Those under **Photos from nearby** can come from [nearby streets](./street-level-imagery.md) and may show another building. The caption gives their distance when it is known. Opening a photo's original source connects to that website.
 
 OpenStreetMap and [Overture](./overture-places.md) can describe the same business. OpenMapX keeps the OpenStreetMap identity for a match and can fill gaps from Overture. You may still see duplicates or outdated information. An operating status of “open” means the business operates, regardless of today's hours.
 

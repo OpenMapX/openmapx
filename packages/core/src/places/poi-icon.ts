@@ -92,13 +92,13 @@ export const AD_HOC_ICON_PATH =
   "M3 17v2h6v-2zM3 5v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z";
 
 /**
- * Resolves a CATEGORY_DEFINITIONS id to its SVG icon path.
+ * Resolves a category id to its SVG icon path.
  *
- * Returns AD_HOC_ICON_PATH for any id not found in CATEGORY_DEFINITIONS,
+ * Returns AD_HOC_ICON_PATH for any id without an icon of its own,
  * including the "nlp:filter" sentinel used by ad-hoc filter searches.
  */
 export function poiCategoryIconPath(categoryId: string): string {
-  return CATEGORY_DEFINITIONS.find((d) => d.id === categoryId)?.iconPath ?? AD_HOC_ICON_PATH;
+  return iconPathOf(categoryId) ?? AD_HOC_ICON_PATH;
 }
 
 /**
@@ -114,10 +114,16 @@ const TRAIN_ICON_PATH =
 const MUI_FALLBACK_PATHS: Readonly<Record<string, string>> = {
   // Airport (FlightTakeoff)
   airport: "M2.5 19h19v2h-19zm7.18-1.73L12 18l2.32-.73L21.5 5.5 19 4 12 8 5 4 2.5 5.5z",
-  // Train station
   train_station: TRAIN_ICON_PATH,
   railway_station: TRAIN_ICON_PATH,
+  // Categories that integrations add to search (LocalGasStation, EvStation)
+  fuel: "m19.77 7.23.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33 0 1.38 1.12 2.5 2.5 2.5.36 0 .69-.08 1-.21v7.21c0 .55-.45 1-1 1s-1-.45-1-1V14c0-1.1-.9-2-2-2h-1V5c0-1.1-.9-2-2-2H6c-1.1 0-2 .9-2 2v16h10v-7.5h1.5v5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V9c0-.69-.28-1.32-.73-1.77M12 10H6V5h6zm6 0c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1",
+  ev_charging:
+    "m19.77 7.23.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33 0 1.38 1.12 2.5 2.5 2.5.36 0 .69-.08 1-.21v7.21c0 .55-.45 1-1 1s-1-.45-1-1V14c0-1.1-.9-2-2-2h-1V5c0-1.1-.9-2-2-2H6c-1.1 0-2 .9-2 2v16h10v-7.5h1.5v5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V9c0-.69-.28-1.32-.73-1.77M18 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1M8 18v-4.5H6L10 6v5h2z",
 };
+
+const iconPathOf = (categoryId: string): string | undefined =>
+  CATEGORY_DEFINITIONS.find((d) => d.id === categoryId)?.iconPath ?? MUI_FALLBACK_PATHS[categoryId];
 
 /**
  * Resolves a raw geocoder category string to an SVG icon path.
@@ -130,7 +136,7 @@ export function resolvePoiIconPath(category: string): string | undefined {
 
   const categoryId = resolvePoiCategoryId(category);
   if (categoryId) {
-    return CATEGORY_DEFINITIONS.find((d) => d.id === categoryId)?.iconPath;
+    return iconPathOf(categoryId);
   }
 
   return MUI_FALLBACK_PATHS[normalizeCategory(category)];

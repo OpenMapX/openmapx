@@ -19,6 +19,7 @@ import {
   artifactFingerprint,
   capturePreparedBuildEvidence,
   osmBuildSource,
+  rootLeaseAdmission,
 } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
@@ -33,6 +34,9 @@ import {
   rollbackBuild,
   writeBuildRecord,
 } from "../src/lib/build-artifacts";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();

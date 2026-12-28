@@ -441,20 +441,20 @@ describe("bounded generated Entur Geocoder", () => {
       createEnturGeocoder({ ...f.client, assertSourceAllowed: undefined } as never),
     ).toThrow();
   });
-  it("requires caller signals and exposes no raw operation authority in its types", () => {
-    expectTypeOf<Parameters<typeof createEnturGeocoder>[1]>().toEqualTypeOf<
-      { timeoutMs?: number; policy?: EnturGeocoderPolicy } | undefined
-    >();
-    const compileContract = (sdk: EnturGeocoder) => {
-      // @ts-expect-error Callers cannot omit the lifetime owner.
-      void sdk.autocomplete({ q: "x" });
-      // @ts-expect-error RequestInit cannot replace the caller signal.
-      void sdk.reverse({ lat: 0, lon: 0 }, { headers: { Authorization: "x" } });
-      // @ts-expect-error No public method, URL, client or schema override options.
-      void sdk.place({ ids: ["x"] }, signal(), { method: "POST", url: "https://other.test" });
-      // @ts-expect-error Factory options cannot inject HTTP authority.
-      void createEnturGeocoder(fixture().client, { headers: { Authorization: "x" } });
-    };
-    void compileContract;
-  });
 });
+
+// The caller owns cancellation and cannot override HTTP authority.
+expectTypeOf<Parameters<typeof createEnturGeocoder>[1]>().toEqualTypeOf<
+  { timeoutMs?: number; policy?: EnturGeocoderPolicy } | undefined
+>();
+const compileContract = (sdk: EnturGeocoder) => {
+  // @ts-expect-error Callers cannot omit the lifetime owner.
+  void sdk.autocomplete({ q: "x" });
+  // @ts-expect-error RequestInit cannot replace the caller signal.
+  void sdk.reverse({ lat: 0, lon: 0 }, { headers: { Authorization: "x" } });
+  // @ts-expect-error No public method, URL, client or schema override options.
+  void sdk.place({ ids: ["x"] }, signal(), { method: "POST", url: "https://other.test" });
+  // @ts-expect-error Factory options cannot inject HTTP authority.
+  void createEnturGeocoder(fixture().client, { headers: { Authorization: "x" } });
+};
+void compileContract;

@@ -54,7 +54,7 @@ for (const path of paths) {
 if (code.length) {
   const snapshot = mkdtempSync(join(tmpdir(), "openmapx-staged-"));
   try {
-    for (const config of ["biome.json", "turbo.json", "package.json"]) {
+    for (const config of ["biome.json", "biome.project.json", "turbo.json", "package.json"]) {
       if (existsSync(config)) copyFileSync(config, join(snapshot, config));
     }
     // Lint plugins named by the configuration must load from the snapshot too.
@@ -83,6 +83,7 @@ if (code.length) {
       [
         biome,
         "check",
+        "--config-path=biome.project.json",
         "--vcs-enabled=false",
         "--no-errors-on-unmatched",
         ...code.map(({ path }) => `./${path}`),

@@ -5,14 +5,6 @@ import {
 } from "../../src/jobs/transitous/operations-profile.js";
 
 describe("MOTIS operations profiles", () => {
-  it("ignores the removed rollback estimate setting", () => {
-    const policy = resolveOperationsProfileFromEnv({
-      TRANSITOUS_COUNTRIES: "de",
-      MOTIS_RETENTION_GENERATIONS: "3",
-    });
-    expect(policy).not.toHaveProperty("retentionGenerations");
-  });
-
   it.each([
     ["europe/germany", "europe-germany.osm.pbf"],
     ["", "europe-dach.osm.pbf"],

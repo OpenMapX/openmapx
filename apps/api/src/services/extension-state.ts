@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { pendingErasureCount } from "../privacy/extension-subject-data";
-import { disabledExtensionIntegrationIds } from "./installed-extension-state";
+import { heldBackExtensionIntegrations } from "./installed-extension-state";
 
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -23,9 +23,9 @@ export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
-export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
-  return disabledExtensionIntegrationIds(db);
+/** For the integration loader's resolver. */
+export function heldBackIntegrations(): ReturnType<typeof heldBackExtensionIntegrations> {
+  return heldBackExtensionIntegrations(db);
 }
 
 /** Whether the extension is enabled; null when it is not installed. */
@@ -108,6 +108,13 @@ export async function installedExtensionRecord(id: string): Promise<{
             : 1,
       ),
   };
+}
+
+/** The manifest URL an installed extension came from; null when it came from a catalogue. */
+export function directInstallSource(id: string): string | null {
+  const installed = services.readExtensionRecord(join(findRepoRoot(), "infra", "docker"), id)?.next;
+  if (!installed || installed.state === "retained" || installed.catalogUrl) return null;
+  return installed.sourceUrl ?? null;
 }
 
 /** Erasures still pending over the extension's integration components. */

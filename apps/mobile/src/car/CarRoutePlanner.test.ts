@@ -1,8 +1,9 @@
 import { carDestinationsSchema, MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { ApiClientError, createApiClient, fetchDirections } from "@openmapx/core/navigation/api";
+import { groundSessionFixture, groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import { createLocationDriver } from "../location/createLocationDriver";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
-import { CarRoutePlanner } from "./CarRoutePlanner";
+import { nth } from "../testing/nth";
+import { CarRoutePlanner, type StartCarTrip } from "./CarRoutePlanner";
 
 jest.mock("@openmapx/core/navigation/api", () => ({
   ...jest.requireActual("@openmapx/core/navigation/api"),
@@ -19,10 +20,7 @@ const preferences = carDestinationsSchema.parse({
   avoidHighways: true,
   avoidTolls: true,
   avoidFerries: false,
-  avoidClosures: true,
-  voiceEnabled: true,
-  keepScreenOn: true,
-  voiceTiming: "normal",
+  settings: groundSettingsFixture({ avoidIncidents: true }),
 });
 const destination = { id: "d", label: "Place", coordinates: [13, 52] };
 beforeEach(() => jest.clearAllMocks());
@@ -32,9 +30,7 @@ it("rejects missing background permission before requesting a fix or route", asy
     getPermissionState: async () => "foreground",
     getCurrentFix,
   });
-  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => ({
-    kind: "background",
-  }));
+  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => true);
   await expect(planner.plan(destination, preferences)).rejects.toThrow("phone-setup");
   expect(getCurrentFix).not.toHaveBeenCalled();
   expect(fetchDirections).not.toHaveBeenCalled();
@@ -53,16 +49,14 @@ it("fetches outside the authority, omits credentials, preserves preferences and 
       });
     });
   });
-  const coordinator = jest.fn();
-  const planner = new CarRoutePlanner("https://example.com", coordinator, () => ({
-    kind: "background",
-  }));
+  const startTrip = jest.fn();
+  const planner = new CarRoutePlanner("https://example.com", startTrip, () => true);
   const pending = planner.plan(destination, preferences);
   await requested;
   planner.cancel();
   complete({ routes: [] });
   expect(await pending).toBeNull();
-  expect(coordinator).not.toHaveBeenCalled();
+  expect(startTrip).not.toHaveBeenCalled();
   expect(await planner.start(0)).toBeNull();
   expect(createApiClient).toHaveBeenCalledWith({
     baseUrl: "https://example.com",
@@ -94,13 +88,12 @@ it("validates a real route package and starts only through the shared coordinato
     getCurrentFix: async () => ({ coords: [12, 51], timestampMs: Date.now(), accuracy: 5 }),
   });
   (fetchDirections as jest.Mock).mockResolvedValue({ routes: [route] });
-  const startCarTrip = jest.fn(async () => ({ type: "session.started" }));
-  const context = { kind: "car", hostAuthorized: true, locationServiceStartAllowed: true } as const;
-  const planner = new CarRoutePlanner(
-    "https://example.com",
-    async () => ({ startCarTrip }) as never,
-    () => context,
-  );
+  const startTrip = jest.fn<ReturnType<StartCarTrip>, Parameters<StartCarTrip>>(async () => ({
+    type: "session.started",
+    payload: { sessionId: "car", revision: 1 },
+  }));
+  const allowed = () => true;
+  const planner = new CarRoutePlanner("https://example.com", startTrip, allowed);
   const preview = await planner.plan(destination, preferences);
   expect(preview).toEqual([
     {
@@ -113,22 +106,26 @@ it("validates a real route package and starts only through the shared coordinato
   ]);
   expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry, contributors: [] }]);
   await planner.start(0, "previous-session");
-  expect(startCarTrip).toHaveBeenCalledWith(
-    expect.objectContaining({
+  const [start] = nth(startTrip.mock.calls, 0);
+  expect(start).toMatchObject({
+    startPackage: {
       locale: "de",
       units: "imperial",
       mode: "driving",
-      journey: expect.objectContaining({
+      journey: {
         waypoints: [
           { lng: 12, lat: 51, label: "" },
           { lng: 13, lat: 52, label: "Place" },
         ],
-      }),
-    }),
-    expect.any(Function),
-    expect.any(Function),
-    "previous-session",
-  );
+      },
+    },
+    allowed,
+    replaceSessionId: "previous-session",
+  });
+  // A route the driver went back from is not started late.
+  expect(start.valid()).toBe(true);
+  planner.cancel();
+  expect(start.valid()).toBe(false);
 });
 
 test("maps planning failures to the car's distinct messages", () => {
@@ -159,11 +156,7 @@ it("plans a test drive from the given origin without reading the phone's positio
     getCurrentFix,
   });
   (fetchDirections as jest.Mock).mockClear().mockResolvedValue({ routes: [route] });
-  const planner = new CarRoutePlanner(
-    "https://example.com",
-    async () => ({}) as never,
-    () => ({ kind: "car", hostAuthorized: true, locationServiceStartAllowed: true }),
-  );
+  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => true);
   await planner.plan(destination, preferences, [13.4105, 52.5219]);
   expect(getCurrentFix).not.toHaveBeenCalled();
   expect(fetchDirections).toHaveBeenCalledWith(
@@ -171,8 +164,6 @@ it("plans a test drive from the given origin without reading the phone's positio
     expect.anything(),
     expect.anything(),
   );
-  expect(planner.candidateGeometry(0)).toEqual(route.geometry);
-  expect(planner.candidateGeometry(5)).toBeNull();
 });
 
 it("keeps eight candidates, field-specific metrics and geometry spans independently", async () => {
@@ -207,9 +198,7 @@ it("keeps eight candidates, field-specific metrics and geometry spans independen
     getPermissionState: async () => "background",
   });
   (fetchDirections as jest.Mock).mockResolvedValue({ routes: Array(9).fill(route) });
-  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => ({
-    kind: "background",
-  }));
+  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => true);
   const rows = await planner.plan(destination, preferences, [12, 51]);
   expect(rows).toHaveLength(8);
   expect(rows?.[0]).toMatchObject({ credit: expect.stringContaining("Provider") });

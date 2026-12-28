@@ -5,15 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { useManagedTimeout } from "@/hooks/useTimers";
 
 interface UseResetPasswordFlowOptions {
-  token: string | null;
-  errorParam: string | null;
+  token: string;
   failedResetMessage: string;
   onClose: () => void;
 }
 
 /**
  * Isolated state and fenced submission lifecycle for a single password-reset
- * token flow. Mount inside a component keyed by `flowKey` so switching reset
+ * token flow. Mount inside a component keyed by the token so switching reset
  * tokens disposes prior state, cancels any pending redirect timer, and ignores
  * late responses from superseded requests.
  */
@@ -37,7 +36,6 @@ async function submitPasswordReset(
 
 export function useResetPasswordFlow({
   token,
-  errorParam,
   failedResetMessage,
   onClose,
 }: UseResetPasswordFlowOptions) {
@@ -63,7 +61,6 @@ export function useResetPasswordFlow({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
     setLoading(true);
     setSubmitError(null);
     const failure = await submitPasswordReset(newPassword, token, failedResetMessage);
@@ -81,7 +78,7 @@ export function useResetPasswordFlow({
   return {
     newPassword,
     setNewPassword,
-    invalidLink: invalid || !token || errorParam === "INVALID_TOKEN",
+    invalidLink: invalid,
     loading,
     displayedError: submitError,
     success,

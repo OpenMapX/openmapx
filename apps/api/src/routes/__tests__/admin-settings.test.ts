@@ -48,12 +48,14 @@ const mockSendViaEmailLabs = vi.fn().mockResolvedValue(undefined);
 const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
-vi.mock("../../utils/email.js", () => ({
+vi.mock("../../utils/email.js", async (importOriginal) => ({
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
+  mailFailureReason: (error: Error) => error.message,
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
   sendViaLettermint: (...args: unknown[]) => mockSendViaLettermint(...args),
   sendViaSmtp: (...args: unknown[]) => mockSendViaSmtp(...args),
+  smtpFailure: (await importOriginal<typeof import("../../utils/email")>()).smtpFailure,
 }));
 
 // Rate limiters — no-op
@@ -288,22 +290,13 @@ describe("GET /admin/settings", () => {
     ).toMatchObject({ value: 30, source: "default", envOverride: true });
   });
 
-  it("keeps the live MapTiler key but drops the dead style-provider controls from the map group", async () => {
+  it("always shows the MapTiler key in the map group", async () => {
     const res = await app.inject({ method: "GET", url: "/admin/settings" });
     const body = res.json();
 
     const map = body.groups.find((g: { id: string }) => g.id === "map");
-    const keys = map.settings.map((s: { key: string }) => s.key);
-
-    // The base style provider is env-only (NEXT_PUBLIC_STYLE_PROVIDER); the old
-    // MAP_STYLE_PROVIDER / CUSTOM_STYLE_URL admin fields drove nothing and are gone.
-    expect(keys).toContain("maptiler.apiKey");
-    expect(keys).not.toContain("styleProvider");
-    expect(keys).not.toContain("customStyleUrl");
-
-    // With the provider dropdown gone, the key must not be gated behind a
-    // (now non-existent) styleProvider value — it always renders.
     const apiKey = map.settings.find((s: { key: string }) => s.key === "maptiler.apiKey");
+    expect(apiKey).toBeDefined();
     expect(apiKey.showWhen).toBeUndefined();
   });
 
@@ -649,16 +642,38 @@ describe("POST /admin/settings/test-email", () => {
     expect(mockSendViaSmtp).not.toHaveBeenCalled();
   });
 
-  it("keeps the provider's failure detail in the reply", async () => {
+  it.each([
+    ["connection refused", {}, "connection refused"],
+    [
+      "Invalid login: 535 5.7.8 Refused",
+      { code: "EAUTH", command: "AUTH PLAIN", responseCode: 535 },
+      "The mail provider refused the message",
+    ],
+  ])(
+    "replies with the failure detail %s and keeps a refusal's text out of the audit record",
+    async (details, fields, recorded) => {
+      mockLoadEmailConfig.mockResolvedValueOnce(smtp);
+      mockSendViaSmtp.mockRejectedValueOnce(Object.assign(new Error(details), fields));
+      const res = await app.inject({ method: "POST", url: "/admin/settings/test-email" });
+
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: "Failed to send test email", details });
+      expect(mockWriteAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          details: expect.objectContaining({ status: "failed", error: recorded }),
+        }),
+      );
+    },
+  );
+
+  it("keeps the text of a failure after sending out of the reply", async () => {
     mockLoadEmailConfig.mockResolvedValueOnce(smtp);
-    mockSendViaSmtp.mockRejectedValueOnce(new Error("connection refused"));
+    mockWriteAuditLog.mockRejectedValueOnce(new Error("synthetic database detail"));
     const res = await app.inject({ method: "POST", url: "/admin/settings/test-email" });
 
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({
-      error: "Failed to send test email",
-      details: "connection refused",
-    });
+    expect(res.json()).toEqual({ error: "Service administration failed" });
+    expect(mockWriteAuditLog).toHaveBeenCalledOnce();
   });
 });
 

@@ -50,7 +50,8 @@ function quoteSqlLiteral(value: string): string {
 
 /**
  * Run `psql -c <sql>` inside the postgis container via the generated
- * compose file. Returns trimmed stdout (minus trailing empty lines).
+ * compose file. Returns trimmed stdout (minus trailing empty lines), which
+ * holds only the rows, without a tag such as `UPDATE 1` for each statement.
  */
 export async function execPsql(
   target: PostgresTarget,
@@ -71,6 +72,7 @@ export async function execPsql(
       "-v",
       "ON_ERROR_STOP=1",
       "--no-psqlrc",
+      "-q",
       "-A",
       "-t",
       "-c",
@@ -100,29 +102,52 @@ interface UpdateUserOptions {
   actionVerb: string;
   /** Sign the user out everywhere, including accounts they are impersonating. */
   endSessions?: boolean;
+  /**
+   * Delete the authenticator secret, the backup codes and the devices that skip
+   * the second factor. The latter are verification records like sign-ins that
+   * wait for a code and password links. Those go too: without the second factor
+   * they would be enough to enter the account.
+   */
+  deleteSecondFactor?: boolean;
   rootDir?: string;
 }
 
 /**
- * Run `UPDATE "user" SET <setClause> WHERE email = '<email>' RETURNING id;`
- * inside the postgis container. Centralises the email validation, escaping,
- * exec wiring, and "no rows matched" error messaging used by every user
- * mutation command.
+ * Run `UPDATE "user" SET <setClause> WHERE email = '<email>'` inside the
+ * postgis container and return the matching ids. Centralises the email
+ * validation, escaping, exec wiring, and "no rows matched" error messaging used
+ * by every user mutation command.
  */
 async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
   if (!opts.email?.includes("@")) {
     throw new Error(`"${opts.email}" does not look like an email address`);
   }
   const target = await resolvePostgresTarget(opts.rootDir);
-  // Wrap the UPDATE in a CTE and SELECT the returned ids in a separate step.
-  // A bare `UPDATE … RETURNING` makes psql emit both the row ids AND the
-  // protocol-level command tag (`UPDATE <n>`) on stdout, even under `-A -t`,
-  // so the naive split-by-newline used to falsely report N+1 matches. The
-  // CTE turns the final result into a SELECT, which `-t` does strip cleanly.
-  const endSessions = opts.endSessions
-    ? ", ended AS (DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated))"
-    : "";
-  const sql = `WITH updated AS (UPDATE "user" SET ${opts.setClause} WHERE email = ${quoteSqlLiteral(opts.email)} RETURNING id)${endSessions} SELECT id FROM updated;`;
+  const matching = `email = ${quoteSqlLiteral(opts.email)}`;
+  const users = `(SELECT id FROM "user" WHERE ${matching})`;
+  const statements = [`UPDATE "user" SET ${opts.setClause} WHERE ${matching}`];
+  if (opts.endSessions) {
+    const ending = `WHERE user_id IN ${users} OR impersonated_by IN ${users}`;
+    // Deleting a session only clears it from the tokens a connected service got
+    // through it, so they are revoked first, as `endSessions` does in the API.
+    // Locking the sessions before that waits for a token still being issued
+    // through one of them, in the order in which the API ends them. The empty
+    // column list keeps them out of the output.
+    statements.push(
+      `SELECT FROM session WHERE user_id IN ${users} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE impersonated_by IN ${users} ORDER BY id FOR UPDATE`,
+      `UPDATE oauth_access_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL`,
+      `UPDATE oauth_refresh_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL AND NOT scopes @> ARRAY['offline_access']`,
+      `DELETE FROM session ${ending}`,
+    );
+  }
+  if (opts.deleteSecondFactor)
+    statements.push(
+      `DELETE FROM two_factor WHERE user_id IN ${users}`,
+      `DELETE FROM verification WHERE value IN ${users}`,
+    );
+  // psql runs them in one transaction, and each sees what was committed before it.
+  const sql = `${[...statements, `SELECT id FROM "user" WHERE ${matching}`].join("; ")};`;
   const stdout = await execPsql(target, sql, opts.rootDir);
   const ids = stdout
     .split("\n")
@@ -170,6 +195,22 @@ export async function demoteUserFromAdmin(email: string, rootDir?: string): Prom
     setClause: "role = 'user'",
     actionVerb: "demoted",
     endSessions: true,
+    rootDir,
+  });
+}
+
+/**
+ * Turn two-factor authentication off for someone who lost the authenticator
+ * and the backup codes. Nobody else can: the app asks for the password of the
+ * signed-in owner, who cannot sign in.
+ */
+export async function resetTwoFactor(email: string, rootDir?: string): Promise<void> {
+  await updateUserByEmail({
+    email,
+    setClause: "two_factor_enabled = false",
+    actionVerb: "turned two-factor authentication off for",
+    endSessions: true,
+    deleteSecondFactor: true,
     rootDir,
   });
 }
@@ -250,6 +291,19 @@ export function registerUsersCommands(program: Command): void {
       try {
         await demoteUserFromAdmin(email);
         log.ok(`Demoted ${email} to user`);
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+    });
+
+  users
+    .command("reset-two-factor <email>")
+    .description("Turn two-factor authentication off for a user and sign them out")
+    .action(async (email: string) => {
+      try {
+        await resetTwoFactor(email);
+        log.ok(`Turned two-factor authentication off for ${email}`);
       } catch (err) {
         log.err((err as Error).message);
         process.exit(1);

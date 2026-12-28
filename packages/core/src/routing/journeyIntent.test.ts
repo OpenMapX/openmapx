@@ -5,6 +5,7 @@ import {
   encodeJourneyIntent,
   journeyDraft,
   journeyIntentSchema,
+  journeyWithoutStop,
   journeyWithStop,
   readJourneyParams,
   waypointPlace,
@@ -203,4 +204,19 @@ it("adds a stop ahead of the ones still to come and after the ones passed", () =
   expect(next.waypoints.map((stop) => stop.lng)).toEqual([1, 2, 2.8, 3, 4]);
   expect(next.schedules).toEqual([null, null, null, appointment, null]);
   expect(journey.waypoints).toHaveLength(4);
+});
+
+it("leaves out a stop together with its appointment", () => {
+  const at = (lng: number) => ({ lng, lat: 50 });
+  const appointment = { dwellSeconds: 120 };
+  const journey = {
+    version: 2 as const,
+    mode: "driving" as const,
+    waypoints: [at(1), at(2), at(3)],
+    schedules: [null, appointment, null],
+  };
+  const next = journeyWithoutStop(journey, 1);
+  expect(next.waypoints.map((stop) => stop.lng)).toEqual([1, 3]);
+  expect(next.schedules).toEqual([null, null]);
+  expect(journey.waypoints).toHaveLength(3);
 });

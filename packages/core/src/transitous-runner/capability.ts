@@ -14,6 +14,8 @@ import type { TransitousRunnerScript } from "./contract";
 
 /** A token is valid for one short window; runs are dispatched immediately. */
 export const CAPABILITY_TTL_MS = 5 * 60_000;
+/** How far the caller's and the runner's clocks may be apart. */
+const CLOCK_ALLOWANCE_MS = 60_000;
 
 const PREFIX = "trc1";
 /**
@@ -77,6 +79,13 @@ export function mintTransitousCapability(
   return `${PREFIX}_${payload}_${encode(signature(key, signedPayload))}`;
 }
 
+/** Whether no runner accepts this token any more, whatever its clock says. For
+ * the caller's own token: it checks no signature. */
+export function transitousCapabilityExpired(capability: string, now: number): boolean {
+  const issuedAt = Number.parseInt(capability.split("_")[1] ?? "", 36);
+  return now - issuedAt > CAPABILITY_TTL_MS + CLOCK_ALLOWANCE_MS;
+}
+
 export type CapabilityVerification =
   { ok: true; nonce: string } | { ok: false; reason: "malformed" | "signature" | "expired" };
 
@@ -112,7 +121,7 @@ export function verifyTransitousCapability(
   const age = now - issuedAt;
   // A token stamped in the future is rejected too: accepting one would let a
   // caller mint a capability that outlives the replay window.
-  if (age < -60_000 || age > CAPABILITY_TTL_MS) return { ok: false, reason: "expired" };
+  if (age < -CLOCK_ALLOWANCE_MS || age > CAPABILITY_TTL_MS) return { ok: false, reason: "expired" };
 
   return { ok: true, nonce };
 }

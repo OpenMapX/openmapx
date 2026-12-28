@@ -9,7 +9,8 @@
     "terms_record": "integrations/overlay-air-quality/manifest.json,integrations/weather-open-meteo-air-quality/manifest.json",
     "fixture_metadata": "integrations/overlay-air-quality/__fixtures__/metadata.json,packages/air-quality/src/data/standards/epa-aqi-tad-2024-05.json",
     "focused_test": "pnpm test --project node -- packages/air-quality integrations/overlay-air-quality integrations/weather-open-meteo-air-quality integrations/air-quality",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "The Open-Meteo response parsed successfully. OpenAQ returned HTTP 401 without a key. An authenticated request was not tested.",
     "legal_approval": "not-required",
     "blocker": "none"
   },
@@ -23,7 +24,8 @@
     "terms_record": "docs/docs/administration/air-quality-eea-data-use.md",
     "fixture_metadata": "none",
     "focused_test": "not-run-stop-gate",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "The raster endpoint returned HTTP 403. The required approval is still missing.",
     "legal_approval": "missing",
     "blocker": "No dataset-specific maintainer approval covers server proxying, derivative PNG generation, retention, commercial use, and notices; the service advertises exportTilesAllowed=false."
   },
@@ -37,7 +39,8 @@
     "terms_record": "https://docs.airnowapi.org/account/request/",
     "fixture_metadata": "none",
     "focused_test": "not-run-stop-gate",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "Reviewed the account requirements and Data Use Guidelines. No authenticated request was made.",
     "legal_approval": "missing",
     "blocker": "The bulk files expose reporting-area name/state but no stable reporting-area code, while the documented by-code API contract and Data Use Guidelines require an approved account/API key and operator notification obligations not recorded for this project."
   },
@@ -51,7 +54,8 @@
     "terms_record": "https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d",
     "fixture_metadata": "none",
     "focused_test": "not-run-stop-gate",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "Reviewed the EEA bulk download and viewer documentation. No ingestion was run.",
     "legal_approval": "not-required",
     "blocker": "The documented EEA service is an asynchronous bulk Parquet download workflow rather than a bounded point API; shipping raw UTD therefore requires a separately operated ingestion/store pipeline, while the viewer's per-sample CAMS gap-fill identity remains unavailable."
   },
@@ -65,7 +69,8 @@
     "terms_record": "https://uk-air.defra.gov.uk/about-these-pages",
     "fixture_metadata": "integrations/air-quality-uk-air/__fixtures__/metadata.json",
     "focused_test": "pnpm exec vitest run --project node integrations/air-quality-uk-air packages/air-quality/src/__tests__/uk-daqi-current.test.ts",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "The UK-AIR RSS parser accepted the live site report.",
     "legal_approval": "not-required",
     "blocker": "none"
   },
@@ -79,7 +84,8 @@
     "terms_record": "https://eccc-msc.github.io/open-data/en/licence/",
     "fixture_metadata": "integrations/air-quality-eccc/__fixtures__/metadata.json",
     "focused_test": "pnpm exec vitest run --project node integrations/air-quality-eccc integrations/air-quality/current.test.ts packages/air-quality/src/__tests__/api-schema.test.ts",
-    "live_smoke_date": "2026-08-30",
+    "live_smoke_date": "2026-12-25",
+    "review_evidence": "The GeoMet observation and forecast responses passed the provider schemas.",
     "legal_approval": "not-required",
     "blocker": "none"
   }

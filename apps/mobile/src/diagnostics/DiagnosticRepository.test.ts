@@ -1,13 +1,9 @@
+import type { DiagnosticType } from "@openmapx/navigation-session";
 import { migrateSessionSchema } from "../storage/migrations";
 import { SessionRepository } from "../storage/SessionRepository";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import { nth } from "../testing/nth";
-import {
-  DIAGNOSTIC_FIELDS,
-  DiagnosticRepository,
-  type DiagnosticType,
-  durationBucketMs,
-} from "./DiagnosticRepository";
+import { DIAGNOSTIC_FIELDS, DiagnosticRepository, durationBucketMs } from "./DiagnosticRepository";
 
 const NOW = 1_700_000_100_000;
 
@@ -132,6 +128,7 @@ describe("DiagnosticRepository", () => {
     const { diagnostics, repository, close } = await harness();
     for (const [type, fields] of [
       ["typed.error", { scope: "bridge-send", type: "native.error" }],
+      ["typed.error", { scope: "share-refusal" }],
       ["typed.error", { scope: "command", type: "settings.open" }],
       ["location.batch", { failed: true }],
       ["network.transition", { from: "unknown", to: "online", confirmed: true }],

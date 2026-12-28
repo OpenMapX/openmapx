@@ -1,3 +1,5 @@
+import type { CanonicalLocationFix } from "@openmapx/navigation-session";
+
 /**
  * The boundary between the navigation coordinator and whatever actually
  * produces location fixes.
@@ -27,14 +29,7 @@ export interface LocationProfile {
 }
 
 /** A single accepted position, in the neutral shape the shared engines use. */
-export interface LocationFix {
-  /** `[longitude, latitude]`, matching the shared navigation engine. */
-  coords: [number, number];
-  /** Horizontal accuracy in metres. */
-  accuracy: number;
-  timestampMs: number;
-  speedMps?: number;
-  headingDegrees?: number;
+export interface LocationFix extends CanonicalLocationFix {
   altitudeMeters?: number;
 }
 

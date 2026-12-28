@@ -75,9 +75,9 @@ class NodeSqliteDatabase implements Database {
   }
 }
 
-/** Opens a private in-memory database for a single test. */
-export function openTestDatabase(): Database {
-  const db = new DatabaseSync(":memory:");
+/** Opens a private in-memory database (or a shared file-backed one) for a test. */
+export function openTestDatabase(location = ":memory:"): Database {
+  const db = new DatabaseSync(location);
   db.exec("PRAGMA foreign_keys = ON");
   return new NodeSqliteDatabase(db, { tail: Promise.resolve() });
 }

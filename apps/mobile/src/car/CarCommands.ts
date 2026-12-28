@@ -7,11 +7,11 @@ import {
   measurementDistanceParts,
 } from "@openmapx/core/navigation";
 import { fetchGeocode, nativeGeocodeResponseSchema } from "@openmapx/core/navigation/api";
-import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient";
+import { isUpdateRequired } from "@openmapx/navigation-session";
+import { createNativeApiClient } from "../api/nativeApiClient";
 import { readCarDestinations } from "../bridge/receiveCarDestinations";
 import { createLocationDriver } from "../location/createLocationDriver";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
-import { CarRoutePlanner, carPlanError } from "./CarRoutePlanner";
+import { CarRoutePlanner, carPlanError, type StartCarTrip } from "./CarRoutePlanner";
 import { carRowCredit } from "./carRowCredit";
 import type { NativeCar } from "./nativeCar";
 
@@ -48,17 +48,14 @@ export class CarCommands {
     private readonly native: NativeCar,
     private readonly webOrigin: string,
     private readonly apiOrigin: string,
-    coordinator: () => Promise<NavigationCoordinator>,
-    private readonly prepareAutoDrive: (
-      geometry: readonly (readonly [number, number])[],
-    ) => Promise<void> = async () => {},
-    private readonly stopAutoDrive: () => Promise<void> = async () => {},
+    /** A `simulated` trip drives itself along its route, without the location service. */
+    startTrip: (start: Parameters<StartCarTrip>[0], simulated: boolean) => ReturnType<StartCarTrip>,
   ) {
-    this.planner = new CarRoutePlanner(apiOrigin, coordinator, () => ({
-      kind: "car",
-      hostAuthorized: this.connected,
-      locationServiceStartAllowed: this.eligible,
-    }));
+    this.planner = new CarRoutePlanner(
+      apiOrigin,
+      (start) => startTrip(start, this.autoDrive),
+      () => this.connected && this.eligible,
+    );
   }
   cancel() {
     this.commandGeneration++;
@@ -277,46 +274,30 @@ export class CarCommands {
       (await createLocationDriver().isRunning());
     if (!current()) return;
     if (!this.eligible) return refuse("phone-setup");
-    const geometry = this.planner.candidateGeometry(index);
-    if (!this.previewing || !geometry) return refuse("credit-unavailable");
+    if (!this.previewing) return refuse("credit-unavailable");
     const token = await this.probe(planId, index);
     // The coordinator calls this synchronously again after waiting for its
     // serial queue, and between permission, replacement and preparation work.
     const authorized = () => current() && !!token && this.native.creditsCurrent(token);
     if (!authorized()) return refuse("credit-unavailable");
-    let started = false;
-    let prepared = false;
-    try {
-      if (this.autoDrive) {
-        prepared = true;
-        await this.prepareAutoDrive(geometry);
-      }
-      if (!authorized()) return refuse("credit-unavailable");
-      const response = await this.planner.start(index, replaceSessionId, authorized);
-      started = response?.type === "session.started";
-      if (!current()) return;
-      if (started) {
-        this.plan = null;
-        this.previewing = false;
-        await this.native.preview(EMPTY_PREVIEW).catch(() => {});
-        if (generation === this.commandGeneration)
-          await this.native.result(JSON.stringify({ started: true }));
-        return;
-      }
-      const code =
-        response?.type === "native.error"
-          ? (response.payload as { code?: string }).code
-          : undefined;
-      return refuse(
-        !authorized()
-          ? "credit-unavailable"
-          : code && PHONE_SETUP_CODES.has(code)
-            ? "phone-setup"
-            : "unavailable",
-      );
-    } finally {
-      if (prepared && !started) await this.stopAutoDrive();
+    const response = await this.planner.start(index, replaceSessionId, authorized);
+    if (!current()) return;
+    if (response?.type === "session.started") {
+      this.plan = null;
+      this.previewing = false;
+      await this.native.preview(EMPTY_PREVIEW).catch(() => {});
+      if (generation === this.commandGeneration)
+        await this.native.result(JSON.stringify({ started: true }));
+      return;
     }
+    const code = response?.type === "native.error" ? response.payload.code : undefined;
+    return refuse(
+      !authorized()
+        ? "credit-unavailable"
+        : code && PHONE_SETUP_CODES.has(code)
+          ? "phone-setup"
+          : "unavailable",
+    );
   }
   private async runSearch(query: string, preferences: CarDestinations, generation: number) {
     const controller = new AbortController();

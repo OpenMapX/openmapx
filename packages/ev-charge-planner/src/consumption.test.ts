@@ -30,7 +30,8 @@ function flatRoute(km: number) {
 
 describe("routeEnergyKwh", () => {
   it("computes flat consumption from baseWhPerKm", () => {
-    const { totalKwh } = routeEnergyKwh(flatRoute(100), vehicle, { ambientTempC: 20 });
+    const flat = { ...flatRoute(100), elevation: [0, 0], elevationInterval: 100_000 };
+    const { totalKwh } = routeEnergyKwh(flat, vehicle, { ambientTempC: 20 });
     expect(totalKwh).toBeCloseTo(16, 1);
   });
 
@@ -42,12 +43,14 @@ describe("routeEnergyKwh", () => {
     expect(up).toBeGreaterThan(down);
   });
 
-  it("applies a safety derate when elevation is absent", () => {
-    const withDerate = routeEnergyKwh(flatRoute(100), vehicle, {
-      ambientTempC: 20,
-      elevationAbsentDerate: 1.1,
-    });
-    expect(withDerate.totalKwh).toBeCloseTo(17.6, 1); // 16 * 1.1
+  it.each([
+    ["no elevation", {}],
+    ["elevation without its interval", { elevation: [0, 0] }],
+    ["a single elevation", { elevation: [0], elevationInterval: 100_000 }],
+  ])("allows for the climbs of a route with %s", (_, elevation) => {
+    const route = { ...flatRoute(100), ...elevation };
+    const { totalKwh } = routeEnergyKwh(route, vehicle, { ambientTempC: 20 });
+    expect(totalKwh).toBeCloseTo(17.6, 1); // 16 * 1.1
   });
 
   it("tempDerate is ~1 at 20C and >1 in the cold", () => {

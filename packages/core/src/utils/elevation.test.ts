@@ -53,6 +53,37 @@ describe("measureTrack", () => {
     expect(profile?.stats).toMatchObject({ totalAscent: 20, averageGrade: 9, maxGrade: 9 });
   });
 
+  it("has the same heights from the end to the start", () => {
+    // 65 m in 5 m steps: averaged anew from its end, its two stretches would swap their lengths.
+    const recording = Array.from({ length: 14 }, (_, i) => [8, 50 + i * 0.000045, 100 + i]);
+    const lines = [
+      recording,
+      [
+        [9, 51, 510],
+        [9, 51 + STEP, 520],
+      ],
+    ];
+    const there = measureTrack(lines);
+    const back = measureTrack(lines, true);
+    expect(back.distance).toBe(there.distance);
+    expect(back.profile?.points[0]).toEqual({
+      distance: 0,
+      elevation: 520,
+      lngLat: [9, 51 + STEP],
+    });
+    expect(back.profile?.points.map((point) => point.elevation)).toEqual(
+      there.profile?.points.map((point) => point.elevation).reverse(),
+    );
+    const { totalAscent, totalDescent, averageGrade } = there.profile?.stats ?? {};
+    expect(totalAscent).toBeGreaterThan(0);
+    expect(back.profile?.stats).toMatchObject({
+      totalAscent: totalDescent,
+      totalDescent: totalAscent,
+      averageGrade: 0,
+    });
+    expect(averageGrade).toBeGreaterThan(0);
+  });
+
   it.each([
     ["no heights", undefined],
     ["the same height everywhere", 0],

@@ -415,6 +415,7 @@ describe("crash-point engine database reads and release plans", () => {
   async function withEngine(
     running: boolean,
     test: (input: {
+      url: string;
       fenceSessions: string[][];
       invoke(
         args: string[],
@@ -447,6 +448,7 @@ describe("crash-point engine database reads and release plans", () => {
     const url = await engine.listen();
     try {
       await test({
+        url,
         queries,
         fenceSessions,
         invoke: async (args, caller = "agent") => {
@@ -575,6 +577,23 @@ describe("crash-point engine database reads and release plans", () => {
       expect(queries).toHaveLength(1);
       expect(queries[0]?.sql).toContain("drizzle.__drizzle_migrations");
       expect(queries[0]?.timeZone).toBe("UTC");
+    });
+  });
+
+  it("runs the restore's psql -Atc check while the launcher keeps stdin open", async () => {
+    await withEngine(true, async ({ url, queries }) => {
+      const shim = resolve(root, suite, "support/docker-shim.mjs");
+      const sql = "SELECT datname FROM pg_database WHERE datname = 'openmapx__previous'";
+      const psql = ["psql", "-X", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"];
+      await promisify(execFile)(
+        process.execPath,
+        [shim, "compose", "-p", "openmapx", "exec", "-T", "postgis", ...psql, "-Atc", sql],
+        {
+          env: { OPENMAPX_CRASH_DOCKER_ENGINE: url, OPENMAPX_CRASH_ROLE: "launcher" },
+          timeout: 5_000,
+        },
+      );
+      expect(queries).toEqual([{ sql }]);
     });
   });
 
@@ -738,7 +757,7 @@ describe("crash-point engine migrations, backups and probes", () => {
       restored: string[];
       oneOff: { signals: string[]; end(code: number): void };
     }) => Promise<void>,
-    api: Record<string, string> = { image: "registry.test/api:1" },
+    api: Record<string, unknown> = { image: "registry.test/api:1" },
   ) {
     const temp = mkdtempSync(join(tmpdir(), "omx-crash-engine-"));
     // `compose config` is the one command the engine leaves to the real CLI.
@@ -783,6 +802,7 @@ describe("crash-point engine migrations, backups and probes", () => {
         restored.push(archive);
       },
     });
+    engine.volumeRoot = temp;
     engine.publishImage(["registry.test/api:1"]);
     engine.preload("registry.test/api:1");
     for (const container of [serviceContainer("postgis", true), serviceContainer("api", false)])
@@ -1128,6 +1148,26 @@ describe("crash-point engine migrations, backups and probes", () => {
       ).toBe(0);
       expect((await invoke(["image", "inspect", local])).code).toBe(0);
     });
+  });
+
+  it("lists the volume of a service, also once its container is gone", async () => {
+    await withEngine(
+      async ({ invoke }) => {
+        const volumes = async () =>
+          (await invoke(["volume", "ls", "--format", "{{.Name}}"])).stdout;
+        expect(await volumes()).toBe("");
+        expect((await invoke([...stack, "up", "-d", "--no-deps", "api"])).code).toBe(0);
+        expect(await volumes()).toBe("openmapx_data\n");
+        const { stdout } = await invoke(["ps", "-q", "--no-trunc", "--filter", "name=api"]);
+        for (const id of stdout?.trim().split("\n") ?? [])
+          expect((await invoke(["rm", "--force", id])).code).toBe(0);
+        expect(await volumes()).toBe("openmapx_data\n");
+      },
+      {
+        image: "registry.test/api:1",
+        volumes: [{ type: "volume", source: "data", target: "/data" }],
+      },
+    );
   });
 
   it("refuses a missing image of a service whose pull_policy is never, as Compose does", async () => {

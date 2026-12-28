@@ -55,13 +55,13 @@ export type NavigationCueIntent =
     }
   | { kind: "walk"; action: string; street?: string; level?: number }
   | { kind: "board"; line: string; destination: string; platform?: string }
-  | { kind: "alight"; stop: string }
+  /** `next` when the stop is known to be the next one. */
+  | { kind: "alight"; stop: string; next?: boolean }
   | { kind: "transfer"; stop: string; line: string }
+  | { kind: "stay"; stop: string; line: string }
   | { kind: "platform-change"; platform: string }
   | { kind: "off-route" }
   | { kind: "weak-gps" }
-  | { kind: "schedule-fallback" }
-  | { kind: "permission-lost" }
   | { kind: "arrival" };
 
 export interface FormatCueOptions {
@@ -76,8 +76,8 @@ const MAX_INSTRUCTION = 240;
 const MAX_BRAND = 40;
 
 /**
- * Every `navigation.*` message a cue can format. The browser's compact cue
- * catalogue (generated/navigation-cue-messages.json) holds exactly these keys.
+ * Every `navigation.*` message a cue can format. The browser's compact catalogue
+ * (generated/navigation-cue-messages.json) holds these and `TRIP_MESSAGE_KEYS`.
  */
 export const NAVIGATION_CUE_KEYS = [
   "voiceDistanceFeet",
@@ -92,13 +92,32 @@ export const NAVIGATION_CUE_KEYS = [
   "voiceBoardPlatform",
   "voiceBoard",
   "voiceAlight",
+  "voiceAlightNext",
   "voiceTransfer",
+  "voiceStayAboard",
   "voicePlatformChange",
   "voiceOffRoute",
   "weakGps",
-  "voiceScheduleFallback",
-  "voicePermissionLost",
   "arrived",
+] as const;
+/**
+ * What a trip says besides its cues: walking directions, alerts and news about
+ * the trip. The compact catalogue holds these messages too.
+ */
+export const TRIP_MESSAGE_KEYS = [
+  "walkDir",
+  "legCancelled",
+  "lineDisrupted",
+  "connectionMissedAnnounce",
+  "fasterRouteAnnounce",
+  "alertSpeedCamera",
+  "alertRailwayCrossing",
+  "alertStop",
+  "alertTrafficCalming",
+  "alertTunnel",
+  "incidentAhead",
+  "incidentRoadClosed",
+  "incidentType",
 ] as const;
 type NavigationCueKey = (typeof NAVIGATION_CUE_KEYS)[number];
 
@@ -309,9 +328,16 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         return format(locale, "voiceBoard", { line, destination });
       }
       case "alight":
-        return format(locale, "voiceAlight", { stop: assertText(intent.stop, "stop") });
+        return format(locale, intent.next ? "voiceAlightNext" : "voiceAlight", {
+          stop: assertText(intent.stop, "stop"),
+        });
       case "transfer":
         return format(locale, "voiceTransfer", {
+          stop: assertText(intent.stop, "stop"),
+          line: assertText(intent.line, "line"),
+        });
+      case "stay":
+        return format(locale, "voiceStayAboard", {
           stop: assertText(intent.stop, "stop"),
           line: assertText(intent.line, "line"),
         });
@@ -323,10 +349,6 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         return format(locale, "voiceOffRoute");
       case "weak-gps":
         return format(locale, "weakGps");
-      case "schedule-fallback":
-        return format(locale, "voiceScheduleFallback");
-      case "permission-lost":
-        return format(locale, "voicePermissionLost");
       case "arrival":
         return format(locale, "arrived");
       default: {

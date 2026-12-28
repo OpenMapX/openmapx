@@ -39,7 +39,10 @@ export function emptyInstance(): string {
   const rootDir = mkdtempSync(join(tmpdir(), "openmapx-release-helper-"));
   cpSync(join(REPO_ROOT, "services"), join(rootDir, "services"), {
     recursive: true,
-    filter: (source) => !/\/(?:node_modules|dist|dist-temp)(?:\/|$)/.test(source),
+    // No service definition mounts its own source or tests, most of the files here.
+    filter: (source) =>
+      !/\/(?:node_modules|dist|dist-temp)(?:\/|$)/.test(source) &&
+      !/\/services\/[^/]+\/(?:src|tests|__tests__)$/.test(source),
   });
   writeFileSync(join(rootDir, "pnpm-workspace.yaml"), "packages: []\n");
   const infraDir = join(rootDir, "infra", "docker");

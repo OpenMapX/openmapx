@@ -13,11 +13,13 @@ vi.mock("../../src/db/index", () => ({
   },
 }));
 
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime";
+import { withDataExecutionScope } from "../../src/jobs/execution/worker-scope";
 import { writeOvertureRelease } from "../../src/jobs/overture/release-state";
 import {
   recordFetchOutcome,
   recordValidateOutcome,
-  resetFeedStateCircuitForTests,
+  removeUnpromotedFeeds,
 } from "../../src/jobs/transitous/feed-state-writer";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
@@ -30,7 +32,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await state.db?.stop();
     });
     beforeEach(async () => {
-      resetFeedStateCircuitForTests();
       await state.db.sql`DELETE FROM data_manager.feed_state`;
       await state.db.sql`DELETE FROM data_manager.overture_release`;
     });
@@ -101,6 +102,47 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(
         await state.db.sql`SELECT consecutive_failures, status FROM data_manager.feed_state`,
       ).toEqual([{ consecutive_failures: 0, status: "active" }]);
+    });
+
+    it("removes the feeds a promotion no longer holds and keeps the others", async () => {
+      await state.db.sql`INSERT INTO data_manager.feed_state (region, name, status)
+        VALUES ('de', 'kept', 'active'), ('de', 'dropped', 'active'), ('at', 'kept', 'active')`;
+
+      await removeUnpromotedFeeds([]);
+      expect(await state.db.sql`SELECT * FROM data_manager.feed_state`).toHaveLength(3);
+
+      await removeUnpromotedFeeds([
+        { region: "DE", name: "Kept" },
+        { region: "de", name: "unseen" },
+      ]);
+      expect(await state.db.sql`SELECT region, name FROM data_manager.feed_state`).toEqual([
+        { region: "de", name: "kept" },
+      ]);
+    });
+
+    it("rolls back a timed-out cleanup when a row lock clears", async () => {
+      await state.db.sql`INSERT INTO data_manager.feed_state (region, name, status)
+        VALUES ('de', 'kept', 'active'), ('de', 'new', 'active')`;
+      await state.db.sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM data_manager.feed_state WHERE name = 'new' FOR UPDATE`;
+        const run = {
+          sql: state.db.sql,
+          signal: new AbortController().signal,
+        } as DataExecutionContext;
+        await expect(
+          withDataExecutionScope(run, () =>
+            removeUnpromotedFeeds([{ region: "de", name: "kept" }]),
+          ),
+        ).rejects.toThrow();
+      });
+      // Wait for earlier writers to settle before checking that the row survived.
+      await state.db.sql.begin(async (tx) => {
+        await tx`LOCK TABLE data_manager.feed_state IN SHARE MODE`;
+        expect(await tx`SELECT name FROM data_manager.feed_state ORDER BY name`).toEqual([
+          { name: "kept" },
+          { name: "new" },
+        ]);
+      });
     });
 
     it("refuses a feed status outside the closed set", async () => {

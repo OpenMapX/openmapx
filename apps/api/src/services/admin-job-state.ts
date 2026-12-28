@@ -85,32 +85,8 @@ export interface AdminJobCandidate {
   preview?: unknown;
 }
 /** Whether the job carries a candidate whose apply has not concluded. */
-export function hasOpenCandidate(protocol: AdminJobProtocol | undefined): boolean {
-  return protocol?.candidate !== undefined && protocol.candidate.phase !== "generation_applied";
-}
-/** SQL twin of `hasOpenCandidate`. */
 export function openCandidateCondition() {
   return sql`(${adminJob.protocol}->'candidate' IS NOT NULL AND coalesce(${adminJob.protocol}->'candidate'->>'phase','') <> 'generation_applied')`;
-}
-/** Writes the job's candidate (or removes it) under the job's claim. */
-export async function writeAdminJobCandidate(
-  connection: Pick<typeof db, "update">,
-  id: string,
-  execution: JobExecution | undefined,
-  candidate: AdminJobCandidate | null,
-  statuses: JobStatus[] = ["running", "cancel_pending"],
-): Promise<AdminJobProtocol> {
-  const [row] = await connection
-    .update(adminJob)
-    .set({
-      protocol: candidate
-        ? sql`${adminJob.protocol} || jsonb_build_object('candidate', ${JSON.stringify(candidate)}::jsonb)`
-        : sql`${adminJob.protocol} - 'candidate'`,
-    })
-    .where(jobOwnership(id, execution, statuses))
-    .returning({ protocol: adminJob.protocol });
-  if (!row) throw new JobOwnershipLost();
-  return row.protocol as AdminJobProtocol;
 }
 export function readAdminJobProtocol(value: unknown): AdminJobProtocol {
   if (value === null || value === undefined) return {};

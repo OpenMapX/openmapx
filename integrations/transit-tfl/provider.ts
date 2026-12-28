@@ -463,7 +463,6 @@ export async function getDepartures(
   const inWindow = parseProviderRecords(predictionSchema, arrivals, "TfL timetable")
     // Filter to the requested time window
     .filter((arr) => arr.timeToStation <= cutoff)
-    // Sort ascending by arrival time
     .sort((a, b) => a.timeToStation - b.timeToStation);
   const dataAsOf = oldestDataAsOf(inWindow.map((arr) => upstreamDataAsOf(arr.timestamp)));
   return {

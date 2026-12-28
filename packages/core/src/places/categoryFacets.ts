@@ -1,6 +1,7 @@
 import type { CategoryPlace } from "../types/category";
 import { FOOD_FILTER_CATEGORY_IDS, HOURS_FILTER_CATEGORY_IDS } from "../types/category";
 import { BRAND_QID_KEYS, firstBrandIdentity } from "./brandFilter";
+import { osmListValues } from "./osmValues";
 import { CATEGORY_FILTERS } from "./overpass.service";
 
 export type FacetType = "toggle" | "multi";
@@ -58,7 +59,22 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "outdoor_seating",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["yes"],
+    // The value may name the kind of seating.
+    matchValues: [
+      "yes",
+      "only",
+      "sidewalk",
+      "street",
+      "parklet",
+      "pedestrian_zone",
+      "terrace",
+      "patio",
+      "veranda",
+      "balcony",
+      "roof",
+      "garden",
+      "beach",
+    ],
   },
   {
     id: "takeaway",
@@ -74,7 +90,7 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "delivery",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["yes"],
+    matchValues: ["yes", "only"],
   },
   {
     id: "wifi",
@@ -82,7 +98,7 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "internet_access",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["wlan", "yes", "wired", "terminal"],
+    matchValues: ["wlan", "wifi", "yes"],
   },
   {
     id: "vegetarian",
@@ -137,6 +153,20 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
   },
   {
+    id: "speciality",
+    type: "multi",
+    placement: "panel",
+    tag: "healthcare:speciality",
+    categoryIds: new Set(["doctors", "dentists", "hospitals"]),
+  },
+  {
+    id: "sport",
+    type: "multi",
+    placement: "panel",
+    tag: "sport",
+    categoryIds: new Set(["gyms"]),
+  },
+  {
     id: "brand",
     type: "multi",
     placement: "panel",
@@ -165,7 +195,17 @@ function isActive(selection: string[] | undefined): boolean {
   return (selection?.length ?? 0) > 0;
 }
 
-function tagValues(raw: string | undefined): string[] {
+/**
+ * True when the facet's choices are values of its OSM tag, named by its id. A
+ * `brand` choice is a Wikidata id instead, named by {@link brandOptions}.
+ */
+export function isTagValueFacet(facet: Pick<CategoryFacet, "id" | "type">): boolean {
+  return facet.type === "multi" && facet.id !== "brand";
+}
+
+/** The single values of a `;`-separated tag, as the facet offers and matches them. */
+function facetValues(facet: Pick<CategoryFacet, "id" | "type">, raw: string | undefined): string[] {
+  if (isTagValueFacet(facet)) return osmListValues(facet.id, raw);
   return (raw ?? "")
     .split(";")
     .map((s) => s.trim())
@@ -174,7 +214,7 @@ function tagValues(raw: string | undefined): string[] {
 
 /**
  * Filters results against the active facet selections. A `toggle` facet keeps
- * places whose tag matches one of its `matchValues`; a `multi` facet keeps
+ * places with one of its `matchValues` in the tag; a `multi` facet keeps
  * places whose (`;`-separated) tag values intersect the selected values. Multiple
  * active facets are ANDed together.
  */
@@ -187,8 +227,7 @@ export function applyFacetFilters(
   return results.filter((p) =>
     active.every((f) => {
       if (f.type === "toggle") {
-        const raw = p.osmTags?.[f.tag];
-        return !!raw && (f.matchValues ?? []).includes(raw);
+        return facetValues(f, p.osmTags?.[f.tag]).some((v) => f.matchValues?.includes(v));
       }
       const selected = selections[f.id] ?? [];
       const keys = f.tags ?? [f.tag];
@@ -196,18 +235,17 @@ export function applyFacetFilters(
         .map((k) => p.osmTags?.[k])
         .filter((v): v is string => !!v)
         .join(";");
-      return tagValues(raw).some((v) => selected.includes(v));
+      return facetValues(f, raw).some((v) => selected.includes(v));
     }),
   );
 }
 
-/** Distinct, sorted cuisine values present in the result set (for the multi-select). */
-export function cuisineOptions(results: readonly CategoryPlace[]): string[] {
-  const set = new Set<string>();
-  for (const p of results) {
-    for (const v of tagValues(p.osmTags?.cuisine)) set.add(v);
-  }
-  return [...set].sort();
+/** The facet's distinct values in the result set, sorted (for the multi-select). */
+export function facetOptions(
+  facet: Pick<CategoryFacet, "id" | "type" | "tag">,
+  results: readonly CategoryPlace[],
+): string[] {
+  return [...new Set(results.flatMap((p) => facetValues(facet, p.osmTags?.[facet.tag])))].sort();
 }
 
 /**
@@ -248,8 +286,9 @@ export function brandOptions(
 const VALUE_TO_CATEGORY: Record<string, string> = (() => {
   const map: Record<string, string> = {};
   for (const [categoryId, filters] of Object.entries(CATEGORY_FILTERS)) {
-    for (const f of filters) {
-      if (!(f.value in map)) map[f.value] = categoryId;
+    for (const { value, tags } of filters) {
+      // A bank with an ATM is still a bank.
+      if (!tags && !(value in map)) map[value] = categoryId;
     }
   }
   return map;

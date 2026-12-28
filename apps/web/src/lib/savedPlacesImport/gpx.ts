@@ -81,5 +81,7 @@ export function parseGpx(
   if (!groups.size && (elements(doc, "trk").length || elements(doc, "rte").length))
     throw new ImportFileError("emptyTracks");
   if (groups.size <= 1) return [{ ...base, places: [...groups.values()].flat() }];
-  return [...groups].map(([name, places]) => ({ ...base, name: name || base.name, places }));
+  return [...groups].map(([name, places]) =>
+    name ? { name, places, source: filename } : { ...base, places },
+  );
 }

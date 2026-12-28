@@ -10,7 +10,7 @@ The adapter sends waypoint coordinates to the companion service's `/route` endpo
 
 The generated `LICENSE` contains the MIT text declared by the manifest. Replace `[year] [copyright holder]` with your copyright year and holder. If you choose another code licence, replace the text and update `manifest.json` and `extension.source.json` together. Validation warns when a declared code licence has no LICENSE, LICENCE or COPYING file. Packaging warns for dependency notices without full licence text; obtain the upstream text and include it in the dependency or choose a dependency that ships it before distributing.
 
-Backend code runs in the OpenMapX API process with that process's full access. The companion service runs in its own container and requests `reachableByPlatform: true` so the OpenMapX API can reach it over the internal network. Pin `container.digest` in `service/service.json` to an immutable `sha256:...` digest before publishing a release.
+Backend code runs in the OpenMapX API process with that process's full access. The companion service runs in its own container and requests `reachableByPlatform: true` so the OpenMapX API can reach it over the internal network.
 
 ## Install dependencies
 
@@ -42,7 +42,13 @@ npm run package
 npm run check-install
 ```
 
-Validate the companion service manifest as well:
+The companion service needs a published image that everyone can pull. Set `container.image` and `container.tag` in `service/service.json` to it, print its digest and add it as `container.digest`:
+
+```sh
+docker buildx imagetools inspect ghcr.io/your-org/__ID__-engine:1.0.0
+```
+
+Then validate the service manifest. Without the digest, validation fails and no host installs the service.
 
 ```sh
 npx openmapx-ext validate service/service.json --kind service

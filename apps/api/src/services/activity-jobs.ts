@@ -6,6 +6,7 @@ import {
   createDataManagerTransport,
   requestDataExecutionCancellation,
 } from "@openmapx/core/data-manager-sdk";
+import { dataJobMessage } from "@openmapx/core/diagnostics";
 import {
   ACTIVE_JOB_STATUSES,
   type DataJobStatus,
@@ -28,6 +29,7 @@ import {
 } from "../db/schema";
 import { type ActorSummary, resolveActors } from "../utils/resolve-actor";
 import { publicAdminJobPayload } from "./admin-job-failure";
+import { dataJobFailureReason } from "./data-job-failure";
 import { activityAdminJobResult } from "./diagnostics-report-summary";
 import { hostReceipt, isHostReceipt } from "./host-owned-jobs";
 
@@ -129,21 +131,12 @@ function dataManagerWhere(filter?: ActivityJobFilter, type?: string) {
   );
 }
 function dataManagerRecoveryPending() {
-  return sql<boolean>`coalesce(${dataManagerJob.status}='interrupted' AND ${dataManagerJob.finishedAt} IS NULL AND ${dataManagerJob.executionState}->>'publication'='unknown',false)`;
+  return sql<boolean>`coalesce(${dataManagerJob.status}='interrupted' AND ${dataManagerJob.finishedAt} IS NULL,false)`;
 }
-function currentDataManagerMutation(job: {
-  status: string;
-  finishedAt: Date | null;
-  executionState: unknown;
-}) {
+function currentDataManagerMutation(job: { status: string; finishedAt: Date | null }) {
   return (
     ["queued", "running", "cancel_pending"].includes(job.status) ||
-    (job.status === "interrupted" &&
-      job.finishedAt === null &&
-      typeof job.executionState === "object" &&
-      job.executionState !== null &&
-      "publication" in job.executionState &&
-      job.executionState.publication === "unknown")
+    (job.status === "interrupted" && job.finishedAt === null)
   );
 }
 
@@ -185,7 +178,7 @@ function dataManagerSelect(filter?: ActivityJobFilter, type?: string) {
       type: dataManagerJob.kind,
       status: sql<string>`${dataManagerJob.status}`.as("status"),
       payload: sql<unknown>`${dataManagerJob.executionInput}`.as("payload"),
-      error: sql<string | null>`null::text`.as("error"),
+      error: dataJobFailureReason.as("error"),
       progress: sql<number | null>`null::integer`.as("progress"),
       createdBy: sql<string | null>`null::text`.as("created_by"),
       initiator: sql<"watchdog" | null>`null::text`.as("initiator"),
@@ -319,7 +312,7 @@ export async function listActivityJobs(options: {
         type: row.type,
         status: row.status,
         payload: row.source === "integration-task" ? null : publicAdminJobPayload(row.payload),
-        error: row.error,
+        error: row.source === "data-manager" && row.error ? dataJobMessage(row.error) : row.error,
         progress: row.progress,
         createdBy,
         actorLabel: parsedActor.label,
@@ -413,8 +406,13 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
     };
   }
 
-  const [job] = await db.select().from(dataManagerJob).where(eq(dataManagerJob.id, id)).limit(1);
-  if (!job) return null;
+  const [row] = await db
+    .select({ job: dataManagerJob, error: dataJobFailureReason })
+    .from(dataManagerJob)
+    .where(eq(dataManagerJob.id, id))
+    .limit(1);
+  if (!row) return null;
+  const { job, error } = row;
   const stages = await db
     .select()
     .from(dataManagerJobStage)
@@ -428,7 +426,7 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
     status: job.status,
     payload: job.executionInput,
     result: null,
-    error: null,
+    error: error && dataJobMessage(error),
     progress: null,
     createdBy: actor.userId,
     actorLabel: actor.label,

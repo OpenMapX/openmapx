@@ -8,7 +8,7 @@ const script = join(import.meta.dirname, "..", "scripts", "openmapx-entrypoint.s
 const manifest = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "service.json"), "utf8"),
 ) as {
-  container: { entrypoint: string[]; command: string[] };
+  container: { memory: string; entrypoint: string[]; command: string[] };
   bindMounts: { source: string; target: string; readOnly: boolean }[];
 };
 
@@ -36,6 +36,29 @@ function start(): string[] {
 }
 
 describe("Valkey entrypoint", () => {
+  it("uses separate policies and preserves the total memory budget", () => {
+    const control = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../../redis-control/service.json"), "utf8"),
+    );
+    const api = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../../api/service.json"), "utf8"),
+    );
+    expect(manifest.container.command.join(" ")).toContain("--maxmemory-policy volatile-lru");
+    expect(control.container.command.join(" ")).toContain("--maxmemory-policy noeviction");
+    expect(control.container.memory).toBe("64m");
+    expect(manifest.container.memory).toBe("448m");
+    expect(control.bindMounts).toContainEqual({
+      source: "@service:redis:scripts/openmapx-entrypoint.sh",
+      target: control.container.entrypoint[1],
+      readOnly: true,
+    });
+    expect(api.container.environment.REDIS_CONTROL_URL).toBe("redis://openmapx-redis-control:6379");
+    expect(api.container.dependsOn).toContainEqual({
+      service: "redis-control",
+      condition: "service_healthy",
+    });
+  });
+
   it.each([
     ["cgroup v2", "memory.max"],
     ["cgroup v1", "memory/memory.limit_in_bytes"],
@@ -47,10 +70,6 @@ describe("Valkey entrypoint", () => {
       ...manifest.container.command,
       "--maxmemory",
       String(384 * 1024 * 1024),
-      "--maxmemory-policy",
-      "volatile-lru",
-      "--maxmemory-samples",
-      "10",
     ]);
   });
 

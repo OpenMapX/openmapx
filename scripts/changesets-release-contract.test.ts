@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,7 +12,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 
 const gate = resolve(import.meta.dirname, "check-release-information.mjs");
@@ -157,9 +158,7 @@ const baseManifests: Record<string, Record<string, unknown>> = {
   fetch: { name: "@fixture/fetch", version: "1.0.0", private: true },
 };
 
-function fixture() {
-  const cwd = mkdtempSync(join(tmpdir(), "openmapx-release-info-"));
-  workspaces.push(cwd);
+function repo(cwd: string) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
   env.GIT_CONFIG_NOSYSTEM = "1";
@@ -175,6 +174,16 @@ function fixture() {
       encoding: "utf8",
       stdio: "pipe",
     }).trim();
+  return { write, git, env };
+}
+
+// Every candidate starts from the same commit. Copy the complete repository,
+// including its private Git directory, so no test shares references or files.
+let baseline: string;
+let baselineHead: string;
+beforeAll(() => {
+  baseline = mkdtempSync(join(tmpdir(), "openmapx-release-baseline-"));
+  const { write, git } = repo(baseline);
   write("package.json", '{"name":"fixture","private":true,"packageManager":"pnpm@12.11.2"}');
   write("pnpm-workspace.yaml", 'packages:\n  - "packages/*"\n');
   write("pnpm-lock.yaml", lockfile());
@@ -213,7 +222,18 @@ function fixture() {
   git("config", "user.email", "fixture@example.invalid");
   git("add", ".");
   git("commit", "-m", "test: baseline");
-  let base = git("rev-parse", "HEAD");
+  baselineHead = git("rev-parse", "HEAD");
+});
+afterAll(() => {
+  if (baseline) rmSync(baseline, { recursive: true, force: true });
+});
+
+function fixture() {
+  const cwd = mkdtempSync(join(tmpdir(), "openmapx-release-info-"));
+  workspaces.push(cwd);
+  cpSync(baseline, cwd, { recursive: true });
+  const { write, git, env } = repo(cwd);
+  let base = baselineHead;
   return {
     cwd,
     write,

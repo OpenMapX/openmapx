@@ -1,4 +1,4 @@
-import type { RoundaboutTurn, Route } from "@openmapx/core";
+import type { NavProgress, RoundaboutTurn, Route } from "@openmapx/core";
 import {
   formatMeasurementDistance,
   roundaboutGlyph,
@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
+import { showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -59,10 +60,7 @@ function mount() {
 
 describe("NavManeuverSlot", () => {
   beforeEach(() => {
-    useNavigationStore.setState({
-      kind: "ground",
-      mode: "driving",
-      route,
+    showGroundTrip(route, {
       progress: {
         currentStepIndex: 0,
         distanceToNextManeuver: 800,
@@ -81,7 +79,7 @@ describe("NavManeuverSlot", () => {
 
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     useNavLaneGuidanceStore.getState().reset();
   });
 
@@ -125,6 +123,57 @@ describe("NavManeuverSlot", () => {
     // All three lanes stay usable; only the right one keeps its bright arrow.
     expect(view.container.querySelectorAll('[data-valid="true"]')).toHaveLength(3);
     expect(active).toEqual(["dim", "dim", "bright"]);
+  });
+
+  describe("where a walk sets off", () => {
+    const step = (instruction: string, type: string, distance: number) => ({
+      instruction,
+      distance,
+      duration: distance,
+      coordinates: [],
+      maneuver: { type },
+    });
+    const walk = {
+      ...route,
+      mode: "walking",
+      steps: [
+        step("Walk north on Lindenstraße.", "depart", 300),
+        step("Your stop is on the left.", "arrive", 0),
+        step("Walk back south on Lindenstraße.", "depart", 200),
+        step("You have arrived.", "arrive", 0),
+      ],
+    } as unknown as Route;
+    const banner = (at: Partial<NavProgress> | null, way = walk) => {
+      const { progress } = useNavigationStore.getState();
+      showGroundTrip(way, { progress: at && progress && { ...progress, speedMps: 1.4, ...at } });
+      return mount().container;
+    };
+
+    it.each([
+      ["before the first position", null],
+      ["as long as the trip is at its start", { distanceToNextManeuver: 295, atStart: true }],
+    ])("shows the first step without a distance %s", (_, at) => {
+      expect(banner(at).textContent).toBe("Walk north on Lindenstraßenavigation.then");
+    });
+
+    it("shows the next step from then on, and near a stop how the way goes on", () => {
+      const far = banner({ distanceToNextManeuver: 200, atStart: false });
+      expect(far.textContent).toBe("200 mYour stop is on the left");
+      cleanup();
+      const near = banner({ distanceToNextManeuver: 10, atStart: false });
+      expect(near.textContent).toBe("10 mYour stop is on the leftnavigation.then");
+    });
+
+    it("keeps showing the only step, without a distance", () => {
+      const only = { ...walk, steps: walk.steps.slice(0, 1) };
+      const at = { distanceToNextManeuver: 79, atStart: false };
+      expect(banner(at, only).textContent).toBe("Walk north on Lindenstraße");
+    });
+
+    it("shows the next step of a track, whose first one has no words", () => {
+      const track = { ...walk, steps: [step("", "depart", 300), ...walk.steps.slice(-1)] };
+      expect(banner(null, track).textContent).toContain("You have arrived");
+    });
   });
 
   it("circles a roundabout the way traffic does there, out at its exit", () => {
@@ -288,8 +337,8 @@ describe("NavManeuverSlot", () => {
     // Switzerland (green motorway signs).
     useNavigationStore.setState({
       routeCountries: [
-        { fromMeters: 0, countryCode: "DE" },
-        { fromMeters: 900, countryCode: "CH" },
+        { fromMeters: 0, toMeters: 800, countryCode: "DE" },
+        { fromMeters: 900, toMeters: 2000, countryCode: "CH" },
       ],
     });
     const view = mount();
@@ -298,7 +347,9 @@ describe("NavManeuverSlot", () => {
 
   it("falls back to the origin's colours where the route's countries are not known", () => {
     // Only a stretch past the exit is matched so far.
-    useNavigationStore.setState({ routeCountries: [{ fromMeters: 5000, countryCode: "CH" }] });
+    useNavigationStore.setState({
+      routeCountries: [{ fromMeters: 5000, toMeters: 6000, countryCode: "CH" }],
+    });
     const view = mount();
     expect(view.getByTestId("exit-number-badge")).toHaveStyle({ backgroundColor: "#154889" });
   });

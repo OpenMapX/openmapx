@@ -428,6 +428,114 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(refused.statusCode).toBe(400);
     });
 
+    it("moves a place to the end of another list with its note, id and credits", async () => {
+      const from = (await send({ name: "Move from" })).json().listId as string;
+      const target = { name: "Move to" };
+      const pins = [1, 2].map((lat) => ({ name: `Pin ${lat}`, lat, lng: 13 }));
+      const to = (await send(target, pins)).json().listId as string;
+      const rows = (listId: string) =>
+        fixture.db
+          .select()
+          .from(savedPlace)
+          .where(eq(savedPlace.listId, listId))
+          .orderBy(savedPlace.sortOrder);
+      const move = (id: string, payload: object) =>
+        app.inject({ method: "PATCH", url: `/api/saved/places/${id}`, payload });
+      const [imported] = await rows(from);
+      if (!imported) throw new Error("The place was not imported");
+      expect((await move(imported.id, { note: "By the window" })).statusCode).toBe(200);
+      const [place] = await rows(from);
+      if (!place) throw new Error("The place is gone");
+
+      expect((await move(place.id, { listId: to })).json()).toEqual({ ok: true });
+      expect(await rows(from)).toEqual([]);
+      const moved = await rows(to);
+      expect(moved.map((row) => row.name)).toEqual(["Pin 1", "Pin 2", "Cafe"]);
+      expect(place.note).toBe("By the window");
+      expect(moved[2]).toEqual({
+        ...place,
+        listId: to,
+        sortOrder: 2,
+        updatedAt: moved[2]?.updatedAt,
+      });
+
+      // Moving it to the list it is in changes nothing, not even its position.
+      expect((await move(place.id, { listId: to })).statusCode).toBe(200);
+      expect(await rows(to)).toEqual(moved);
+
+      // The other list has the same place again: both stay as they are.
+      expect((await send({ listId: from })).statusCode).toBe(200);
+      const refused = await move(place.id, { listId: from, note: "Lost" });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ code: "SAVED_PLACE_DUPLICATE" });
+      expect(await rows(to)).toEqual(moved);
+
+      await fixture.db
+        .insert(user)
+        .values({ id: "move-stranger", name: "Stranger", email: "stranger@example.test" });
+      const [foreign] = await fixture.db
+        .insert(savedList)
+        .values({ userId: "move-stranger", name: "Not mine" })
+        .returning({ id: savedList.id });
+      expect((await move(place.id, { listId: foreign?.id })).statusCode).toBe(404);
+      expect(await rows(to)).toEqual(moved);
+    });
+
+    it("removes a place only from the list and with the note the person saw", async () => {
+      const seen = (await send({ name: "Remove from" })).json().listId as string;
+      const other = (await send({ name: "Moved to" }, [{ name: "Pin", lat: 1, lng: 13 }])).json()
+        .listId as string;
+      const read = () => fixture.db.select().from(savedPlace).where(eq(savedPlace.name, "Cafe"));
+      const mine = async () => (await read()).find((row) => [seen, other].includes(row.listId));
+      const id = (await mine())?.id;
+      const remove = (listId: string, note: string | null) =>
+        app.inject({
+          method: "POST",
+          url: `/api/saved/places/${id}/remove`,
+          payload: { listId, note },
+        });
+      const update = (payload: object) =>
+        app.inject({ method: "PATCH", url: `/api/saved/places/${id}`, payload });
+      const refused = async (listId: string, note: string | null) => {
+        const response = await remove(listId, note);
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toMatchObject({ code: "SAVED_PLACE_CHANGED" });
+        expect(await mine()).toBeDefined();
+      };
+
+      // Another tab adds a note, changes it, then moves the place.
+      await update({ note: "By the window" });
+      await refused(seen, null);
+      await update({ note: "On the terrace" });
+      await refused(seen, "By the window");
+      await update({ listId: other });
+      await refused(seen, "On the terrace");
+
+      expect((await remove(other, "On the terrace")).json()).toEqual({ ok: true });
+      expect(await mine()).toBeUndefined();
+      expect((await remove(other, "On the terrace")).statusCode).toBe(404);
+
+      // Neither is another account's place removed, nor is it said that it exists.
+      await fixture.db
+        .insert(user)
+        .values({ id: "remove-stranger", name: "Stranger", email: "remove@example.test" });
+      const [list] = await fixture.db
+        .insert(savedList)
+        .values({ userId: "remove-stranger", name: "Not mine" })
+        .returning({ id: savedList.id });
+      if (!list) throw new Error("The list was not created");
+      const [foreign] = await fixture.db
+        .insert(savedPlace)
+        .values({ listId: list.id, name: "Theirs", lat: 1, lng: 1 })
+        .returning({ id: savedPlace.id });
+      const stranger = await app.inject({
+        method: "POST",
+        url: `/api/saved/places/${foreign?.id}/remove`,
+        payload: { listId: list.id, note: null },
+      });
+      expect(stranger.statusCode).toBe(404);
+    });
+
     it("answers 409 for duplicate list names on create and rename", async () => {
       const create = (name: string) =>
         app.inject({ method: "POST", url: "/api/saved/lists", payload: { name } });

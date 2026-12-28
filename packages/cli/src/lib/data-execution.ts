@@ -23,11 +23,13 @@ import {
   type DataExecutionInput,
   type DataExecutionStatus,
   dataExecutionStatusSchema,
+  isDataExecutionTerminal,
   normalizeDataExecutionInput,
   ordinaryDataExecutionInputSchema,
 } from "@openmapx/core/data-manager-contracts";
 import {
   DataExecutionObservationPending,
+  DataManagerHttpError,
   type DataManagerTransport,
   lookupDataExecution,
   observeDataExecution,
@@ -45,8 +47,19 @@ import {
   pruneHostControlRecords,
   withHostDataControlContext,
 } from "./control-context";
+import { endedJob } from "./data-manager-failure";
 import { cliAcquisitionOptions } from "./execution-deadline";
+import { log } from "./output";
 import { repoPaths } from "./paths";
+
+/** The answer says that the job was not admitted, so there is nothing to look up. */
+function definiteRefusal(error: unknown): boolean {
+  return (
+    error instanceof DataManagerHttpError &&
+    (error.status < 500 || error.code === "DATA_RECEIVER_UNAVAILABLE") &&
+    error.code !== "DATA_ADMISSION_IN_PROGRESS"
+  );
+}
 export async function executeDurableDataStep(
   input: DataExecutionInput,
   options: {
@@ -91,7 +104,8 @@ export async function executeDurableDataStep(
     return status;
   };
   let attempt = readCliDataAttempt(context.authority, slot.execution.operationKey),
-    status: DataExecutionStatus | undefined;
+    status: DataExecutionStatus | undefined,
+    unanswered: unknown;
   if (!attempt) {
     attempt = {
       phase: options.phase ?? "data-step",
@@ -120,8 +134,10 @@ export async function executeDurableDataStep(
           ),
         ),
       );
-    } catch {
-      /* An ambiguous POST is lookup-only, including 404/410. */
+    } catch (error) {
+      if (definiteRefusal(error)) throw error;
+      // Any other POST is ambiguous and lookup-only.
+      unanswered = error;
     }
   }
   if (!status)
@@ -134,10 +150,16 @@ export async function executeDurableDataStep(
           }),
         ),
       );
-    } catch {
+    } catch (error) {
+      // A refused lookup must not hide why the job had to be looked up.
+      const cause =
+        error instanceof DataManagerHttpError
+          ? Object.assign(error, { cause: unanswered })
+          : (unanswered ?? error);
       throw new DataExecutionObservationPending(
         identity,
         options.signal?.aborted ? "interrupted" : "transport",
+        { cause },
       );
     }
   attempt = {
@@ -228,8 +250,7 @@ export async function runOwnedDataStep(
     checkpointAttempt: async (attempt) => retainCliDataAttempt(context.authority, attempt),
     checkpoint: onProgress,
   });
-  if (phase === "data-step" && result.status !== "succeeded")
-    throw Error(`Data execution ${result.id} finished ${result.status}`);
+  if (phase === "data-step" && result.status !== "succeeded") throw endedJob(result);
   return result;
 }
 /** Host commands retain their own execution and delegate one bounded step to Data Manager. */
@@ -295,8 +316,15 @@ export async function runCliDataStep(
         },
       ],
     });
+    let announced = false;
     const result = await withHostDataControlContext(installation, authority, () =>
-      runOwnedDataStep(input, transport),
+      runOwnedDataStep(input, transport, "data-step", async (status) => {
+        if (announced || isDataExecutionTerminal(status)) return;
+        announced = true;
+        log.info(
+          `Data Manager runs this as job ${status.id}. It goes on there if you stop this command. Follow it in Admin under Activity.`,
+        );
+      }),
     );
     await retainControlEffectReceipt(authority, {
       outcome: "committed",

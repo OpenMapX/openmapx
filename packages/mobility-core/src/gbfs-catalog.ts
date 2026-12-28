@@ -17,13 +17,15 @@ import type { MobilityHttpTransport } from "./json-transport.js";
 import type { BoundingBox } from "./types/geometry.js";
 import type { GbfsCatalogEntry, VehicleFormFactor } from "./types/shared-mobility.js";
 
-// Runtime fallback stays enabled until the MOTIS-first rollout (Plan 006), but
-// it consumes the same immutable registry revision as the import compiler.
+// Use the same immutable registry revision as the import compiler.
 // Bumped with its lock by maintainers (`pnpm pin:gbfs-catalog`); never point this at master.
 const CATALOG_URL = MOBILITYDATA_GBFS_CATALOG_URL;
 const CATALOG_CACHE_KEY = "shared-mobility:gbfs-catalog";
 const ENTUR_CATALOG_CACHE_KEY = "shared-mobility:gbfs-catalog:entur";
-const SYSTEM_CACHE_TTL = 300; // 5min for system data
+/** The area a system operates in changes little within an hour. */
+const COVERAGE_TTL_MS = 60 * 60 * 1000;
+/** A system that did not answer in full, or has no vehicles now, may tell more soon. */
+const DOUBTFUL_COVERAGE_TTL_MS = 5 * 60 * 1000;
 const ENTUR_GBFS_MANIFEST_URL = "https://api.entur.io/mobility/v2/gbfs/v3/manifest.json";
 const ENTUR_CLIENT_NAME = "openmapx-server";
 const SWISS_SHARED_MOBILITY_ENTRY: GbfsCatalogEntry = {
@@ -37,21 +39,26 @@ const SWISS_SHARED_MOBILITY_ENTRY: GbfsCatalogEntry = {
 
 const CATALOG_REFRESH_MS = 24 * 60 * 60 * 1000;
 
+interface SystemCoverage {
+  /** `null` after a probe that found no station and no vehicle. */
+  bbox: BoundingBox | null;
+  vehicleTypes: Set<string>;
+}
+
 interface GbfsCatalogState {
   entries: GbfsCatalogEntry[] | null;
   loadedAt: number;
   generation: number;
   isCacheAvailable: () => boolean;
-  systemBboxes: LRUCache<
-    string,
-    { bbox: BoundingBox; vehicleTypes: Set<string>; expiresAt: number }
-  >;
+  systemCoverage: LRUCache<string, SystemCoverage & { expiresAt: number }>;
   inflightProbes: Map<string, Promise<GbfsSystemProbe | null>>;
 }
 
 export interface GbfsCatalogClient {
   clearCache(): void;
   loadCatalog(): Promise<GbfsCatalogEntry[]>;
+  /** False while a recent probe is known to have found the system elsewhere or empty. */
+  mayOperateIn(entry: GbfsCatalogEntry, bbox: BoundingBox): boolean;
   probeSystem(entry: GbfsCatalogEntry): Promise<GbfsSystemProbe | null>;
 }
 
@@ -67,9 +74,9 @@ export function createGbfsCatalogClient(options: {
     generation: 0,
     isCacheAvailable: options.isCacheAvailable ?? (() => true),
     // Entry budget, rather than a memory-byte estimate.
-    systemBboxes: new LRUCache({
+    systemCoverage: new LRUCache({
       max: 10000,
-      ttl: SYSTEM_CACHE_TTL * 1000,
+      ttl: COVERAGE_TTL_MS,
       updateAgeOnGet: false,
     }),
     inflightProbes: new Map(),
@@ -79,10 +86,14 @@ export function createGbfsCatalogClient(options: {
       state.generation++;
       state.entries = null;
       state.loadedAt = 0;
-      state.systemBboxes.clear();
+      state.systemCoverage.clear();
       state.inflightProbes.clear();
     },
     loadCatalog: () => loadCatalog(state, options.cache, options.transport),
+    mayOperateIn(entry, bbox) {
+      const coverage = knownCoverage(state, entry);
+      return !coverage || (coverage.bbox !== null && bboxOverlaps(coverage.bbox, bbox));
+    },
     probeSystem: (entry) => probeSystem(state, entry, options.transport),
   };
 }
@@ -172,9 +183,7 @@ function parseEnturManifest(manifest: GbfsV30Manifest): GbfsCatalogEntry[] {
   for (const dataset of listGbfsManifestDatasetVersions(manifest)) {
     const existing = bySystem.get(dataset.systemId);
     const preferred =
-      !existing ||
-      (dataset.version === "3.0" && !existing.autoDiscoveryUrl.includes("/v3/")) ||
-      (dataset.version !== "3.0" && !existing);
+      !existing || (dataset.version === "3.0" && !existing.autoDiscoveryUrl.includes("/v3/"));
     if (!preferred) continue;
 
     bySystem.set(dataset.systemId, {
@@ -224,7 +233,7 @@ const COUNTRY_BBOXES: Record<string, BoundingBox> = {
   DE: { south: 47, west: 5.8, north: 55.1, east: 15.1 },
   FR: { south: 41, west: -5.2, north: 51.1, east: 9.6 },
   GB: { south: 49.8, west: -8.2, north: 61, east: 1.8 },
-  ES: { south: 36, west: -9.4, north: 43.8, east: 4.3 },
+  ES: { south: 27.5, west: -18.3, north: 43.8, east: 4.3 },
   IT: { south: 35.5, west: 6.6, north: 47.1, east: 18.5 },
   AT: { south: 46.3, west: 9.5, north: 49, east: 17.2 },
   CH: { south: 45.8, west: 5.9, north: 47.8, east: 10.5 },
@@ -237,7 +246,7 @@ const COUNTRY_BBOXES: Record<string, BoundingBox> = {
   PL: { south: 49, west: 14.1, north: 54.8, east: 24.2 },
   CZ: { south: 48.5, west: 12.1, north: 51.1, east: 18.9 },
   PT: { south: 36.9, west: -9.5, north: 42.2, east: -6.2 },
-  IE: { south: 51.4, west: -10.5, north: 55.4, east: -5.9 },
+  IE: { south: 51.4, west: -10.5, north: 55.4, east: -5.4 },
   AU: { south: -44, west: 113, north: -10, east: 154 },
   NZ: { south: -47.3, west: 166, north: -34.4, east: 178.6 },
   JP: { south: 24, west: 122.9, north: 45.5, east: 145.8 },
@@ -247,6 +256,26 @@ const COUNTRY_BBOXES: Record<string, BoundingBox> = {
   AE: { south: 22.6, west: 51, north: 26.1, east: 56.4 },
   RO: { south: 43.6, west: 20.3, north: 48.3, east: 29.7 },
   CL: { south: -56, west: -75.6, north: -17.5, east: -66.4 },
+  HR: { south: 42.3, west: 13.4, north: 46.6, east: 19.5 },
+  SI: { south: 45.4, west: 13.3, north: 46.9, east: 16.7 },
+  SK: { south: 47.7, west: 16.8, north: 49.7, east: 22.6 },
+  HU: { south: 45.7, west: 16.1, north: 48.6, east: 22.9 },
+  BA: { south: 42.5, west: 15.7, north: 45.3, east: 19.7 },
+  XK: { south: 41.8, west: 20, north: 43.3, east: 21.8 },
+  GR: { south: 34.8, west: 19.3, north: 41.8, east: 29.7 },
+  CY: { south: 34.5, west: 32.2, north: 35.8, east: 34.7 },
+  TR: { south: 35.8, west: 25.6, north: 42.2, east: 44.9 },
+  UA: { south: 44.3, west: 22.1, north: 52.4, east: 40.3 },
+  LT: { south: 53.8, west: 20.9, north: 56.5, east: 26.9 },
+  LV: { south: 55.6, west: 20.9, north: 58.1, east: 28.3 },
+  IS: { south: 63.2, west: -24.6, north: 66.6, east: -13.4 },
+  LU: { south: 49.4, west: 5.7, north: 50.2, east: 6.6 },
+  LI: { south: 47, west: 9.4, north: 47.3, east: 9.7 },
+  MC: { south: 43.7, west: 7.3, north: 43.8, east: 7.5 },
+  SA: { south: 16.3, west: 34.5, north: 32.2, east: 55.7 },
+  MY: { south: 0.8, west: 99.6, north: 7.4, east: 119.3 },
+  AR: { south: -55.1, west: -73.6, north: -21.7, east: -53.6 },
+  CO: { south: -4.3, west: -81.8, north: 13.5, east: -66.8 },
 };
 
 function bboxOverlaps(a: BoundingBox, b: BoundingBox): boolean {
@@ -261,20 +290,14 @@ export function filterCatalogByBbox(
   entries: GbfsCatalogEntry[],
   bbox: BoundingBox,
 ): GbfsCatalogEntry[] {
-  // Find countries whose bbox overlaps the query
-  const matchingCountries = new Set<string>();
-  for (const [cc, countryBbox] of Object.entries(COUNTRY_BBOXES)) {
-    if (bboxOverlaps(bbox, countryBbox)) {
-      matchingCountries.add(cc);
-    }
-  }
+  // Outside every known area, such as on an overseas island, all could match.
+  if (!Object.values(COUNTRY_BBOXES).some((area) => bboxOverlaps(bbox, area))) return entries;
 
-  // If no known country matches, include all entries (could be a country not in our list)
-  if (matchingCountries.size === 0) {
-    return entries;
-  }
-
-  return entries.filter((e) => matchingCountries.has(e.countryCode));
+  return entries.filter((entry) => {
+    const area = COUNTRY_BBOXES[entry.countryCode];
+    // A system of a country missing in the table could be anywhere.
+    return !area || bboxOverlaps(bbox, area);
+  });
 }
 
 /** Known GBFS operator keywords for scooter/moped systems. */
@@ -322,22 +345,34 @@ export interface GbfsSystemProbe {
   systemData?: GbfsSystemData;
 }
 
+function systemKey(entry: GbfsCatalogEntry): string {
+  return JSON.stringify([entry.systemId, entry.autoDiscoveryUrl]);
+}
+
+function knownCoverage(
+  state: GbfsCatalogState,
+  entry: GbfsCatalogEntry,
+): SystemCoverage | undefined {
+  if (!state.isCacheAvailable()) return undefined;
+  const known = state.systemCoverage.get(systemKey(entry));
+  // Keep the strict deadline: lru-cache may still return an entry at exactly its TTL.
+  return known && known.expiresAt > Date.now() ? known : undefined;
+}
+
 /**
  * Probe a GBFS system to determine its geographic coverage and vehicle types.
- * Results are cached in memory. Concurrent probes for the same system are coalesced.
+ * The area found is cached in memory; a probe that found none is repeated when asked.
+ * Concurrent probes for the same system are coalesced.
  */
 async function probeSystem(
   state: GbfsCatalogState,
   entry: GbfsCatalogEntry,
   transport: MobilityHttpTransport,
 ): Promise<GbfsSystemProbe | null> {
-  const key = JSON.stringify([entry.systemId, entry.autoDiscoveryUrl]);
+  const key = systemKey(entry);
   const startedGeneration = state.generation;
-  const cached = state.isCacheAvailable() ? state.systemBboxes.get(key) : undefined;
-  // Keep the strict deadline: lru-cache may still return an entry at exactly its TTL.
-  if (cached && cached.expiresAt > Date.now()) {
-    return { bbox: cached.bbox, vehicleTypes: cached.vehicleTypes };
-  }
+  const known = knownCoverage(state, entry);
+  if (known?.bbox) return { bbox: known.bbox, vehicleTypes: known.vehicleTypes };
 
   const existing = state.isCacheAvailable() ? state.inflightProbes.get(key) : undefined;
   if (existing) return existing;
@@ -356,10 +391,20 @@ async function probeSystemInner(
   key: string,
   startedGeneration: number,
 ): Promise<GbfsSystemProbe | null> {
+  const remember = (coverage: SystemCoverage, ttl: number) => {
+    if (state.generation === startedGeneration && state.isCacheAvailable()) {
+      state.systemCoverage.set(key, { ...coverage, expiresAt: Date.now() + ttl }, { ttl });
+    }
+  };
+  const nowhere = () => {
+    remember({ bbox: null, vehicleTypes: new Set() }, DOUBTFUL_COVERAGE_TTL_MS);
+    return null;
+  };
+
   const system = await fetchGbfsSystem(entry.autoDiscoveryUrl, getGbfsDiscoveryHeaders(entry), {
     transport,
   });
-  if (!system) return null;
+  if (!system) return nowhere();
 
   // Determine bbox from stations
   let minLat = 90;
@@ -388,14 +433,15 @@ async function probeSystemInner(
     }
   }
 
-  if (!hasCoords) return null;
+  if (!hasCoords) return nowhere();
 
-  // Add small padding
+  // Stations stay where they are, vehicles may leave the area while it is remembered.
+  const padding = system.vehicles.length > 0 ? 0.1 : 0.01;
   const bbox: BoundingBox = {
-    south: minLat - 0.01,
-    west: minLon - 0.01,
-    north: maxLat + 0.01,
-    east: maxLon + 0.01,
+    south: minLat - padding,
+    west: minLon - padding,
+    north: maxLat + padding,
+    east: maxLon + padding,
   };
 
   // Collect vehicle types
@@ -408,14 +454,7 @@ async function probeSystemInner(
     vehicleTypes.add("other");
   }
 
-  if (state.generation === startedGeneration && state.isCacheAvailable()) {
-    state.systemBboxes.set(key, {
-      bbox,
-      vehicleTypes,
-      expiresAt: Date.now() + SYSTEM_CACHE_TTL * 1000,
-    });
-  }
-
+  remember({ bbox, vehicleTypes }, system.incomplete ? DOUBTFUL_COVERAGE_TTL_MS : COVERAGE_TTL_MS);
   return { bbox, systemData: system, vehicleTypes };
 }
 

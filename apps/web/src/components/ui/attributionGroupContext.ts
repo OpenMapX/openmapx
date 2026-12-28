@@ -1,7 +1,7 @@
 "use client";
 
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
-import { createContext, useContext, useId, useLayoutEffect } from "react";
+import { createContext, useId, useLayoutEffect, useSyncExternalStore } from "react";
 
 export interface AttributionGroupContribution {
   entries: readonly AttributionDetail[];
@@ -10,21 +10,25 @@ export interface AttributionGroupContribution {
   mapEligible?: boolean;
 }
 export type AttributionGroupPlacement = "details" | "footer";
-export const AttributionGroupContext = createContext<{
+interface AttributionGroup {
   register: (id: string, snapshot: string | null) => void;
-  members: ReadonlyMap<string, string>;
-} | null>(null);
+  sharePlaceNotices: boolean;
+}
+export const AttributionGroupContext = createContext<AttributionGroup | null>(null);
 
-/** Only an acknowledged, current contribution can yield its own disclosure to the owner. */
+const noopSubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+/** Only an active, client-mounted group can own a row's disclosure. */
 export function useGroupedAttributionDetails(
   contribution: AttributionGroupContribution,
-  enabled: boolean,
+  group: AttributionGroup | null,
 ) {
-  const group = useContext(AttributionGroupContext);
   const register = group?.register;
   const id = useId();
   const snapshot =
-    enabled && register && (contribution.entries.length || contribution.logos.length)
+    register && (contribution.entries.length || contribution.logos.length)
       ? JSON.stringify(contribution)
       : "";
   useLayoutEffect(() => {
@@ -32,6 +36,9 @@ export function useGroupedAttributionDetails(
     register(id, snapshot);
     return () => register(id, null);
   }, [id, register, snapshot]);
-  const grouped = Boolean(snapshot && group?.members.get(id) === snapshot);
+  // During SSR, layout effects do not run so the group footer is empty; keep
+  // each strip's own disclosure until mounted on the client.
+  const client = useSyncExternalStore(noopSubscribe, getClientSnapshot, getServerSnapshot);
+  const grouped = Boolean(client && snapshot);
   return { grouped };
 }

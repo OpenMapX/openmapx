@@ -1,8 +1,8 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
-import type { OsmFilter } from "@openmapx/core/places/osmCategoryFilters";
-import { CATEGORY_FILTERS } from "@openmapx/core/places/osmCategoryFilters";
+import type { CategoryFilter, OsmFilter } from "@openmapx/core/places/osmCategoryFilters";
+import { CATEGORY_FILTERS, matchesCategoryFilter } from "@openmapx/core/places/osmCategoryFilters";
 import { execa } from "execa";
 import { latLngToCell } from "h3-js";
 import type postgres from "postgres";
@@ -40,11 +40,21 @@ export async function publishOsmPoisSnapshot(
   await publishTableSwap(sql, { schema, live: "osm_pois", staging: "osm_pois__staging", retry });
 }
 
-const osmTagMap = new Map<string, string>(
-  Object.entries(CATEGORY_FILTERS).flatMap(([catId, filters]) =>
-    filters.map(({ key, value }): [string, string] => [`${key}=${value}`, catId]),
-  ),
-);
+type FilterOfCategory = { catId: string; filter: CategoryFilter };
+
+/** The filters that ask for each `key=value`, those of the later categories first. */
+function indexFiltersByTag(): Map<string, FilterOfCategory[]> {
+  const byTag = new Map<string, FilterOfCategory[]>();
+  for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
+    for (const filter of filters) {
+      const tag = `${filter.key}=${filter.value}`;
+      byTag.set(tag, [...(byTag.get(tag) ?? []), { catId, filter }]);
+    }
+  }
+  return byTag;
+}
+
+const filtersByTag = indexFiltersByTag();
 
 /**
  * Maps a set of OSM tags to the first matching OpenMapX category, using the
@@ -52,8 +62,10 @@ const osmTagMap = new Map<string, string>(
  */
 export function osmTagsToCategory(tags: Record<string, string>): string | undefined {
   for (const [key, value] of Object.entries(tags)) {
-    const catId = osmTagMap.get(`${key}=${value}`);
-    if (catId) return catId;
+    const match = filtersByTag
+      .get(`${key}=${value}`)
+      ?.find(({ filter }) => matchesCategoryFilter(filter, tags));
+    if (match) return match.catId;
   }
   return undefined;
 }

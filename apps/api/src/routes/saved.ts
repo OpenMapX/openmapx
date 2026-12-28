@@ -45,7 +45,7 @@ import {
   projectJourney,
   projectSavedRow,
 } from "../services/destination-projection";
-import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
+import { MAX_SORT_ORDER, planSavedImport, suffixedListName } from "../services/saved-import-plan";
 import { savedImportLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
@@ -95,10 +95,10 @@ export const PLACE_ORDER = [savedPlace.sortOrder, savedPlace.createdAt, savedPla
 /** How many places a selected list holds. */
 export const PLACE_COUNT = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
 
-const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
-  { name: "$favorites", icon: "heart", sortOrder: 0 },
-  { name: "$wantToGo", icon: "flag", sortOrder: 1 },
-  { name: "$starredPlaces", icon: "star", sortOrder: 2 },
+const DEFAULT_LISTS: { name: string; icon: string }[] = [
+  { name: "$favorites", icon: "heart" },
+  { name: "$wantToGo", icon: "flag" },
+  { name: "$starredPlaces", icon: "star" },
 ];
 
 type SavedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -158,6 +158,7 @@ const CONFLICT_ERRORS: Record<SavedConflictCode, string> = {
   SAVED_PLACE_LIMIT: `Accounts can save at most ${MAX_SAVED_PLACES_PER_USER} places`,
   SAVED_PLACE_DUPLICATE: "This place is already in the list",
   SAVED_LIST_NAME_TAKEN: "A list with this name already exists",
+  SAVED_PLACE_CHANGED: "This place has moved to another list or has another note",
 };
 
 /** Thrown inside a transaction so nothing it already wrote is kept. */
@@ -202,6 +203,22 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
     .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
     .where(eq(savedList.userId, userId));
   return row?.count ?? 0;
+}
+
+// The position after an account's last list or a list's last place. Hold
+// lockSavedQuota, or two inserts can get the same one. A client may set any
+// position, so after the highest one the column holds, rows share it and
+// follow each other by creation time. `index` counts the rows of one insert.
+function nextPosition(index = 0) {
+  return sql`LEAST(COALESCE(MAX(sort_order), -1), ${MAX_SORT_ORDER - 1 - index}) + ${1 + index}`;
+}
+
+function nextListPosition(userId: string, index?: number) {
+  return sql`(SELECT ${nextPosition(index)} FROM saved_list WHERE user_id = ${userId})`;
+}
+
+function nextPlacePosition(listId: string) {
+  return sql`(SELECT ${nextPosition()} FROM saved_place WHERE list_id = ${listId})`;
 }
 
 type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
@@ -351,16 +368,24 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     let lists = await readLists();
 
     if (lists.length === 0) {
-      const now = new Date();
-      const rows = DEFAULT_LISTS.map((d) => ({
-        userId,
-        name: d.name,
-        icon: d.icon,
-        sortOrder: d.sortOrder,
-        createdAt: now,
-        updatedAt: now,
-      }));
-      await db.insert(savedList).values(rows).onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        await lockSavedQuota(tx, userId);
+        // Another request may have added a list since the read above. Position
+        // and time are taken under the lock, so the built-in lists follow it.
+        const now = new Date();
+        await tx
+          .insert(savedList)
+          .values(
+            DEFAULT_LISTS.map((list, index) => ({
+              ...list,
+              userId,
+              sortOrder: nextListPosition(userId, index),
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoNothing();
+      });
       // A concurrent request may have inserted these names with different IDs.
       // Return the persisted rows, including any places already saved to them.
       lists = await readLists();
@@ -389,6 +414,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
             name: body.name,
             icon: body.icon ?? null,
             isPrivate: body.isPrivate ?? true,
+            sortOrder: nextListPosition(userId),
             createdAt: now,
             updatedAt: now,
           })
@@ -448,7 +474,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               // ON CONFLICT permits concurrent imports and ordinary list creation to race safely.
               const [inserted] = await tx
                 .insert(savedList)
-                .values({ userId, name })
+                .values({ userId, name, sortOrder: nextListPosition(userId) })
                 .onConflictDoNothing({ target: [savedList.userId, savedList.name] })
                 .returning({ id: savedList.id });
               if (inserted) {
@@ -711,6 +737,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           listId,
           ...fieldContributorsColumns(place.fieldContributors),
           note: body.note ?? null,
+          sortOrder: nextPlacePosition(listId),
         })
         .returning({ id: savedPlace.id });
       if (!created) throw new Error("Saved place was not created");
@@ -774,20 +801,65 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (body.note !== undefined) updates.note = body.note;
     if (body.sortOrder !== undefined) updates.sortOrder = body.sortOrder;
 
-    if (Object.keys(updates).length === 0) {
-      return reply.status(400).send({ error: "No fields to update" });
+    const write = (connection: typeof db | SavedTransaction) =>
+      connection
+        .update(savedPlace)
+        .set(updates)
+        .where(
+          and(
+            eq(savedPlace.id, id),
+            sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
+          ),
+        );
+
+    const { listId } = body;
+    if (listId === undefined) {
+      if (Object.keys(updates).length === 0) {
+        return reply.status(400).send({ error: "No fields to update" });
+      }
+      await write(db);
+      return { ok: true };
     }
 
-    await db
-      .update(savedPlace)
-      .set(updates)
-      .where(
-        and(
-          eq(savedPlace.id, id),
-          sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
-        ),
-      );
-
+    const outcome = await db.transaction(async (tx) => {
+      await lockSavedQuota(tx, userId);
+      const [list] = await tx
+        .select({ id: savedList.id })
+        .from(savedList)
+        .where(and(eq(savedList.id, listId), eq(savedList.userId, userId)))
+        .limit(1);
+      if (!list) return "missing" as const;
+      const [place] = await tx
+        .select({
+          listId: savedPlace.listId,
+          placeId: savedPlace.placeId,
+          ids: savedPlace.ids,
+          lat: savedPlace.lat,
+          lng: savedPlace.lng,
+        })
+        .from(savedPlace)
+        .where(eq(savedPlace.id, id))
+        .limit(1)
+        // Neither an edit nor a removal of the place may come between the check and the move.
+        .for("update");
+      if (!place) return "missing" as const;
+      if (place.listId !== listId) {
+        const key = savedRowKey({
+          placeId: place.placeId,
+          lat: body.lat ?? place.lat,
+          lng: body.lng ?? place.lng,
+        });
+        const matches = await savedMembership(tx, userId, key, place.ids ?? undefined, listId);
+        if (matches.length) return "duplicate" as const;
+        updates.listId = listId;
+        updates.sortOrder ??= nextPlacePosition(listId);
+      }
+      if (Object.keys(updates).length > 0) await write(tx);
+      return "saved" as const;
+    });
+    if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
+    if (outcome === "duplicate")
+      return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     return { ok: true };
   });
 
@@ -817,6 +889,33 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       );
 
     return { ok: true };
+  });
+
+  registerSavedRoute(fastify, "removeSavedPlace", async (req, reply) => {
+    const { id } = req.params;
+    const { listId, note } = req.body;
+    const owned = and(
+      eq(savedPlace.id, id),
+      sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${getUserId(req)})`,
+    );
+
+    // One statement, so neither a move nor a new note can come between check and removal.
+    const [removed] = await db
+      .delete(savedPlace)
+      .where(
+        and(
+          owned,
+          eq(savedPlace.listId, listId),
+          note === null ? isNull(savedPlace.note) : eq(savedPlace.note, note),
+        ),
+      )
+      .returning({ id: savedPlace.id });
+    if (removed) return { ok: true };
+
+    const [changed] = await db.select({ id: savedPlace.id }).from(savedPlace).where(owned).limit(1);
+    return changed
+      ? reply.status(409).send(conflictBody("SAVED_PLACE_CHANGED"))
+      : reply.status(404).send({ error: "Place not found" });
   });
 
   registerSavedRoute(fastify, "listSavedLabels", async (req, _reply) => {

@@ -9,7 +9,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-The phone processes route progress locally. Requests for a replacement route send trip and location data to the server you choose, including during background guidance. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
+The phone processes route progress locally. Requests for a replacement route send trip and location data to the server you choose, including during background guidance. While the user shares their arrival, the phone sends the latest position to the server you choose about every 20 seconds, also with the screen locked, so that people with the link see where the user is and when they arrive. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer
@@ -29,8 +29,8 @@ These are qualification requirements for the composed candidate.
 ## What the user is told, before the OS prompt
 
 Verify that the disclosure explains background location for the user-started
-trip, local progress processing, transmitted route/transit requests and the
-foreground-only and stop controls. Map/imagery and other enabled web features
+trip, local progress processing, transmitted route/transit requests, sharing an
+arrival and the foreground-only and stop controls. Map/imagery and other enabled web features
 have additional data flows; do not claim all coordinates stay on the device.
 
 ## Retention

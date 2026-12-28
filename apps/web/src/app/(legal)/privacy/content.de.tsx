@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Datenschutzerklärung
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Zuletzt aktualisiert: 24. Dezember 2026
+        Zuletzt aktualisiert: 27. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="de" />
@@ -88,6 +88,15 @@ export default function PrivacyContent(props: PolicyProps) {
           Routenanfragen, Aktualisierungen und Neuplanung können Haltepunkte und Ihr aktueller
           Standort übertragen werden. Zur Wiederaufnahme hält das Gerät die laufende Sitzung und die
           letzte gültige Position bis zum Fahrtende vor. Sie verfallen spätestens nach 24 Stunden.
+        </p>
+        <p>
+          <strong>Ankunft teilen.</strong> Teilen Sie während der Navigation Ihre Ankunft, sendet
+          Ihr Gerät etwa alle 20 Sekunden Standort, Ziel, Verkehrsmittel und Ankunftszeit an diesen
+          Server, bis die Fahrt endet oder Sie das Teilen beenden. Wer den Link hat, kann diese
+          Angaben zusammen mit dem Namen Ihres Kontos sehen und kopieren. Wir halten nur den letzten
+          Stand im Arbeitsspeicher, bis zu einer Stunde nach der letzten Aktualisierung, und
+          schreiben ihn weder in eine Datenbank noch in eine Sicherung. Verliert Ihr Gerät die
+          Verbindung, bleibt Ihr letzter Standort bis zu einer Stunde sichtbar.
         </p>
         <p>
           Standort und Mikrofon sind freiwillig (Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO). Sie
@@ -251,11 +260,12 @@ export default function PrivacyContent(props: PolicyProps) {
           </li>
           <li>
             <strong>Service-Worker-Cache.</strong> Öffentliche Programmdateien, Schriften und lokale
-            Kacheln können bleiben. Lokale Kacheln verfallen nach 30 Tagen, Erweiterungsdateien (
-            <code>openmapx:integration-files</code>) nach 30 Tagen ohne Nutzung. Downloads können
-            nach der Abmeldung bleiben. Entfernen Sie Gebiete auf jedem Gerät und in der App für
-            jeden Server einzeln. Die lokale Bereinigung nach Kontolöschung kann fehlschlagen und
-            erreicht keine anderen Geräte.
+            Kacheln können bleiben. Solange Gebiete heruntergeladen sind, behalten der Browser und
+            die Android-App auch eine Kopie von OpenMapX ohne Kontodaten. Lokale Kacheln verfallen
+            nach 30 Tagen, Erweiterungsdateien (<code>openmapx:integration-files</code>) nach
+            30 Tagen ohne Nutzung. Downloads können nach der Abmeldung bleiben. Entfernen Sie
+            Gebiete auf jedem Gerät und in der App für jeden Server einzeln. Die lokale Bereinigung
+            nach Kontolöschung kann fehlschlagen und erreicht keine anderen Geräte.
           </li>
         </ul>
       </Section>

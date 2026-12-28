@@ -1,5 +1,13 @@
 /** Readiness must be metadata-backed, never directory presence. */
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -15,6 +23,12 @@ function fixture() {
   const data = join(root, "infra/docker/data");
   mkdirSync(join(data, "osm"), { mode: 0o755, recursive: true });
   return { root, data };
+}
+/** Links a file for a consumer. That changes its ctime, but only once the clock has ticked. */
+function linkToConsumer(data: string, path: string) {
+  const { ctimeMs } = statSync(path);
+  for (let link = 0; statSync(path).ctimeMs === ctimeMs; link++)
+    linkSync(path, join(data, `consumer-${link}`));
 }
 it("pages every extract with stable IDs and does not call unrecorded bytes verified", async () => {
   const { data } = fixture();
@@ -87,7 +101,7 @@ it("surfaces unsafe OSM directories as unavailable, without exposing host paths"
   expect(JSON.stringify(result)).not.toContain(data);
 });
 it.each(["output", "source"] as const)(
-  "invalidates same-size %s replacement without hashing on poll",
+  "keeps a build ready when its %s is linked and invalidates a same-size replacement",
   async (changed) => {
     const { data } = fixture();
     const { capturePreparedBuildEvidence, hashDataFile, osmArtifactId } = await import(
@@ -138,6 +152,9 @@ it.each(["output", "source"] as const)(
     writeFileSync(join(data, ".openmapx-builds/osrm.json"), JSON.stringify(record), {
       mode: 0o644,
     });
+    const replaced = join(data, changed === "output" ? "osrm-graph/region.osrm" : path),
+      bytes = changed === "output" ? "other bytes" : "new bytes";
+    linkToConsumer(data, replaced);
     expect(
       (await inspectDataInventory(data)).builds.find((x) => x.target === "osrm"),
     ).toMatchObject({
@@ -146,8 +163,6 @@ it.each(["output", "source"] as const)(
       buildRecordVersion: 2,
       region: "europe/germany",
     });
-    const replaced = join(data, changed === "output" ? "osrm-graph/region.osrm" : path),
-      bytes = changed === "output" ? "other bytes" : "new bytes";
     writeFileSync(`${replaced}.replacement`, bytes, { mode: 0o644 });
     renameSync(`${replaced}.replacement`, replaced);
     expect(
@@ -155,7 +170,7 @@ it.each(["output", "source"] as const)(
     ).toMatchObject({ built: false, readiness: "stale" });
   },
 );
-it("invalidates a download fingerprint after same-size inode replacement", async () => {
+it("keeps a download fingerprint when the extract is linked and invalidates a replacement", async () => {
   const { data } = fixture();
   const { fileIdentity, osmArtifactId } = await import("@openmapx/core/build-artifacts");
   const { lstatSync } = await import("node:fs");
@@ -173,6 +188,7 @@ it("invalidates a download fingerprint after same-size inode replacement", async
     }),
     { mode: 0o644 },
   );
+  linkToConsumer(data, path);
   expect((await inspectDataInventory(data)).osm.items[0]).toMatchObject({
     fingerprintState: "verified",
     sourceFingerprint: "c".repeat(64),

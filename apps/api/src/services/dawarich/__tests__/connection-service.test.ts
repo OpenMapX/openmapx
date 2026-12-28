@@ -59,20 +59,6 @@ class MemoryConnectionStore implements TimelineConnectionStore {
     return row;
   }
 
-  async updateForUser(
-    userId: string,
-    updates: Partial<PersonalTimelineConnectionRow>,
-    expectedEncryptedApiKey?: string,
-  ) {
-    const current = this.rows.get(userId);
-    if (!current) return null;
-    if (expectedEncryptedApiKey && current.apiKeyCiphertext !== expectedEncryptedApiKey)
-      return null;
-    const next = { ...current, ...updates, userId: current.userId };
-    this.rows.set(userId, next);
-    return next;
-  }
-
   async recordFailureForUser(
     userId: string,
     expectedEncryptedApiKey: string,

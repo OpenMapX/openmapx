@@ -26,7 +26,7 @@ An icon is 24 px in a header, 20 px in a button or row (`fontSize="small"`) and 
 
 ## Several facts together
 
-Write facts the way you would say them. Never put a dot (`·` or `•`) between them.
+Write facts the way you would say them. Never put a dot (`·` or `•`) between them. Keep punctuation within words such as `col·legi` and use bullets for lists.
 
 | The facts                              | Write                                      | Example                          |
 | -------------------------------------- | ------------------------------------------ | -------------------------------- |

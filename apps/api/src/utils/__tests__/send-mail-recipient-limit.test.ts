@@ -35,7 +35,7 @@ vi.mock("../../db", () => ({
 
 import { appLogger } from "../../services/app-logger.js";
 
-vi.mock("../../redis", () => ({ redis: mocks.store }));
+vi.mock("../../redis-control", () => ({ controlRedis: mocks.store }));
 vi.mock("../../privacy/disclosures.js", () => ({
   recordDataDisclosureBestEffort: mocks.disclosure,
 }));
@@ -149,6 +149,7 @@ it("logs only diagnostic fields for rejected authentication mail", async () => {
 });
 
 it("logs the selected provider without sensitive details when a stored credential cannot be decrypted", async () => {
+  vi.stubEnv("SMTP_USER", "mailer");
   vi.stubEnv("SMTP_PASSWORD", "");
   mocks.secretRows.push({ key: "smtp.password", keyVersion: -1 });
   const log = vi.spyOn(appLogger, "add").mockImplementation(() => {});

@@ -18,8 +18,9 @@ vi.mock("@/integration-api/map/MapContext", () => {
   return { __test: value, useMapOptional: () => value, useMap: () => value };
 });
 
-import { useNavigationStore } from "@openmapx/core";
+import { type Route, useNavigationStore } from "@openmapx/core";
 import * as mapContext from "@/integration-api/map/MapContext";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import { NavPerfControl } from "./NavPerfControl";
 
 const mapContextTest = (mapContext as unknown as { __test: { mapRef: { current: unknown } } })
@@ -46,6 +47,18 @@ class StubPerformanceObserver {
   observe() {}
   disconnect() {}
 }
+
+const route: Route = {
+  distance: 110,
+  duration: 70,
+  geometry: [
+    [0, 0],
+    [0.001, 0],
+  ],
+  legs: [],
+  steps: [],
+  mode: "driving",
+};
 
 const setQuery = (search: string) => {
   window.history.replaceState({}, "", search);
@@ -113,7 +126,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.clearAllMocks();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 const mapHandlerCount = () =>
@@ -180,21 +193,24 @@ describe("NavPerfControl", () => {
 
   it("counts navigation progress publications", () => {
     setQuery("/?navperf=1");
+    showGroundTrip(route);
     render(<NavPerfControl />);
     click("nav-perf-start");
     act(() => {
-      useNavigationStore.getState().applyProgress({
-        alongMeters: 10,
-        deviationMeters: 2,
-        distanceRemaining: 100,
-        durationRemaining: 60,
-        etaEpochMs: 0,
-        currentStepIndex: 0,
-        distanceToNextManeuver: 50,
-        snapped: [0, 0],
-        bearing: 90,
-        speedMps: 10,
-        segmentIndex: 0,
+      moveTrip({
+        progress: {
+          alongMeters: 10,
+          deviationMeters: 2,
+          distanceRemaining: 100,
+          durationRemaining: 60,
+          etaEpochMs: 0,
+          currentStepIndex: 0,
+          distanceToNextManeuver: 50,
+          snapped: [0, 0],
+          bearing: 90,
+          speedMps: 10,
+          segmentIndex: 0,
+        },
       });
     });
     act(() => {

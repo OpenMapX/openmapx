@@ -303,7 +303,7 @@ describe("pending erasures", () => {
       source: "privacy",
       title: "Erasure pending in Demo A",
       detail:
-        "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
+        "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension.",
     });
     expect(attention.resolve).not.toHaveBeenCalled();
     expect(store.pendingRows("a")[0]).toMatchObject({
@@ -374,7 +374,7 @@ describe("pending erasures", () => {
       .map(([input]) => input)
       .find((input) => input.key === "subject-erasure-pending:b");
     expect(raisedForB?.detail).toBe(
-      "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
+      "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension.",
     );
   });
 
@@ -512,25 +512,31 @@ describe("pending erasures", () => {
       "failed to load",
       integration("c", { loadState: "failed", name: "Trips" }),
       "Trips cannot erase data now: it failed to load.",
-      "Repair or update the extension, or remove its data.",
+      "Repair or update the extension.",
     ],
     [
       "is disabled by the operator",
       integration("c", { enabled: false, name: "Trips" }),
       "Trips cannot erase data now: it is disabled.",
-      "Enable it, or remove its data.",
+      "Enable it.",
     ],
     [
       "belongs to a disabled extension",
       integration("c", { enabled: false, loadState: "disabled", name: "Trips" }),
       "Trips cannot erase data now: its extension is disabled.",
-      "An update keeps the extension disabled; remove it and install it again to enable it, which keeps its data, or remove its data.",
+      "Enable or update the extension on the host.",
+    ],
+    [
+      "registered no handler",
+      integration("c", { name: "Trips" }),
+      "Trips cannot erase data now: it registered no subject-data handler.",
+      "Update the extension.",
     ],
     [
       "is incompatible",
       integration("c", { loadState: "incompatible", name: "Trips" }),
       "Trips cannot erase data now: it is not compatible with this version of OpenMapX.",
-      "Update OpenMapX or install a version of the extension made for it, or remove its data.",
+      "Update OpenMapX or install a version of the extension made for it.",
     ],
     [
       "is held back by safe mode an operator turned on",
@@ -587,7 +593,7 @@ describe("pending erasures", () => {
     expect(items.get("subject-erasure-pending:gone")).toEqual({
       title: "Erasure pending in gone",
       detail:
-        "gone cannot erase data now: it is not installed, or its installation could not be loaded. 1 deleted account waits for it to erase their data. Reinstall the extension, or remove its data.",
+        "gone cannot erase data now: it is not installed, or its installation could not be loaded. 1 deleted account waits for it to erase their data. Reinstall the extension.",
     });
   });
 

@@ -5,6 +5,7 @@
  * importing that barrel into Next makes its filesystem/service-management
  * graph part of output tracing even when a page only needs an HTTP helper.
  */
+export { TWO_FACTOR_REQUIRED } from "./account-security";
 export { createApiClient } from "./client";
 export { fetchIntegrationMetadata } from "./integrations";
 export { fetchLegalConfig, type PublicLegalConfig } from "./legal-config";

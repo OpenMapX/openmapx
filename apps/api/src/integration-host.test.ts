@@ -65,8 +65,8 @@ import {
   isEnabledIntegrationScheme,
   reloadIntegrations,
   setCompatibilityResolver,
-  setDisabledExtensionResolver,
   setDisallowedSourceResolver,
+  setHeldBackExtensionResolver,
   shutdownIntegrations,
   startIntegrationHealthRefresh,
   stopIntegrationHealthRefresh,
@@ -2744,9 +2744,9 @@ describe("initIntegrations — loader", () => {
       afterEach(() => {
         vi.useRealTimers();
         initSafeMode({}, runtimeDir);
-        setDisabledExtensionResolver(null);
+        setHeldBackExtensionResolver(null);
         setCompatibilityResolver(null);
-        getDisabledExtensionMocks().disabledExtensionIntegrationIds.mockClear();
+        getDisabledExtensionMocks().heldBackExtensionIntegrations.mockClear();
       });
 
       const recording = (comment: string, extra: string[] = []) =>
@@ -2785,7 +2785,7 @@ describe("initIntegrations — loader", () => {
         expect(g.__omxInstalledEvaluated).toBeUndefined();
         expect(g.__omxInstalledLoaded).toBeUndefined();
         expect(getExtensionMigrationMocks().applyExtensionMigrations).not.toHaveBeenCalled();
-        expect(getDisabledExtensionMocks().disabledExtensionIntegrationIds).not.toHaveBeenCalled();
+        expect(getDisabledExtensionMocks().heldBackExtensionIntegrations).not.toHaveBeenCalled();
         expect(getIntegration("built-in-demo")?.loadState).toBe("loaded");
         expect((await app.inject("/api/integrations/built-in-demo/ok")).statusCode).toBe(200);
         expect(failedIntegrationLoads(["installed-demo"])).toEqual([]);
@@ -2920,8 +2920,8 @@ describe("initIntegrations — loader", () => {
 
       it("does not load an integration whose extension is disabled", async () => {
         writeGatedFixtures("does not load an integration whose extension is disabled");
-        getDisabledExtensionMocks().disabledExtensionIntegrationIds.mockResolvedValueOnce(
-          new Set(["installed-demo"]),
+        getDisabledExtensionMocks().heldBackExtensionIntegrations.mockResolvedValueOnce(
+          new Map([["installed-demo", null]]),
         );
 
         await initIntegrations(makeApp(), [installed(), builtIn()]);
@@ -2940,7 +2940,7 @@ describe("initIntegrations — loader", () => {
         writeInstalled("off", recording("keeps the manifest of a disabled integration"), {
           manifest: { name: "Off" },
         });
-        setDisabledExtensionResolver(async () => new Set(["off"]));
+        setHeldBackExtensionResolver(async () => new Map([["off", null]]));
 
         await initIntegrations(makeApp(), [installed()]);
 
@@ -2948,7 +2948,7 @@ describe("initIntegrations — loader", () => {
           loadState: "disabled",
           manifest: { id: "off", name: "Off", platform: "1.0" },
         });
-        expect(getDisabledExtensionMocks().disabledExtensionIntegrationIds).not.toHaveBeenCalled();
+        expect(getDisabledExtensionMocks().heldBackExtensionIntegrations).not.toHaveBeenCalled();
       });
 
       it("loads an integration again once its extension is enabled and the host reloads", async () => {
@@ -2956,12 +2956,12 @@ describe("initIntegrations — loader", () => {
           "demo",
           recording("loads an integration again once its extension is enabled"),
         );
-        let disabled = new Set(["demo"]);
-        setDisabledExtensionResolver(async () => disabled);
+        let disabled = new Map([["demo", null]]);
+        setHeldBackExtensionResolver(async () => disabled);
         await initIntegrations(makeApp(), [installed()]);
         expect(getIntegration("demo")?.loadState).toBe("disabled");
 
-        disabled = new Set();
+        disabled = new Map();
         await reloadIntegrations();
 
         expect(getIntegration("demo")?.loadState).toBe("loaded");
@@ -2983,6 +2983,24 @@ describe("initIntegrations — loader", () => {
           loadError: { phase: "import", message: "requires platform 2.0, this is 1.0" },
         });
         expect(g.__omxInstalledEvaluated).toBeUndefined();
+      });
+
+      it("holds back an enabled extension this release cannot run as incompatible, not as disabled", async () => {
+        writeGatedFixtures("holds back an enabled extension this release cannot run");
+        getDisabledExtensionMocks().heldBackExtensionIntegrations.mockResolvedValueOnce(
+          new Map([["installed-demo", { reason: "platform", required: "2.0" }]]),
+        );
+
+        await initIntegrations(makeApp(), [installed(), builtIn()]);
+
+        expect(getIntegration("installed-demo")).toMatchObject({
+          enabled: false,
+          loadState: "incompatible",
+          loadError: { phase: "import", message: "requires platform 2.0, this is 1.0" },
+        });
+        expect(g.__omxInstalledEvaluated).toBeUndefined();
+        expect(getExtensionMigrationMocks().applyExtensionMigrations).not.toHaveBeenCalled();
+        expect(getIntegration("built-in-demo")?.loadState).toBe("loaded");
       });
 
       it("names the web platform when that is what is missing", async () => {
@@ -3026,7 +3044,7 @@ describe("initIntegrations — loader", () => {
 
       it("loads no installed integration when the disabled set cannot be read", async () => {
         writeGatedFixtures("loads no installed integration when the disabled set cannot be read");
-        setDisabledExtensionResolver(async () => {
+        setHeldBackExtensionResolver(async () => {
           throw new Error("db down");
         });
         vi.useFakeTimers({ toFake: ["setTimeout"] });
@@ -3068,10 +3086,10 @@ describe("initIntegrations — loader", () => {
       it("retries the gates once at boot", async () => {
         writeGatedFixtures("retries the gates once at boot");
         const resolver = vi
-          .fn<() => Promise<ReadonlySet<string>>>()
+          .fn<() => Promise<ReadonlyMap<string, null>>>()
           .mockRejectedValueOnce(new Error("db starting"))
-          .mockResolvedValueOnce(new Set());
-        setDisabledExtensionResolver(resolver);
+          .mockResolvedValueOnce(new Map());
+        setHeldBackExtensionResolver(resolver);
         vi.useFakeTimers({ toFake: ["setTimeout"] });
 
         let settled = false;
@@ -3092,10 +3110,10 @@ describe("initIntegrations — loader", () => {
       it("does not retry the gates on a reload", async () => {
         writeGatedFixtures("does not retry the gates on a reload");
         await initIntegrations(makeApp(), [installed(), builtIn()]);
-        const resolver = vi.fn(async (): Promise<ReadonlySet<string>> => {
+        const resolver = vi.fn(async (): Promise<ReadonlyMap<string, null>> => {
           throw new Error("db down");
         });
-        setDisabledExtensionResolver(resolver);
+        setHeldBackExtensionResolver(resolver);
 
         await reloadIntegrations();
 
@@ -3123,7 +3141,7 @@ describe("initIntegrations — loader", () => {
           "loads-and-throws",
           "export function setup() { throw new Error('boom'); }\n",
         );
-        setDisabledExtensionResolver(async () => new Set(["held-disabled"]));
+        setHeldBackExtensionResolver(async () => new Map([["held-disabled", null]]));
         setCompatibilityResolver((manifest) =>
           manifest.id === "held-incompatible" ? { reason: "platform", required: "9.0" } : null,
         );
@@ -3136,7 +3154,7 @@ describe("initIntegrations — loader", () => {
         expect(getIntegration("loads-and-throws")?.loadState).toBe("failed");
         expect(isEnabledIntegrationScheme("loads-and-throws")).toBe(true);
 
-        setDisabledExtensionResolver(async () => {
+        setHeldBackExtensionResolver(async () => {
           throw new Error("db down");
         });
         await reloadIntegrations();
@@ -3149,7 +3167,7 @@ describe("initIntegrations — loader", () => {
 
       it("bounds a resolver that never settles", async () => {
         writeGatedFixtures("bounds a resolver that never settles");
-        setDisabledExtensionResolver(() => new Promise<ReadonlySet<string>>(() => {}));
+        setHeldBackExtensionResolver(() => new Promise<ReadonlyMap<string, null>>(() => {}));
         vi.useFakeTimers({ toFake: ["setTimeout"] });
 
         let settled = false;
@@ -3172,7 +3190,7 @@ describe("initIntegrations — loader", () => {
         expect(g.__omxInstalledEvaluated).toBeUndefined();
         expect(getIntegration("built-in-demo")?.loadState).toBe("loaded");
 
-        setDisabledExtensionResolver(() => new Promise<ReadonlySet<string>>(() => {}));
+        setHeldBackExtensionResolver(() => new Promise<ReadonlyMap<string, null>>(() => {}));
         let reloaded = false;
         const reloading = reloadIntegrations().then(() => {
           reloaded = true;
@@ -3213,7 +3231,7 @@ describe("initIntegrations — loader", () => {
         writeInstalled("off", recording("tells an install job: off"));
         writeInstalled("old", recording("tells an install job: old"));
         writeInstalled("fine", recording("tells an install job: fine"));
-        setDisabledExtensionResolver(async () => new Set(["off"]));
+        setHeldBackExtensionResolver(async () => new Map([["off", null]]));
         setCompatibilityResolver((manifest) =>
           manifest.id === "old" ? { reason: "platform", required: "2.0" } : null,
         );
@@ -3250,8 +3268,8 @@ describe("initIntegrations — loader", () => {
 
       it("reads no extension state without installed integrations", async () => {
         writeBuiltIn("built-in-demo", "export function setup() {}\n");
-        const resolver = vi.fn(async () => new Set<string>());
-        setDisabledExtensionResolver(resolver);
+        const resolver = vi.fn(async () => new Map<string, null>());
+        setHeldBackExtensionResolver(resolver);
 
         await initIntegrations(makeApp(), [installed(), builtIn()]);
 

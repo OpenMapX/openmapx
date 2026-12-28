@@ -16,6 +16,8 @@ import type {
 
 const PROGRESS_BYTES = 4 * 1024 * 1024;
 const PROGRESS_INTERVAL_MS = 1_000;
+/** Failures of a complete archive that only lacks fonts, styles or sprites. */
+const ASSET_FAILURES = ["OFFLINE_ASSETS_UNAVAILABLE", "OFFLINE_ASSETS_QUOTA"];
 const activeDownloads = new Set<string>();
 const downloadFlights = new Map<string, Promise<OfflinePackageRecord>>();
 
@@ -32,8 +34,10 @@ export function hasActiveOfflinePackageDownload(): boolean {
   return activeDownloads.size > 0;
 }
 
-function errorCode(error: unknown): string {
+/** What went wrong, in one word that is stored with the area and chooses the text people see. */
+export function offlineErrorCode(error: unknown): string {
   if (error instanceof OfflinePackageApiError) return error.code;
+  if (error instanceof NativeCommandError && error.code === "archive-limit") return "ARCHIVE_LIMIT";
   if (error instanceof DOMException && error.name === "AbortError") return "ABORTED";
   if (
     error &&
@@ -177,7 +181,7 @@ async function downloadOfflinePackageImpl(
   const now = Date.now();
   if (
     record.bytesReceived === record.bytesTotal &&
-    (record.status === "ready" || record.lastError?.code === "OFFLINE_ASSETS_UNAVAILABLE")
+    (record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? ""))
   ) {
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
     let archiveValid = false;
@@ -209,14 +213,18 @@ async function downloadOfflinePackageImpl(
       await readyFile?.close().catch(() => {});
       if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
       if (archiveValid) {
-        record.status = "error";
-        record.lastError = {
-          code: "OFFLINE_ASSETS_UNAVAILABLE",
+        const failure = {
+          code:
+            offlineErrorCode(error) === "QUOTA"
+              ? "OFFLINE_ASSETS_QUOTA"
+              : "OFFLINE_ASSETS_UNAVAILABLE",
           message: errorMessage(error),
         };
+        record.status = "error";
+        record.lastError = failure;
         record.updatedAt = Date.now();
         await storage.put(record);
-        throw error;
+        throw new OfflinePackageApiError(failure.code, 0, failure.message);
       }
       // Opening the store can fail temporarily. Only confirmed absence or
       // invalid archive contents justify discarding the ready copy.
@@ -411,7 +419,7 @@ async function downloadOfflinePackageImpl(
       // Preserve the last successfully persisted prefix below.
     }
     await file.close().catch(() => {});
-    const code = errorCode(error);
+    const code = offlineErrorCode(error);
     const message = errorMessage(error);
     if (isAbort(error)) {
       record.status = "paused";

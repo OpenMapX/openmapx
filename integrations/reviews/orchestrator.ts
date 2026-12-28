@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import {
   captureReviewProviderContributors,
   collectOrderedProviders,
   type HostIntegrationContext,
 } from "@openmapx/integration-framework";
-import { normalizeOsmElementRef } from "@openmapx/mangrove-client";
+import { normalizeMangrovePlaceName, normalizeOsmElementRef } from "@openmapx/mangrove-client";
 import type {
   Review,
   ReviewAggregate,
@@ -139,17 +140,18 @@ export async function uploadReviewImage(
   return p.uploadImage(file, filename);
 }
 
-/** Stable cache key segment from (lat, lng, name, optional OSM identity). */
+/**
+ * Stable cache key segment from (lat, lng, name, optional OSM identity). It
+ * separates the same names as the matching of reviews; the digest keeps it short.
+ */
 export function cacheKeyForSubject(subject: ReviewSubject): string {
   const lat = subject.lat.toFixed(6);
   const lng = subject.lng.toFixed(6);
-  const nameSlug = subject.name
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w]+/g, "-")
-    .slice(0, 60);
+  const name = createHash("sha256")
+    .update(normalizeMangrovePlaceName(subject.name) ?? "")
+    .digest("base64url");
   const osm = normalizeOsmElementRef(subject.osmId)?.replace("/", "-") ?? "no-osm";
-  return `${lat}:${lng}:${nameSlug}:${osm}`;
+  return `${lat}:${lng}:${name}:${osm}`;
 }
 
 /** Receipt-bearing reads and post-write invalidation share one versioned namespace. */

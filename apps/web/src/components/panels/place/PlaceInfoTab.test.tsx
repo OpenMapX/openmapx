@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => ({ get: () => undefined, getAll: () => [] }),
 }));
@@ -25,8 +25,14 @@ const PLACE = {
     "payment:visa": "no",
     "payment:paypal": "yes",
     "payment:apple_pay": "yes",
-    "diet:vegan": "yes",
-    "internet_access:fee": "pay_per_use",
+    "payment:others": "pay_per_use",
+    "payment:note": "check with owner",
+    "diet:vegan": "only",
+    "recycling:glass_bottles": "yes",
+    "recycling:glass_bottles:colour": "white",
+    "recycling:paper": "unknown",
+    kerb: "lowered",
+    cuisine: "coffee_shop",
   },
 } as unknown as Place;
 
@@ -37,7 +43,7 @@ describe("PlaceInfoTab visitor details", () => {
 
     expect(screen.queryByText("seamark:light:range")).not.toBeInTheDocument();
     expect(screen.queryByText("The Museum")).not.toBeInTheDocument();
-    const disclosure = screen.getByRole("button", { name: "allOpenStreetMapTags" });
+    const disclosure = screen.getByRole("button", { name: "All OpenStreetMap tags" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
 
     await user.click(disclosure);
@@ -74,20 +80,42 @@ describe("PlaceInfoTab visitor details", () => {
     expect(screen.getByText("Fact supplier")).toBeVisible();
     expect(screen.queryByText("Hidden short supplier")).not.toBeInTheDocument();
     expect(screen.queryByText("Raw supplier")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "allOpenStreetMapTags" }));
+    await user.click(screen.getByRole("button", { name: "All OpenStreetMap tags" }));
     expect(screen.getByText("Raw supplier")).toBeVisible();
   });
 
   it("groups all payment tags with other visitor amenities and humanizes readable values", () => {
     render(<PlaceInfoTab place={PLACE} isLoading={false} />);
 
-    expect(screen.getByText("paymentMethods")).toBeVisible();
+    expect(screen.getByText("Payment methods")).toBeVisible();
     expect(screen.getByText("American Express")).toBeVisible();
     expect(screen.getByText("Cash")).toBeVisible();
     expect(screen.getByText("Visa")).toBeVisible();
     expect(screen.getByText("PayPal")).toBeVisible();
     expect(screen.getByText("Apple Pay")).toBeVisible();
-    expect(screen.getByText(/Pay Per Use/)).toBeVisible();
-    expect(screen.queryByText("Other details")).not.toBeInTheDocument();
+    expect(screen.getByText("Other methods").textContent).toBe("Other methods (Pay per use)");
+    expect(screen.getByText("Vegan").textContent).toBe("Vegan (only)");
+    expect(screen.getByText("Curb").textContent).toBe("Curb (lowered)");
+    expect(screen.getByText("Glass bottles")).toBeVisible();
+    expect(screen.queryByText("Paper")).not.toBeInTheDocument();
+    // What the overview shows is not repeated here.
+    expect(screen.queryByText(/coffee/i)).not.toBeInTheDocument();
+  });
+
+  it("lists payment methods by name, those not accepted last", () => {
+    render(<PlaceInfoTab place={PLACE} isLoading={false} />);
+    const heading = screen.getByText("Payment methods");
+    const names = Array.from(
+      heading.parentElement?.querySelectorAll("p") ?? [],
+      (element) => element.textContent,
+    );
+    expect(names.slice(-6)).toEqual([
+      "American Express",
+      "Apple Pay",
+      "Cash",
+      "Other methods (Pay per use)",
+      "PayPal",
+      "Visa",
+    ]);
   });
 });

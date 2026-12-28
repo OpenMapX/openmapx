@@ -79,6 +79,19 @@ function kindsAndPlace(words: readonly string[]): KindsAndPlace | undefined {
   return first && rest ? { ...rest, kinds: [first, ...rest.kinds] } : undefined;
 }
 
+/** The place that the words after a preposition name: "Burger King" in "cheap cafés near Burger King". */
+function placeAtTheEnd(words: readonly string[]): string | undefined {
+  // Stands in for the kind of place, which may still have other words around it.
+  const kind = "x";
+  for (const i of words.keys()) {
+    const split = splitWhatAndWhere([kind, ...words.slice(i + 1)].join(" "), (phrase) =>
+      phrase === kind ? kind : undefined,
+    );
+    if (split?.explicit && split.where) return split.where;
+  }
+  return undefined;
+}
+
 /** The words of a search, from which each condition takes the ones that say it. */
 class Words {
   constructor(public left: string[]) {}
@@ -103,9 +116,15 @@ class Words {
     return taken;
   }
 
-  /** Takes the first word that names a cuisine: "italienische", "pizza". */
-  takeCuisine(): string | undefined {
+  /**
+   * Takes the first word that names a cuisine: "italienische", "pizza". The name
+   * of the place keeps its words: "near Burger King" does not ask for burgers.
+   */
+  takeCuisine(place?: string | null): string | undefined {
+    const size = place ? place.split(" ").length : 0;
+    const from = this.left.findIndex((_, i) => this.left.slice(i, i + size).join(" ") === place);
     for (const [i, word] of this.left.entries()) {
+      if (from >= 0 && i >= from && i < from + size) continue;
       const cuisine = cuisineNamed(normalizeSearchTerm(word));
       if (!cuisine) continue;
       this.left = this.left.filter((_, at) => at !== i);
@@ -136,7 +155,10 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   ).map(([, predicate]) => predicate);
   const nearest = words.take(NEAREST) !== undefined;
   const best = words.take(BEST) !== undefined;
-  const cuisine = words.takeCuisine();
+  // "Pizza or burgers" names two kinds, "pizza near me" any place with that cuisine.
+  let found = kindsAndPlace(words.left);
+  const place = found ? found.where : placeAtTheEnd(words.left);
+  const cuisine = found && found.kinds.length > 1 ? undefined : words.takeCuisine(place);
   if (cuisine) require.push({ key: "cuisine", op: "~", value: cuisine });
 
   // "Pizza in Köln" means the restaurants there, "emergency room" a hospital.
@@ -144,7 +166,7 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   const implied = cuisine ? "restaurant" : emergency ? "hospital" : undefined;
   const read = () =>
     kindsAndPlace(words.left) ?? (implied ? kindsAndPlace([implied, ...words.left]) : undefined);
-  let found = read();
+  if (cuisine || !found) found = read();
   // One at a time: the cheap in "cheap hotels near Big Ben", but not the Big.
   for (const pattern of [UNCHECKED_QUALITY, UNCHECKED_QUALITY, UNCHECKED_EXTRA]) {
     const quality = found ? undefined : words.take(pattern);
@@ -178,7 +200,7 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
 export const keywordProvider: NlpProvider = {
   id: "keyword",
   label: "Keyword parser",
-  cacheKey: "keyword:v2",
+  cacheKey: "keyword:v3",
   isAi: false,
   requiresNetwork: false,
   cloudProcessors: [],

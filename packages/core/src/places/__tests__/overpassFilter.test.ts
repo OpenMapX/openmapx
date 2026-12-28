@@ -5,6 +5,7 @@ import {
   categoriesToFilter,
   FILTER_LIMITS,
   normalizeFilter,
+  type OverpassFilter,
   removeFilterPredicate,
   searchByFilter,
   validateOverpassFilter,
@@ -101,13 +102,40 @@ describe("buildFilterQuery", () => {
     if (!filter.ok) return;
     const q = buildFilterQuery(filter.filter, BBOX);
     expect(q).toContain(
-      'nwr["amenity"="cafe"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="cafe"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."]["name"](48.85,2.33,48.87,2.37);',
     );
     expect(q).toContain(
-      'nwr["shop"="bakery"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
+      'nwr["shop"="bakery"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."]["name"](48.85,2.33,48.87,2.37);',
     );
     expect(q.startsWith("[out:json][timeout:15];")).toBe(true);
     expect(q.trimEnd().endsWith(`out center ${OVERPASS_FETCH_LIMIT + 1};`)).toBe(true);
+  });
+
+  it("asks for places without a name only where most have none", () => {
+    const lines = (selectors: OverpassFilter["selectors"]) =>
+      buildFilterQuery({ selectors }, BBOX).match(/nwr.*(?=\()/g);
+    expect(
+      lines([
+        { tags: [{ key: "leisure", value: "park" }] },
+        { tags: [{ key: "leisure", value: "playground" }] },
+        { tags: [{ key: "amenity", value: "bench" }] },
+        { tags: [{ key: "amenity", op: "~", value: "restaurant|cafe" }] },
+        { tags: [{ key: "shop", op: "exists" }] },
+        {
+          tags: [
+            { key: "drinking_water", op: "exists" },
+            { key: "amenity", value: "toilets" },
+          ],
+        },
+      ]),
+    ).toEqual([
+      'nwr["leisure"="park"]["name"]',
+      'nwr["leisure"="playground"]',
+      'nwr["amenity"="bench"]',
+      'nwr["amenity"~"restaurant|cafe"]["name"]',
+      'nwr["shop"]["name"]',
+      'nwr["drinking_water"]["amenity"="toilets"]',
+    ]);
   });
 
   it("escapes literal values and regex values", () => {
@@ -190,6 +218,21 @@ describe("categoriesToFilter", () => {
     ).toBe(true);
     expect(f?.require).toEqual([{ key: "diet:vegan", op: "=", value: "yes" }]);
   });
+  it("keeps the further tags of a kind of place", () => {
+    expect(categoriesToFilter(["synagogues"], {})?.selectors).toEqual([
+      {
+        tags: [
+          { key: "amenity", op: "=", value: "place_of_worship" },
+          { key: "religion", op: "=", value: "jewish" },
+        ],
+      },
+      { tags: [{ key: "building", op: "=", value: "synagogue" }] },
+    ]);
+  });
+  it("stays within the limits for a search that names several large categories", () => {
+    const filter = categoriesToFilter(["restaurants", "hotels", "temples", "atms"], {});
+    expect(validateOverpassFilter(filter)).toMatchObject({ ok: true });
+  });
   it("returns null when no known categories", () => {
     expect(categoriesToFilter(["definitely_not_a_category"], {})).toBeNull();
   });
@@ -238,7 +281,7 @@ describe("searchByFilter", () => {
     const { results, truncated } = await searchByFilter(filter.filter, BBOX, signal);
     const { overpassQuery } = await import("../overpass");
     expect(overpassQuery).toHaveBeenLastCalledWith(
-      expect.stringContaining('nwr["amenity"="cafe"](48.85,2.33,48.87,2.37);'),
+      expect.stringContaining('nwr["amenity"="cafe"]["name"](48.85,2.33,48.87,2.37);'),
       { signal, area: BBOX },
     );
     expect(vi.mocked(overpassQuery).mock.lastCall?.[1]?.signal).toBe(signal);

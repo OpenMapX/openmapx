@@ -12,7 +12,7 @@ import {
   readSync,
   renameSync,
   unlinkSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname } from "node:path";
@@ -220,6 +220,70 @@ export function readLockHolder(path: string): LockHolder | undefined {
   return readHolderFile(path)?.holder;
 }
 
+function writeHolderRecord(descriptor: number, raw: string): LockFile {
+  try {
+    writeFileSync(descriptor, raw);
+    fsyncSync(descriptor);
+    const { ino, mtimeMs } = fstatSync(descriptor);
+    return { ino, mtimeMs, raw };
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/**
+ * A writer paused before its first write can outlast any unreadable-record
+ * grace. Publish the complete record in one exclusive link so that a contender
+ * either sees the holder or wins the name while this writer is still preparing.
+ */
+function tryPublishHolder(path: string, holder: LockHolder): (() => void) | undefined {
+  const raw = JSON.stringify(holderSchema.parse(holder));
+  const temporary = `${path}.tmp-${holder.nonce}`;
+  const descriptor = openSync(
+    temporary,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW |
+      constants.O_NONBLOCK,
+    0o600,
+  );
+  let published: LockFile | undefined;
+  try {
+    try {
+      const record = writeHolderRecord(descriptor, raw);
+      try {
+        linkSync(temporary, path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return undefined;
+        throw error;
+      }
+      published = record;
+    } finally {
+      unlinkSync(temporary);
+    }
+    fsyncDirectory(dirname(path));
+  } catch (error) {
+    if (published && sameFile(readHolderFile(path), published)) unlinkSync(path);
+    throw error;
+  }
+
+  const own = published;
+  const assertOwner = () => {
+    if (!sameFile(readHolderFile(path), own))
+      throw new Error(`${basename(path)} was taken from this holder`);
+  };
+  assertOwner();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    assertOwner();
+    unlinkSync(path);
+    fsyncDirectory(dirname(path));
+  };
+}
+
 /**
  * Moves the file at `path` aside if it is still the one judged; one that
  * changed meanwhile is put back. Used for the reclaim guard, and by the
@@ -259,35 +323,24 @@ async function reclaim(
   containerRunning?: ContainerRunning,
 ): Promise<boolean> {
   const guard = `${path}.reclaim`;
-  let descriptor: number;
-  try {
-    descriptor = openSync(
-      guard,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  const other = readHolderFile(guard);
+  if (other) {
     // A reclaimer that died while holding the guard leaves it behind.
-    const other = readHolderFile(guard);
-    if (other?.holder && (await lockHolderGone(other.holder, self, containerRunning))) {
+    if (other.holder && (await lockHolderGone(other.holder, self, containerRunning))) {
       moveAside(guard, other);
       return true;
     }
     return false;
   }
-  try {
-    writeSync(descriptor, JSON.stringify(self));
-  } finally {
-    closeSync(descriptor);
-  }
+  const release = tryPublishHolder(guard, self);
+  if (!release) return false;
   try {
     if (!sameFile(readHolderFile(path), judged)) return true;
     unlinkSync(path);
     fsyncDirectory(dirname(path));
     return true;
   } finally {
-    unlinkSync(guard);
+    release();
   }
 }
 
@@ -312,46 +365,14 @@ export async function acquireRecoverableLock(
   for (;;) {
     options.signal?.throwIfAborted();
     const self = currentLockHolder(options.purpose);
-    let descriptor: number | undefined;
-    try {
-      descriptor = openSync(
-        path,
-        constants.O_WRONLY |
-          constants.O_CREAT |
-          constants.O_EXCL |
-          constants.O_NOFOLLOW |
-          constants.O_NONBLOCK,
-        0o600,
-      );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (descriptor !== undefined) {
-      let own: LockFile;
-      try {
-        const raw = JSON.stringify(self);
-        writeSync(descriptor, raw);
-        fsyncSync(descriptor);
-        const stat = fstatSync(descriptor);
-        own = { ino: stat.ino, mtimeMs: stat.mtimeMs, raw };
-      } finally {
-        closeSync(descriptor);
-      }
-      fsyncDirectory(dirname(path));
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        if (!sameFile(readHolderFile(path), own))
-          throw new Error(`${basename(path)} was taken from this holder`);
-        unlinkSync(path);
-        fsyncDirectory(dirname(path));
-      };
-    }
     const existing = readHolderFile(path);
-    if (!existing) continue;
-    // An unreadable holder record is only trusted as stale once it has stayed the
-    // same past the wait, or a second, so a holder still writing it is not displaced.
+    if (!existing) {
+      const release = tryPublishHolder(path, self);
+      if (release) return release;
+      continue;
+    }
+    // Older writers created the lock before writing its record. Give an
+    // unreadable record the full wait, or a second when no wait was requested.
     if (!existing.holder && !(unreadable && sameFile(existing, unreadable.file)))
       unreadable = { file: existing, since: performance.now() };
     const pending =

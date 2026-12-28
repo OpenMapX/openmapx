@@ -7,6 +7,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { SAVE_PARKING_NOTICE } from "@/components/panels/parking/saveParkingNotice";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { ArrivalParkingMarkers } from "./ArrivalParkingMarkers";
 import { NearbyParkingCarousel } from "./NearbyParkingCarousel";
@@ -46,7 +47,8 @@ export function ArrivalCard({ onClose, destinationName }: ArrivalCardProps) {
   const onSaveParkingPress = async () => {
     try {
       const outcome = await handleSaveParking();
-      setToast(outcome === "saved" ? tParking("savedToast") : tParking("locationUnavailable"));
+      const notice = SAVE_PARKING_NOTICE[outcome];
+      setToast(notice && tParking(notice));
     } catch {
       setToast(tParking("locationUnavailable"));
     }

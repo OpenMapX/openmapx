@@ -33,6 +33,12 @@ Sign in to [save a place](../features/saved-places.md) and open **Saved** in the
 
 You can also [mark where you parked](../features/vehicles-and-parking.md) or [connect an existing Dawarich timeline](../features/personal-timeline.md). OpenMapX reads that timeline from Dawarich.
 
+## Save files from the phone app
+
+When you export a route, a journey, a list, your data or your backup codes, the phone asks where the file should go. On Android, choose a folder and confirm. On an iPhone, choose **Save to Files** or another app. If OpenMapX asks whether to save the file, choose **Save** to continue.
+
+The app saves files of up to 50 MB. For a larger one, open OpenMapX in the phone's browser.
+
 ## Install the web app
 
 If your browser offers installation, use its install control or the install entry in the main menu. To use the map without a connection, [download an area](../features/offline-maps.md) separately. Plan your route while online.

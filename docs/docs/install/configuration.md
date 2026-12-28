@@ -88,7 +88,11 @@ Only in a source checkout, `pnpm openmapx compose release --clear` renders witho
 
 ### Regional defaults
 
-`OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
+`OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. It is also the region that data jobs in Admin may use. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
+
+To let administrators use other regions, list all of them in `OPENMAPX_ALLOWED_REGIONS`, separated by commas. Without this setting and without `OPENMAPX_REGION`, only `europe/germany` is allowed. **Refresh source data** also needs each timetable country in `OPENMAPX_ALLOWED_COUNTRIES`, for example `AT,CH`. This list does not follow the region. Without it, only `DE` is allowed. The timetable selection of [regional MOTIS](../guides/transit-engines.md#self-hosting-motis) must include the country too. An empty list allows nothing. [Guided setup](./getting-started.md#2-configure-the-instance) writes both lists. They do not limit commands on the host. After a change, run the [deployment commands](#deployment-settings).
+
+`OSM_REFRESH_CRON` downloads the street extract for this region on a schedule. It is off by default. Check [which services follow and which need a build](./preparing-data.md#refresh-the-extract-on-a-schedule) before turning it on.
 
 ## Data paths
 
@@ -144,11 +148,13 @@ Set a sender in **Settings → Email** (`EMAIL_FROM_ADDRESS`). OpenMapX selects 
 
 1. EmailLabs with `EMAILLABS_APP_KEY`, `EMAILLABS_SECRET_KEY` and `EMAILLABS_SMTP_ACCOUNT`.
 2. Lettermint with `LETTERMINT_API_TOKEN`.
-3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted.
+3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted. Leave `SMTP_USER` empty for a relay that accepts mail without a login.
 
 Save the fields together, then choose **Test saved settings** to send a message to your account. The test ignores unsaved edits. SMTP testing requires an explicit host. Check for a higher-priority provider or host override if your changes have no effect. Set `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY`, `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` for SMTP disclosures.
 
-`AUTH_EMAIL_VERIFICATION_REQUIRED` defaults to `true`. Sign-up verification, resends, password resets and email-change codes share a limit of ten messages per mailbox per hour. Case and common address aliases count together. Responses hide whether the mailbox exists or reached the limit. Test mail, administrator invitations and privacy requests are separate. If Valkey is unavailable, the API can send uncounted messages and logs a warning. IP limits still apply.
+New accounts must verify their email address by default. `AUTH_EMAIL_VERIFICATION_REQUIRED` takes effect only after an administrator [activates the authentication policy](../administration/users-and-access.md#effective-authentication-policy).
+
+Sign-up verification, resends, password resets and email-change codes share a limit of ten messages per mailbox per hour. Case and common address aliases count together. Responses hide whether the mailbox exists or reached the limit. Test mail, administrator invitations and privacy requests are separate. If Valkey is unavailable, the API can send uncounted messages and logs a warning. IP limits still apply.
 
 ## Sign-in and app links
 
@@ -199,7 +205,7 @@ For example, you can run Photon on the OpenMapX host and send driving directions
 1. Make the engine reachable from the API container. Use HTTPS with a certificate the API trusts. Plain HTTP is accepted only for `localhost`, loopback addresses and literal private IP addresses (RFC 1918 or IPv6 unique local). Use HTTPS even on a LAN to protect queries and credentials. A DNS name such as `router.lan` requires HTTPS.
 2. [Remove the local selection and apply the change](../administration/integrations-administration.md#the-config-cascade) for that engine. An enabled local service takes priority. For Photon, also check [Tachyon and the preferred local geocoder](../guides/geocoders.md#choosing-between-photon-and-tachyon).
 3. In **Admin → Integrations**, open **OSRM Routing → Configuration** and enter the base URL, for example `https://router.example.org`. Where **Operator-controlled endpoint** appears, confirm control by entering the same base URL there, including its path. Repeat this confirmation if the destination changes. Leave credentials out of the URL. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. Use a separate token for each integration. Remove the old credential before changing servers.
-4. Open **Health** and check the endpoint source. A local service wins over the integration setting, then the operator environment and finally the default where one exists. Choose **Run Check** if available. The tab can still show an earlier scheduled result. Check the timestamp, include the integration in the provider order and try a real query in its region. If it fails, verify the certificate, proxy path and token from the API network.
+4. Open **Health** and check the endpoint source. A local service wins over the integration setting, then the operator environment and finally the default where one exists. Choose **Run check** if available to replace the last scheduled result with a new one. Include the integration in the provider order and try a real query in its region. If it fails, verify the certificate, proxy path and token from the API network.
 
 The same steps apply to Valhalla, BRouter, OpenTripPlanner, Nominatim, Photon and Pelias. Configure each integration separately, including the Geocoding integration’s Nominatim place lookup. Geocoding has no health probe for its Nominatim credential. Verify it by opening a place that needs a Nominatim lookup.
 
@@ -217,13 +223,13 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### Overture Maps POIs
 
-`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. `OVERTURE_SYNC_CRON` defaults to Tuesday at 05:00 UTC. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
+`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. Without a region, the schedule stays off. After you change the region and [apply it](#deployment-settings), the next scheduled refresh replaces the imported places. Run `openmapx data overture-sync` to replace them sooner. `OVERTURE_SYNC_CRON` defaults to Tuesday at 06:00 UTC. If another data job is running then, the refresh waits up to an hour for it to finish. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
 
 `OVERTURE_RELEASE_RETENTION` keeps 1–12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
 
 ### Notable places for search
 
-This multilingual index from Wikidata tells search how widely known a place is. [Provider setup](./getting-started.md#2-configure-the-instance) turns it on unless you decline or choose local queries. It writes `NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *`, which builds a missing or outdated index at startup and refreshes it at 02:00 UTC on the first day of each month. Without that setting, or with `off`, nothing is downloaded automatically. Open **Data → Search & places → Notable places** to build the index once. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
+This multilingual index from Wikidata tells search how widely known a place is. [Provider setup](./getting-started.md#2-configure-the-instance) turns it on unless you decline or choose local queries. It writes `NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *`, which builds a missing or outdated index at startup and refreshes it at 02:00 UTC on the first day of each month. Without that setting, or with `off`, nothing is downloaded automatically. Open **Data → Search & places → Notable places** to build the index once. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. That service sees the IP address of your server and `DOMAIN` as contact, but no searches. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
 
 ### Natural-language search
 

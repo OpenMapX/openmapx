@@ -15,6 +15,7 @@ import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 // biome-ignore lint/style/noRestrictedImports: backend routing provider; never bundled for the browser
 import { createTranslator } from "@openmapx/i18n";
 import type { HttpClient } from "@openmapx/integration-framework";
+import { ProviderDeclinedError } from "@openmapx/integration-framework/provider-execution";
 import type {
   ManeuverLane,
   ManeuverSign,
@@ -29,6 +30,17 @@ import type {
 const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
 
 const OSRM_NO_TRIP_CODES = new Set(["NoTrips", "NoSegment"]);
+
+/**
+ * OSRM avoids only the combinations of road types its profile lists when the
+ * graph is built; the standard car profile lists each type on its own.
+ */
+const OSRM_EXCLUSION_CODES = new Set(["InvalidValue", "NotImplemented"]);
+
+/** How far from the direction of travel the street at the start may run. */
+const DEPARTURE_HEADING_TOLERANCE_DEG = 60;
+/** OSRM looks for such a street at any distance unless told otherwise. */
+const DEPARTURE_HEADING_RADIUS_METERS = 50;
 
 /** Only an explicit HTTP 400 with a matching code constitutes a no-route answer. */
 async function fetchOsrmPath<T>(
@@ -46,7 +58,10 @@ async function fetchOsrmPath<T>(
     fallbackContentType: "application/json",
   });
   if (status >= 200 && status < 300) return parseEngineJson<T>(body);
-  if (status === 400 && emptyCodes?.has(osrmErrorCode(body) ?? "")) return null;
+  const code = status === 400 ? (osrmErrorCode(body) ?? "") : "";
+  if (emptyCodes?.has(code)) return null;
+  if (url.searchParams.has("exclude") && OSRM_EXCLUSION_CODES.has(code))
+    throw new ProviderDeclinedError("unsupported", "OSRM cannot avoid these road types together");
   throw new FetchJsonHttpError(
     `${label} error ${status}`,
     status,
@@ -113,6 +128,8 @@ interface OsrmStep {
   intersections?: OsrmIntersection[];
   annotation?: OsrmAnnotation;
   driving_side?: "left" | "right";
+  /** How the step is travelled: that of the profile, or "ferry". */
+  mode?: string;
 }
 
 interface OsrmLeg {
@@ -370,6 +387,7 @@ export function transformOsrmStep(step: OsrmStep, t: Translate = instructionText
     drivingSide: step.driving_side,
     sign: osrmSign(step),
     motorway: step.intersections?.[0]?.classes?.includes("motorway") === true ? true : undefined,
+    ferry: step.mode === "ferry" ? true : undefined,
     bearingBefore:
       typeof step.maneuver.bearing_before === "number" ? step.maneuver.bearing_before : undefined,
     bearingAfter:
@@ -496,8 +514,23 @@ export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingPr
         url.searchParams.set("alternatives", "3");
       }
       if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
+      if (options.heading !== undefined) {
+        const heading = Math.round(options.heading) % 360;
+        const otherWaypoints = ";".repeat(waypoints.length - 1);
+        url.searchParams.set(
+          "bearings",
+          `${heading},${DEPARTURE_HEADING_TOLERANCE_DEG}${otherWaypoints}`,
+        );
+        url.searchParams.set("radiuses", `${DEPARTURE_HEADING_RADIUS_METERS}${otherWaypoints}`);
+      }
 
-      const data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      let data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      if (data === null && options.heading !== undefined) {
+        // OSRM finds no route when no street near the start runs that way.
+        url.searchParams.delete("bearings");
+        url.searchParams.delete("radiuses");
+        data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      }
       if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
         return { waypoints, routes: [], activeRouteIndex: 0 };
       }

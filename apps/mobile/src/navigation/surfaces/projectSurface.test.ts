@@ -1,10 +1,10 @@
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { nth } from "../../testing/nth";
 import {
   FIXTURE_TOKEN,
+  groundSessionFixture,
   transitItineraryFixture,
   transitSessionFixture,
-} from "../transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { nth } from "../../testing/nth";
 import { projectSurface } from "./projectSurface";
 import { surfaceText } from "./surfaceModel";
 
@@ -32,6 +32,11 @@ it("projects a bounded maneuver, distance and ETA without location or route data
   expect(p.staleAtMs).toBe(now + 60_000);
   expect(JSON.stringify(p)).not.toMatch(/geometry|coords|accuracy|destinationWaypoints/);
 });
+it("names the distance once when only the end is ahead", () => {
+  const s = ground();
+  (s.payload.progress as Record<string, unknown>).distanceToNextManeuver = 1200;
+  expect(projectSurface(s, now)?.detail).toBe("1.2 km, 5 min");
+});
 it("honors imperial units and German copy", () => {
   const s = ground();
   s.locale = "de";
@@ -52,14 +57,12 @@ it.each([
   ["waiting-to-board", 1, "Board at Hauptbahnhof"],
   ["riding", 1, "Get off at Messe"],
 ] as const)(
-  "keeps explicitly scheduled %s guidance until progress becomes stale",
+  "shows %s guidance with its event time until the position is outdated",
   (phase, legIndex, instruction) => {
     const s = transitSessionFixture();
-    s.payload.confidence = "schedule";
     s.payload.tickState.phase = phase;
     s.payload.tickState.currentLegIndex = legIndex;
-    s.payload.tickState.lastProgressAtMs = now - 10_000;
-    s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now - 120_000 };
+    s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now - 10_000 };
     const itinerary = transitItineraryFixture();
     s.payload.startPackage.itinerary = itinerary;
     const leg = nth(itinerary.legs, legIndex);
@@ -69,18 +72,16 @@ it.each([
     const p = requireProjection(s);
     expect(p.status).toBe("active");
     expect(p.instruction).toBe(instruction);
-    expect(p.detail).toContain("Scheduled");
     expect(p.eventAtMs).toBe(eventAt);
     expect(p.staleAtMs).toBe(eventAt);
-    // A schedule tick must not masquerade as a fresh GPS fix.
-    expect(p.observedAtMs).toBe(now - 120_000);
+    expect(p.observedAtMs).toBe(now - 10_000);
     leg.endTime = leg.startTime = new Date(now + 90_000).toISOString();
     expect(projectSurface(s, now)?.staleAtMs).toBe(now + 50_000);
-    s.payload.tickState.lastProgressAtMs = now - 60_001;
+    s.lastAcceptedFix.timestampMs = now - 60_001;
     expect(projectSurface(s, now)?.status).toBe("stale");
     expect(projectSurface(s, now)?.eventAtMs).toBeNull();
     s.payload.confidence = "stale";
-    s.payload.tickState.lastProgressAtMs = now;
+    s.lastAcceptedFix.timestampMs = now;
     expect(projectSurface(s, now)?.instruction).toContain("outdated");
   },
 );
@@ -126,6 +127,19 @@ it.each([
   s.lastAcceptedFix = { coords: [8.68, 50.11], accuracy: 5, timestampMs: now };
   expect(projectSurface(s, now)?.detail).toBe(`${remaining} stops remaining`);
 });
+it("asks to stay on board where the vehicle continues as the next ride", () => {
+  const s = transitSessionFixture();
+  s.payload.tickState.currentLegIndex = 1;
+  s.payload.tickState.phase = "riding";
+  s.lastAcceptedFix = { coords: [8.68, 50.11], accuracy: 5, timestampMs: now };
+  const itinerary = transitItineraryFixture();
+  const onward = { ...nth(itinerary.legs, 1), interlineWithPrevious: true };
+  s.payload.startPackage.itinerary = {
+    ...itinerary,
+    legs: [...itinerary.legs.slice(0, 2), onward],
+  };
+  expect(projectSurface(s, now)?.instruction).toBe("Stay on board at Messe");
+});
 it("bounds untrusted feed text and ignores impossible progress", () => {
   const s = ground();
   nth(s.payload.startPackage.route.steps, 0).instruction = `\n${"ä".repeat(400)}\u0000`;
@@ -159,6 +173,16 @@ it("asks for an update when the server refused a reroute for this build", () => 
   s.locale = "de";
   expect(requireProjection(s).instruction).toContain("App oder Server");
 });
+it("plans no new route for whoever leaves a track", () => {
+  const s = ground();
+  s.payload.offRoute = true;
+  expect(projectSurface(s, now)?.instruction).toBe("Rerouting");
+  s.payload.startPackage.followsTrack = true;
+  expect(projectSurface(s, now)).toMatchObject({
+    instruction: "Off the track",
+    compactText: "Off the track",
+  });
+});
 it("asks for an update when the server refused live transit updates", () => {
   const s = transitSessionFixture();
   s.payload.tickState.currentLegIndex = 1;
@@ -166,6 +190,20 @@ it("asks for an update when the server refused live transit updates", () => {
   s.lastAcceptedFix = { coords: [8.68, 50.11], accuracy: 5, timestampMs: now };
   s.payload.refresh = { status: "broken", generation: 1, attempts: 0, updateRequired: true };
   expect(projectSurface(s, now)?.detail).toBe("Update the app or server for live times");
+});
+it("asks for an update when the server refused the progress of a shared trip", () => {
+  const s = ground();
+  const { compactText } = requireProjection(s);
+  s.sharing = { publishKey: "key", token: "link", ownerId: "me", updateRequired: true };
+  // The next turn stays, and how far away it is.
+  expect(requireProjection(s).detail).toBe(
+    `${compactText}, Update the app or server to share your arrival`,
+  );
+  s.locale = "de";
+  expect(requireProjection(s).detail).toContain("App oder Server");
+  // Also when only the end is ahead, which is as far away as the whole rest of the way.
+  (s.payload.progress as Record<string, unknown>).distanceToNextManeuver = 1200;
+  expect(requireProjection(s).detail).toMatch(/^1,2 km, .*App oder Server/);
 });
 it("hides outdated remaining-distance and ETA while rerouting or GPS is weak", () => {
   const s = ground();

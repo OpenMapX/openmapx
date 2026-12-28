@@ -12,6 +12,14 @@ import type { CoordinatorMode } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { dockerComposeStream } from "./docker";
 import { ensureComposeImages } from "./image-acquisition";
+
+/** Data Manager, which applies the data links, did not answer or never became ready. */
+export function coordinatorUnavailable(): Error {
+  return new Error(
+    "Data Manager is not ready, so the data links were not applied. Read its log with `openmapx services logs data-manager --tail 100`, fix the cause and run the command again.",
+  );
+}
+
 export async function ensureCliCoordinatorReady(options: {
   ownership: services.VerifiedLifecycleOwnership;
   transport: DataManagerTransport;
@@ -33,7 +41,7 @@ export async function ensureCliCoordinatorReady(options: {
   };
   await forward();
   if (await ready()) return;
-  if (options.mode !== "ensure-running") throw Error("Configuration coordinator unavailable");
+  if (options.mode !== "ensure-running") throw coordinatorUnavailable();
   await ensureComposeImages(["data-manager"], { withDependencies: true });
   await forward();
   const code = await dockerComposeStream(["up", "-d", "--no-recreate", "data-manager"]);
@@ -41,7 +49,7 @@ export async function ensureCliCoordinatorReady(options: {
   const until = Math.min(Date.now() + 30000, authority.execution.deadlineAt);
   while (!(await ready())) {
     await forward();
-    if (Date.now() >= until) throw Error("Configuration coordinator unavailable");
+    if (Date.now() >= until) throw coordinatorUnavailable();
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await forward();

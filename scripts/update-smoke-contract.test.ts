@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -112,18 +112,25 @@ const diagnosticsUpload = (job: WorkflowJob | undefined) =>
   job?.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
 
 describe("update smoke workflow", () => {
-  it("runs the lifecycle cases only on scheduled and dispatched runs", () => {
-    expect(workflowText).toMatch(
-      /UPDATE_SMOKE_LIFECYCLE:\s*\$\{\{\s*\(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && '1' \|\| ''\s*\}\}/,
-    );
-  });
-
-  it("keeps the schedule and manual triggers that set the switch", () => {
+  it("keeps the schedule and manual triggers for the lifecycle cases", () => {
     expect(workflow.on).toHaveProperty("schedule");
     expect(workflow.on).toHaveProperty("workflow_dispatch");
-    expect(smokeRun(workflow.jobs["update-smoke-lifecycle"])?.env).toHaveProperty(
-      "UPDATE_SMOKE_LIFECYCLE",
-    );
+  });
+
+  it("runs on main and pull requests only for paths an update executes, each of which exists", () => {
+    const { push, pull_request: pullRequest } = workflow.on as Record<string, { paths: string[] }>;
+    expect(push?.paths).toEqual(pullRequest?.paths);
+    const tracked = spawnSync("git", ["ls-files"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    }).stdout.split("\n");
+    // A renamed file would otherwise stop triggering the test unnoticed.
+    for (const pattern of push?.paths ?? [])
+      expect(
+        tracked.some((path) => matchesGlob(path, pattern)),
+        pattern,
+      ).toBe(true);
   });
 
   it("keeps the pull-request job on the default cases", () => {
@@ -151,11 +158,6 @@ describe("update smoke workflow", () => {
     ]);
     const run = smokeRun(job);
     expect(run?.env?.UPDATE_SMOKE_CASES).toBe(expression("matrix.cases"));
-    expect(run?.env?.UPDATE_SMOKE_LIFECYCLE).toBe(
-      expression(
-        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || ''",
-      ),
-    );
     expect(run?.["timeout-minutes"]).toBe(80);
     expect(job?.["timeout-minutes"]).toBeGreaterThan(80);
   });
@@ -1681,7 +1683,6 @@ exit "$CODE"
     const reached = (name: string) => `${name}() { echo "reached ${name}" >>"$work/calls"; }`;
     const caseStubs = [
       "install_release_one() { :; }",
-      "add_foreign_journal_rows() { :; }",
       "publish_release() { :; }",
       "make_release_with_migration() { migration_head_when=1; }",
       "stop_api() { :; }",
@@ -1693,10 +1694,8 @@ exit "$CODE"
         "assert_release_images",
         "assert_last_update_outcome",
         "assert_open_update_outcome",
-        "assert_foreign_journal_rows",
         "assert_killed_apply_held",
         "finish_killed_apply",
-        "recreate_order",
       ].map(reached),
     ].join("\n");
 

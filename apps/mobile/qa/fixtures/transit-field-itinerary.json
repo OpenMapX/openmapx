@@ -32,7 +32,6 @@
     "noDuplicateCue": true,
     "noDuplicateNotification": true,
     "legNeverRegresses": true,
-    "scheduleFallbackLabelled": true,
     "tokenNeverPublished": true,
     "ambiguousRefreshBreaksChain": true,
     "cancellationTriggersOneReplan": true,

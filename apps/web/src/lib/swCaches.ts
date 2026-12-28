@@ -92,17 +92,21 @@ export function navigationFirstRuntimeCaching<T>(navigation: T, others: readonly
 }
 
 /**
- * Resolve a navigation from the network or the separately cached static
- * offline page. The requested URL is deliberately never passed to Cache
- * Storage, preventing both document replay and query-insensitive token lookup.
+ * Resolve a navigation from the network, or without a connection from one of
+ * two separately cached documents: the map page's own address opens the kept
+ * copy of the app (see `offlineApp.ts`), every other one the static offline
+ * page. The requested URL is deliberately never passed to Cache Storage,
+ * preventing both document replay and query-insensitive token lookup.
  */
 export async function handleNetworkOnlyNavigation({
   request,
   networkOnly,
+  matchOfflineApp,
   matchOffline,
 }: {
   request: Request;
   networkOnly(request: Request): Promise<Response>;
+  matchOfflineApp(): Promise<Response | undefined>;
   matchOffline(
     url: typeof STATIC_OFFLINE_FALLBACK_URL,
     options: { ignoreSearch: false },
@@ -111,7 +115,9 @@ export async function handleNetworkOnlyNavigation({
   try {
     return await networkOnly(request);
   } catch (error) {
-    const fallback = await matchOffline(STATIC_OFFLINE_FALLBACK_URL, { ignoreSearch: false });
+    const fallback =
+      (new URL(request.url).pathname === "/" ? await matchOfflineApp() : undefined) ??
+      (await matchOffline(STATIC_OFFLINE_FALLBACK_URL, { ignoreSearch: false }));
     if (fallback) return fallback;
     throw error;
   }
@@ -127,17 +133,6 @@ export const STYLE_ASSETS_CACHE_PREFIX = CACHE_STORAGE_NAMES.styleAssetsPrefix;
 
 export function isAppShellCacheName(name: string): boolean {
   return name.startsWith(APP_SHELL_CACHE_PREFIX);
-}
-
-/**
- * Names of the app-shell precaches that currently exist. Client code cannot
- * name the build-versioned cache directly because the build id is defined only
- * in the worker bundle, so callers that need to refresh shell entries enumerate
- * them.
- */
-export async function appShellCacheNames(): Promise<string[]> {
-  if (typeof caches === "undefined") return [];
-  return (await caches.keys()).filter(isAppShellCacheName);
 }
 
 /** Return whether a build-versioned service-worker cache belongs to an older build. */
@@ -246,4 +241,12 @@ export function responseAllowsStorage(response: Response): boolean {
     .split(",")
     .map((directive) => directive.trim().toLowerCase().split("=")[0]);
   return !directives.includes("no-store") && !directives.includes("private");
+}
+
+/** Whether a response is a file of the app to keep. A proxy can answer with a page of its own. */
+export function isStorableAppFile(response: Response): boolean {
+  return (
+    responseAllowsStorage(response) &&
+    !response.headers.get("Content-Type")?.startsWith("text/html")
+  );
 }

@@ -69,6 +69,7 @@ The [SDK generator](https://github.com/OpenMapX/openmapx/tree/main/scripts/api-s
 | `api-sdk`                                       | Runtime capabilities, integration metadata and conditional reads                  |
 | `api-admin-sdk`                                 | Administration of data, activity, services, extensions, settings and integrations |
 | `saved-places-sdk`, `garage-sdk`, `sharing-sdk` | User content and sharing                                                          |
+| `account-sessions-sdk`                          | A person's own signed-in devices                                                  |
 | `data-manager-sdk`                              | Internal service calls with service credentials                                   |
 
 Find the application schemas under [`packages/core/src/api/contracts`](https://github.com/OpenMapX/openmapx/tree/main/packages/core/src/api/contracts). Keep recursive validators and generated output types aligned. The internal data-manager uses its own [contracts](https://github.com/OpenMapX/openmapx/tree/main/packages/core/src/services/data-manager/contracts). Run `pnpm data-manager:openapi:generate`, `pnpm data-manager:sdk:generate` and the matching `pnpm check-data-manager-openapi` and `pnpm check-data-manager-sdk` checks there. Browser callers must go through the guarded application routes.

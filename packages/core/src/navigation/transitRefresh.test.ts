@@ -43,6 +43,17 @@ it("resets the walk gate when a refreshed platform changes the walking target", 
   expect(merged?.resetWalk).toBe(true);
   expect(merged?.itinerary.legs[0]?.to.lng).toBe(0.003);
 });
+it("tells when the active ride runs after all, and not for any other update", () => {
+  const cancelled = structuredClone(current);
+  legAt(cancelled, 1).cancelled = true;
+  const reinstated = (from: TripItinerary, to: TripItinerary, legIndex: number) =>
+    mergeTransitRefresh(from, to, legIndex, 0)?.reinstated;
+  expect(reinstated(cancelled, current, 1)).toBe(true);
+  expect(reinstated(cancelled, current, 0)).toBe(false);
+  expect(reinstated(current, cancelled, 1)).toBe(false);
+  expect(reinstated(cancelled, cancelled, 1)).toBe(false);
+  expect(reinstated(current, structuredClone(current), 1)).toBe(false);
+});
 it("does not accept a different selected vehicle", () => {
   const next = structuredClone(current);
   legAt(next, 1).tripId = "other";

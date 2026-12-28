@@ -205,7 +205,7 @@ describe("CI applicability and required result enforcement", () => {
         { result: selected ? "success" : "skipped" },
       ]),
     );
-    results["docker-changes"] = { result: "success", outputs: { apps: '["web"]' } } as never;
+    results.select = { result: "success", outputs: { "docker-apps": '["web"]' } } as never;
     results["docker-build"] = { result: "success" };
     expect(() => verifyResults(plan, results, "pull_request")).not.toThrow();
     expect(() =>
@@ -298,7 +298,7 @@ describe("CI applicability and required result enforcement", () => {
           { result: selected ? "success" : "skipped" },
         ]),
       ),
-      "docker-changes": { result: "success", outputs: { apps: "[]" } },
+      select: { result: "success", outputs: { "docker-apps": "[]" } },
       "docker-build": { result: "skipped" },
     });
     const plan = pr(["packages/core/src/index.ts"], {
@@ -315,7 +315,7 @@ describe("CI applicability and required result enforcement", () => {
     const queued = pr(["packages/core/src/index.ts"], { event: "merge_group" });
     const queuedResults = {
       ...results(queued),
-      "docker-changes": { result: "skipped" },
+      select: { result: "success" },
       "docker-build": { result: "skipped" },
     };
     expect(() => verifyResults(queued, queuedResults, "merge_group")).not.toThrow();
@@ -347,7 +347,7 @@ describe("CI applicability and required result enforcement", () => {
         { result: selected ? "success" : "skipped" },
       ]),
     );
-    results["docker-changes"] = { result: "success", outputs: { apps: '["docs"]' } } as never;
+    results.select = { result: "success", outputs: { "docker-apps": '["docs"]' } } as never;
     results["docker-build"] = { result: "success" };
     expect(() => verifyResults(plan, results, "pull_request")).not.toThrow();
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
@@ -366,7 +366,7 @@ describe("CI applicability and required result enforcement", () => {
     const plan = pr(["packages/core/src/index.ts"]);
     const needs = {
       ...Object.fromEntries(Object.keys(plan.jobs).map((id) => [id, { result: "success" }])),
-      "docker-changes": { result: "success", outputs: { apps: "[]" } },
+      select: { result: "success", outputs: { "docker-apps": "[]" } },
       "docker-build": { result: "skipped" },
       future: { result: "failure" },
     };
@@ -393,7 +393,6 @@ describe("CI selector fail-closed boundaries", () => {
     const needs = Object.fromEntries(
       Object.keys(plan.jobs).map((id) => [id, { result: "success" }]),
     );
-    needs["docker-changes"] = { result: "skipped" };
     needs["docker-build"] = { result: "skipped" };
     expect(() =>
       verifyResults(
@@ -415,7 +414,7 @@ describe("executing metadata gate", () => {
   it("requires valid source proof and exact skipped dependencies instead of a green no-op", () => {
     const plan = pr(["packages/core/src/index.ts"], { action: "edited" });
     const needs = Object.fromEntries(
-      ["select", ...Object.keys(plan.jobs), "docker-changes", "docker-build"].map((id) => [
+      ["select", ...Object.keys(plan.jobs), "docker-build"].map((id) => [
         id,
         { result: id === "select" ? "success" : "skipped" },
       ]),
@@ -447,7 +446,7 @@ describe("main push reusing the merge queue's validation", () => {
     });
   const skipped = (plan: ReturnType<typeof push>) =>
     Object.fromEntries(
-      ["select", ...Object.keys(plan.jobs), "docker-changes", "docker-build"].map((id) => [
+      ["select", ...Object.keys(plan.jobs), "docker-build"].map((id) => [
         id,
         { result: id === "select" ? "success" : "skipped" },
       ]),

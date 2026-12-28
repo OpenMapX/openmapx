@@ -17,7 +17,7 @@ import {
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { bboxToMercator, latToMercatorY, lngToMercatorX } from "./coord-transform.js";
-import { classifyShelterType, setup } from "./index.js";
+import { setup } from "./index.js";
 import { fetchRouteGeometry } from "./overpass-geometry.js";
 import { buildRouteGeometryQuery } from "./query.js";
 import { mapSummary } from "./waymarked-trails.js";
@@ -80,25 +80,6 @@ describe("mapSummary", () => {
       symbol_id: "",
     });
     expect(s).toMatchObject({ name: "", group: "LOC", linear: "no" });
-  });
-});
-
-describe("classifyShelterType", () => {
-  it.each([
-    ["Cabane non gardée", "cabane"],
-    ["bivouac", "cabane"],
-    ["abri", "cabane"],
-    ["Refuge gardé", "refuge"],
-    ["gîte d'étape", "gite"],
-    ["gite", "gite"],
-    ["point d'eau / source", "pt_eau"],
-    ["water point", "pt_eau"],
-    ["col / passage", "pt_passage"],
-    ["mountain hut", "cabane"],
-    ["emergency shelter", "cabane"],
-    ["something else", "cabane"],
-  ])("classifies %s as %s", (raw, expected) => {
-    expect(classifyShelterType(raw)).toBe(expected);
   });
 });
 
@@ -245,68 +226,116 @@ describe("/hiking/shelters route", () => {
     vi.unstubAllGlobals();
   });
 
-  it("maps refuges.info features, normalizing nested type/places objects", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        features: [
-          {
-            type: "Feature",
-            id: 555,
-            properties: {
-              nom: "Refuge du Goûter",
-              type: { valeur: "refuge gardé" },
-              coord: { alt: 3835 },
-              places: { valeur: 120 },
-            },
-            geometry: { type: "Point", coordinates: [6.82, 45.85] },
-          },
-          {
-            type: "Feature",
-            id: 556,
-            properties: {
-              nom: "Cabane libre",
-              type: "cabane non gardée",
-              coord: { alt: 2000 },
-              places: 8,
-            },
-            geometry: { type: "Point", coordinates: [6.9, 45.9] },
-          },
-        ],
-      }),
-    );
+  /** A point as Refuges.info answers it at `detail=simple`. */
+  function point(id: number, nom: string, type: number, etat = "", places: number | null = 0) {
+    return {
+      type: "Feature",
+      id,
+      geometry: { type: "Point", coordinates: [6.82, 45.85] },
+      properties: {
+        id,
+        nom,
+        type: { id: type, valeur: "", icone: "" },
+        coord: { alt: 2100 },
+        etat: { valeur: etat },
+        places: { nom: "Places prévues pour dormir", valeur: places },
+        lien: `https://www.refuges.info/point/${id}/`,
+      },
+    };
+  }
 
-    const handler = getRoute("/hiking/shelters");
+  async function shelters(features: unknown[]) {
+    mockFetch.mockResolvedValueOnce(mockOk({ type: "FeatureCollection", features }));
     const { reply, result } = makeReply();
-    await handler(
+    await getRoute("/hiking/shelters")(
       routeRequest({ query: { south: "45.8", west: "6.8", north: "45.95", east: "6.95" } }),
       reply,
     );
-
-    const body = result.body as {
-      type: string;
-      features: Array<{ geometry: unknown; properties: Record<string, unknown> }>;
-    };
     expect(result.status).toBe(200);
-    expect(body.type).toBe("FeatureCollection");
-    expect(body.features).toHaveLength(2);
-    expect(nth(body.features, 0).geometry).toEqual({ type: "Point", coordinates: [6.82, 45.85] });
+    return (result.body as { features: { properties: Record<string, unknown> }[] }).features;
+  }
+
+  it("hands on every point of the view with its credit and page", async () => {
+    const [hut] = await shelters([point(555, "Refuge du Goûter", 10, "", 120)]);
+
+    expect(String(mockFetch.mock.calls[0]?.[0])).toContain("nb_points=all");
+    expect(hut).toMatchObject({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [6.82, 45.85] },
+      properties: {
+        id: 555,
+        name: "Refuge du Goûter",
+        type: "refuge",
+        altitude: 2100,
+        capacity: 120,
+        url: "https://www.refuges.info/point/555/",
+      },
+    });
+    expect(hut?.properties.status).toBeUndefined();
     expect(
-      JSON.parse(String(nth(body.features, 0).properties._mapAttributions)).map(
-        (a: { sourceId: string }) => a.sourceId,
+      JSON.parse(String(hut?.properties._mapAttributions)).map(
+        (credit: { sourceId: string }) => credit.sourceId,
       ),
     ).toEqual(["refuges-info"]);
-    expect(nth(body.features, 0).properties).toMatchObject({
-      id: 555,
-      name: "Refuge du Goûter",
-      type: "refuge",
-      altitude: 3835,
-      capacity: 120,
-    });
-    expect(nth(body.features, 1).properties).toMatchObject({
-      type: "cabane",
-      altitude: 2000,
-      capacity: 8,
-    });
+  });
+
+  it("leaves out what is destroyed, dried up or no shelter at all", async () => {
+    const shown = await shelters([
+      point(1, "Bivouac de Frébouze", 7, "Détruite"),
+      point(2, "Refuge des Lacs", 10, "Détruit"),
+      point(3, "Fontaine de Poutran", 23, "Tari définitivement"),
+      point(4, "Cabane de l'Alpettaz", 28, "Inutilisable"),
+      point(5, "Grange", 28),
+      point(6, "Cabane du Bois", 7),
+    ]);
+    expect(shown.map(({ properties }) => properties.name)).toEqual(["Cabane du Bois"]);
+  });
+
+  it.each([
+    ["Fermée", "closed"],
+    ["Fermé au public", "closed"],
+    ["Clés à récupérer", "collectKey"],
+    ["Ouverture sur contact préalable", "onRequest"],
+    ["Débit intermittent", "intermittent"],
+  ])("tells that a point is %s", async (state, status) => {
+    const [shown] = await shelters([point(1, "Point", 7, state)]);
+    expect(shown?.properties.status).toBe(status);
+  });
+
+  it("passes on no places to sleep where the source does not name the figure", async () => {
+    const fountain = point(9772, "Fontaine de Hohenlochehütte", 23);
+    const [shown] = await shelters([
+      { ...fountain, properties: { ...fountain.properties, places: { nom: "", valeur: 4 } } },
+    ]);
+    expect(shown?.properties.capacity).toBeNull();
+  });
+
+  it("keeps the other points when one lacks what the source normally tells", async () => {
+    const without = (id: number, type: number, ...fields: string[]) => {
+      const full = point(id, `Point ${id}`, type);
+      const kept = Object.entries(full.properties).filter(([field]) => !fields.includes(field));
+      return { ...full, properties: Object.fromEntries(kept) };
+    };
+    const shown = await shelters([
+      without(1, 7, "etat"),
+      without(2, 28, "etat"),
+      without(3, 7, "type"),
+      without(4, 10, "coord", "places"),
+      point(5, "Point 5", 7, "Fermée"),
+    ]);
+    expect(shown.map(({ properties }) => [properties.id, properties.status])).toEqual([
+      [1, undefined],
+      [4, undefined],
+      [5, "closed"],
+    ]);
+  });
+
+  it("shows a point whose condition the source does not know", async () => {
+    const unknown = point(1, "Refuge du Ruitor", 10);
+    const [shown] = await shelters([
+      { ...unknown, properties: { ...unknown.properties, etat: [] } },
+    ]);
+    expect(shown?.properties).toMatchObject({ name: "Refuge du Ruitor", type: "refuge" });
   });
 
   it.each([

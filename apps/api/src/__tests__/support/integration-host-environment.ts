@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { vi } from "vitest";
+import type { IntegrationIncompatibility } from "../../integration-host-gates";
 import { integrationsRoute } from "../../routes/integrations";
 
 vi.mock("../../redis.js", () => ({ redis: null }));
@@ -11,13 +12,15 @@ const schemaPresentUnsafe = vi.hoisted(
 
 vi.mock("../../db/index.js", () => ({
   db: {
-    select: vi.fn().mockReturnValue({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([]),
+    select: vi.fn().mockImplementation(() => ({
+      from: vi.fn().mockImplementation(() =>
+        Object.assign(Promise.resolve([]), {
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([]),
+          }),
         }),
-      }),
-    }),
+      ),
+    })),
   },
   sql: { unsafe: vi.fn().mockResolvedValue([]) },
   // The pools behind ctx.db: an integration's schema exists, every other
@@ -47,7 +50,9 @@ const attentionMocks = vi.hoisted(() => ({
 vi.mock("../../services/attention.js", () => attentionMocks);
 
 const disabledExtensionMocks = vi.hoisted(() => ({
-  disabledExtensionIntegrationIds: vi.fn(async (): Promise<ReadonlySet<string>> => new Set()),
+  heldBackExtensionIntegrations: vi.fn(
+    async (): Promise<ReadonlyMap<string, IntegrationIncompatibility | null>> => new Map(),
+  ),
 }));
 
 // The default loader gate reads `installed_extension.enabled`: no extension is disabled.
@@ -156,7 +161,10 @@ vi.mock("../../services/metrics/recorder.js", () => ({
 }));
 
 vi.mock("../../services/secrets.js", () => ({
+  isSecretsConfigured: vi.fn().mockReturnValue(false),
   secretsKeyProblem: vi.fn().mockReturnValue(null),
+  loadAllVaultSecretRows: vi.fn().mockResolvedValue(new Map()),
+  decryptVaultSecretRows: vi.fn().mockReturnValue({}),
   resolveVaultSecrets: vi.fn().mockResolvedValue({}),
   resolveIntegrationVaultSecretsStrict: vi.fn().mockResolvedValue({}),
   getSecret: vi.fn().mockReturnValue(undefined),

@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
+import type { PresetMatch } from "../../types/presetMatch";
 import {
   CONFIDENT_TEXT_SCORE,
   mergeAutocompleteSuggestions,
@@ -299,6 +300,22 @@ describe("rankAutocompleteRows", () => {
     expect(rows.map((row) => row.id)).toContain("category-preset:tourism/gallery");
   });
 
+  it("drops the preset of the religion a category lists places of worship for", () => {
+    const rows = rankAutocompleteRows(
+      {
+        categories: [{ id: "category-mosques", label: "Moscheen", type: "category" }],
+        places: [
+          preset("amenity/place_of_worship/muslim", "Muslimische Moschee"),
+          preset("amenity/place_of_worship", "Andachtsstätte"),
+        ],
+      },
+      { query: "" },
+    );
+    const ids = rows.map((row) => row.id);
+    expect(ids).not.toContain("category-preset:amenity/place_of_worship/muslim");
+    expect(ids).toContain("category-preset:amenity/place_of_worship");
+  });
+
   it("drops the preset a translated category mainly lists, and keeps narrower ones", () => {
     const rows = rankAutocompleteRows(
       {
@@ -400,6 +417,77 @@ describe("matchCategorySuggestions", () => {
     });
     expect(rows.map((row) => row.id)).not.toContain("category-restaurants");
   });
+
+  it.each([
+    ["Kita", "kindergartens", "Kita"],
+    ["petrol stations", "fuel", "petrol station"],
+    ["werkst", "car_repair", "Werkstatt"],
+    ["kneipen", "bars", "Bars & Kneipen"],
+  ])("finds a category by the everyday word %s", (query, id, value) => {
+    const [row] = matchCategorySuggestions({
+      query,
+      categories: CATEGORY_DEFINITIONS.map((category) =>
+        category.id === "bars" ? { ...category, name: "Bars & Kneipen" } : category,
+      ),
+      integrationCategories: [{ id: "fuel", label: "Gas Stations" }],
+      sublabel: "",
+    });
+    expect(row).toMatchObject({ id: `category-${id}`, searchMatch: { value } });
+  });
+
+  it("does not take a slip of an everyday word for another", () => {
+    const options = { categories: CATEGORY_DEFINITIONS, sublabel: "" };
+    expect(matchCategorySuggestions({ query: "Hölle", ...options })).toEqual([]);
+    expect(matchCategorySuggestions({ query: "stand", ...options })).toEqual([]);
+  });
+
+  it("keeps a street before the category that only a word of another language names", () => {
+    const query = "Strand";
+    const london: [number, number] = [-0.12, 51.51];
+    const street = place("street", "Strand", [-0.1201, 51.511], {
+      type: "street",
+      provider: "geocoder",
+    });
+    const ranked = (name: string) =>
+      rankWithProviders(
+        {
+          categories: matchCategorySuggestions({
+            query,
+            categories: CATEGORY_DEFINITIONS,
+            chipTranslations: { beaches: { name, terms: [] } },
+            sublabel: "",
+          }),
+          places: [street],
+        },
+        { query, proximity: london, zoom: 13 },
+      ).map((row) => row.id);
+    expect(ranked("Beach")).toEqual(["street", "category-beaches"]);
+    expect(ranked("Strand")).toEqual(["category-beaches", "street"]);
+  });
+
+  it.each(["theater", "Theaters"])(
+    "puts the kind of place named %s before one with it as a term",
+    (query) => {
+      const categories = matchCategorySuggestions({
+        query,
+        categories: CATEGORY_DEFINITIONS,
+        chipTranslations: { cinemas: { name: "Cinema", terms: ["movie", "theater"] } },
+        sublabel: "",
+      });
+      const theater: PresetMatch = {
+        id: "amenity/theatre",
+        name: "Theater",
+        tags: { amenity: "theatre" },
+        matchedOn: "alias",
+        matchedValue: query,
+      };
+      const places = presetSuggestionRows([theater], "");
+      expect(rankAutocompleteRows({ categories, places }, { query }).map((row) => row.id)).toEqual([
+        "category-preset:amenity/theatre",
+        "category-cinemas",
+      ]);
+    },
+  );
 
   it("lets an integration category own a built-in id", () => {
     const rows = matchCategorySuggestions({

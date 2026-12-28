@@ -28,6 +28,7 @@ import {
   useActivityClient,
 } from "@/lib/admin/activityQueries";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
+import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { jobOriginPage } from "@/lib/admin/jobOriginPages";
 import { UpdateHostActions } from "../operations/UpdatePreview";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
@@ -77,11 +78,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     // While the stream is healthy the initial fetch still seeds the view
     // quickly; only the polling fallback keeps refetching afterwards.
     refetchInterval: (query) => {
-      if (!polling) return false;
-      const status = query.state.data?.status;
-      return status && (isActive(status) || hasUnresolvedJobObservation(query.state.data?.result))
-        ? POLL_INTERVAL_MS
-        : false;
+      const job = query.state.data;
+      if (!polling || !job) return false;
+      // An interrupted data job is open until Data Manager has settled it.
+      const open = isActive(job.status) || (job.status === "interrupted" && !job.finishedAt);
+      return open || hasUnresolvedJobObservation(job.result) ? POLL_INTERVAL_MS : false;
     },
   });
   const data = stream.data ?? query.data;
@@ -237,6 +238,9 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {cancel.isError && (
+        <Alert severity="error">{adminErrorText(cancel.error, tServices("operationFailed"))}</Alert>
+      )}
       {data.error && (
         <Alert severity="error" sx={{ whiteSpace: "pre-wrap" }}>
           {data.error}

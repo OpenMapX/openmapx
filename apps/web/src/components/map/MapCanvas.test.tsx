@@ -108,7 +108,7 @@ vi.mock("@/lib/mobile/useMobileRuntime", async (importOriginal) => {
     useMobileRuntime: () => {
       const runtime = actual.useMobileRuntime();
       return nativeShell.active
-        ? { ...runtime, browserAuthority: false, permission: nativeShell.permission }
+        ? { ...runtime, isInstalledShell: true, permission: nativeShell.permission }
         : runtime;
     },
   };
@@ -132,6 +132,7 @@ vi.mock("@/lib/mobile/useForegroundLocation", async (importOriginal) => {
 vi.mock("@/lib/offlineAreas", () => ({
   ensureOfflinePackageRuntime: vi.fn().mockResolvedValue(undefined),
   OFFLINE_PACKAGE_CHANGED_EVENT: "openmapx:offline-package-changed",
+  offlineStartArea: vi.fn(),
   registerOfflinePmtilesProtocol: vi.fn(),
   selectOnlineFirstOpenMapXStyle: vi.fn(async (style) => ({ offline: false, style })),
   setOfflinePackageActive: vi.fn(),
@@ -156,6 +157,8 @@ vi.mock("maplibre-gl", () => {
   class FakeMap {
     container: HTMLElement;
     jumpTo = vi.fn();
+    fitBounds = vi.fn();
+    setZoom = vi.fn();
     style = { _loaded: initialStyleDefinitionLoaded };
     styleLoaded = initialStyleLoaded;
     /** Counts camera reads so a test can prove a guarded path never took one. */
@@ -281,6 +284,7 @@ import * as mapContext from "@/integration-api/map/MapContext";
 import * as mapStyle from "@/lib/map";
 import { MAP_FOOTER_OBSTRUCTION_ID } from "@/lib/mapFooterCenter";
 import { publishMapObstruction } from "@/lib/mapObstructions";
+import { offlineStartArea, selectOnlineFirstOpenMapXStyle } from "@/lib/offlineAreas";
 import { MapCanvas } from "./MapCanvas";
 
 const maplibreTest = (
@@ -295,6 +299,7 @@ const maplibreTest = (
         isStyleLoaded(): boolean;
         setStyle: ReturnType<typeof vi.fn>;
         jumpTo: ReturnType<typeof vi.fn>;
+        fitBounds: ReturnType<typeof vi.fn>;
         on: ReturnType<typeof vi.fn>;
         removeControl: ReturnType<typeof vi.fn>;
         remove: ReturnType<typeof vi.fn>;
@@ -345,7 +350,7 @@ afterEach(() => {
   console.error = originalConsoleError;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 /** Render a map and hand back its registered `moveend` listener. */
@@ -739,6 +744,49 @@ describe("MapCanvas", () => {
     await act(async () => {});
     expect(useMapStore.getState().userLocation).toBeNull();
     expect(maplibreTest.instances).toHaveLength(1);
+  });
+
+  describe("without a connection", () => {
+    const area = { bbox: { west: 13, south: 52, east: 14, north: 53 }, minZoom: 10, maxZoom: 14 };
+    async function openOffline() {
+      vi.mocked(selectOnlineFirstOpenMapXStyle).mockImplementationOnce(async (style) => ({
+        offline: true,
+        style,
+      }));
+      return (await renderWithMoveEnd()).map;
+    }
+
+    it("opens on a downloaded area, the only part of the map there is", async () => {
+      vi.mocked(offlineStartArea).mockReturnValueOnce(area);
+      const map = await openOffline();
+      expect(offlineStartArea).toHaveBeenCalledWith({ center: [0, 20], zoom: 2 });
+      const bounds = [
+        [13, 52],
+        [14, 53],
+      ];
+      expect(map.fitBounds).toHaveBeenCalledWith(bounds, expect.anything());
+    });
+
+    it("keeps a linked view", async () => {
+      window.history.replaceState(null, "", "/?map=52.5,13.4,12,0,0");
+      onTestFinished(() => window.history.replaceState(null, "", "/"));
+      expect((await openOffline()).fitBounds).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["moves to the person's location in a downloaded area", undefined, 1],
+      ["stays on the area while the person is outside of it", area, 0],
+    ])("%s", async (_name, closest, moves) => {
+      const before = { ...nativeShell };
+      onTestFinished(() => void Object.assign(nativeShell, before));
+      const fix = { lat: 50.78, lng: 6.08 };
+      Object.assign(nativeShell, { active: true, permission: "foreground", fix });
+      vi.mocked(offlineStartArea).mockReturnValueOnce(area).mockReturnValueOnce(closest);
+      const map = await openOffline();
+      await waitFor(() => expect(useMapStore.getState().userLocation).toEqual([6.08, 50.78]));
+      expect(offlineStartArea).toHaveBeenLastCalledWith({ center: [6.08, 50.78], zoom: 14 });
+      expect(map.jumpTo).toHaveBeenCalledTimes(moves);
+    });
   });
 
   it("persists the viewport for a programmatic move outside navigation", async () => {

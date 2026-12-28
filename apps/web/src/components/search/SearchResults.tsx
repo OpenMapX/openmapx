@@ -15,12 +15,15 @@ import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
 import { AutocompleteDropdown } from "./AutocompleteDropdown";
 import { NlpSearchCard, type NlpSearchCardProps } from "./NlpSearchCard";
+import { OfflineSearchNote, type OfflineSearchNoteProps } from "./OfflineSearchNote";
 import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
 
 export interface SuggestionListProps {
   rows: AutocompleteResult[];
   showCoverage?: boolean;
+  /** Set while the rows come from this device instead of the server. */
+  offline?: OfflineSearchNoteProps;
   highlightedIndex: number;
   onHighlight: (index: number) => void;
   onSelect: (row: AutocompleteResult) => void;
@@ -47,6 +50,8 @@ interface SearchVisibilityInput {
   query: string;
   rows: readonly AutocompleteResult[];
   fetching: boolean;
+  /** Whether the rows come from this device, which the list then explains even without any. */
+  offline: boolean;
   syntheticResult: AutocompleteResult | null;
   nlpShowCard: boolean;
   nlpPending: boolean;
@@ -60,6 +65,7 @@ export function searchVisibility({
   query,
   rows,
   fetching,
+  offline,
   syntheticResult,
   nlpShowCard,
   nlpPending,
@@ -69,7 +75,11 @@ export function searchVisibility({
   // for a list; the loading skeleton shows instead until real rows arrive.
   const awaitingFirstRows = fetching && rows.every((row) => row.type === "text_search");
   const showSuggestions =
-    focused && ((rows.length > 0 && !awaitingFirstRows) || showNlpCard || nlpPending);
+    focused &&
+    ((rows.length > 0 && !awaitingFirstRows) ||
+      (offline && query.length >= 2) ||
+      showNlpCard ||
+      nlpPending);
   return {
     showNlpCard,
     showSuggestions,
@@ -97,6 +107,7 @@ function SuggestionList({
   nlpParsing,
   fullScreen = false,
   showCoverage,
+  offline,
 }: SuggestionListProps & { fullScreen?: boolean }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
@@ -115,7 +126,11 @@ function SuggestionList({
         </Box>
       )}
       {nlpCard && <NlpSearchCard {...nlpCard} />}
-      {showCoverage && <SearchCoverage query={query} onSelect={onSelect} />}
+      {offline ? (
+        <OfflineSearchNote {...offline} />
+      ) : (
+        showCoverage && <SearchCoverage query={query} onSelect={onSelect} />
+      )}
       <AutocompleteDropdown
         suggestions={rows}
         onSelect={onSelect}

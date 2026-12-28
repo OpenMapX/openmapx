@@ -59,15 +59,6 @@ describe("evidence source honesty", () => {
     },
   );
 
-  it("allows a virtual run to record recovery outcomes it really did observe", () => {
-    const result = validateFeasibilityReport(
-      withReport((value) => {
-        (value.recovery as Report).webViewReload = "pass";
-      }),
-    );
-    expect(result.ok).toBe(true);
-  });
-
   it("requires every hardware observation to be present", () => {
     const result = validateFeasibilityReport(
       withReport((value) => {

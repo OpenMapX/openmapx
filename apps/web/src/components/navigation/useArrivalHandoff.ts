@@ -9,7 +9,6 @@ import {
   honoursRoadAvoidance,
   type LngLat,
   type Route,
-  type TravelMode,
   useCategorySearch,
   useDataSourceSearch,
   useDataSources,
@@ -19,8 +18,9 @@ import {
 import { useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SaveParkingResult, useSaveParking } from "@/components/panels/parking/useSaveParking";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
-import { useStartNavigation } from "@/lib/mobile/useStartNavigation";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
+import { useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
+import { MIN_WALKING_HANDOFF_METERS, PARKING_MODES } from "@/lib/navigation/trip/walkOffer";
 import {
   byDistance,
   MEASURED_PARKING,
@@ -35,10 +35,9 @@ import {
   PARKING_SOURCE_ID,
 } from "./nearbyParking";
 import { getParkingCoords } from "./parkingCoords";
+import { useWalkingOptions, useWalkToDestination } from "./useWalkToDestination";
 
-const PARKING_MODES = new Set<TravelMode>(["driving", "motorcycle"]);
 const SEARCH_RADIUS_METERS = 500;
-const MIN_WALKING_HANDOFF_METERS = 20;
 /** Only sites taking vehicles now: the parking source judges their hours. */
 const OPEN_NOW: Record<string, unknown> = { open_now: true };
 const PARKING_LEG_TIMEOUT_MS = 15_000;
@@ -73,16 +72,6 @@ export interface UseArrivalHandoffResult {
   handleDone: () => void;
 }
 
-interface PlannedGroundRoute {
-  route: Route;
-  alternatives: Route[];
-  provider?: string;
-}
-
-function finalPoint(route: Route | null, waypoints: LngLat[]): LngLat | null {
-  return waypoints.at(-1) ?? route?.geometry.at(-1) ?? null;
-}
-
 export function useArrivalHandoff({
   onClose,
   destinationName = null,
@@ -92,33 +81,18 @@ export function useArrivalHandoff({
   const kind = useNavigationStore((state) => state.kind);
   const mode = useNavigationStore((state) => state.mode);
   const route = useNavigationStore((state) => state.route);
-  const waypoints = useNavigationStore((state) => state.destinationWaypoints);
   const progress = useNavigationStore((state) => state.progress);
-  const storedOptions = useNavigationStore((state) => state.routeOptions);
   const routeProvider = useNavigationStore((state) => state.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
-  const continuationOwnerId = useNavigationStore((s) => s.navigationOwnerId);
-  const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
-  // Native snapshots carry the journey but omit the active route options.
-  const preferences = journey ?? storedOptions;
-  const avoidFerries = !!preferences.avoidFerries;
-  const walkingOptions = useMemo(
-    () => ({
-      avoidHighways: false,
-      avoidTolls: false,
-      avoidFerries,
-      avoidClosures,
-    }),
-    [avoidFerries, avoidClosures],
-  );
+  const walkingOptions = useWalkingOptions(journey);
   const routeOptions = useMemo(
     () => ({
       ...walkingOptions,
-      avoidHighways: honoursRoadAvoidance(mode) && !!preferences.avoidHighways,
-      avoidTolls: honoursRoadAvoidance(mode) && !!preferences.avoidTolls,
+      avoidHighways: honoursRoadAvoidance(mode) && !!journey?.avoidHighways,
+      avoidTolls: honoursRoadAvoidance(mode) && !!journey?.avoidTolls,
     }),
-    [walkingOptions, mode, preferences.avoidHighways, preferences.avoidTolls],
+    [walkingOptions, mode, journey],
   );
   const { completeArrival } = useNavigationMutations();
   const { startGround } = useStartNavigation();
@@ -126,26 +100,21 @@ export function useArrivalHandoff({
 
   const [isParkingSaved, setIsParkingSaved] = useState(false);
   const [selectedParking, setSelectedParking] = useState<CategoryPlace | null>(null);
-  const [walkingPlan, setWalkingPlan] = useState<PlannedGroundRoute | null>(null);
-  const [isWalkingLoading, setIsWalkingLoading] = useState(false);
-  const [isStartingHandoff, setIsStartingHandoff] = useState(false);
-  const walkRequestId = useRef(0);
-  const handoffInFlight = useRef(false);
 
   const isDrivingArrival = kind === "ground" && PARKING_MODES.has(mode);
   const canSaveParking = isDrivingArrival;
   const showParkingOptions = isDrivingArrival && !parkingLeg;
   const destination = journey?.waypoints.at(-1);
   const destinationCoords = useMemo<LngLat | null>(
-    () => (destination ? [destination.lng, destination.lat] : finalPoint(route, waypoints)),
-    [destination, route, waypoints],
+    () => (destination ? [destination.lng, destination.lat] : (route?.geometry.at(-1) ?? null)),
+    [destination, route],
   );
   const resolvedDestinationName = destination?.label || destinationName;
   // Car and replay starts can have a route without a planner draft. Capture its
   // endpoints before replacing the active leg, while the destination is known.
   const handoffJourney = useMemo(() => {
     if (journey) return journey;
-    const origin = waypoints[0] ?? route?.geometry[0];
+    const origin = route?.geometry[0];
     if (!origin || !destinationCoords || !isDrivingArrival) return undefined;
     return (
       encodeJourneyIntent({
@@ -161,7 +130,6 @@ export function useArrivalHandoff({
     );
   }, [
     journey,
-    waypoints,
     route,
     destinationCoords,
     resolvedDestinationName,
@@ -180,7 +148,9 @@ export function useArrivalHandoff({
   );
   // The parking source knows which sites are closed, kept for others or full;
   // the place search stands in while it is not offered or does not answer.
-  const { data: dataSources, isLoading: isSourceListLoading } = useDataSources();
+  const { data: dataSources, isLoading: isSourceListLoading } = useDataSources({
+    enabled: showParkingOptions,
+  });
   const hasParkingSource =
     dataSources?.sources.some((source) => source.id === PARKING_SOURCE_ID) ?? false;
   const parkingSourceSearch = useDataSourceSearch(
@@ -317,66 +287,25 @@ export function useArrivalHandoff({
     walkOrigin !== null &&
     destinationCoords !== null &&
     walkDistance >= MIN_WALKING_HANDOFF_METERS;
-  const walkKey = shouldOfferWalking
-    ? `${walkOrigin[0].toFixed(5)},${walkOrigin[1].toFixed(5)}:${destinationCoords[0].toFixed(5)},${destinationCoords[1].toFixed(5)}`
-    : null;
-
-  // Compute only a useful final walking leg. Ordinary arrival coordinates are
-  // already at the destination, so requesting a zero-length route is noise.
-  useEffect(() => {
-    const origin = walkOrigin;
-    const destination = destinationCoords;
-    if (!walkKey || !origin || !destination) {
-      walkRequestId.current += 1;
-      setWalkingPlan(null);
-      setIsWalkingLoading(false);
-      return;
-    }
-    const requestId = ++walkRequestId.current;
-    let active = true;
-    setWalkingPlan(null);
-    setIsWalkingLoading(true);
-    void fetchDirections({
-      waypoints: [origin, destination],
-      mode: "walking",
-      ...walkingOptions,
-      units,
-      lang: locale,
-    })
-      .then((result) => {
-        if (active && requestId === walkRequestId.current) {
-          const [walkRoute, ...alternatives] = result.routes;
-          setWalkingPlan(
-            walkRoute
-              ? {
-                  route: walkRoute,
-                  alternatives,
-                  ...(result.provider ? { provider: result.provider } : {}),
-                }
-              : null,
-          );
-        }
-      })
-      .catch(() => {
-        if (active && requestId === walkRequestId.current) setWalkingPlan(null);
-      })
-      .finally(() => {
-        if (active && requestId === walkRequestId.current) setIsWalkingLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [destinationCoords, locale, units, walkKey, walkOrigin, walkingOptions]);
+  const { walkingRoute, isWalkingLoading, startWalking, handOff, isStarting } =
+    useWalkToDestination({
+      // Ordinary arrival coordinates are already at the destination, so
+      // requesting a zero-length route is noise.
+      from: shouldOfferWalking ? walkOrigin : null,
+      to: destinationCoords,
+      journey: handoffJourney,
+      completeArrival,
+    });
 
   const handleSaveParking = useCallback(async (): Promise<SaveParkingResult> => {
     try {
-      const result = await saveHere({ source: "arrival" });
+      const result = await saveHere({ source: "arrival", mode });
       if (result === "saved") setIsParkingSaved(true);
       return result;
     } catch {
       return "failed";
     }
-  }, [saveHere]);
+  }, [saveHere, mode]);
 
   const handleSelectParking = useCallback((place: CategoryPlace | null) => {
     setSelectedParking((current) => (current?.id === place?.id ? current : place));
@@ -386,12 +315,9 @@ export function useArrivalHandoff({
   const handleDriveToParking = useCallback(
     async (place: CategoryPlace): Promise<boolean> => {
       const parkingCoords = getParkingCoords(place);
-      if (!currentCoords || !parkingCoords || !destinationCoords || handoffInFlight.current) {
-        return false;
-      }
-      handoffInFlight.current = true;
-      setIsStartingHandoff(true);
-      try {
+      if (!currentCoords || !parkingCoords || !destinationCoords) return false;
+      return handOff(async () => {
+        const { tripSessionId } = useNavigationStore.getState();
         const result = await fetchDirections({
           waypoints: [currentCoords, parkingCoords],
           mode,
@@ -400,12 +326,14 @@ export function useArrivalHandoff({
           ...routeOptions,
         });
         const [parkingRoute, ...alternatives] = result.routes;
-        if (!parkingRoute) return false;
+        // Another trip may have begun while this one's next leg was planned.
+        if (!parkingRoute || useNavigationStore.getState().tripSessionId !== tripSessionId)
+          return false;
         const completed = await completeArrival();
         if (!completed) return false;
         const started = await startGround({
           journey: handoffJourney,
-          continuationOwnerId,
+          continuesTrip: true,
           parkingLeg: true,
           route: parkingRoute,
           alternatives,
@@ -418,18 +346,13 @@ export function useArrivalHandoff({
           units,
         });
         return started.ok;
-      } catch {
-        return false;
-      } finally {
-        handoffInFlight.current = false;
-        setIsStartingHandoff(false);
-      }
+      });
     },
     [
       completeArrival,
-      continuationOwnerId,
       currentCoords,
       destinationCoords,
+      handOff,
       locale,
       mode,
       navigationLocale,
@@ -441,48 +364,6 @@ export function useArrivalHandoff({
     ],
   );
 
-  const handleStartWalking = useCallback(async (): Promise<boolean> => {
-    if (!walkingPlan || !currentCoords || !destinationCoords || handoffInFlight.current) {
-      return false;
-    }
-    handoffInFlight.current = true;
-    setIsStartingHandoff(true);
-    try {
-      const completed = await completeArrival();
-      if (!completed) return false;
-      const started = await startGround({
-        journey: handoffJourney,
-        continuationOwnerId,
-        route: walkingPlan.route,
-        alternatives: walkingPlan.alternatives,
-        mode: "walking",
-        destinationWaypoints: [currentCoords, destinationCoords],
-        routeProvider: walkingPlan.provider,
-        routeSelectionIntent: "userSelected",
-        routeOptions: walkingOptions,
-        locale: navigationLocale,
-        units,
-      });
-      return started.ok;
-    } catch {
-      return false;
-    } finally {
-      handoffInFlight.current = false;
-      setIsStartingHandoff(false);
-    }
-  }, [
-    completeArrival,
-    continuationOwnerId,
-    currentCoords,
-    destinationCoords,
-    handoffJourney,
-    navigationLocale,
-    walkingOptions,
-    startGround,
-    units,
-    walkingPlan,
-  ]);
-
   return {
     destinationName: resolvedDestinationName,
     destinationCoords,
@@ -491,15 +372,15 @@ export function useArrivalHandoff({
     isSavingParking,
     isParkingSaved,
     handleSaveParking,
-    walkingRoute: walkingPlan?.route ?? null,
+    walkingRoute,
     isWalkingLoading,
-    handleStartWalking,
+    handleStartWalking: startWalking,
     nearbyParking,
     isParkingLoading,
     selectedParking,
     handleSelectParking,
     handleDriveToParking,
-    isStartingHandoff,
+    isStartingHandoff: isStarting,
     handleDone: onClose,
   };
 }

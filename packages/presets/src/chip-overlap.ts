@@ -1,5 +1,22 @@
-import { CATEGORY_FILTERS } from "@openmapx/core";
+import { CATEGORY_FILTERS, type CategoryFilter } from "@openmapx/core";
 import { canonicalTagSet } from "./matcher";
+
+/**
+ * The tag-set a chip stands for, or undefined when it lists several kinds of
+ * place. Those that only count for a further tag, such as banks with an ATM,
+ * do not change what the chip is.
+ */
+export function chipTagSet(filters: readonly CategoryFilter[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const [index, { key, value, tags }] of filters.entries()) {
+    if (index > 0 && tags) continue;
+    for (const [k, v] of Object.entries({ [key]: value, ...tags })) {
+      if (k in out && out[k] !== v) return undefined;
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 /**
  * Build the set of canonical tag-set strings used by the chip-bar `CATEGORY_FILTERS`.
@@ -13,18 +30,8 @@ import { canonicalTagSet } from "./matcher";
 export function buildChipOverlapSet(): Set<string> {
   const out = new Set<string>();
   for (const filters of Object.values(CATEGORY_FILTERS)) {
-    const asObj: Record<string, string> = {};
-    let multiValue = false;
-    for (const f of filters) {
-      if (f.key in asObj && asObj[f.key] !== f.value) {
-        multiValue = true;
-        break;
-      }
-      asObj[f.key] = f.value;
-    }
-    if (!multiValue && Object.keys(asObj).length === filters.length) {
-      out.add(canonicalTagSet(asObj));
-    }
+    const tagSet = chipTagSet(filters);
+    if (tagSet) out.add(canonicalTagSet(tagSet));
   }
   return out;
 }

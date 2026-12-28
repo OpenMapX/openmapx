@@ -14,6 +14,7 @@ import {
   PROBE_IMAGE,
   probeFailureDetail,
 } from "../src/commands/check";
+import { type PsLine, serviceRows } from "../src/lib/check-facts";
 
 describe("check deployment-secret preflight", () => {
   it("rejects before invoking Docker", async () => {
@@ -215,7 +216,7 @@ describe("deploymentUserProblems", () => {
         deploymentUserProblems({
           infraDir,
           processUid: owner.uid,
-          composeServices: null,
+          composeServices: {},
           runningUsers: new Map(),
         }),
       ).toEqual([
@@ -230,7 +231,7 @@ describe("deploymentUserProblems", () => {
         deploymentUserProblems({
           infraDir,
           processUid: owner.uid + 1,
-          composeServices: null,
+          composeServices: {},
           runningUsers: new Map(),
         }),
       ).toEqual([]);
@@ -246,7 +247,7 @@ describe("deploymentUserProblems", () => {
         deploymentUserProblems({
           infraDir,
           processUid: owner.uid,
-          composeServices: null,
+          composeServices: {},
           runningUsers: new Map(),
         }),
       ).toEqual([
@@ -312,5 +313,88 @@ describe("deploymentUserProblems", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the rows the check judges", () => {
+  // Compose prints a container's labels as one comma-separated string.
+  const oneOff = "com.docker.compose.service=api,com.docker.compose.oneoff=True";
+  const rows = (
+    listed: PsLine[],
+    selected: Parameters<typeof serviceRows>[1],
+    leased: string[] = [],
+  ) => serviceRows(listed, selected, new Set(leased));
+
+  it("lists the selected services without a running container", () => {
+    expect(
+      rows(
+        [
+          { Service: "api", Name: "api-1", State: "running", Health: "healthy" },
+          { Service: "web", Name: "web-1", State: "exited", ExitCode: 1 },
+        ],
+        { api: {}, web: { restart: "unless-stopped" }, postgis: {} },
+      ),
+    ).toEqual([
+      { Service: "api", Name: "api-1", State: "running", Health: "healthy" },
+      { Service: "web", Name: "web-1", State: "exited", ExitCode: 1 },
+      { Service: "postgis", State: "not created" },
+    ]);
+  });
+
+  it("does not take a one-off container for its service", () => {
+    expect(
+      rows([{ Service: "api", Name: "api-run-1", State: "running", Labels: oneOff }], { api: {} }),
+    ).toEqual([{ Service: "api", State: "not created" }]);
+  });
+
+  it("keeps a running container of a deselected service and drops a stopped one", () => {
+    expect(
+      rows(
+        [
+          { Service: "photon", State: "running" },
+          { Service: "osrm", State: "exited", ExitCode: 0 },
+        ],
+        {},
+      ),
+    ).toEqual([{ Service: "photon", State: "running" }]);
+  });
+
+  it("drops a stopped container left beside its service's running one", () => {
+    expect(
+      rows(
+        [
+          { Service: "api", Name: "old", State: "dead" },
+          { Service: "api", Name: "new", State: "running" },
+        ],
+        { api: {} },
+      ),
+    ).toEqual([{ Service: "api", Name: "new", State: "running" }]);
+  });
+
+  it("says why a service may be stopped", () => {
+    const reasons = rows(
+      [
+        { Service: "motis-staging", State: "exited", ExitCode: 0 },
+        { Service: "redis", State: "exited", ExitCode: 0 },
+        { Service: "import", State: "exited", ExitCode: 0 },
+        { Service: "failed-import", State: "exited", ExitCode: 2 },
+        { Service: "web", State: "exited", ExitCode: 0 },
+      ],
+      {
+        "motis-staging": { restart: "unless-stopped" },
+        redis: { restart: "unless-stopped" },
+        import: { restart: "on-failure" },
+        "failed-import": { restart: "no" },
+        web: { restart: "unless-stopped" },
+      },
+      ["redis"],
+    ).map((row) => [row.Service, row.stoppedReason]);
+    expect(reasons).toEqual([
+      ["motis-staging", "runs only when needed"],
+      ["redis", "an operation holds it"],
+      ["import", "finished"],
+      ["failed-import", undefined],
+      ["web", undefined],
+    ]);
   });
 });

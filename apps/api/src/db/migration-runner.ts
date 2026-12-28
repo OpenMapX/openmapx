@@ -188,7 +188,17 @@ export function startMigrations(options: MigrationRunOptions): MigrationRun {
       );
     }
 
-    await migrate(drizzle(session), { migrationsFolder });
+    await migrate(drizzle(session), { migrationsFolder }).catch((error: unknown) => {
+      // Logs leave out the SQL of a failed query, but a migration holds no one's data.
+      const { query } = error as { query?: unknown };
+      if (typeof query === "string") {
+        log.warn(
+          { migrations: pending, statement: query.trim().slice(0, LOGGED_STATEMENT_LENGTH) },
+          "The database migration ended at this statement",
+        );
+      }
+      throw error;
+    });
     return pending;
   };
 

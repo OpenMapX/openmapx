@@ -142,7 +142,8 @@ export const FORBIDDEN_ANDROID_PERMISSIONS: Record<string, string> = {
   "com.google.android.gms.permission.AD_ID": "There is no advertising identifier and no tracking.",
   "android.permission.QUERY_ALL_PACKAGES": "Broad package visibility is sensitive and unnecessary.",
   "android.permission.READ_EXTERNAL_STORAGE": "The app reads no user files.",
-  "android.permission.WRITE_EXTERNAL_STORAGE": "The app writes no user files.",
+  "android.permission.WRITE_EXTERNAL_STORAGE":
+    "The system's save dialog gives access to the one file the user names.",
   "android.permission.READ_MEDIA_IMAGES": "The app reads no photos.",
   "android.permission.READ_MEDIA_VIDEO": "The app reads no videos.",
   "android.permission.READ_MEDIA_AUDIO": "The app reads no audio files.",

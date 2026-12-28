@@ -13,6 +13,14 @@ const REDIS_KEY_BY_MOTIS_FILENAME = "attribution:byMotisFilename";
 const REDIS_TTL = TTL.STATIC_ARCHIVE;
 const MTIME_POLL_INTERVAL_MS = 60_000;
 
+function deepFreeze(value: unknown): void {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+  for (const child of Object.values(value)) {
+    deepFreeze(child);
+  }
+  Object.freeze(value);
+}
+
 export interface AttributionIndexInitOpts {
   redis?: Redis | null;
   log: Logger;
@@ -31,6 +39,7 @@ export interface AttributionIndexInitOpts {
 export class AttributionIndex {
   private bySourceId: Map<string, ResolvedAttribution> = new Map();
   private byMotisFilename: Map<string, ResolvedAttribution> = new Map();
+  private motisFeedTagsCache: string[] = Object.freeze([] as string[]) as string[];
   private loadedAt = "";
   private motisLicenseMtime = 0;
   private mtimePollHandle: NodeJS.Timeout | null = null;
@@ -76,17 +85,12 @@ export class AttributionIndex {
 
   /**
    * Enumerate every loaded MOTIS feed tag (the `de_DELFI` part of
-   * `de_DELFI.gtfs.zip`). Used by MOTIS-derived providers to extract the
-   * matching feed tag from a `ms:<feed>_<stop>` style id by longest-prefix
-   * match — the same trick `transit-motis/local.ts` used to do with its
-   * internal index.
+   * `de_DELFI.gtfs.zip`). Cached and frozen on reload so MOTIS attribution
+   * walks can key a prefix-lookup Set off the returned array reference without
+   * rebuilding or sorting per request.
    */
   listMotisFeedTags(): string[] {
-    const tags: string[] = [];
-    for (const v of this.bySourceId.values()) {
-      if (v.source === "motis-license") tags.push(v.sourceId);
-    }
-    return tags;
+    return this.motisFeedTagsCache;
   }
 
   /**
@@ -153,6 +157,14 @@ export class AttributionIndex {
     });
     this.bySourceId = result.bySourceId;
     this.byMotisFilename = result.byMotisFilename;
+    const motisFeedTags: string[] = [];
+    for (const v of this.bySourceId.values()) {
+      if (v.source === "motis-license") {
+        motisFeedTags.push(v.sourceId);
+        deepFreeze(v);
+      }
+    }
+    this.motisFeedTagsCache = Object.freeze(motisFeedTags) as string[];
     this.loadedAt = result.loadedAt;
     this.motisLicenseMtime = result.motisLicenseMtime ?? 0;
 

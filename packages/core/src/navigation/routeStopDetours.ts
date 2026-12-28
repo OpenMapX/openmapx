@@ -48,12 +48,12 @@ export function routeStopAccess(candidate: RouteStopCandidate): RouteStopDetour[
 export function remainingRouteStopWaypoints(
   positions: readonly RouteStopWaypointPosition[],
   from: LngLat,
-  alongMeters: number,
+  visitedMeters: number,
 ): LngLat[] {
   return [
     from,
     ...positions
-      .filter((wp) => wp.final || wp.alongMeters > alongMeters)
+      .filter((wp) => wp.final || wp.alongMeters > visitedMeters)
       .map((wp) => wp.coordinates),
   ];
 }

@@ -1,5 +1,5 @@
-import { beforeFirst, useSettingsStore } from "@openmapx/core";
-import { useCallback, useEffect, useState } from "react";
+import { beforeFirst } from "@openmapx/core";
+import { useEffect, useState } from "react";
 import { shellFeatureBoundary } from "../mobile/mobileShellEnvironment";
 import { hasCapability } from "../platformCapabilities";
 
@@ -71,8 +71,21 @@ export function useAvailableVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-/** Speak `text` once, interrupting any in-flight prompt. No-op when unsupported. */
-export function speakOnce(text: string, locale: string, preferredName?: string | null): void {
+export interface SpeakOptions {
+  /**
+   * Let the prompt being spoken finish first. For news about the trip: it must
+   * not cost the rider the instruction to board or get off.
+   */
+  wait?: boolean;
+}
+
+/** Speak `text` once, interrupting any in-flight prompt unless told to wait. No-op when unsupported. */
+export function speakOnce(
+  text: string,
+  locale: string,
+  preferredName?: string | null,
+  { wait = false }: SpeakOptions = {},
+): void {
   if (!shellFeatureBoundary().browserSpeech) return;
   if (!hasCapability("speech")) return;
   ensureVoices();
@@ -82,8 +95,15 @@ export function speakOnce(text: string, locale: string, preferredName?: string |
   if (voice) u.voice = voice;
   // Cancel any in-flight prompt so a fresh cue interrupts a stale one rather than
   // queueing behind it (queued prompts otherwise play late and pile up).
-  window.speechSynthesis.cancel();
+  if (!wait) window.speechSynthesis.cancel();
   window.speechSynthesis.speak(u);
+}
+
+/** Cuts off the prompt being spoken. */
+export function stopSpeaking(): void {
+  if (shellFeatureBoundary().browserSpeech && hasCapability("speech")) {
+    window.speechSynthesis.cancel();
+  }
 }
 
 /**
@@ -106,10 +126,4 @@ export function primeSpeechSynthesis(): void {
   } catch {
     /* priming is best-effort */
   }
-}
-
-/** Returns a `speak(text)` function backed by SpeechSynthesis (locale- and voice-aware). */
-export function useNavigationVoice(locale: string): (text: string) => void {
-  const voiceName = useSettingsStore((s) => s.voiceName);
-  return useCallback((text: string) => speakOnce(text, locale, voiceName), [locale, voiceName]);
 }

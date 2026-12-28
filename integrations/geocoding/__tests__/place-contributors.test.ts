@@ -37,15 +37,25 @@ it("preserves the proven underlying OSM receipt when a detail lookup produces a 
   expect(place.phone).toBe("+49");
 });
 
-it("captures the OSM supplier with the acquired boundary and bounding box", async () => {
+it("credits the entire OSM boundary and includes remote islands in its geographic box", async () => {
   const boundary = {
-    type: "Polygon",
+    type: "MultiPolygon",
     coordinates: [
       [
-        [6, 50],
-        [7, 50],
-        [7, 51],
-        [6, 50],
+        [
+          [6, 50],
+          [7, 50],
+          [7, 51],
+          [6, 50],
+        ],
+      ],
+      [
+        [
+          [-68, 12],
+          [-67.9, 12],
+          [-68, 12.1],
+          [-68, 12],
+        ],
       ],
     ],
   };
@@ -67,7 +77,7 @@ it("captures the OSM supplier with the acquired boundary and bounding box", asyn
   const result = await fetchOsmBoundary({ ids: { osm: "relation/42" } });
   expect(result).toMatchObject({
     boundary,
-    boundingBox: [6, 50, 7, 51],
+    boundingBox: [-68, 12, 7, 51],
     contributors: [OPENSTREETMAP_ATTRIBUTION],
   });
   expect(result?.contributors?.[0]).not.toBe(OPENSTREETMAP_ATTRIBUTION);

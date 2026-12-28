@@ -1,6 +1,7 @@
 import z from "zod/v4";
 import { httpErrorSchema, json } from "../../../services/data-manager/contracts/common";
 import { authenticationRetryAfterHeadersSchema } from "../../../services/data-manager/contracts/headers";
+import { mobileProtocolUnsupportedSchema } from "../native-client/schemas";
 import type { ApiOperation } from "../operation";
 import * as s from "./schemas";
 
@@ -30,6 +31,40 @@ export const sharingOperations = {
     auth: "public",
     request: { params: s.sharingTokenParamsSchema },
     responses: { ...errors, 200: json(s.sharingPublicSchema, s.sharingPublicHeadersSchema) },
+  },
+  shareTrip: {
+    method: "POST",
+    path: "/api/shares/trips",
+    auth: "session",
+    responses: {
+      ...errors,
+      201: json(s.sharingTripCreatedSchema, s.sharingOwnerHeadersSchema),
+      503: json(httpErrorSchema),
+    },
+  },
+  stopSharingTrip: {
+    method: "DELETE",
+    path: "/api/shares/trips/:token",
+    auth: "session",
+    request: { params: s.sharingTokenParamsSchema },
+    responses: {
+      ...errors,
+      200: json(s.sharingOkSchema, s.sharingOwnerHeadersSchema),
+      503: json(httpErrorSchema),
+    },
+  },
+  /** The publish key is the permission, so the travelling device needs no account here. */
+  recordTripProgress: {
+    method: "POST",
+    path: "/api/shares/trips/progress",
+    auth: "public",
+    request: { body: s.sharingTripProgressSchema },
+    responses: {
+      ...errors,
+      200: json(s.sharingOkSchema, s.sharingPublicHeadersSchema),
+      426: json(mobileProtocolUnsupportedSchema),
+      503: json(httpErrorSchema),
+    },
   },
   listOwnerShares: {
     method: "GET",

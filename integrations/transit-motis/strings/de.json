@@ -4,12 +4,12 @@
   "dataSources": {
     "transitous": {
       "purpose": "Globale Nahverkehrsdaten — Haltestellen, Abfahrten, Reiseplanung mit Tarifen, Live-Fahrzeug-Radar, Fahrtverfolgung",
-      "dataSent": "Haltestellen-ID, Zeitfenster, Suchbegriff, Start- und Zielkoordinaten, Abfahrts-/Ankunftszeit, Kartenausschnitt für Haltestellen und Fahrzeugpositionen, Fahrt-ID, Anwendungsversion und Kontakt des Instanzbetreibers",
+      "dataSent": "Suchtext, Haltestellen- und Fahrt-IDs, Kartenausschnitt, Start- und Zielkoordinaten, Zeiten und gewählte Optionen wie Rollstuhlnutzung, Fahrradmitnahme und Verkehrsmittel. Für eine bestimmte Verbindung sendet OpenMapX die Abschnitte in Fahrtreihenfolge mit Haltestellenkoordinaten und Fahrplanzeiten. Transitous erhält auch die App-Version und die Kontaktdaten des Betreibers.",
       "dataReceived": "Haltestellen mit Verkehrsmitteln, Abfahrten/Ankünfte mit Verspätungen/Ausfällen/Gleisen, Reiserouten mit Tarifen und Abschnittsgeometrie, Fahrzeugpositionen"
     },
     "motis": {
       "purpose": "Selbst gehostete Nahverkehrsdaten — gleiche Funktionen wie Transitous, Abdeckung abhängig von geladenen GTFS-/OSM-Daten",
-      "dataSent": "Haltestellen-ID, Zeitfenster, Suchbegriff, Start- und Zielkoordinaten, Abfahrts-/Ankunftszeit, Kartenausschnitt für Haltestellen und Fahrzeugpositionen, Fahrt-ID",
+      "dataSent": "Suchtext, Haltestellen- und Fahrt-IDs, Kartenausschnitt, Start- und Zielkoordinaten, Zeiten und gewählte Optionen wie Rollstuhlnutzung, Fahrradmitnahme und Verkehrsmittel. Für eine bestimmte Verbindung sendet OpenMapX die Abschnitte in Fahrtreihenfolge mit Haltestellenkoordinaten und Fahrplanzeiten.",
       "dataReceived": "Gleiche Datenstruktur wie Transitous"
     }
   }

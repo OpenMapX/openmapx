@@ -5,7 +5,7 @@ import { RollingStreamBudget, type RollingStreamBudgetLease } from "@openmapx/co
 import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
-import { redis } from "../redis.js";
+import { controlRedis as redis } from "../redis-control.js";
 import {
   deriveOfflinePackagePrincipal,
   OFFLINE_PACKAGE_PRINCIPAL_KEY_FILE_DEFAULT,

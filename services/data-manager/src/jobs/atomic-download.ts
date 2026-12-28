@@ -1,4 +1,5 @@
-import { existsSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { execa } from "execa";
 import { dataWorkerSignal, publishDataChange } from "./execution/worker-scope.js";
 
@@ -13,6 +14,8 @@ export interface CurlAtomicOptions {
    * bytes. Used to stream progress back to the client.
    */
   onProgress?: (bytesDownloaded: number, totalBytes?: number) => void;
+  /** Refuse or stop a download that would leave less free space than this many bytes. */
+  reserveBytes?: number;
   /** Validate the completed sibling temp file before it can replace the target. */
   beforePublish?: (tempPath: string) => Promise<void>;
   /**
@@ -41,6 +44,19 @@ export const CURL_STALL_ARGS = [
   "300",
 ] as const;
 
+/** curl's exit code when a file is larger than `--max-filesize`. */
+const CURL_FILE_TOO_LARGE = 63;
+
+/** Room for the page of a redirect, or curl would not get to a file that has not changed. */
+const REDIRECT_PAGE_BYTES = 1024 ** 2;
+
+const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+
+function freeBytes(directory: string): number {
+  const { bavail, bsize } = statfsSync(directory);
+  return bavail * bsize;
+}
+
 /**
  * Download `url` to `targetPath` atomically: streams to a sibling `.tmp.<rand>`
  * file, then renames into place on success. On failure (curl non-zero exit,
@@ -61,36 +77,54 @@ export async function curlAtomicWithResult(
 ): Promise<CurlAtomicResult> {
   opts = { ...opts, signal: dataWorkerSignal(opts.signal) };
   opts.signal?.throwIfAborted();
-  const rand = Math.random().toString(36).slice(2, 10);
+  const rand = Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const tmpPath = `${targetPath}.tmp.${rand}`;
-
-  // Probe the total content length up-front so the CLI can render a real
-  // percentage. Best-effort; failures are fine — the CLI will just show
-  // bytes-downloaded without a total.
-  let totalBytes: number | undefined;
-  if (opts.onProgress) {
-    try {
-      const head = await execa("curl", ["-sIL", url], {
-        timeout: 15_000,
-        cancelSignal: opts.signal,
-      });
-      const match = head.stdout.match(/^\s*content-length:\s*(\d+)/im);
-      if (match?.[1]) totalBytes = Number(match[1]);
-    } catch {
-      // ignore — totalBytes stays undefined
-    }
-  }
-  opts.signal?.throwIfAborted();
 
   // Skip the download entirely if the upstream resource hasn't changed since
   // we last fetched it. `curl -R` gives the file the upstream time and
   // `curl -z <file>` sends it back as `If-Modified-Since`. On 304 curl exits 0
   // with no output.
-  const args = ["-fSLR", ...CURL_STALL_ARGS, "-o", tmpPath];
-  if (opts.onlyIfNewer !== false && existsSync(targetPath)) {
-    args.push("-z", targetPath);
+  const condition = opts.onlyIfNewer !== false && existsSync(targetPath) ? ["-z", targetPath] : [];
+
+  // Probe the total content length up-front so the CLI can render a real
+  // percentage and a file that does not fit is not started. Best-effort;
+  // failures are fine — the CLI will just show bytes-downloaded without a total.
+  let totalBytes: number | undefined;
+  let unchanged = false;
+  if (opts.onProgress || opts.reserveBytes !== undefined) {
+    try {
+      const head = await execa("curl", ["-sIL", ...condition, url], {
+        timeout: 15_000,
+        cancelSignal: opts.signal,
+      });
+      // Every redirect prints its own headers first and can state a length. So
+      // can a 304, although nothing is downloaded then.
+      const answer = head.stdout
+        .trim()
+        .split(/\r?\n\r?\n/)
+        .at(-1);
+      unchanged = /^HTTP\/\S+ 304\b/.test(answer ?? "");
+      const length =
+        answer?.match(/^HTTP\/\S+ 200\b/) && answer.match(/^content-length:\s*(\d+)/im)?.[1];
+      if (length) totalBytes = Number(length);
+    } catch {
+      // ignore — totalBytes stays undefined
+    }
   }
-  args.push(url);
+  opts.signal?.throwIfAborted();
+  const { reserveBytes } = opts;
+  const limit: string[] = [];
+  if (reserveBytes !== undefined) {
+    const free = freeBytes(dirname(targetPath));
+    const room = Math.floor(free - reserveBytes);
+    if (!unchanged && room < (totalBytes || 1))
+      throw new Error(
+        `Insufficient disk for ${basename(targetPath)}: ${gib(free)} free, ${totalBytes === undefined ? "an unknown amount" : gib(totalBytes)} to download plus a reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
+      );
+    limit.push("--max-filesize", String(unchanged ? Math.max(REDIRECT_PAGE_BYTES, room) : room));
+  }
+
+  const args = ["-fSLR", ...CURL_STALL_ARGS, ...limit, "-o", tmpPath, ...condition, url];
 
   // Inventory rejects group/world-writable data. Reserve the file before curl
   // writes it so even umask 002 is safe, while respecting stricter masks.
@@ -102,16 +136,28 @@ export async function curlAtomicWithResult(
     cancelSignal: opts.signal,
     forceKillAfterDelay: 5000,
   });
-  const poll = opts.onProgress
-    ? setInterval(() => {
-        try {
-          const size = statSync(tmpPath).size;
-          opts.onProgress?.(size, totalBytes);
-        } catch {
-          // tmp file not created yet
-        }
-      }, 1000)
-    : null;
+  // curl stops at its limit. Others write to this disk too.
+  let spaceError: Error | undefined;
+  const checkSpace = (tooLarge = false): void => {
+    const free = freeBytes(dirname(targetPath));
+    if (reserveBytes !== undefined && (tooLarge || free < reserveBytes))
+      spaceError = new Error(
+        `Discarded the download of ${basename(targetPath)}: with ${gib(free)} free, it does not leave the reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
+      );
+  };
+  const poll =
+    opts.onProgress || reserveBytes !== undefined
+      ? setInterval(() => {
+          try {
+            const size = statSync(tmpPath).size;
+            opts.onProgress?.(size, totalBytes);
+            if (size > 0) checkSpace();
+            if (spaceError) child.kill();
+          } catch {
+            // tmp file not created yet
+          }
+        }, 1000)
+      : null;
 
   try {
     await child;
@@ -133,6 +179,8 @@ export async function curlAtomicWithResult(
       }
       return { published: false };
     }
+    checkSpace();
+    if (spaceError) throw spaceError;
     // One final update so the client sees 100%.
     if (opts.onProgress) {
       try {
@@ -165,6 +213,8 @@ export async function curlAtomicWithResult(
     return { published: true };
   } catch (err) {
     if (poll) clearInterval(poll);
+    if (!spaceError && (err as { exitCode?: number }).exitCode === CURL_FILE_TOO_LARGE)
+      checkSpace(true);
     if (existsSync(tmpPath)) {
       try {
         unlinkSync(tmpPath);
@@ -172,6 +222,6 @@ export async function curlAtomicWithResult(
         // best effort
       }
     }
-    throw err;
+    throw spaceError ?? err;
   }
 }

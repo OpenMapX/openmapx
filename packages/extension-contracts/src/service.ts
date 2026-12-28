@@ -762,3 +762,16 @@ export {
   RESERVED_NETWORK_NAME_PREFIX,
 } from "./service-policy";
 export * from "./service-types";
+
+/**
+ * Why a host refuses the image of a valid community service, or null. Not part
+ * of `validateServiceManifest`: a digest exists only once the image is published.
+ */
+export function serviceImagePinProblem(manifest: {
+  id: string;
+  container: { digest?: string };
+}): string | null {
+  return manifest.container.digest
+    ? null
+    : `Service "${manifest.id}" must pin its container image by sha256 digest in container.digest`;
+}

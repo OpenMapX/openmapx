@@ -23,7 +23,9 @@ import { fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
 import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
 import type { Command } from "commander";
+import { execa } from "execa";
 import kleur from "kleur";
+import { z } from "zod";
 import {
   assertRecoveryKitMatches,
   assertValidBackupName,
@@ -39,6 +41,7 @@ import {
   type HostUpdateBackupDatabaseState,
   isHostUpdateId,
   isValidBackupName,
+  listReadyServices,
   listRunningServices,
   manifestTotalBytes,
   preUpdateBackupUpdateId,
@@ -49,6 +52,7 @@ import {
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
+  stoppedDatabases,
 } from "../lib/backup-common";
 import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
@@ -121,6 +125,41 @@ interface DiscoverOptions {
   serviceIds?: string[];
 }
 
+/** The volumes a service flags for backup, or null when it flags none. */
+function backupableService(manifest: coreServices.ServiceManifest): BackupableService | null {
+  const backupVolumes = (manifest.volumes ?? []).filter((v) => v.backup === true);
+  if (backupVolumes.length === 0) return null;
+  const env = manifest.container.environment ?? {};
+  const missingMode = backupVolumes.find((volume) => volume.backupMode === undefined);
+  if (missingMode) {
+    throw new Error(
+      `Service "${manifest.id}" backup volume "${missingMode.name}" must declare backupMode`,
+    );
+  }
+  const modes = backupVolumes.map((volume) => volume.backupMode as BackupVolumeMode);
+  const postgresUser = env.POSTGRES_USER;
+  const postgresDb = env.POSTGRES_DB;
+  if (
+    modes.includes("pg_dump") &&
+    (!isSafePostgresIdentifier(postgresUser) || !isSafePostgresIdentifier(postgresDb))
+  ) {
+    throw new Error(
+      `Service "${manifest.id}" declares pg_dump backup data without safe literal POSTGRES_USER and POSTGRES_DB values`,
+    );
+  }
+  return {
+    id: manifest.id,
+    version: manifest.version,
+    postgresUser,
+    postgresDb,
+    volumes: backupVolumes.map((v) => ({
+      serviceId: manifest.id,
+      volumeName: v.name,
+      mode: v.backupMode as BackupVolumeMode,
+    })),
+  };
+}
+
 export async function discoverBackupableServices(
   opts: DiscoverOptions = {},
 ): Promise<BackupableService[]> {
@@ -128,45 +167,11 @@ export async function discoverBackupableServices(
   const registry = new ServiceRegistry({ rootDir: paths.root });
   await registry.load();
   applyServiceSelection(registry, { rootDir: paths.root });
-  const enabled = registry.enabled();
   const wanted = opts.serviceIds ? new Set(opts.serviceIds) : null;
-
-  const out: BackupableService[] = [];
-  for (const svc of enabled) {
-    if (wanted && !wanted.has(svc.manifest.id)) continue;
-    const backupVolumes = (svc.manifest.volumes ?? []).filter((v) => v.backup === true);
-    if (backupVolumes.length === 0) continue;
-    const env = svc.manifest.container.environment ?? {};
-    const missingMode = backupVolumes.find((volume) => volume.backupMode === undefined);
-    if (missingMode) {
-      throw new Error(
-        `Service "${svc.manifest.id}" backup volume "${missingMode.name}" must declare backupMode`,
-      );
-    }
-    const modes = backupVolumes.map((volume) => volume.backupMode as BackupVolumeMode);
-    const postgresUser = env.POSTGRES_USER;
-    const postgresDb = env.POSTGRES_DB;
-    if (
-      modes.includes("pg_dump") &&
-      (!isSafePostgresIdentifier(postgresUser) || !isSafePostgresIdentifier(postgresDb))
-    ) {
-      throw new Error(
-        `Service "${svc.manifest.id}" declares pg_dump backup data without safe literal POSTGRES_USER and POSTGRES_DB values`,
-      );
-    }
-    out.push({
-      id: svc.manifest.id,
-      version: svc.manifest.version,
-      postgresUser,
-      postgresDb,
-      volumes: backupVolumes.map((v) => ({
-        serviceId: svc.manifest.id,
-        volumeName: v.name,
-        mode: v.backupMode as BackupVolumeMode,
-      })),
-    });
-  }
-  return out;
+  return registry
+    .enabled()
+    .filter(({ manifest }) => !wanted || wanted.has(manifest.id))
+    .flatMap(({ manifest }) => backupableService(manifest) ?? []);
 }
 
 /**
@@ -320,7 +325,7 @@ export async function assertBackupPreflight(input: {
   });
   if (level === "critical")
     throw new BackupPreflightError(
-      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed`,
+      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed. Run openmapx backup prune to delete expired backups, or free space elsewhere`,
     );
 }
 
@@ -329,6 +334,10 @@ export interface CreateBackupOptions {
   name?: string;
   serviceIds?: string[];
   labels?: Record<string, string>;
+  /** The age limit in days, when the caller has read it already. */
+  retentionDays?: number;
+  /** False when the caller deletes expired backups itself right after. */
+  prune?: boolean;
   /** Tests only: how long to wait for a busy service, and how often to look. */
   leaseWaitMs?: number;
   leasePollMs?: number;
@@ -343,8 +352,11 @@ export interface CreateBackupOptions {
    * line option sets it.
    */
   hostUpdateId?: string;
-  /** A host extension update already leases all the archive targets. */
-  underExtensionLease?: boolean;
+  /**
+   * Internal, for a host extension update alone: the extension's services to
+   * archive besides `serviceIds`. That update already leases them.
+   */
+  extensionServices?: BackupableService[];
 }
 
 /** The update a host update's pre-update backup is taken for, and the lease it runs under. */
@@ -463,9 +475,9 @@ function plannedComponents(
 }
 
 /**
- * Writes a new backup and prunes expired ones. The caller holds the store
- * lock, which makes the room check and the closing prune safe against every
- * other backup operation.
+ * Writes a new backup and, unless told not to, prunes expired ones. The caller
+ * holds the store lock, which makes the room check and the closing prune safe
+ * against every other backup operation.
  */
 export async function createBackup(opts: CreateBackupOptions = {}): Promise<CreateBackupResult> {
   const name = opts.name ?? defaultBackupName();
@@ -479,11 +491,11 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const infraDir = repoPaths(opts.rootDir).infraDir;
   const refusal = openUpdateRefusal(infraDir, "backup create");
   if (refusal) throw new BackupPreflightError(refusal);
-  if (!hostUpdate && !opts.underExtensionLease && !(await recoverBackupUnderLock(infraDir)))
+  if (!hostUpdate && !opts.extensionServices && !(await recoverBackupUnderLock(infraDir)))
     throw new BackupPreflightError("Cannot recover the interrupted backup during maintenance");
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
-  const retentionDays = backupRetentionDays(infraDir);
+  const retentionDays = opts.retentionDays ?? backupRetentionDays(infraDir);
 
   const backupDir = resolveBackupDir(opts.rootDir, name);
 
@@ -505,6 +517,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       }
     }
   }
+  targets.push(...(opts.extensionServices ?? []));
   if (targets.length === 0) {
     throw new Error(
       "No services with backup-enabled volumes were found (none have volumes[].backup = true).",
@@ -512,6 +525,11 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 
   const ctx = ctxFromRepo(opts.rootDir);
+  const stopped = stoppedDatabases(targets, await listReadyServices(ctx));
+  if (stopped.length > 0)
+    throw new BackupPreflightError(
+      `Not running: ${stopped.join(", ")}. A backup dumps these databases while they run. Start them with openmapx services start ${stopped.join(" ")}, then try again`,
+    );
 
   // Resolve docker-side volume names up-front so a missing compose file fails
   // before we mutate anything.
@@ -752,7 +770,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         try {
           const running = await listRunningServices(ctx);
           assertForward();
-          if (!opts.underExtensionLease) recordBackupService(infraDir, name, svc.id, running);
+          if (!opts.extensionServices) recordBackupService(infraDir, name, svc.id, running);
           if (running.has(svc.id)) {
             log.dim(`  stopping ${svc.id}…`);
             // A refused/lost stop acknowledgement may still have stopped it.
@@ -813,7 +831,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         }
         if (failure) throw failure.error;
       };
-      if (opts.underExtensionLease) {
+      if (opts.extensionServices) {
         if (!currentHostLease()?.targets.includes(svc.id))
           throw new BackupPreflightError("Missing extension backup lease");
         await archiveService();
@@ -890,17 +908,19 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
     );
 
-    try {
-      const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
-      if (pruned.deleted.length > 0) {
-        log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
+    if (opts.prune !== false) {
+      try {
+        const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
+        if (pruned.deleted.length > 0) {
+          log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
+        }
+        for (const problem of pruned.problems)
+          log.warn(`Backup created but the retention prune left ${problem}`);
+      } catch (error) {
+        // The completed backup remains valid. The next backup, the host timer or
+        // `openmapx backup prune` tries again.
+        log.warn(`Backup created but retention prune failed: ${(error as Error).message}`);
       }
-      for (const problem of pruned.problems)
-        log.warn(`Backup created but the retention prune left ${problem}`);
-    } catch (error) {
-      // The completed backup remains valid; the scheduled operations-agent
-      // prune will retry instead of rolling back the new backup.
-      log.warn(`Backup created but retention prune failed: ${(error as Error).message}`);
     }
 
     return { name, directory: backupDir, manifest };
@@ -916,28 +936,130 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 }
 
-/** The enabled services of the extension that flag a volume for backup, in registry order. */
-export function extensionBackupServiceIds(
-  enabled: ReadonlyArray<{
-    manifest: { id: string; volumes?: ReadonlyArray<{ backup?: boolean }> };
-    extension?: { id: string };
-  }>,
-  extensionId: string,
-): string[] {
-  return enabled
-    .filter(
-      (service) =>
-        service.extension?.id === extensionId &&
-        (service.manifest.volumes ?? []).some((volume) => volume.backup === true),
-    )
-    .map((service) => service.manifest.id);
+const retiredServiceSchema = z.object({
+  version: z.string(),
+  volumes: z.array(z.object({ name: z.string(), backup: z.boolean().optional() })).default([]),
+});
+
+/** An installed service with the volumes it flags for backup, and the names of all it mounts. */
+interface InstalledService {
+  service: BackupableService;
+  mounts: string[];
 }
 
-export function extensionBackupOptions(extensionId: string, ids: string[], rootDir?: string) {
+function installedService(manifest: coreServices.ServiceManifest): InstalledService {
+  const { id, version, volumes = [] } = manifest;
+  return {
+    service: backupableService(manifest) ?? { id, version, volumes: [] },
+    mounts: volumes.map(({ name }) => name),
+  };
+}
+
+/** As `installedService`, for a service this release cannot run. Its volumes can only be copied. */
+function retiredService(service: coreServices.RetiredService): InstalledService {
+  const { data } = retiredServiceSchema.safeParse(service);
+  if (!data)
+    throw new BackupPreflightError(
+      `Cannot read which volumes of service "${service.id}" need a backup`,
+    );
+  return {
+    service: {
+      id: service.id,
+      version: data.version,
+      volumes: data.volumes
+        .filter((volume) => volume.backup)
+        .map((volume) => ({ serviceId: service.id, volumeName: volume.name, mode: "tar" })),
+    },
+    mounts: data.volumes.map(({ name }) => name),
+  };
+}
+
+/**
+ * The extension's volumes that its services flag for backup and that exist on
+ * this host. Other backups follow the service selection. An update can start
+ * a service that was off, on the volume it left, so this also covers services
+ * that are not selected or that this release cannot run, and the volumes that
+ * the `incoming` manifests flag and that exist already.
+ */
+async function extensionBackupServices(
+  { manifest, repositories }: coreServices.ExtensionDecision,
+  registry: InstanceType<typeof ServiceRegistry>,
+  incoming: readonly coreServices.ServiceManifest[],
+  running: ReadonlySet<string>,
+): Promise<BackupableService[]> {
+  const installed = registry
+    .list()
+    .filter((service) => service.extension?.id === manifest.id)
+    .map((service) => installedService(service.manifest));
+  const { community } = coreServices.hostStatePaths(repoPaths().infraDir);
+  for (const repository of Object.keys(repositories)) {
+    const record = coreServices.readCommunityRepositoryRecord(community, repository);
+    if (!record) throw new Error(`Missing record of repository ${repository}`);
+    try {
+      coreServices.verifyRecordedRepository(join(community, repository), record);
+    } catch (error) {
+      if (!(error instanceof coreServices.RecordedRepositoryIncompatible)) throw error;
+      installed.push(...error.inventory.map(retiredService));
+    }
+  }
+  const updated = incoming.flatMap((next) => backupableService(next) ?? []);
+  const targets = installed.map(({ service }) => service);
+  if (![...targets, ...updated].some(({ volumes }) => volumes.length > 0)) return [];
+  const names = await resolveVolumeNames(ctxFromRepo(), [
+    ...installed.flatMap(({ mounts }) => mounts),
+    ...updated.flatMap((service) => service.volumes.map((v) => v.volumeName)),
+  ]);
+  const nameOf = (volumeName: string) => names.get(volumeName) ?? volumeName;
+  // Mounting a volume that does not exist would create it.
+  const { stdout } = await execa(
+    "docker",
+    ["volume", "ls", "--format", "{{.Name}}"],
+    cliProcessOptions(),
+  );
+  const existing = new Set(stdout.split("\n"));
+  const covered = new Set(
+    targets.flatMap((service) => service.volumes.map((v) => nameOf(v.volumeName))),
+  );
+  for (const service of updated) {
+    for (const volume of service.volumes) {
+      const name = nameOf(volume.volumeName);
+      if (!existing.has(name) || covered.has(name)) continue;
+      covered.add(name);
+      // The backup stops the service it copies a volume for, so that has to be the installed one
+      // that may write to it. There is one at most: rendering refuses a volume two services declare.
+      const user = installed.find(({ mounts }) => mounts.some((mount) => nameOf(mount) === name));
+      const owner = user?.service ?? targets.find(({ id }) => id === service.id);
+      // Which database runs now is only known from the installed manifests, so copy the files.
+      const copied = { ...volume, serviceId: owner?.id ?? service.id, mode: "tar" as const };
+      if (owner) owner.volumes.push(copied);
+      else targets.push({ ...service, volumes: [copied] });
+    }
+  }
+  return targets
+    .map((service) => ({
+      ...service,
+      volumes: service.volumes
+        .filter((volume) => {
+          const name = nameOf(volume.volumeName);
+          if (!existing.has(name)) log.info(`${service.id} has no volume ${name} to back up`);
+          return existing.has(name);
+        })
+        // Only a running database can be dumped. The files of a stopped one are at rest.
+        .map((volume) => (running.has(service.id) ? volume : { ...volume, mode: "tar" as const })),
+    }))
+    .filter((service) => service.volumes.length > 0);
+}
+
+export function extensionBackupOptions(
+  extensionId: string,
+  extensionServices: BackupableService[],
+  rootDir?: string,
+) {
   return {
     ...(rootDir === undefined ? {} : { rootDir }),
     name: `pre-extension-update-${extensionId}-${defaultBackupName()}`,
-    serviceIds: [CORE_SERVICE_ID.postgis, ...ids],
+    serviceIds: [CORE_SERVICE_ID.postgis],
+    extensionServices,
     labels: {
       [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
       [coreServices.BACKUP_RESERVED_LABELS.extension]: extensionId,
@@ -949,28 +1071,26 @@ export function extensionBackupOptions(extensionId: string, ids: string[], rootD
 export async function prepareExtensionBackup(
   record: coreServices.ExtensionRecord,
   registry: InstanceType<typeof ServiceRegistry>,
+  incoming: readonly coreServices.ServiceManifest[],
   publishIntent?: () => Promise<void>,
 ) {
-  const { pending, id } = record;
-  if (pending?.action !== "update" || pending.phase !== "prepared" || pending.backup)
+  const { pending, previous, id } = record;
+  if (pending?.action !== "update" || pending.phase !== "prepared" || pending.backup || !previous)
     throw new Error("Expected a fresh update");
-  const services = extensionBackupServiceIds(registry.enabled(), id);
-  const options = extensionBackupOptions(id, services);
+  const running = await listRunningServices(ctxFromRepo());
+  const targets = await extensionBackupServices(previous, registry, incoming, running);
+  const services = targets.map((service) => service.id);
+  const options = extensionBackupOptions(id, targets);
   const held = currentHostLease();
-  if (!held || !options.serviceIds.every((service) => held.targets.includes(service)))
+  if (!held || ![...options.serviceIds, ...services].every((s) => held.targets.includes(s)))
     throw new BackupPreflightError("Missing extension backup lease");
   const { infraDir } = repoPaths();
-  const intent = backupIntent(
-    options.name,
-    services,
-    await listRunningServices(ctxFromRepo()),
-    held.targets,
-  );
+  const intent = backupIntent(options.name, services, running, held.targets);
   pending.runningBefore = intent.runningBefore;
   pending.backup = intent.backup;
   if (publishIntent) await publishIntent();
   else coreServices.writeExtensionRecord(infraDir, record);
-  await createBackup({ ...options, underExtensionLease: true });
+  await createBackup(options);
   pending.backup.complete = true;
   coreServices.writeExtensionRecord(infraDir, record);
 }
@@ -1214,6 +1334,8 @@ export function formatBackupsTable(listing: BackupInventoryListing): string {
 export interface PruneExpiredBackupsOptions {
   rootDir?: string;
   retentionDays: number;
+  /** Backups an off-host copy reads, left as they are until a later prune. */
+  reading?: readonly (string | null)[];
   now?: Date;
   onWarning?: (message: string) => void;
 }
@@ -1277,7 +1399,10 @@ export async function pruneExpiredBackups(
   const backupsRoot = join(infraDir, "backups");
   if (existsSync(backupsRoot)) {
     failures.push(...removeImportLeftovers(backupsRoot));
-    failures.push(...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays).skipped);
+    failures.push(
+      ...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays, opts.reading)
+        .skipped,
+    );
     const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
     for (const name of plan.corruptBackups)
       opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
@@ -1287,7 +1412,7 @@ export async function pruneExpiredBackups(
     for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
       if (!isValidBackupName(entry.name) || !entry.isDirectory() || skipped.has(entry.name))
         continue;
-      if (!candidates.has(entry.name)) {
+      if (!candidates.has(entry.name) || opts.reading?.includes(entry.name)) {
         retained.push(entry.name);
         continue;
       }
@@ -1500,15 +1625,20 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("run-due")
     .description(
-      "Take the due daily instance backup, delete local backups beyond the count and run the weekly restore test",
+      "Take the due daily instance backup, delete expired local backups and those beyond the count, and run the weekly restore test",
     )
     .action(async () => {
       try {
         const { root, infraDir } = repoPaths();
         const result = await runDueBackup(root, {
-          create: createBackup,
+          create: (options) => createBackup({ ...options, prune: false }),
           discover: discoverBackupableServices,
           remove: (name) => deleteBackup({ name }),
+          prune: async (options) => {
+            const { deleted, problems } = await pruneExpiredBackups(options);
+            if (deleted.length > 0) log.info(`Pruned ${deleted.length} expired backup(s)`);
+            for (const problem of problems) log.warn(`Could not prune ${problem}`);
+          },
           restoreTest: async (name) => {
             // A stopped timer removes the throwaway container and records nothing.
             const controller = new AbortController();

@@ -20,6 +20,11 @@ const SCANNED = [
 
 /** Query functions that deliberately run without the signal, with the reason. */
 const ALLOWED: Record<string, { count: number; reason: string }> = {
+  "apps/web/src/lib/useExploreResultsAnywhere.ts": {
+    count: 1,
+    reason:
+      "useAreaIds lists the downloaded areas on this device. The queries that search them take the signal.",
+  },
   "packages/core/src/hooks/useGarage.ts": {
     count: 1,
     reason:

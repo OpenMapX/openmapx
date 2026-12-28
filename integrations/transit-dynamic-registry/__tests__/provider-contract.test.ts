@@ -1,7 +1,4 @@
-import {
-  assertRealtimeProviderContract,
-  assertTransitProviderContract,
-} from "@openmapx/integration-framework";
+import { assertTransitProviderContract } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RegistryEntry } from "../registry-types";
@@ -51,6 +48,7 @@ describe("transit-dynamic-registry provider contract", () => {
     vi.mocked(fetchRegistryEntries).mockResolvedValue([HAFAS_ENTRY, OTP_ENTRY]);
     ctx = createMockIntegrationContext({ id: "transit-dynamic-registry" });
     await setup(ctx);
+    await vi.waitFor(() => expect(ctx.registered.transit.length).toBe(2));
   });
 
   afterAll(() => {
@@ -65,9 +63,6 @@ describe("transit-dynamic-registry provider contract", () => {
   it("every dynamically-built provider satisfies its capability contract", () => {
     for (const provider of ctx.registered.transit) {
       expect(() => assertTransitProviderContract(provider)).not.toThrow();
-    }
-    for (const provider of ctx.registered.realtime) {
-      expect(() => assertRealtimeProviderContract(provider)).not.toThrow();
     }
   });
 });

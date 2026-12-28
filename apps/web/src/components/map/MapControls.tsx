@@ -20,7 +20,6 @@ import { ICON_SIZE, RADIUS, transitionFor } from "@/integration-api/runtime/them
 import { clearAlignAnnouncement, useAlignAnnouncement } from "@/lib/alignAnnouncement";
 import { MAP_FOOTER_OBSTRUCTION_ID, useMapFooterBox } from "@/lib/mapFooterCenter";
 import { useMapObstructionExtent, useMapObstructionInsets } from "@/lib/mapObstructions";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
 import {
   onSheetFooter,
@@ -53,7 +52,7 @@ export function MapControls() {
   // maneuvers and transit board/alight/alert cues); its counterpart,
   // search-along-route, sits in the ground nav bottom bar.
   const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
-  const { toggleVoice } = useNavigationMutations();
+  const toggleVoice = useNavigationStore((s) => s.toggleVoice);
   const showVoiceButton = navigating && (navKind === "ground" || navKind === "transit");
   const bearing = useMapStore((s) => s.bearing);
   const pitch = useMapStore((s) => s.pitch);
@@ -213,7 +212,7 @@ export function MapControls() {
             <Paper elevation={2} sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
               <IconButton
                 size="small"
-                onClick={() => void toggleVoice()}
+                onClick={toggleVoice}
                 sx={{ width: 36, height: 36 }}
                 aria-label={tNav(voiceEnabled ? "muteVoice" : "unmuteVoice")}
               >

@@ -7,6 +7,11 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import { admin, customSession, emailOTP, jwt, oneTimeToken, twoFactor } from "better-auth/plugins";
 import { emailHarmony } from "better-auth-harmony";
+import {
+  allEmailSignIn,
+  emailForget,
+  emailSendVerification,
+} from "better-auth-harmony/email/matchers";
 import { eq } from "drizzle-orm";
 import { recordAccountMutationFailure } from "./account/account-context";
 import {
@@ -20,11 +25,13 @@ import {
   endOtherSessionsAfterPasswordChange,
   limitImpersonatedSession,
   type PasswordChangeCtx,
+  requireImpersonatorSession,
 } from "./account/account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database";
 import { createAuthRuntime } from "./account/auth-runtime";
 import {
   type EmailChangeNoticeCtx,
+  isReservedInvalidAddress,
   mailLocale,
   notifyPreviousAddressOfEmailChange,
   refuseSecondProviderIdentity,
@@ -201,6 +208,8 @@ function createPolicyAuth(
     // Auth's own reading of `X-Forwarded-For` would trust any direct peer.
     advanced: { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } },
     onAPIError: {
+      // Where a provider returns to when its attempt is no longer known.
+      errorURL: `${configuredTrustedWebOrigins()[0]}/`,
       // better-auth answers an error inside an endpoint with a response of its
       // own, a bare 500 for a database error. The account mutation around a
       // deletion still needs that error to recognise an extension's refusing
@@ -253,6 +262,8 @@ function createPolicyAuth(
     },
     emailVerification: {
       sendOnSignUp: true,
+      // One hour, which the confirmation mail names.
+      expiresIn: 3600,
       autoSignInAfterVerification: true,
       async sendVerificationEmail({ user, url }, request) {
         const mail = verifyEmailEmail(url, capturedMailLocale() ?? mailLocale(request?.headers));
@@ -261,7 +272,10 @@ function createPolicyAuth(
           ...mail,
           disclosure: { userId: user.id, operationCode: "auth.verify-email.email" },
         };
-        if (!(await enqueueCapturedAccountMail(message))) await sendAuthMail(message);
+        if (await enqueueCapturedAccountMail(message)) return;
+        // Better Auth asks for this mail after every sign-up, also after one
+        // through a provider that hands out no address.
+        if (!isReservedInvalidAddress(user.email)) await sendAuthMail(message);
       },
     },
     account: {
@@ -293,10 +307,11 @@ function createPolicyAuth(
           // This hook runs after Better Auth has created the usable session. It
           // intentionally records nothing for unrecognised endpoints.
           after: async (createdSession, context) => {
+            await requireImpersonatorSession(createdSession, context);
             await recordSessionFromAuthContext(createdSession, context, currentAuthDatabase());
           },
         },
-        delete: { before: (ended) => endImpersonationsWithSession(ended) },
+        delete: { after: (ended) => endImpersonationsWithSession(ended) },
       },
       user: {
         ...passwordPolicy.userHooks,
@@ -385,14 +400,14 @@ function createPolicyAuth(
             PASSWORD_TOO_LONG: "Passwort zu lang",
             USER_ALREADY_EXISTS: "Benutzer existiert bereits.",
             USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
-              "Benutzer existiert bereits. Verwenden Sie eine andere E-Mail-Adresse.",
+              "Benutzer existiert bereits. Verwende eine andere E-Mail-Adresse.",
             EMAIL_CAN_NOT_BE_UPDATED: "E-Mail-Adresse kann nicht geändert werden",
             CREDENTIAL_ACCOUNT_NOT_FOUND: "Anmeldekonto nicht gefunden",
-            SESSION_EXPIRED: "Sitzung abgelaufen. Melden Sie sich erneut an.",
+            SESSION_EXPIRED: "Sitzung abgelaufen. Melde dich erneut an.",
             FAILED_TO_UNLINK_LAST_ACCOUNT: "Letztes Konto kann nicht getrennt werden",
             ACCOUNT_NOT_FOUND: "Konto nicht gefunden",
             USER_ALREADY_HAS_PASSWORD:
-              "Benutzer hat bereits ein Passwort. Geben Sie dieses an, um das Konto zu löschen.",
+              "Benutzer hat bereits ein Passwort. Gib es an, um das Konto zu löschen.",
             EMAIL_ALREADY_VERIFIED: "E-Mail-Adresse ist bereits bestätigt",
             EMAIL_MISMATCH: "E-Mail-Adressen stimmen nicht überein",
             SESSION_NOT_FRESH: "Sitzung ist nicht aktuell",
@@ -415,12 +430,12 @@ function createPolicyAuth(
             INVALID_BACKUP_CODE: "Ungültiger Wiederherstellungscode",
             INVALID_CODE: "Ungültiger Code",
             TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE:
-              "Zu viele Versuche. Bitte fordern Sie einen neuen Code an.",
+              "Zu viele Versuche. Bitte fordere einen neuen Code an.",
             INVALID_TWO_FACTOR_COOKIE: "Ungültiges Zwei-Faktor-Cookie",
 
             // Admin
-            YOU_CANNOT_BAN_YOURSELF: "Sie können sich nicht selbst sperren",
-            BANNED_USER: "Sie wurden von dieser Anwendung gesperrt",
+            YOU_CANNOT_BAN_YOURSELF: "Du kannst dich nicht selbst sperren",
+            BANNED_USER: "Du wurdest von dieser Anwendung gesperrt",
 
             // Generic OAuth
             SESSION_REQUIRED: "Sitzung ist erforderlich",
@@ -436,7 +451,13 @@ function createPolicyAuth(
       // endpoint: only `/mobile-auth/issue` mints a token, server-side, after
       // its origin check and with the token bound to a PKCE handoff.
       oneTimeToken({ expiresIn: 2, storeToken: "hashed", disableClientRequest: true }),
-      emailHarmony({ allowNormalizedSignin: true }),
+      emailHarmony({
+        allowNormalizedSignin: true,
+        // Every endpoint that looks up a typed address. Harmony's own list leaves
+        // out new confirmation messages and password links, which would then
+        // answer as sent although no account was found.
+        matchers: { signIn: [allEmailSignIn, emailForget, emailSendVerification] },
+      }),
       passkey({
         rpID: envString("PASSKEY_RP_ID", "localhost"),
         rpName: "OpenMapX",

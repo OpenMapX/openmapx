@@ -299,6 +299,7 @@ describe("runTransitousPipeline (integration)", () => {
     expect(ctx.state.fetchFailures).toEqual([
       {
         id: "de",
+        region: "de",
         country: "de",
         url: "https://raw.githubusercontent.com/public-transport/transitous/main/feeds/de.json",
         message: expect.stringContaining("Failed to parse Transitous feed file de.json"),
@@ -355,6 +356,7 @@ describe("runTransitousPipeline (integration)", () => {
     expect(ctx.state.fetchFailures).toEqual([
       {
         id: "de_bvg",
+        region: "de",
         country: "de",
         url: "https://raw.githubusercontent.com/public-transport/transitous/main/feeds/de.json",
         message: "HTTP 503",
@@ -490,12 +492,14 @@ describe("runTransitousPipeline (integration)", () => {
     expect(ctx.state.fetchFailures).toEqual([
       {
         id: "de_a",
+        region: "de",
         country: "de",
         url: "https://raw.githubusercontent.com/public-transport/transitous/main/feeds/de.json",
         message: expect.stringContaining("Could not fetch de-A"),
       },
       {
         id: "de_b",
+        region: "de",
         country: "de",
         url: "https://raw.githubusercontent.com/public-transport/transitous/main/feeds/de.json",
         message: expect.stringContaining("Could not postprocess de-B"),

@@ -190,8 +190,9 @@ export interface TransitLegTargets {
   end: readonly TransitStopAreaShape[] | null;
 }
 
-function isTransit(leg: TripLeg | undefined): boolean {
-  return Boolean(leg?.tripId);
+/** Whether a rider boards the leg's vehicle. Not every feed gives a ride a trip id. */
+export function isTransitRide(leg: TripLeg | undefined): boolean {
+  return !!leg && (!!leg.tripId || (!!leg.route && leg.mode !== "walking"));
 }
 
 function placePoint(place: { lat: number; lng: number }): LngLat {
@@ -240,12 +241,12 @@ export function resolveTransitLegTargets(
     const next = legs[index + 1];
     const legTargets = targets[index];
     if (!legTargets) return;
-    if (isTransit(leg)) {
+    if (isTransitRide(leg)) {
       legTargets.board ??= stopTarget(leg.from, leg.mode, areas);
       legTargets.end = leg.to.stopId ? stopTarget(leg.to, leg.mode, areas) : null;
       return;
     }
-    if (next && isTransit(next) && next.from.stopId) {
+    if (next && isTransitRide(next) && next.from.stopId) {
       const start = leg.geometry?.coordinates?.[0] as LngLat | undefined;
       const target = stopTarget(next.from, next.mode, areas, start);
       legTargets.end = target;
@@ -286,7 +287,7 @@ export interface TransitStopAreaNeed {
 export function transitStopsNeedingAreas(itinerary: TripItinerary): TransitStopAreaNeed[] {
   const stops = new Map<string, TransitStopAreaNeed>();
   for (const leg of itinerary.legs ?? []) {
-    if (!isTransit(leg)) continue;
+    if (!isTransitRide(leg)) continue;
     for (const place of [leg.from, leg.to]) {
       const key = transitStopAreaKey(place);
       if (!key || !place.stopId || stops.has(key)) continue;

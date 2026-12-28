@@ -1,9 +1,10 @@
-import { access, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { haversineMeters } from "@openmapx/core";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSwissDatasets, extractZipEntryText } from "../datasets.js";
+import { createSwissDatasets, extractZipEntryText, type SwissServicePoint } from "../datasets.js";
 import { memoryCache, testHttp } from "./helpers.js";
 
 const archiveBarrier = vi.hoisted(() => ({
@@ -49,6 +50,18 @@ vi.mock("node:fs/promises", async (load) => {
         await replace?.();
         return stats;
       });
+      const readChunk = file.read.bind(file);
+      vi.spyOn(file, "read").mockImplementation((async (
+        ...readArgs: Parameters<typeof file.read>
+      ) => {
+        const result = await readChunk(...readArgs);
+        if (archiveBarrier.hold && String(args[0]).includes("swiss-occupancy")) {
+          archiveBarrier.hold = false;
+          archiveBarrier.reached?.();
+          await archiveBarrier.release;
+        }
+        return result;
+      }) as typeof file.read);
       const read = file.readFile.bind(file);
       vi.spyOn(file, "readFile").mockImplementation(async () => {
         const bytes = await read();
@@ -201,6 +214,335 @@ describe("Swiss occupancy forecast archive inputs", () => {
       );
     },
   );
+
+  it("extracts stored (method 0) and deflated (method 8) entries, strips UTF-8 BOM, and handles missing or empty entries", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openmapx-swiss-occupancy-"));
+    temporaryDirectories.push(directory);
+    const zipPath = join(directory, "mixed.zip");
+    const entries: Record<string, Uint8Array | [Uint8Array, { level: 0 | 6 }]> = {
+      "2025-02-03/operator-stored.json": [strToU8('{"mode":"stored"}'), { level: 0 }],
+      "2025-02-03/operator-deflated.json": [
+        strToU8(`{"mode":"deflated","pad":"${"x".repeat(4096)}"}`),
+        { level: 6 },
+      ],
+      "2025-02-03/operator-bom.json": [strToU8('\uFEFF{"bom":true}'), { level: 6 }],
+      "2025-02-03/operator-empty.json": [strToU8(""), { level: 0 }],
+      "2025-02-03/operator-bom-only.json": [strToU8("\uFEFF"), { level: 6 }],
+    };
+    for (let i = 0; i < 60; i++) {
+      entries[`2025-02-03/operator-extra-${i}.json`] = [
+        strToU8(JSON.stringify({ idx: i, data: "payload".repeat(64) })),
+        { level: 6 },
+      ];
+    }
+    await writeFile(zipPath, zipSync(entries));
+
+    await expect(extractZipEntryText(zipPath, "2025-02-03/operator-stored.json")).resolves.toBe(
+      '{"mode":"stored"}',
+    );
+    await expect(extractZipEntryText(zipPath, "2025-02-03/operator-deflated.json")).resolves.toBe(
+      `{"mode":"deflated","pad":"${"x".repeat(4096)}"}`,
+    );
+    await expect(extractZipEntryText(zipPath, "2025-02-03/operator-bom.json")).resolves.toBe(
+      '{"bom":true}',
+    );
+    await expect(extractZipEntryText(zipPath, "2025-02-03/operator-extra-42.json")).resolves.toBe(
+      JSON.stringify({ idx: 42, data: "payload".repeat(64) }),
+    );
+    await expect(
+      extractZipEntryText(zipPath, "2025-02-03/operator-empty.json"),
+    ).resolves.toBeNull();
+    await expect(
+      extractZipEntryText(zipPath, "2025-02-03/operator-bom-only.json"),
+    ).resolves.toBeNull();
+    await expect(extractZipEntryText(zipPath, "2025-02-03/missing.json")).resolves.toBeNull();
+  });
+
+  it("rejects truncated archives, CRC-mismatched entries, >64 MiB archives, and zip bombs", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openmapx-swiss-occupancy-"));
+    temporaryDirectories.push(directory);
+    const entryName = "2025-02-03/operator-11.json";
+
+    // Truncated archive
+    const validZip = Buffer.from(zipSync({ [entryName]: strToU8('{"ok":true}') }));
+    const truncatedPath = join(directory, "truncated.zip");
+    await writeFile(truncatedPath, validZip.subarray(0, validZip.length - 10));
+    await expect(extractZipEntryText(truncatedPath, entryName)).resolves.toBeNull();
+
+    // Corrupted CRC-32 in central directory
+    const badCrcZip = Buffer.from(validZip);
+    const cdOffset = badCrcZip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(cdOffset).toBeGreaterThan(-1);
+    badCrcZip.writeUInt32LE(
+      (badCrcZip.readUInt32LE(cdOffset + 16) ^ 0xffffffff) >>> 0,
+      cdOffset + 16,
+    );
+    const badCrcPath = join(directory, "bad-crc.zip");
+    await writeFile(badCrcPath, badCrcZip);
+    await expect(extractZipEntryText(badCrcPath, entryName)).resolves.toBeNull();
+
+    // Archive exceeding 64 MiB limit (sparse file)
+    const oversizedPath = join(directory, "oversized.zip");
+    await writeFile(oversizedPath, validZip);
+    await truncate(oversizedPath, 64 * 1024 * 1024 + 1);
+    await expect(extractZipEntryText(oversizedPath, entryName)).resolves.toBeNull();
+
+    // Zip bomb: 33 MiB of zeros compresses to ~33 KiB
+    const bombZip = Buffer.from(
+      zipSync({ [entryName]: new Uint8Array(33 * 1024 * 1024) }, { level: 9 }),
+    );
+    const bombPath = join(directory, "bomb-declared.zip");
+    await writeFile(bombPath, bombZip);
+    await expect(extractZipEntryText(bombPath, entryName)).resolves.toBeNull();
+
+    // Forged zip bomb: spoof CD uncompressedSize down to 100 bytes to bypass header check
+    const forgedBombZip = Buffer.from(bombZip);
+    const bombCdOffset = forgedBombZip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(bombCdOffset).toBeGreaterThan(-1);
+    forgedBombZip.writeUInt32LE(100, bombCdOffset + 24);
+    const forgedBombPath = join(directory, "bomb-forged.zip");
+    await writeFile(forgedBombPath, forgedBombZip);
+    await expect(extractZipEntryText(forgedBombPath, entryName)).resolves.toBeNull();
+  });
+
+  it("invalidates cached central directory metadata when the archive file is replaced on disk", async () => {
+    const zipV1 = zipSync({
+      "2025-02-03/operator-11.json": strToU8('{"dataSource":"v1-11","trains":[]}'),
+      "2025-02-03/operator-22.json": strToU8('{"dataSource":"v1-22","trains":[]}'),
+    });
+    const zipV2 = zipSync({
+      "2025-02-03/operator-11.json": strToU8('{"dataSource":"v2-11","trains":[]}'),
+      "2025-02-03/operator-22.json": strToU8('{"dataSource":"v2-22-replaced-content","trains":[]}'),
+    });
+    vi.stubGlobal("fetch", async () => new Response(zipV1));
+    const datasets = createSwissDatasets({
+      http: testHttp(),
+      cache: memoryCache().cache,
+      contributors: {},
+    });
+    expect(await datasets.loadSwissOccupancyForecastDataset("2025-02-03", "11")).toMatchObject({
+      dataSource: "v1-11",
+    });
+
+    // Replace the temp archive on disk underneath the cached archive path
+    const archiveDir = archiveBarrier.createdDirectories.at(-1);
+    if (!archiveDir) throw new Error("Expected archive directory to be created");
+    const archivePath = join(archiveDir, "dataset.zip");
+    const replacementPath = join(archiveDir, "dataset-v2.zip");
+    await writeFile(replacementPath, zipV2);
+    await rename(replacementPath, archivePath);
+
+    // Loading an uncached operator must detect the changed stat (ino/size/mtime) and re-parse CD
+    expect(await datasets.loadSwissOccupancyForecastDataset("2025-02-03", "22")).toMatchObject({
+      dataSource: "v2-22-replaced-content",
+    });
+    await datasets.dispose();
+  });
+});
+
+describe("Swiss service point search and nearby indexing parity", () => {
+  function naiveSearchServicePoints(
+    servicePoints: SwissServicePoint[],
+    query: string,
+    limit: number,
+  ): SwissServicePoint[] {
+    const normalizedQuery = query.toLowerCase().replace(/\s+/g, " ").trim();
+    if (!normalizedQuery) return [];
+    return servicePoints
+      .map((servicePoint) => {
+        const haystack = [
+          servicePoint.name,
+          servicePoint.localityName,
+          servicePoint.municipalityName,
+          servicePoint.didok,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .replace(/\s+/g, " ")
+          .trim();
+        let score = 0;
+        if (haystack.startsWith(normalizedQuery)) score += 100;
+        if (haystack.includes(normalizedQuery)) score += 50;
+        if (servicePoint.name.toLowerCase() === query.toLowerCase()) score += 25;
+        return { score, servicePoint };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || a.servicePoint.name.localeCompare(b.servicePoint.name))
+      .slice(0, limit)
+      .map((entry) => entry.servicePoint);
+  }
+
+  function naiveNearbyServicePoints(
+    servicePoints: SwissServicePoint[],
+    lat: number,
+    lng: number,
+    radiusMeters: number,
+    limit = 80,
+  ): SwissServicePoint[] {
+    return servicePoints
+      .map((servicePoint) => ({
+        distance: haversineMeters(lat, lng, servicePoint.lat, servicePoint.lng),
+        servicePoint,
+      }))
+      .filter((entry) => entry.distance <= radiusMeters)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, limit)
+      .map((entry) => entry.servicePoint);
+  }
+
+  it("matches linear-scan search and nearby oracles across diacritics, tie-breaks, cell boundaries, and radii", async () => {
+    const header =
+      "sloid;number;designationOfficial;designationLong;meansOfTransport;categories;businessOrganisation;businessOrganisationAbbreviationDe;businessOrganisationDescriptionDe;cantonName;isoCountryCode;localityName;municipalityName;stopPointType;uicCountryCode;wgs84East;wgs84North";
+    const rows: string[] = [header];
+    const specialStops: Array<[string, string, string, string, string, number, number]> = [
+      ["ch:1:sloid:1001", "8503000", "Zürich HB", "Zürich", "Zürich", 47.377847, 8.540192],
+      ["ch:1:sloid:1002", "8503001", "Zürich HB", "Zürich", "Zürich", 47.377847, 8.540192], // exact duplicate name + coords
+      ["ch:1:sloid:1003", "8503002", "Zürich Stadelhofen", "Zürich", "Zürich", 47.366611, 8.548492],
+      ["ch:1:sloid:1004", "8501008", "Genève", "Genève", "Genève", 46.210217, 6.142447],
+      ["ch:1:sloid:1005", "8501026", "Genève-Aéroport", "Meyrin", "Meyrin", 46.232541, 6.111991],
+      [
+        "ch:1:sloid:1006",
+        "8504300",
+        "Biel/Bienne",
+        "Biel/Bienne",
+        "Biel/Bienne",
+        47.132934,
+        7.242904,
+      ],
+      ["ch:1:sloid:1007", "8506302", "St. Gallen", "St. Gallen", "St. Gallen", 47.423175, 9.369889],
+      [
+        "ch:1:sloid:1008",
+        "8506303",
+        "St. Gallen Winkeln",
+        "St. Gallen",
+        "St. Gallen",
+        47.4041,
+        9.3001,
+      ],
+      ["ch:1:sloid:1009", "8507000", "Bern", "Bern", "Bern", 46.948832, 7.439122],
+      ["ch:1:sloid:1010", "8507001", "Bern Wankdorf", "Bern", "Bern", 46.9685, 7.4662],
+      [
+        "ch:1:sloid:1011",
+        "8501390",
+        "Château-d'Oex",
+        "Château-d'Oex",
+        "Château-d'Oex",
+        46.4731,
+        7.1355,
+      ],
+      ["ch:1:sloid:1012", "8509000", "Boundary North", "Cell", "Cell", 47.05, 8.5],
+      ["ch:1:sloid:1013", "8509001", "Boundary South", "Cell", "Cell", 47.04999, 8.49999],
+      ["ch:1:sloid:1014", "8509002", "A", "Single", "Single", 47.0, 8.5],
+      ["ch:1:sloid:1015", "8509003", "AB", "Double", "Double", 47.0, 8.5],
+    ];
+    for (const [sloid, didok, name, locality, municipality, lat, lng] of specialStops) {
+      rows.push(
+        `${sloid};${didok};${name};${name};RAIL;STOP;ch:1:sboid:1;SBB;SBB;ZH;CH;${locality};${municipality};STANDARD;85;${lng};${lat}`,
+      );
+    }
+
+    const towns = [
+      "Zürich",
+      "Genève",
+      "Biel/Bienne",
+      "St. Gallen",
+      "Bern",
+      "Basel",
+      "Lausanne",
+      "Luzern",
+      "Lugano",
+      "Küsnacht",
+      "Winterthur",
+    ];
+    for (let i = 0; i < 600; i++) {
+      const town = towns[i % towns.length] ?? "Zürich";
+      const lat = 45.85 + ((i * 3571) % 1900) * 0.001;
+      const lng = 6.0 + ((i * 4219) % 4200) * 0.001;
+      rows.push(
+        `ch:1:sloid:${2000 + i};${8510000 + i};${town} Bahnhof ${i % 40};${town} Long ${i};BUS;STOP;ch:1:sboid:1;SBB;SBB;ZH;CH;${town};${town};STANDARD;85;${lng.toFixed(6)};${lat.toFixed(6)}`,
+      );
+    }
+
+    const servicePointCsv = rows.join("\n");
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("actual-date-swiss-service-point.csv")
+        ? new Response(servicePointCsv)
+        : new Response("sloid;parentSloidServicePoint"),
+    );
+
+    const datasets = createSwissDatasets({
+      http: testHttp(),
+      cache: memoryCache().cache,
+      contributors: {},
+    });
+    const loaded = await datasets.loadSwissStopDatasets();
+    const allStops = loaded.servicePoints;
+
+    const searchQueries = [
+      "",
+      "   ",
+      "a",
+      "z",
+      "8",
+      "ab",
+      "zü",
+      "be",
+      "st",
+      "85",
+      "Zürich",
+      "Zürich HB",
+      "  zürich   hb  ",
+      "Genève",
+      "genève-a",
+      "Biel/Bienne",
+      "bienne",
+      "St. Gallen",
+      "gallen",
+      "Château-d'Oex",
+      "küsnacht",
+      "Bahnhof 12",
+      "nhof",
+      "8503000",
+      "5030",
+      "8510042",
+      "does-not-exist-xyz",
+    ];
+    for (const query of searchQueries) {
+      for (const limit of [0, 1, 5, 20, 100]) {
+        const actual = await datasets.searchSwissServicePoints(query, limit);
+        const expected = naiveSearchServicePoints(allStops, query, limit);
+        expect(
+          actual.map((sp) => sp.servicePointSloid),
+          `search mismatch for query=${JSON.stringify(query)} limit=${limit}`,
+        ).toEqual(expected.map((sp) => sp.servicePointSloid));
+      }
+    }
+
+    const nearbyQueries: Array<[number, number, number, number]> = [
+      [47.377847, 8.540192, 0, 10], // exact 0m + duplicate coords tie-break
+      [47.377847, 8.540192, 500, 10],
+      [47.377847, 8.540192, 5_000, 20],
+      [47.05001, 8.50001, 20, 10], // cell boundary point across 47.05 / 8.50
+      [47.04999, 8.49999, 50, 10],
+      [46.948832, 7.439122, 50_000, 50],
+      [46.948832, 7.439122, 150_000, 80], // >100km fallback path
+      [46.948832, 7.439122, Number.POSITIVE_INFINITY, 15],
+      [46.948832, 7.439122, -10, 10],
+      [47.377847, 8.540192, 5_000, 0],
+      [0, 0, 1_000, 10], // empty results
+    ];
+    for (const [lat, lng, radius, limit] of nearbyQueries) {
+      const actual = await datasets.findSwissNearbyServicePoints(lat, lng, radius, limit);
+      const expected = naiveNearbyServicePoints(allStops, lat, lng, radius, limit);
+      expect(
+        actual.map((sp) => sp.servicePointSloid),
+        `nearby mismatch for (${lat}, ${lng}, r=${radius}, limit=${limit})`,
+      ).toEqual(expected.map((sp) => sp.servicePointSloid));
+    }
+
+    await datasets.dispose();
+  });
 });
 
 it("keeps the acquired archive bytes and notice together through a concurrent refresh", async () => {

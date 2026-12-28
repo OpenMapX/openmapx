@@ -1,9 +1,39 @@
 import type { CategoryPlace, Route } from "@openmapx/core";
 import { useNavigationStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TripChannel } from "@/lib/navigation/trip/tripChannel";
+import { TripCommands } from "@/lib/navigation/trip/tripCommands";
 import { nth, render, screen, userEvent, waitFor } from "@/test";
+import { showGroundTrip, TEST_TRIP } from "@/test/trips";
 
 const state = vi.hoisted(() => ({ saveHere: vi.fn(async () => "saved" as const) }));
+
+/** The trip session as the page reaches it; it agrees to everything. */
+const request = vi.fn<TripChannel["request"]>(async (type) => {
+  const trip = { sessionId: "trip-2", revision: 1 };
+  if (type === "session.prepare") return { type: "session.prepared", payload: trip };
+  if (type === "session.start") return { type: "session.started", payload: trip };
+  return { type: "session.stopped", payload: { ...trip, finalStatus: "arrived" } };
+});
+const belongsTo = vi.fn();
+const runtime = {
+  state: "browser",
+  commands: new TripCommands({ request }, () => TEST_TRIP),
+  pageTrip: { load: async () => {}, belongsTo },
+};
+vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
+
+/** Checks that the arrived trip was completed and one like `next` started in its place. */
+function expectNextLeg(next: Record<string, unknown>) {
+  expect(request.mock.calls.map(([type]) => type)).toEqual([
+    "session.complete",
+    "session.prepare",
+    "session.start",
+  ]);
+  expect(request.mock.calls[1]?.[1]).toEqual({ startPackage: expect.objectContaining(next) });
+  // It stays with whoever started the trip, not with the account signed in by now.
+  expect(belongsTo).not.toHaveBeenCalled();
+}
 
 vi.mock("@/components/panels/parking/useSaveParking", () => ({
   useSaveParking: () => ({ saveHere: state.saveHere, saveAt: vi.fn(), isSaving: false }),
@@ -70,7 +100,8 @@ const sampleParkingPlaces: CategoryPlace[] = [
 ];
 
 beforeEach(() => {
-  useNavigationStore.setState({ journey: null, parkingLeg: false });
+  request.mockClear();
+  belongsTo.mockClear();
   state.saveHere.mockClear();
   mockFetchDirections.mockReset();
   // No router answers unless a test gives one: parking stays unmeasured, in distance order.
@@ -79,16 +110,9 @@ beforeEach(() => {
     data: { results: [] },
     isLoading: false,
   });
-  useNavigationStore.setState({
+  useNavigationStore.getState().clearTrip();
+  showGroundTrip(mockRoute, {
     status: "arrived",
-    navigationOwnerId: "driver",
-    kind: "ground",
-    mode: "driving",
-    route: mockRoute,
-    destinationWaypoints: [
-      [10.0, 50.0],
-      [10.01, 50.01],
-    ],
     progress: {
       currentStepIndex: 0,
       distanceToNextManeuver: 0,
@@ -122,7 +146,9 @@ describe("ArrivalCard", () => {
     render(<ArrivalCard onClose={() => {}} />);
     expect(state.saveHere).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /parking.saveParking/ }));
-    await waitFor(() => expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival" }));
+    await waitFor(() =>
+      expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival", mode: "driving" }),
+    );
   });
 
   it("keeps Done as the primary action", async () => {
@@ -133,8 +159,6 @@ describe("ArrivalCard", () => {
   });
 
   it("starts walking navigation when clicking Start walking", async () => {
-    const startGroundNav = vi.fn();
-    useNavigationStore.setState({ startGroundNavigation: startGroundNav });
     useNavigationStore.setState({
       parkingLeg: true,
       journey: {
@@ -155,23 +179,19 @@ describe("ArrivalCard", () => {
     expect(screen.getByText("City Museum")).toBeInTheDocument();
     await userEvent.click(startWalkBtn);
 
-    expect(startGroundNav).toHaveBeenCalledWith(
-      mockWalkingRoute,
-      "walking",
-      [
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expectNextLeg({
+      route: mockWalkingRoute,
+      mode: "walking",
+      destinationWaypoints: [
         [10.01, 50.01],
         [10.012, 50.012],
       ],
-      [],
-      undefined,
-      expect.objectContaining({ routeIntent: "userSelected", ownerId: "driver" }),
-    );
+      routeSelectionIntent: "userSelected",
+    });
   });
 
   it("drives to parking when clicking Drive here on a carousel place", async () => {
-    const startGroundNav = vi.fn();
-    useNavigationStore.setState({ startGroundNavigation: startGroundNav });
-
     const driveToParkingRoute: Route = {
       distance: 350,
       duration: 90,
@@ -199,18 +219,16 @@ describe("ArrivalCard", () => {
     expect(driveHereBtns).toHaveLength(2);
     await userEvent.click(nth(driveHereBtns, 0));
 
-    await waitFor(() => {
-      expect(startGroundNav).toHaveBeenCalledWith(
-        driveToParkingRoute,
-        "driving",
-        [
-          [10.01, 50.01],
-          [10.011, 50.011],
-        ],
-        [],
-        undefined,
-        expect.objectContaining({ routeIntent: "userSelected", ownerId: "driver" }),
-      );
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expectNextLeg({
+      route: driveToParkingRoute,
+      parkingLeg: true,
+      mode: "driving",
+      destinationWaypoints: [
+        [10.01, 50.01],
+        [10.011, 50.011],
+      ],
+      routeSelectionIntent: "userSelected",
     });
   });
 

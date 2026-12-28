@@ -280,6 +280,10 @@ export function registerControlCommands(program: Command): void {
         log.warn(
           `The data-manager's configuration fence of this maintenance stays prepared and keeps refusing data jobs until \`openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed\` settles it.`,
         );
+      if (lease.owner.executor === "data-manager")
+        log.warn(
+          "This only frees the services for host commands. The job stays open and keeps refusing other data jobs and updates until data-manager has settled it, which waits while a host command holds one of these services. `openmapx services logs data-manager` shows what it waits for.",
+        );
       completeCliCommand(0);
     });
 

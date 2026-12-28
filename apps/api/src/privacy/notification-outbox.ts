@@ -1,4 +1,5 @@
 import { defaultLocale, resolveLocale } from "@openmapx/i18n";
+import { eq } from "drizzle-orm";
 import type { db } from "../db/index.js";
 import type { PRIVACY_SUBJECT_NOTIFICATION_TEMPLATES } from "../db/privacy-schema.js";
 import { dataSubjectRequestNotification as outbox } from "../db/schema.js";
@@ -18,9 +19,13 @@ type Mail = { requestId: string; at: Date } & (
     ))
 );
 
+/** Ties a reminder to the deadline it is for. */
+export const deadlineOccurrence = (dueAt: Date) => `deadline:${dueAt.toISOString()}`;
+
 /**
  * The caller owns the transaction. A request can return to the same state
- * or acquire a new deadline. Replays of the same occurrence must stay silent.
+ * or acquire a new deadline. Replays of the same occurrence must stay silent,
+ * unless its mail was canceled: a reopened case needs its reminder again.
  * The dispatcher resolves the current address at delivery time.
  */
 export async function queuePrivacyMail(
@@ -34,7 +39,7 @@ export async function queuePrivacyMail(
     "version" in mail
       ? `version:${mail.version}`
       : "dueAt" in mail
-        ? `deadline:${mail.dueAt.toISOString()}`
+        ? deadlineOccurrence(mail.dueAt)
         : "";
   const inserted = await writer
     .insert(outbox)
@@ -54,7 +59,7 @@ export async function queuePrivacyMail(
         updatedAt: mail.at,
       })),
     )
-    .onConflictDoNothing({
+    .onConflictDoUpdate({
       target: [
         outbox.requestId,
         outbox.template,
@@ -62,6 +67,14 @@ export async function queuePrivacyMail(
         outbox.recipientUserId,
         outbox.occurrenceKey,
       ],
+      set: {
+        status: "pending",
+        attempts: 0,
+        nextAttemptAt: mail.at,
+        lastErrorCode: null,
+        updatedAt: mail.at,
+      },
+      setWhere: eq(outbox.status, "canceled"),
     })
     .returning({ id: outbox.id });
   return inserted.length;

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 export interface PersonalTimelineState {
+  /** Null until a day is chosen, which means today in the connection's time zone. */
   selectedDate: string | null;
   selectedEntryId: string | null;
   setSelectedDate: (date: string) => void;

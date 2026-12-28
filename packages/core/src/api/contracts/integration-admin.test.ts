@@ -163,7 +163,7 @@ const audit = {
 };
 const overview = {
   systemHealth: { status: "degraded", unhealthyCount: 1 },
-  users: { total: 2, active24h: 1, banned: 0 },
+  users: { total: 2, activeSessions: 1, banned: 0 },
   integrations: { total: 3, enabled: 2, unhealthy: 1, unconfigured: 0 },
   services: { running: 1, stopped: 2, unhealthy: 0, unknown: 0 },
   attention: [
@@ -709,13 +709,6 @@ describe("integration administration canonical producer contracts", () => {
 it("keeps local integration inventory read-only", () => {
   const ops = contracts.integrationAdminOperations;
   expect(ops.listAdminStandaloneIntegrations.method).toBe("GET");
-  for (const id of [
-    "previewAdminStandaloneIntegration",
-    "installAdminStandaloneIntegration",
-    "removeAdminStandaloneIntegration",
-  ]) {
-    expect(ops).not.toHaveProperty(id);
-  }
   expect(
     Object.values(ops).filter((op) => op.path.startsWith("/api/admin/standalone-integrations")),
   ).toEqual([ops.listAdminStandaloneIntegrations]);
