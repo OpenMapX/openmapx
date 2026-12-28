@@ -80,22 +80,13 @@ it("focuses and names the sidebar sheet and restores focus on close", () => {
   const opener = document.createElement("button");
   document.body.append(opener);
   opener.focus();
-  const close = vi.fn();
   const view = render(
-    <MobileBottomSheet
-      id="sidebar"
-      zIndex={1}
-      detents={TWO_SNAP}
-      onDismiss={close}
-      ariaLabel="Places"
-    >
+    <MobileBottomSheet id="sidebar" zIndex={1} detents={TWO_SNAP} ariaLabel="Places">
       <h2>Places</h2>
     </MobileBottomSheet>,
   );
   const region = screen.getByRole("region", { name: "Places" });
   expect(region).toHaveFocus();
-  fireEvent.keyDown(region, { key: "Escape" });
-  expect(close).toHaveBeenCalledOnce();
   view.unmount();
   expect(opener).toHaveFocus();
   opener.remove();

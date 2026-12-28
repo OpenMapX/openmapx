@@ -11,6 +11,7 @@ import {
 } from "@/test";
 import { captureConsoleErrors } from "@/test/consoleErrors";
 import { enterDateTime } from "@/test/dateTimeField";
+import { settleHistory } from "@/test/history";
 import { providerPlanSelection } from "../../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
 
 vi.mock("next-intl", async () =>
@@ -2885,6 +2886,30 @@ describe("directions input behaviour", () => {
       } finally {
         view.unmount();
       }
+    });
+
+    it("returns from the Details to the routes with the system Back", async () => {
+      seedOriginDestination();
+      const geometry: [number, number][] = [
+        [13.3, 52.5],
+        [11.5, 48.1],
+      ];
+      const route = { mode: "driving", duration: 1800, distance: 10000, geometry, steps: [] };
+      const legs = [{ duration: 1800, distance: 10000, geometry, steps: [] }];
+      useDirectionsMock.mockReturnValue({
+        data: { provider: "routing-valhalla", routes: [{ ...route, legs }] },
+        isLoading: false,
+        isError: false,
+      });
+      renderPanel();
+
+      fireEvent.click(screen.getByRole("button", { name: "common.details" }));
+      expect(screen.getByRole("button", { name: "common.back" })).toBeVisible();
+      window.history.back();
+      await act(settleHistory);
+
+      expect(screen.getByRole("button", { name: "common.details" })).toBeVisible();
+      expect(inputValues()).toEqual(["Berlin", "Munich"]);
     });
 
     it("starts an alternative route from Details preserving alternatives and userSelected intent", async () => {

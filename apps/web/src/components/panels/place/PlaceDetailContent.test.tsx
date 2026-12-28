@@ -8,6 +8,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DetailChromeContext } from "../DetailShell";
 import { MobileSheetContext } from "../sheet/sheetState";
+import type { PlaceDeparturesViewProps } from "../transit/PlaceDeparturesView";
 import { PlaceDetailContent } from "./PlaceDetailContent";
 
 vi.mock("next-intl", () => ({
@@ -52,7 +53,30 @@ vi.mock("./PlacePhotoGallery", () => ({
 }));
 
 vi.mock("../transit/TripDetailView", () => ({
-  TripDetailView: () => <span>Selected trip</span>,
+  TripDetailView: ({ onBack }: { onBack: () => void }) => (
+    <button type="button" onClick={onBack}>
+      Selected trip
+    </button>
+  ),
+}));
+vi.mock("../transit/PlaceDeparturesView", () => ({
+  PlaceDeparturesView: ({ tab, onTab, onBack, onDepartureClick }: PlaceDeparturesViewProps) => (
+    <>
+      <span>Board of {tab}</span>
+      <button type="button" onClick={() => onTab("arrivals")}>
+        Arrivals
+      </button>
+      <button
+        type="button"
+        onClick={() => onDepartureClick({ route: { id: "line" } } as MergedDeparture)}
+      >
+        Open trip
+      </button>
+      <button type="button" onClick={onBack}>
+        Close board
+      </button>
+    </>
+  ),
 }));
 vi.mock("../transit/LineDetail", () => ({
   LineDetail: () => <span>Selected line</span>,
@@ -60,13 +84,20 @@ vi.mock("../transit/LineDetail", () => ({
 vi.mock("../transit/StopInfrastructureSection", () => ({ StopInfrastructureSection: () => null }));
 vi.mock("../transit/PlaceTransitSection", () => ({
   PlaceTransitSection: ({
+    onOpenDepartures,
     onOpenLineDetail,
   }: {
+    onOpenDepartures: () => void;
     onOpenLineDetail: (route: { id: string }) => void;
   }) => (
-    <button type="button" onClick={() => onOpenLineDetail({ id: "line" })}>
-      Open line
-    </button>
+    <>
+      <button type="button" onClick={onOpenDepartures}>
+        Open board
+      </button>
+      <button type="button" onClick={() => onOpenLineDetail({ id: "line" })}>
+        Open line
+      </button>
+    </>
   ),
 }));
 
@@ -186,6 +217,20 @@ describe("selected detail enrichment", () => {
       usePlaceStore.getState().setSelectedPlace(null);
     },
   );
+});
+
+it("returns from a trip to the board's list it was opened from", () => {
+  renderAtDetent("full", { ...place, rawCategory: "transit_stop" } as Place);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  press("Open board");
+  press("Arrivals");
+  press("Open trip");
+  press("Selected trip");
+  expect(screen.getByText("Board of arrivals")).toBeVisible();
+
+  press("Close board");
+  press("Open board");
+  expect(screen.getByText("Board of departures")).toBeVisible();
 });
 
 describe("PlaceDetailContent per detent", () => {

@@ -89,7 +89,7 @@ vi.mock("@/lib/navigation/trip/tripOwner", async (original) => ({
 }));
 
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";
-import { resetBackNavigationForTests } from "@/lib/backNavigation";
+import { openBackLayer, resetBackNavigationForTests } from "@/lib/backNavigation";
 import { DEEPLINK_OPEN_EVENT, DEEPLINK_UPDATE_EVENT } from "@/lib/deepLink";
 import { settleHistory } from "@/test/history";
 import { createQueryWrapper, createTestQueryClient } from "@/test/query";
@@ -411,7 +411,14 @@ describe("DeepLinkManager history entries", () => {
     expect(window.location.search).not.toContain("place=");
   });
 
-  it("rewrites the card's entry when its own close control is used, so Back does not reopen it", async () => {
+  it.each([
+    { entry: "the card's entry", depth: 1, open: () => undefined },
+    {
+      entry: "the entry of a board left with the card",
+      depth: 2,
+      open: () => openBackLayer(vi.fn()),
+    },
+  ])("rewrites $entry, so Back does not reopen a closed card", async ({ depth, open }) => {
     window.history.pushState(null, "", "/elsewhere");
     window.history.pushState(null, "", "/?panel=category&category=restaurants");
     resetBackNavigationForTests();
@@ -428,14 +435,16 @@ describe("DeepLinkManager history entries", () => {
       useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
     });
     writeNow();
-    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(1);
+    const board = open();
+    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(depth);
 
     act(() => {
+      board?.release();
       usePlaceStore.getState().setSelectedPlace(null);
       useSidebarStore.getState().closeDetail();
     });
     writeNow();
-    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(1);
+    expect(window.history.state[HISTORY_STATE_KEY].depth).toBe(depth);
     expect(window.location.search).not.toContain("place=");
 
     // The entry below shows the same list, so Back steps over it and closes

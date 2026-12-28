@@ -10,9 +10,12 @@ import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH, PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
+import { PanelSlotContext } from "./detailViews";
+import { PanelScrollContext, usePanelScroll } from "./panelScroll";
 import { PLACE_DETENTS } from "./sheet/detents";
 import { DetailChromeContext } from "./sheet/mobileSheetShared";
 import { useDetailChrome } from "./useDetailChrome";
+import { useSidebarFocus } from "./useSidebarFocus";
 
 const MobileBottomSheet = lazy(() =>
   import("./sheet/MobileBottomSheet").then((m) => ({ default: m.MobileBottomSheet })),
@@ -39,33 +42,38 @@ export function DetailShell({
   const t = useTranslations("common");
   const navigating = useNavigationStore((s) => s.status !== "idle");
 
-  if (isMobile) {
-    return (
-      <Suspense fallback={null}>
-        <MobileBottomSheet
-          id="detail"
-          // During navigation, join the nav overlay's layer (1300). PanelHost
-          // renders after it, so the sheet covers the nav sheet, while dialogs
-          // opened from the card portal to the end of <body> and stay on top.
-          zIndex={navigating ? NAV_OVERLAY_Z_INDEX : 11}
-          detents={PLACE_DETENTS}
-          onDismiss={onDismiss}
-          ariaLabel={t("detailsPanelAriaLabel")}
-        >
-          {children}
-        </MobileBottomSheet>
-      </Suspense>
-    );
-  }
-  return <DesktopDetail>{children}</DesktopDetail>;
+  return (
+    <PanelSlotContext.Provider value="detail">
+      {isMobile ? (
+        <Suspense fallback={null}>
+          <MobileBottomSheet
+            id="detail"
+            // During navigation, join the nav overlay's layer (1300). PanelHost
+            // renders after it, so the sheet covers the nav sheet, while dialogs
+            // opened from the card portal to the end of <body> and stay on top.
+            zIndex={navigating ? NAV_OVERLAY_Z_INDEX : 11}
+            detents={PLACE_DETENTS}
+            onDismiss={onDismiss}
+            ariaLabel={t("detailsPanelAriaLabel")}
+          >
+            {children}
+          </MobileBottomSheet>
+        </Suspense>
+      ) : (
+        <DesktopDetail ariaLabel={t("detailsPanelAriaLabel")}>{children}</DesktopDetail>
+      )}
+    </PanelSlotContext.Provider>
+  );
 }
 
-function DesktopDetail({ children }: { children: ReactNode }) {
+function DesktopDetail({ children, ariaLabel }: { children: ReactNode; ariaLabel: string }) {
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const collapsed = useSidebarStore((s) => s.collapsed);
   const navigating = useNavigationStore((s) => s.status !== "idle");
   const [el, setEl] = useState<HTMLDivElement | null>(null);
+  useSidebarFocus(el, false, true);
   useMobilePanelHeightTracker("detail", el);
+  const scroll = usePanelScroll(el);
   const contextRailVisible =
     Boolean(activeSidebarId && activeSidebarId !== PANEL.PLACE) && !collapsed;
   // While navigating the card sits beside the guidance column instead; the
@@ -85,6 +93,9 @@ function DesktopDetail({ children }: { children: ReactNode }) {
   return (
     <Paper
       ref={setEl}
+      role="region"
+      aria-label={ariaLabel}
+      tabIndex={-1}
       elevation={6}
       sx={(theme) => ({
         position: "absolute",
@@ -95,6 +106,8 @@ function DesktopDetail({ children }: { children: ReactNode }) {
         overflowY: "auto",
         borderRadius: RADIUS.card,
         zIndex: 10,
+        // The card takes focus only programmatically, as a landing point.
+        "&:focus": { outline: "none" },
         transition: transitionFor("left", "panel"),
         // Match SidebarShell in dark mode (background.default, #1c1c1c) so
         // the floating card uses the same surface as the side rail. The
@@ -103,7 +116,7 @@ function DesktopDetail({ children }: { children: ReactNode }) {
         ...theme.applyStyles("dark", { bgcolor: "background.default" }),
       })}
     >
-      {children}
+      <PanelScrollContext.Provider value={scroll}>{children}</PanelScrollContext.Provider>
     </Paper>
   );
 }
