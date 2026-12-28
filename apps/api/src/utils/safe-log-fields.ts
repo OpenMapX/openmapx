@@ -85,9 +85,14 @@ function truncateMessage(value: string): string {
   return output;
 }
 
-/** PostgreSQL refuses NUL in text and JSON, and half a surrogate pair in JSON. */
+/**
+ * PostgreSQL refuses NUL in text and JSON, and half a surrogate pair in JSON.
+ * With the `u` flag the pattern finds only such halves and leaves whole pairs
+ * alone. The command line tool checks this file too, and its ES2023 types have
+ * no `toWellFormed`.
+ */
 function storableText(value: string): string {
-  return value.toWellFormed().replaceAll("\0", "\ufffd");
+  return value.replace(/[\0\p{Surrogate}]/gu, "\ufffd");
 }
 
 export function sanitizeLogString(value: string): string {
