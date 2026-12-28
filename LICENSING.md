@@ -85,9 +85,4 @@ notice text is reproduced on the `/licenses` page.
 
 ## Contributing and relicensing
 
-Contributions are accepted under a Contributor License Agreement
-([`CLA.md`](CLA.md)). The CLA lets You keep ownership of Your contributions
-while granting the maintainer the right to license the combined work under other
-terms — for example, a commercial license alongside the AGPL. This preserves the
-Project's ability to sustain itself without changing the open-source promise to
-the community. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how signing works.
+Under the [individual CLA](CLA.md), you retain ownership. The steward may sublicense and relicense your contributions, including on commercial terms. Recipients rely on the applicable distribution license for copyright permissions. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material. See [how to sign](CONTRIBUTING.md#licensing-and-the-cla).
