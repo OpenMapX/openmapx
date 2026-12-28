@@ -6,9 +6,9 @@ import {
   type OfflinePackageLocalStatus,
   selectOfflinePackage,
 } from "@openmapx/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
-import { createOfflinePackageResolver } from "./packageResolver";
+import { createOfflinePackageResolver, OfflinePackageOpenError } from "./packageResolver";
 import type { OfflinePackageRecord, OfflinePackageStorage } from "./types";
 
 const COMPATIBILITY: OfflinePackageCompatibility = { tileSchema: "openmaptiles" };
@@ -331,6 +331,36 @@ async function createResolverFor(records: readonly OfflinePackageRecord[]) {
 }
 
 describe("offline package resolver index", () => {
+  it("reports an unavailable archive to everyone waiting and allows a later visit to retry", async () => {
+    const record = createRecord({
+      id: packageIdFor(1),
+      bbox: { west: 0, south: 0, east: 1, north: 1 },
+      generatedAt: GENERATED_AT[0],
+      status: "ready",
+      datasetId: "openmapx",
+      tileSchema: "openmaptiles",
+    });
+    const storage = createStorage([record]);
+    const cause = new Error("storage unavailable");
+    const open = vi.fn().mockRejectedValue(cause);
+    storage.openReady = open;
+    const resolver = createOfflinePackageResolver(storage, COMPATIBILITY);
+    await resolver.refresh();
+    const first = resolver.openReader(record.id);
+    const second = resolver.openReader(record.id);
+    await Promise.all(
+      [first, second].map((reader) =>
+        expect(reader).rejects.toBeInstanceOf(OfflinePackageOpenError),
+      ),
+    );
+    expect(open).toHaveBeenCalledTimes(1);
+    await expect(resolver.openReader(record.id)).rejects.toMatchObject({
+      cause,
+      message: cause.message,
+    });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it("returns nothing before the first refresh", () => {
     const specs = createCatalogSpecs(8, 1);
     const resolver = createOfflinePackageResolver(

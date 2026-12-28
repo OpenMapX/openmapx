@@ -11,7 +11,10 @@ import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { idbDelete, idbGet, idbKeys, idbSet } from "../idbStore";
 import { offlineMapCredits } from "../map";
 import { withOfflinePackageLock } from "../offlineAreas/packageLock";
-import type { OfflinePackageResolver } from "../offlineAreas/packageResolver";
+import {
+  OfflinePackageOpenError,
+  type OfflinePackageResolver,
+} from "../offlineAreas/packageResolver";
 import { readTileNames, type TileAddress, type TileName } from "./tileNames";
 
 /** Raise the number when the stored form or `matchKey` changes; older blocks are then built again. */
@@ -241,18 +244,23 @@ export class OfflineNameIndex {
     if (near)
       wanted.sort((a, b) => haversineDistance(a.center, near) - haversineDistance(b.center, near));
 
-    const unreadable = new Set<string>();
+    const unreadable = new Map<string, "archive" | "block">();
     let done = 0;
     for (const block of wanted) {
       if (signal?.aborted) return false;
       done++;
       if (this.ready.has(blockKey(block))) continue;
-      if (!unreadable.has(block.packageId)) {
+      if (unreadable.get(block.packageId) !== "archive") {
         try {
           await this.load(block, signal);
-        } catch {
+        } catch (error) {
           if (signal?.aborted) return false;
-          unreadable.add(block.packageId);
+          // A damaged tile leaves its block for the next visit. Other blocks
+          // in the same download can still be indexed and searched.
+          unreadable.set(
+            block.packageId,
+            error instanceof OfflinePackageOpenError ? "archive" : "block",
+          );
         }
       }
       onProgress?.({ done, total: wanted.length });
@@ -339,7 +347,7 @@ export class OfflineNameIndex {
   private async build(block: BlockArea, checkWanted: () => void) {
     const { packageId, area, nameZoom } = block;
     const coverage = this.resolver.get(packageId)?.manifest.coverage;
-    if (!coverage) throw new Error("offline package is gone");
+    if (!coverage) throw new OfflinePackageOpenError("offline package is gone");
     const reader = await this.resolver.openReader(packageId);
     const built = { places: "", names: "" };
     const levels = nameZoom - area.z;
