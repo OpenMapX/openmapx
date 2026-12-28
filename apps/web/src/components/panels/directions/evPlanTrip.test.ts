@@ -59,7 +59,7 @@ describe("evPlanTrip", () => {
     expect(evPlanTrip(planned, waypoints)?.stopAttributions).toEqual([register]);
   });
 
-  it("counts only the charging stops still ahead in the arrival time", () => {
+  it("drops each planned charge from the arrival time once the driver has left the stop", () => {
     const planned = plan(2);
     const [first] = planned.stops;
     if (!first) throw new Error("Missing first charger");
@@ -85,8 +85,8 @@ describe("evPlanTrip", () => {
     expect(arrival(0)).toBe(etaEpochMs + 35 * 60_000);
     const [a, b] = ahead.stops;
     if (!a || !b) throw new Error("Missing stops");
-    expect(arrival(a.alongMeters + 1)).toBe(etaEpochMs + 25 * 60_000);
-    expect(arrival(b.alongMeters + 1)).toBe(etaEpochMs);
+    expect(arrival(a.alongMeters + 100)).toBe(etaEpochMs + 25 * 60_000);
+    expect(arrival(b.alongMeters + 100)).toBe(etaEpochMs);
     expect(route.duration).toBe(planned.totals.driveSeconds);
   });
 

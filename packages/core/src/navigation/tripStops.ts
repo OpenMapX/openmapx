@@ -73,6 +73,14 @@ export function tripStopsAhead(
   const durationLeft = progress?.durationRemaining ?? route.duration;
   const driveEndsMs = progress?.etaEpochMs ?? Date.now() + route.duration * 1000;
   let stayMs = 0;
+  // The current stop is already visited. Use the same fix time as the driving
+  // estimate, even when a batch arrived late or the traffic estimate changed.
+  const stay = progress?.stay;
+  const current = constraints[passed - 1];
+  if (current && stay?.index === passed - 1) {
+    const fixMs = driveEndsMs - durationLeft * 1000;
+    stayMs = Math.max(0, departureAfter(current, stay.arrivedAtMs) - fixMs);
+  }
   return ahead.map((stop, i) => {
     const index = passed + i;
     // A stop the driver went around is still to come, though the position is past it.

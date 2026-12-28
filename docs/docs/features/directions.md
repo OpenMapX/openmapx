@@ -65,7 +65,7 @@ Review the **Charge on arrival** and the driving and charging times. The plan na
 
 Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
 
-The arrival time you see and [share](#share-your-arrival) includes planned charging at stops still ahead. The remaining driving time excludes charging. If a single charge takes more than 24 hours, navigation keeps the stop but leaves that charge out of the arrival estimate.
+The arrival time you see and [share](#share-your-arrival) includes planned charging. When you reach a charger, OpenMapX counts down the planned stay from your arrival. Leaving early or skipping the stop removes any unused time. The remaining driving time excludes charging. If a single charge takes more than 24 hours, navigation keeps the stop but leaves that charge out of the arrival estimate.
 
 ## Turn-by-turn navigation
 

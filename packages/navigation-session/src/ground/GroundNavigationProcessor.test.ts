@@ -14,10 +14,12 @@ import { describe, expect, it } from "vitest";
 import type { SessionEffect } from "../sessionStore";
 import { groundSessionFixture, groundSettingsFixture } from "../testing/groundFixture";
 import { nth } from "../testing/nth";
+import { sharedProgress } from "../tripSharing";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
 import { referenceRequestEffects } from "./groundReferences";
+import { drivingAt, pointAt } from "./testing/straightRoad";
 
 const NOW = 1_700_000_100_000;
 
@@ -85,6 +87,71 @@ function fixAt(index: number, timestampMs: number, overrides: Partial<FixInput> 
     ...overrides,
   };
 }
+
+describe("arrival during a planned charging stop", () => {
+  function drive(secondStop = false) {
+    const destinationWaypoints = [pointAt(0), pointAt(6_000)];
+    if (secondStop) destinationWaypoints.push(pointAt(9_000));
+    destinationWaypoints.push(pointAt(12_000));
+    const charge = { dwellSeconds: 1_500 };
+    return drivingAt(0, {
+      lengthMeters: 12_000,
+      guided: {
+        destinationWaypoints,
+        journey: {
+          version: 2,
+          mode: "driving",
+          waypoints: destinationWaypoints.map(([lng, lat]) => ({ lng, lat })),
+          schedules: secondStop
+            ? [null, charge, { dwellSeconds: 600 }, null]
+            : [null, charge, null],
+        },
+      },
+    });
+  }
+  const fix = (minutes: number, meters = 6_000): FixInput => ({
+    coords: pointAt(meters),
+    timestampMs: NOW + minutes * 60_000,
+    accuracy: 5,
+    speed: meters === 6_000 ? 0 : 20,
+  });
+  function advance(session: GroundMobileSession, ...fixes: FixInput[]) {
+    return processGroundBatch({ session, fixes, nowMs: nth(fixes, -1).timestampMs }).session;
+  }
+  function minutesLeft(session: GroundMobileSession) {
+    const shared = sharedProgress(session);
+    if (shared?.status !== "active" || !shared.arrivalAt) throw new Error("Missing arrival");
+    return (Date.parse(shared.arrivalAt) - session.updatedAtMs) / 60_000;
+  }
+
+  it("counts down the stay from the first fix at the charger, keeping driving time separate", () => {
+    const stopped = advance(drive(), fix(0));
+    expect(stopped.payload.progress?.durationRemaining).toBeCloseTo(300);
+    expect(minutesLeft(stopped)).toBeCloseTo(30);
+    const restored = parseMobileSession(JSON.stringify(stopped));
+    if (!restored.ok || restored.session.kind !== "ground") throw new Error("Missing drive");
+    const waiting = advance(restored.session, fix(10));
+    expect(minutesLeft(waiting)).toBeCloseTo(20);
+    expect(minutesLeft(advance(waiting, fix(26)))).toBeCloseTo(5);
+  });
+
+  it("uses the original arrival in a batch and drops unused time on departure or bypass", () => {
+    const waiting = advance(drive(), fix(0), fix(10));
+    expect(minutesLeft(waiting)).toBeCloseTo(20);
+    expect(minutesLeft(advance(waiting, fix(11, 7_200)))).toBeCloseTo(4);
+    expect(minutesLeft(advance(drive(), fix(0, 7_200)))).toBeCloseTo(4);
+  });
+
+  it("counts the current and next stays once each, even across estimated positions", () => {
+    const approach = advance(drive(true), fix(0, 4_800));
+    expect(minutesLeft(approach)).toBeCloseTo(41);
+    const stopped = advance(approach, fix(1, 5_980), fix(2));
+    expect(minutesLeft(stopped)).toBeCloseTo(39);
+    const estimated = advance(stopped, { ...fix(3, 6_200), coasted: true });
+    expect(minutesLeft(advance(estimated, fix(4)))).toBeCloseTo(37);
+    expect(minutesLeft(advance(stopped, fix(5, 9_000)))).toBeCloseTo(12.5);
+  });
+});
 
 describe("processGroundBatch parity with processFix", () => {
   it.each(GROUND_MODES)("matches the engine for one fix in %s", (mode) => {

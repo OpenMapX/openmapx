@@ -3,13 +3,18 @@ import {
   appendToLedger,
   type FixInput,
   type GroundMobileSession,
+  type GuidedRoute,
   groundSpeedLimit,
+  type NavProgress,
   type NavTickResult,
   navOptionsForMode,
   processFix,
+  type RouteStopWaypointPosition,
+  routeStopWaypointPositions,
   type SpeedLimitRoute,
   VOICE_TIMING_MULTIPLIER,
   type VoiceCue,
+  visitedRouteMeters,
   withheldReroute,
 } from "@openmapx/core/navigation";
 import type { SessionEffect, SessionMutation } from "../sessionStore";
@@ -48,6 +53,38 @@ interface CueCandidate extends GroundCueEffect {
   atMs: number;
   /** The prompt at the destination, which says that the trip has arrived. */
   atDestination: boolean;
+}
+
+const stopPositions = new WeakMap<GuidedRoute, RouteStopWaypointPosition[]>();
+
+/** Only a measured visit starts a stay. Going past a stop or returning to it cannot restart it. */
+function currentStay(
+  trip: GuidedRoute,
+  previous: NavProgress | null,
+  progress: NavProgress,
+  fix: FixInput,
+  radius: number,
+): NavProgress["stay"] {
+  const { journey } = trip;
+  if (!journey?.schedules) return;
+  if (fix.coasted) return previous?.stay;
+  if (progress.strayed) return;
+  let stops = stopPositions.get(trip);
+  if (!stops) {
+    stops = routeStopWaypointPositions(trip.route.geometry, trip.destinationWaypoints);
+    stopPositions.set(trip, stops);
+  }
+  const visited = visitedRouteMeters(progress);
+  const last = stops.findLastIndex((stop) => !stop.final && stop.alongMeters <= visited);
+  const stop = stops[last];
+  if (!stop) return;
+  const index = journey.waypoints.length - stops.length + last;
+  if (!journey.schedules[index]) return;
+  const distance = Math.abs(progress.alongMeters - stop.alongMeters) + progress.deviationMeters;
+  if (distance > radius) return;
+  if (previous?.stay?.index === index) return previous.stay;
+  if (previous && stop.alongMeters <= visitedRouteMeters(previous)) return;
+  return { index, arrivedAtMs: fix.timestampMs };
 }
 
 export interface ProcessGroundBatchInput {
@@ -125,7 +162,14 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     moved = true;
 
     if (result.progress) {
-      progress = result.progress as never;
+      const stay = currentStay(
+        startPackage,
+        progress as unknown as NavProgress | null,
+        result.progress,
+        fix,
+        options.arrivalThresholdMeters,
+      );
+      progress = stay ? { ...result.progress, stay } : (result.progress as never);
       currentSpeedLimit = groundSpeedLimit({
         mode: startPackage.mode,
         offRoute: result.offRoute,
