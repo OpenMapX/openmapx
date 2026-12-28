@@ -22,6 +22,13 @@ const CAPABILITIES_URL =
 /** The document is about 6 MB; the ceiling leaves room for growth. */
 const MAX_CAPABILITIES_BYTES = 24 * 1024 * 1024;
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isCalendarDate(value: string): boolean {
+  const time = DATE_RE.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(value);
+}
+
 async function fetchAndParseCapabilities(http: HttpClient): Promise<Capabilities> {
   const res = await http.getText(CAPABILITIES_URL, {
     maxBytes: MAX_CAPABILITIES_BYTES,
@@ -55,12 +62,13 @@ async function fetchAndParseCapabilities(http: HttpClient): Promise<Capabilities
     const dimension = layer.Dimension;
     if (!dimension) continue;
 
-    const defaultDate: string = dimension.Default;
+    const defaultDate = String(dimension.Default);
     const values = Array.isArray(dimension.Value) ? dimension.Value : [dimension.Value];
     const firstValue = String(values[0] ?? "");
-    const startDate = firstValue.split("/")[0];
+    const startDate = firstValue.split("/")[0] ?? "";
 
-    if (!defaultDate || !startDate) continue;
+    if (!isCalendarDate(defaultDate) || !isCalendarDate(startDate) || startDate > defaultDate)
+      continue;
 
     // Extract horizontal legend filename from Style > LegendURL
     // Use PNG instead of SVG — the SVGs contain embedded scripts that browsers
@@ -88,10 +96,10 @@ async function fetchAndParseCapabilities(http: HttpClient): Promise<Capabilities
     result[internalKey] = { defaultDate, startDate, legend };
   }
 
+  if (Object.keys(result).length === 0) throw new Error("GetCapabilities lists no usable layer");
   return result;
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CAPABILITIES_FRESH_TTL_MS = 15 * 60_000;
 const CAPABILITIES_STALE_IF_ERROR_MS = 24 * 60 * 60_000;
 
