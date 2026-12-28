@@ -72,7 +72,19 @@ function geometryIntersectsBbox(
   if (coordinates.some((coordinate) => contains(bbox, coordinate))) return true;
   let previous: [number, number] | undefined;
   for (const coordinate of coordinates) {
-    if (previous && segmentIntersectsBbox(bbox, previous, coordinate)) return true;
+    if (previous) {
+      const dx = coordinate[0] - previous[0];
+      if (Math.abs(dx) > 180) {
+        // Check the short crossing in both copies of the world. Each map
+        // package is on just one side of the dateline.
+        const shift = Math.sign(dx) * 360;
+        if (
+          segmentIntersectsBbox(bbox, previous, [coordinate[0] - shift, coordinate[1]]) ||
+          segmentIntersectsBbox(bbox, [previous[0] + shift, previous[1]], coordinate)
+        )
+          return true;
+      } else if (segmentIntersectsBbox(bbox, previous, coordinate)) return true;
+    }
     previous = coordinate;
   }
   return false;
@@ -366,6 +378,12 @@ export function createOfflinePackageResolver(
         south = Math.min(south, coordinate[1]);
         east = Math.max(east, coordinate[0]);
         north = Math.max(north, coordinate[1]);
+      }
+      // The vertices of a crossing can all be short of the seam. Include
+      // the packages between those vertices and ±180° in the exact test.
+      if (east - west > 180) {
+        west = -180;
+        east = 180;
       }
       const packageIds: string[] = [];
       current.index.query(west, south, east, north, (item: number) => {
