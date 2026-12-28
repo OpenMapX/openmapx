@@ -181,12 +181,22 @@ export function onwardConnection(
   if (!transfer) return null;
   // A cancellation has its own warning, independent of the clock.
   if (legs[legIndex]?.cancelled || transfer.nextLeg.cancelled) return null;
-  const arrivalMs = reachedAlightAtMs ?? expectedArrivalMs(itinerary, captures, legIndex);
+  const expectedMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const arrivalMs = reachedAlightAtMs ?? expectedMs;
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
+  // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
+  const observedMs = reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs);
+  // A walk that fills the entire change is tight by design. A GPS sample a
+  // few seconds into the advertised arrival minute isn't evidence of a miss.
+  const onTime =
+    expectedMs !== null &&
+    expectedMs % 60_000 === 0 &&
+    expectedMs + transfer.walkSeconds * 1000 === departureMs &&
+    observedMs >= expectedMs &&
+    observedMs < Math.min(expectedMs + 60_000, departureMs);
   const risk = connectionRisk({
-    // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
-    currentArrivalMs: reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs),
+    currentArrivalMs: onTime ? expectedMs : observedMs,
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
   });

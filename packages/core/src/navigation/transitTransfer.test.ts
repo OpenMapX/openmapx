@@ -84,3 +84,32 @@ it("keeps the original margin after a confirmed arrival, even past departure", (
   expect(riskAt(185)).toEqual({ level: "ok", bufferSeconds: 180 });
   expect(riskAt(365)).toEqual({ level: "ok", bufferSeconds: 180 });
 });
+
+it("does not turn a zero-margin walk into a miss during the scheduled arrival minute", () => {
+  const arrival = Date.parse(AT);
+  const legs = [
+    { ...transitLeg("RE1"), endTime: AT },
+    walkLeg(180),
+    { ...transitLeg("RE2"), startTime: "2026-10-07T08:23:00Z" },
+  ];
+  const riskAt = (seconds: number, reached = false) => {
+    const clock = arrival + seconds * 1000;
+    return onwardConnection({ legs }, [], 0, clock, reached ? clock : undefined)?.risk;
+  };
+  expect(riskAt(5)).toEqual({ level: "tight", bufferSeconds: 0 });
+  expect(riskAt(59, true)).toEqual({ level: "tight", bufferSeconds: 0 });
+  expect(riskAt(60)).toEqual({ level: "missed", bufferSeconds: -60 });
+  expect(riskAt(61, true)).toEqual({ level: "missed", bufferSeconds: -61 });
+
+  // An actual provider delay takes priority even within the same minute.
+  legs[0] = { ...transitLeg("RE1"), endTime: "2026-10-07T08:20:05Z" };
+  expect(riskAt(5)).toEqual({ level: "missed", bufferSeconds: -5 });
+});
+
+it("still flags a departure that has passed within the scheduled arrival minute", () => {
+  const legs = [
+    { ...transitLeg("RE1"), endTime: AT },
+    { ...transitLeg("RE2"), startTime: "2026-10-07T08:20:15Z" },
+  ];
+  expect(onwardConnection({ legs }, [], 0, Date.parse(AT) + 20_000)?.risk.level).toBe("missed");
+});
