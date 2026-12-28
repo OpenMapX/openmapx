@@ -310,6 +310,26 @@ export function normalizeSearchTerm(raw: string): string {
   return out;
 }
 
+/** Whether a name is the phrase, which is normalized already, in singular or plural. */
+function isNameOf(phrase: string, name: string): boolean {
+  const known = normalizeSearchTerm(name);
+  return known !== "" && (known === phrase || `${known}s` === phrase || known === `${phrase}s`);
+}
+
+/**
+ * The name a phrase is in full; its start is not enough. "Bars & Kneipen" goes
+ * by either half. The phrase is written as `normalizeSearchTerm` leaves it.
+ */
+export function nameInFull(
+  phrase: string,
+  names: readonly (string | undefined)[],
+): string | undefined {
+  if (!phrase) return undefined;
+  return names.find(
+    (name) => name && [name, ...name.split(/[&/()]/u)].some((part) => isNameOf(phrase, part)),
+  );
+}
+
 /** Specialist sources require two normalized letters or digits. */
 export function hasSpecialistSearchPrefix(raw: string): boolean {
   return normalizeSearchTerm(raw).replace(/ /g, "").length >= 2;
@@ -1101,10 +1121,11 @@ function fame(item: AutocompleteResult, text: number): number {
 export function comparePreparedScores(
   aScore: number,
   aProximity: number,
-  aId: string,
+  a: RankedSuggestion,
   bScore: number,
   bProximity: number,
-  bId: string,
+  b: RankedSuggestion,
+  query: PreparedQuery,
 ): number {
   const scoreDifference = bScore - aScore;
   if (scoreDifference !== 0) return scoreDifference;
@@ -1112,7 +1133,10 @@ export function comparePreparedScores(
   const proximityDifference = aProximity - bProximity;
   if (proximityDifference !== 0) return proximityDifference;
 
-  return aId.localeCompare(bId);
+  const kindDifference = kindOrder(a, query) - kindOrder(b, query);
+  if (kindDifference !== 0) return kindDifference;
+
+  return a.id.localeCompare(b.id);
 }
 
 export function compareSearchSuggestions(
@@ -1125,7 +1149,17 @@ export function compareSearchSuggestions(
   const bProx = proximityDistancePrepared(b, ctx.proximity);
   const aScore = suggestionScorePrepared(a, ctx, undefined, aProx);
   const bScore = suggestionScorePrepared(b, ctx, undefined, bProx);
-  return comparePreparedScores(aScore, aProx, a.id, bScore, bProx, b.id);
+  return comparePreparedScores(aScore, aProx, a, bScore, bProx, b, ctx.query);
+}
+
+/**
+ * Order of kinds of place that fit the text equally well: the one it is the
+ * name of ("theater" is also a term of cinemas), then the app's own
+ * categories, then those of the tagging schema as its search ranked them.
+ */
+function kindOrder(item: RankedSuggestion, query: PreparedQuery): number {
+  if (item.type !== "category" || isNameOf(query.normalized, item.label)) return 0;
+  return item.id.startsWith("category-preset:") ? 2 + (item.providerRank ?? 0) : 1;
 }
 
 // A POI's external references can describe a whole brand or social account.
@@ -1728,7 +1762,15 @@ export function mergeAutocompleteSuggestions(
   }
 
   prepared.sort((a, b) =>
-    comparePreparedScores(a.score, a.proximity, a.item.id, b.score, b.proximity, b.item.id),
+    comparePreparedScores(
+      a.score,
+      a.proximity,
+      a.item,
+      b.score,
+      b.proximity,
+      b.item,
+      preparedContext.query,
+    ),
   );
 
   const mergedEntries: PreparedEntry[] = [];
@@ -1949,7 +1991,15 @@ export function mergeAutocompleteSuggestions(
 
   // A lower-ranked duplicate can supply fame or a better name match.
   mergedEntries.sort((a, b) =>
-    comparePreparedScores(a.score, a.proximity, a.item.id, b.score, b.proximity, b.item.id),
+    comparePreparedScores(
+      a.score,
+      a.proximity,
+      a.item,
+      b.score,
+      b.proximity,
+      b.item,
+      preparedContext.query,
+    ),
   );
   return mergedEntries.map((entry) => entry.item);
 }

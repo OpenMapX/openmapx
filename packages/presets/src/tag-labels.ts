@@ -46,8 +46,9 @@ export function getTagLabel(key: string, value: string, lang?: string): string {
 
 /**
  * The same as exactly as the place's other tags allow: the pitch of a certain
- * sport, what a vending machine sells, who worships at a place, or the tag that
- * is named after the kind, as `information=guidepost` is for `tourism=information`.
+ * sport, what a vending machine sells, who worships at a place, whether
+ * recycling means a centre or a container, or the tag that is named after the
+ * kind, as `information=guidepost` is for `tourism=information`.
  */
 export function getExactTagLabel(
   key: string,
@@ -56,11 +57,15 @@ export function getExactTagLabel(
   lang?: string,
 ): string {
   const details = [osmTags[value], osmTags.sport, osmTags.vending, osmTags.religion];
-  const exact = details.find((detail) => {
-    const preset = getRawPresets()[`${key}/${value}/${detail}`];
+  const kinds = [
+    ...details.map((detail) => `${value}/${detail}`),
+    `${value}_${osmTags.recycling_type}`,
+  ];
+  const exact = kinds.find((kind) => {
+    const preset = getRawPresets()[`${key}/${kind}`];
     return preset && Object.entries(preset.tags).every(([k, v]) => osmTags[k] === v);
   });
-  return getTagLabel(key, exact ? `${value}/${exact}` : value, lang);
+  return getTagLabel(key, exact ?? value, lang);
 }
 
 /**
@@ -77,5 +82,5 @@ export function getCategoryLabel(
   if (key && osmTags) return getExactTagLabel(key, category, osmTags, lang);
   const main = CATEGORY_FILTERS[category]?.[0];
   if (!main) return undefined;
-  return getTagLabel(main.key, [main.value, ...Object.values(main.tags ?? {})].join("/"), lang);
+  return getExactTagLabel(main.key, main.value, { [main.key]: main.value, ...main.tags }, lang);
 }

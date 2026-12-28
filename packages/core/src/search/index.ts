@@ -1,3 +1,4 @@
+export { categoryNamed, type NamedCategory } from "./categoryNames";
 export { fameFromLanguages } from "./fame";
 export {
   geocodeStopAsPlace,
@@ -47,10 +48,8 @@ export {
 } from "./suggestionRanking";
 export {
   areaRadius,
-  categoryNamed,
   type FoundWhere,
   findWhere,
-  type NamedCategory,
   placeCategoryAnswer,
   splitWhatAndWhere,
   type WhatAndWhere,

@@ -64,7 +64,7 @@ const GERMAN_CATEGORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   pharmacies: "Apotheken",
   police: "Polizei",
   post_offices: "Postämter",
-  recycling: "Recyclingstellen",
+  recycling: "Wertstoffhöfe",
   restaurants: "Restaurants",
   schools: "Schulen",
   shopping_malls: "Einkaufszentren",

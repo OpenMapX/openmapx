@@ -1,7 +1,6 @@
 import { isTransitRawCategory } from "../hooks/transit/transitEligibility";
 import type { AutocompleteResult } from "../types/geocoding";
-import { exactCategoryAlias } from "./categoryAliases";
-import { CATEGORY_WORDS } from "./categoryWords";
+import { categoryNamed, type NamedCategory } from "./categoryNames";
 import {
   CONFIDENT_TEXT_SCORE,
   isPlaceRow,
@@ -14,13 +13,6 @@ import {
   tripReach,
 } from "./searchSuggestion";
 import { isPlausibleDestination } from "./suggestionRanking";
-
-/** A category as the search box knows it: `name` is its label in the app's language. */
-export interface NamedCategory {
-  id: string;
-  label: string;
-  name?: string;
-}
 
 /** A search for a kind of place somewhere: "Apotheke in der Nähe von Köln". */
 export interface WhatAndWhere {
@@ -97,28 +89,6 @@ const ON_THE_WAY = /(^| )(route|strecke|way|itineraire)$/u;
 const startsWith = (words: readonly string[], phrase: readonly string[]) =>
   phrase.length <= words.length && phrase.every((word, i) => words[i] === word);
 
-/**
- * The category a phrase names in full, singular or plural; its start or a loose
- * tag is not enough. The phrase is written as `normalizeSearchTerm` leaves it.
- */
-export function categoryNamed(
-  phrase: string,
-  categories: readonly NamedCategory[],
-): string | undefined {
-  if (!phrase) return undefined;
-  const names = (name: string) => {
-    const known = normalizeSearchTerm(name);
-    return known !== "" && [known, `${known}s`].includes(phrase) ? true : known === `${phrase}s`;
-  };
-  return categories.find(({ id, label, name }) => {
-    // Integration ids are kebab-case ("ev-charging"); the words are keyed in snake_case.
-    const words = CATEGORY_WORDS[id.replaceAll("-", "_")] ?? [];
-    // "Bars & Kneipen" goes by either half.
-    const shown = [name, label].flatMap((text) => (text ? [text, ...text.split(/[&/()]/u)] : []));
-    return [...shown, ...words].some(names) || exactCategoryAlias(id, phrase) !== undefined;
-  })?.id;
-}
-
 /** What is left of the words around the category once the preposition is taken off. */
 function placeAfterPreposition(words: readonly string[], normalized: readonly string[]) {
   const preposition = PREPOSITION_PHRASES.find((phrase) => startsWith(normalized, phrase.words));
@@ -146,7 +116,8 @@ export function splitWhatAndWhere(
 ): WhatAndWhere | null {
   const words = query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word));
   const normalized = words.map(normalizeSearchTerm);
-  if (words.length < 2) return null;
+  // "Coffee shop" is a kind of place, not coffee in a place called Shop.
+  if (words.length < 2 || named(normalized.join(" "))) return null;
 
   for (const here of HERE_PHRASES) {
     const last = normalized.length - here.length;

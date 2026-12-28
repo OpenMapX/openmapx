@@ -34,6 +34,8 @@ describe("buildCategoryQuery", () => {
       'nwr["amenity"="atm"]',
       'nwr["amenity"="bank"]["atm"="yes"]["name"]',
     ]);
+    // Recycling centres, not the bottle banks. Many of them have no name either.
+    expect(lines("recycling")).toEqual(['nwr["amenity"="recycling"]["recycling_type"="centre"]']);
   });
 });
 

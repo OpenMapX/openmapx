@@ -5,6 +5,7 @@ import type { AutocompleteResult } from "../types/geocoding";
 import type { ChipTranslation, PresetMatch } from "../types/presetMatch";
 import type { SearchSuggestionMatch } from "../types/searchSuggestion";
 import { exactCategoryAlias } from "./categoryAliases";
+import { categoryWords } from "./categoryNames";
 import {
   CONFIDENT_TEXT_SCORE,
   comparePreparedScores,
@@ -13,6 +14,7 @@ import {
   isSameDestination,
   MIN_SUGGESTION_TEXT_SCORE,
   matchKey,
+  nameInFull,
   normalizeSearchTerm,
   type PreparedQuery,
   prepareQuery,
@@ -78,17 +80,14 @@ function mainPresetRow(
   return presetById.get(`category-preset:${presetId}`);
 }
 
-/** The category standing in for that preset, found by the preset's name where that fits better. */
+/** The category standing in for that preset, found by a name of the preset where that fits better. */
 function matchedAsPreset(
   category: AutocompleteResult,
   preset: AutocompleteResult | undefined,
   pq: PreparedQuery,
 ): AutocompleteResult {
-  if (preset?.searchMatch?.kind !== "name") return category;
-  const renamed: AutocompleteResult = {
-    ...category,
-    searchMatch: { ...preset.searchMatch, kind: "explicit_alias" },
-  };
+  if (preset?.searchMatch?.kind !== "explicit_alias") return category;
+  const renamed: AutocompleteResult = { ...category, searchMatch: preset.searchMatch };
   return textMatchScorePrepared(renamed, pq) >= textMatchScorePrepared(category, pq)
     ? renamed
     : category;
@@ -181,14 +180,8 @@ export function rankAutocompleteRows(
       if (!other) continue;
       ensureScored(other);
       if (
-        comparePreparedScores(
-          score,
-          proximity,
-          row.id,
-          other.score,
-          other.proximity,
-          other.row.id,
-        ) < 0
+        comparePreparedScores(score, proximity, row, other.score, other.proximity, other.row, pq) <
+        0
       ) {
         insertAt = j;
         break;
@@ -412,10 +405,10 @@ export interface CategoryMatchInput {
 }
 
 /**
- * Category rows whose English label, localized name, or a localized search
- * term starts with what was typed ("coffee" → Cafes via the term "coffee").
- * The matched name travels as `searchMatch`, so ranking scores the row on the
- * word the user meant rather than on the display label.
+ * Category rows whose English label, localized name, everyday word or localized
+ * search term starts with what was typed ("coffee" → Cafes via the term
+ * "coffee"). The matched name travels as `searchMatch`, so ranking scores the
+ * row on the word the user meant rather than on the display label.
  */
 export function matchCategorySuggestions({
   query,
@@ -428,77 +421,48 @@ export function matchCategorySuggestions({
   const normalizedQuery = pq.normalized;
   if (!normalizedQuery) return [];
 
-  const rows: AutocompleteResult[] = [];
-  const seen = new Set<string>();
-  const push = (
-    id: string,
-    label: string,
-    iconPath: string | undefined,
-    match: { value: string; score: number; normalized?: string } | undefined,
-  ) => {
-    const rowId = `category-${id}`;
-    if (seen.has(rowId)) return;
-    const alias = exactCategoryAlias(id, normalizedQuery);
-    const matchNormalized = match
-      ? (match.normalized ?? normalizeSearchTerm(match.value))
-      : undefined;
-    const useMatchDirectly = match !== undefined && matchNormalized === normalizedQuery;
-    const value = useMatchDirectly ? match.value : (alias ?? match?.value);
-    if (!value) return;
-    const normalizedValue =
-      useMatchDirectly || value === match?.value
-        ? (matchNormalized ?? normalizeSearchTerm(value))
-        : normalizeSearchTerm(value);
-    seen.add(rowId);
-    rows.push({
-      id: rowId,
-      label,
-      sublabel,
-      type: "category",
-      iconPath,
-      // Category names and search terms are curated aliases of the
-      // category, so typing one out in full is as explicit as a place alias.
-      searchMatch: {
-        kind: "explicit_alias",
-        value,
-        normalized: normalizedValue,
-      },
-    });
-  };
-
+  const rows = new Map<string, AutocompleteResult>();
   // An integration can own the same category ID as the built-in POI list
   // (parking does); selection already routes that ID to the integration.
   // Localized names and terms are keyed by category ID, so they apply to
   // integration categories too ("Tankstelle" finds fuel).
-  for (const category of integrationCategories) {
+  for (const category of [...integrationCategories, ...categories]) {
+    const rowId = `category-${category.id}`;
+    if (rows.has(rowId)) continue;
     // Integration ids are kebab-case ("ev-charging"); chip ids are snake_case.
     const translation =
       chipTranslations[category.id] ?? chipTranslations[category.id.replaceAll("-", "_")];
-    push(
-      category.id,
-      translation?.name || category.name || category.label,
-      category.iconPath,
-      bestCategoryMatch(
-        [translation?.name, category.name, category.label],
-        translation?.terms ?? [],
-        pq,
-      ),
+    const names = [translation?.name, category.name, category.label];
+    const terms = translation?.terms ?? [];
+    const words = categoryWords(category.id);
+    const named =
+      nameInFull(normalizedQuery, [...names, ...terms]) ??
+      exactCategoryAlias(category.id, normalizedQuery);
+    const inFull = named ?? nameInFull(normalizedQuery, words);
+    // The words are in every language, so a slip of one is mostly another word.
+    const startedWords = words.filter((word) =>
+      normalizeSearchTerm(word).startsWith(normalizedQuery),
     );
+    const best = inFull ? undefined : bestCategoryMatch(names, [...terms, ...startedWords], pq);
+    const value = inFull ?? best?.value;
+    if (!value) continue;
+    rows.set(rowId, {
+      id: rowId,
+      label: translation?.name || category.name || category.label,
+      sublabel,
+      type: "category",
+      iconPath: category.iconPath,
+      searchMatch: {
+        // Names and search terms in the app's language are curated aliases of
+        // the category, so typing one out in full is as explicit as a place
+        // alias. Its other words may be foreign: Strand is a street in London.
+        kind: named ? "explicit_alias" : "name",
+        value,
+        normalized: inFull ? normalizedQuery : (best?.normalized ?? normalizeSearchTerm(value)),
+      },
+    });
   }
-  for (const category of categories) {
-    const translation = chipTranslations[category.id];
-    push(
-      category.id,
-      translation?.name || category.name || category.label,
-      category.iconPath,
-      bestCategoryMatch(
-        [translation?.name, category.name, category.label],
-        translation?.terms ?? [],
-        pq,
-      ),
-    );
-  }
-  return rows;
+  return [...rows.values()];
 }
 
 /** Relevance travels with the winning candidate while the row keeps its canonical label. */
@@ -527,7 +491,10 @@ export function brandSuggestionRows(
   }));
 }
 
-/** Category rows for tagging-schema presets from a preset-suggest response. */
+/**
+ * Category rows for tagging-schema presets from a preset-suggest response.
+ * The name of a kind of place is as explicit as another word for it.
+ */
 export function presetSuggestionRows(
   matches: readonly PresetMatch[],
   sublabel: string,
@@ -538,7 +505,10 @@ export function presetSuggestionRows(
     sublabel,
     type: "category",
     presetIconKey: preset.iconKey,
-    searchMatch: shortcutMatch(preset.matchedOn, preset.matchedValue),
+    searchMatch: shortcutMatch(
+      preset.matchedOn === "name" ? "alias" : preset.matchedOn,
+      preset.matchedValue,
+    ),
   }));
 }
 
