@@ -1219,6 +1219,8 @@
     "noRoutesFound": "No routes found between these locations.",
     "routeRequestFailed": "Could not load routes. Please try again.",
     "routeServiceUnavailable": "Routing for these options is unavailable. Please try again.",
+    "routeTooFar": "This trip is too long for this travel mode.",
+    "routeOptionsUnsupported": "This server cannot plan a route with these options. Choose fewer options or another travel mode.",
     "notOffered": "This server currently offers no directions of this kind.",
     "changeOrigin": "Change start",
     "changeDestination": "Change destination",

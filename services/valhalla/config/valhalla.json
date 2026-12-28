@@ -25,6 +25,10 @@
       "max_distance": 5000000.0,
       "max_locations": 20
     },
+    "motorcycle": {
+      "max_distance": 5000000.0,
+      "max_locations": 50
+    },
     "bicycle": {
       "max_distance": 500000.0,
       "max_locations": 50

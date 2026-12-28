@@ -78,6 +78,8 @@ MAINTENANCE_FENCE = ".traffic-maintenance.json"
 GENERATIONS_MANIFEST = "traffic-generations.json"
 # A manifest withdrawn at an uncoordinated start, until the served tiles are hashed.
 UNVERIFIED_GENERATIONS = "traffic-generations.unverified.json"
+# The configuration being written into valhalla.json, until that is done.
+PENDING_CONFIG = ".openmapx-valhalla.json"
 
 
 def atomic_json(path, value):
@@ -386,7 +388,7 @@ def activation_preview(graph, env, revision, expires, *, source=None):
         raise ValueError("Missing or invalid street inputs")
     previous = optional_json(graph / STREET_ATTEMPT) or {}
     options = {name: env.get(name) for name in (*IMAGE_SETTINGS, "use_default_speeds_config")}
-    config = read_json(source / "valhalla.json")
+    config = read_config(source)
     payload = [revision, expires, inputs, options, config, previous]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     # Space for staging while retaining the current graph. This is a minimum,
@@ -432,6 +434,49 @@ def build_staged_graph(stage, env, deadline):
         stop_group(child)
 
 
+def read_config(graph):
+    try:
+        return read_json(graph / "valhalla.json")
+    except ValueError:
+        # The write of it was cut short: the complete copy is beside it.
+        if not (graph / PENDING_CONFIG).exists():
+            raise
+        return read_json(graph / PENDING_CONFIG)
+
+
+def write_config(graph, config):
+    # In place, because the container mounts this one file. The complete copy
+    # beside it lets the next start repeat a write that was cut short.
+    atomic_json(graph / PENDING_CONFIG, config)
+    with (graph / "valhalla.json").open("w") as output:
+        json.dump(config, output)
+        output.flush()
+        os.fsync(output.fileno())
+    (graph / PENDING_CONFIG).unlink()
+
+
+def complete_config(graph):
+    # Render replaces this file when the release's or the operator's version of
+    # it changes. Both hold only what differs from the engine's defaults, which
+    # the image fills in while it builds a graph and a restart must fill in here.
+    config = read_config(graph)
+    if (graph / PENDING_CONFIG).exists():
+        write_config(graph, config)
+    if "tile_extract" in config.get("mjolnir", {}):
+        return
+    config = json.loads(subprocess.run(
+        ["valhalla_build_config", "--merge-config", str(graph / "valhalla.json")],
+        stdout=subprocess.PIPE, check=True, timeout=60).stdout)
+    # The paths configure_valhalla.sh sets in the image.
+    config["mjolnir"].update(
+        tile_dir=str(graph / "valhalla_tiles"), tile_extract=str(graph / "valhalla_tiles.tar"),
+        traffic_extract=str(graph / "traffic.tar"), admin=str(graph / "admins.sqlite"),
+        timezone=str(graph / "timezones.sqlite"), transit_dir=str(graph / "transit_tiles"),
+        transit_feeds_dir="/gtfs_feeds")
+    config["additional_data"]["elevation"] = str(graph / "elevation_data")
+    write_config(graph, config)
+
+
 def publish_street_graph(graph, stage, attempt, inputs):
     # The image writes absolute stage paths. Only rewrite its owned paths,
     # preserving the operator's other configuration and the bind-mounted inode.
@@ -455,10 +500,7 @@ def publish_street_graph(graph, stage, attempt, inputs):
             (graph / name).rename(old / name)
         if (stage / name).exists():
             (stage / name).rename(graph / name)
-    with (graph / "valhalla.json").open("w") as output:
-        json.dump(config, output)
-        output.flush()
-        os.fsync(output.fileno())
+    write_config(graph, config)
     fsync_directory(graph)
     publish_street_coverage(graph, stage, inputs)
     atomic_json(graph / STREET_RECEIPT, inputs)
@@ -484,18 +526,18 @@ def activate_streets(graph, state, env, revision, approval, deadline):
         raise ValueError("Graph approval changed or insufficient space")
     require_idle_traffic(graph)
     inputs = street_inputs(graph)
-    config = read_json(graph / "valhalla.json")
+    config = read_config(graph)
     with tempfile.TemporaryDirectory(prefix=".openmapx-streets-", dir=graph) as work:
         stage = Path(work)
         for name in inputs:
             os.link(graph / name, stage / name, follow_symlinks=False)
-        shutil.copyfile(graph / "valhalla.json", stage / "valhalla.json")
+        (stage / "valhalla.json").write_text(json.dumps(config))
         # A stale or replayed confirmation must not authorize even one tool.
         # Compare the pinned names themselves, even if a link changed and
         # changed back between the first observation and os.link().
         current = activation_preview(graph, env, revision, expires, source=stage)
         if (street_inputs(stage) != inputs or street_inputs(graph) != inputs
-                or read_json(stage / "valhalla.json") != config
+                or read_config(graph) != config
                 or approval != current["approval"] or current["available"] < current["minimum"]):
             raise ValueError("Changed activation inputs")
         remaining(min(expires, deadline))
@@ -509,7 +551,7 @@ def activate_streets(graph, state, env, revision, approval, deadline):
                 remaining(deadline)
                 require_idle_traffic(graph)
                 if (street_inputs(stage) != inputs or street_inputs(graph) != inputs
-                        or read_json(graph / "valhalla.json") != config):
+                        or read_config(graph) != config):
                     raise ValueError("Changed graph before publication")
                 publish_street_graph(graph, stage, attempt, inputs)
         except Exception:
@@ -1329,6 +1371,8 @@ def supervise(command, graph_dir=Path("/custom_files"), state_dir=Path("/traffic
     if isinstance(provisional, dict) and provisional.get("admitting") is True:
         fence.unlink()
         fsync_directory(graph)
+    if command is None:
+        complete_config(graph)
     while True:
         if (graph / ".traffic-disable.json").exists():
             raise RuntimeError("Traffic supervisor disabled serving")

@@ -8,7 +8,11 @@ import type {
   TravelMode,
 } from "@openmapx/core";
 import { decodePolyline, parseEngineJson } from "@openmapx/core";
-import { type HttpClient, isStadiaValhalla } from "@openmapx/integration-framework";
+import {
+  type HttpClient,
+  isStadiaValhalla,
+  RouteTooFarError,
+} from "@openmapx/integration-framework";
 import type {
   IsochroneResult,
   IsochroneTravelMode,
@@ -97,6 +101,9 @@ interface ValhallaClient {
   readonly bidirectionalAlternates: boolean;
 }
 
+/** Valhalla's code for a trip above its distance limit for the mode. */
+const TOO_FAR = 154;
+
 /** Valhalla's error code and a bounded copy of its diagnostic body. */
 function errorDetail(body: string): { code?: number; detail?: string } {
   const detail = body.replace(/\s+/g, " ").trim().slice(0, 512) || undefined;
@@ -132,6 +139,7 @@ function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaC
           });
       if (response.status < 200 || response.status >= 300) {
         const { code, detail } = errorDetail(response.body);
+        if (response.status === 400 && code === TOO_FAR) throw new RouteTooFarError();
         throw new ValhallaHttpError(
           response.status,
           code,

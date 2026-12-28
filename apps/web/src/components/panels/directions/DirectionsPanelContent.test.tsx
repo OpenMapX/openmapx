@@ -2388,12 +2388,15 @@ describe("directions input behaviour", () => {
       seedThreeStops();
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
-      const [, callbacks] = optimizeMutate.mock.calls[0] as [unknown, { onError: () => void }];
+      const [, callbacks] = optimizeMutate.mock.calls[0] as [
+        unknown,
+        { onError: (error: Error) => void },
+      ];
 
-      act(() => callbacks.onError());
+      act(() => callbacks.onError(new Error("offline")));
 
       expect(inputValues()).toEqual(["Berlin", "Leipzig", "Munich"]);
-      await screen.findByText("directions.noRoutesFound");
+      await screen.findByText("directions.routeRequestFailed");
     });
   });
 

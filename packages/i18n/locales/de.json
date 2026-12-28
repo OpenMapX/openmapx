@@ -1219,6 +1219,8 @@
     "noRoutesFound": "Keine Route zwischen diesen Orten gefunden.",
     "routeRequestFailed": "Routen konnten nicht geladen werden. Bitte erneut versuchen.",
     "routeServiceUnavailable": "Die Routenplanung für diese Auswahl ist nicht verfügbar. Bitte erneut versuchen.",
+    "routeTooFar": "Diese Strecke ist für dieses Verkehrsmittel zu lang.",
+    "routeOptionsUnsupported": "Dieser Server kann mit diesen Optionen keine Route planen. Wähle weniger Optionen oder ein anderes Verkehrsmittel.",
     "notOffered": "Dieser Server bietet diese Art der Routenplanung derzeit nicht an.",
     "changeOrigin": "Start ändern",
     "changeDestination": "Ziel ändern",
