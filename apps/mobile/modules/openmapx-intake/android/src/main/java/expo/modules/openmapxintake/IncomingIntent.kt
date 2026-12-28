@@ -32,6 +32,8 @@ object IncomingIntent {
     if (uris.size > 5) throw IntakeFailure("too-many")
     return uris
   }
+  /** The provider's name. Android opens `0@name` as `name` for user 0. */
+  fun authority(uri: Uri): String = uri.authority.orEmpty().substringAfterLast('@')
   fun isForeignContent(uri: Uri, ownAuthorities: Set<String>, resolvedUid: Int?, ownUid: Int): Boolean =
-    uri.scheme == "content" && !uri.authority.isNullOrEmpty() && uri.authority !in ownAuthorities && resolvedUid != ownUid
+    uri.scheme == "content" && authority(uri).isNotEmpty() && authority(uri) !in ownAuthorities && resolvedUid != ownUid
 }
