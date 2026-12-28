@@ -179,7 +179,7 @@ it("prompts again when the ride just announced is cancelled and then runs after 
     return (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e] : []));
   };
   const stops = nth(transitStartPackageFixture().captures, 0).stops;
-  const refresh = (next: typeof itinerary, skip?: "boarding" | "alighting" | "none") =>
+  const refresh = (next: typeof itinerary, skip?: "boarding" | "alighting" | "all" | "none") =>
     step((before) => {
       before.payload.refresh = { status: "in-flight", generation: 4, requestId: "r", attempts: 1 };
       return processor().applyRefresh(
@@ -196,6 +196,7 @@ it("prompts again when the ride just announced is cancelled and then runs after 
                   "trip-1": stops.map((stop, i) => ({
                     ...stop,
                     canceled:
+                      skip === "all" ||
                       (skip === "boarding" && i === 0) ||
                       (skip === "alighting" && i === stops.length - 1),
                   })),
@@ -213,7 +214,9 @@ it("prompts again when the ride just announced is cancelled and then runs after 
   const [first] = step((before) => processor().processFixes(before, [], nowMs));
   expect(first?.text).toBe("Board the S1 towards Wiesbaden on platform 3");
   expect(refresh(itinerary)).toEqual([]);
-  expect(refresh(cancelled)).toEqual([]);
+  // Every stop was canceled with the ride. Its reinstatement can arrive
+  // before the next successful stop lookup.
+  expect(refresh(cancelled, "all")).toEqual([]);
   const [second] = refresh(itinerary);
   expect(second?.text).toBe(first?.text);
   // The speech module says each identifier only once.

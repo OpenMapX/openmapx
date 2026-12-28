@@ -86,6 +86,7 @@ it.each([
   },
 );
 it.each([
+  ["walking", 0, "Stop skipped: Hauptbahnhof"],
   ["waiting-to-board", 0, "Stop skipped: Hauptbahnhof"],
   ["waiting-to-board", -1, "Stop skipped: Messe"],
   ["riding", -1, "Stop skipped: Messe"],
@@ -97,7 +98,7 @@ it.each([
     const ride = nth(itinerary.legs, 1);
     ride.startTime = ride.endTime = new Date(now + 40_000).toISOString();
     s.payload.startPackage.itinerary = itinerary;
-    s.payload.tickState.currentLegIndex = 1;
+    s.payload.tickState.currentLegIndex = phase === "walking" ? 0 : 1;
     s.payload.tickState.phase = phase;
     s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now };
     nth(nth(s.payload.startPackage.captures, 0).stops, stopIndex).canceled = true;

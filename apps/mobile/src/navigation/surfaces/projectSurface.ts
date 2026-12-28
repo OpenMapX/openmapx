@@ -1,6 +1,7 @@
 import {
   continuingRideFor,
   formatMeasurementDistance,
+  isTransitRide,
   type MobileNavigationSession,
   REROUTE_UPDATE_REQUIRED,
   skippedRideStop,
@@ -123,9 +124,17 @@ export function projectSurface(
       !tripArrival({ legs, endTime: String(itinerary.endTime ?? "") }, captures, tick)
     )
       eventAtMs = null;
-    if (tick.phase === "waiting-to-board" || tick.phase === "riding") {
-      const skipped = skippedRideStop({ legs }, tick.currentLegIndex, captures, tick.phase);
-      if (leg.cancelled || skipped) {
+    // A canceled ride or skipped boarding stop also invalidates the walk to it.
+    const rideIndex = tick.phase === "walking" ? tick.currentLegIndex + 1 : tick.currentLegIndex;
+    const ride = legs[rideIndex];
+    if (isTransitRide(ride) && tick.phase !== "arrived") {
+      const skipped = skippedRideStop(
+        { legs },
+        rideIndex,
+        captures,
+        tick.phase === "riding" ? "riding" : "waiting-to-board",
+      );
+      if (ride.cancelled || skipped) {
         instruction = skipped ? `${copy.skipped}: ${surfaceText(skipped.stop)}` : copy.cancelled;
         eventAtMs = null;
         detail = "";
