@@ -304,6 +304,7 @@ describe("log string and Error sanitization", () => {
 
   it("replaces characters PostgreSQL cannot store in messages, metadata keys and values", () => {
     expect(sanitizeLogString("a\0b \ud83d c 👍")).toBe("a\ufffdb \ufffd c 👍");
+    expect(sanitizeLogString("\ud83d👍\udc4d")).toBe("\ufffd👍\ufffd");
     expect(sanitizeLogMetadata({ "k\0": ["v\0", "half \udc4d"] })).toEqual({
       "k\ufffd": ["v\ufffd", "half \ufffd"],
     });
