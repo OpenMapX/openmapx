@@ -975,6 +975,7 @@ export function isSameDestination(a: AutocompleteResult, b: AutocompleteResult):
     transitKind(a) !== "transit" &&
     transitKind(b) !== "transit" &&
     matchKey(a.label) === matchKey(b.label) &&
+    compatibleCategories(a, b) &&
     needsEntityEvidence(a, b)
   ) {
     return sameSuggestion(a, b);
@@ -1317,7 +1318,11 @@ function compatibleBusinessSources(a: AutocompleteResult, b: AutocompleteResult)
   const aSource = sourceDomain(a);
   const bSource = sourceDomain(b);
   if (!aSource || !bSource || aSource === bSource) return false;
-  // Different OSM nodes/ways can represent one entity, so inequality is not a veto.
+  return compatibleCategories(a, b);
+}
+
+// A car park can share the mall's name without being another branch.
+function compatibleCategories(a: AutocompleteResult, b: AutocompleteResult): boolean {
   const aCategory = categoryKey(a);
   const bCategory = categoryKey(b);
   return !aCategory || !bCategory || aCategory === bCategory;

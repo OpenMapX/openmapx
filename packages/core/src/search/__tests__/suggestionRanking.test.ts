@@ -596,6 +596,21 @@ describe("enterAction", () => {
     });
   });
 
+  it.each([
+    ["shop/mall", "amenity/parking"],
+    ["amenity/hospital", "building/hospital"],
+    ["leisure/park", "leisure/playground"],
+  ])("opens the %s even with a nearby %s of the same name", (primary, secondary) => {
+    const rows = [
+      place("osm:1", "Westend", BERLIN, { rawCategory: primary }),
+      place("osm:2", "Westend", [13.406, 52.52], { rawCategory: secondary }),
+    ];
+    expect(decide(rows, at("Westend", BERLIN))).toMatchObject({
+      kind: "open",
+      row: { id: "osm:1" },
+    });
+  });
+
   it("counts a landmark and the stop named after it as one destination", () => {
     const rows = [
       place("gate", "Brandenburger Tor", [13.3777, 52.5163], { rawCategory: "historic/monument" }),
