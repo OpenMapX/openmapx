@@ -9,7 +9,6 @@ import {
   honoursRoadAvoidance,
   type LngLat,
   type Route,
-  type TravelMode,
   useCategorySearch,
   useDataSourceSearch,
   useDataSources,
@@ -21,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SaveParkingResult, useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
+import { MIN_WALKING_HANDOFF_METERS, PARKING_MODES } from "@/lib/navigation/trip/walkOffer";
 import {
   byDistance,
   MEASURED_PARKING,
@@ -35,10 +35,9 @@ import {
   PARKING_SOURCE_ID,
 } from "./nearbyParking";
 import { getParkingCoords } from "./parkingCoords";
+import { useWalkingOptions, useWalkToDestination } from "./useWalkToDestination";
 
-const PARKING_MODES = new Set<TravelMode>(["driving", "motorcycle"]);
 const SEARCH_RADIUS_METERS = 500;
-const MIN_WALKING_HANDOFF_METERS = 20;
 /** Only sites taking vehicles now: the parking source judges their hours. */
 const OPEN_NOW: Record<string, unknown> = { open_now: true };
 const PARKING_LEG_TIMEOUT_MS = 15_000;
@@ -73,12 +72,6 @@ export interface UseArrivalHandoffResult {
   handleDone: () => void;
 }
 
-interface PlannedGroundRoute {
-  route: Route;
-  alternatives: Route[];
-  provider?: string;
-}
-
 export function useArrivalHandoff({
   onClose,
   destinationName = null,
@@ -92,17 +85,7 @@ export function useArrivalHandoff({
   const routeProvider = useNavigationStore((state) => state.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
-  const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
-  const avoidFerries = !!journey?.avoidFerries;
-  const walkingOptions = useMemo(
-    () => ({
-      avoidHighways: false,
-      avoidTolls: false,
-      avoidFerries,
-      avoidClosures,
-    }),
-    [avoidFerries, avoidClosures],
-  );
+  const walkingOptions = useWalkingOptions(journey);
   const routeOptions = useMemo(
     () => ({
       ...walkingOptions,
@@ -117,11 +100,6 @@ export function useArrivalHandoff({
 
   const [isParkingSaved, setIsParkingSaved] = useState(false);
   const [selectedParking, setSelectedParking] = useState<CategoryPlace | null>(null);
-  const [walkingPlan, setWalkingPlan] = useState<PlannedGroundRoute | null>(null);
-  const [isWalkingLoading, setIsWalkingLoading] = useState(false);
-  const [isStartingHandoff, setIsStartingHandoff] = useState(false);
-  const walkRequestId = useRef(0);
-  const handoffInFlight = useRef(false);
 
   const isDrivingArrival = kind === "ground" && PARKING_MODES.has(mode);
   const canSaveParking = isDrivingArrival;
@@ -309,66 +287,25 @@ export function useArrivalHandoff({
     walkOrigin !== null &&
     destinationCoords !== null &&
     walkDistance >= MIN_WALKING_HANDOFF_METERS;
-  const walkKey = shouldOfferWalking
-    ? `${walkOrigin[0].toFixed(5)},${walkOrigin[1].toFixed(5)}:${destinationCoords[0].toFixed(5)},${destinationCoords[1].toFixed(5)}`
-    : null;
-
-  // Compute only a useful final walking leg. Ordinary arrival coordinates are
-  // already at the destination, so requesting a zero-length route is noise.
-  useEffect(() => {
-    const origin = walkOrigin;
-    const destination = destinationCoords;
-    if (!walkKey || !origin || !destination) {
-      walkRequestId.current += 1;
-      setWalkingPlan(null);
-      setIsWalkingLoading(false);
-      return;
-    }
-    const requestId = ++walkRequestId.current;
-    let active = true;
-    setWalkingPlan(null);
-    setIsWalkingLoading(true);
-    void fetchDirections({
-      waypoints: [origin, destination],
-      mode: "walking",
-      ...walkingOptions,
-      units,
-      lang: locale,
-    })
-      .then((result) => {
-        if (active && requestId === walkRequestId.current) {
-          const [walkRoute, ...alternatives] = result.routes;
-          setWalkingPlan(
-            walkRoute
-              ? {
-                  route: walkRoute,
-                  alternatives,
-                  ...(result.provider ? { provider: result.provider } : {}),
-                }
-              : null,
-          );
-        }
-      })
-      .catch(() => {
-        if (active && requestId === walkRequestId.current) setWalkingPlan(null);
-      })
-      .finally(() => {
-        if (active && requestId === walkRequestId.current) setIsWalkingLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [destinationCoords, locale, units, walkKey, walkOrigin, walkingOptions]);
+  const { walkingRoute, isWalkingLoading, startWalking, handOff, isStarting } =
+    useWalkToDestination({
+      // Ordinary arrival coordinates are already at the destination, so
+      // requesting a zero-length route is noise.
+      from: shouldOfferWalking ? walkOrigin : null,
+      to: destinationCoords,
+      journey: handoffJourney,
+      completeArrival,
+    });
 
   const handleSaveParking = useCallback(async (): Promise<SaveParkingResult> => {
     try {
-      const result = await saveHere({ source: "arrival" });
+      const result = await saveHere({ source: "arrival", mode });
       if (result === "saved") setIsParkingSaved(true);
       return result;
     } catch {
       return "failed";
     }
-  }, [saveHere]);
+  }, [saveHere, mode]);
 
   const handleSelectParking = useCallback((place: CategoryPlace | null) => {
     setSelectedParking((current) => (current?.id === place?.id ? current : place));
@@ -378,13 +315,9 @@ export function useArrivalHandoff({
   const handleDriveToParking = useCallback(
     async (place: CategoryPlace): Promise<boolean> => {
       const parkingCoords = getParkingCoords(place);
-      if (!currentCoords || !parkingCoords || !destinationCoords || handoffInFlight.current) {
-        return false;
-      }
-      handoffInFlight.current = true;
-      setIsStartingHandoff(true);
-      const { tripSessionId } = useNavigationStore.getState();
-      try {
+      if (!currentCoords || !parkingCoords || !destinationCoords) return false;
+      return handOff(async () => {
+        const { tripSessionId } = useNavigationStore.getState();
         const result = await fetchDirections({
           waypoints: [currentCoords, parkingCoords],
           mode,
@@ -413,17 +346,13 @@ export function useArrivalHandoff({
           units,
         });
         return started.ok;
-      } catch {
-        return false;
-      } finally {
-        handoffInFlight.current = false;
-        setIsStartingHandoff(false);
-      }
+      });
     },
     [
       completeArrival,
       currentCoords,
       destinationCoords,
+      handOff,
       locale,
       mode,
       navigationLocale,
@@ -435,47 +364,6 @@ export function useArrivalHandoff({
     ],
   );
 
-  const handleStartWalking = useCallback(async (): Promise<boolean> => {
-    if (!walkingPlan || !currentCoords || !destinationCoords || handoffInFlight.current) {
-      return false;
-    }
-    handoffInFlight.current = true;
-    setIsStartingHandoff(true);
-    try {
-      const completed = await completeArrival();
-      if (!completed) return false;
-      const started = await startGround({
-        journey: handoffJourney,
-        continuesTrip: true,
-        route: walkingPlan.route,
-        alternatives: walkingPlan.alternatives,
-        mode: "walking",
-        destinationWaypoints: [currentCoords, destinationCoords],
-        routeProvider: walkingPlan.provider,
-        routeSelectionIntent: "userSelected",
-        routeOptions: walkingOptions,
-        locale: navigationLocale,
-        units,
-      });
-      return started.ok;
-    } catch {
-      return false;
-    } finally {
-      handoffInFlight.current = false;
-      setIsStartingHandoff(false);
-    }
-  }, [
-    completeArrival,
-    currentCoords,
-    destinationCoords,
-    handoffJourney,
-    navigationLocale,
-    walkingOptions,
-    startGround,
-    units,
-    walkingPlan,
-  ]);
-
   return {
     destinationName: resolvedDestinationName,
     destinationCoords,
@@ -484,15 +372,15 @@ export function useArrivalHandoff({
     isSavingParking,
     isParkingSaved,
     handleSaveParking,
-    walkingRoute: walkingPlan?.route ?? null,
+    walkingRoute,
     isWalkingLoading,
-    handleStartWalking,
+    handleStartWalking: startWalking,
     nearbyParking,
     isParkingLoading,
     selectedParking,
     handleSelectParking,
     handleDriveToParking,
-    isStartingHandoff,
+    isStartingHandoff: isStarting,
     handleDone: onClose,
   };
 }

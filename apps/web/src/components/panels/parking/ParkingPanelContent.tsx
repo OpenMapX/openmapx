@@ -1,6 +1,7 @@
 "use client";
 
 import ClearIcon from "@mui/icons-material/Clear";
+import DirectionsCarOutlinedIcon from "@mui/icons-material/DirectionsCarOutlined";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
@@ -9,12 +10,14 @@ import ShareIcon from "@mui/icons-material/Share";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import {
   formatRelativeTime,
   MAX_EXPIRY_AHEAD_MS,
   PANEL,
+  type ParkedLocation,
   useClearParkedLocation,
   useDirectionsStore,
   useParkedLocations,
@@ -26,6 +29,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { BottomNotice } from "@/components/ui/BottomNotice";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { useInterval } from "@/hooks/useTimers";
 import { ICON_SIZE } from "@/integration-api/runtime/theme";
@@ -70,6 +74,12 @@ function formatRemaining(ms: number, locale: string): string {
   return [hours > 0 && unit(hours, "hour"), unit(minutes % 60, "minute")].filter(Boolean).join(" ");
 }
 
+interface VehicleAssignment {
+  id: string;
+  vehicleId: string;
+  agreed?: ParkedLocation[];
+}
+
 export function ParkingPanelContent() {
   const t = useTranslations("parking");
   const tm = useTranslations("mapContextMenu");
@@ -88,6 +98,7 @@ export function ParkingPanelContent() {
   );
 
   const [toast, setToast] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<VehicleAssignment | null>(null);
   const [tick, setTick] = useState(() => Date.now());
   const recordId = record?.id ?? null;
   const storedNote = record?.note ?? "";
@@ -111,6 +122,7 @@ export function ParkingPanelContent() {
   const address = record.address;
 
   const vehicle = vehicles?.find((v) => v.id === record.vehicleId) ?? null;
+  const severalVehicles = vehicles !== undefined && vehicles.length > 1;
   const expiresMs = record.expiresAt ? Date.parse(record.expiresAt) : null;
   const remaining = expiresMs === null ? null : expiresMs - tick;
 
@@ -137,6 +149,15 @@ export function ParkingPanelContent() {
     else if (result === "copied") setToast(tm("linkCopied"));
   };
 
+  // A vehicle that has a spot keeps it until the person agrees to replace that one.
+  const assignVehicle = (assignment: VehicleAssignment) =>
+    update.mutate(assignment, {
+      onSuccess: (saved) => {
+        if (!saved.ok) setReplacing({ ...assignment, agreed: saved.asked });
+      },
+    });
+  const replacingName = vehicles?.find((v) => v.id === replacing?.vehicleId)?.name;
+
   const handleClear = () => {
     // The record is going away; a note for it would only be written to nothing.
     cancelPendingNote();
@@ -153,7 +174,7 @@ export function ParkingPanelContent() {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("savedWhen", { when: formatRelativeTime(Date.parse(record.savedAt), { locale }) })}
         </Typography>
-        {vehicle && (
+        {vehicle && !severalVehicles && (
           <Chip size="small" sx={{ mt: 0.5 }} label={t("forVehicle", { name: vehicle.name })} />
         )}
       </Box>
@@ -193,6 +214,25 @@ export function ParkingPanelContent() {
           </Typography>
         )}
       </DetailRow>
+
+      {severalVehicles && (
+        <DetailRow icon={<DirectionsCarOutlinedIcon />}>
+          <TextField
+            select
+            size="small"
+            fullWidth
+            label={t("vehicle")}
+            value={vehicle?.id ?? ""}
+            onChange={(e) => assignVehicle({ id: record.id, vehicleId: e.target.value })}
+          >
+            {vehicles.map((option) => (
+              <MenuItem key={option.id} value={option.id}>
+                {option.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        </DetailRow>
+      )}
 
       <DetailRow icon={<EditNoteOutlinedIcon />}>
         <TextField
@@ -234,6 +274,20 @@ export function ParkingPanelContent() {
         </Box>
       </DetailRow>
 
+      {replacing && replacingName && (
+        <ConfirmDialog
+          open
+          title={t("replaceTitle", { name: replacingName })}
+          message={t("replaceWarning")}
+          confirmColor="error"
+          confirmLabel={t("replace")}
+          onCancel={() => setReplacing(null)}
+          onConfirm={() => {
+            setReplacing(null);
+            assignVehicle(replacing);
+          }}
+        />
+      )}
       <BottomNotice
         open={toast !== null}
         message={toast}
