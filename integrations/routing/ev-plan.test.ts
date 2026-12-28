@@ -1,4 +1,4 @@
-import type { EvVehicleSpec } from "@openmapx/core";
+import type { BBox, EvVehicleSpec } from "@openmapx/core";
 import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
@@ -883,6 +883,53 @@ describe("runEvPlan", () => {
     expect(query).toEqual({ excludedSourceIds: ["ocm-charging"], maxSites: 8000 });
     expect(result.stops).toHaveLength(0);
     expect(result.warnings.some((w) => w.kind === "no-charger-data")).toBe(true);
+  });
+
+  it.each([1, -1])("can reach the charger across the date line (side %i)", async (side) => {
+    // The road turns south just before the date line. The charger is a short
+    // detour from that turn, on the other side.
+    const start: [number, number] = [side * 179.4, 50];
+    const turn: [number, number] = [side * 179.98, 50];
+    const end: [number, number] = [turn[0], 49];
+    const charger = chargingSite({ coordinates: [-side * 179.99, 50] });
+    const provider = sitesProvider();
+    provider.searchSites.mockImplementation(async ([west, , east]: BBox) => {
+      if (west < -180 || east > 180 || west > east) throw new Error("invalid bbox");
+      if (west <= charger.coordinates[0] && east >= charger.coordinates[0])
+        return { sites: [charger] };
+      return side === 1 ? { sites: [] } : { sites: [], partial: "unavailable" };
+    });
+    const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(provider) });
+    ctx._valhalla.getRoute.mockImplementation(async (points: [number, number][]) => {
+      const via = points.length === 3 ? charger.coordinates : turn;
+      const legs = [
+        { geometry: [start, via], distance: 42_000, duration: 1800, steps: [] },
+        { geometry: [via, end], distance: 111_000, duration: 4000, steps: [] },
+      ];
+      const route = {
+        geometry: [start, via, end],
+        distance: 153_000,
+        duration: 5800,
+        legs,
+        steps: [],
+        mode: "driving",
+      };
+      return { routes: [route], activeRouteIndex: 0, waypoints: [] };
+    });
+    const result = await runEvPlan(
+      ctx as unknown as HostIntegrationContext,
+      () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+      { waypoints: [start, end], vehicle: compactCar, socStartPct: 30, avoidClosures: false },
+    );
+    expect(result.stops).toHaveLength(1);
+    expect(result.warnings.some((w) => w.kind === "partial-charger-data")).toBe(side === -1);
+    expect(provider.searchSites).toHaveBeenCalledTimes(2);
+    expect(provider.searchSites.mock.calls.map(([, query]) => query.maxSites)).toEqual([
+      4000, 4000,
+    ]);
+    // Approach distances start just before the turn, not back at the trip origin.
+    const [sources] = nth(ctx._valhalla.getMatrix.mock.calls, 0);
+    expect(side * sources[0][0]).toBeGreaterThan(179.85);
   });
 
   it("without a charging provider the plan warns and has no stops", async () => {
