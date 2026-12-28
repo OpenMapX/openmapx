@@ -94,6 +94,21 @@ describe("buildEvDirectionsRequest", () => {
     expect(networkRetry?.exclusiveNetworks).toBe(true);
   });
 
+  it("keeps the network exception when only pricing or presentation changes", () => {
+    const trip = input({ preferredNetworks: ["IONITY"], exclusiveNetworks: true });
+    const networkRetry = buildEvDirectionsRequest(trip);
+    const changes = {
+      homePricePerKwh: 0.32,
+      homeCurrency: "USD",
+      units: "imperial",
+      lang: "de",
+    } as const;
+    expect(buildEvDirectionsRequest({ ...trip, networkRetry, ...changes })).toMatchObject({
+      ...changes,
+      exclusiveNetworks: false,
+    });
+  });
+
   it("returns null when no vehicle is selected", () => {
     expect(buildEvDirectionsRequest(input({ vehicleId: null }))).toBeNull();
   });

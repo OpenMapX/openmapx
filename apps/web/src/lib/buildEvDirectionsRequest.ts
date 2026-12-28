@@ -59,6 +59,17 @@ export interface EvDirectionsRequestInput {
   lang: string;
 }
 
+// Prices and presentation affect the response, but never which networks a trip may use.
+function networkRetryKey({
+  homePricePerKwh,
+  homeCurrency,
+  units,
+  lang,
+  ...route
+}: EvDirectionsRequest) {
+  return hashKey(evDirectionsQueryKey(route));
+}
+
 export function buildEvDirectionsRequest(
   input: EvDirectionsRequestInput,
 ): EvDirectionsRequest | null {
@@ -91,10 +102,7 @@ export function buildEvDirectionsRequest(
     lang: input.lang,
   };
   // A garage vehicle's spec can change without changing its id.
-  if (
-    input.networkRetry &&
-    hashKey(evDirectionsQueryKey(input.networkRetry)) === hashKey(evDirectionsQueryKey(request))
-  ) {
+  if (input.networkRetry && networkRetryKey(input.networkRetry) === networkRetryKey(request)) {
     return { ...request, exclusiveNetworks: false };
   }
   return request;
