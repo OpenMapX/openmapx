@@ -16,6 +16,9 @@ vi.mock("@/components/share/SharedMapView", () => ({
     return <div data-testid="shared-map" />;
   },
 }));
+vi.mock("./SaveListCopyButton", () => ({
+  SaveListCopyButton: () => <button type="button">Save a copy</button>,
+}));
 vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => ({ getByDomain: () => [], getAll: () => [] }),
 }));
@@ -55,6 +58,8 @@ describe("SharedViewClient", () => {
       places: [],
     });
     expect(screen.getByText("$trip")).toBeInTheDocument();
+    // Nothing to save from an empty list.
+    expect(screen.queryByRole("button", { name: "Save a copy" })).toBeNull();
   });
 
   it("renders a list share with resolved built-in name and places", () => {
@@ -74,6 +79,8 @@ describe("SharedViewClient", () => {
       "#sharedPlace=abcdefghijklmnopqrst",
     );
     expect(screen.getByTestId("shared-map")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save a copy" })).toBeInTheDocument();
+    expect(screen.queryByText("Open in OpenMapX")).toBeNull();
   });
 
   it("shows a chosen place on the map and marks the row of a tapped point", () => {
@@ -118,7 +125,7 @@ describe("SharedViewClient", () => {
     });
     expect(screen.getByText("Berlin")).toBeInTheDocument();
     expect(screen.getByText("Hamburg")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
     expect(push).toHaveBeenCalledWith("/");
     expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.DIRECTIONS);
     expect(useDirectionsStore.getState().waypoints).toMatchObject([
@@ -144,7 +151,7 @@ describe("SharedViewClient", () => {
         schedules: [null, { dwellSeconds: 90 }],
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
     expect(useDirectionsStore.getState()).toMatchObject({
       mode: "transit",
       transitTimeMode: "arrive",
@@ -188,7 +195,7 @@ describe("SharedViewClient", () => {
         },
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
     expect(push).toHaveBeenCalledWith("/");
     const stops = useDirectionsStore.getState().waypoints;
     expect(stops.map((s) => s.schedule)).toEqual(schedules);

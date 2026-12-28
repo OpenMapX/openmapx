@@ -7,12 +7,9 @@ import Typography from "@mui/material/Typography";
 import {
   CALLER_SHOWS_ERRORS,
   isApiClientError,
-  PANEL,
   type PublicInvite,
   useAcceptListInvite,
-  useSavedPlacesStore,
   useSession,
-  useSidebarStore,
 } from "@openmapx/core";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -21,12 +18,14 @@ import { AuthDialog } from "@/components/auth/AuthDialog";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import { PageFrame } from "@/components/ui/PageFrame";
 import { resolveListIcon } from "@/lib/listIcon";
+import { useOpenSavedList } from "./useOpenSavedList";
 
 /** An invitation to a list. The reader needs an account to add it to their own lists. */
 export function InviteClient({ invite, token }: { invite: PublicInvite; token: string }) {
   const t = useTranslations("share");
   const resolveListName = useSavedListName();
   const router = useRouter();
+  const openList = useOpenSavedList();
   const { data: session, isPending } = useSession();
   const accept = useAcceptListInvite(CALLER_SHOWS_ERRORS);
   const [signingIn, setSigningIn] = useState(false);
@@ -35,12 +34,7 @@ export function InviteClient({ invite, token }: { invite: PublicInvite; token: s
   const handleAccept = () => {
     setError(null);
     accept.mutate(token, {
-      onSuccess: ({ listId }) => {
-        useSavedPlacesStore.getState().setActiveTab("lists");
-        useSavedPlacesStore.getState().selectList(listId);
-        useSidebarStore.getState().openSidebar(PANEL.SAVED);
-        router.push("/");
-      },
+      onSuccess: ({ listId }) => openList(listId),
       onError: (failure) => {
         const status = isApiClientError(failure) ? failure.status : undefined;
         // Withdrawn or accepted elsewhere since the page loaded: show what the link says now.
