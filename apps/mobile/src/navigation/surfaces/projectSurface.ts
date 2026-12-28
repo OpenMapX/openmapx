@@ -4,6 +4,7 @@ import {
   type MobileNavigationSession,
   REROUTE_UPDATE_REQUIRED,
   skippedRideStop,
+  tripArrival,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
 import { SURFACE_FRESH_MS, type SurfaceModel, surfaceCopy, surfaceText } from "./surfaceModel";
@@ -116,6 +117,12 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
+    if (
+      tick.phase === "walking" &&
+      tick.currentLegIndex === legs.length - 1 &&
+      !tripArrival({ legs, endTime: String(itinerary.endTime ?? "") }, captures, tick)
+    )
+      eventAtMs = null;
     if (tick.phase === "waiting-to-board" || tick.phase === "riding") {
       const skipped = skippedRideStop({ legs }, tick.currentLegIndex, captures, tick.phase);
       if (leg.cancelled || skipped) {

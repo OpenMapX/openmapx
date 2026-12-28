@@ -625,6 +625,42 @@ describe("a shared trip", () => {
     ]);
   });
 
+  it("keeps sharing position without the obsolete arrival after repairing the last walk", async () => {
+    await onTheTrain();
+    await share();
+    await trainAction("board", "walking");
+    await trainAction("alight", "riding");
+    const geometry = [pointAt(10), [8.68, 50.11]];
+    const reply = await trip.command("transit.walk-route", {
+      itineraryFingerprint: FIXTURE_FINGERPRINT,
+      legIndex: 2,
+      route: {
+        mode: "walking",
+        distance: 3000,
+        duration: 2400,
+        geometry,
+        steps: [
+          {
+            instruction: "Walk to the office",
+            distance: 3000,
+            duration: 2400,
+            coordinates: geometry,
+          },
+        ],
+      },
+    });
+    expect(reply.type).toBe("session.updated");
+    expect(trip.snapshots.at(-1)).toMatchObject({
+      transitProgress: { phase: "walking", offPlan: false, walkRevision: 1 },
+    });
+    await trip.elapse(20_000);
+    expect(trip.told.at(-1)?.progress).toMatchObject({
+      status: "active",
+      position: expect.any(Object),
+      arrivalAt: null,
+    });
+  });
+
   it("tells where it is at once and then every 20 seconds", async () => {
     await onTheRoad();
     const reply = await share();

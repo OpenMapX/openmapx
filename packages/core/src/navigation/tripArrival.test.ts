@@ -19,7 +19,7 @@ const late = {
 function arrival(
   legs: object[],
   captures: TransitLegCapture[] = [],
-  progress?: Pick<TransitProgress, "currentLegIndex" | "phase">,
+  progress?: Pick<TransitProgress, "currentLegIndex" | "phase" | "walkRevision">,
 ) {
   const itinerary = { plannedAt: at(0), refreshedAt: at(5), endTime: at(25), legs };
   const estimate = tripArrival(itinerary as unknown as TripItinerary, captures, progress);
@@ -37,6 +37,14 @@ it("moves the end of the trip by the delay of its last vehicle", () => {
 it("keeps the planned end of a walk, and of a ride that nothing is known about", () => {
   expect(arrival([{ endTime: at(25) }])).toEqual([25, 0]);
   expect(arrival([{ ...ride, endTime: "" }])).toEqual([25, 0]);
+});
+
+it("withholds the old end of a repaired final walk while keeping estimates before a ride", () => {
+  const walk = { mode: "walking", startTime: at(20), endTime: at(25), durationSeconds: 2400 };
+  const progress = { currentLegIndex: 1, phase: "walking", walkRevision: 1 } as const;
+  expect(arrival([ride, walk], [], progress)).toBeNull();
+  expect(arrival([ride, walk, ride], [], progress)).toEqual([25, 0]);
+  expect(arrival([ride, { ...walk, durationSeconds: 300 }], [], progress)).toEqual([25, 0]);
 });
 
 it("withholds the estimate for a cancelled ride only while the rider still needs it", () => {
@@ -58,7 +66,7 @@ it("needs the boarding stop until on board and the alighting stop until off", ()
   expect(arrival([leg], [skip("a")])).toBeNull();
   expect(arrival([leg], [skip("a")], riding)).toEqual([28, 3]);
   expect(arrival([leg], [skip("b")], riding)).toBeNull();
-  expect(arrival([leg], [{ ...skip("b"), capturedAtMs: Date.parse(at(4)) }])).toEqual([25, 0]);
+  expect(arrival([leg], [{ ...skip("b"), capturedAtMs: Date.parse(at(4)) }])).toBeNull();
   // A through train can skip the point where its number changes.
   const onward = { ...leg, tripId: "s2", interlineWithPrevious: true };
   expect(arrival([leg, onward], [skip("b"), { ...skip("a"), tripId: "s2", legIndex: 1 }])).toEqual([

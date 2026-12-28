@@ -12,7 +12,7 @@ import { isTransitRide } from "./transitStopAreas";
 export function tripArrival(
   itinerary: Pick<TripItinerary, "legs" | "endTime"> & ItineraryDates,
   captures: readonly TransitLegCapture[],
-  progress?: Pick<TransitProgress, "currentLegIndex" | "phase" | "offPlan"> | null,
+  progress?: Pick<TransitProgress, "currentLegIndex" | "phase" | "offPlan" | "walkRevision"> | null,
 ): { arrivalMs: number; delayMs: number } | null {
   if (progress?.offPlan) return null;
   const current = progress?.currentLegIndex ?? 0;
@@ -26,6 +26,16 @@ export function tripArrival(
     if (index > current && leg.interlineWithPrevious) continue;
     const aboard = index === current && progress?.phase === "riding";
     if (skippedRideStop(itinerary, index, captures, aboard ? "riding" : "waiting-to-board"))
+      return null;
+  }
+  // A walk repair replaces the duration but keeps the original times. An earlier
+  // walk can also have raised the revision, so check the active leg itself.
+  if (progress?.phase === "walking" && progress.walkRevision && current > lastRideIndex) {
+    const walk = itinerary.legs[current];
+    if (
+      walk?.mode === "walking" &&
+      walk.durationSeconds !== (Date.parse(walk.endTime) - Date.parse(walk.startTime)) / 1000
+    )
       return null;
   }
   const lastRide = itinerary.legs[lastRideIndex];
