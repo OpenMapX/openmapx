@@ -130,6 +130,9 @@ function leg(value: Leg | null): TripLeg {
     endTime,
     scheduledStartTime: iso(value.start.scheduledTime),
     scheduledEndTime: iso(value.end.scheduledTime),
+    // Tells whether a change of vehicles can be made. OTP keeps the wait apart from the walk.
+    durationSeconds:
+      value.mode === "WALK" ? (Date.parse(endTime) - Date.parse(startTime)) / 1000 : undefined,
     from: place(value.from),
     to: place(value.to),
     geometry: geometry(value.legGeometry?.points),

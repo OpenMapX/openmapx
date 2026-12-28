@@ -1,4 +1,4 @@
-import { captureTransitLegStops } from "@openmapx/core/navigation";
+import { captureTransitLegStops, itineraryTransferRisk } from "@openmapx/core/navigation";
 import { integrationManifestSchema } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
@@ -252,6 +252,23 @@ describe("OTP routing diagnostics", () => {
   });
 });
 
+describe("OTP walks between two rides", () => {
+  it("counts a walk of five minutes against a change of four", async () => {
+    const response = payload();
+    const { node } = nth(response.data.planConnection.edges, 0);
+    const ride = nth(node.legs, 0);
+    const planned = (minute: string) => ({ scheduledTime: at(minute), estimated: null });
+    node.legs = [
+      ride,
+      { ...ride, mode: "WALK", start: planned("30"), end: planned("35") },
+      { ...ride, start: planned("34"), end: planned("50") },
+    ];
+    const result = await fixture("http://otp.one:8080", () => response).plan(request);
+    const { legs } = nth(nth(result.data, 0).itineraries, 0);
+    expect(legs.map((leg) => leg.durationSeconds)).toEqual([undefined, 300, undefined]);
+    expect(itineraryTransferRisk(legs)).toEqual({ bufferSeconds: -60, level: "missed" });
+  });
+});
 describe("OTP result realtime evidence", () => {
   it("marks empty and excluded plans as having no realtime data", async () => {
     const excluded = await fixture().plan({ ...request, deutschlandticketOnly: true });
