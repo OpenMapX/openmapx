@@ -157,36 +157,42 @@ export async function dispatchPrivacyNotifications(
         lte(dataSubjectRequestNotification.nextAttemptAt, now()),
       ),
     );
-  const finish = (
+  /**
+   * Records the result of this claim. A send can outlast its claim; the mail
+   * then belongs to a later attempt, whose result counts. Returns the number
+   * of recorded results: 1, or 0 for such a late one.
+   */
+  const finish = async (
     claim: Mail,
     values: Partial<typeof dataSubjectRequestNotification.$inferInsert>,
-  ) =>
-    database
+  ) => {
+    const recorded = await database
       .update(dataSubjectRequestNotification)
       .set({ ...values, updatedAt: now() })
       .where(
         and(
           eq(dataSubjectRequestNotification.id, claim.id),
+          eq(dataSubjectRequestNotification.attempts, claim.attempts),
           eq(dataSubjectRequestNotification.status, "sending"),
         ),
-      );
+      )
+      .returning({ id: dataSubjectRequestNotification.id });
+    return recorded.length;
+  };
   const cancel = async (claim: Mail, lastErrorCode: string) => {
-    await finish(claim, { status: "canceled", lastErrorCode });
-    canceled += 1;
+    canceled += await finish(claim, { status: "canceled", lastErrorCode });
   };
   const recordAccepted = async () => {
     for (const [claim, sentAt] of accepted) {
-      await finish(claim, { status: "sent", sentAt, lastErrorCode: null });
+      sent += await finish(claim, { status: "sent", sentAt, lastErrorCode: null });
       accepted.delete(claim);
-      sent += 1;
     }
   };
   // The notice comes first: when the row cannot be written after it, the claim
   // goes stale, and the next one repeats the notice under the same key.
   const giveUp = async (claim: Mail, lastErrorCode: string) => {
     if (!(await raiseMailFailed(database, claim, lastErrorCode))) return;
-    await finish(claim, { status: "failed", nextAttemptAt: null, lastErrorCode });
-    failed += 1;
+    failed += await finish(claim, { status: "failed", nextAttemptAt: null, lastErrorCode });
   };
   await recordAccepted();
   // A claim is a durable `sending` row; if the process died or a query threw
@@ -291,10 +297,12 @@ export async function dispatchPrivacyNotifications(
       const lastErrorCode = safeErrorCode(error);
       const next = failedDelivery(claimed.attempts, now());
       if (next.status === "failed") await giveUp(claimed, lastErrorCode);
-      else {
-        await finish(claimed, { status: "retryable", nextAttemptAt: next.dueAt, lastErrorCode });
-        retried += 1;
-      }
+      else
+        retried += await finish(claimed, {
+          status: "retryable",
+          nextAttemptAt: next.dueAt,
+          lastErrorCode,
+        });
       continue;
     }
     accepted.set(claimed, now());

@@ -345,6 +345,39 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
       expect(await read()).toMatchObject({ status: "sent", attempts: 1 });
     });
 
+    it.each([
+      ["was accepted", async () => {}],
+      ["was refused", refuse],
+    ])("ignores that an overtaken attempt %s in the end", async (_outcome, end) => {
+      const read = await queued(await createRows(`${randomUUID()}@example.test`));
+
+      // The first attempt hangs until its claim is stale. While the second one
+      // is being sent, the first one ends.
+      const overtaking = Promise.withResolvers<void>();
+      const firstEnded = Promise.withResolvers<void>();
+      let second: ReturnType<typeof dispatch> | undefined;
+      const first = await dispatch({
+        send: async () => {
+          second = dispatch({
+            now: afterStale,
+            send: async () => {
+              overtaking.resolve();
+              await firstEnded.promise;
+            },
+          });
+          await overtaking.promise;
+          await end();
+        },
+      });
+      const afterFirst = await read();
+      firstEnded.resolve();
+
+      expect(afterFirst).toMatchObject({ status: "sending", attempts: 2, sentAt: null });
+      expect(first).toEqual({ sent: 0, retried: 0, failed: 0, canceled: 0 });
+      expect(await second).toMatchObject({ sent: 1 });
+      expect(await read()).toMatchObject({ status: "sent", attempts: 2 });
+    });
+
     it("gives a mail up only once administrators have a notice about it", async () => {
       const rows = await createRows("unnoticed@example.test");
       const read = await queued(rows, "acknowledgement", LAST_ATTEMPT);
