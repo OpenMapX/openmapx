@@ -48,12 +48,14 @@ const mockSendViaEmailLabs = vi.fn().mockResolvedValue(undefined);
 const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
-vi.mock("../../utils/email.js", () => ({
+vi.mock("../../utils/email.js", async (importOriginal) => ({
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
+  mailFailureReason: (error: Error) => error.message,
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
   sendViaLettermint: (...args: unknown[]) => mockSendViaLettermint(...args),
   sendViaSmtp: (...args: unknown[]) => mockSendViaSmtp(...args),
+  smtpFailure: (await importOriginal<typeof import("../../utils/email")>()).smtpFailure,
 }));
 
 // Rate limiters — no-op
@@ -640,16 +642,38 @@ describe("POST /admin/settings/test-email", () => {
     expect(mockSendViaSmtp).not.toHaveBeenCalled();
   });
 
-  it("keeps the provider's failure detail in the reply", async () => {
+  it.each([
+    ["connection refused", {}, "connection refused"],
+    [
+      "Invalid login: 535 5.7.8 Refused",
+      { code: "EAUTH", command: "AUTH PLAIN", responseCode: 535 },
+      "The mail provider refused the message",
+    ],
+  ])(
+    "replies with the failure detail %s and keeps a refusal's text out of the audit record",
+    async (details, fields, recorded) => {
+      mockLoadEmailConfig.mockResolvedValueOnce(smtp);
+      mockSendViaSmtp.mockRejectedValueOnce(Object.assign(new Error(details), fields));
+      const res = await app.inject({ method: "POST", url: "/admin/settings/test-email" });
+
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: "Failed to send test email", details });
+      expect(mockWriteAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          details: expect.objectContaining({ status: "failed", error: recorded }),
+        }),
+      );
+    },
+  );
+
+  it("keeps the text of a failure after sending out of the reply", async () => {
     mockLoadEmailConfig.mockResolvedValueOnce(smtp);
-    mockSendViaSmtp.mockRejectedValueOnce(new Error("connection refused"));
+    mockWriteAuditLog.mockRejectedValueOnce(new Error("synthetic database detail"));
     const res = await app.inject({ method: "POST", url: "/admin/settings/test-email" });
 
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({
-      error: "Failed to send test email",
-      details: "connection refused",
-    });
+    expect(res.json()).toEqual({ error: "Service administration failed" });
+    expect(mockWriteAuditLog).toHaveBeenCalledOnce();
   });
 });
 

@@ -8345,6 +8345,8 @@
       "extensionBlocksDeletion": "An installed extension keeps this account from being deleted. See “Needs Attention” on the overview.",
       "roleConflict": "This account changed. Refresh before changing its role.",
       "passwordPolicy": "The password does not meet the instance policy.",
+      "secondFactorRequired": "Sign in again with your password and second factor, or with a passkey, before managing accounts.",
+      "invalidEmail": "This email address is not valid.",
       "passwordTooLong": "The password exceeds the instance limit.",
       "unauthorized": "Sign in again before managing accounts.",
       "forbidden": "You do not have permission to perform this account action.",

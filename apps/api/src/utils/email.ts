@@ -234,29 +234,51 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
     ...(config.smtp.user ? { auth: { user: config.smtp.user, pass: config.smtp.pass } } : {}),
   });
 
-  try {
-    await transporter.sendMail({ from: config.from, ...opts });
-  } catch (error) {
-    const detail = error as { command?: unknown; responseCode?: unknown; code?: unknown };
-    // Nodemailer refuses a malformed sender or recipient itself, so nothing was sent.
-    if (detail.code === "EENVELOPE")
-      throw new MailDeliveryRefusedError(
-        typeof detail.responseCode === "number" ? detail.responseCode : undefined,
-        detail.code,
-      );
-    if (
-      typeof detail.responseCode === "number" &&
-      detail.responseCode >= 400 &&
-      detail.responseCode < 600 &&
-      typeof detail.command === "string" &&
-      /^(DATA|MAIL FROM|RCPT TO|AUTH(?: .*)?)$/.test(detail.command)
-    )
-      throw new MailDeliveryRefusedError(
-        detail.responseCode,
-        typeof detail.code === "string" ? detail.code : undefined,
-      );
-    throw error;
-  }
+  await transporter.sendMail({ from: config.from, ...opts });
+}
+
+/** Replaces a conclusive rejection by an SMTP server, whose answer may name the recipient. */
+export function smtpFailure(error: unknown): unknown {
+  const detail = error as { command?: unknown; responseCode?: unknown; code?: unknown };
+  // Nodemailer refuses a malformed sender or recipient itself, so nothing was sent.
+  if (detail.code === "EENVELOPE")
+    return new MailDeliveryRefusedError(
+      typeof detail.responseCode === "number" ? detail.responseCode : undefined,
+      detail.code,
+    );
+  if (
+    typeof detail.responseCode === "number" &&
+    detail.responseCode >= 400 &&
+    detail.responseCode < 600 &&
+    typeof detail.command === "string" &&
+    /^(DATA|MAIL FROM|RCPT TO|AUTH(?: .*)?)$/.test(detail.command)
+  )
+    return new MailDeliveryRefusedError(
+      detail.responseCode,
+      typeof detail.code === "string" ? detail.code : undefined,
+    );
+  return error;
+}
+
+/**
+ * Why sending failed, for the administrator who tests the settings: usually the
+ * mail server's own answer. A server can repeat what it received, so the
+ * password and token are masked, also in the encodings that SMTP logs in with.
+ */
+export function mailFailureReason(
+  error: unknown,
+  { smtp, lettermint }: Pick<EmailConfig, "smtp" | "lettermint">,
+): string {
+  const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+  return [
+    base64(`\0${smtp.user}\0${smtp.pass}`),
+    base64(smtp.pass),
+    smtp.pass,
+    lettermint.apiToken,
+  ].reduce(
+    (reason, secret) => (secret ? reason.replaceAll(secret, "***") : reason),
+    error instanceof Error ? error.message : String(error),
+  );
 }
 
 export async function sendMail(opts: MailOptions): Promise<void> {
@@ -273,7 +295,9 @@ async function deliverMail(opts: MailOptions, config: EmailConfig): Promise<void
       await sendViaLettermint(message, config);
       break;
     case "smtp":
-      await sendViaSmtp(message, config);
+      await sendViaSmtp(message, config).catch((error: unknown) => {
+        throw smtpFailure(error);
+      });
       break;
     default: {
       const _exhaustive: never = config.provider;

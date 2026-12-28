@@ -146,6 +146,27 @@ it("keeps creation input and dialog open when Better Auth resolves an error", as
   expect(screen.getByLabelText("Password")).toHaveValue("synthetic-password");
   expect(mocks.toast).not.toHaveBeenCalled();
 });
+it("says that the address of a new account is already in use", async () => {
+  mocks.create.mockResolvedValue({
+    status: 400,
+    data: { error: "Account action failed", code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" },
+  });
+  mount(<CreateUserDialog open onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "taken@example.test" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+  expect(await screen.findByText("An account with this email already exists.")).toBeVisible();
+});
+it("says that an address is invalid before asking the server", async () => {
+  mount(<CreateUserDialog open onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "person@example" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+  expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(
+    "This email address is not valid.",
+  );
+  expect(mocks.create).not.toHaveBeenCalled();
+});
 it("asks for the password length this instance requires", async () => {
   mount(<CreateUserDialog open onClose={vi.fn()} />);
   expect(await screen.findByText(/Optional, 12–128 characters/)).toBeVisible();
@@ -163,6 +184,16 @@ it("does not close or celebrate a rejected ban", async () => {
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(close).not.toHaveBeenCalled();
   expect(mocks.toast).not.toHaveBeenCalled();
+});
+
+it("asks for a sign-in with the second factor when the server requires one", async () => {
+  mocks.ban.mockResolvedValue({
+    data: null,
+    error: { status: 403, code: "TWO_FACTOR_REQUIRED", message: "synthetic provider diagnostic" },
+  });
+  mount(<BanUserDialog user={subject} onClose={vi.fn()} />);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
+  expect(await screen.findByText(/password and second factor, or with a passkey/)).toBeVisible();
 });
 
 it("shows a read failure instead of a successful empty account list", async () => {

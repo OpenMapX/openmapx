@@ -18,8 +18,11 @@ const ACCOUNT_ERROR_KEYS: Readonly<Record<string, string>> = {
   PASSWORD_TOO_SHORT: "passwordPolicy",
   PASSWORD_TOO_LONG: "passwordTooLong",
   UNAUTHORIZED: "unauthorized",
+  TWO_FACTOR_REQUIRED: "secondFactorRequired",
   FORBIDDEN: "forbidden",
   USER_ALREADY_EXISTS: "userExists",
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "userExists",
+  INVALID_EMAIL: "invalidEmail",
 };
 
 /** Words a failed account request for the reader; unknown codes get the general failure. */
