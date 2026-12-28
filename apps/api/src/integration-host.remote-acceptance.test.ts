@@ -11,12 +11,15 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createChargingSiteOrchestrator } from "@integrations/ev-charging/orchestrator.js";
 import type { RoadConditionsProvider } from "@openmapx/integration-framework";
+import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createIntegrationHostTestApp } from "./__tests__/support/integration-host-environment";
 import {
   getIntegration,
   getIntegrationProviders,
+  getIntegrationsByDomain,
   initIntegrations,
   reloadIntegrations,
   setInstalledIntegrationResolver,
@@ -26,6 +29,7 @@ import {
 import {
   bindProviderAccess,
   getGatedRequestIds,
+  getProviderSourceExclusions,
   invalidateDataUsePolicy,
   providerSettingsPreview,
   refreshDataUsePolicy,
@@ -93,7 +97,7 @@ function install(root: string) {
     "strings/de.json",
     "strings/en.json",
   ].map((path) => {
-    const content = execFileSync("tar", ["-xOf", "-", path], { input: bytes });
+    const content = execFileSync("tar", ["-xzOf", "-", path], { input: bytes });
     const file = join(root, id, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
@@ -310,6 +314,47 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
       expect(headers.has("cookie")).toBe(false);
     }
   });
+  it("returns an approved service's charging sites without granting requests to the publisher", async () => {
+    await start(remote, false);
+    await approve("discover", "query");
+    const publisher = {
+      ...source,
+      id: "sample-chargers",
+      name: "Municipal chargers",
+      attribution: "Municipal chargers",
+      domain: "charging",
+    };
+    network.fetch.mockResolvedValueOnce(Response.json({ scope: "public", sources: [publisher] }));
+    await vi.advanceTimersByTimeAsync(30_001);
+    const charger = {
+      id: "oc:feature:sample-chargers:1",
+      kind: "charging_site",
+      location: event.location,
+      provenance: {
+        sourceId: publisher.id,
+        origin: "feed",
+        attribution: { provider: publisher.name, url: publisher.homepage, licensing },
+      },
+    };
+    const sites = createChargingSiteOrchestrator({
+      ...createMockIntegrationContext(),
+      getIntegrationsByDomain,
+      getDisallowedSourceIds: getProviderSourceExclusions,
+    });
+    expect(await getGatedRequestIds()).toContain(publisher.id);
+    network.fetch.mockResolvedValueOnce(Response.json({ records: [charger], next: null }));
+    expect(await sites.search([7, 51, 9, 53])).toMatchObject({
+      sites: [{ id: charger.id, sources: [publisher.id] }],
+    });
+    network.fetch.mockResolvedValueOnce(Response.json({ records: [charger], next: null }));
+    expect(await sites.find(charger.id)).toMatchObject({ id: charger.id, sources: [publisher.id] });
+    await approve("discover");
+    expect(await getProviderSourceExclusions()).toContain(publisher.id);
+    network.fetch.mockClear();
+    expect(await sites.search([7, 51, 9, 53])).toMatchObject({ sites: [] });
+    expect(network.fetch).not.toHaveBeenCalled();
+  });
+
   it("keeps local-only and commercial-use policy effective after a grant", async () => {
     await start(remote, false);
     settings.values["dataUse.localQueriesOnly"] = true;

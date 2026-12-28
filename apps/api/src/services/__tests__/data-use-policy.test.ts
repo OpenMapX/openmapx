@@ -27,6 +27,7 @@ const {
   filterGatedSources,
   getGatedSourceIds,
   getGatedRequestIds,
+  getProviderSourceExclusions,
   getGatedSourceIdsSync,
   getGatedIntegrationIds,
   getDataUsePolicy,
@@ -105,7 +106,27 @@ it("does not offer an unreviewed host as an effective recipient", async () => {
   await refreshDataUsePolicy();
   expect(await getGatedIntegrationIds()).toContain(owner.id);
   expect(await getGatedRequestIds()).toContain("unknown");
+  expect(await getProviderSourceExclusions()).toContain("unknown");
   expect(await getGatedSourceIds()).not.toContain("unknown");
+});
+
+it("allows managed service results only from publishers permitted by the licence policy", async () => {
+  const owner = {
+    id: "local-service",
+    isBuiltIn: false,
+    enabled: true,
+    manifest: {
+      runtimeDataSources: true,
+      dataSources: [
+        { sourceId: "allowed", commercialUse: "yes" },
+        { sourceId: "restricted", commercialUse: "no" },
+      ],
+    },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
+  expect(await getProviderSourceExclusions()).toEqual(new Set(["restricted"]));
+  expect(await getGatedRequestIds()).toEqual(new Set(["allowed", "restricted"]));
 });
 
 it("isolates credentials between the two consumers of a shared weather source", async () => {

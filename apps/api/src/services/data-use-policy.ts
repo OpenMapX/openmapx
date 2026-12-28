@@ -72,6 +72,7 @@ interface PolicyCache {
   // per-response preSerialization hook) always have an answer without awaiting.
   gatedSources: Set<string>;
   gatedRequests: Set<string>;
+  providerExclusions: Set<string>;
   gatedIntegrations: Set<string>;
 }
 
@@ -454,7 +455,8 @@ function requestRestrictions(
   // One owner without credentials cannot disable another's working account.
   const available = new Set<string>();
   const unavailable = new Set<string>();
-  const gatedRequests = new Set(gatedSources);
+  const providerExclusions = new Set(gatedSources);
+  const publishers = new Set<string>();
   const gatedIntegrations = new Set<string>();
   for (const owner of getAllIntegrations()) {
     const sources = owner.manifest.dataSources ?? [];
@@ -464,14 +466,19 @@ function requestRestrictions(
     for (const ds of sources) {
       if (gatedSources.has(ds.sourceId)) continue;
       if (runtime) {
+        // A managed or approved service may return this publisher's data.
+        // The publisher itself is never an approved request destination.
+        publishers.add(ds.sourceId);
         if (
           !binding ||
           (!selection.localOnly &&
             selection.approved.has(bindingId(binding, "query")) &&
             selection.approved.has(bindingId(binding, "discover")))
-        )
+        ) {
           usable = true;
-        gatedRequests.add(ds.sourceId);
+        } else {
+          providerExclusions.add(ds.sourceId);
+        }
       } else if (localOrLink(owner, ds)) {
         // An attribution for a basemap underneath the nautical overlay
         // does not supply an independently usable nautical operation.
@@ -480,7 +487,7 @@ function requestRestrictions(
         selection.localOnly ||
         !selection.approved.has(sourceApprovalId(binding, ds.sourceId))
       ) {
-        gatedRequests.add(ds.sourceId);
+        providerExclusions.add(ds.sourceId);
       } else if (
         absent.get(owner.id)?.has(ds.sourceId) ||
         (owner.isBuiltIn === false && binding?.sourceId !== ds.sourceId) ||
@@ -494,8 +501,9 @@ function requestRestrictions(
     }
     if (sources.length && !usable && !(runtime && binding)) gatedIntegrations.add(owner.id);
   }
-  for (const id of unavailable) if (!available.has(id)) gatedRequests.add(id);
-  return { gatedRequests, gatedIntegrations };
+  for (const id of unavailable) if (!available.has(id)) providerExclusions.add(id);
+  const gatedRequests = new Set([...providerExclusions, ...publishers]);
+  return { gatedRequests, providerExclusions, gatedIntegrations };
 }
 
 /**
@@ -516,7 +524,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
       const { value, authoritative, selection, inputs } = loaded;
       const gatedSources = computeGatedSources(value, selection);
       const absent = missingAccounts(getAllIntegrations());
-      const { gatedRequests, gatedIntegrations } = requestRestrictions(
+      const { gatedRequests, providerExclusions, gatedIntegrations } = requestRestrictions(
         gatedSources,
         selection,
         absent,
@@ -574,6 +582,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         at: Date.now(),
         gatedSources,
         gatedRequests,
+        providerExclusions,
         gatedIntegrations,
       };
     })
@@ -652,6 +661,10 @@ export async function getGatedSourceIds(): Promise<Set<string>> {
 
 export async function getGatedRequestIds(): Promise<Set<string>> {
   return (await ensureFresh()).gatedRequests;
+}
+
+export async function getProviderSourceExclusions(): Promise<Set<string>> {
+  return (await ensureFresh()).providerExclusions;
 }
 
 export async function getGatedIntegrationIds(): Promise<Set<string>> {
