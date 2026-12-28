@@ -60,6 +60,10 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function throwIfPaused(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+}
+
 function parseRangeStart(value: string | null): number | undefined {
   const match = /^bytes (\d+)-\d+\/\d+$/.exec(value ?? "");
   return match ? Number(match[1]) : undefined;
@@ -73,10 +77,13 @@ async function hashPrefix(
     read(offset: number, length: number): Promise<Uint8Array>;
   },
   length: number,
+  signal?: AbortSignal,
 ): Promise<ArchiveHash> {
+  throwIfPaused(signal);
   const hash = sha256.create();
   for (let offset = 0; offset < length; ) {
     const chunk = await file.read(offset, Math.min(1024 * 1024, length - offset));
+    throwIfPaused(signal);
     if (chunk.byteLength === 0) throw new Error("offline package partial archive is truncated");
     hash.update(chunk);
     offset += chunk.byteLength;
@@ -119,8 +126,11 @@ export function downloadOfflinePackage(
   if (existing) return existing;
 
   activeDownloads.add(packageId);
-  const operation = withOfflinePackageLock(packageId, "download", () =>
-    downloadOfflinePackageImpl(api, storage, rawManifest, options),
+  const operation = withOfflinePackageLock(
+    packageId,
+    "download",
+    () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
+    options.signal,
   );
   const tracked = operation.finally(() => {
     if (downloadFlights.get(packageId) === tracked) downloadFlights.delete(packageId);
@@ -143,7 +153,10 @@ async function downloadOfflinePackageImpl(
   } = {},
 ): Promise<OfflinePackageRecord> {
   const manifest = validateOfflineMapPackageManifest(rawManifest);
+  throwIfPaused(options.signal);
   const existing = await storage.get(manifest.packageId);
+  // A pause during the lookup must leave the previous archive in place.
+  throwIfPaused(options.signal);
   let record = existing ?? baseRecord(manifest, options.name ?? "Offline map", Date.now());
   if (record.manifest.archive.etag !== manifest.archive.etag) {
     // Only a stored record can carry a different ETag, so this always drops one:
@@ -294,7 +307,7 @@ async function downloadOfflinePackageImpl(
         "QuotaExceededError",
       );
     }
-    let hash = await hashPrefix(file, prefix);
+    let hash = await hashPrefix(file, prefix, options.signal);
     if (prefix < manifest.archive.byteLength) {
       let response = await api.openArchive(
         manifest.packageId,
@@ -311,6 +324,7 @@ async function downloadOfflinePackageImpl(
       // Other HTTP errors leave the verified prefix available for the next retry.
       if (prefix > 0 && !resumeAccepted && [200, 206, 416].includes(response.status)) {
         await response.body?.cancel();
+        throwIfPaused(options.signal);
         await file.truncate(0);
         prefix = 0;
         record.bytesReceived = 0;
@@ -344,7 +358,7 @@ async function downloadOfflinePackageImpl(
       const reader = response.body.getReader();
       try {
         while (true) {
-          if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          throwIfPaused(options.signal);
           const item = await reader.read();
           if (item.done) break;
           const chunk = item.value instanceof Uint8Array ? item.value : new Uint8Array(item.value);

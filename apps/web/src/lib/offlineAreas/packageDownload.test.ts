@@ -523,6 +523,45 @@ describe("downloadOfflinePackage", () => {
     expect(hasActiveOfflinePackageDownload()).toBe(false);
   });
 
+  it("pauses while checking an existing prefix without reading the rest or restarting", async () => {
+    const { bytes, current, storage } = await pausedDownload();
+    const controller = new AbortController();
+    const file = await storage.openPartial(packageId);
+    const read = file.read.bind(file);
+    const reads = vi.spyOn(file, "read").mockImplementation(async (offset) => {
+      controller.abort();
+      return await read(offset, 1);
+    });
+    vi.spyOn(storage, "openPartial").mockResolvedValueOnce(file);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+
+    const result = await downloadOfflinePackage(api, storage, current, {
+      signal: controller.signal,
+    });
+
+    expect(reads).toHaveBeenCalledOnce();
+    expect(api.openArchive).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: "paused", bytesReceived: 3, verifiedPrefixBytes: 3 });
+    expect(await storage.get(packageId)).toEqual(result);
+  });
+
+  it("keeps the prefix when paused as the server declines a range request", async () => {
+    const { current, storage } = await pausedDownload();
+    const controller = new AbortController();
+    const body = new ReadableStream({ cancel: () => controller.abort() });
+    const api = apiFor(new Response(body, { status: 200 }));
+
+    const result = await downloadOfflinePackage(api, storage, current, {
+      signal: controller.signal,
+    });
+
+    expect(api.openArchive).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ status: "paused", bytesReceived: 3, verifiedPrefixBytes: 3 });
+    const file = await storage.openPartial(packageId);
+    expect(await file.size()).toBe(3);
+    await file.close();
+  });
+
   it("calculates resumed transfer speed from bytes received in the current attempt", async () => {
     const { bytes, current, storage } = await pausedDownload();
     let now = 1_000;
@@ -595,6 +634,47 @@ describe("downloadOfflinePackage", () => {
     expect(lockRequests).toEqual([
       { name: `openmapx-offline-package:${packageId}`, options: { mode: "exclusive" } },
     ]);
+  });
+
+  it("withdraws a queued download on pause while another tab holds the lock", async () => {
+    const { current, storage } = await pausedDownload();
+    const controller = new AbortController();
+    const request = vi.fn(async (_name: string, options: LockOptions) => {
+      controller.abort();
+      options.signal?.throwIfAborted();
+      throw new Error("The request stayed in the queue");
+    });
+    vi.stubGlobal("navigator", { ...navigator, locks: { request } });
+    const get = vi.spyOn(storage, "get");
+    const api = apiFor(response(new Uint8Array(), 503));
+
+    await expect(
+      downloadOfflinePackage(api, storage, current, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(get).not.toHaveBeenCalled();
+    expect(hasActiveOfflinePackageDownload()).toBe(false);
+  });
+
+  it("keeps a ready archive when the replacement is paused during the storage lookup", async () => {
+    const controller = new AbortController();
+    const bytes = new TextEncoder().encode("abcdef");
+    const previous = manifest(bytes, "a".repeat(64));
+    const storage = new MemoryOfflinePackageStorage();
+    await storeReadyRecord(storage, previous);
+    const get = storage.get.bind(storage);
+    vi.spyOn(storage, "get").mockImplementationOnce(async (id) => {
+      controller.abort();
+      return await get(id);
+    });
+    const remove = vi.spyOn(storage, "delete");
+    const api = apiFor(response(new Uint8Array(), 503));
+
+    await expect(
+      downloadOfflinePackage(api, storage, manifest(bytes), { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(remove).not.toHaveBeenCalled();
+    expect(await storage.get(packageId)).toMatchObject({ status: "ready", manifest: previous });
+    expect(api.openArchive).not.toHaveBeenCalled();
   });
 
   it("announces the deletion of a record replaced by a new archive ETag", async () => {
