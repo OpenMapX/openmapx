@@ -43,6 +43,7 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
         onClick={toggleVoiceSearch}
         onMouseDown={(e) => e.preventDefault()}
         aria-label={t("voiceSearchAriaLabel")}
+        aria-pressed={listening}
       >
         <MicIcon sx={{ color: listening ? "error.main" : "text.secondary" }} />
       </IconButton>
