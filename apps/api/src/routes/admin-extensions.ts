@@ -343,7 +343,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     };
   });
 
-  // PUT /admin/extensions/:id/prereleases — also for an extension not installed
+  // PUT /admin/extensions/:id/prereleases. Also for an extension not installed
   // yet, so its pre-release can be installed.
   registerExtensionAdminRoute(app, "setAdminExtensionPrereleases", async (request, reply) => {
     const { id } = request.params;
@@ -368,7 +368,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     return { ok: true };
   });
 
-  // GET /admin/extensions/:id/settings — the extension's config[] entries, with
+  // GET /admin/extensions/:id/settings: the extension's config[] entries, with
   // the stored value of each non-secret one.
   registerExtensionAdminRoute(app, "getAdminExtensionSettings", async (request, reply) => {
     const manifest = await installedExtensionManifest(request.params.id);

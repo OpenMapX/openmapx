@@ -66,7 +66,7 @@ The harness loads OSM POIs and Overture places from the DB, sweeps 54 threshold
 combinations (3 × 3 × 3 × 2), and prints a table ranked by F1. The sweep calls
 the real `conflate()` from `packages/core`; `confidenceFloor` is applied as a
 pre-filter on Overture rows (dropping low-confidence and non-open
-places, keeping open and unspecified operating status) before conflation — it is **not** a conflation threshold.
+places, keeping open and unspecified operating status) before conflation. It is **not** a conflation threshold.
 
 Pick the top row whose precision ≥ 0.95 (low false-positive rate matters most
 for the augment-only strategy).
@@ -109,15 +109,15 @@ only to make a release pass.
 
 ## File reference
 
-| File                    | Purpose                                       |
-| ----------------------- | --------------------------------------------- |
-| `metrics.ts`            | `computeMetrics` + `SWEEP_GRID` (54 cells)    |
-| `candidates.ts`         | `generateCandidatePairs` with band sampling   |
-| `run.ts`                | CLI entrypoint — loads labels, sweeps, prints |
-| `search-quality.ts`     | Overture-only relevance and duplicate metrics |
-| `search-quality-run.ts` | CLI for labeled search-result JSON            |
-| `quality-baseline.ts`   | Permanent multi-region human-reviewed corpus  |
-| `quality-gate.ts`       | Pre-activation staged-release regression gate |
+| File                    | Purpose                                          |
+| ----------------------- | ------------------------------------------------ |
+| `metrics.ts`            | `computeMetrics` + `SWEEP_GRID` (54 cells)       |
+| `candidates.ts`         | `generateCandidatePairs` with band sampling      |
+| `run.ts`                | CLI entrypoint that loads labels, sweeps, prints |
+| `search-quality.ts`     | Overture-only relevance and duplicate metrics    |
+| `search-quality-run.ts` | CLI for labeled search-result JSON               |
+| `quality-baseline.ts`   | Permanent multi-region human-reviewed corpus     |
+| `quality-gate.ts`       | Pre-activation staged-release regression gate    |
 
 ## Overture-only search quality
 

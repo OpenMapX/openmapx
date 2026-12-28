@@ -26,20 +26,20 @@ import { registerPlaceResolver } from "@openmapx/place-ids";
 /**
  * Max straight-line distance to a NOAA tide-prediction station for which we
  * surface tides on a place panel. Tides only matter in very close proximity
- * to tidal water — a user a few km inland doesn't care that the nearest
+ * to tidal water: a user a few km inland doesn't care that the nearest
  * station happens to be in a harbor over the horizon.
  *
  * NOAA stations sit on the water (piers, lighthouses, bridge crossings), so
  * "distance to station" approximates "distance to tidal water". 2 km is the
  * sweet spot: it keeps the row tight to waterfront features (beaches,
  * marinas, harbour-side restaurants, coastal hotels, parks on the shoreline)
- * while excluding inland locations even in dense coastal cities — e.g. in
+ * while excluding inland locations even in dense coastal cities: e.g. in
  * Manhattan, the Financial District / Battery Park / South Street Seaport
  * still match, but Times Square (~1.9 km from the East 41st station) does not.
  */
 const MAX_STATION_DISTANCE_KM = 2;
-const PREDICTIONS_CACHE_TTL = 6 * 60 * 60; // 6 hours — predictions are deterministic
-const OBSERVATION_CACHE_TTL = 5 * 60; // 5 minutes — matches NOAA's 6-min sampling
+const PREDICTIONS_CACHE_TTL = 6 * 60 * 60; // 6 hours: predictions are deterministic
+const OBSERVATION_CACHE_TTL = 5 * 60; // 5 minutes: matches NOAA's 6-min sampling
 
 function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -57,7 +57,7 @@ type UpstreamClients = Pick<IntegrationContext, "http" | "log" | "cache">;
 /**
  * Read the 5-min water-level + met caches and refresh from upstream on miss.
  * Shared between the cold `buildTidesResponse` path and the warm coordinate-
- * cache hit path — without this, the 6-hour predictions cache would pin a
+ * cache hit path, without this, the 6-hour predictions cache would pin a
  * stale `currentLevel` / `met` for the full TTL whenever the live caches
  * expired between requests.
  */
@@ -155,7 +155,7 @@ async function buildTidesResponse(
 }
 
 export function setup(ctx: IntegrationContext): void {
-  // Resolver for `coops:` — when the overlay clicks a NOAA station marker,
+  // Resolver for `coops:`: when the overlay clicks a NOAA station marker,
   // we navigate to `coops:<stationId>`. The resolver returns a Place at the
   // station's coords; the PlaceTides widget (driven by lat/lng) then matches
   // that exact station via the nearest-station lookup.

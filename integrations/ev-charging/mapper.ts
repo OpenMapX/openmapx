@@ -654,8 +654,8 @@ function tariffNames(tariffs: EnergyTariff[]): Translatable[] {
 
 /**
  * Each tariff's row label, or undefined where its rows name their kind of
- * price. When the tariffs price different connectors differently — two DC
- * bays at €0.69/kWh, one AC unit at €0.49/kWh — every label names the
+ * price. When the tariffs price different connectors differently (two DC
+ * bays at €0.69/kWh, one AC unit at €0.49/kWh) every label names the
  * connectors, the kind being readable from the price's unit. Several tariffs
  * for the same connectors are named apart as well; a tariff whose content
  * repeats an earlier one's for the same connectors is in `repeats` and shown

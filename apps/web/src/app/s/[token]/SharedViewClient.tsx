@@ -48,7 +48,7 @@ import { SharedPageFrame } from "./SharedPageFrame";
 
 /**
  * The deep-link builders return absolute URLs, but this component also renders
- * during SSR where `window` is undefined — so links are emitted relative and
+ * during SSR where `window` is undefined, so links are emitted relative and
  * resolve against whatever host serves the share page.
  */
 function toRelative(absolute: string): string {

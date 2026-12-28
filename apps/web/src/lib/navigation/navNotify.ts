@@ -2,7 +2,7 @@
  * Background get-off alarm helpers. During transit navigation the app may be
  * backgrounded / the screen locked; a system notification (via the service
  * worker, the reliable background path) plus a short attention tone wakes the
- * rider before their stop. All feature-detected and best-effort — safe in SSR,
+ * rider before their stop. All feature-detected and best-effort: safe in SSR,
  * tests, and browsers without the APIs.
  */
 

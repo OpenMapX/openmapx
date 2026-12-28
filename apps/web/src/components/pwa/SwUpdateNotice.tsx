@@ -91,7 +91,7 @@ export function SwUpdateNotice() {
         // install (a new SW claiming a page that previously had no
         // controller). Reloading there yanks the rug out from under a
         // first-time visitor for no reason. `isUpdate` is true only when
-        // the new SW replaced an existing one — i.e. the case where the
+        // the new SW replaced an existing one: i.e. the case where the
         // page genuinely needs a refresh to pick up new bundles.
         if (event.isUpdate) {
           window.location.reload();

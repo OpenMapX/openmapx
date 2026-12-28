@@ -6,7 +6,7 @@ export { MAX_FIX_AGE_MS, MAX_FIX_SKEW_MS } from "./rawLocation";
 
 /**
  * Turns whatever the operating system delivered into fixes the engine may act
- * on — or into nothing at all.
+ * on, or into nothing at all.
  *
  * A batch is not a trustworthy sequence. It can arrive out of order, repeat a
  * fix already processed, replay a stale cache after a wake-up, or carry a

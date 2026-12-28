@@ -41,8 +41,8 @@ const SYSTEM_FETCH_TIMEOUT_MS = 12_000;
 /**
  * Bound a promise so an orphaned/hung fetch can't stall the fan-out. A malformed
  * upstream response can crash undici's HTTP parser, leaving the underlying fetch
- * permanently unsettled — its own AbortController timeout can't rescue a dead
- * parser — so racing an independent timer guarantees settlement. Rejections and
+ * permanently unsettled (its own AbortController timeout can't rescue a dead
+ * parser) so racing an independent timer guarantees settlement. Rejections and
  * timeouts both resolve to `fallback`; the caller then just sees "no data from
  * that feed" instead of hanging.
  */
@@ -56,7 +56,7 @@ function settleWithin<T>(promise: Promise<T>, ms: number, fallback: T): Promise<
   });
 }
 
-// Operators covered by dedicated clients or known to be defunct — skip in GBFS catalog
+// Operators covered by dedicated clients or known to be defunct: skip in GBFS catalog
 const EXCLUDED_GBFS_PREFIXES = [
   "bird-", // Shut down in Europe (2024)
 ];
@@ -429,7 +429,7 @@ async function fetchSystemData(
     });
   }
 
-  // Map free-floating vehicles — include ALL form factors so the cached entry can be
+  // Map free-floating vehicles: include ALL form factors so the cached entry can be
   // shared across providers (bike-sharing, scooter-sharing, car-sharing). Form factor
   // filtering happens on cache retrieval below.
   const vehicles: SharedMobilityVehicle[] = [];

@@ -73,7 +73,7 @@ interface DataSourceNearbyTransitProps {
  * ordered by distance. Each row is clickable and opens the stop as a place.
  *
  * Silently renders nothing during the initial load or when no stops are
- * found — avoids a dead section for parking far from any transit.
+ * found: avoids a dead section for parking far from any transit.
  */
 export function DataSourceNearbyTransit({
   coordinates,
@@ -97,7 +97,7 @@ export function DataSourceNearbyTransit({
       }))
       .filter((r) => {
         if (r.distance > radiusMeters) return false;
-        // Dedup by name + rounded coord cell — providers often report the same
+        // Dedup by name + rounded coord cell: providers often report the same
         // physical stop under multiple ids (per-platform entries, mirror feeds).
         const key = `${r.stop.name.toLowerCase()}|${r.stop.lat.toFixed(4)}|${r.stop.lng.toFixed(4)}`;
         if (seen.has(key)) return false;

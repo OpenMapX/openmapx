@@ -23,7 +23,7 @@ const DEFAULT_QUOTE_TTL_SECONDS = 60;
 
 /**
  * Thrown when a caller asks for several providers' quotes at once while the
- * operator has not unlocked comparison. Carries a 400 rather than a 500 —
+ * operator has not unlocked comparison. Carries a 400 rather than a 500:
  * it is a request-shape error, not a provider outage.
  */
 export class RideComparisonError extends Error {
@@ -37,7 +37,7 @@ export class RideComparisonError extends Error {
 /**
  * Strip query strings out of anything URL-shaped in an error message before it
  * is logged. Some fetch helpers embed the failing URL in the message. A GOFS dynamic
- * URL carries the rider's coordinates — and, for a feed keyed by query
+ * URL carries the rider's coordinates, and, for a feed keyed by query
  * parameter, its API key. Neither belongs in a log line.
  */
 export function redactUrlsInReason(reason: string): string {
@@ -86,7 +86,7 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
 
   /**
    * Wrap a provider call so a single failure never fails the whole request and
-   * always lands in the health tracker. Coordinates are never logged — only the
+   * always lands in the health tracker. Coordinates are never logged, only the
    * provider id, latency and a reason string.
    */
   async function call<T>(
@@ -109,7 +109,7 @@ export function createRideOrchestrator(ctx: HostIntegrationContext) {
     } catch (err) {
       const latency = Date.now() - start;
       const raw = err instanceof Error ? err.message : String(err);
-      // Coordinates never reach the log — only the provider, method and a
+      // Coordinates never reach the log, only the provider, method and a
       // reason with any URL query string stripped out.
       const reason = redactUrlsInReason(raw);
       ctx.log.warn(`ride provider call failed: ${provider.id}.${method}`, reason);

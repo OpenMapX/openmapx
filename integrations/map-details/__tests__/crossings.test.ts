@@ -18,7 +18,7 @@ const node = (props: Props, [x, y]: Pt): TileFeature => ({
   props,
 });
 
-/** A west–east road at y = 100 that is 7 m wide (two 3.5 m motorway-class lanes). */
+/** A west-east road at y = 100 that is 7 m wide (two 3.5 m motorway-class lanes). */
 const ROAD = line({ class: "trunk", lanes: 2 }, [0, 100], [200, 100]);
 
 function paint(crossings: TileFeature[], roads = [ROAD]) {

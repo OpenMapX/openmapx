@@ -40,7 +40,7 @@ describe("orderProviders", () => {
   });
 
   it("returns every registered provider when no chain is configured", () => {
-    // The opt-in gate is the integration's own `enabled` flag, not this list —
+    // The opt-in gate is the integration's own `enabled` flag, not this list:
     // a hardcoded default here would silently drop a just-enabled provider.
     expect(orderProviders(CAPS, "").map((c) => c.id)).toEqual(["mapillary", "panoramax"]);
   });

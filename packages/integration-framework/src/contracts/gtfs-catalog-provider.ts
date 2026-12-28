@@ -26,7 +26,7 @@ export interface GtfsCatalogFeed {
   latestDatasetHash?: string;
   latestDatasetDownloadedAt?: string;
   isOfficial?: boolean;
-  /** "gtfs" | "gtfs_rt" | "gbfs" — distinguishes sub-types in catalogs that mix them. */
+  /** "gtfs" | "gtfs_rt" | "gbfs": distinguishes sub-types in catalogs that mix them. */
   dataType?: string;
 }
 

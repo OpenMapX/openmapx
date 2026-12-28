@@ -26,14 +26,14 @@ import {
 } from "./transitCue";
 
 /**
- * One batch of fixes — or one wake-up with no fix at all — becomes one committed
+ * One batch of fixes (or one wake-up with no fix at all) becomes one committed
  * revision.
  *
  * No-fix wake-ups update freshness while retaining the selected leg and last
  * known rider position. Timetable estimates never commit a physical transition.
  *
  * What this deliberately does not do is run a timer. A tick happens because the
- * operating system delivered a callback or the app is visible — never because
+ * operating system delivered a callback or the app is visible, never because
  * JavaScript decided it was time, which it cannot know while suspended.
  */
 

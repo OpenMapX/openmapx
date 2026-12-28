@@ -33,7 +33,7 @@ function makeJsonResponse(data: unknown, ok = true): Response {
   return ok ? streamedJsonResponse(data) : emptyResponse();
 }
 
-// JSDelivr listing response — two data entries + one ignored non-JSON
+// JSDelivr listing response: two data entries + one ignored non-JSON
 const JSDELIVR_LISTING = {
   files: [
     { name: "/data/at/oebb-hafas-mgate.json" },
@@ -96,7 +96,7 @@ describe("fetchRegistryEntries", () => {
   });
 
   it("GitHub fallback: uses GitHub tree + raw content when JSDelivr fails", async () => {
-    // First call: JSDelivr listing — reject
+    // First call: JSDelivr listing: reject
     // Second call: GitHub tree
     // Third/Fourth calls: raw file fetches
     mockFetch

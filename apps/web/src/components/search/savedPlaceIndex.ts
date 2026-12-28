@@ -292,7 +292,7 @@ function buildIndex(
       place.placeId ??
       makeId(labeled ? "label" : "saved", labeled ? { label: place.id } : { saved: place.id });
     const sublabel = labeled
-      ? place.name + (place.address ? ` — ${place.address}` : "")
+      ? place.name + (place.address ? `, ${place.address}` : "")
       : (place.address ?? undefined);
 
     const normLabel = label ? fastNormalizeSearchTerm(label) : "";

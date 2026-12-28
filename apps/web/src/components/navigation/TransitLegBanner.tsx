@@ -44,7 +44,7 @@ let alarmedRide: string | null = null;
  * so it matches the driving {@link ManeuverBanner}: a brand-coloured card with the mode
  * badge + "{line} to {destination}" + a leg counter, the live next-stop preview
  * in the darkened sub-row (the transit analogue of the driving "Then …" line),
- * and — when the alight stop is one away — a prominent "get off now" card below
+ * and (when the alight stop is one away) a prominent "get off now" card below
  * (mirroring how the driving banner surfaces an approach alert beneath itself).
  */
 export function TransitLegBanner({

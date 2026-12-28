@@ -33,7 +33,7 @@ import { shouldRefineLegGeometry } from "./legGeometryRefine";
 import { TransitWalkRouteLayer } from "./TransitWalkRouteLayer";
 
 // Non-transit "street" legs (walk plus intermodal bike/car access) render as
-// dashed lines — like the panel's street-leg styling — vs solid transit lines.
+// dashed lines (like the panel's street-leg styling) vs solid transit lines.
 const STREET_MODES = new Set<TransportMode>(["walking", "cycling", "driving"]);
 
 const SOURCE_ID = "transit-itinerary-source";
@@ -152,7 +152,7 @@ function transitItineraryGroup(
         },
         layout: { "line-cap": "round", "line-join": "round" },
       },
-      // Street legs (walk/bike/car) — dashed, colored per mode
+      // Street legs (walk/bike/car): dashed, colored per mode
       {
         id: WALK_LAYER_ID,
         type: "line",
@@ -171,7 +171,7 @@ function transitItineraryGroup(
         },
         layout: { "line-cap": "round", "line-join": "round" },
       },
-      // Transit legs — solid colored
+      // Transit legs: solid colored
       {
         id: TRANSIT_LAYER_ID,
         type: "line",

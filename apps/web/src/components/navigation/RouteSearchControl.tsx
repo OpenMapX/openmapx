@@ -65,7 +65,7 @@ import { routeStopFuelPriceCredits, routeStopFuelPriceText } from "./routeStopFu
  * route ahead (each with an estimated detour); tapping one offers to add it as
  * a stop, which re-plans the trip. Reuses the Explore category search
  * (`useCategorySearch`) and, for a brand, the same filter search the Explore
- * panel uses — both via {@link useRouteSearch}.
+ * panel uses: both via {@link useRouteSearch}.
  */
 export function RouteSearchControl() {
   const t = useTranslations("navigation");
@@ -176,7 +176,7 @@ export function RouteSearchControl() {
     if (box) {
       // North-up and level again, not "wherever the reset ease has reached":
       // cached results can arrive while it is still running, and this framing
-      // stops it where it stands — so the view it was heading for has to be
+      // stops it where it stands, so the view it was heading for has to be
       // asked for here too.
       mapCtx?.fitBounds(
         [

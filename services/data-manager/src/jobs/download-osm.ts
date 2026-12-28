@@ -35,7 +35,7 @@ export function resolveOsmUrl(region: string): string {
 /**
  * Geofabrik publishes a `.poly` boundary file next to every region's PBF (e.g.
  * `europe/germany/berlin/berlin.poly`). It's a few KB and is the authoritative
- * source for a region's extent — used to clip Overture pulls without hardcoding
+ * source for a region's extent: used to clip Overture pulls without hardcoding
  * per-region coordinates. Region identifiers are Geofabrik paths.
  */
 export function resolveOsmPolyUrl(region: string): string {
@@ -59,7 +59,7 @@ export function osmPbfName(region: string): string {
 /**
  * Both Geofabrik (per-region) and planet.openstreetmap.org publish a
  * sibling `.md5` file next to every PBF containing `<hex>  <filename>`.
- * Returning it lets `downloadOsm` verify the file landed intact — a
+ * Returning it lets `downloadOsm` verify the file landed intact: a
  * truncated or corrupted PBF will surface at download time instead of
  * later when an OSRM/Valhalla build fails with a confusing error.
  */
@@ -107,7 +107,7 @@ export async function fetchExpectedMd5(
     const status = Number(stdout.slice(cut + 1));
     if (status === 404 || status === 410 || status === 403) return null;
     if (status >= 200 && status < 300) {
-      // `<md5>  <filename>` — take the first whitespace-delimited token.
+      // `<md5>  <filename>`: take the first whitespace-delimited token.
       const token = stdout.slice(0, cut).trim().split(/\s+/)[0];
       if (token && /^[0-9a-f]{32}$/i.test(token)) return token.toLowerCase();
       throw new Error(
@@ -188,7 +188,7 @@ async function boundaryField(
 
 function checksumMismatch(region: string, expected: string, actual: string): Error {
   return new Error(
-    `OSM PBF checksum mismatch for ${region}: expected ${expected}, got ${actual}. The download is corrupt — re-run to retry.`,
+    `OSM PBF checksum mismatch for ${region}: expected ${expected}, got ${actual}. The download is corrupt. Re-run to retry.`,
   );
 }
 

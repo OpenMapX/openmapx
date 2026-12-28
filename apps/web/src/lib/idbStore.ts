@@ -57,7 +57,7 @@ export async function idbSet(key: string, value: unknown, current?: () => boolea
       return s.put(value as never, key);
     });
   } catch {
-    // best-effort — quota errors etc. must never break the caller
+    // best-effort: quota errors etc. must never break the caller
   }
 }
 

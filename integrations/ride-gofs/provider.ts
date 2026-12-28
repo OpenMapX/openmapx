@@ -163,7 +163,7 @@ function detailToHandoff(
 
 /**
  * A GOFS 1.0 feed as a ride provider. GOFS exists so multi-brand trip planners
- * can present demand-responsive services, so this provider permits comparison —
+ * can present demand-responsive services, so this provider permits comparison:
  * unlike the closed-terms deep-link providers.
  */
 export function createGofsRideProvider(

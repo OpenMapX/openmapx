@@ -3,7 +3,7 @@ import type { LngLat } from "./geometry";
 
 /**
  * What a ride provider can actually do. `deepLink` is the only capability every
- * provider must have — the rest are opt-in and gate the optional methods on
+ * provider must have: the rest are opt-in and gate the optional methods on
  * `RideProvider`.
  */
 export type RideCapability = "deepLink" | "quote" | "booking" | "tracking";
@@ -94,7 +94,7 @@ export type RideUnavailableReason =
 export interface RideAvailability extends ContributingRecord {
   available: boolean;
   /**
-   * False when the provider cannot verify service at these coordinates — true
+   * False when the provider cannot verify service at these coordinates: true
    * of every link-out provider. The UI says "opens the app" rather than
    * asserting the service is available.
    */

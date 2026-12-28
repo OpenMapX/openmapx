@@ -366,7 +366,7 @@ const TRANSFER_SAFEGUARDS = ["eea", "adequacy", "dpf", "scc", "none"] as const;
 /**
  * Static processor metadata for the named (non-SMTP) email providers, kept here
  * next to the provider definitions so a new provider can't be added without its
- * Art. 28 disclosure — the Record is exhaustive over Provider.
+ * Art. 28 disclosure: the Record is exhaustive over Provider.
  */
 const PROVIDER_DISCLOSURE: Record<
   Exclude<Provider, "smtp">,

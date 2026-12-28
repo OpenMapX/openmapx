@@ -28,7 +28,7 @@ export function guidanceApproachMeters(mode: TravelMode, currentSpeedMps: number
 /**
  * Whether to preview the maneuver *after* the upcoming one ("Then …"). Two
  * conditions: we're inside the approach window for the current maneuver (so it's
- * relevant at all — not shown with many km still to go), AND the following
+ * relevant at all, not shown with many km still to go), AND the following
  * maneuver comes soon after it (`nextStep.duration ≤ chainSeconds`), so the
  * chain is worth previewing rather than two far-apart turns. Falls back to a
  * distance gap when the engine omits the next step's duration.

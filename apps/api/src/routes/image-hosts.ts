@@ -23,7 +23,7 @@ const ALLOWED_HOSTS = [
   // doesn't return a `thumb_*_url`. Proxying it keeps the fallback server-side.
   "scontent.mapillary.com",
   // Mapillary's image CDN is served from Facebook's `xx.fbcdn.net`
-  // infrastructure. We deliberately do NOT allow `fbcdn.net` wholesale —
+  // infrastructure. We deliberately do NOT allow `fbcdn.net` wholesale:
   // that would whitelist arbitrary Facebook-hosted user content. Only
   // `xx.fbcdn.net` itself and its subdomains are matched here (in
   // practice Mapillary serves from regional subdomains like
@@ -37,7 +37,7 @@ const ALLOWED_HOSTS = [
   // OpenStreetMap / other
   "openstreetmap.org", // OAuth/profile avatars and other OSM-hosted user images
   "tile.openstreetmap.org",
-  // Gravatar — OSM serves a user's avatar from Gravatar when they enable it,
+  // Gravatar: OSM serves a user's avatar from Gravatar when they enable it,
   // so `user.img.href` is a `*.gravatar.com` URL (www/secure/CDN subdomains).
   "gravatar.com",
   // Entur Mobility branding/vehicle assets exposed by the server-side provider.

@@ -206,7 +206,7 @@ export function CategoryChips() {
   // the margin beside the rail, whose own inset already frames the camera clear
   // of that side. Zoomed out the row is faded rather than unmounted, so it is
   // still measurable while covering nothing. Registered above the early return
-  // so the hook runs on every render — the value, not the call site, decides
+  // so the hook runs on every render: the value, not the call site, decides
   // whether anything registers.
   useMeasuredMapObstruction("category-chips", "top", isMobile && !zoomedOut ? chipsEl : null);
 

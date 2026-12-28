@@ -5,8 +5,8 @@ export interface DetentConfig {
   /** Fallback peek height used until the peek subtree has been measured. */
   peek: string;
   /**
-   * Middle resting height. Use dvh — `%` in --snap is relative to max height.
-   * Omit for a two-snap sheet (peek and full only, no intermediate rest) —
+   * Middle resting height. Use dvh: `%` in --snap is relative to max height.
+   * Omit for a two-snap sheet (peek and full only, no intermediate rest):
    * the navigation sheet, whose two states are content-measured rather than
    * viewport fractions.
    */
@@ -67,7 +67,7 @@ export const PARKING_DETENTS: DetentConfig = {
 
 /**
  * Snap indices as the library reports them: 0 is its dismissed position, then
- * one index per snap counting from the bottom up — the element list is
+ * one index per snap counting from the bottom up: the element list is
  * reversed relative to the DOM. `mid` is only present when the config
  * declares one; a two-snap sheet numbers straight from peek to full.
  */
@@ -94,7 +94,7 @@ export function detentFromSnapIndex(index: number, config: DetentConfig): Detent
  *
  * Order matters twice over: the library reverses the assigned elements, so the
  * `top` class must be on the first one in the DOM, and without a top snap it
- * treats the sheet's own top edge as an extra snap above the declared ones —
+ * treats the sheet's own top edge as an extra snap above the declared ones:
  * in expand-to-scroll mode the content scroller then only unlocks at that
  * unreachable position.
  */
@@ -104,9 +104,9 @@ export function snapSlots(config: DetentConfig, peekPx: number | null): SnapSlot
   // panel can run to several thousand px) makes the peek detent unreachable
   // and, past roughly 188dvh, inflates `host.scrollHeight` enough to break
   // the visible-height derivation in sheetMetrics.ts. The ceiling is `mid`
-  // rather than a fixed fraction so peek can never meet or overtake it —
+  // rather than a fixed fraction so peek can never meet or overtake it:
   // surfaces set their own mid, and the smallest today is well under half
-  // the viewport. A two-snap config has no mid to clamp against — its peek
+  // the viewport. A two-snap config has no mid to clamp against. Its peek
   // is already an exact content measurement, not a preview clipped shorter
   // than the rest of the content.
   const peek =

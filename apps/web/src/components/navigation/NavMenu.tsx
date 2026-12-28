@@ -27,7 +27,7 @@ export interface NavMenuProps {
 /**
  * The navigation menu: actions (directions, stops, overview, share arrival), map-overlay toggles
  * (traffic, satellite, 3D view), keep-screen-on, and settings.
- * Presentational — the container (sheet on mobile, panel on desktop) owns
+ * Presentational: the container (sheet on mobile, panel on desktop) owns
  * layout; this owns the rows and their store wiring. Actions contributed by
  * map-control extensions stay in the map controls rather than being duplicated
  * here.

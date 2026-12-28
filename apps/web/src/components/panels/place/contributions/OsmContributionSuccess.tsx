@@ -22,7 +22,7 @@ interface Props {
 
 /**
  * The authoritative end of the interaction. It stays visible until the person
- * closes it — a place refetch that has not caught up upstream must never make
+ * closes it: a place refetch that has not caught up upstream must never make
  * a published change look lost.
  */
 export function OsmContributionSuccess({ result }: Props) {

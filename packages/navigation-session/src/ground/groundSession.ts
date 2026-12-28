@@ -31,7 +31,7 @@ export type GroundPackageResult =
 /**
  * Validates a captured package beyond what the wire schema can express.
  *
- * The schema checks shape; this checks coherence — that the route's own mode
+ * The schema checks shape; this checks coherence. That the route's own mode
  * agrees with the requested one and that alternatives are alternatives *for
  * this journey*.
  */

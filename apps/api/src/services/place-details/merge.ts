@@ -11,7 +11,7 @@ import {
 /**
  * Merge external identifiers (Wikidata-sourced Yelp / Tripadvisor / Google
  * Maps / Foursquare / Instagram / Facebook, the OSM `wikidata` tag, and safe
- * OSM Tripadvisor links) into `place.ids`. We only overlay — never overwrite —
+ * OSM Tripadvisor links) into `place.ids`. We only overlay (never overwrite)
  * so producer-level ids stay authoritative.
  */
 export function foldExternalIdsIntoPlace(
@@ -20,7 +20,7 @@ export function foldExternalIdsIntoPlace(
 ): Place {
   const ids: PlaceIds = { ...place.ids };
   // Fall back to brand:wikidata (chain outlets often carry only that) so the
-  // Wikidata reference still surfaces — e.g. a Shell station with brand:wikidata
+  // Wikidata reference still surfaces: e.g. a Shell station with brand:wikidata
   // but no place-level wikidata tag.
   const wd = place.osmTags?.wikidata ?? place.osmTags?.["brand:wikidata"];
   if (wd && !ids.wikidata) ids.wikidata = wd;
@@ -51,7 +51,7 @@ export function foldExternalIdsIntoPlace(
     if (externalIds.facebook && !ids.facebook && buildFacebookUrl(externalIds.facebook)) {
       ids.facebook = externalIds.facebook;
     }
-    // Overture GERS id — surfaces as an "Overture Maps" external reference,
+    // Overture GERS id: surfaces as an "Overture Maps" external reference,
     // crediting the source whenever Overture enrichment matched the place.
     if (externalIds.gers && !ids.gers) {
       ids.gers = externalIds.gers;
@@ -144,7 +144,7 @@ const WEBSITE_AGGREGATOR_HOSTS = new Set([
 ]);
 
 /**
- * Picks the more specific of two website URLs by path depth — a deep outlet
+ * Picks the more specific of two website URLs by path depth: a deep outlet
  * link (e.g. find.shell.com/de/fuel/<store>) beats a bare brand homepage
  * (shell.de/). Returns whichever is present; ties keep the OSM URL; an
  * aggregator/directory host never displaces an OSM-curated URL. Exported for testing.

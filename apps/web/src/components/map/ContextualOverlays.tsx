@@ -17,7 +17,7 @@ type OverlayContext = "transit-planning" | "transit-nav" | "driving-planning" | 
  * Overlays that switch on automatically for a given trip context and switch back
  * to the user's prior choice when the context ends. Extending is one entry: the
  * overlay's id (as registered in the overlay registry) and the contexts it
- * belongs to. A manual toggle is never overridden — an overlay the user already
+ * belongs to. A manual toggle is never overridden: an overlay the user already
  * enabled stays on when the context ends, and one they turn off mid-context is
  * left off, even if the value they set happens to match what automation had.
  */
@@ -39,8 +39,8 @@ let contextualSessionSeq = 0;
  * transaction API (the same runOverlayTransaction path the layer selector's
  * toggleOverlay uses, so overlays read as enabled and stay user-disableable),
  * enabling the mapped overlays while the user is planning or navigating a
- * matching context and restoring their prior choice — including any
- * exclusion peer it displaced — on context exit, on a teardown mid-context,
+ * matching context and restoring their prior choice (including any
+ * exclusion peer it displaced) on context exit, on a teardown mid-context,
  * or when two contexts both wanted the same overlay and only one has let go.
  * isLiveNavigationStatus deliberately excludes "arrived": the arrival card
  * and session summary stay on screen after arrival, but contextual
@@ -66,7 +66,7 @@ export function ContextualOverlays() {
 
   // One ownership session per mount. Each CONTEXTUAL_OVERLAYS row is its own
   // refcounted owner (keyed by array index, not overlayId, so two rows that
-  // ever named the same overlay wouldn't collapse into a single owner) — the
+  // ever named the same overlay wouldn't collapse into a single owner): the
   // tracker itself only releases an overlay once every row that wanted it has
   // let go, so a driving-planning -> driving-nav transition that keeps the
   // same overlay wanted the whole time never dips through a release+reacquire.
@@ -108,8 +108,8 @@ export function ContextualOverlays() {
   }, [active, capabilities, capabilitiesPending, overlaysReady, ownership]);
 
   // A teardown mid-context must not leave an auto-enabled overlay on. This is
-  // its own effect — with no dependency that ever changes across the
-  // component's lifetime — so its cleanup fires only on unmount, not on every
+  // its own effect (with no dependency that ever changes across the
+  // component's lifetime) so its cleanup fires only on unmount, not on every
   // `active` change the effect above already handles.
   useEffect(() => {
     return () => ownership.releaseAll();

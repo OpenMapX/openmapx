@@ -22,7 +22,7 @@ import type { FixInput } from "./types";
 /**
  * Deterministic replay of the shared engines.
  *
- * The point is not that the numbers are realistic — the fixtures are synthetic —
+ * The point is not that the numbers are realistic (the fixtures are synthetic)
  * but that the same trace produces the same result no matter how the operating
  * system chose to deliver it: one fix at a time, in a batch, out of order, with
  * duplicates, or with the process killed and rebuilt from persisted state

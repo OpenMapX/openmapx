@@ -149,7 +149,7 @@ const query = {
   departAt: "2026-09-12T08:00",
 };
 
-describe("/directions — a planned car trip and the closures in force then", () => {
+describe("/directions: a planned car trip and the closures in force then", () => {
   beforeEach(() => vi.stubEnv("DATA_MANAGER_TOKEN_FILE", dataManagerTokenFile("token")));
   afterEach(() => vi.unstubAllEnvs());
 

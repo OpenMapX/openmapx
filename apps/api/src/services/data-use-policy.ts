@@ -618,7 +618,7 @@ async function ensureFresh(): Promise<PolicyCache> {
  * Warm the cache once (call before the server starts listening) and start a
  * background refresh on the same TTL; the interval is `unref`'d so it never
  * keeps the process alive on its own. The eagerly-warm cache is what lets the
- * preSerialization hook read the gated set *synchronously* — and a synchronous
+ * preSerialization hook read the gated set *synchronously*, and a synchronous
  * hook cannot open the resolve-undefined-races-a-second-send window that an
  * async one does (see [[project-fastify-return-reply-contract]]).
  */
@@ -706,8 +706,8 @@ export function getGatedIntegrationIdsSync(): Set<string> {
 
 /**
  * Does a single result item come *only* from gated sources? Provenance is read
- * from the item's own `source`/`sources`, or — for GeoJSON features, which carry
- * it one level down — from `properties.source`/`properties.sources`. Without the
+ * from the item's own `source`/`sources`, or (for GeoJSON features, which carry
+ * it one level down) from `properties.source`/`properties.sources`. Without the
  * `properties` fallback a gated feature would slip past the array filter and have
  * its `properties` nulled by the recursion below instead of being dropped.
  */
@@ -749,12 +749,12 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
  * Copy-on-write: subtrees that contain nothing gated are returned by the same
  * reference, so the common case (gated set non-empty but the payload clean)
  * costs a walk that allocates nothing. Where something IS removed,
- * fresh objects are built along that path — the payload may be a reference the
+ * fresh objects are built along that path: the payload may be a reference the
  * handler still holds (or has cached), so it is never mutated in place.
  */
 export function filterGatedSources<T>(value: T, gated: Set<string>): T {
   if (!value || typeof value !== "object") return value;
-  // A standalone object with any gated contributor collapses to null —
+  // A standalone object with any gated contributor collapses to null:
   // e.g. a single-source weather `{ source: "open-meteo", … }` response. Uses
   // the same predicate as the array filter, so an object whose provenance is a
   // fully-gated `sources` array or a GeoJSON `properties.source` is caught too.
@@ -763,8 +763,8 @@ export function filterGatedSources<T>(value: T, gated: Set<string>): T {
 }
 
 /**
- * Only plain objects are searched. Anything with a prototype — Date, Buffer,
- * class instances — serializes via its own toJSON/serializer and carries no
+ * Only plain objects are searched. Anything with a prototype (Date, Buffer,
+ * class instances) serializes via its own toJSON/serializer and carries no
  * source-tagged rows; rebuilding it via Object.keys would corrupt it (a drizzle
  * Date field would become `{}`).
  */

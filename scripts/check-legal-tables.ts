@@ -17,8 +17,8 @@
  * locale the pages render, we assert that no resolved cell is empty.
  *
  * The localized per-source strings (`purpose`/`dataSent`) live under a
- * `dataSources` object KEYED BY the manifest source's `sourceId` — never a
- * positional array — so that adding or reordering a manifest source can't
+ * `dataSources` object KEYED BY the manifest source's `sourceId` (never a
+ * positional array) so that adding or reordering a manifest source can't
  * silently shift the strings onto the wrong provider. On top of the emptiness
  * check we therefore enforce two structural guards: `dataSources` must be a
  * keyed object (not an array), and every key must match a real manifest
@@ -224,7 +224,7 @@ function checkRuntimeDomainStrings(it: DiscoveredIntegration): string[] {
       const entry = ds && typeof ds === "object" && !Array.isArray(ds) ? ds[key] : undefined;
       if (!entry || typeof entry !== "object") {
         problems.push(
-          `${locale}: strings.dataSources["${key}"] is missing — runtime sources of domain "${domain}" take purpose and dataSent from it`,
+          `${locale}: strings.dataSources["${key}"] is missing: runtime sources of domain "${domain}" take purpose and dataSent from it`,
         );
         continue;
       }
@@ -261,7 +261,7 @@ function checkStructure(it: DiscoveredIntegration): string[] {
     if (Array.isArray(ds) || typeof ds !== "object") {
       problems.push(
         `${locale}: strings.dataSources must be an object keyed by manifest sourceId` +
-          (Array.isArray(ds) ? " (found a positional array — convert it to a keyed object)" : ""),
+          (Array.isArray(ds) ? " (found a positional array: convert it to a keyed object)" : ""),
       );
       continue;
     }
@@ -283,7 +283,7 @@ function checkStructure(it: DiscoveredIntegration): string[] {
  * i18n catalog (`legal.privacySections.<key>`, `legal.attributionSections.<key>`,
  * `legal.exposure.<value>`). The cell-emptiness checks above only look at row
  * data, and a heading falls back to the raw key when its catalog entry is
- * missing — so assert every contributing domain maps to a section key whose
+ * missing, so assert every contributing domain maps to a section key whose
  * catalog entries exist, and every exposure value used has a catalog label.
  * (check-translations separately guarantees en/de parity for the strings.) A
  * runtime integration can credit a source in any declared domain, so every
@@ -302,18 +302,18 @@ function checkHeadings(it: DiscoveredIntegration): string[] {
     const key = DOMAIN_TO_SECTION_KEY[domain];
     if (!key) {
       problems.push(
-        `domain "${domain}" has no section key — add it to DOMAIN_TO_SECTION_KEY in generateLegalSections.ts`,
+        `domain "${domain}" has no section key: add it to DOMAIN_TO_SECTION_KEY in generateLegalSections.ts`,
       );
       continue;
     }
     if (!(key in legal.privacySections)) {
       problems.push(
-        `Privacy heading missing — add legal.privacySections.${key} to the i18n catalog`,
+        `Privacy heading missing: add legal.privacySections.${key} to the i18n catalog`,
       );
     }
     if (!(key in legal.attributionSections)) {
       problems.push(
-        `Terms heading missing — add legal.attributionSections.${key} to the i18n catalog`,
+        `Terms heading missing: add legal.attributionSections.${key} to the i18n catalog`,
       );
     }
   }
@@ -322,7 +322,7 @@ function checkHeadings(it: DiscoveredIntegration): string[] {
   );
   for (const exposure of exposures) {
     if (!(exposure in legal.exposure)) {
-      problems.push(`exposure label missing — add legal.exposure.${exposure} to the i18n catalog`);
+      problems.push(`exposure label missing: add legal.exposure.${exposure} to the i18n catalog`);
     }
   }
   return problems;
@@ -343,11 +343,11 @@ function checkPrivacyNotice(it: DiscoveredIntegration): string[] {
     const value = it.strings[locale]?.privacyNotice;
     if (value === undefined) {
       problems.push(
-        `${locale}: strings.privacyNotice is missing — another locale has one, and the privacy page renders every locale`,
+        `${locale}: strings.privacyNotice is missing: another locale has one, and the privacy page renders every locale`,
       );
     } else if (!parsePrivacyNotice(value)) {
       problems.push(
-        `${locale}: strings.privacyNotice is invalid — it needs a title, non-empty paragraphs (each a string or { "label", "text" }) and an optional retention string`,
+        `${locale}: strings.privacyNotice is invalid: it needs a title, non-empty paragraphs (each a string or { "label", "text" }) and an optional retention string`,
       );
     }
   }
@@ -398,7 +398,7 @@ function main(): void {
 
   for (const it of runtime) {
     console.log(
-      `ℹ ${it.id}: runtime data sources — no static rows to check; the host validates each ` +
+      `ℹ ${it.id}: runtime data sources, no static rows to check; the host validates each ` +
         `source it supplies, and its domain:<d> strings and headings are checked here.`,
     );
   }

@@ -43,7 +43,7 @@ import { floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { NlpUnmappedNotice } from "./NlpFilterChips";
 
 // Recognized OSM attribute keys (base form). A small model sometimes echoes
-// these into `unmapped_attributes` instead of leaving them out — they aren't
+// these into `unmapped_attributes` instead of leaving them out. They aren't
 // genuinely "unmapped", so they're stripped from the notice.
 const KNOWN_OSM_ATTRIBUTE_KEYS = new Set([
   "outdoor_seating",
@@ -286,7 +286,7 @@ export function CategoryFilterBar() {
   const isNlpActive = useNlpSearchStore((s) => s.isNlpActive);
   const nlpRawUnmapped = useNlpSearchStore((s) => s.intent?.unmapped_attributes);
   const nlpIntentFilter = useNlpSearchStore((s) => s.intent?.filter);
-  // Keep only genuine free-text qualities ("cozy", "best") — drop anything that
+  // Keep only genuine free-text qualities ("cozy", "best"): drop anything that
   // is a recognized OSM tag key or already appears as a key/value in the
   // structured filter predicates (small models duplicate/echo the tag vocabulary
   // into unmapped_attributes), and dedupe.
@@ -312,7 +312,7 @@ export function CategoryFilterBar() {
   const isAdHocMode = activeCategory === AD_HOC_CATEGORY_ID;
 
   const { rawResults, dominantCategory, device } = useExploreResultsAnywhere();
-  // In text mode there is no active category chip — reuse the facets of the
+  // In text mode there is no active category chip: reuse the facets of the
   // category that the results predominantly belong to (e.g. "McDonald's" →
   // restaurants), so a text search shows the same filters as that category.
   const effectiveCategory = activeCategory ?? dominantCategory;
@@ -378,7 +378,7 @@ export function CategoryFilterBar() {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [panelAnchorEl, setPanelAnchorEl] = useState<HTMLElement | null>(null);
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
-  // Pending state — committed only on Apply
+  // Pending state: committed only on Apply
   const [pendingMode, setPendingMode] = useState<OpeningHoursFilter>(openingHoursFilter);
   const [pendingDay, setPendingDay] = useState<number | null>(openAtDay);
   const [pendingHour, setPendingHour] = useState<number | null>(openAtHour);
@@ -392,7 +392,7 @@ export function CategoryFilterBar() {
   useMeasuredMapObstruction("category-filter-bar", "top", isMobile ? barEl : null);
 
   // Fuel stations (data source): simple "Open now" toggle chip. No brand
-  // chips here — selecting a data source calls clearCategory() first, so
+  // chips here: selecting a data source calls clearCategory() first, so
   // rawResults (and therefore brandOpts) is always empty for this branch.
   if (activeSource === "fuel") {
     const isFiltered = openingHoursFilter === "open_now";
@@ -419,7 +419,7 @@ export function CategoryFilterBar() {
 
   // Ad-hoc filter mode: show predicate chips (require + exclude) as removable
   // chips so the user can refine the NLP-generated query. Normal facet controls
-  // (wheelchair, panel filters) are hidden — they don't apply to ad-hoc QL.
+  // (wheelchair, panel filters) are hidden. They don't apply to ad-hoc QL.
   if (isAdHocMode && adHocFilter) {
     const requireChips = (adHocFilter.require ?? []).map((pred, i) => (
       <Chip
@@ -634,7 +634,7 @@ export function CategoryFilterBar() {
                   <Typography variant="body1">{t("openAt")}</Typography>
                 </Box>
 
-                {/* Day + Time grid — always visible but dims when mode isn't open_at */}
+                {/* Day + Time grid: always visible but dims when mode isn't open_at */}
                 <Box
                   sx={{
                     display: "flex",
@@ -660,7 +660,7 @@ export function CategoryFilterBar() {
                   {/* Divider */}
                   <Divider orientation="vertical" flexItem />
 
-                  {/* Time column — scrollable */}
+                  {/* Time column: scrollable */}
                   <Box
                     sx={{
                       flex: 1,

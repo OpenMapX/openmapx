@@ -1,5 +1,5 @@
 /**
- * GOFS 1.0 — the General On-Demand Feed Specification, MobilityData's open
+ * GOFS 1.0: the General On-Demand Feed Specification, MobilityData's open
  * standard for demand-responsive transport (ridehail, taxi, microtransit,
  * paratransit). Field names below are verbatim from the specification.
  *
@@ -7,7 +7,7 @@
  * already fetched. All I/O lives in the consuming integration.
  *
  * Where `reference.md`'s prose and `schema/*.json` disagree, the schema and
- * the observed behaviour of live feeds win — see the notes on each helper.
+ * the observed behaviour of live feeds win. See the notes on each helper.
  */
 
 export interface GofsFeedReference {
@@ -163,7 +163,7 @@ function feedsFromContainer(container: unknown): GofsFeedReference[] {
  * Collect every usable feed reference from a discovery document.
  *
  * `schema/gofs.json` makes the BCP-47 language container mandatory
- * (`data.en.feeds`), and the live Freebee feed uses it — but `reference.md`'s
+ * (`data.en.feeds`), and the live Freebee feed uses it, but `reference.md`'s
  * prose shows a flat `data.feeds`, so a producer may have followed that
  * instead. Both are accepted. References missing a name or url are dropped
  * rather than surfaced as broken entries the caller would have to re-validate.
@@ -204,7 +204,7 @@ export function gofsFeedUrl(feeds: GofsFeedReference[], name: string): string | 
 
 /**
  * Ray-casting point-in-polygon over a single GeoJSON ring. Points exactly on
- * an edge count as inside — a rider standing on a service-area boundary
+ * an edge count as inside: a rider standing on a service-area boundary
  * should not be told the service does not reach them.
  */
 function pointInRing(ring: number[][], [x, y]: [number, number]): boolean {
@@ -273,7 +273,7 @@ function normalizeTime(value: string): string {
 }
 
 /**
- * Whether a calendar covers `date`. The weekday is derived in UTC — GOFS
+ * Whether a calendar covers `date`. The weekday is derived in UTC: GOFS
  * calendar dates are service dates in the system's own timezone, and the
  * caller is responsible for having converted to that timezone first.
  */
@@ -306,7 +306,7 @@ export interface GofsRuleMatch {
   rules: GofsOperatingRule[];
   calendars: GofsCalendar[];
   fromZoneIds: string[];
-  /** Null when the dropoff is unknown — then every destination zone matches. */
+  /** Null when the dropoff is unknown, then every destination zone matches. */
   toZoneIds: string[] | null;
   /** Wall-clock `YYYY-MM-DDTHH:mm` in the feed's own timezone. */
   at: string;
@@ -397,7 +397,7 @@ function isBookingDetail(value: unknown): value is GofsBookingDetail {
 
 /**
  * Normalise a `realtime_booking` response. Entries missing a brand id or a
- * numeric wait time are dropped — they cannot be rendered as a quote, and
+ * numeric wait time are dropped: they cannot be rendered as a quote, and
  * silently showing a brand with no ETA would be worse than omitting it.
  */
 export function parseGofsRealtimeBooking(doc: unknown): GofsRealtimeBookingEntry[] {

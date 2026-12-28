@@ -147,7 +147,7 @@ export function DetailsView({
   const intermediateLabels = waypointLabels ? waypointLabels.slice(1, -1).filter(Boolean) : [];
 
   // One reverse geocode for the sign palette, only when some step carries
-  // signage — a plain route pays no lookup.
+  // signage: a plain route pays no lookup.
   const countryEnabled = route.steps.some((step) => !!step.sign);
   const { data: country } = useCountryFromCoordinates(route.geometry[0] ?? null, countryEnabled);
   const routeCountries = useNavigationStore((s) => (s.route === route ? s.routeCountries : null));

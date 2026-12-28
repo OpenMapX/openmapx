@@ -62,7 +62,7 @@ export const placeEnrichQueue = new BoundedWorkQueue({
 
 /**
  * Fetches Mangrove aggregate in a short window, returning null on timeout or
- * when the place has fewer than 3 reviews — too few to show a confident
+ * when the place has fewer than 3 reviews, too few to show a confident
  * rating summary. Never throws.
  */
 async function safeAggregate(

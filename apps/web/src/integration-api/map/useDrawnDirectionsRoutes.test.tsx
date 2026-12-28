@@ -11,7 +11,7 @@ import { createQueryWrapper } from "@/test";
 
 // Spy on the real `useDirections` (rather than mocking the whole ground-engine
 // query away) so a test can assert exactly what waypoints array the hook
-// forwards — the only way to isolate the transit/flying/EV/navigating gate
+// forwards: the only way to isolate the transit/flying/EV/navigating gate
 // from the "waypoints aren't filled yet" case, which produces the same empty
 // `routes` output for an unrelated reason.
 const useDirectionsMock = vi.fn((..._args: Parameters<typeof directionsHook>) => ({
@@ -91,7 +91,7 @@ describe("useDrawnDirectionsRoutes", () => {
     expect(result.current.mode).toBe("transit");
     expect(result.current.routes).toEqual([]);
     // Waypoints are filled, so an empty result here can only come from the
-    // transit gate — not from "nothing to route yet" — because the ground
+    // transit gate (not from "nothing to route yet") because the ground
     // engine was handed an empty waypoints array despite real coordinates
     // being set.
     expect(useDirectionsMock).toHaveBeenCalledWith(expect.objectContaining({ waypoints: [] }));
@@ -104,7 +104,7 @@ describe("useDrawnDirectionsRoutes", () => {
     const firstRoutes = result.current.routes;
     const firstEvStops = result.current.evStops;
 
-    // Nothing about the underlying store or query data changes here — this
+    // Nothing about the underlying store or query data changes here. This
     // re-render exists purely to catch a hook that hands out a fresh `[]`
     // literal each render, which would otherwise re-trigger effects that
     // depend on `routes`/`evStops` (map layer + EV pin sync in RouteLayer)

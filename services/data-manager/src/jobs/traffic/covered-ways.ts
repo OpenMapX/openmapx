@@ -5,7 +5,7 @@ const COVERED_WAYS_FETCH_TIMEOUT_MS = 30_000;
 /**
  * Parses the set of OSM way ids from an OpenConditions `/segments/speed.csv`
  * body (header `way_id,dir,current_kph,free_flow_kph,los`; the `way_id` is the
- * first column). Directions collapse to the underlying way id — the way→edge
+ * first column). Directions collapse to the underlying way id: the way→edge
  * map `refreshWaysToEdges` builds is keyed by way id, and `valhalla_ways_to_edges`
  * emits every directed edge for a way regardless of the sensor's direction.
  */
@@ -58,7 +58,7 @@ export function parseProfileWayIds(json: string): Set<number> {
 /**
  * The set of OSM way ids an OpenConditions `/segments/conditions.json`
  * document, as `readConditionsDocument` parsed it, binds its road conditions
- * to. Every span of every condition counts — the map has to contain a way
+ * to. Every span of every condition counts: the map has to contain a way
  * before a closure on it can reach an edge.
  *
  * Never throws, for the same reason {@link parseProfileWayIds} doesn't: this
@@ -88,7 +88,7 @@ export function parseConditionsWayIds(document: { conditions?: unknown } | null)
  * writer's ways), `/segments/profiles.json` (the predicted bake's ways) and
  * `/segments/conditions.json` (the ways bound closures and caps sit on).
  *
- * The union buys almost no coverage on its own — measured on production, the
+ * The union buys almost no coverage on its own: measured on production, the
  * speed feed's ways already cover 2,560 of the 2,569 profile ways present in
  * the graph. It exists so the bake can safely re-derive the map from this set
  * immediately before reading it: keyed on profile ways alone, that refresh

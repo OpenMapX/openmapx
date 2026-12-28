@@ -83,7 +83,7 @@ function ResetPasswordDialogInner() {
 
   // Better Auth redirects with ?token=...
   // We only treat "token" as a reset token when it looks like one (not a session/other token).
-  // Better Auth's reset callback always sets callbackURL — so the presence of "token" on the
+  // Better Auth's reset callback always sets callbackURL, so the presence of "token" on the
   // home page after a redirect means it's a password-reset token.
   const token = searchParams.get("token");
   const [dismissedToken, setDismissedToken] = useState<string | null>(null);

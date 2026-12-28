@@ -17,7 +17,7 @@ import {
  * Where a stop physically is, for deciding that a navigating rider reached it.
  *
  * A trip's stop is a quay id and one coordinate. On the map the same stop is a
- * platform — a node for a bus pole, a 400 m area for a train — inside a stop
+ * platform (a node for a bus pole, a 400 m area for a train) inside a stop
  * place that groups every platform, stop position and station building. This
  * module finds both in OpenStreetMap:
  *
@@ -407,7 +407,7 @@ export function deriveStopAreaFromOsm(
   }
   const placeMembers = places.flatMap(membersOf);
   // Without a stop place relation, the transit features that share the stop's
-  // id or name are its stop place — the two poles of a bus stop, say.
+  // id or name are its stop place: the two poles of a bus stop, say.
   const looseMembers = all.filter(
     (f) =>
       (isPlatform(f.tags) || isStopPosition(f.tags)) &&

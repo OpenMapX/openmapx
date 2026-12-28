@@ -15,7 +15,7 @@ export type AuthLevel =
   | "admin"
   /** An administrator session or a service-to-service token. */
   | "service"
-  /** No application-level check — reachability is expected to be restricted by the network. */
+  /** No application-level check: reachability is expected to be restricted by the network. */
   | "internal"
   | "unspecified";
 

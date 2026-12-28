@@ -3,7 +3,7 @@ export type CommandGroup = "layers" | "overlays" | "panels" | "categories" | "ac
 export interface KeyChord {
   /** Lower-cased key (e.g. "k", "/", "?", "escape", "enter", "arrowup"). */
   key: string;
-  /** Cross-platform "primary" modifier — Cmd on macOS, Ctrl elsewhere. */
+  /** Cross-platform "primary" modifier: Cmd on macOS, Ctrl elsewhere. */
   ctrl?: boolean;
   shift?: boolean;
   alt?: boolean;

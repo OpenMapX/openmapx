@@ -20,7 +20,7 @@ const MAX_CARDS = 2;
 
 /**
  * Surfaces service alerts/disruptions for the rest of the trip during transit
- * navigation — reusing the planning {@link AlertCard} — plus a prominent
+ * navigation (reusing the planning {@link AlertCard}) plus a prominent
  * cancellation card when a current/upcoming ride is cancelled. Shows the most
  * severe alerts first, capped. Renders nothing when there's nothing to say.
  */
@@ -39,7 +39,7 @@ export function TransitAlertBanner({
 
   const cards: ServiceAlert[] = [];
 
-  // A cancelled ride is the most urgent thing to say — synthesize a severe card
+  // A cancelled ride is the most urgent thing to say: synthesize a severe card
   // when the feed doesn't already carry an explicit alert for it.
   const cancelledLeg = legs.slice(Math.max(0, currentLegIndex)).find((l) => l.cancelled && l.route);
   if (cancelledLeg?.route) {

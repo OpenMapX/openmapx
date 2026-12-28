@@ -22,7 +22,7 @@ export function transitRemainingSeconds(arrivalMs: number, nowMs: number): numbe
  * Transit follow-along bottom bar. Reuses the driving {@link NavBottomBar} with
  * transit content: a live arrival countdown (instead of a static trip duration),
  * the scheduled arrival time, keep-screen-on, and End. Distance / voice /
- * overview are omitted — they don't apply to transit.
+ * overview are omitted: they don't apply to transit.
  *
  * The arrival is delay-aware: it tracks the realtime delay of the last vehicle
  * of the trip, with a "+N min" chip on the arrival line. A delay before a change

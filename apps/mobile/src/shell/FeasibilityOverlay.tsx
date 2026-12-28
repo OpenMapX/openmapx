@@ -18,7 +18,7 @@ import { deviceMobileLocale } from "./shellCopy";
  *
  * This exists to answer one question during the feasibility phase: does a
  * globally-registered TaskManager callback keep committing to SQLite while the
- * app is backgrounded? It shows counters and buckets — never a coordinate — and
+ * app is backgrounded? It shows counters and buckets (never a coordinate) and
  * is compiled out of any build that was not made with
  * `OPENMAPX_MOBILE_FEASIBILITY_MODE=1`.
  *
@@ -68,7 +68,7 @@ const NEXT_PROFILE: Record<ProbedProfile, ProbedProfile> = {
 const BACKGROUND_DISCLOSURE =
   "This developer probe collects your precise location in the background to verify that " +
   "guidance keeps running while the screen is locked. Only counters and accuracy buckets " +
-  "are stored — never coordinates. Tracking stops when you press End.";
+  "are stored, never coordinates. Tracking stops when you press End.";
 
 export function FeasibilityOverlay(): ReactElement {
   const locale = useMemo(() => deviceMobileLocale(), []);

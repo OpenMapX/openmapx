@@ -29,12 +29,12 @@ const events = [
 ];
 
 // A stable ref object (not a fresh `{ current: ... }` literal per call),
-// matching the real `MapContext`'s contract — its `mapRef` comes from a single
+// matching the real `MapContext`'s contract. Its `mapRef` comes from a single
 // `useRef` in `MapProvider`, so the ref object itself never changes identity,
 // only `.current` does. The fetch effect below lists `mapRef` in its own
 // dependency array (needed to read `map.getZoom()`/attach a listener), so an
-// unstable mock here would re-run that effect — and re-fire the fetch it
-// guards — on every render.
+// unstable mock here would re-run that effect (and re-fire the fetch it
+// guards) on every render.
 const MAP_REF = {
   get current() {
     return fake.map;
@@ -61,7 +61,7 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
 // contract (backed by TanStack Query's cache, which keeps `data` referentially
 // stable until a genuine refetch lands). A fresh literal returned on every
 // call would make `geometry` recompute on every render, re-running the fetch
-// effect that many times too — which raced two different mocked responses in
+// effect that many times too, which raced two different mocked responses in
 // an earlier version of this suite.
 const DRAWN_STATE = {
   routes: [

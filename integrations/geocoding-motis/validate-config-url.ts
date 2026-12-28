@@ -1,7 +1,7 @@
 /**
  * Throw a clear error if an admin-supplied config URL is set but is not a
- * syntactically valid http(s) URL. Allows localhost — a self-hosted MOTIS at
- * `http://localhost:8081` is the legitimate default — so this is a fail-fast
+ * syntactically valid http(s) URL. Allows localhost (a self-hosted MOTIS at
+ * `http://localhost:8081` is the legitimate default) so this is a fail-fast
  * shape check, not a private-address SSRF guard.
  */
 export function assertHttpUrlConfig(value: unknown, name: string): void {

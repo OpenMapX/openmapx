@@ -94,7 +94,7 @@ beforeEach(() => {
 
 describe("usePlannedRouteSearch", () => {
   it("retires previous areas on a route change and excludes a distant stop", async () => {
-    // A short polyline on the Aachen–Cologne route and two synthetic cafés.
+    // A short polyline on the route from Aachen to Cologne and two synthetic cafés.
     const aachen: LngLat[] = [
       [6.084, 50.775],
       [6.13, 50.82],

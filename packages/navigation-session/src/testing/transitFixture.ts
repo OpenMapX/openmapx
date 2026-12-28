@@ -4,7 +4,7 @@ import type { TransitMobileSession } from "@openmapx/core/navigation";
  * A schema-valid transit session with one ride between two walks.
  *
  * Built here rather than inline so a tightening of the shared schema surfaces
- * once instead of as a dozen separately-drifting fixtures — and so the rotating
+ * once instead of as a dozen separately-drifting fixtures, and so the rotating
  * token is one constant that leak tests can search for.
  */
 

@@ -68,7 +68,7 @@ const FIT_OPTIONS = { padding: 24, duration: 600 };
 
 /**
  * Mini MapLibre instance used as the bbox picker. Whatever the user has visible
- * is the area they'll download — a simple, gesture-driven "download offline
+ * is the area they'll download: a simple, gesture-driven "download offline
  * area" picker. An optional `fitBbox` lets a
  * search result frame the map automatically, and `boundary` highlights the
  * selected admin area's outline so it's clear what's being captured.
@@ -162,7 +162,7 @@ export function AreaPickerMap({ coverage, onChange, fitBbox, boundary }: Props) 
       }}
     >
       <Box ref={containerRef} sx={{ position: "absolute", inset: 0 }} />
-      {/* Crosshair overlay — visualizes the bbox extent that will be downloaded */}
+      {/* Crosshair overlay: visualizes the bbox extent that will be downloaded */}
       <Box
         sx={{
           position: "absolute",

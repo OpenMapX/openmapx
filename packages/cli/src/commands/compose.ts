@@ -100,7 +100,7 @@ export interface RenderRepoResult {
   enabledServiceIds: string[];
   selectionWarnings: string[];
   /**
-   * Render-time advisories from the compose renderer — currently emitted for
+   * Render-time advisories from the compose renderer: currently emitted for
    * optional bind-mounts whose host source is missing and was therefore
    * skipped (see `bindMounts[].optional` in the manifest schema).
    */

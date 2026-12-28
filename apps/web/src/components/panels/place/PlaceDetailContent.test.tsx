@@ -36,7 +36,7 @@ vi.mock("@openmapx/mangrove-react", () => ({
 
 // Stub useBrandDetail so the brand-header tests below control `logoFile` deterministically instead
 // of depending on a real fetch. All other @openmapx/core exports pass through
-// untouched — in particular firstBrandIdentity, which PlaceDetailContent
+// untouched: in particular firstBrandIdentity, which PlaceDetailContent
 // itself now calls to resolve a place's brand identity from its osmTags.
 const mockUseBrandDetail = vi.fn();
 const mockUseBrandLogoAttribution = vi.fn();
@@ -121,7 +121,7 @@ vi.mock("../sheet/sheetState", async (importOriginal) => {
   };
 });
 
-// jsdom has no IntersectionObserver — useSheetSentinel (used for the docked
+// jsdom has no IntersectionObserver: useSheetSentinel (used for the docked
 // action bar) needs one to exist to observe its ref.
 class StubIntersectionObserver {
   observe() {}
@@ -456,7 +456,7 @@ function renderPlace(p: Place) {
 
 describe("PlaceDetailContent brand header", () => {
   // Regression coverage: the header used to gate on `place.brand?.wikidata`
-  // alone, which Overture populates but a pure-OSM place never carries — the
+  // alone, which Overture populates but a pure-OSM place never carries: the
   // default for a self-hoster without Overture ingested, and the only path
   // for network:/operator: identities. It must use the same
   // brand:>network:>operator: precedence the pin and the list row use.

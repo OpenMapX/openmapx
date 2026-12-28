@@ -24,7 +24,7 @@ export interface PlacePhoto extends ContributingRecord {
   /** Commons custom credit explicitly replaces Artist + Credit. */
   attributionOverride?: string;
   capturedAt?: string;
-  /** Photo-specific coordinates [lng, lat] — used for minimap in gallery. */
+  /** Photo-specific coordinates [lng, lat]: used for minimap in gallery. */
   coordinates?: LngLat;
 }
 
@@ -114,7 +114,7 @@ export interface PlaceReviewLink {
 }
 
 /**
- * Map of all known external identifiers for a place — keyed by scheme
+ * Map of all known external identifiers for a place: keyed by scheme
  * (`osm`, `wikidata`, `yelp`, `eva`, a provider id, …), valued by the
  * opaque id string in that scheme's format. The `primaryScheme` field on
  * `Place` tells downstream code which of these is canonical.

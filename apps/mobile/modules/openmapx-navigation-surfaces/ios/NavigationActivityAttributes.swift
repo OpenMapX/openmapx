@@ -15,6 +15,6 @@ struct NavigationActivityAttributes: ActivityAttributes {
     components.queryItems = [URLQueryItem(name: "sessionId", value: sessionId)]
     return components.url!
   }
-  var staleText: String { locale == "de" ? "Standort veraltet — OpenMapX öffnen" : "Location outdated — open OpenMapX" }
+  var staleText: String { locale == "de" ? "Standort veraltet. OpenMapX öffnen" : "Location outdated. Return to OpenMapX" }
   var endText: String { locale == "de" ? "Beenden" : "End navigation" }
 }

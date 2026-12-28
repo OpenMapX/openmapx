@@ -13,7 +13,7 @@ import type { LocationDriver } from "./LocationDriver";
  *
  * `expo-location` is the provisionally selected implementation. Everything above
  * this function depends only on `LocationDriver`, so replacing it is a change to
- * this file and one class — not to the coordinator, storage, bridge or engines.
+ * this file and one class, not to the coordinator, storage, bridge or engines.
  */
 
 let driver: ExpoLocationDriver | null = null;
@@ -64,7 +64,7 @@ export const appActivity: AppActivity = {
 };
 
 /**
- * Every composition — foreground, car, headless, recovery — shares this one
+ * Every composition (foreground, car, headless, recovery) shares this one
  * driver, so a profile change Android would refuse in the background is held
  * back in one place for all of them.
  */

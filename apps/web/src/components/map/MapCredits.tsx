@@ -16,7 +16,7 @@ import { usePublishVisibleMapCredits } from "@/lib/visibleMapCredits";
 
 /**
  * Shared look of every credits strip in the app: 10px/13px, near-black on an
- * opaque bar — at this size, map imagery showing through the bar makes it
+ * opaque bar: at this size, map imagery showing through the bar makes it
  * unreadable. Consumed by `<MapCredits>` for embedded maps and by
  * `<MapFooter>` for the main map, so the two can't drift apart.
  */

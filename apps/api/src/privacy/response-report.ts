@@ -319,7 +319,7 @@ export function buildPrivacyResponseReport(input: {
         capturedAt: source.capturedAt ?? t("notRecorded"),
         purposes: source.purposes.map((code) => codeLabel(t, "purposes", code)).join(", "),
         legalBases: source.legalBases.map((code) => codeLabel(t, "legalBases", code)).join(", "),
-        origin: `${codeLabel(t, "origins", source.origin.kind)} — ${copy.source}`,
+        origin: `${codeLabel(t, "origins", source.origin.kind)}: ${copy.source}`,
         retention: retentionText(t, source.retention),
       }),
       t("sourcePolicy", {

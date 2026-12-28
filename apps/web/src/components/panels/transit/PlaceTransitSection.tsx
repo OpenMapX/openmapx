@@ -97,7 +97,7 @@ export function PlaceTransitSection({
     );
   }
 
-  // No transit data for this place — render nothing
+  // No transit data for this place: render nothing
   if (!routes?.length && !hasDepartures && !uncertainDepartures) return null;
 
   const grouped = groupByMode(routes ?? []);

@@ -42,8 +42,8 @@ function dropPinAt(coordinates: [number, number]): void {
 }
 
 /**
- * A tap on empty map on a touch screen only puts away what is open — the
- * dropped pin's card, then the place — as in native map apps, where people tap
+ * A tap on empty map on a touch screen only puts away what is open: the
+ * dropped pin's card, then the place, as in native map apps, where people tap
  * the map to clear it and long-press to drop a pin.
  */
 function dismissOnTap(): void {

@@ -4,13 +4,13 @@ import { lookupAirport, lookupNearestAerodrome } from "@openmapx/ourairports-dat
 
 /**
  * Aeroway values that represent the airport entity itself. These get matched
- * by code only — IATA/ICAO from the OSM tags. No spatial fallback, because the
+ * by code only: IATA/ICAO from the OSM tags. No spatial fallback, because the
  * tags are typically present and the entity *is* the thing we'd be matching.
  */
 const AIRPORT_ENTITY_AEROWAYS = new Set(["aerodrome", "heliport"]);
 
 /**
- * Aeroway values that represent airport *infrastructure* — physically part of
+ * Aeroway values that represent airport *infrastructure*: physically part of
  * an airport but distinct OSM features. Restaurants, shops, and other tenants
  * never carry `aeroway=...` so this gate never matches them, while terminals
  * and runways are reliably enriched with their parent airport's data.
@@ -50,7 +50,7 @@ export function createOurAirportsSource(log: Logger): KnowledgeProvider {
       const isInfra = AIRPORT_INFRA_AEROWAYS.has(aeroway);
       if (!isEntity && !isInfra) return null;
 
-      // Try code-based lookup first — works when the OSM feature carries
+      // Try code-based lookup first: works when the OSM feature carries
       // IATA/ICAO tags, which is the common case for aerodromes and is
       // sometimes the case for terminals/runways too.
       let info = await lookupAirport(log, {
@@ -61,7 +61,7 @@ export function createOurAirportsSource(log: Logger): KnowledgeProvider {
         localCode: osmTags.faa ?? osmTags["ref:faa"],
       });
 
-      // Spatial fallback — only for infrastructure features without code tags.
+      // Spatial fallback, only for infrastructure features without code tags.
       // We do NOT fall back spatially for `aeroway=aerodrome` features that
       // failed code lookup; the absence of a code on the airport entity itself
       // implies low data quality and matching anything nearby would be misleading.

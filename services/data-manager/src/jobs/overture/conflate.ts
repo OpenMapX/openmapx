@@ -44,7 +44,7 @@ import { assertValidOvertureSchema, buildConflationLinkTableDDL } from "./schema
 
 // Overture confidence floor for conflation candidates. Calibrated to 0.5 (vs
 // the earlier provisional 0.7) by the precision sweep: 0.7 excluded ~99.8% of
-// Berlin places — including most genuine ones — starving the matcher. NULL
+// Berlin places (including most genuine ones) starving the matcher. NULL
 // confidence is always kept. A literal (not a parameter) interpolated into SQL.
 const MIN_CONFLATE_CONFIDENCE = 0.5;
 

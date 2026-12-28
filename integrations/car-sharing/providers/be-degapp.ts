@@ -4,8 +4,8 @@
  * Several Flemish car-sharing cooperatives publish their fleet through the same
  * degapp JSON schema (`geoPosition`, `displayName`, `vehicleInformation`, ...).
  * This module provides one shared parser plus a static client per cooperative:
- *   - CoopStroom (app.coopstroom.be) — electric fleet, exposes `isAvailable`.
- *   - Dégage (degapp.be) — mixed fleet, no availability field (assumed available).
+ *   - CoopStroom (app.coopstroom.be): electric fleet, exposes `isAvailable`.
+ *   - Dégage (degapp.be): mixed fleet, no availability field (assumed available).
  *
  * Each cooperative's feed is a full fleet dump (not viewport-scoped), so we use
  * the static client factory: fetch once, cache, and filter to the viewport.
@@ -14,7 +14,7 @@
  *
  * Data-use note: these feeds are listed on the Belgian national access point
  * without an explicit reuse license (manifest `dataSources` commercialUse:
- * "unknown") — confirm terms with each cooperative before production use.
+ * "unknown"): confirm terms with each cooperative before production use.
  */
 
 import type { LngLat } from "@openmapx/core";
@@ -36,7 +36,7 @@ interface DegappVehicleInformation {
   model?: string;
   category?: string;
   fuelType?: string;
-  /** CoopStroom uses `transmissionType`; Dégage uses `type` — both are the transmission. */
+  /** CoopStroom uses `transmissionType`; Dégage uses `type`. Both are the transmission. */
   transmissionType?: string;
   type?: string;
 }

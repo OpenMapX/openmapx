@@ -22,7 +22,7 @@ async function resolvePostgresTarget(rootDir?: string): Promise<PostgresTarget> 
   const svc = registry.get(POSTGIS_ID);
   if (!svc) {
     throw new Error(
-      `PostGIS service not found in registry — expected id "${POSTGIS_ID}". ` +
+      `PostGIS service not found in registry: expected id "${POSTGIS_ID}". ` +
         `Did you disable the built-in service?`,
     );
   }
@@ -41,7 +41,7 @@ async function resolvePostgresTarget(rootDir?: string): Promise<PostgresTarget> 
  * standard-conforming mode treats `'` as the only character that closes a
  * literal, so doubling it is sufficient. We rely on this rather than psql's
  * `-v name=…` + `:'name'` substitution because that path is silently a no-op
- * under `psql -c` in modern psql (15+) — the literal `:'name'` ends up in
+ * under `psql -c` in modern psql (15+): the literal `:'name'` ends up in
  * the SQL and produces a syntax error.
  */
 function quoteSqlLiteral(value: string): string {
@@ -159,7 +159,7 @@ async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
     );
   }
   if (ids.length > 1) {
-    log.warn(`${ids.length} users matched "${opts.email}" — ${opts.actionVerb} all of them`);
+    log.warn(`${ids.length} users matched "${opts.email}". ${opts.actionVerb} all of them`);
   }
   return ids;
 }
@@ -175,7 +175,7 @@ export async function promoteUserToAdmin(email: string, rootDir?: string): Promi
 
 /**
  * Mark a user's email as verified. Useful for bootstrapping the first admin
- * on a fresh deployment where SMTP isn't configured yet — Better Auth blocks
+ * on a fresh deployment where SMTP isn't configured yet: Better Auth blocks
  * sign-in until `emailVerified = true`, and without SMTP no verification mail
  * is ever sent. After verifying + promoting one user, that user signs in,
  * configures SMTP, and self-service signup works for everyone else.

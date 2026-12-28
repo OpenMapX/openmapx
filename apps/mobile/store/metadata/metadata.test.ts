@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * The character limits are the boring half: enforcing them here turns a
  * submission rejection into a test failure. The claims are the half that
  * matters. "Fully offline maps" is the single easiest sentence to write about
- * this app and the single most false — the UI is served over the network, and a
+ * this app and the single most false: the UI is served over the network, and a
  * listing that says otherwise is a promise the first user to open it on a train
  * discovers is untrue.
  */

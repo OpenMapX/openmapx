@@ -133,7 +133,7 @@ describe("TransitItineraryCard destination time zone", () => {
       />,
     );
 
-    // Also catches a bare "UTC" chip rendering at a zero offset difference —
+    // Also catches a bare "UTC" chip rendering at a zero offset difference,
     // not just a signed "UTC+"/"UTC-" one.
     expect(markup).not.toMatch(/\bUTC\b/);
   });
@@ -212,7 +212,7 @@ describe("TransitItineraryCard origin time zone", () => {
       />,
     );
 
-    // 2026-07-15T00:00:00Z is 09:00 in Asia/Tokyo (UTC+9) — the departure
+    // 2026-07-15T00:00:00Z is 09:00 in Asia/Tokyo (UTC+9): the departure
     // board reads in the zone you're standing in, so no "UTC+9" chip renders
     // next to it even though the destination one does when it applies.
     expect(markup).toContain("09:00");

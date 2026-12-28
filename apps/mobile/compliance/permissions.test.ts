@@ -166,7 +166,7 @@ describe("diffPermissionSurface", () => {
   });
 
   it("checks only the platforms it was given", () => {
-    // A partial observation — an Info.plist with no manifest alongside it —
+    // A partial observation (an Info.plist with no manifest alongside it)
     // must not report every Android permission as missing.
     expect(diffPermissionSurface({ iosBackgroundModes: ["location"] })).toEqual([]);
   });

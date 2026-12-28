@@ -8,7 +8,7 @@ const DEAD_BAND_METERS = 0.5;
 
 /**
  * Update the off-route score from a single fix. Off-route fixes accrue evidence
- * — more while moving (the deviation is meaningful) than while slow — and an
+ * (more while moving (the deviation is meaningful) than while slow) and an
  * on-route fix clears it. A fix whose deviation barely changed while essentially
  * stationary is ignored, so GPS jitter at a standstill doesn't slowly trip a
  * reroute. `wrongDirection` (heading away from the route) adds an extra point so
@@ -36,7 +36,7 @@ export function updateOffRouteScore(
  * ahead on the active route. The `closureAhead` flag is true when at least one
  * closure whose id was not known at route-commit time is projected ahead of the
  * driver's current position. Reuses the same backoff/debounce as the off-route
- * reroute so both causes share a single cooldown — no extra churn.
+ * reroute so both causes share a single cooldown: no extra churn.
  */
 export function shouldRerouteForClosure(
   closureAhead: boolean,

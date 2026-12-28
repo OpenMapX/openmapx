@@ -14,7 +14,7 @@ import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 /**
  * A phone's main camera is 24–28 mm equivalent, 65–74° across, so a phone
  * photo with no lens data is drawn at 70°. Any other camera without lens data
- * — a dashcam or action cam can be 100–140° — gets no field of view at all,
+ * (a dashcam or action cam can be 100–140°) gets no field of view at all,
  * and the navigation photo then leaves out the route drawn over it.
  */
 const PHONE_FOV_DEG = 70;
@@ -233,7 +233,7 @@ export function createPanoramaxProvider(options: {
         .join(",");
 
       // No `nullOnError`: a timeout or 5xx must surface as an upstream failure,
-      // not as "there is no imagery here" — those need different answers.
+      // not as "there is no imagery here": those need different answers.
       const data = await fetchJson<StacFeatureCollection>(`${base}/search?bbox=${bbox}&limit=1`, {
         label: "Panoramax search",
       });

@@ -6,7 +6,7 @@ import { declareRouteAuth } from "../utils/route-auth.js";
 /**
  * Prometheus scrape endpoint mounted on the existing Fastify app.
  *
- * `internalOnly: true` — this path emits raw OTEL counters in Prometheus
+ * `internalOnly: true`: this path emits raw OTEL counters in Prometheus
  * text format. No PII (labels are `providerId`, `method`, `outcome`), but the
  * data still reveals operational topology (which providers exist, request
  * volume per provider). Restrict via firewall / docker network rules; do not

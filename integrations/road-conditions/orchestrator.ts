@@ -19,7 +19,7 @@ import type {
 } from "./types.js";
 
 /** A flow segment stamped with the producing integration id, mirroring
- * `RoadConditionEvent.provider` — not part of the `RoadFlowSegment` contract
+ * `RoadConditionEvent.provider`, not part of the `RoadFlowSegment` contract
  * type itself (segments have no such field), so it is added here at the
  * aggregation boundary rather than on the wire type. */
 export type RoadFlowSegmentWithProvider = RoadFlowSegment & { provider: string };
@@ -51,7 +51,7 @@ function coversBbox(coverage: RoadConditionsProvider["coverage"], bbox: BBox): b
 /**
  * Whether a situation starts within `horizonDays` days from `now`. One with no
  * parseable start has no announced beginning, so it counts as already in
- * effect and is never filtered out — the same rule the provider's record
+ * effect and is never filtered out: the same rule the provider's record
  * read applies to a situation without a validity start.
  */
 function withinHorizon(e: RoadConditionEvent, horizonDays: number, now: number): boolean {
@@ -236,7 +236,7 @@ export async function roadConditionsPolicy(ctx: HostIntegrationContext) {
  * optional `getFlow` capability, tolerating individual failures
  * (`Promise.allSettled`), and stamps each segment with the producing
  * integration id. Unlike {@link aggregateRoadConditions} this is a plain
- * merge with no dedup step — segments are already unique by `segment_id`
+ * merge with no dedup step: segments are already unique by `segment_id`
  * (the producing provider owns that uniqueness), so there is nothing to
  * collapse across providers.
  */

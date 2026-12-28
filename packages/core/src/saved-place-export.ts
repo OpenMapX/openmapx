@@ -44,7 +44,7 @@ function captureForPlace(place: ExportPlace) {
 }
 
 /**
- * Serialize places to a GeoJSON FeatureCollection (as a plain object — the
+ * Serialize places to a GeoJSON FeatureCollection (as a plain object: the
  * caller stringifies). An empty input yields a valid empty FeatureCollection.
  * Point coordinates are `[lng, lat]`.
  */

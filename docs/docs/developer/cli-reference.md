@@ -127,7 +127,7 @@ Run `openmapx control status` on the host first. Check the owning operation, loc
 
 ## `data`
 
-Download source data, build prepared artifacts, and keep consumer directories linked to producer data through the data-manager. The full workflow — regions, hardlinks, authenticated feeds — lives in [Preparing data](../install/preparing-data.md).
+Download source data, build prepared artifacts, and keep consumer directories linked to producer data through the data-manager. For regions, hardlinks and authenticated feeds, see [Preparing data](../install/preparing-data.md).
 
 | Command                               | Description                                                                                                                                                                                                                                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -222,7 +222,7 @@ Manage user accounts directly against the PostGIS database (the commands run `ps
 | `users list`                     | List registered users (id, email, name, role).                                                                               |
 | `users promote <email>`          | Promote a user to admin by email.                                                                                            |
 | `users demote <email>`           | Remove the admin role from a user and sign them out everywhere.                                                              |
-| `users verify <email>`           | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet.                                               |
+| `users verify <email>`           | Mark a user's email as verified to unblock sign-in when SMTP isn't set up yet.                                               |
 | `users reset-two-factor <email>` | Turn two-factor authentication off for a user who lost the authenticator and the backup codes, and sign them out everywhere. |
 
 The user must have signed up through the web UI first; these commands update an existing row rather than creating one.

@@ -78,7 +78,7 @@ export function walkStepInfo(step: TransitStep): WalkStepInfo {
 
 /**
  * Composes a human instruction from a walk step's verb plus street or level,
- * keeping word order per-locale — the join words ("onto", "to level") are
+ * keeping word order per-locale: the join words ("onto", "to level") are
  * themselves translated. `t` is the `navigation` namespace translator.
  */
 export function composeWalkInstruction(
@@ -97,7 +97,7 @@ export function composeWalkInstruction(
 /**
  * Given a walk leg's ordered steps and how far along the leg the walker is
  * (0..1), returns the step currently being walked and the metres remaining
- * until its end — the countdown to the next maneuver.
+ * until its end: the countdown to the next maneuver.
  *
  * Distances come from each step's own length rather than the leg polyline, so
  * this stays correct when the leg and step geometries disagree slightly.

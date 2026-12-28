@@ -60,7 +60,7 @@ export interface MdbFeed {
 
 export interface MdbTokenResponse {
   access_token: string;
-  /** Expiration in seconds — some MDB builds use `expires_in`, others `expiration`. */
+  /** Expiration in seconds: some MDB builds use `expires_in`, others `expiration`. */
   expires_in?: number;
   expiration?: number;
   token_type?: string;

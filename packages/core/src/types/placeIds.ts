@@ -195,7 +195,7 @@ export function createPlace(place: Omit<Place, "id">): Place {
 
 /**
  * Canonical coordinate-scheme id value, `<lat>,<lng>` at six decimals (the
- * axis order of `geo:` URIs) — shared by the map-click fallback, search bar,
+ * axis order of `geo:` URIs): shared by the map-click fallback, search bar,
  * street-level card and deep-link handler so the same lat/lng always hashes
  * to the same primary id.
  */

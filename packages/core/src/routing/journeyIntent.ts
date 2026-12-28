@@ -393,7 +393,7 @@ const SCHEDULE_KEYS: Record<string, "departAfter" | "arriveBy" | "fixedAt" | "ti
 };
 
 /**
- * Records are separated by `;`, fields within a record by `,`. Not by `:` —
+ * Records are separated by `;`, fields within a record by `,`. Not by `:`:
  * a wall clock contains one, and a comma appears in neither `YYYY-MM-DDTHH:mm`
  * nor an IANA zone id.
  */

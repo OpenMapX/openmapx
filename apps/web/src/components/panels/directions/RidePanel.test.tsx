@@ -248,13 +248,15 @@ describe("RidePanel", () => {
     expect(await screen.findByText("Uber")).toHaveTextContent("Uber");
     expect(screen.getByText("Bolt")).toHaveTextContent("Bolt");
     expect(screen.getByText(/availability is not checked/i)).toBeInTheDocument();
-    expect(screen.queryByText(/cannot carry your pickup/i)).toBeNull();
+    expect(screen.queryByText(/cannot import your pickup and destination/i)).toBeNull();
     const initialActions = screen.getAllByRole("button", { name: /open in/i });
     expect(initialActions).toHaveLength(1);
     expect(initialActions[0]).toHaveTextContent(/uber/i);
     // Bolt publishes no parameterised link format, so selecting it must say so.
     await userEvent.click(await screen.findByText("Bolt"));
-    expect(await screen.findByText(/cannot carry your pickup/i)).not.toBeNull();
+    expect(
+      await screen.findByText(/Bolt cannot import your pickup and destination/i),
+    ).toBeVisible();
     const selectedActions = screen.getAllByRole("button", { name: /open in/i });
     expect(selectedActions).toHaveLength(1);
     expect(selectedActions[0]).toHaveTextContent(/bolt/i);

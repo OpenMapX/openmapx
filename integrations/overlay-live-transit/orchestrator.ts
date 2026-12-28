@@ -23,7 +23,7 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
 
 /**
  * Drop MOTIS-interpolated vehicles for any trip that also has a real-time
- * `observed` fix from another provider — a genuine GPS position always wins over
+ * `observed` fix from another provider: a genuine GPS position always wins over
  * a schedule-based estimate. Sources prefix their own trip ids, so a trip is
  * recognized by an equal `tripId` or by the same scheduled journey
  * (`scheduledJourney`, a source-independent ServiceJourney id). Interpolated

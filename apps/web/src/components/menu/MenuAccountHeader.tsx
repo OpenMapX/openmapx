@@ -14,7 +14,7 @@ import { useEmailText } from "@/lib/accountEmail";
 
 /**
  * The top of the phone menu, which the avatar opens: who is signed in, with
- * their account settings a tap away — or the way to sign in. On a phone this
+ * their account settings a tap away, or the way to sign in. On a phone this
  * one menu holds the account and the app's places and tools together.
  */
 export function MenuAccountHeader({

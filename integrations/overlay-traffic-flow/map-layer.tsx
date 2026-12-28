@@ -98,7 +98,7 @@ const OFFSET_EXPR: maplibregl.ExpressionSpecification = [
 ];
 
 /**
- * Popup card layout for a clicked flow segment — reads the `segment_flow` MVT
+ * Popup card layout for a clicked flow segment: reads the `segment_flow` MVT
  * tile's properties (segment_id, dir, highway, speed_ratio, los, confidence,
  * current_kph, free_flow_kph). The tile carries NO `observed_at`/freshness
  * attribute (unlike the `/segments.geojson` and `/flow` fallback, whose
@@ -131,7 +131,7 @@ function humanizeHighway(raw: string): string {
 /**
  * Derive the popup's display fields from a clicked feature's raw tile
  * properties. `roadRef` prefers a `ref` (e.g. "A1") over the humanized
- * `highway` tag — `ref` isn't on the `segment_flow` tile today but is kept as
+ * `highway` tag: `ref` isn't on the `segment_flow` tile today but is kept as
  * a graceful fallback should a future tile revision add it.
  */
 function buildPopupProperties(
@@ -188,7 +188,7 @@ export function TrafficFlowLayer() {
   const addSource = (m: maplibregl.Map) => {
     m.addSource(SRC, {
       type: "vector",
-      // Bare function name — Martin's default function-source id (confirm via
+      // Bare function name: Martin's default function-source id (confirm via
       // /martin/catalog). No `.pbf` suffix: the PWA service worker
       // CacheFirst-caches /\.pbf$/ URLs for 30 days, which would freeze this
       // "live" layer.
@@ -216,7 +216,7 @@ export function TrafficFlowLayer() {
           filter: TRAFFIC_FLOW_WITH_DATA_FILTER,
           layout: { "line-cap": "round", "line-join": "round" },
           paint: {
-            // Light, semi-transparent slate — a subtle outline for contrast and
+            // Light, semi-transparent slate: a subtle outline for contrast and
             // to separate parallel carriageways/ramps, without reading as black.
             "line-color": "#7a8496",
             "line-opacity": 0.5,

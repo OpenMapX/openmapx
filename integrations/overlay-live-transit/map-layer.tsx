@@ -40,7 +40,7 @@ const SOURCE_ID = "live-transit-source";
 const ICON_LAYER = "live-transit-icon";
 const LABEL_LAYER = "live-transit-label";
 const RING_LAYER = "live-transit-onroute-ring";
-// A filter that matches no feature — used to hide the on-route ring when the
+// A filter that matches no feature: used to hide the on-route ring when the
 // user isn't following a transit itinerary.
 const MATCH_NONE: maplibregl.FilterSpecification = ["==", ["get", "tripId"], " "];
 const POLL_MS = 15_000;

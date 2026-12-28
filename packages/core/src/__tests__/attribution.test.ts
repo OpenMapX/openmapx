@@ -212,7 +212,7 @@ describe("pickIntegrationForSources", () => {
   };
 
   it("picks the integration with the highest sourceId coverage", () => {
-    // Sources span apag + nrw + osm — only `parking` matches all three;
+    // Sources span apag + nrw + osm, only `parking` matches all three;
     // `ev-charging`/`fuel` would only match the shared "osm" prefix and
     // must not win the tie just by listing OSM earlier in the registry.
     const picked = pickIntegrationForSources(

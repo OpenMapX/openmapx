@@ -231,7 +231,7 @@ export function setup(ctx: HostIntegrationContext): void {
     { rateLimitTier: "expensive" },
   );
 
-  // GET /geocode/country — coordinate → lowercase ISO 3166-1 alpha-2 country
+  // GET /geocode/country: coordinate → lowercase ISO 3166-1 alpha-2 country
   // code. Used by region-aware integrations (e.g. food-delivery) when a place
   // carries no countryCode of its own. Country-level zoom, cached 24 h per
   // ~1 km cell; failed lookups are not cached.

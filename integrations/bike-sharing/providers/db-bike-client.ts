@@ -30,7 +30,7 @@ const PROVIDER_IDS = [
 ] as const;
 const FETCH_TIMEOUT_MS = 10_000;
 
-// In-memory cache — DB systems are regional, TTL matches other shared-mobility clients
+// In-memory cache: DB systems are regional, TTL matches other shared-mobility clients
 interface CachedData {
   stations: SharedMobilityStation[];
   vehicles: SharedMobilityVehicle[];

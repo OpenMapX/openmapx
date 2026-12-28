@@ -99,7 +99,7 @@ function selectedChain(
  * Stamp each result with the integration ID of the geocoder that produced it.
  * This travels with the data through the response and the Redis/in-memory
  * caches, so downstream attribution credits the served provider rather than
- * every provider in the chain — and being carried per-item it is immune to the
+ * every provider in the chain, and being carried per-item it is immune to the
  * cross-request races a shared "last provider" field would suffer. Only fills
  * the tag when absent so a pre-tagging provider wins.
  */

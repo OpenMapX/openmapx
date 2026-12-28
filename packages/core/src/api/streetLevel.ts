@@ -3,7 +3,7 @@ import { apiClient } from "./client";
 
 /**
  * Client for the street-level-imagery `/search` routes (navigation photo
- * prefetch). Returns [] on any error — the junction panel falls back to the
+ * prefetch). Returns [] on any error: the junction panel falls back to the
  * schematic, and navigation must never fail over a photo.
  */
 export async function searchStreetLevelImages(

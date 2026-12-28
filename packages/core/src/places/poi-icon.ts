@@ -128,7 +128,7 @@ const iconPathOf = (categoryId: string): string | undefined =>
 /**
  * Resolves a raw geocoder category string to an SVG icon path.
  *
- * Returns undefined for unknown categories — the caller falls back to the
+ * Returns undefined for unknown categories: the caller falls back to the
  * generic icon.
  */
 export function resolvePoiIconPath(category: string): string | undefined {

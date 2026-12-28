@@ -13,7 +13,7 @@ import { getGatedIntegrationIds } from "../data-use-policy.js";
  * Collect knowledge sources from all integrations registered under the "knowledge"
  * domain, skipping integrations the data-use policy disallows. Results merge into
  * one untagged object, so a gated source (e.g. marine weather, sunrise/sunset) has
- * to be dropped here — the per-item response filter can't reach it.
+ * to be dropped here: the per-item response filter can't reach it.
  */
 function getKnowledgeSources(disallowedIntegrations: Set<string>) {
   const sources: { source: KnowledgeProvider; owner: string }[] = [];
@@ -30,7 +30,7 @@ function getKnowledgeSources(disallowedIntegrations: Set<string>) {
  * Runs all knowledge sources in parallel and merges their results.
  * For scalar fields (description, wikipediaUrl) the first non-null value wins.
  * Photos and facts from all sources are concatenated.
- * Never throws — failures are silently dropped.
+ * Never throws: failures are silently dropped.
  */
 export async function getPlaceKnowledge(
   place: Place,

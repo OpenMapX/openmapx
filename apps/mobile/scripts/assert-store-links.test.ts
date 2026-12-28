@@ -18,7 +18,7 @@ import {
 /**
  * These files fail quietly in production: the OS fetches them once, decides,
  * and moves on. A typo costs a release, and nothing in the app reports it. So
- * the checks are written against the two mistakes that actually happen — a
+ * the checks are written against the two mistakes that actually happen: a
  * placeholder that parses fine and verifies against nothing, and the Android
  * upload key standing in for Google's app-signing certificate.
  */
@@ -105,7 +105,7 @@ describe("checkIdentities", () => {
       google: { ...REAL.google, uploadKeySha256: REAL.google.playAppSigningSha256 },
     });
 
-    // Both are 64 hex characters, so nothing about the value gives this away —
+    // Both are 64 hex characters, so nothing about the value gives this away,
     // and links signed this way never verify.
     expect(errors(findings)[0]?.message).toContain("never verify");
   });

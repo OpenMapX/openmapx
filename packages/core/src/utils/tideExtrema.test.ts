@@ -50,7 +50,7 @@ describe("findTideExtrema", () => {
   });
 
   it("emits a recent peak that sits near the end of the window (trailing extreme)", () => {
-    // Descend to a trough, rise to a peak, then dip slightly — like a station's
+    // Descend to a trough, rise to a peak, then dip slightly, like a station's
     // past-24h ending just after a midday high (the Trieste/Poreč case).
     const pts: { time: string; value: number }[] = [];
     let m = 0;

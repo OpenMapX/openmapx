@@ -149,11 +149,11 @@ export function preferredModesToMotis(keys: TransitPreferKey[]): string[] | unde
 }
 
 /**
- * MOTIS transit modes covered by the German Deutschlandticket — i.e. all local
+ * MOTIS transit modes covered by the German Deutschlandticket: i.e. all local
  * and regional transport (Nahverkehr/SPNV/ÖPNV). The excluded long-distance
  * modes are HIGHSPEED_RAIL (ICE), LONG_DISTANCE (IC/EC/FlixTrain), NIGHT_RAIL,
  * COACH (long-distance buses like FlixBus) and AIRPLANE. Local FERRY/FUNICULAR/
- * AERIAL_LIFT are kept in — most that surface in transit routing are ÖPNV
+ * AERIAL_LIFT are kept in: most that surface in transit routing are ÖPNV
  * services (e.g. HVV ferries, Stuttgart Zahnradbahn).
  *
  * This is a vehicle-category approximation, matching DB's
@@ -177,7 +177,7 @@ export const DEUTSCHLANDTICKET_MOTIS_MODES = [
  * Constrain a requested `transitModes` allow-list to only Deutschlandticket-
  * covered modes. With no prior preference the full covered set is used; an
  * existing preference is intersected with it (e.g. "Train" drops its ICE/IC
- * modes, keeping only REGIONAL_RAIL + SUBURBAN). Never returns an empty list —
+ * modes, keeping only REGIONAL_RAIL + SUBURBAN). Never returns an empty list:
  * an empty intersection falls back to the full covered set so the plan still
  * routes instead of MOTIS computing no transit at all.
  */
@@ -189,7 +189,7 @@ export function applyDeutschlandticketFilter(modes: string[] | undefined): strin
 }
 
 /**
- * Single-select route optimisation — the "Routes" column.
+ * Single-select route optimisation: the "Routes" column.
  * `wheelchair` maps to MOTIS `pedestrianProfile=WHEELCHAIR`; `fewerTransfers`
  * and `lessWalking` re-rank the Pareto front MOTIS returns (see
  * {@link rankItineraries}); `best` keeps the engine's own order.

@@ -1,6 +1,6 @@
 /**
  * Thin fetch wrapper for the OpenMapX API (`apps/api`).
- * All frontend data fetching goes through this client — never directly
+ * All frontend data fetching goes through this client, never directly
  * to Pelias / OSRM / Valhalla.
  */
 
@@ -250,7 +250,7 @@ export function isApiRequestAbortedError(value: unknown): value is ApiRequestAbo
  *
  * A client constructed with an explicit config uses *only* that config. This is
  * what lets the mobile background task talk to the compiled API origin with
- * `credentials: "omit"` while the browser singleton keeps sending cookies —
+ * `credentials: "omit"` while the browser singleton keeps sending cookies:
  * without either being able to reconfigure the other. Calls interleave freely
  * because nothing is read from module scope at request time.
  */

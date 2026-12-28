@@ -22,7 +22,7 @@
   "dataSources": [
     {
       "sourceId": "opentransportdata-ch-siri-sx",
-      "name": "Open data platform mobility Switzerland – SIRI Situation Exchange",
+      "name": "Open data platform mobility Switzerland: SIRI Situation Exchange",
       "url": "https://opentransportdata.swiss/en/cookbook/event-cookbook/siri-sx/",
       "attribution": "Source: opentransportdata.swiss",
       "commercialUse": "conditional",
@@ -37,7 +37,7 @@
         "bindings": [
           {
             "scope": "data",
-            "subject": "Open data platform mobility Switzerland – SIRI Situation Exchange supplied material",
+            "subject": "Open data platform mobility Switzerland: SIRI Situation Exchange supplied material",
             "license": {
               "kind": "custom",
               "namespace": "publisher:opentransportdata-ch-siri-sx",

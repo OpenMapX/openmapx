@@ -46,7 +46,7 @@ const FALLBACK: OverlayStoreBase = {
 };
 
 /** Every test here registers its overlays through makeOverlay first, so the
- * entry always exists — this makes that guarantee explicit instead of
+ * entry always exists: this makes that guarantee explicit instead of
  * scattering non-null assertions (or untyped `?.` chains that would let
  * `undefined` silently leak into values the assertions below expect to be
  * real numbers/booleans) through every test. */
@@ -104,7 +104,7 @@ describe("runOverlayTransaction / toggleOverlay", () => {
   it("captures the full exclusion closure and applies the write through the public actions without bumping userRevision", () => {
     const b = makeOverlay();
     const a = makeOverlay([b]);
-    requireEntry(b).getState().openPanel(); // peer is on before the transaction (direct call — bumps to revision 1)
+    requireEntry(b).getState().openPanel(); // peer is on before the transaction (direct call: bumps to revision 1)
     const bRevisionBeforeTransaction = requireEntry(b).getState().userRevision;
 
     const record = runOverlayTransaction(a, { panelOpen: true }, AUTOMATION);
@@ -116,23 +116,23 @@ describe("runOverlayTransaction / toggleOverlay", () => {
     expect(requireEntry(a).getState().panelOpen).toBe(true);
     expect(requireEntry(b).getState().panelOpen).toBe(false);
     // The peer was displaced through the transaction, so its revision must
-    // stay exactly what it was going in — a later restore has to be able to
+    // stay exactly what it was going in: a later restore has to be able to
     // tell this apart from the user closing it themselves.
     expect(requireEntry(a).getState().userRevision).toBe(0);
     expect(requireEntry(b).getState().userRevision).toBe(bRevisionBeforeTransaction);
   });
 
-  it("a 'user'-origin transaction bumps userRevision on every write it touches — only 'automation' is suppressed", () => {
+  it("a 'user'-origin transaction bumps userRevision on every write it touches, only 'automation' is suppressed", () => {
     const b = makeOverlay();
     const a = makeOverlay([b]);
-    requireEntry(b).getState().openPanel(); // peer starts on, direct call — revision 1
+    requireEntry(b).getState().openPanel(); // peer starts on, direct call: revision 1
 
     runOverlayTransaction(a, { panelOpen: true }, USER);
     expect(requireEntry(a).getState().panelOpen).toBe(true);
     expect(requireEntry(b).getState().panelOpen).toBe(false);
     // A real person's action (a layer-selector click, a deep link) has to
     // read as user intent on every overlay it touches, target and displaced
-    // peer alike — otherwise a later contextual restore can't tell it apart
+    // peer alike, otherwise a later contextual restore can't tell it apart
     // from automation's own writes.
     expect(requireEntry(a).getState().userRevision).toBe(1);
     expect(requireEntry(b).getState().userRevision).toBe(2);
@@ -167,7 +167,7 @@ describe("restoreOverlaySnapshot", () => {
     expect(requireEntry(id).getState().panelOpen).toBe(true);
   });
 
-  it("skips an entry whose userRevision moved — including a direct write that reset the same value", () => {
+  it("skips an entry whose userRevision moved, including a direct write that reset the same value", () => {
     const id = makeOverlay();
     const before = { id, panelOpen: true, layerVisible: true, userRevision: 0 };
     runInOverlayTransaction(() => requireEntry(id).getState().closePanel());
@@ -201,7 +201,7 @@ describe("nested exclusion chains", () => {
     expect(overlayTransactionClosure(b)).toEqual([b, c]);
 
     const record = runOverlayTransaction(a, { panelOpen: true }, AUTOMATION);
-    // A's closure only reaches B — C (B's peer, not A's) is untouched.
+    // A's closure only reaches B: C (B's peer, not A's) is untouched.
     expect(requireEntry(a).getState().panelOpen).toBe(true);
     expect(requireEntry(b).getState().panelOpen).toBe(false);
     expect(requireEntry(c).getState().panelOpen).toBe(true);

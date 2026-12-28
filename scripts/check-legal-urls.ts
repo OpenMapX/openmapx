@@ -3,12 +3,12 @@
  *
  * Every `manifest.json` data source carries a `url` (data portal / homepage) and
  * `providerPrivacyUrl` (privacy policy), and optionally licence, terms, DPA,
- * methodology and attribution-evidence links — which the /privacy, /terms, and
+ * methodology and attribution-evidence links, which the /privacy, /terms, and
  * /licenses pages and source panels link to. A dead link there is a real legal/UX
  * problem (we already found one 404'd privacy URL by hand). This script collects
  * those URLs across all integrations, dedupes them, and HTTP-checks each.
  *
- * Classification (tuned to catch real rot without crying wolf — many providers
+ * Classification (tuned to catch real rot without crying wolf: many providers
  * bot-block or rate-limit automated probes even though the page is fine):
  *   - OK         → final status < 400 (after following redirects).
  *   - DEAD       → GET-confirmed 404 / 410, or a host name that does not exist
@@ -168,7 +168,7 @@ function collectUrls(): CollectedUrls {
     const integrationId = manifest.id ?? entry.name;
     if (manifest.runtimeDataSources === true) {
       console.log(
-        `ℹ ${integrationId}: runtime data sources — their URLs are supplied by the upstream at runtime and not checked here.`,
+        `ℹ ${integrationId}: runtime data sources, their URLs are supplied by the upstream at runtime and not checked here.`,
       );
       continue;
     }
@@ -286,7 +286,7 @@ async function confirmMissingHost(result: UrlResult, err: unknown): Promise<UrlR
 
 /**
  * HEAD first (cheap). HEAD is widely mishandled, so confirm any non-success HEAD
- * — and any HEAD network error — with a real GET before trusting the result.
+ * (and any HEAD network error) with a real GET before trusting the result.
  */
 async function checkUrl(url: string): Promise<UrlResult> {
   let status: number | undefined;
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
   const urls = [...usages.keys()];
   for (const [url, list] of skipped) {
     console.log(
-      `ℹ skipped placeholder ${url} (${list.map((u) => `${relative(REPO_ROOT, u.dir)} · ${u.field}`).join(", ")}) — not a public address.`,
+      `ℹ skipped placeholder ${url} (${list.map((u) => `${relative(REPO_ROOT, u.dir)} · ${u.field}`).join(", ")}): not a public address.`,
     );
   }
   if (urls.length === 0) {
@@ -419,7 +419,7 @@ async function main(): Promise<void> {
   // alive and just refused our probe, or the error was transient.
   if (unverified.length) {
     console.warn(
-      `\n⚠ ${unverified.length} URL(s) could not be verified (HTTP or network/DNS failure) — not blocking:`,
+      `\n⚠ ${unverified.length} URL(s) could not be verified (HTTP or network/DNS failure): not blocking:`,
     );
     for (const { dir, result, usage } of withUsages(unverified, usages)) {
       console.warn(

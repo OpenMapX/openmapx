@@ -79,13 +79,13 @@ const SKIP_TOLERANCE_METERS = 250;
  * driver's position.
  *
  * Two ways to leave it. The obvious one is lateral: the vertex is simply
- * somewhere else. The subtle one is a shortcut that stays close — where the
+ * somewhere else. The subtle one is a shortcut that stays close, where the
  * route doubles back, or loops onto a service road running beside the one it
- * left — whose vertices all project onto the corridor while skipping a chunk of
+ * left (whose vertices all project onto the corridor while skipping a chunk of
  * it. That shows up as corridor progress outrunning the candidate's own
  * distance. Without it such a candidate reads as "same corridor", and
  * its duration is silently adopted as the baseline every other candidate is
- * judged against — suppressing the very offer it should have been.
+ * judged against) suppressing the very offer it should have been.
  */
 function followCorridor(
   candidate: LngLat[],

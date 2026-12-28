@@ -175,7 +175,7 @@ describe("VoiceSearchButton", () => {
     try {
       render(<VoiceSearchButton ref={ref} onResult={vi.fn()} />);
       const micButton = await screen.findByLabelText("search.voiceSearchAriaLabel");
-      fireEvent.click(micButton); // start — getUserMedia now pending
+      fireEvent.click(micButton); // start: getUserMedia now pending
       await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
       if (action === "stop") fireEvent.click(micButton);
       else act(() => ref.current?.cancel());

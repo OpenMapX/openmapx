@@ -260,8 +260,8 @@ function DeferUntilVisible({ children }: { children: ReactNode }) {
 }
 
 /**
- * City panel sections — Quick facts, Hotels and
- * Neighborhoods — rendered only for administrative areas of size city or
+ * City panel sections (Quick facts, Hotels and
+ * Neighborhoods) rendered only for administrative areas of size city or
  * smaller. Each sub-section self-hides when it has no data. Hotels and
  * Neighborhoods each fire an Overpass query on mount, so they're deferred
  * until visible to avoid paying for them on a quick city-panel glance.

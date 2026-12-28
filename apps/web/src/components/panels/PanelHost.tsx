@@ -51,7 +51,7 @@ export function PanelHost() {
       <HideDuringNavigation>
         {sidebarEntry && (
           // Both panels sit side by side on desktop, but stack as bottom sheets
-          // on mobile, where only the top one is reachable — so tell the lower
+          // on mobile, where only the top one is reachable, so tell the lower
           // one to step aside while a detail panel is open.
           <SidebarShell
             ariaLabel={t(`sidebarTitles.${activeSidebarId}`)}

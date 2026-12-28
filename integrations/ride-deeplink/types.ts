@@ -8,7 +8,7 @@ export interface DeepLinkConfig {
 
 /**
  * A pure URL builder for one ride-hailing app. No network calls, no
- * credentials required — the affiliate ids are optional and only change how
+ * credentials required: the affiliate ids are optional and only change how
  * the referral is attributed.
  */
 export interface DeepLinkProvider {

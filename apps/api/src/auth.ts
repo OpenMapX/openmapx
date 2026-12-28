@@ -93,7 +93,7 @@ async function fetchProviderImage(
  * Avatar sync for linked providers. The stored `account.accessToken` is
  * ciphertext once `account.encryptOAuthTokens` is on, so the usable token is
  * resolved through Better Auth's public server API instead of the column. That
- * call can refresh and persist the account, which re-enters the update hook —
+ * call can refresh and persist the account, which re-enters the update hook:
  * the sync's own guard absorbs that.
  */
 const providerAvatarSync = createProviderAvatarSync({
@@ -287,7 +287,7 @@ function createPolicyAuth(
       // Provider access/refresh tokens are encrypted at rest with the deployment
       // auth secret. Contribution editing stores elevated OSM write scopes on
       // this same account row, so a database disclosure must not hand out
-      // usable write tokens. Nothing may read the column directly afterwards —
+      // usable write tokens. Nothing may read the column directly afterwards:
       // see `providerAvatarSync` and `OsmAccountService`.
       encryptOAuthTokens: true,
     },

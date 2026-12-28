@@ -21,7 +21,7 @@ export function createTestQueryClient(): QueryClient {
   });
 }
 
-/** Wrapper component that provides a fresh QueryClient — pass to `renderHook`. */
+/** Wrapper component that provides a fresh QueryClient: pass to `renderHook`. */
 export function createQueryWrapper(client: QueryClient = createTestQueryClient()) {
   return function QueryWrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;

@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import { extensionManifestSchema, verifiedCatalogEntrySchema } from "../services/extension-schema";
 
 /**
- * Gate B — verified extension publication (Tracks 1–3, 5, 13).
+ * Gate B: verified extension publication (Tracks 1–3, 5, 13).
  *
  * A verified publication must be traceable end to end: an immutable catalog
  * commit, an exact manifest digest over the received bytes, exact component
  * identities, and a bounded snapshot. This asserts the schema-level half of
- * that chain — the half that decides whether an entry may be called verified
+ * that chain: the half that decides whether an entry may be called verified
  * at all. The digest-over-bytes, ownership, clone-budget, and artifact-
  * allowlist halves are covered by their own suites:
  *
@@ -21,7 +21,7 @@ import { extensionManifestSchema, verifiedCatalogEntrySchema } from "../services
 
 const COMMIT = "254ed34c34f204809870323e7dca6389e0d6f81f";
 
-describe("Gate B — verified extension publication", () => {
+describe("Gate B: verified extension publication", () => {
   it("accepts only a fully digest-pinned catalog entry", () => {
     const entry = {
       id: "openconditions",

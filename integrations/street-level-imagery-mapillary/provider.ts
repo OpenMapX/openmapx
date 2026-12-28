@@ -173,7 +173,7 @@ export function createMapillaryProvider(options: {
       // The filter is `sequence_ids` (plural). A singular `sequence_id` on
       // /images returns HTTP 500. The response also carries no guaranteed
       // order, so sort by capture time before treating position as sequence
-      // order — index arithmetic on an unordered response misnavigates.
+      // order: index arithmetic on an unordered response misnavigates.
       const data = await graph<GraphImagesResponse>("/images", {
         sequence_ids: current.sequence,
         limit: "500",

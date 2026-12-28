@@ -109,7 +109,7 @@ export interface SharedMobilityStation extends ContributingRecord {
   id: string;
   /** Scheme key in `ids` that is canonical for this station. */
   primaryScheme?: string;
-  /** Cross-reference map — native system id plus any OSM/wikidata refs. */
+  /** Cross-reference map: native system id plus any OSM/wikidata refs. */
   ids?: Ids;
   name: string;
   coordinates: LngLat;
@@ -145,7 +145,7 @@ export interface SharedMobilityStation extends ContributingRecord {
   isRenting?: boolean;
   isReturning?: boolean;
   returnConstraint?: RentalReturnConstraint;
-  /** Source system identifiers — all data sources that contributed to this station. */
+  /** Source system identifiers: all data sources that contributed to this station. */
   sources: string[];
   /** How to access the station (e.g., "App", "Chipkarte", "Bordcomputer"). */
   accessMethod?: string;
@@ -220,7 +220,7 @@ export interface SharedMobilityVehicle extends ContributingRecord {
   id: string;
   /** Scheme key in `ids` that is canonical for this vehicle. */
   primaryScheme?: string;
-  /** Cross-reference map — native system id plus any other known refs. */
+  /** Cross-reference map: native system id plus any other known refs. */
   ids?: Ids;
   coordinates: LngLat;
   /** What the vehicle's type is called, when the source names it. */

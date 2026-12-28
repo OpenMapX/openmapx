@@ -19,7 +19,7 @@ interface Props {
 const STAR_ROWS = [5, 4, 3, 2, 1] as const;
 
 /** Compute 5-bucket distribution from the fetched review list (more accurate than what the
- * aggregate endpoint alone gives us — it only returns a single quality score). */
+ * aggregate endpoint alone gives us: it only returns a single quality score). */
 function computeDistribution(reviews: Review[] | undefined): Record<number, number> {
   const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   if (!reviews) return counts;

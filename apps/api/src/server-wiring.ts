@@ -391,7 +391,7 @@ export function trustProxyConfig(
 
 // Uniform error body. Throwing handlers/guards (requireAuth/requireAdmin throw
 // httpError, route validation throws with statusCode) would otherwise serialize
-// via Fastify's default to `{ statusCode, error: "<HTTP phrase>", message }` —
+// via Fastify's default to `{ statusCode, error: "<HTTP phrase>", message }`,
 // but every client reads `body.error` for the human-readable text, so a thrown
 // 401 would show "Unauthorized" instead of "Authentication required". Restore
 // the API's `{ error: <message> }` shape for 4xx (matching routes that send it
@@ -661,8 +661,8 @@ const BODY_CAPABLE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 // in the same tier as the plain one.
 //
 // Skips:
-//   - `/health` — used by Docker/Traefik healthchecks at high frequency.
-//   - Loopback socket peers — processes inside the API's own container; admin
+//   - `/health`: used by Docker/Traefik healthchecks at high frequency.
+//   - Loopback socket peers: processes inside the API's own container; admin
 //     endpoints layer their own per-action limiters on top (see `admin.ts`,
 //     `admin-store.ts`, `admin-services.ts`, `admin-settings.ts`). We read
 //     `socket.remoteAddress` here, not `request.ip`, so a public client

@@ -71,8 +71,8 @@ export function incidentLayerGroup(
           "icon-size": iconSize,
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
-          // Higher sort-key is drawn last (on top), so key by severity rank
-          // — the worst condition's disc sits on top where markers overlap.
+          // Higher sort-key is drawn last (on top), so key by severity rank:
+          // the worst condition's disc sits on top where markers overlap.
           "symbol-sort-key": ["get", "_sev"],
         },
         paint: {
@@ -86,7 +86,7 @@ export function incidentLayerGroup(
 }
 
 /**
- * Collect every marker near the click — not just the top one — so several
+ * Collect every marker near the click (not just the top one) so several
  * conditions stacked at the same spot all stay reachable in a single popup
  * (linked works often share a segment: roadworks + its lane closure land on
  * the same point). The radius is ~one marker-width so touching/overlapping

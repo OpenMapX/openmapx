@@ -68,7 +68,7 @@ export function configSchemaKeys(
   const out: Array<{ key: string; default?: unknown }> = [];
   for (const [key, def] of Object.entries(props)) {
     // Secret fields are delivered to the container as mounted files (Docker
-    // `secrets:`), never through the env map this function feeds — so skip them
+    // `secrets:`), never through the env map this function feeds, so skip them
     // here to guarantee a secret value can't be baked into the rendered YAML.
     if (def && typeof def === "object" && def["x-openmapx-secret"] === true) continue;
     out.push({ key, default: def && typeof def === "object" ? def.default : undefined });
@@ -86,11 +86,11 @@ export function configSchemaKeys(
  * When the caller passes `manifest.container.environment`, schema-default
  * entries whose key already exists there are suppressed. The manifest env
  * is itself a default (it's what the image runs with out of the box), so
- * overlaying a schema default on top would only cause drift — e.g., the
+ * overlaying a schema default on top would only cause drift: e.g., the
  * valhalla-scripted image expects capitalized "True"/"False", but a JSON
  * schema default of `true` would stringify to lowercase "true" and silently
  * replace the manifest value. Environment overrides are still returned
- * unconditionally — those are operator intent.
+ * unconditionally: those are operator intent.
  */
 export function resolveServiceConfigFromEnv(
   manifest: Pick<ServiceManifest, "id" | "configSchema"> & {

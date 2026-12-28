@@ -5,7 +5,7 @@ import type { ServiceManifest } from "./types";
 // modeled on Home Assistant's add-on rating but adapted to OpenMapX. Everything
 // a community service may have beyond the sandbox is a grant, so the score is
 // computed from the grants passed in: the requested ones for a review, the
-// approved ones for an installed service. Integrations get no rating — they run
+// approved ones for an installed service. Integrations get no rating. They run
 // in-process with full access and instead carry an explicit disclosure.
 
 export interface ServiceSecurityRating {

@@ -3,7 +3,7 @@
 # docs/ is intentionally NOT a member of the monorepo's root workspace (its
 # globs don't include docs/). Because docs has its own pnpm-workspace.yaml it
 # becomes its own workspace root, so the monorepo root's settings no longer
-# apply here — the supply-chain hardening below is copied from the root
+# apply here: the supply-chain hardening below is copied from the root
 # pnpm-workspace.yaml to give the docs build the same protections. (The root's
 # app-specific `overrides` and `publicHoistPattern` are deliberately not copied.)
 packages:
@@ -17,7 +17,7 @@ dangerouslyAllowAllBuilds: false
 # Build-script allowlist for docs' own dependencies. Both ship only trivial
 # install scripts the docs build doesn't need (swc's native binding comes from
 # its platform optional-dependency, not this script), so they're skipped
-# (false) — which still explicitly acknowledges them so the strict check passes.
+# (false), which still explicitly acknowledges them so the strict check passes.
 allowBuilds:
   "@swc/core": false
   core-js: false
@@ -41,7 +41,7 @@ trustPolicyExclude:
   - "webpack-dev-middleware@7.4.6"
 
 # Pin two transitive Docusaurus deps to provenance-signed releases so the
-# no-downgrade policy is satisfied — their default ranges resolve to older
+# no-downgrade policy is satisfied: their default ranges resolve to older
 # versions published before npm provenance existed. semver 7.x is API-compatible
 # with 6.x; detect-port is only used by `docusaurus start`, not the prod build.
 overrides:

@@ -26,7 +26,7 @@ export const run: StageFn = async (ctx) => {
   try {
     // Pre-flight: the staging data dir is expected to have been populated with
     // GTFS archives and a generated config.yml by upstream stages. If it isn't,
-    // there's nothing meaningful to import — skip with a clear message rather
+    // there's nothing meaningful to import: skip with a clear message rather
     // than failing.
     if (!existsSync(ctx.motisStagingDataDir)) {
       return {

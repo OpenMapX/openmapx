@@ -25,7 +25,7 @@ function containsNoticeText(candidate: string, notice: string): boolean {
         after.startsWith("(") ||
         after.startsWith("|") ||
         after.startsWith("·") ||
-        // Only the builder's spaced appendix delimiter, never a name suffix.
+        // Older credits used this spaced delimiter. Keep name suffixes intact.
         tail.startsWith(" — "))
     )
       return true;

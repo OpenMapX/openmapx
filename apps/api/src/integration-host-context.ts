@@ -133,10 +133,10 @@ export function setDisallowedIntegrationResolver(fn: () => Promise<Set<string>>)
 }
 
 /**
- * Hook run whenever the live registry's data sources change — after
+ * Hook run whenever the live registry's data sources change, after
  * `reloadIntegrations` rebuilds the registry and after a live integration's
  * `ctx.setDataSources()`. Injected by app.ts to drop caches derived from
- * the source set — chiefly the data-use policy's memoized gated
+ * the source set: chiefly the data-use policy's memoized gated
  * source/integration sets, which are computed from `getAllIntegrations()` and
  * would otherwise stay stale until their own TTL. Injected (not imported) to
  * avoid a static cycle with the policy service.

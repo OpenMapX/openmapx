@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Pure filesystem static-analysis guardrail — no DOM, so it runs in the node
+// Pure filesystem static-analysis guardrail: no DOM, so it runs in the node
 // project even though it lives under apps/web (mirrors integrationFrontendFiles).
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 // The whole app source tree, not just `components/map`: `RouteSearchResultsLayer.tsx`
 // (under `components/navigation`) shipped a raw `addLayer` that a `components/map`-only
 // sweep missed entirely. Layer-adding code isn't confined to `components/` by
-// convention — Next's App Router puts page-level components under `app/` too — so the
+// convention (Next's App Router puts page-level components under `app/` too) so the
 // honest scope is everything under `apps/web/src`.
 const WEB_SRC_DIR = fileURLToPath(new URL("../../", import.meta.url));
 // This file lives at `components/map/`, so reaching the repo-root `integrations/`
@@ -21,7 +21,7 @@ const INTEGRATIONS_DIR = fileURLToPath(new URL("../../../../../integrations", im
  * `layerStack.ts` is the one module allowed to call `addLayer` directly.
  * `AreaPickerMap.tsx`, `OfflineMapView.tsx`, and `SharedMapView.tsx` construct
  * their own standalone `new maplibregl.Map(...)` instances (offline-region
- * selection/preview and the public share page) — they never touch the shared
+ * selection/preview and the public share page). They never touch the shared
  * `MapContext` map every migrated layer draws on, so there is no shared stack
  * for them to race and nothing for `addLayerInSlot` to anchor them against.
  */
@@ -58,7 +58,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
  * call-graph check: destructuring the method off a map instance (`const {
  * addLayer } = map`) before calling it would slip past this regex. MapLibre's
  * methods rely on internal `this` state, so an unbound call would likely
- * misbehave at runtime rather than work silently — but this guardrail can't
+ * misbehave at runtime rather than work silently, but this guardrail can't
  * prove that, only catch the direct-call form every offender so far has used.
  */
 describe("map layers declare a slot", () => {
@@ -83,7 +83,7 @@ describe("map layers declare a slot", () => {
 /**
  * Creating a source and filling it must be one operation. When they are two, a
  * style change recreates the source empty and whatever pushes the data never
- * re-runs — the layer then renders nothing, with no error and no failing test.
+ * re-runs: the layer then renders nothing, with no error and no failing test.
  * `useMapLayerGroup` takes the data as part of the descriptor, so the split
  * cannot occur; a raw `addSource` or `setData` is how a layer reaches around it.
  *
@@ -91,7 +91,7 @@ describe("map layers declare a slot", () => {
  * migration: they already create and fill in one pass, so they are not at risk,
  * and listing all twenty here would say nothing.
  *
- * The allowlist is the not-yet-migrated set. It only ever shrinks — deleting the
+ * The allowlist is the not-yet-migrated set. It only ever shrinks: deleting the
  * last entry is what finishes this work.
  */
 const UNMIGRATED = new Set([
@@ -102,7 +102,7 @@ const UNMIGRATED = new Set([
   // retained-content receipt before any layer can start requesting tiles.
   "rasterMapContribution.ts",
   // Standalone `new maplibregl.Map(...)` instances for offline region select,
-  // preview, and the public share page — no shared stack, nothing to race.
+  // preview, and the public share page: no shared stack, nothing to race.
   "AreaPickerMap.tsx",
   "OfflineMapView.tsx",
   "SharedMapView.tsx",
@@ -115,7 +115,7 @@ const UNMIGRATED = new Set([
 ]);
 
 describe("map layers keep their data with their sources", () => {
-  // `src/test/` is the harness, not app code — the fake map implements these
+  // `src/test/` is the harness, not app code: the fake map implements these
   // methods rather than calling them.
   const files = sourceFiles(WEB_SRC_DIR).filter(
     (file) => !file.includes(`${path.sep}src${path.sep}test${path.sep}`),

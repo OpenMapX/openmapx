@@ -26,7 +26,7 @@
             "Once authorized, subscribe ('Abonnieren') RIS::Routing to your application.",
             "Open the application's details and copy its Client ID into this field."
           ],
-          "cost": "No public self-service tier — pricing/quota set per contract.",
+          "cost": "No public self-service tier. Pricing and quotas depend on the contract.",
           "notes": "RIS::Routing is part of DB's RIS ÖPNV bundle and requires a positive authorization check and contract with Deutsche Bahn AG. Shares one DB RIS credential set with geocoding-db-ris and live-transit-db-ris."
         }
       },
@@ -45,7 +45,7 @@
             "After DB authorizes access, subscribe ('Abonnieren') the RIS::Routing API to that application.",
             "Paste the Client Secret here (sent as the DB-Api-Key header)."
           ],
-          "cost": "No public self-service tier — pricing/quota set per contract.",
+          "cost": "No public self-service tier. Pricing and quotas depend on the contract.",
           "notes": "Requires Deutsche Bahn AG authorization. The same Client Secret can be reused for all three DB RIS integrations; it is shown only once at creation."
         }
       }

@@ -28,11 +28,11 @@ import type {
  *
  * `partial` means something went wrong (a provider failed, or the bbox had to
  * be shrunk to beat a timeout). `truncated` means nothing went wrong but the
- * area simply holds more matches than are being returned — a normal, expected
+ * area simply holds more matches than are being returned: a normal, expected
  * state that the client still has to be told about, or it presents a selection
  * as the complete answer. `total` is the exact number of matches in the area,
  * and is deliberately absent whenever it could not be counted for exactly the
- * requested bbox — see `finalize`.
+ * requested bbox: see `finalize`.
  */
 export interface PoiSearchResponse {
   results: PoiSearchResult[];
@@ -58,7 +58,7 @@ interface ConflationLinkRow {
  *
  * Issues a single query for the entire result set (no N+1). Returns `undefined`
  * when `ctx.db` is absent (no PostGIS) or when there are no OSM results with
- * a parseable osm_type/osm_id — callers treat `undefined` as "no link, run
+ * a parseable osm_type/osm_id: callers treat `undefined` as "no link, run
  * scored spatial matching only".
  */
 async function buildConflationLinkMap(
@@ -381,7 +381,7 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
       );
 
     const full = await runFilter(filter);
-    // Enough exact matches, or no attribute predicates to drop — return as-is.
+    // Enough exact matches, or no attribute predicates to drop. Return as-is.
     if (
       ctx
         .getIntegrationsByDomain("poi-search")

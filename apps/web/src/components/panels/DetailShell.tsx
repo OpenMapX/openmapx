@@ -112,7 +112,7 @@ function DesktopDetail({ children, ariaLabel }: { children: ReactNode; ariaLabel
         // Match SidebarShell in dark mode (background.default, #1c1c1c) so
         // the floating card uses the same surface as the side rail. The
         // elevation={6} shadow still provides visual separation. Light
-        // mode is unchanged — both surfaces are background.paper there.
+        // mode is unchanged: both surfaces are background.paper there.
         ...theme.applyStyles("dark", { bgcolor: "background.default" }),
       })}
     >

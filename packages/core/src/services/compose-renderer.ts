@@ -340,8 +340,8 @@ export interface RenderContext {
   /**
    * Per-service admin/env-resolved configuration values, merged into the
    * rendered `container.environment` so operator-set values actually reach
-   * the container. Caller (CLI or API) is responsible for computing the map
-   * — the renderer is pure and does not read the DB or process.env itself.
+   * the container. Caller (CLI or API) is responsible for computing the map:
+   * the renderer is pure and does not read the DB or process.env itself.
    *
    * Precedence inside this map is the caller's concern. When merged into the
    * container env, these values override any matching key declared on the
@@ -364,11 +364,11 @@ export interface RenderContext {
    * Per-service list of secret config keys that currently have a vault value.
    * The renderer wires each as a Docker `secrets:` mount (source
    * `<serviceId>__<KEY>` → target `<KEY>`, mounted at `/run/secrets/<KEY>`) and
-   * sets `<KEY>_FILE=/run/secrets/<KEY>` in the environment — the *path*, never
+   * sets `<KEY>_FILE=/run/secrets/<KEY>` in the environment: the *path*, never
    * the value. The secret values themselves are written to
    * `<composeOutDir>/.generated-secrets/<serviceId>/<KEY>` by the generation
    * writer. The renderer stays pure: it only needs the key names. May contain
-   * services outside the rendered subset — their top-level `secrets:` entries
+   * services outside the rendered subset: their top-level `secrets:` entries
    * are kept too.
    */
   serviceSecretKeys?: Map<string, string[]>;
@@ -390,7 +390,7 @@ export interface RenderContext {
    * the hardlink targets consumers mount from the data directory (as
    * absolute host paths). The deploy step pre-creates these as the invoking
    * (data-owning) user before `docker compose up`, so docker doesn't auto-create
-   * them as root — which would leave a non-root container (and the data-manager
+   * them as root, which would leave a non-root container (and the data-manager
    * pipeline) unable to write into its own data dir. Surfaced on
    * `RenderResult.writableBindDirs` when omitted.
    */
@@ -505,8 +505,8 @@ function resolveBindSource(
       written: true,
     };
   }
-  // Compose-variable pass-through. Sources that start with `$` — including
-  // `${VAR}`, `${VAR:-default}`, and `$VAR` — are emitted verbatim so the
+  // Compose-variable pass-through. Sources that start with `$` (including
+  // `${VAR}`, `${VAR:-default}`, and `$VAR`) are emitted verbatim so the
   // Docker Compose parser does the substitution at stack-up time. This is
   // how the API opts into a "host path = container path" bind mount for
   // Docker-outside-of-Docker admin control without having to bake the
@@ -514,13 +514,13 @@ function resolveBindSource(
   if (bm.source.startsWith("$")) {
     return { src: bm.source, absoluteHostPath: null };
   }
-  // @infra:<rel-path> — mount from the compose-file directory (infra/docker/).
+  // @infra:<rel-path>: mount from the compose-file directory (infra/docker/).
   // Used by data-manager so its /data is the same host directory that
   // consumer services bind via their `consumes` mounts.
   if (bm.source.startsWith(INFRA_BIND_PREFIX)) {
     const relPath = bm.source.slice(INFRA_BIND_PREFIX.length);
     if (!composeOutDir) {
-      // No compose dir known — emit the relative path unchanged so downstream
+      // No compose dir known: emit the relative path unchanged so downstream
       // callers can still introspect the source.
       return { src: `./${relPath}`, absoluteHostPath: null };
     }
@@ -528,7 +528,7 @@ function resolveBindSource(
     return { src: toComposePath(absolute, composeOutDir), absoluteHostPath: absolute };
   }
 
-  // @service:<slug>:<rel-path> — mount from another built-in service's directory.
+  // @service:<slug>:<rel-path>: mount from another built-in service's directory.
   if (bm.source.startsWith(SERVICE_BIND_PREFIX)) {
     const rest = bm.source.slice(SERVICE_BIND_PREFIX.length);
     const colonIdx = rest.indexOf(":");
@@ -560,7 +560,7 @@ function resolveBindSource(
     };
   }
 
-  // Plain relative path — the release's copy in the generation's tree, or
+  // Plain relative path: the release's copy in the generation's tree, or
   // (outside a generation) the consuming service's own directory.
   const copy = service.isBuiltIn ? serviceFileSource?.(service.manifest.id, bm.source) : undefined;
   const absolute = copy ?? resolve(service.directory, bm.source);
@@ -1274,7 +1274,7 @@ function renderTraefikLabels(m: ServiceManifest, ctx: RenderContext): Record<str
     labels[`traefik.http.routers.${name}.priority`] = String(proxy.priority);
   }
 
-  // Additional routes — each emits a separate Traefik router but reuses the
+  // Additional routes: each emits a separate Traefik router but reuses the
   // same `traefik.http.services.${name}` backend so all routes hit the same
   // container port. Useful for a single API exposing both `/api/*` and `/health`.
   const additionalRoutes = proxy.additionalRoutes ?? [];
@@ -1323,7 +1323,7 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
     );
   }
 
-  // Build the producer index FIRST — it throws on duplicate
+  // Build the producer index FIRST: it throws on duplicate
   // (type, instance) pairs, and we want that error to surface before any
   // other work. Topological order then runs against a registry we know is
   // structurally sound.
@@ -1411,7 +1411,7 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
   // materialises. Deliberately NOT limited to the services rendered in this
   // pass: the DB-free CLI's only durable record of vault key names is this
   // block, so a narrowed render (`--services`/`--preset`) must keep carrying
-  // the entries of the services it excludes — dropping them here would make
+  // the entries of the services it excludes: dropping them here would make
   // the next full CLI render silently strip those credentials (real prod
   // incident: every keyed road-conditions feed ran uncredentialed). Top-level
   // secrets unreferenced by any rendered service are inert to docker compose.

@@ -74,18 +74,18 @@ const OWNED_SOURCES = [
   DEPTH_RELIEF_SOURCE,
 ];
 
-/** Station marker palette — keyed by primary-type rank assigned by the backend. */
+/** Station marker palette: keyed by primary-type rank assigned by the backend. */
 const STATION_COLOR_BY_RANK = [
   "match",
   ["get", "rank"],
   0,
-  "#0284c7", // tide-predictions — strong blue
+  "#0284c7", // tide-predictions: strong blue
   1,
-  "#0ea5e9", // water-level — sky blue
+  "#0ea5e9", // water-level: sky blue
   2,
-  "#14b8a6", // currents — teal
+  "#14b8a6", // currents: teal
   3,
-  "#10b981", // currents-predictions — green
+  "#10b981", // currents-predictions: green
   "#475569",
 ] as unknown as maplibregl.ExpressionSpecification;
 
@@ -139,7 +139,7 @@ function bboxIntersectsUsWaters(map: maplibregl.Map): boolean {
   );
 }
 
-/** Norway + Svalbard envelope — frontend gate for the Kartverket chart layer. */
+/** Norway + Svalbard envelope: frontend gate for the Kartverket chart layer. */
 const NORWAY_WATERS_BBOXES: ReadonlyArray<{
   south: number;
   north: number;
@@ -715,7 +715,7 @@ export function NauticalLayer() {
     };
   }, [mapReady, mapRef, layerVisible, showTideStations, fetchStations]);
 
-  // Click handling — open place panel for clicked harbor
+  // Click handling: open place panel for clicked harbor
   useMapOverlayInteraction({
     id: "overlay-nautical-harbours",
     layerIds: [HARBOR_ICON_LAYER],
@@ -746,7 +746,7 @@ export function NauticalLayer() {
     },
   });
 
-  // Click handling — open place panel for clicked NOAA tide station.
+  // Click handling: open place panel for clicked NOAA tide station.
   // Each station carries a `network` property; we route to the matching
   // place-resolver scheme (registered by the per-network knowledge integration).
   useMapOverlayInteraction({

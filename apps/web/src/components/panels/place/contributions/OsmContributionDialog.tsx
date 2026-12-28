@@ -443,7 +443,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
   );
 }
 
-/** Renders only a translated code — never the payload's own text. */
+/** Renders only a translated code, never the payload's own text. */
 function ErrorNotice({ error, note }: { error: OsmContributionRequestError; note: boolean }) {
   const t = useTranslations("osmContributions");
   const key =

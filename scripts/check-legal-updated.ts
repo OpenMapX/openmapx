@@ -5,14 +5,14 @@
  * YYYY>" (EN) / "Zuletzt aktualisiert: <Monat JJJJ>" (DE). Two failure modes this
  * guards against:
  *
- *   1. Staleness — a legal content file has changes but its date line
+ *   1. Staleness: a legal content file has changes but its date line
  *      wasn't bumped in the same change. Uses the staged diff (`git diff --cached`),
  *      or the committed PR diff when OPENMAPX_POLICY_BASE is supplied by CI.
  *      A second edit on the same calendar day can keep the existing date in CI.
  *      A required CI base that cannot be resolved is a failure. A changed
  *      `privacyNotice` in an integration's `strings/<locale>.json` counts as a
  *      Privacy Policy change, because the page renders it.
- *   2. Locale drift — the EN and DE copies of a page disagree on the date.
+ *   2. Locale drift: the EN and DE copies of a page disagree on the date.
  *
  * Run on demand with `pnpm check-legal-updated`.
  */
@@ -258,7 +258,7 @@ function main(): void {
       (enDate.y !== deDate.y || enDate.m !== deDate.m || enDate.d !== deDate.d)
     ) {
       problems.push(
-        `${page.key}: EN and DE "Last updated" disagree (${enDate.raw} vs ${deDate.raw}) — keep both locales in sync.`,
+        `${page.key}: EN and DE "Last updated" disagree (${enDate.raw} vs ${deDate.raw}). Keep both locales in sync.`,
       );
     }
 
@@ -274,7 +274,7 @@ function main(): void {
           !matchesLastCommitDate(rel, date)
         ) {
           problems.push(
-            `${rel} has changes but its "Last updated" date wasn't bumped — update it in the same change.`,
+            `${rel} has changes but its "Last updated" date wasn't bumped. Update it in the same change.`,
           );
         }
       }
@@ -289,7 +289,7 @@ function main(): void {
     for (const rel of staged.filter((file) => INTEGRATION_STRINGS.test(file))) {
       if (privacyNoticeChanged(rel) && !bumped()) {
         problems.push(
-          `${rel} changes its privacyNotice, which renders on the Privacy Policy, but the privacy page's "Last updated" date wasn't bumped — update it in the same change.`,
+          `${rel} changes its privacyNotice, which renders on the Privacy Policy, but the privacy page's "Last updated" date wasn't bumped. Update it in the same change.`,
         );
       }
     }
@@ -301,7 +301,7 @@ function main(): void {
     process.exit(1);
   }
 
-  const note = staged === null ? " (staleness check skipped — no git staged info)" : "";
+  const note = staged === null ? " (staleness check skipped: no git staged info)" : "";
   console.log(`✓ Legal "Last updated" dates are consistent across locales${note}.`);
 }
 

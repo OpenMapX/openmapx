@@ -4,7 +4,7 @@ import type { TransitousLogger } from "./runner.js";
 
 /**
  * Mirror mode reuses the build pipeline but replaces fetch.py (download each
- * origin feed + gtfsclean — the slow, fragile step) with a download of
+ * origin feed + gtfsclean: the slow, fragile step) with a download of
  * Transitous's already-cleaned `*.gtfs.zip` / `*.netex.zip` artifacts from its
  * published output. The MOTIS config, attribution, and feed-proxy are still
  * generated from the catalog clone, so only the archive fetch differs.
@@ -38,7 +38,7 @@ const DEFAULT_MIRROR_CONCURRENCY = 5;
  * Download each archive directly from `baseUrl`, probing gtfs then netex, in
  * fixed-size concurrent batches (default {@link DEFAULT_MIRROR_CONCURRENCY}).
  * Returns the count fetched and the archives for which no published archive
- * exists (in input order). Never throws for a single missing archive — the
+ * exists (in input order). Never throws for a single missing archive: the
  * caller decides how a partial/empty result is handled.
  */
 export async function mirrorArchives(opts: {
@@ -71,7 +71,7 @@ export async function mirrorArchives(opts: {
         await opts.download(`${base}${name}`, target);
         if (existsSync(target)) return true;
       } catch {
-        // No archive for this spec (404) — try the next, else count missing.
+        // No archive for this spec (404): try the next, else count missing.
       }
     }
     return false;
@@ -122,7 +122,10 @@ export function rewriteHostedFeedProxy(
   feedProxyUrl: string,
   feedIds?: ReadonlySet<string>,
 ): { text: string; counts: HostedFeedProxyRewriteCounts } {
-  const target = feedProxyUrl.trim().replace(/\/+$/, "");
+  const trimmed = feedProxyUrl.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === "/") end--;
+  const target = trimmed.slice(0, end);
   let realtimeUrls = 0;
   let text = configText.replace(RT_FEED_URL_RE, (match, rawId: string) => {
     if (feedIds) {

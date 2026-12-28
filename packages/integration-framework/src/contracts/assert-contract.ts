@@ -9,7 +9,7 @@ import type { TransitCapabilities } from "./transit-provider.js";
  * truthy, the provider object MUST expose `<requiredMethodName>` as a function.
  *
  * Derived directly from the `TransitCapabilities` / `TransitProvider`
- * interfaces in this package — do not add entries that don't correspond to
+ * interfaces in this package: do not add entries that don't correspond to
  * a real capability flag and interface method.
  */
 const TRANSIT_CAPABILITY_METHODS: ReadonlyArray<
@@ -83,7 +83,7 @@ function getCapabilityValue(
  * when one or more capabilities are declared `true` but the corresponding
  * method is absent or not a function.
  *
- * Works for both `TransitProvider` and `RealtimeProvider` — pass the matching
+ * Works for both `TransitProvider` and `RealtimeProvider`: pass the matching
  * `capabilityMethodPairs` table. Use the pre-built exports
  * `assertTransitProviderContract` and `assertRealtimeProviderContract` for the
  * standard cases.
@@ -113,7 +113,7 @@ export function assertProviderSatisfiesContract(
   if (missing.length > 0) {
     const label = providerId ? ` (provider: ${providerId})` : "";
     throw new Error(
-      `Provider contract violation${label} — declared capabilities missing their required methods:\n${missing.join("\n")}`,
+      `Provider contract violation${label}: declared capabilities missing their required methods:\n${missing.join("\n")}`,
     );
   }
 }
@@ -163,7 +163,7 @@ const RIDE_CAPABILITY_METHODS: ReadonlyArray<[RideCapability, string]> = [
 export function assertRideProviderContract(provider: RideProvider): void {
   if (!provider.capabilities?.deepLink) {
     throw new Error(
-      `Ride provider "${provider.id}" must declare the deepLink capability — handoff is the one required surface`,
+      `Ride provider "${provider.id}" must declare the deepLink capability. Handoff is the one required surface`,
     );
   }
   if (typeof provider.createHandoff !== "function") {

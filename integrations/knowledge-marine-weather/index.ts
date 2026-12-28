@@ -20,8 +20,8 @@ import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-c
 
 const BASE = "https://marine-api.open-meteo.com/v1/marine";
 const FETCH_TIMEOUT_MS = 12_000;
-const CACHE_TTL = 30 * 60; // 30 min — wave models refresh every 6–12h, but tighter is fine
-const NOT_FOUND_TTL = 60 * 60; // 1h — cache "no marine data here" too
+const CACHE_TTL = 30 * 60; // 30 min: wave models refresh every 6–12h, but tighter is fine
+const NOT_FOUND_TTL = 60 * 60; // 1h: cache "no marine data here" too
 
 export { douglasFromWaveHeight, type MarineHourlyPoint };
 

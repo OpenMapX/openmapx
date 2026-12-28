@@ -73,7 +73,7 @@ function bytesToJwk(bytes: Uint8Array): JsonWebKey {
 /**
  * Encrypt the private JWK with a passphrase using age's scrypt stanza.
  *
- * Per the age spec this MUST be the only recipient — to also allow passkey
+ * Per the age spec this MUST be the only recipient: to also allow passkey
  * unlock, encrypt a second copy via {@link encryptForWebAuthnIdentities}.
  */
 export async function encryptWithPassphrase(
@@ -104,10 +104,10 @@ export async function decryptWithPassphrase(
 /**
  * Register a new WebAuthn credential and return its age identity string
  * (begins with `AGE-PLUGIN-FIDO2PRF-1...`). The string encodes the credential
- * id, RP id, and transport hints — no secret material — so it's safe to store
+ * id, RP id, and transport hints (no secret material) so it's safe to store
  * server-side for later `allowCredentials` hints.
  *
- * `type: "passkey"` (default) creates a discoverable credential — any
+ * `type: "passkey"` (default) creates a discoverable credential: any
  * registered passkey can unlock without us having to send its id first.
  * `type: "security-key"` targets hardware tokens (e.g. YubiKey) and the user
  * MUST retain the identity string since the credential is not discoverable.

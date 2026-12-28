@@ -3,7 +3,7 @@
  *
  * The WebView renders exactly one origin, selected by the user. Everything else
  * either goes to the operating system or is refused. The decision is made
- * structurally — parse the URL, compare scheme/host/port — never by prefix or
+ * structurally (parse the URL, compare scheme/host/port) never by prefix or
  * substring matching, which is what makes `openmapx.com.evil.example` and
  * `https://user:pass@openmapx.com/` look trustworthy to a naive check.
  */

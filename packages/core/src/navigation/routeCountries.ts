@@ -4,7 +4,7 @@ import type { MatchResult } from "../types/routing";
  * Countries along the route, for the sign palette: road signs are coloured by
  * the country they stand in, so a trip across a border has to switch palettes
  * where it crosses rather than keep the origin's all the way. The countries
- * ride the route's windowed map-match, which navigation fetches anyway — no
+ * ride the route's windowed map-match, which navigation fetches anyway: no
  * request of their own.
  */
 

@@ -9,7 +9,7 @@ export interface FatalProcessPorts {
  */
 export function createFatalProcessHandler(ports: FatalProcessPorts): (error: unknown) => void {
   return (error) => {
-    ports.fatal({ err: error }, "Fatal uncaught error — exiting");
+    ports.fatal({ err: error }, "Fatal uncaught error, exiting");
     ports.exit(1);
   };
 }

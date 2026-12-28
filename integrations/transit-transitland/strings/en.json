@@ -3,7 +3,7 @@
   "description": "Global transit stop and route data",
   "dataSources": {
     "transitland": {
-      "purpose": "Global transit data — stops, routes, departures via Transitland aggregator",
+      "purpose": "Global transit data: stops, routes, departures via Transitland aggregator",
       "dataSent": "Bounding box coordinates, optional route type filter, route or stop Onestop ID, departure time window and pagination cursor",
       "dataReceived": "Stops with onestop_id, name, coordinates, route types; routes with geometry, colors; departures with real-time times"
     }

@@ -42,7 +42,7 @@ interface Props {
 
 /**
  * The mandatory review screen. Everything shown here comes from the
- * server-authoritative preview — the browser never computes a tag diff — and
+ * server-authoritative preview (the browser never computes a tag diff) and
  * the changeset comment is always the person's own words.
  */
 export function OsmContributionReview({ preview, draft, accountName, dispatch }: Props) {

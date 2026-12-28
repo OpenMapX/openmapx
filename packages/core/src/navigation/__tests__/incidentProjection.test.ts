@@ -406,7 +406,7 @@ describe("projectEventsToRoute", () => {
  * renamed `legacy*` to avoid colliding with the production names) as an oracle
  * for the differential suite below; only how it reads a situation's roads,
  * direction, severity and delay follows the situation contract. It scans the whole route with
- * `snapToRoute` on every candidate coordinate instead of a prepared matcher —
+ * `snapToRoute` on every candidate coordinate instead of a prepared matcher:
  * exactly the behaviour {@link projectEventsToRoute} must still reproduce bit
  * for bit after switching to `routeMatcher.ts`.
  */
@@ -907,7 +907,7 @@ describe("projectEventsToRoute matches the pre-refactor implementation exactly",
 
 describe("projectEventsToRoute matcher preparation", () => {
   it("prepares exactly one route matcher and one matcher per eligible named step, never per event, coordinate, or sample", () => {
-    // A route array with an identity of its own — not the shared module-level
+    // A route array with an identity of its own, not the shared module-level
     // `route` fixture, which earlier tests in this file may have already
     // caused `prepareRouteMatcher` to cache before counting was switched on.
     const freshRoute: LngLat[] = [
@@ -1022,7 +1022,7 @@ describe("projectEventsToRoute matcher preparation", () => {
             `evaluatedEdges/snap ${(taken.evaluatedEdges / taken.snaps).toFixed(1)}`,
         );
       }
-      // Exactly the route matcher — no named steps were supplied, and 20 events
+      // Exactly the route matcher: no named steps were supplied, and 20 events
       // never cost more than a single preparation.
       expect(taken.preparations).toBe(1);
       // 20 line events × at most 64 samples each; nothing scans per point of

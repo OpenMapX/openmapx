@@ -3,7 +3,7 @@
  *
  * The command carries a target from a closed set, never a URI. A URI parameter
  * would make this a general "open anything" primitive reachable from the
- * WebView, which is precisely what the fixed-origin design exists to rule out —
+ * WebView, which is precisely what the fixed-origin design exists to rule out,
  * and on Android an arbitrary intent URI is a way out of the app entirely.
  */
 

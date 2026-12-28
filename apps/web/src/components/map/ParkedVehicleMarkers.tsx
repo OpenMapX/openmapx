@@ -74,7 +74,7 @@ function buildMarkerElement(label: string, onSelect: () => void): HTMLElement {
 
 /**
  * The parked pins. Rendered whenever a record exists rather than while a panel
- * is open — finding the vehicle is the point, so the pin cannot be behind a
+ * is open: finding the vehicle is the point, so the pin cannot be behind a
  * surface the user has to know to open first.
  */
 export function ParkedVehicleMarkers() {

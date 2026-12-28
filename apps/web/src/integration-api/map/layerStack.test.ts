@@ -105,7 +105,7 @@ describe("planAnchorMoves", () => {
     expect(planAnchorMoves(layers, registrations).map((m) => m.id)).toEqual(["route-active-line"]);
   });
 
-  it("is idempotent — applying the plan yields an empty second plan", () => {
+  it("is idempotent: applying the plan yields an empty second plan", () => {
     const layers = style(
       ["place-labels", "symbol"],
       ["route-active-line", "line"],
@@ -141,9 +141,9 @@ function repoRootFrom(start: string): string {
  * can't evaluate it. Two shapes are understood: a number literal (`-16`,
  * `0`, `0.5`), and a bare identifier that names a module-level `const NAME = <int>;`
  * (optionally `export`ed, since a guard test may need to import the constant
- * too — e.g. `TZ_FILL_ORDER`) in the same file (e.g. `SUBSOLAR_ORDER`).
- * Anything else — including a computed expression like `BAND_ORDER_BASE +
- * band` — is deliberately left unresolved rather than guessed at: evaluating
+ * too: e.g. `TZ_FILL_ORDER`) in the same file (e.g. `SUBSOLAR_ORDER`).
+ * Anything else (including a computed expression like `BAND_ORDER_BASE +
+ * band`) is deliberately left unresolved rather than guessed at: evaluating
  * arithmetic would make the scan a second implementation of the code it's
  * checking.
  */
@@ -159,7 +159,7 @@ function resolveOrder(raw: string, source: string): number | undefined {
 /**
  * Every layer in the app, read out of the source rather than out of the
  * registry: a layer registers itself when its component mounts, so no running
- * snapshot of the registry ever holds the whole stack — the one thing a
+ * snapshot of the registry ever holds the whole stack: the one thing a
  * duplicate check has to see all of.
  *
  * Two declaration shapes are read: an `addLayerInSlot(map, spec, "slot", order)`
@@ -167,7 +167,7 @@ function resolveOrder(raw: string, source: string): number | undefined {
  * properties, where an omitted order is the primitive's default of 0.
  *
  * `unresolved` lists the declarations whose order `resolveOrder` couldn't
- * evaluate, so a change to the scan doesn't silently drop coverage — a future
+ * evaluate, so a change to the scan doesn't silently drop coverage: a future
  * reader can see exactly what it doesn't see.
  */
 function declaredSlots(): {
@@ -235,7 +235,7 @@ describe("slot assignments", () => {
     // Guards the scan itself: a formatting change that stopped the pattern
     // matching would otherwise turn this into a test of nothing.
     expect(declarations.length).toBeGreaterThan(100);
-    // Not an assertion — a computed order expression (e.g. overlay-sun-time's
+    // Not an assertion: a computed order expression (e.g. overlay-sun-time's
     // `BAND_ORDER_BASE + band`) is expected to show up here on every run.
     // Surfacing it keeps the gap visible instead of it quietly meaning
     // nothing was ever checked.
@@ -251,7 +251,7 @@ ${unresolved.join("\n")}`);
         const rank = `${registration.slot} ${registration.order}`;
         byRank.set(rank, [...(byRank.get(rank) ?? []), registration.id]);
       }
-      // A tie is resolved by registration order, which is mount order — the
+      // A tie is resolved by registration order, which is mount order: the
       // race the slot registry exists to remove.
       const shared = [...byRank].filter(([, ids]) => ids.length > 1);
       expect(shared).toEqual([]);
@@ -267,7 +267,7 @@ describe("sun-time terminator band order", () => {
     const areaOverlays = found.filter((d) => d.slot === "area-overlays");
     // overlay-sun-time also declares the time zone tint in this slot (see the
     // "sun-time time zone tint order" describe below), whose invariant is the
-    // opposite of the band block's — it belongs on top, not underneath. Its
+    // opposite of the band block's: it belongs on top, not underneath. Its
     // order is always positive (TZ_FILL_ORDER), the band block's is always
     // negative (BAND_ORDER_BASE + band), so filtering to negative orders here
     // keeps the two from being folded into one check.
@@ -278,7 +278,7 @@ describe("sun-time terminator band order", () => {
       .filter((d) => !d.id.includes("/overlay-sun-time/"))
       .map((d) => d.order);
     // Each band's order (`BAND_ORDER_BASE + band`) is a computed expression
-    // the scan can't resolve, so it never contributes to `sunTimeOrders` —
+    // the scan can't resolve, so it never contributes to `sunTimeOrders`:
     // fall back to the same constants the block is reserved from. Both ends
     // matter: comparing only the lowest order would stay true even if
     // `BAND_ORDER_BASE` moved to 0, since the block's low end would still

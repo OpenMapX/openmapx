@@ -14,9 +14,9 @@ import { type GroundPackageError, routeIdFor, validateGroundStartPackage } from 
 /**
  * Replacing the route a session is following.
  *
- * One shape covers all three ways it happens — the user picks a captured
+ * One shape covers all three ways it happens (the user picks a captured
  * alternative, adds a stop and gets a freshly planned route, or a reroute
- * returns one — because they differ only in where the route came from, and
+ * returns one) because they differ only in where the route came from, and
  * treating them differently is how one of them ends up resetting less than it
  * should.
  *

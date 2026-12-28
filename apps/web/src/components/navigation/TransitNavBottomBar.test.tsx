@@ -21,7 +21,7 @@ describe("transitRemainingSeconds", () => {
     const fiveMinBefore = transitRemainingSeconds(arrivalMs, arrivalMs - 5 * 60_000);
     expect(tenMinBefore).toBe(600);
     expect(fiveMinBefore).toBe(300);
-    // Progressing (later `now`) yields a smaller remaining — i.e. it counts down.
+    // Progressing (later `now`) yields a smaller remaining: i.e. it counts down.
     expect(fiveMinBefore < tenMinBefore).toBe(true);
   });
 

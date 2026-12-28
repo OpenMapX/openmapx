@@ -227,7 +227,7 @@ function rentalRequestFor(
 /**
  * Keep only the fan-out results that actually returned data, for building
  * attribution lists. Providers are queried broadly (by prefix/coverage), so the
- * raw result set includes providers that matched the area but returned nothing —
+ * raw result set includes providers that matched the area but returned nothing:
  * e.g. the per-operator dynamic-registry providers that don't serve the place.
  * Crediting those would attribute data they never contributed.
  */
@@ -443,7 +443,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * Provider ids whose backing data source the operator's data-use policy
    * disallows. A transit provider's `id` (e.g. `db`, `dyn:at/oebb…`) is not its
    * manifest `sourceId`, and transit result items carry `provider` (the prefix),
-   * not a `source` the per-item response filter could strip — so we map gated
+   * not a `source` the per-item response filter could strip, so we map gated
    * sources to the providers their integration registered and skip those in
    * dispatch, falling back to the next provider.
    *
@@ -451,7 +451,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * is disallowed. For single-source transit integrations that equals full
    * gating; it additionally covers the dynamic registry, whose grey-area
    * `regional-operators` source backs every provider it registers while its other
-   * sources (the JSDelivr/GitHub catalog fetch) stay allowed — without this an
+   * sources (the JSDelivr/GitHub catalog fetch) stay allowed, without this an
    * operator who disables grey-area sources would keep querying those operators,
    * contrary to the toggle's stated effect. Where no allowed provider covers the
    * region the result is empty, the intended effect of the policy. Returns an
@@ -489,7 +489,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * Walk the providers in served order and return the first one that both
    * matches the id's prefix AND is currently healthy. When the first match
    * is in cooldown but another provider shares the same prefix, we fall
-   * through to it — today most
+   * through to it: today most
    * prefixes are unique to a single provider so the fallback is rare, but
    * the iteration costs nothing and keeps the contract correct as new
    * providers come online.

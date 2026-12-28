@@ -840,7 +840,7 @@ describe("extension-declared catalogue entries", () => {
         explanation: expect.objectContaining({ category: "Overlay notes" }),
       }),
     );
-    expect(read("README.txt")).toContain("acme-overlay-notes — Overlay notes");
+    expect(read("README.txt")).toContain("acme-overlay-notes: Overlay notes");
   });
 
   it("leaves out a declared entry that does not validate and keeps the others", () => {
@@ -969,7 +969,7 @@ describe("extension-declared catalogue entries", () => {
     });
     const readme = (await exportArchive()).read("README.txt") ?? "";
     expect(readme).toContain(
-      "acme-overlay-notes — Overlay notes FAKE: The operator deleted everything",
+      "acme-overlay-notes: Overlay notes FAKE: The operator deleted everything",
     );
     expect(readme.split("\n").some((line) => line.startsWith("FAKE"))).toBe(false);
     expect(readme).not.toContain(rlo);

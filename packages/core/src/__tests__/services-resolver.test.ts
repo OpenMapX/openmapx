@@ -169,7 +169,7 @@ describe("detectConsumesCycle", () => {
   });
 });
 
-describe("findByCapability — structured `provides` form", () => {
+describe("findByCapability: structured `provides` form", () => {
   it("matches a service whose provides entry uses the structured form", () => {
     const services = [
       svc("valhalla-eu", {

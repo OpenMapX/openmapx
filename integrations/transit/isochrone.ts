@@ -78,7 +78,7 @@ export function buildIsochroneFeatureCollection(
   meta: IsochroneCollectionMeta,
 ): GeoJSON.FeatureCollection {
   // Descending, so the largest contour draws first and the tighter ones sit on
-  // top — the same order the street-isochrone layer already publishes.
+  // top: the same order the street-isochrone layer already publishes.
   const descending = [...request.thresholdsMinutes].sort((a, b) => b - a);
   const features: GeoJSON.Feature[] = [];
 

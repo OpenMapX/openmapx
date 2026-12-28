@@ -1,6 +1,6 @@
 /**
  * Raw API response types for RIS::Stations v1.29.
- * Internal only — never exported from the package.
+ * Internal only, never exported from the package.
  */
 
 export interface RisPosition {

@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 
 /** How long a finger has to rest on the map before it counts as a long-press. */
 export const LONG_PRESS_MS = 500;
-/** How far it may wander meanwhile — farther is a pan. */
+/** How far it may wander meanwhile: farther is a pan. */
 const LONG_PRESS_TOLERANCE_PX = 10;
 /** A click this soon after a touch came from that touch, whatever the browser reports. */
 const TOUCH_CLICK_WINDOW_MS = 1000;
@@ -54,7 +54,7 @@ export function resetMapTouchForTests(): void {
 
 /**
  * Whether this click is the one some browsers (iOS Safari among them) still
- * fire when the finger of a long-press lifts — however long it was held, as
+ * fire when the finger of a long-press lifts: however long it was held, as
  * the window opens at the lift. Consumes it, so a later click goes through.
  * A new touch closes the window: its click is a tap of its own.
  */

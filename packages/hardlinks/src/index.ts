@@ -1,6 +1,6 @@
 // Shared hardlink planner used by the CLI (`openmapx data link` on the host)
 // and the data-manager service (`POST /link` inside the container). Both
-// places apply the same plan to the same on-disk tree — keeping the logic in
+// places apply the same plan to the same on-disk tree, keeping the logic in
 // one module avoids silent drift.
 //
 // The key correctness property is prune safety: consumer mounts are often
@@ -84,7 +84,7 @@ export interface ApplyHardlinkResult {
  * The compose renderer emits plan paths relative to the compose project
  * directory (e.g. `data/osm`, `data/motis/osm-pbf`). Both the CLI's host data
  * root (`infra/docker/data/`) and the data-manager's container data root
- * (`/data`) already represent the `data/` segment — strip the leading prefix
+ * (`/data`) already represent the `data/` segment: strip the leading prefix
  * so `data/osm` applied against `rootDir=/data` resolves to `/data/osm`, not
  * `/data/data/osm`.
  */
@@ -139,12 +139,12 @@ function assertSourceTargetDisjoint(source: string, target: string): void {
   const targetWithSep = target.endsWith(sep) ? target : target + sep;
   if (target.startsWith(sourceWithSep)) {
     throw new Error(
-      `hardlink target "${target}" is nested inside source "${source}" — refusing to link a tree under itself`,
+      `hardlink target "${target}" is nested inside source "${source}": refusing to link a tree under itself`,
     );
   }
   if (source.startsWith(targetWithSep)) {
     throw new Error(
-      `hardlink source "${source}" is nested inside target "${target}" — refusing to link a tree under itself`,
+      `hardlink source "${source}" is nested inside target "${target}": refusing to link a tree under itself`,
     );
   }
 }
@@ -559,7 +559,7 @@ export function applyHardlinkPlan(
     const sentinelPath = sentinelPathFor(rootAbs, sentinelDir, entry);
 
     if (!existsSync(source) || !statSync(source).isDirectory()) {
-      // Producer disappeared — drop everything we previously linked, but leave
+      // Producer disappeared: drop everything we previously linked, but leave
       // any container-written artifacts alone.
       if (prune) {
         const old = readSentinel(sentinelPath);

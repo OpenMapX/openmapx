@@ -7,7 +7,7 @@ export type MarkerStatus = "loading" | "empty" | "zoom" | "partial" | "unavailab
 export const useNauticalStore = createOverlayStore({
   overlayId: "nautical",
   extra: {
-    /** Master sub-layer toggles — independent within the nautical overlay. */
+    /** Master sub-layer toggles: independent within the nautical overlay. */
     showSeamarks: true,
     showDepth: false,
     showNoaaCharts: false,

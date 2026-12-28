@@ -71,7 +71,7 @@ export function LegendHost() {
   const travelTimeActive = useTravelTimeStore((s) => s.isActive);
 
   // Overlay legends are map-browsing chrome. They stay one tap away via the
-  // toggle, but default to hidden while the map isn't the user's focus — during
+  // toggle, but default to hidden while the map isn't the user's focus: during
   // navigation, or with a sidebar/detail panel (directions, place card, or the
   // mobile bottom sheet) expanded over it.
   const panelExpanded = (activeSidebarId !== null || activeDetailId !== null) && !collapsed;
@@ -79,7 +79,7 @@ export function LegendHost() {
 
   // null = follow the context default; true/false = the user's explicit choice.
   // Reset it whenever the context (guarded ↔ free) flips so each session starts
-  // from its sensible default — React's store-the-previous-render-value pattern,
+  // from its sensible default: React's store-the-previous-render-value pattern,
   // which resets during render without an effect.
   const [override, setOverride] = useState<boolean | null>(null);
   const [prevGuardActive, setPrevGuardActive] = useState(guardActive);
@@ -98,7 +98,7 @@ export function LegendHost() {
   });
 
   // Follow the bottom-anchored mobile sheet so the stack sits above it, never
-  // behind it — same follow logic MapControls uses. Browsing panels and the
+  // behind it: same follow logic MapControls uses. Browsing panels and the
   // navigation swipe sheet all register their live height in the same registry,
   // so there is no per-context clearance to keep in sync. 0 on desktop.
   const vh = useWindowHeight();
@@ -216,13 +216,13 @@ export function LegendHost() {
             onClick={() => setOverride(true)}
             aria-label={t("showLegend")}
             sx={{
-              // Square tab flush with the bottom edge, rounded top — mirrors the
+              // Square tab flush with the bottom edge, rounded top: mirrors the
               // sidebar collapse toggle's flush-tab treatment.
               bgcolor: "background.paper",
               boxShadow: "0 -2px 8px var(--omx-shadow-soft)",
               width: LEGEND_TOGGLE_WIDTH,
               borderRadius: `${RADIUS.card} ${RADIUS.card} 0 0`,
-              // Re-assert bgcolor on hover — MUI's IconButton default hover sets a
+              // Re-assert bgcolor on hover: MUI's IconButton default hover sets a
               // translucent backgroundColor that otherwise makes the tab see-through.
               "&:hover": { bgcolor: "background.paper", filter: "brightness(0.92)" },
             }}

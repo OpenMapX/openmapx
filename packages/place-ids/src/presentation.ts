@@ -1,5 +1,5 @@
 /**
- * Registry of per-scheme display concerns — labels and URL builders used
+ * Registry of per-scheme display concerns: labels and URL builders used
  * to render `Place.ids` entries to the user. Integrations register the
  * schemes they produce so adding a new scheme doesn't require editing any
  * central file.
@@ -42,7 +42,7 @@ export interface IdSchemeView {
 const registry = new Map<string, IdSchemeView>();
 
 /**
- * Register or overwrite the view for a scheme. Idempotent — calling twice
+ * Register or overwrite the view for a scheme. Idempotent: calling twice
  * with the same scheme replaces the previous entry (so integrations can
  * re-register on hot reload).
  */

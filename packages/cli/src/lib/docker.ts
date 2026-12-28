@@ -43,7 +43,7 @@ export async function dockerCompose(
 
 /**
  * Run a one-off `docker run` (not `docker compose run`). Used for ephemeral
- * helper containers — e.g. the deep-probe curl container — that attach to an
+ * helper containers (e.g. the deep-probe curl container) that attach to an
  * existing compose network via `--network`, a flag `docker compose run` does
  * not accept. It never pulls: the caller makes the image present first.
  */

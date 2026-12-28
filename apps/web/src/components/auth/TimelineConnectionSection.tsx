@@ -513,7 +513,13 @@ export const TimelineConnectionSection = forwardRef<
         title={t("disconnectTitle")}
         message={
           <>
-            {current?.displayName} — {t("disconnectKeepsHistory")}
+            {current?.displayName && (
+              <>
+                {current.displayName}
+                <br />
+              </>
+            )}
+            {t("disconnectKeepsHistory")}
           </>
         }
         confirmLabel={t("confirmDisconnect")}

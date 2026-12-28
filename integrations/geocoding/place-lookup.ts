@@ -52,7 +52,7 @@ function normalizeIdValue(s: string | undefined): string {
 
 /**
  * Corporate suffixes and country-of-incorporation suffixes that carry no
- * identity signal — stripped before token comparison so "Shell" matches
+ * identity signal: stripped before token comparison so "Shell" matches
  * "Shell Deutschland Oil GmbH" and "Dott" matches "Dott Pay AB".
  */
 const NAME_FILLER_TOKENS = new Set([
@@ -107,8 +107,8 @@ function nameMatchesEitherWay(a: string, b: string): boolean {
 
 /**
  * Decide whether an OSM element belongs to the data-source item we resolved
- * from. Match is intentionally loose — any single hit on ref/operator/network/
- * brand accepts the candidate — but constrained enough to stop a Dott
+ * from. Match is intentionally loose (any single hit on ref/operator/network/
+ * brand accepts the candidate) but constrained enough to stop a Dott
  * station from snapping to an optician kiosk that happens to be tagged
  * `amenity=bicycle_rental`. For name fields, the shorter side's tokens must
  * all appear in the longer side (case-insensitive, common corp suffixes
@@ -146,7 +146,7 @@ function buildIds(result: NominatimDetailResult, requestId: string): PlaceIds {
   const ids: PlaceIds = result.interpolated
     ? { coordinate: coordinateId([Number(result.lon), Number(result.lat)]) }
     : { osm: osmRef };
-  // Carry any non-OSM scheme from the request forward — e.g. a `dataSource:`
+  // Carry any non-OSM scheme from the request forward: e.g. a `dataSource:`
   // item that maps to an OSM node still needs its original identity for
   // client-side dispatch (filter lookup, reviews, saved-places, etc.).
   const parsed = parseId(requestId);
@@ -226,14 +226,14 @@ interface NominatimDetailResult {
   name?: string;
   address: NominatimAddress;
   extratags?: Record<string, string | undefined>;
-  /** Returned when `namedetails=1` — contains `iata`, `icao`, `ref`, `name:*` localisations. */
+  /** Returned when `namedetails=1`: contains `iata`, `icao`, `ref`, `name:*` localisations. */
   namedetails?: Record<string, string | undefined>;
 }
 
 /**
  * Keys from Nominatim's `namedetails` block that knowledge / matching layers
  * downstream may want as raw OSM tags. We deliberately exclude `name` and
- * `name:*` localisation variants — those are display-only and would clutter
+ * `name:*` localisation variants: those are display-only and would clutter
  * the OSM-tag panel without adding matching value.
  */
 const NAMEDETAILS_TAG_ALLOWLIST = new Set([
@@ -318,14 +318,14 @@ function toPlace(
   }
 
   // The primary classification tag (e.g. `aeroway=aerodrome`, `amenity=restaurant`)
-  // is not in Nominatim's `extratags` — it lives in `category`/`class` + `type`.
+  // is not in Nominatim's `extratags`: it lives in `category`/`class` + `type`.
   // Without this, downstream knowledge providers can't gate on OSM tags.
   const osmClass = r.category ?? r.class;
   if (osmClass && r.type && !osmTags[osmClass]) {
     osmTags[osmClass] = r.type;
   }
 
-  // Merge curated keys from `namedetails` — gives us IATA/ICAO/ref codes that
+  // Merge curated keys from `namedetails`: gives us IATA/ICAO/ref codes that
   // OSM stores under `name*` tags rather than `extratags`.
   if (r.namedetails) {
     for (const [k, v] of Object.entries(r.namedetails)) {
@@ -552,7 +552,7 @@ const MAX_DISTANCE_M = 500;
 const cityNameCache = new Map<string, { city: string | null; expiresAt: number }>();
 const CITY_NAME_TTL_MS = 3_600_000; // 1h
 
-// The country is cached per 0.01° cell (about 1.1 km north–south) for 24h. A
+// The country is cached per 0.01° cell (about 1.1 km north-south) for 24h. A
 // whole-degree cell merged towns on both sides of a border (Aachen and
 // Maastricht share one). The entry bound keeps memory fixed while the finer
 // cell lowers the hit rate.
@@ -780,7 +780,7 @@ async function nearby(lat: number, lng: number, filters: OsmFilter[], lang?: str
  * whatever element is geometrically closest regardless of type.
  *
  * When `identity` is provided, candidates must match at least one identity
- * field (ref, operator, network, brand — case-insensitive). This stops a Dott
+ * field (ref, operator, network, brand: case-insensitive). This stops a Dott
  * bike station from snapping to a co-located optician kiosk whose OSM node
  * happens to carry `amenity=bicycle_rental`. Without an identity hint, the
  * closest matching feature is selected.
@@ -862,7 +862,7 @@ function overpassElementToPlace(
   const components = addressComponentsFromOsmTags(tags);
   const city = components.city ?? components.town;
   const countryCode = components.country_code;
-  // Address from structured addr:* tags only — don't fall back to the element name
+  // Address from structured addr:* tags only. Don't fall back to the element name
   // because data source items use selectedPlace.name for identity already.
   const hasPremises = Boolean(
     components.road || components.place || components.house || components.full,

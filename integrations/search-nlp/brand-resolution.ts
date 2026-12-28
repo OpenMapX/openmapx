@@ -6,7 +6,7 @@ import type { OverpassFilter } from "@openmapx/core";
  *
  * Only an exact, unambiguous catalog hit substitutes. A fuzzy match across 26k
  * brands would confidently rewrite "Star" into the wrong chain, and a wrong QID
- * returns zero results rather than approximately-right ones — strictly worse
+ * returns zero results rather than approximately-right ones: strictly worse
  * than leaving the name predicate the model produced.
  */
 export function resolveBrandPredicates(

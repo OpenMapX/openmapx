@@ -30,7 +30,7 @@ import { requiresChangeNotice } from "../utils/changeNotice";
  * Build an HTML attribution string for a single data source.
  *
  * If `ds.attribution` is set (custom HTML from the integration manifest),
- * returns it sanitized through the allowlist sanitizer — manifests may
+ * returns it sanitized through the allowlist sanitizer: manifests may
  * embed publisher links, but community-installed extensions feed the same
  * field, so it is never trusted verbatim.
  * Otherwise generates `<a href="{url}">{name}</a> (<a href="{licenseUrl}">{license}</a>)`
@@ -102,7 +102,7 @@ export function buildLicensingHtml(
         part.licenses && part.licenses.length > 1
           ? ` [${part.licenses.map((atom) => link(atom.label, atom.url)).join(", ")}]`
           : "";
-      return `${parts.length > 1 ? `${escapeHtml(part.subject)}: ` : ""}${label}${atoms}${part.notice ? ` — ${escapeHtml(part.notice)}` : ""}${part.conditions?.length ? ` — ${part.conditions.map(escapeHtml).join("; ")}` : ""}`;
+      return `${parts.length > 1 ? `${escapeHtml(part.subject)}: ` : ""}${label}${atoms}${part.notice ? ` | ${escapeHtml(part.notice)}` : ""}${part.conditions?.length ? ` | ${part.conditions.map(escapeHtml).join("; ")}` : ""}`;
     })
     .join("; ");
 }
@@ -217,7 +217,7 @@ function localizedPresentation(
   }
   const licensing =
     attribution.licensing === undefined ? undefined : parseLicensing(attribution.licensing);
-  const noted = (html: string) => (html && modified ? `${html} — ${modified}` : html);
+  const noted = (html: string) => (html && modified ? `${html} (${modified})` : html);
   // A credit shown beside the data may carry its source's own logo; a credit
   // kept in the details names none.
   const sourceLogo: AttributionLogoRef = `source:${attribution.sourceId}`;

@@ -75,7 +75,7 @@ export interface NavCameraFrameState {
   // stepping it. null = "take whatever the map currently shows".
   displayedPadding: ResolvedPadding | null;
   // Where that ease is heading. Resolving it measures the map container, and a
-  // frame has already written the puck's transform by then — reading layout
+  // frame has already written the puck's transform by then: reading layout
   // there would force a reflow every frame. So it is cached until one of its
   // inputs announces a change; null = "recompute on the next frame".
   paddingTarget: ResolvedPadding | null;

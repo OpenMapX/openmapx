@@ -39,7 +39,7 @@ function effectiveAvoid(mode: TravelMode, avoidHighways: boolean, avoidTolls: bo
 /**
  * The single source of truth for the directions query key. Any component that
  * reads the directions cache (the panel's mode-chip time preview, the map
- * RouteLayer) MUST build its key with this so the keys can never drift apart —
+ * RouteLayer) MUST build its key with this so the keys can never drift apart:
  * a mismatch silently splits the cache and makes the map and panel disagree.
  */
 export function directionsQueryKey({

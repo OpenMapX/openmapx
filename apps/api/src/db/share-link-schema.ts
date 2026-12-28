@@ -16,7 +16,7 @@ import { user } from "./auth-schema";
  * A revocable public share link for a saved list or a route, or an invitation
  * that gives one account access to a list and is deleted when it is accepted.
  *
- * The raw token (returned once at mint/rotate) is never stored — only its
+ * The raw token (returned once at mint/rotate) is never stored, only its
  * SHA-256. Revocation is a hard DELETE: a missing row is indistinguishable
  * from a never-existing one, and there is nothing to re-enable because the
  * token cannot be shown again.
@@ -30,7 +30,7 @@ export const shareLink = pgTable(
     tokenHash: text("token_hash").notNull().unique("share_link_token_hash_key"),
     targetType: text("target_type").notNull(), // "list" | "route"
     /**
-     * saved_list.id for list shares (every mode — for a snapshot only to group
+     * saved_list.id for list shares (every mode: for a snapshot only to group
      * it for its owner, resolving never reads it); null for routes. Deliberately no
      * FK: a deleted list makes a live share resolve 404 while a snapshot
      * share keeps serving its frozen payload.

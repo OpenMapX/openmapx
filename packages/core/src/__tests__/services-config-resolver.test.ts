@@ -39,7 +39,7 @@ describe("configSchemaKeys", () => {
     expect(configSchemaKeys({ foo: { default: "x" }, bar: {} })).toEqual([]);
   });
 
-  it("skips `x-openmapx-secret` fields — secrets are delivered as files, never via the env map", () => {
+  it("skips `x-openmapx-secret` fields: secrets are delivered as files, never via the env map", () => {
     const result = configSchemaKeys({
       properties: {
         rate_limit: { type: "number", default: 120 },

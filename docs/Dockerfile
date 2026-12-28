@@ -1,6 +1,6 @@
 # Build the OpenMapX documentation (Docusaurus) and serve it from nginx.
 #
-# The build context is `docs/` only — this package is a self-contained pnpm
+# The build context is `docs/` only: this package is a self-contained pnpm
 # workspace (its own pnpm-workspace.yaml + pnpm-lock.yaml), fully decoupled from
 # the monorepo workspace and the app build.
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build

@@ -269,7 +269,7 @@ timetable:
 
   it("falls back to the default URL when the env var is set but empty", async () => {
     // Compose injects `${OPENMAPX_TRANSITOUS_FEED_PROXY_URL:-}` as "" when the
-    // operator hasn't set it — that empty string must NOT become the rewrite
+    // operator hasn't set it: that empty string must NOT become the rewrite
     // target (which would yield a broken "/feed/de-bvg-0").
     process.env.OPENMAPX_TRANSITOUS_FEED_PROXY_URL = "";
     const fx = setupCatalog(TEMPLATE_WITH_RT);

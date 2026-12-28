@@ -31,7 +31,7 @@ function parseSubject(query: Record<string, string>): ReviewSubject | null {
 }
 
 export function setup(ctx: HostIntegrationContext): void {
-  /** GET /reviews — list reviews for a subject (Redis-cached). */
+  /** GET /reviews: list reviews for a subject (Redis-cached). */
   ctx.registerRoute("GET", "/reviews", async (req, reply) => {
     const subject = parseSubject(scalarQueries(req.query));
     if (!subject) {
@@ -54,7 +54,7 @@ export function setup(ctx: HostIntegrationContext): void {
     }
   });
 
-  /** GET /aggregate — stars + counts for a subject (Redis-cached). */
+  /** GET /aggregate: stars + counts for a subject (Redis-cached). */
   ctx.registerRoute("GET", "/aggregate", async (req, reply) => {
     const subject = parseSubject(scalarQueries(req.query));
     if (!subject) {
@@ -77,7 +77,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   /**
-   * POST /submit — accepts a pre-signed JWT and forwards it to the upstream provider.
+   * POST /submit: accepts a pre-signed JWT and forwards it to the upstream provider.
    * Also accepts `invalidate: ReviewSubject` in the body so we can purge that subject's
    * cached reads on successful submission.
    *
@@ -129,7 +129,7 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   /**
-   * POST /image — accepts a base64 data URL. Ignore filenames from older
+   * POST /image: accepts a base64 data URL. Ignore filenames from older
    * clients so the public upload cannot disclose the user's local filename.
    * Response: { src, previewSrc? }. Only src belongs in the published review.
    *

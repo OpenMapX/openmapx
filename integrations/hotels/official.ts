@@ -14,7 +14,7 @@ export interface BookingDates {
 
 /**
  * Known booking-engine (IBE) hosts. A link to one already carries the property
- * id, so it's a precise official entry point — far better than the homepage.
+ * id, so it's a precise official entry point: far better than the homepage.
  * For engines whose date params we're confident about we append the stay;
  * others are passed through (their own date picker takes over). Best-effort,
  * same philosophy as the OTA builders.
@@ -42,7 +42,7 @@ const IBE_ENGINES: ReadonlyArray<{
     },
   },
   // Property-specific entry points passed through (date param names vary; do not
-  // invent them — issue caught in review). Still beats the marketing homepage.
+  // invent them: issue caught in review). Still beats the marketing homepage.
   { test: /(^|\.)mews\.com$/i },
   { test: /(^|\.)thebookingbutton\.com$/i },
   { test: /(^|\.)profitroom\.com$/i },
@@ -67,7 +67,7 @@ function buildIbeUrl(u: URL, dates: BookingDates): string | null {
   const engine = IBE_ENGINES.find((e) => e.test.test(u.hostname));
   if (!engine) return null;
   // A booking-engine link is only useful if it already carries a property
-  // identifier — a path or a query. Reject a bare engine host (e.g. a
+  // identifier: a path or a query. Reject a bare engine host (e.g. a
   // `<link rel="preconnect" href="https://be.synxis.com">` hint), which would
   // otherwise yield a property-less, wrongly-"dated" landing page, plus obvious
   // asset URLs (engines serve scripts/widgets from the same hosts).
@@ -122,7 +122,7 @@ function findReserveTarget(
 function extractReserveActionUrl(html: string, base: string, dates: BookingDates): string | null {
   // Scan <script type="application/ld+json"> blocks with indexOf rather than a
   // lazy-quantifier regex (`[\s\S]*?</script>`), which can backtrack badly on a
-  // hostile/un-closed block — this parses untrusted third-party HTML server-side.
+  // hostile/un-closed block: this parses untrusted third-party HTML server-side.
   let offset = 0;
   while (offset < html.length) {
     const open = html.indexOf("<script", offset);
@@ -171,7 +171,7 @@ export function extractOfficialBookingUrl(
 }
 
 /**
- * Fetch the hotel's homepage (SSRF-safe, per-hop public-IP check + byte cap —
+ * Fetch the hotel's homepage (SSRF-safe, per-hop public-IP check + byte cap:
  * mirrors integrations/restaurants/menu.ts fetchText) and extract an official
  * booking deep link. Null when the page has none; rejects when the page could
  * not be read, so that is never cached as "no booking link".

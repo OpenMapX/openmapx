@@ -242,7 +242,7 @@ function WaterConditions({ place }: { place: Place }) {
   const { data: marineData } = useMarineWeather(place.coordinates[1], place.coordinates[0]);
   return (
     <>
-      {/* Tides (expandable) — hidden when no tide station is within range. */}
+      {/* Tides (expandable): hidden when no tide station is within range. */}
       {tidesData && (
         <ExpandableSection
           icon={<WavesIcon />}
@@ -265,7 +265,7 @@ function WaterConditions({ place }: { place: Place }) {
         </ExpandableSection>
       )}
 
-      {/* Marine weather (expandable) — hidden for inland points (204). A boat,
+      {/* Marine weather (expandable): hidden for inland points (204). A boat,
         so it doesn't repeat the waves of the Tides row above it. */}
       {marineData && (
         <ExpandableSection
@@ -1071,7 +1071,7 @@ export function PlaceOverviewTab({
       {place.dataSourceDetail && (
         <DataSourceSections detail={place.dataSourceDetail} domain={place.primaryScheme} />
       )}
-      {/* Airport detail (runways, frequencies, navaids) — only present on aerodrome/heliport */}
+      {/* Airport detail (runways, frequencies, navaids), only present on aerodrome/heliport */}
       {place.airport && (
         <PlaceAirportInfo
           airport={place.airport}

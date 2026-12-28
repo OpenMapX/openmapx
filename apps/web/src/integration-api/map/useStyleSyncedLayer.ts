@@ -12,7 +12,7 @@ import { useSlottedLayersCleanup } from "./useSlottedLayersCleanup";
  * Shared "style-synced overlay layer" effect.
  *
  * Encapsulates the recurring pattern used by single-source/single-layer
- * overlays whose source cannot be declared as data — an attributed raster
+ * overlays whose source cannot be declared as data: an attributed raster
  * acquisition or a tile source the caller builds imperatively. Anything that can
  * be expressed as a descriptor belongs in `useMapLayerGroup` instead.
  *

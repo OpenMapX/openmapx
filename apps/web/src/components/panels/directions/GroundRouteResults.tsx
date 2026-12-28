@@ -270,7 +270,7 @@ function GroundRouteDetailsBody({
   const exportGpx = () => {
     const origin = waypoints[0]?.label || t("origin");
     const destination = waypoints.at(-1)?.label || t("destination");
-    const name = `${origin} – ${destination}`;
+    const name = `${origin} → ${destination}`;
     const gpx = routeToGpx(
       { ...route, contributors: route.contributors ?? attributions },
       {

@@ -25,7 +25,7 @@ export class MissingGeneratedProjectError extends Error {}
 function readText(path: string): string {
   if (!existsSync(path)) {
     throw new MissingGeneratedProjectError(
-      `${path} does not exist — run \`pnpm mobile:prebuild\` first`,
+      `${path} does not exist. Run \`pnpm mobile:prebuild\` first`,
     );
   }
   return readFileSync(path, "utf8");
@@ -35,7 +35,7 @@ function readText(path: string): string {
 export function iosAppDirectory(mobileRoot: string): string {
   const iosRoot = join(mobileRoot, "ios");
   if (!existsSync(iosRoot)) {
-    throw new MissingGeneratedProjectError("apps/mobile/ios does not exist — run a prebuild first");
+    throw new MissingGeneratedProjectError("apps/mobile/ios does not exist. Run a prebuild first");
   }
   const candidates = readdirSync(iosRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.endsWith(".xcodeproj"))

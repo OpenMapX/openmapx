@@ -5,7 +5,7 @@ const toDeg = (r: number) => (r * 180) / Math.PI;
 
 /**
  * Great-circle (orthodrome) interpolation between two `[lng, lat]` points,
- * returning `steps + 1` points along the shortest path — the curved flight
+ * returning `steps + 1` points along the shortest path: the curved flight
  * line shown on the map.
  *
  * Longitudes are "unwrapped" (allowed to run past ±180) so a path crossing the
@@ -57,7 +57,7 @@ const GROUND_BUFFER_MIN = 45;
 
 /**
  * Rough in-air flight-time estimate (minutes) from great-circle distance in km.
- * Deliberately approximate — actual times depend on routing, winds and stops.
+ * Deliberately approximate: actual times depend on routing, winds and stops.
  */
 export function estimateFlightMinutes(distanceKm: number): number {
   return Math.round((distanceKm / CRUISE_KMH) * 60 + GROUND_BUFFER_MIN);

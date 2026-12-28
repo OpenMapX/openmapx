@@ -9,7 +9,7 @@ const CODE = "c".repeat(43);
 /** A deterministic stand-in for the platform CSPRNG. */
 const randomBytes = (length: number) => (length === 32 ? VERIFIER : STATE);
 /**
- * A stand-in digest that does not embed its input — otherwise the assertion
+ * A stand-in digest that does not embed its input, otherwise the assertion
  * that the verifier never reaches the URL would pass or fail on the fake.
  */
 const sha256 = async (input: string) => `d${input.length}${"h".repeat(42)}`;
@@ -54,7 +54,7 @@ describe("SystemAuthSession.open", () => {
     expect(first.redirect).toBe("https://openmapx.com/mobile-auth/callback");
   });
 
-  it("sends the challenge, state and purpose — and nothing else", async () => {
+  it("sends the challenge, state and purpose, and nothing else", async () => {
     const { session, opened } = harness(async () => successCallback());
 
     await session.open("add-passkey");

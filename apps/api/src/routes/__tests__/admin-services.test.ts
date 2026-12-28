@@ -174,7 +174,7 @@ vi.mock("../../services/configuration-ownership-view.js", async (importActual) =
   }),
 }));
 
-// @openmapx/core/server — getProvidedCapabilityNames + serviceConfigEnvPrefix
+// @openmapx/core/server: getProvidedCapabilityNames + serviceConfigEnvPrefix
 vi.mock("@openmapx/core/server", async (original) => ({
   ...(await original<typeof import("@openmapx/core/server")>()),
   services: {

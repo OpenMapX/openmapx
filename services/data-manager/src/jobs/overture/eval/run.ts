@@ -116,7 +116,7 @@ function parseLabeledTsv(content: string): LabeledEntry[] {
   const idxIsMatch = header.indexOf("isMatch");
   if (idxOsmId < 0 || idxGersId < 0 || idxIsMatch < 0) {
     throw new Error(
-      "labeled TSV must have osmId, gersId, and isMatch columns — regenerate candidates.tsv first",
+      "labeled TSV must have osmId, gersId, and isMatch columns. Regenerate candidates.tsv first",
     );
   }
   const entries: LabeledEntry[] = [];
@@ -235,7 +235,7 @@ const { values } = parseArgs({
 
 (async () => {
   if (!values.labeled) {
-    console.log("No --labeled file provided — generating candidates.tsv for human labeling...");
+    console.log("No --labeled file provided. Generating candidates.tsv for human labeling...");
 
     const [overtureRows, osmRows] = await Promise.all([loadOverturePlaces(), loadOsmPois()]);
     console.log(

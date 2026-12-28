@@ -182,7 +182,7 @@ function encodedSecretPattern(value: string): RegExp {
 
 /**
  * Build a redactor that blanks every resolved secret value, including the
- * encodings produced by URL serialization, wherever it occurs in a string —
+ * encodings produced by URL serialization, wherever it occurs in a string:
  * query value, path segment, or URL userinfo alike. Matching on the value
  * rather than on a parameter name is what makes this robust: a manifest can
  * put its credential anywhere (`?appid=<key>`,
@@ -247,7 +247,7 @@ function describeCheck(
   const { name } = toIntegrationMeta(integration);
   return {
     id: suffix ? `${integration.id}:${suffix}` : integration.id,
-    name: hc.name ? `${name} — ${hc.name}` : name,
+    name: hc.name ? `${name}: ${hc.name}` : name,
     category:
       hc.category ??
       ((integration.manifest as Record<string, unknown>).category as string) ??
@@ -294,7 +294,7 @@ async function executeSingleHealthCheck(
     };
   }
 
-  // Custom health check (registered via ctx.registerHealthCheck) — only for primary
+  // Custom health check (registered via ctx.registerHealthCheck), only for primary
   if (!suffix && integration.customHealthCheck) {
     if (providerPolicyInstalled() && !customCheckStaysLocal(integration)) return null;
     const start = Date.now();
@@ -420,14 +420,14 @@ async function executeSingleHealthCheck(
 
   // URL template interpolation (fall back to static url if template produces a broken URL).
   // Three placeholder syntaxes:
-  //   - `${configKey}` — resolves against the integration's resolved config
+  //   - `${configKey}`: resolves against the integration's resolved config
   //     (same source used at request time).
-  //   - `${service:id}` — resolves to the URL of a self-hosted service in the
+  //   - `${service:id}`: resolves to the URL of a self-hosted service in the
   //     registry. When the service isn't enabled, the probe is marked
   //     "unconfigured" rather than falling through to the static `url` (which
   //     is typically the public-fallback endpoint a self-hosted operator
   //     doesn't actually use).
-  //   - `${endpoint:id}` — resolves to the instance of a platform backend its
+  //   - `${endpoint:id}`: resolves to the instance of a platform backend its
   //     clients query: the self-hosted service, the operator's URL or the
   //     public default (`resolvePlatformEndpoint`).
   let checkUrl: string;
@@ -599,7 +599,7 @@ async function executeSingleHealthCheck(
   );
 
   // Interpolate `${configKey}`, `${service:id}` and `${endpoint:id}`
-  // placeholders in headers (same resolution rules as urlTemplate — resolved
+  // placeholders in headers (same resolution rules as urlTemplate: resolved
   // config, service registry or platform endpoint, not raw process.env).
   const rawHeaders = (hc.headers as Record<string, string>) ?? {};
   const interpolatedHeaders: Record<string, string> = {};
@@ -1022,7 +1022,7 @@ export async function executeAllIntegrationHealthChecks(
             largestIntervalMs = subIntervalMs;
           }
         }
-        const aggregate = aggregateHealth(integration.id, allSubResults);
+        const aggregate = aggregateHealth(integration, allSubResults);
         const undecided = !aggregate || aggregate.status === "unconfigured";
         if (undecided && hasUnprobedChecks(integration)) {
           // What is not probed may well work without what is not configured.
@@ -1049,14 +1049,19 @@ export async function executeAllIntegrationHealthChecks(
  * lookup by bare integration id; the per-integration GET endpoint still
  * returns the raw array.
  */
-function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): ServiceStatus | null {
+function aggregateHealth(
+  integration: LoadedIntegration,
+  subResults: ServiceStatus[],
+): ServiceStatus | null {
   if (subResults.length === 0) return null;
+  const integrationId = integration.id;
+  const { name } = toIntegrationMeta(integration);
   const anyDown = subResults.find((r) => r.status === "down");
   const anyUp = subResults.find((r) => r.status === "up");
   if (anyDown) {
     return {
       id: integrationId,
-      name: anyDown.name.split(" — ")[0] ?? anyDown.name,
+      name,
       category: anyDown.category,
       url: "",
       status: "down",
@@ -1066,7 +1071,7 @@ function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): Se
   if (anyUp) {
     return {
       id: integrationId,
-      name: anyUp.name.split(" — ")[0] ?? anyUp.name,
+      name,
       category: anyUp.category,
       url: "",
       status: "up",
@@ -1078,7 +1083,7 @@ function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): Se
   if (!first) return null;
   return {
     id: integrationId,
-    name: first.name.split(" — ")[0] ?? first.name,
+    name,
     category: first.category,
     url: "",
     status: "unconfigured",

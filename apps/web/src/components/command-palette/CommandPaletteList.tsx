@@ -47,7 +47,7 @@ export function buildDefaultCommandRows(commands: Command[], opts: BuildOptions)
 }
 
 interface Props {
-  /** Default (grouped) rows when no query — pre-built by the parent so the
+  /** Default (grouped) rows when no query: pre-built by the parent so the
    * palette and the list share a single source of truth for keyboard nav. */
   defaultRows: Command[];
   selectedId: string | null;

@@ -25,7 +25,7 @@ describe("resolveBrandPredicates", () => {
   });
 
   it("replaces a name predicate naming a catalogued chain with its QID", () => {
-    // "Lidl" has one exact-name catalog entry (Q151954); "Aldi" has none — the
+    // "Lidl" has one exact-name catalog entry (Q151954); "Aldi" has none: the
     // catalog splits it into "Aldi Nord"/"Aldi Süd" (matchedOn "alias"), so it
     // doesn't exercise the exact-name path this test targets.
     const filter = {
@@ -53,21 +53,21 @@ describe("resolveBrandPredicates", () => {
   });
 
   it("leaves an alias-only match untouched", () => {
-    // "Aldi" is an exact alias of both "Aldi Nord" and "Aldi Süd" — the catalog
+    // "Aldi" is an exact alias of both "Aldi Nord" and "Aldi Süd": the catalog
     // has no brand literally named "Aldi", so suggestBrands ranks the top hit
     // matchedOn "alias" (its winning candidate is the alias "Aldi", not the
     // entry's own display name "Aldi Nord"/"Aldi Süd"). Guard 2 (exact string
     // equality against `top.name`) already rejects this on its own, since
-    // "Aldi" !== "Aldi Nord". Given @openmapx/brands' matcher scoring — a
+    // "Aldi" !== "Aldi Nord". Given @openmapx/brands' matcher scoring: a
     // name-tier hit always outscores an alias-tier hit on the same entry when
     // both match the query equally well (see matcher.ts's 0.9x alias
-    // penalty) — `matchedOn === "name"` is implied whenever guard 2 passes,
+    // penalty): `matchedOn === "name"` is implied whenever guard 2 passes,
     // so this fixture cannot isolate guard 1's *alias-rejection* role from
     // guard 2. That role is genuinely redundant here. But guard 1 is not
     // redundant overall: on a zero-hit query, `top` is `undefined`, and
     // guard 1 (`top?.matchedOn !== "name"`) is what returns early before
     // guard 2 would dereference `top.name` and throw. Removing guard 1
-    // believing it only duplicates guard 2 would reintroduce that crash —
+    // believing it only duplicates guard 2 would reintroduce that crash:
     // see the "leaves an unrecognised brand name untouched" case above,
     // which is what actually exercises the zero-hit path.
     const filter = {
@@ -78,7 +78,7 @@ describe("resolveBrandPredicates", () => {
   });
 
   it("only substitutes on an exact catalog match, never a partial one", () => {
-    // "Li" is a genuine prefix of the cataloged "Lidl" — proves the resolver
+    // "Li" is a genuine prefix of the cataloged "Lidl": proves the resolver
     // does not rewrite a partial/prefix hit into the wrong (or a guessed) chain.
     const filter = {
       selectors: [{ tags: [{ key: "shop", op: "=" as const, value: "supermarket" }] }],

@@ -8,7 +8,7 @@
  * are checked too, because both stores reject on them and finding out at upload
  * wastes a capture session.
  *
- * It reads PNG headers directly rather than pulling in an image library — the
+ * It reads PNG headers directly rather than pulling in an image library: the
  * dimensions and colour type are in the first 26 bytes, and a release check
  * should not add a dependency.
  */

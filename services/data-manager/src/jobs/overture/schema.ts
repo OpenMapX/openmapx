@@ -26,7 +26,7 @@ export function assertValidOvertureSchema(name: string): void {
   if (ODBL_BLOCKED_SCHEMAS.has(name)) {
     throw new Error(
       `Schema "${name}" is an ODbL-licensed Overture theme (Buildings/Transportation/Divisions/Base). ` +
-        `The overture_places code path must not access it — CDLA↔ODbL isolation violation.`,
+        `The overture_places code path must not access it: CDLA↔ODbL isolation violation.`,
     );
   }
   if (!OVERTURE_SCHEMA_RE.test(name)) {

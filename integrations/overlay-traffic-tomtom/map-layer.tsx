@@ -18,7 +18,7 @@ export function TrafficLayer() {
   const { mapRef, mapReady, styleVersion } = map;
   const env = useEnv();
   // Declared in this integration's manifest (frontend.overlay.minZoom), the same
-  // gate the layer selector applies — below it MapLibre requests no tiles.
+  // gate the layer selector applies: below it MapLibre requests no tiles.
   const minZoom = useOverlayMinZoom("traffic");
   const showTraffic =
     useTrafficStore((s) => s.panelOpen && s.layerVisible) && Boolean(env.trafficTileUrlTemplate);

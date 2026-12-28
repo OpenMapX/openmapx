@@ -118,8 +118,8 @@ export async function cancelAndSettleRetainedTransitousScripts(
  *
  * Upstream Transitous is third-party Python. It used to execute inside this
  * service, which owns `/data`, and the database.
- * The pipeline now names a script and its validated arguments; the runner —
- * a separate container with no platform authority — decides the argv and runs
+ * The pipeline now names a script and its validated arguments; the runner
+ * (a separate container with no platform authority) decides the argv and runs
  * it. Nothing in a request can widen what executes.
  */
 

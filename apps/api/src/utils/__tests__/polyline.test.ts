@@ -23,7 +23,7 @@ describe("decodePolyline", () => {
   });
 
   it("produces more precise coordinates with precision 6 vs precision 5", () => {
-    // Encode the same string with both precisions — they should differ.
+    // Encode the same string with both precisions. They should differ.
     // Use "_p~iF~ps|U_ulLnnqC_mqNvxq`@": with precision=5 this gives real coords,
     // but with precision=6 the same bytes represent values divided by 1e6 instead of 1e5.
     const p5 = decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5);

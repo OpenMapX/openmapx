@@ -104,7 +104,7 @@ export function SearchBarTrailing({
         type="submit"
         size="small"
         aria-label={t("searchAriaLabel")}
-        // Don't let the button steal focus from the input — otherwise
+        // Don't let the button steal focus from the input, otherwise
         // the blur handler collapses the suggestions/AI card on click,
         // unlike pressing Enter (which keeps focus). The click still submits.
         onMouseDown={(e) => e.preventDefault()}
@@ -145,10 +145,10 @@ export function SearchBarTrailing({
               </IconButton>
             </Tooltip>
           )}
-          {/* Account avatar — inline in the search bar on mobile. The desktop
+          {/* Account avatar: inline in the search bar on mobile. The desktop
               equivalent is a separate floating control rendered by
               TopRightControls. Hidden when the search has expanded to
-              fullscreen — it's not relevant while the user is typing a query. */}
+              fullscreen: it's not relevant while the user is typing a query. */}
           <Box sx={{ display: { xs: "inline-flex", sm: "none" }, ml: 0.25, mr: 0.25 }}>
             <AccountAvatarButton size={32} onOpen={openMenu} openLabel={t("menuAriaLabel")} />
           </Box>

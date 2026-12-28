@@ -217,7 +217,7 @@ export function buildDocument(input: BuildDocumentInput): OpenApiDocument {
       title: "OpenMapX API",
       description:
         "Generated from the API's own route table and the integration route registry. " +
-        "Do not edit by hand — run `pnpm openapi:generate`.",
+        "Do not edit by hand: run `pnpm openapi:generate`.",
       version: "1.0.0",
     },
     tags: [...usedTags].sort().map((name) => ({

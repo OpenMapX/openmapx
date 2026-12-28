@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
  *
  * Each base path matches the OTA's authoritative Wikidata formatter URL (P1630),
  * confirmed 2026-05-31: Expedia `…/$1.Hotel-Information`, Booking `…/hotel/$1.html`,
- * Hotels.com `…/$1/` (trailing slash), Agoda `…/$1.html`, Trip.com — we use the
+ * Hotels.com `…/$1/` (trailing slash), Agoda `…/$1.html`, Trip.com. We use the
  * `hotels/detail?hotelid=$1` form Google links to (cleanly accepts date params)
  * over the formatter's SEO path. The date/occupancy query params are best-effort
  * for Expedia/Hotels.com/Agoda (their sites are CAPTCHA-walled to live checks);
@@ -47,7 +47,7 @@ export function buildExactDeepLink(
       if (q.checkIn) p.set("chkin", q.checkIn);
       if (q.checkOut) p.set("chkout", q.checkOut);
       p.set("rm1", `a${adults}`);
-      // P3898 formatter is `…/$1/` — the trailing slash matters for routing.
+      // P3898 formatter is `…/$1/`: the trailing slash matters for routing.
       return `https://www.hotels.com/${enc(id)}/?${p.toString()}`;
     }
     case "agoda": {
@@ -85,7 +85,7 @@ export interface ResolvedHotelId {
 /** Minimal cache surface this resolver needs (a CacheClient satisfies it). */
 export type IdResolverCache = Pick<CacheClient, "get" | "set" | "captureWriter">;
 
-/** Injected dependencies — real wiring supplies these in index.ts. */
+/** Injected dependencies: real wiring supplies these in index.ts. */
 export interface IdResolverDeps {
   /** Fetch a hotel's OTA ids from its Wikidata entity. Resolves to `null` on a
    *  transient failure so the resolver does not cache a false negative. */
@@ -129,7 +129,7 @@ async function wikidataIdsCached(
   if (cached != null) return cached;
   const writer = await captureCacheWriter(deps.cache);
   const ids = await deps.wikidata(q.wikidata);
-  // A transient fetch failure (null) is NOT cached — the next request retries,
+  // A transient fetch failure (null) is NOT cached: the next request retries,
   // rather than freezing a false "no ids" for ID_NEGATIVE_TTL.
   if (ids == null) return null;
   // An empty result (entity has no OTA claims yet) is cached only briefly, so a

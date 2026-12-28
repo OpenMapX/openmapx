@@ -39,7 +39,7 @@ export interface SecretFieldDescriptor {
 /**
  * Extract fields marked `x-openmapx-secret: true` from a configSchema. These
  * must be persisted through the credentials vault rather than the regular
- * config table — `validateConfigBody` rejects them when `rejectSecrets` is
+ * config table: `validateConfigBody` rejects them when `rejectSecrets` is
  * true.
  */
 export function getSecretFields(

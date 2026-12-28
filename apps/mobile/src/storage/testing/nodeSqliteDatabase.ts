@@ -5,7 +5,7 @@ import type { Database } from "../database";
  * A `Database` backed by Node's built-in SQLite, used only by tests.
  *
  * `expo-sqlite` ships no Node implementation, so the alternative would be a
- * hand-written mock — which cannot enforce a `CHECK` constraint, roll back a
+ * hand-written mock, which cannot enforce a `CHECK` constraint, roll back a
  * failed transaction, or reject a duplicate primary key. Those are precisely the
  * behaviours the storage tests exist to prove, so the tests run against a real
  * SQLite engine instead.

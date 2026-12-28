@@ -3,7 +3,7 @@
  * Everything that must be true before a release is built.
  *
  * Fail-closed on purpose. Each check here corresponds to a way a release goes
- * wrong that is cheap to catch now and expensive to catch later — a dirty
+ * wrong that is cheap to catch now and expensive to catch later: a dirty
  * worktree that makes the build unreproducible, a version code the store will
  * reject after the upload, a permission that arrived through a dependency.
  *

@@ -392,7 +392,7 @@ function getRoadInfo(meta: EventMeta): RoadInfo {
 }
 
 /**
- * True when both events name roads and share NONE — i.e. they are on different
+ * True when both events name roads and share NONE: i.e. they are on different
  * roads, so they must not merge even if co-located with a similar headline (an
  * interchange where two roads pass within the cluster radius). When either event
  * carries no road ref (e.g. NDW, which omits road names) there is no discriminator
@@ -564,7 +564,7 @@ function matchesPass1Candidate(
  * exact `id` matches, then clusters situations with the same classification,
  * validity, direction and effect rules whose geometries come within
  * {@link CLUSTER_METERS} (minimum vertex-to-segment distance, so a Point and a
- * LineString — or two overlapping lines — for the same incident match) and whose
+ * LineString (or two overlapping lines) for the same incident match) and whose
  * headlines are similar (so NDW and TomTom reporting the same accident become
  * one). Situations that name different roads never merge (see
  * {@link roadsConflictMeta}), so two incidents passing within the radius at an

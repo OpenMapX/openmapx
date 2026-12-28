@@ -99,7 +99,7 @@ describe("extractHosts (runtime hosts a file contacts)", () => {
 
   it("skips template-interpolated host prefixes", () => {
     // A deep-link URL builder like `https://www.x.${country}.com` captures a
-    // truncated "www.x" followed by `.$` — the script's guard must drop it.
+    // truncated "www.x" followed by `.$`: the script's guard must drop it.
     const interpolated = `https://www.x.\${country}.com/path`;
     const hosts = extractHosts(interpolated);
     expect(hosts.size).toBe(0);
@@ -124,7 +124,7 @@ describe("proxyAllows (image-proxy allowlist host/subdomain match)", () => {
     ["staticflickr.com", true],
     ["c.staticflickr.com", true],
     ["upload.wikimedia.org", true],
-    // Not a subdomain — a suffix collision must not match.
+    // Not a subdomain: a suffix collision must not match.
     ["evilstaticflickr.com", false],
     ["staticflickr.com.evil.com", false],
     ["unrelated.example.com", false],

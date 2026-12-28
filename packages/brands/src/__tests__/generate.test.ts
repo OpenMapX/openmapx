@@ -9,7 +9,7 @@ describe("buildArtifact", () => {
     expect(artifact.brands.length).toBeGreaterThan(20_000);
   });
 
-  it("is deterministic — two builds serialize identically", () => {
+  it("is deterministic: two builds serialize identically", () => {
     expect(JSON.stringify(buildArtifact())).toBe(JSON.stringify(buildArtifact()));
   });
 

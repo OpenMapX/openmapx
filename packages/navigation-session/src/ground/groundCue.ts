@@ -25,7 +25,7 @@ import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
  * app's audio module speaks each one only once.
  *
  * Localisation happens here, in TypeScript, against the same catalogs the web
- * app uses — not in Swift or Kotlin. Two implementations of the same sentence
+ * app uses, not in Swift or Kotlin. Two implementations of the same sentence
  * would drift, and only one of them would have a translator.
  */
 
@@ -45,7 +45,7 @@ export interface GroundCueEffect {
  * Builds the speak intent for one cue, or nothing when there is nothing to say.
  *
  * Returns the identifier even when speech is disabled, so the caller can still
- * record that the engine reached this cue — the ledger tracks *progression*,
+ * record that the engine reached this cue: the ledger tracks *progression*,
  * not audio, and a session with voice off must not re-announce everything the
  * moment the user turns it back on.
  */
@@ -59,8 +59,8 @@ export function groundCueEffect(
   if (!instruction) return null;
 
   // The formatter refuses text beyond its own bounds. Losing one cue to a
-  // malformed step is acceptable; losing the batch — and with it the user's
-  // committed progress — is not, so the refusal becomes silence here.
+  // malformed step is acceptable; losing the batch (and with it the user's
+  // committed progress) is not, so the refusal becomes silence here.
   let text: string;
   try {
     const reference = packageReference(session, cue);

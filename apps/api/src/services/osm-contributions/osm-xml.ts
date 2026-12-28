@@ -4,7 +4,7 @@
  * OSM's element-update endpoint requires a *complete* representation, so a
  * missing `<nd>` or `<member>` silently destroys geometry. The builder types
  * therefore require those properties, and everything goes through
- * `fast-xml-parser`'s builder — hand-concatenated XML would make escaping a
+ * `fast-xml-parser`'s builder: hand-concatenated XML would make escaping a
  * per-call decision.
  */
 import { XMLBuilder } from "fast-xml-parser";

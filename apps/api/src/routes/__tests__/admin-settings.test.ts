@@ -58,7 +58,7 @@ vi.mock("../../utils/email.js", async (importOriginal) => ({
   smtpFailure: (await importOriginal<typeof import("../../utils/email")>()).smtpFailure,
 }));
 
-// Rate limiters — no-op
+// Rate limiters: no-op
 vi.mock("../../utils/rate-limit.js", () => ({
   emailTestLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   serviceActionLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
@@ -68,7 +68,7 @@ vi.mock("../../utils/rate-limit.js", () => ({
   tilePublicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
 }));
 
-// DB — systemSetting table; chain must satisfy .select().from() and
+// DB: systemSetting table; chain must satisfy .select().from() and
 // .insert().values().onConflictDoUpdate() call shapes
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
@@ -139,7 +139,7 @@ afterEach(() => {
 
 describe("GET /admin/settings", () => {
   it("returns groups with resolved settings (all defaults, no DB rows)", async () => {
-    // selectChain returns [] by default — all settings resolve to their defaults
+    // selectChain returns [] by default: all settings resolve to their defaults
     const res = await app.inject({ method: "GET", url: "/admin/settings" });
 
     expect(res.statusCode).toBe(200);
@@ -595,7 +595,7 @@ describe("PATCH /admin/settings", () => {
 
     expect(res.statusCode).toBe(200);
     // The insert mock should not have been called for the env-overridden key
-    // (the route silently skips it — no 400)
+    // (the route silently skips it: no 400)
     expect(res.json().ok).toBe(true);
 
     expect(mockDbInsert).not.toHaveBeenCalled();

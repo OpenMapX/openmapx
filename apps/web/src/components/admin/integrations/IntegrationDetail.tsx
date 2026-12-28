@@ -906,7 +906,7 @@ function HealthTab({
 }
 
 /**
- * "DPA available" chip — a plain chip, or a link chip opening the DPA when a
+ * "DPA available" chip: a plain chip, or a link chip opening the DPA when a
  * `dpaUrl` is declared. The shared props live in one place; the two variants
  * exist only because MUI types the anchor (`component="a"`) chip differently.
  */

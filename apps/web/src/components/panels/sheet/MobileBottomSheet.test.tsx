@@ -17,13 +17,13 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const TWO_SNAP = { peek: "96px", maxHeight: "480px", initial: "peek" as const };
 
-// jsdom has neither observer, and no `CSS.supports` at all — all three are
+// jsdom has neither observer, and no `CSS.supports` at all. All three are
 // reached for by the bottom-sheet element's constructor and
 // `connectedCallback` during its custom-element upgrade. That upgrade
 // resolves from an async dynamic import outside any single test's body, so
 // these are patched once at module scope (not in a beforeEach/afterEach, which
 // would restore them before the upgrade actually runs and leave an unhandled
-// exception) rather than restored — each test file runs in its own isolated
+// exception) rather than restored: each test file runs in its own isolated
 // environment.
 if (typeof CSS !== "undefined") CSS.supports = () => false;
 
@@ -173,7 +173,7 @@ describe("snap marker keying", () => {
   // which changes whenever the maneuver banner rewraps mid-drive. Keying by
   // value would unmount and remount the very marker the browser is snapped
   // to. jsdom has no layout engine, so offsetTop-based geometry can't be
-  // exercised here — this instead pins the thing a value-based key would get
+  // exercised here: this instead pins the thing a value-based key would get
   // wrong: DOM node identity across a snap value change while the sheet stays
   // mounted and open.
   it("keeps the same marker DOM nodes when a detent length changes", () => {
@@ -187,7 +187,7 @@ describe("snap marker keying", () => {
     const beforeMarkers = Array.from(container.querySelectorAll('[slot="snap"]'));
     expect(beforeMarkers).toHaveLength(2);
     // Snapshot the peek marker's rendered length before it's overwritten in
-    // place — its DOM node is reused (see the identity assertions below), so
+    // place: its DOM node is reused (see the identity assertions below), so
     // reading the attribute off that same reference after the rerender would
     // just show the new value twice.
     const beforePeekStyle = nth(beforeMarkers, 1).getAttribute("style");
@@ -211,7 +211,7 @@ describe("snap marker keying", () => {
 describe("bottom obstruction publishing", () => {
   const SHEET_ID = "obstruction-sheet";
   // TWO_SNAP declares no mid detent, so the cap the sheet publishes against is
-  // the viewport fraction rather than a snap marker's offsetTop — which jsdom,
+  // the viewport fraction rather than a snap marker's offsetTop, which jsdom,
   // having no layout, would report as 0 and turn into a 1px cap.
   const sheet = (obscured?: boolean) => (
     <MobileBottomSheet id={SHEET_ID} zIndex={1} detents={TWO_SNAP} obscured={obscured}>
@@ -220,7 +220,7 @@ describe("bottom obstruction publishing", () => {
   );
 
   // PLACE_DETENTS does declare a mid detent, so this one resolves a real cap
-  // off its snap markers — which is what makes a cap change reachable below.
+  // off its snap markers, which is what makes a cap change reachable below.
   const midDetentSheet = () => (
     <MobileBottomSheet id={SHEET_ID} zIndex={1} detents={PLACE_DETENTS}>
       <div>content</div>
@@ -232,7 +232,7 @@ describe("bottom obstruction publishing", () => {
   /**
    * Moves the mid detent. The sheet reads the cap as the mid marker's
    * `offsetTop + 1`, which jsdom always reports as 0, and re-reads it on a
-   * window resize — the on-screen keyboard, a rotation, the URL bar collapsing.
+   * window resize: the on-screen keyboard, a rotation, the URL bar collapsing.
    * Every marker is given the same offset so the test does not have to restate
    * the component's own index arithmetic.
    */
@@ -331,7 +331,7 @@ describe("bottom obstruction publishing", () => {
     expect(getMapObstructionInsets().bottom).toBe(240);
 
     // Every value the camera would be given, in order. The resize below moves
-    // the mid detent under the sheet's current height, so the new cap binds —
+    // the mid detent under the sheet's current height, so the new cap binds,
     // and it has to bind on that same commit, with no timers advanced and
     // without the entry passing through zero on the way. A zero in here is the
     // camera framing for an absent sheet and then framing straight back.

@@ -17,7 +17,7 @@ import { useTransferInfo } from "@/lib/navigation/useTransferInfo";
  * end of a transit leg that is followed by another ride. Amber (vs the red
  * final-alight card) so a transfer reads distinctly from arriving. Names the
  * change stop, the line to board next (with its destination sign) and the
- * boarding platform — flagged if it changed from the scheduled track.
+ * boarding platform: flagged if it changed from the scheduled track.
  */
 export function TransitTransferCard({
   fromLeg,

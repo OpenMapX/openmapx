@@ -8,7 +8,7 @@
  *   pnpm pin:transport-apis [--yes] [--branch <name>]
  */
 
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pinLog as log, promptConfirm, resolveLockedBy } from "./pin-cli.ts";
@@ -111,7 +111,7 @@ export function writeTransportApisLock(repoRoot: string, lock: TransportApisLock
     writeFileSync(stagedPath, transportApisLockJson(lock), "utf-8");
     renameSync(stagedPath, lockPath);
   } catch (error) {
-    if (existsSync(stagedPath)) unlinkSync(stagedPath);
+    rmSync(stagedPath, { force: true });
     throw error;
   }
 }
@@ -410,7 +410,6 @@ export async function resolveTransportApisCandidate(
 
 function readExistingLock(repoRoot: string): TransportApisLock | null {
   const lockPath = join(repoRoot, "infra", "docker", "transport-apis.lock.json");
-  if (!existsSync(lockPath)) return null;
   try {
     return decodeTransportApisLock(JSON.parse(readFileSync(lockPath, "utf-8")));
   } catch {
@@ -418,19 +417,17 @@ function readExistingLock(repoRoot: string): TransportApisLock | null {
   }
 }
 
-function writePinAndLock(repoRoot: string, lock: TransportApisLock): void {
+export function writePinAndLock(repoRoot: string, lock: TransportApisLock): void {
   const lockPath = join(repoRoot, "infra", "docker", "transport-apis.lock.json");
   const pinPath = join(repoRoot, "integrations", "transit-dynamic-registry", "pin.ts");
   const manifestPath = join(repoRoot, "integrations", "transit-dynamic-registry", "manifest.json");
   const stagedLock = `${lockPath}.tmp-${process.pid}`;
   const stagedPin = `${pinPath}.tmp-${process.pid}`;
   const stagedManifest = `${manifestPath}.tmp-${process.pid}`;
-  const previousLock = existsSync(lockPath) ? readFileSync(lockPath) : null;
   const previousPin = readFileSync(pinPath);
   const previousManifest = readFileSync(manifestPath);
   let pinReplaced = false;
   let manifestReplaced = false;
-  let lockReplaced = false;
   try {
     writeFileSync(stagedLock, transportApisLockJson(lock), "utf-8");
     writeFileSync(stagedPin, applyPinToSource(previousPin.toString("utf-8"), lock), "utf-8");
@@ -443,17 +440,13 @@ function writePinAndLock(repoRoot: string, lock: TransportApisLock): void {
     pinReplaced = true;
     renameSync(stagedManifest, manifestPath);
     manifestReplaced = true;
+    // Publish the lock last. A failed rename leaves the original lock in place.
     renameSync(stagedLock, lockPath);
-    lockReplaced = true;
   } catch (error) {
     if (pinReplaced) writeFileSync(pinPath, previousPin);
     if (manifestReplaced) writeFileSync(manifestPath, previousManifest);
-    if (lockReplaced) {
-      if (previousLock) writeFileSync(lockPath, previousLock);
-      else if (existsSync(lockPath)) unlinkSync(lockPath);
-    }
     for (const path of [stagedPin, stagedManifest, stagedLock]) {
-      if (existsSync(path)) unlinkSync(path);
+      rmSync(path, { force: true });
     }
     throw new Error(
       `transport-apis pin update failed; previous files restored: ${(error as Error).message}`,
@@ -506,7 +499,7 @@ export async function main(argv: readonly string[]): Promise<void> {
   if (!yes) {
     const ok = await promptConfirm("Write this transport-apis pin? [y/N]", "bump");
     if (!ok) {
-      log.info("Aborted — no pin files changed.");
+      log.info("Aborted. No pin files changed.");
       return;
     }
   }

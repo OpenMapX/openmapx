@@ -46,7 +46,7 @@ const SHEET_SETTLE_MS = 120;
 
 /**
  * Resizing the sheet from the keyboard. The handle lives in the shadow root
- * and cannot take our handlers, so this binds to the host — which is also the
+ * and cannot take our handlers, so this binds to the host, which is also the
  * scroll container, so arrow keys already move the sheet natively; this makes
  * the movement land on detents. Steps straight from peek to full when the
  * config has no mid detent.
@@ -63,7 +63,7 @@ function keyboardDetent(key: string, current: Detent, config: DetentConfig): Det
 
 /**
  * React delegates keydown, so the host's handler also fires for events
- * bubbling up from every descendant — date/time inputs, Autocomplete lists,
+ * bubbling up from every descendant: date/time inputs, Autocomplete lists,
  * anything with its own arrow-key or Home/End behavior. Only a key that
  * originated on the host itself (reachable via its `tabIndex`, not by
  * delegation) should move the sheet.
@@ -79,7 +79,7 @@ interface Props {
   stackLevel?: number;
   detents: DetentConfig;
   /**
-   * Drives the sheet's resting detent from outside — e.g. a caller collapsing
+   * Drives the sheet's resting detent from outside: e.g. a caller collapsing
    * it after handling a menu action. A no-op when it already matches the
    * sheet's current detent, so this never fights a drag or tap in progress.
    */
@@ -111,8 +111,8 @@ interface Props {
   disableContentSafeArea?: boolean;
   /**
    * Another sheet is stacked on top of this one. Mobile shows one sheet at a
-   * time, so the covered one is taken out of play entirely — hidden, untouchable,
-   * out of the tab order and the accessibility tree — while staying mounted so
+   * time, so the covered one is taken out of play entirely (hidden, untouchable,
+   * out of the tab order and the accessibility tree) while staying mounted so
    * its scroll position and state survive the trip. Desktop shows both panels
    * side by side and never sets this.
    */
@@ -185,7 +185,7 @@ export function MobileBottomSheet({
    * lowers it, and a further swipe closes it, as in native map apps.
    */
   const [restingAtPeek, setRestingAtPeek] = useState(detents.initial === "peek");
-  // Registered by descendant content through useDetailChrome — the pinned
+  // Registered by descendant content through useDetailChrome: the pinned
   // header / docked footer slots. Owned here (rather than by DetailShell)
   // so every surface that renders a sheet gets the bridge, not just the
   // place detail one.
@@ -197,14 +197,14 @@ export function MobileBottomSheet({
     [listCreditsOutlet],
   );
   const { keyboardInset } = useVisualViewport();
-  // Only lift the sheet when the keyboard was raised by a field inside it —
+  // Only lift the sheet when the keyboard was raised by a field inside it:
   // the app's top search bar also raises the keyboard, and lifting the sheet
   // then would be wrong.
   const keyboardLift = focusInside ? keyboardInset : 0;
 
   // The React wrapper defines the custom element inside its own effect via an
   // async dynamic import, so on first mount the host exists but isn't upgraded
-  // yet — it has no shadow root and none of its custom methods are callable.
+  // yet: it has no shadow root and none of its custom methods are callable.
   const [defined, setDefined] = useState(
     () => typeof window !== "undefined" && !!customElements.get("bottom-sheet"),
   );
@@ -345,8 +345,8 @@ export function MobileBottomSheet({
   }, [detent, snapTo]);
 
   // Read fresh inside the settle timer instead of being captured by the effect
-  // below. `midPx` is recomputed on every window resize — the on-screen
-  // keyboard, a rotation, the mobile URL bar collapsing — and re-running the
+  // below. `midPx` is recomputed on every window resize (the on-screen
+  // keyboard, a rotation, the mobile URL bar collapsing) and re-running the
   // effect there would delete the obstruction at once and only restore it a
   // settle delay later, easing the camera out to the no-sheet framing and back
   // for a sheet that never moved.
@@ -355,7 +355,7 @@ export function MobileBottomSheet({
 
   // The visible height has to be derived from the host's scroll offset, not
   // measured directly, so it needs republishing on scroll. It also needs
-  // republishing on resize: the host's own box is not fixed for every sheet —
+  // republishing on resize: the host's own box is not fixed for every sheet:
   // the navigation sheet's `--sheet-max-height` (and so `clientHeight`)
   // changes whenever its measured content changes, with no scroll guaranteed
   // to accompany that.
@@ -429,7 +429,7 @@ export function MobileBottomSheet({
   }, [host, footerOutlet, obscured, id, stackLevel, midPx, keyboardLift]);
 
   // A new cap, or a sheet coming out from under the one that covered it, still
-  // has to reach the camera — but neither is a drag, so both land at once
+  // has to reach the camera, but neither is a drag, so both land at once
   // rather than behind the settle delay. Runs after the effect above, so the
   // height it reuses is the one that effect just measured.
   useEffect(() => {
@@ -444,7 +444,7 @@ export function MobileBottomSheet({
 
   // Resolve the mid snap to pixels for the follow cap. Snap markers are 1px
   // targets offset by `top: calc(var(--snap) - 1px)` inside the fixed host, so
-  // offsetTop + 1 is the detent height — the same arithmetic the library does.
+  // offsetTop + 1 is the detent height: the same arithmetic the library does.
   // Requires `defined`: before the host upgrades, `::slotted` rules haven't
   // applied yet and every marker sits at the same flow position.
   useEffect(() => {
@@ -462,7 +462,7 @@ export function MobileBottomSheet({
 
   // Peek follows its content instead of a fixed fraction. The handle and the
   // header slot sit in a sticky band ABOVE the content box, so the rendered
-  // sheet is that band plus the peek subtree — measuring the subtree alone
+  // sheet is that band plus the peek subtree: measuring the subtree alone
   // leaves peek short by the header's height. Re-anchor after a rewrite so the
   // browser is not left resting on a snap target that moved. Requires
   // `defined`: before the host upgrades it has no shadow root, so the header
@@ -477,7 +477,7 @@ export function MobileBottomSheet({
     //
     // A panel with no marker keeps the configured peek height. Measuring the
     // whole panel instead would exceed the middle detent, and the clamp would
-    // then fold peek onto it — two reachable positions where there should be
+    // then fold peek onto it: two reachable positions where there should be
     // three.
     const ro = new ResizeObserver(() => measure());
     // A panel swap replaces the marked subtree without re-running this effect
@@ -583,7 +583,7 @@ export function MobileBottomSheet({
             // the sheet inside it is hit-testable, which is what keeps the map
             // draggable in the empty region above a collapsed sheet. Setting
             // `pointer-events` here would win over `:host` and swallow those
-            // gestures — slotted content is already interactive without it.
+            // gestures: slotted content is already interactive without it.
             sx={[
               {
                 zIndex,
@@ -600,7 +600,7 @@ export function MobileBottomSheet({
               // Hidden rather than unmounted: the sheet keeps its scroll
               // position and state for when the sheet above it closes, while
               // `visibility` takes it out of paint, hit-testing, the tab order
-              // and the accessibility tree — so its handle stops showing above
+              // and the accessibility tree, so its handle stops showing above
               // the visible sheet and can no longer swallow that sheet's drags.
               obscured ? { visibility: "hidden" } : {},
             ]}

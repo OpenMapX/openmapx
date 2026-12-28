@@ -614,3 +614,15 @@ describe("useSuggestionRows saved-place indexing and offline behavior", () => {
     queryClient.clear();
   });
 });
+
+it("keeps commas in the stored name and address when combining the suggestion text", () => {
+  const place = makeLabeledPlace({
+    id: "flat",
+    label: "home",
+    name: "Flat, East",
+    address: "Hauptstraße 1, Hamburg",
+  });
+  const row = savedSuggestion(place, "Home", "home")[0];
+  expect(row?.sublabel).toBe("Flat, East, Hauptstraße 1, Hamburg");
+  expect(row?.[savedRecord]).toBe(place);
+});

@@ -10,7 +10,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 }));
 
 // recharts' ResponsiveContainer measures its parent with ResizeObserver, which
-// reports 0x0 in jsdom — the chart then renders nothing. Force a fixed size so
+// reports 0x0 in jsdom: the chart then renders nothing. Force a fixed size so
 // the chart mounts and data-driven labels (tooltip, ticks) are assertable.
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>();

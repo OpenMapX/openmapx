@@ -211,7 +211,7 @@ describe("motis-health stage", () => {
 
   it("retries the liveness poll while staging is still importing (HTTP 400 → 200)", async () => {
     // MOTIS's /api/v1/health returns 400 until the timetable finishes importing,
-    // then 200 — the poll must keep waiting, not bail on the first 400.
+    // then 200: the poll must keep waiting, not bail on the first 400.
     process.env.MOTIS_IMPORT_TIMEOUT_MS = "6000";
     const dataDir = makeStagingDir();
     let n = 0;

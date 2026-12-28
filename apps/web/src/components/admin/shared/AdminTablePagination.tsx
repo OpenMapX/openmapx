@@ -16,13 +16,13 @@ export interface AdminTablePaginationProps {
   /**
    * Hide the control entirely when everything fits on a single page at the
    * smallest page size (default true). Keeps small/detail tables uncluttered
-   * while large tables paginate — so every admin table can use this uniformly.
+   * while large tables paginate, so every admin table can use this uniformly.
    */
   hideSinglePage?: boolean;
 }
 
 /**
- * Standard pagination footer for admin tables. Presentational — drive it with
+ * Standard pagination footer for admin tables. Presentational: drive it with
  * `useClientPagination().paginationProps` (client-side) or server-side state.
  */
 export function AdminTablePagination({

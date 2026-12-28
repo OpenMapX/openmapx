@@ -4,7 +4,7 @@
  * these from a route handler (or an integration handler, or an auth guard it
  * calls) is the safe way to abort a request: the reply is sent exactly once,
  * through the controlled error path, instead of the handler sending manually
- * and then returning — which, with an async preSerialization hook installed,
+ * and then returning, which, with an async preSerialization hook installed,
  * races a second send and crashes the process.
  *
  * Lives in the framework so both the API host and the integration handlers it

@@ -67,7 +67,7 @@ export interface LoadAttributionIndexOpts {
 
 /**
  * Read MOTIS license.json + integration manifest dataSources and build the
- * sourceId → ResolvedAttribution map. Doesn't cache — that's the index's job.
+ * sourceId → ResolvedAttribution map. Doesn't cache. That's the index's job.
  *
  * Precedence on sourceId collision: integration-manifest entries replace
  * motis-license entries, because manifests are the more-curated source.
@@ -103,7 +103,7 @@ export async function loadAttributionIndex(opts: LoadAttributionIndexOpts): Prom
     }
   } else if (motisLicenseFile) {
     log.warn(
-      `[attribution-index] MOTIS license.json not found at ${motisLicenseFile} — feed-level attribution will fall back`,
+      `[attribution-index] MOTIS license.json not found at ${motisLicenseFile}. Feed-level attribution will fall back`,
     );
   }
 

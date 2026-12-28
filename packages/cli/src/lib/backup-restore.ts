@@ -596,7 +596,7 @@ export async function restoreBackup(
   const requiredStops = [...new Set([...runningTarTargets, ...dependentStops])];
   if (requiredStops.length > 0 && !input.stopRunning) {
     throw new Error(
-      `Refusing to restore — these services must be stopped: ${requiredStops.join(
+      `Refusing to restore: these services must be stopped: ${requiredStops.join(
         ", ",
       )}. Pass --stop-running to stop them automatically.`,
     );
@@ -819,7 +819,7 @@ export async function restoreBackup(
       0,
     );
     log.ok(
-      `Restore of ${kleur.bold(input.backupId)} complete — ${pre.targets.length} services, ${componentCount} components`,
+      `Restore of ${kleur.bold(input.backupId)} complete: ${pre.targets.length} services, ${componentCount} components`,
     );
     return { stopped: [...new Set(stopped)].filter((id) => !active.has(id)) };
   } catch (err) {

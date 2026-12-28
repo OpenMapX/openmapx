@@ -153,7 +153,7 @@ export function DepartureRow({
         queryFailed={queryFailed}
       />
 
-      {/* Trip remarks — in list view show only the top warning/cancellation; in detail view show all */}
+      {/* Trip remarks: in list view show only the top warning/cancellation; in detail view show all */}
       {hasRemarks && departure.remarks && (
         <Box sx={{ mt: 0.5, display: "flex", flexDirection: "column", gap: 0.25 }}>
           {(onClick

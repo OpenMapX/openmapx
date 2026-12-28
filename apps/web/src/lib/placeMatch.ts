@@ -77,7 +77,7 @@ function numbersAgree(query: string, label: string): boolean {
 }
 
 /**
- * Whether a geocode result confidently answers the query — i.e. its label
+ * Whether a geocode result confidently answers the query: i.e. its label
  * accounts for most of what the user typed, so navigating straight to it is
  * safe. Provider-agnostic and language-agnostic: `SearchResult.confidence` is
  * unreliable (Photon hardcodes 1, Nominatim reports popularity), so we measure

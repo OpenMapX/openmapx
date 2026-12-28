@@ -85,7 +85,7 @@ vi.mock("../../services/data-use-policy.js", async (importOriginal) => ({
   getGatedIntegrationIds: async () => gatedIntegrations.ids,
 }));
 
-// Mock reviews orchestrator — `fetchAggregate` would otherwise hit the
+// Mock reviews orchestrator: `fetchAggregate` would otherwise hit the
 // real Mangrove service via safeAggregate on every `/places/:id` call.
 const mockFetchAggregate = vi.fn().mockResolvedValue(null);
 
@@ -1608,8 +1608,8 @@ describe("GET /places/:id", () => {
 
   it("returns 404 for an enabled integration scheme whose resolver didn't register", async () => {
     // Mirrors the failure mode that produced the original leak: a data-
-    // source integration (here scooter-sharing) is installed and enabled —
-    // `isEnabledIntegrationScheme` returns true — but its `setup()` threw at
+    // source integration (here scooter-sharing) is installed and enabled
+    // (`isEnabledIntegrationScheme` returns true) but its `setup()` threw at
     // boot, so no resolver was registered. Without this gate the route would
     // fall through to lookupByCoords and substitute the nearest OSM POI's
     // tags onto the scooter.
@@ -1745,7 +1745,7 @@ describe("GET /places/:id", () => {
   it("allows coord-fallback for a non-integration freeform scheme (style-poi)", async () => {
     // `style-poi` is emitted by the web client when the user clicks a basemap
     // POI symbol. It corresponds to no integration manifest, so the route
-    // should let the name+coord lookup run as today — that's how we get the
+    // should let the name+coord lookup run as today. That's how we get the
     // OSM POI's full enrichment when the user genuinely asked for it.
     mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
     mockGetPlaceKnowledge.mockResolvedValue({ externalIds: {} });

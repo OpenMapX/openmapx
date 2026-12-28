@@ -116,7 +116,7 @@ function builtInDir(rootDir: string): string {
 export function assertSafeId(id: string): void {
   if (!isComponentId(id)) {
     throw new Error(
-      `Invalid integration id "${id}" — use at most 48 lowercase letters, digits and single hyphens, starting and ending with a letter or digit`,
+      `Invalid integration id "${id}": use at most 48 lowercase letters, digits and single hyphens, starting and ending with a letter or digit`,
     );
   }
 }

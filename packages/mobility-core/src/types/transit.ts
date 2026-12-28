@@ -44,7 +44,7 @@ export interface TransitStop extends ContributingRecord {
    */
   primaryScheme?: string;
   /**
-   * Cross-reference map of every known identifier for this stop — native
+   * Cross-reference map of every known identifier for this stop: native
    * provider id, plus any linked OSM/Wikidata refs a provider has matched.
    * Optional; when present, `geocodeStopAsPlace` carries entries forward
    * onto the resulting `Place.ids` so downstream panels can dispatch to
@@ -470,7 +470,7 @@ export interface TripLeg extends ContributingRecord {
   /**
    * Per-leg attribution: which upstream feeds contributed this specific leg.
    * Typically a subset of the envelope-level attributions; the orchestrator
-   * fans it out so the UI can render per-leg credits inline. Optional —
+   * fans it out so the UI can render per-leg credits inline. Optional:
    * providers that cannot compute it (single-feed planners) emit nothing.
    */
   attributions?: Attribution[];

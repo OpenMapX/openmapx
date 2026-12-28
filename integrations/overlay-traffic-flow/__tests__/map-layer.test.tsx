@@ -24,7 +24,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-// `t(key)` under the mock above returns "trafficFlow.<key>" — assertions below
+// `t(key)` under the mock above returns "trafficFlow.<key>": assertions below
 // check for those stable keys rather than the real translated copy.
 const popupState = vi.hoisted(() => ({ html: "", closed: [] as Array<() => void> }));
 vi.mock("maplibre-gl", () => ({

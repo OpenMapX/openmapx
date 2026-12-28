@@ -7,7 +7,7 @@
  *
  * Spec references:
  *  - Algorithm: ES256 (ECDSA P-256 + SHA-256)
- *  - `kid` header: single-line PEM of the public key — NO newlines between
+ *  - `kid` header: single-line PEM of the public key: NO newlines between
  *    the BEGIN/END markers (a Mangrove-specific quirk).
  *  - `jwk` header: stringified JSON Web Key of the public key (x + y only).
  */
@@ -64,14 +64,14 @@ export async function jwkToKeypair(
   return { privateKey, publicKey };
 }
 
-/** Re-import just the public JWK — used when the private key is locked but we still need the PEM. */
+/** Re-import just the public JWK: used when the private key is locked but we still need the PEM. */
 export async function importPublicJwk(publicJwk: JsonWebKey): Promise<CryptoKey> {
   const subtle = assertSubtle();
   return subtle.importKey("jwk", publicJwk, ALGO, true, ["verify"]);
 }
 
 /**
- * Mangrove's `metadata` magic marker — the mangrove.reviews importer rejects
+ * Mangrove's `metadata` magic marker: the mangrove.reviews importer rejects
  * JWKs that don't carry this exact string, even though it isn't part of the
  * standard JWK shape. Using the same constant keeps exported keys
  * round-trippable between OpenMapX and the official client.
@@ -88,7 +88,7 @@ export type MangroveExportJwk = JsonWebKey & {
 
 /**
  * Decorate a raw private JWK with the fields mangrove.reviews' importer
- * requires (`alg`, `ext`, `key_ops`, `metadata`). Safe to reapply — all of
+ * requires (`alg`, `ext`, `key_ops`, `metadata`). Safe to reapply. All of
  * these are either normative JWK fields or Mangrove-specific markers.
  */
 export function toMangroveExportJwk(privateJwk: JsonWebKey): MangroveExportJwk {
@@ -105,7 +105,7 @@ export function toMangroveExportJwk(privateJwk: JsonWebKey): MangroveExportJwk {
  * Derive the Mangrove-style single-line PEM used as the JWT `kid` header.
  * The public key is exported as SPKI DER, base64-encoded and wrapped with
  * `-----BEGIN PUBLIC KEY-----` / `-----END PUBLIC KEY-----` with NO newlines
- * in between — matching the `publicToPem` behaviour of the Mangrove JS lib.
+ * in between, matching the `publicToPem` behaviour of the Mangrove JS lib.
  */
 export async function publicKeyToPem(publicKey: CryptoKey): Promise<string> {
   const subtle = assertSubtle();

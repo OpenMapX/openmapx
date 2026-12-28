@@ -1,7 +1,7 @@
 /**
  * TanStack Query hooks for the OSM contribution flow.
  *
- * Every payload — success and failure — is validated against the shared
+ * Every payload (success and failure) is validated against the shared
  * contract before the UI sees it, so an unexpected server or proxy response
  * becomes a typed safe error rather than something rendered verbatim.
  *

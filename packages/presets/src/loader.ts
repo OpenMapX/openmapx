@@ -29,7 +29,7 @@ function normalize(input: string): string {
 function normalizeAliases(aliases: string[] | string | undefined): string[] {
   if (!aliases) return [];
   // The schema's translation files store `aliases` as a newline-separated string,
-  // not an array — accept both shapes defensively.
+  // not an array: accept both shapes defensively.
   const list = Array.isArray(aliases) ? aliases : aliases.split("\n");
   // Whole, not word by word: a "Mountain Hostel" is no hostel.
   return list.map((alias) => normalize(alias)).filter(Boolean);

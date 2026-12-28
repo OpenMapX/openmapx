@@ -2,7 +2,7 @@ import type { DeepLinkConfig, DeepLinkProvider } from "../types.js";
 
 /**
  * Lyft's universal link. `partner` is the client id from Lyft's developer
- * programme and is optional — without it the link still opens the app or
+ * programme and is optional, without it the link still opens the app or
  * falls through to ride.lyft.com on the web. Parameter names follow Lyft's own
  * mobile SDKs: `pickup[latitude]` and `destination[latitude]`.
  *

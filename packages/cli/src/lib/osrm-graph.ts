@@ -115,7 +115,7 @@ function dockerOsrmArgs(graphDir: string, image: string, command: string[]): str
 /**
  * Hash the input PBF (size + sha256) so we can skip the OSRM extract/partition/
  * customize cycle when the source data hasn't changed. OSRM's three-stage build
- * is the slowest part of the routing stack — saving it on a no-op rebuild is
+ * is the slowest part of the routing stack: saving it on a no-op rebuild is
  * worth the few seconds of hashing.
  */
 async function hashPbf(pbfPath: string): Promise<string> {
@@ -145,7 +145,7 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
   // Skip the build entirely if the input PBF hash matches the one captured
   // by the previous build AND the graph artefact still exists. The hash file
   // also encodes the OSRM image, the profile and the traffic CSV's content
-  // hash, so changing any of them forces a rebuild even on an identical PBF —
+  // hash, so changing any of them forces a rebuild even on an identical PBF:
   // the graph format is bound to the image that wrote it.
   const trafficCsvPath = join(graphDir, OSRM_TRAFFIC_FILENAME);
   ensureTrafficCsv(trafficCsvPath);
@@ -167,7 +167,7 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
         };
       }
     } catch {
-      // Hash file unreadable — fall through and rebuild.
+      // Hash file unreadable: fall through and rebuild.
     }
   }
 

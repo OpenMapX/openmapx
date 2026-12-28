@@ -91,7 +91,7 @@ describe("overlay zoom gate", () => {
   it("gates below the threshold and clears at or above it", () => {
     const { result } = renderHook(() => useOverlayZoomGate("road-conditions"), { wrapper });
 
-    // Country-sized view — the case that made the overlay stutter.
+    // Country-sized view: the case that made the overlay stutter.
     expect(result.current.belowMinZoom).toBe(true);
     expect(result.current.minZoom).toBe(7);
 

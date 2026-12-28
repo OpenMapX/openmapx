@@ -13,7 +13,7 @@ import { notificationIdFor } from "./notificationIds";
 /**
  * The get-off backup.
  *
- * Speech can be missed — headphones out, a loud carriage, a phone call, a device
+ * Speech can be missed: headphones out, a loud carriage, a phone call, a device
  * the operating system suspended. Missing your stop is the one transit failure a
  * rider cannot recover from quickly, so a scheduled local notification exists
  * independently of everything else: the operating system holds it, and it fires

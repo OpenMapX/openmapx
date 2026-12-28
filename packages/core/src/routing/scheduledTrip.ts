@@ -51,7 +51,7 @@ export class UnsupportedScheduleDirectionError extends Error {
  * Walk the legs in solve order, asking the oracle once per leg, and hand the
  * durations to {@link composeSchedule}. One pass is exact in either direction
  * because each leg's pinned instant is fully determined by the legs already
- * resolved — there is no fixed point to iterate towards.
+ * resolved: there is no fixed point to iterate towards.
  */
 export async function planScheduledTrip(args: {
   resolved: ResolvedSchedule;

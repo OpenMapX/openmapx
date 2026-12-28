@@ -60,11 +60,11 @@ export function MapControls() {
   const handleMyLocation = useMyLocation();
   const { axis: gridAxis, align } = useAlignToStreets();
   // The hook picks the words; this is simply the surface that shows them, for
-  // every way of asking — the button below, or the command palette.
+  // every way of asking (the button below, or the command palette.
   const alignMessage = useAlignAnnouncement();
   const vh = useWindowHeight();
   const { top: topInset } = useMapObstructionInsets();
-  // Cap how far the controls follow the sheet — when the user drags above the
+  // Cap how far the controls follow the sheet) when the user drags above the
   // medium snap, the sheet covers the controls anyway, so freezing the offset
   // here keeps them in their last reachable position rather than scrolling
   // them off the top of the visible map area.
@@ -161,7 +161,7 @@ export function MapControls() {
           position: "absolute",
           // Bottom-anchored mobile sheets (browsing panels and the navigation
           // swipe sheet) register their live height in the shared registry, so
-          // the controls always sit just above the tallest one — no hard-coded
+          // the controls always sit just above the tallest one: no hard-coded
           // per-context clearance.
           bottom: `calc(${bottom}px + var(--omx-safe-bottom))`,
           ...sheetFollowSx(follow),
@@ -206,7 +206,7 @@ export function MapControls() {
             pointerEvents: "none",
           }}
         />
-        {/* Voice guidance toggle (ground navigation only) — top of the stack. */}
+        {/* Voice guidance toggle (ground navigation only): top of the stack. */}
         {showVoiceButton && (
           <Tooltip title={tNav(voiceEnabled ? "muteVoice" : "unmuteVoice")} placement="left">
             <Paper elevation={2} sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
@@ -230,7 +230,7 @@ export function MapControls() {
           observer above re-measures it. */}
         <MapControlHost />
 
-        {/* My location — redundant while navigating (the follow camera and the
+        {/* My location: redundant while navigating (the follow camera and the
           recenter compass already handle it); only useful for recentering while
           browsing the map. */}
         {!navigating && (
@@ -296,7 +296,7 @@ export function MapControls() {
         {/* Street-level imagery pegman is irrelevant during turn-by-turn navigation. */}
         {!navigating && <Pegman />}
 
-        {/* Align to the local street grid — offered only where the hook can act
+        {/* Align to the local street grid: offered only where the hook can act
           on it (a live map, not navigating, zoomed in far enough). */}
         {gridAxis !== null && (
           <Tooltip title={t("alignToStreets")} placement="left">
@@ -317,7 +317,7 @@ export function MapControls() {
           </Tooltip>
         )}
 
-        {/* Compass — while navigating it appears whenever the camera has left
+        {/* Compass, while navigating it appears whenever the camera has left
           follow (a pan off-track, or the route overview) and recenters/resumes
           tracking; otherwise it resets bearing and is only visible when the map
           is rotated. */}
@@ -353,8 +353,8 @@ export function MapControls() {
         message={alignMessage?.text}
         slotProps={{ content: { role: "presentation" } }}
       />
-      {/* The region itself stays mounted — screen readers ignore one that
-        appears with its text already in place — and only the child is swapped. */}
+      {/* The region itself stays mounted (screen readers ignore one that
+        appears with its text already in place) and only the child is swapped. */}
       <Box role="status" aria-live="polite" sx={VISUALLY_HIDDEN}>
         <span key={alignMessage?.seq}>{alignMessage?.text}</span>
       </Box>

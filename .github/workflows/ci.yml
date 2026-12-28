@@ -34,7 +34,7 @@ env:
 # pull-request Docker build) run in parallel; the final
 # `ci` job aggregates them under the job name `lint / types / test`, which is
 # the required status check in the "main protection" ruleset. Renaming that
-# job (or letting it skip) breaks branch protection — see
+# job (or letting it skip) breaks branch protection. See
 # docs/docs/developer/repository-governance.md.
 jobs:
   select:
@@ -145,7 +145,7 @@ jobs:
         run: pnpm check-service-files
 
       - name: Check the committed OpenAPI document matches the API surface
-        # Mounts the route table in-process — no database, cache or network.
+        # Mounts the route table in-process: no database, cache or network.
         run: pnpm check-openapi
 
       - name: Validate release information (PR only)
@@ -235,7 +235,7 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
 
-      # Plain (uninstrumented) run — coverage is collected by the scheduled
+      # Plain (uninstrumented) run: coverage is collected by the scheduled
       # coverage.yml workflow, not the PR gate. No OPENMAPX_SKIP_SLOW_CRYPTO:
       # that flag only compensates for v8 coverage instrumentation, so the
       # gate exercises the real crypto path.

@@ -229,7 +229,7 @@ describe("fetchRoadConditionsWithStatus", () => {
       expect.anything(),
     );
 
-    // `0` means "active now" — a falsy value that must still be sent.
+    // `0` means "active now": a falsy value that must still be sent.
     await fetchRoadConditionsWithStatus([0, 0, 1, 1], { horizonDays: 0 });
     expect(spy).toHaveBeenLastCalledWith(
       "/api/integrations/road-conditions/events",
@@ -452,7 +452,7 @@ describe("fetchRouteFlow", () => {
     post.mockRestore();
   });
 
-  it("returns an empty map on any failure — traffic must never break the route", async () => {
+  it("returns an empty map on any failure: traffic must never break the route", async () => {
     const post = vi.spyOn(apiClient, "post").mockRejectedValue(new Error("boom"));
     expect(
       await fetchRouteFlow([

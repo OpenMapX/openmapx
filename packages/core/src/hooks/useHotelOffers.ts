@@ -5,7 +5,7 @@ import type { HotelOffersResponse, HotelSearchParams } from "../types/hotel";
 
 /**
  * Live lowest-rate lookup. Returns null when live prices are off / no match
- * (the backend replies 204) — the UI then shows only the deep-link list.
+ * (the backend replies 204): the UI then shows only the deep-link list.
  * Gated on coordinates + dates. Currency + guest nationality (user-chosen) are
  * part of the key so changing them refetches.
  */
@@ -41,6 +41,6 @@ export function useHotelOffers(p: HotelSearchParams, enabled = true) {
       });
     },
     enabled: enabled && ready,
-    staleTime: 15 * 60 * 1000, // 15 minutes — prices are short-lived
+    staleTime: 15 * 60 * 1000, // 15 minutes: prices are short-lived
   });
 }

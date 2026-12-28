@@ -12,7 +12,7 @@ interface PlaceState {
   selectedPlace: PlaceSelection | null;
   /** Advances on explicit selection/clear, including reselecting the same place. */
   selectionRevision: number;
-  /** Route currently shown in LineDetail or TripDetailView — shared with map layers. */
+  /** Route currently shown in LineDetail or TripDetailView: shared with map layers. */
   activeRouteId: string | null;
   /** Departure currently shown in TripDetailView. */
   activeTripDep: MergedDeparture | null;

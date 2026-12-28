@@ -1,6 +1,6 @@
 # Cold launch: the shell must ask for nothing.
 #
-# Location is never requested at launch — only from an explicit navigation
+# Location is never requested at launch, only from an explicit navigation
 # start while the app is visible. This flow exists to catch a regression where
 # some initialisation reaches the driver before the user has asked for anything.
 #

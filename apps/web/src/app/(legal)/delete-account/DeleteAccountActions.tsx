@@ -23,7 +23,7 @@ import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
  * Both stores require a deletion route that works for somebody who has already
  * uninstalled the app, which is why this lives on the website rather than only
  * in Account Settings. Anybody arriving here without a session is asked to sign
- * in — not redirected somewhere else and not told to reinstall.
+ * in, not redirected somewhere else and not told to reinstall.
  */
 export function DeleteAccountActions() {
   const t = useTranslations("legal");

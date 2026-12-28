@@ -5,7 +5,7 @@ import { apiQueryRequestOptions, MAP_QUERY_POLICY } from "../api/queryPolicy";
 import type { LngLat } from "../types/geometry";
 import type { AirportSearchHit } from "./useAirportSearch";
 
-/** Nearest-airport match — a search hit plus its distance from the query point. */
+/** Nearest-airport match: a search hit plus its distance from the query point. */
 export interface NearestAirportHit extends AirportSearchHit {
   distanceKm: number;
 }

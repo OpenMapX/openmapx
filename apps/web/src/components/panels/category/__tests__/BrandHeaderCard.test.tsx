@@ -7,11 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../../../../packages/i18n/locales/en.json";
 import { BrandHeaderCard } from "../BrandHeaderCard";
 
-// useBrandDetail is the only source of `website` — stub it per test so the
+// useBrandDetail is the only source of `website`: stub it per test so the
 // javascript: URL regression test doesn't depend on a live query resolving.
 const mockUseBrandDetail = vi.fn();
 // useBrandLogoAttribution resolves lazily and must not block name/description
-// rendering — stub it per test so attribution tests don't depend on a real
+// rendering: stub it per test so attribution tests don't depend on a real
 // network fetch, and capture the call args to assert it stays disabled when
 // the brand has no logo to attribute.
 const mockUseBrandLogoAttribution = vi.fn();

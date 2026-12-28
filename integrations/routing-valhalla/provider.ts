@@ -167,7 +167,7 @@ function costingFor(mode: TravelMode): string {
 }
 
 /**
- * Per-maneuver penalty (seconds) for motorised costings — nudges routes toward
+ * Per-maneuver penalty (seconds) for motorised costings: nudges routes toward
  * fewer turns than Valhalla's turn-happy ~5s default.
  */
 const MANEUVER_PENALTY_SECONDS = 10;
@@ -340,14 +340,14 @@ interface ValhallaManeuver {
   street_names?: string[];
   lanes?: ValhallaLaneRaw[];
   // Voice-optimized phrasings + signage. Present in the standard narrative
-  // output; absent on engines/old builds — consumers fall back gracefully.
+  // output; absent on engines/old builds: consumers fall back gracefully.
   verbal_transition_alert_instruction?: string;
   verbal_pre_transition_instruction?: string;
   verbal_post_transition_instruction?: string;
   verbal_succinct_transition_instruction?: string;
   roundabout_exit_count?: number;
   sign?: ValhallaSign;
-  /** Serialised only when true — absent (never false) on ramps and unflagged edges. */
+  /** Serialised only when true: absent (never false) on ramps and unflagged edges. */
   highway?: boolean;
   /** Serialised only when true. A ferry is a maneuver of its own, also where a route starts aboard. */
   ferry?: boolean;
@@ -465,14 +465,14 @@ export function valhallaManeuverType(t: number): { type: string; modifier?: stri
     case 6:
       return { type: "arrive", modifier: "left" };
     // Turns (9-16). NB Valhalla's left family is 14 kSharpLeft, 15 kLeft,
-    // 16 kSlightLeft — mirror of the right family, NOT shifted.
+    // 16 kSlightLeft: mirror of the right family, NOT shifted.
     case 9:
       return { type: "turn", modifier: "slight right" };
     case 10:
       return { type: "turn", modifier: "right" };
     case 11:
       return { type: "turn", modifier: "sharp right" };
-    case 12: // kUturnRight — only a left U-turn glyph exists, used for both
+    case 12: // kUturnRight, only a left U-turn glyph exists, used for both
     case 13: // kUturnLeft
       return { type: "turn", modifier: "uturn" };
     case 14:
@@ -481,7 +481,7 @@ export function valhallaManeuverType(t: number): { type: string; modifier?: stri
       return { type: "turn", modifier: "left" };
     case 16:
       return { type: "turn", modifier: "slight left" };
-    // Ramps (18/19) and exits (20/21) — a fork off the through road.
+    // Ramps (18/19) and exits (20/21): a fork off the through road.
     case 18: // kRampRight
     case 20: // kExitRight
       return { type: "fork", modifier: "right" };
@@ -509,7 +509,7 @@ export function valhallaManeuverType(t: number): { type: string; modifier?: stri
     case 27:
       return { type: "exit roundabout" };
     // Pedestrian/indoor: 39 kElevatorEnter, 40 kStepsEnter, 41 kEscalatorEnter.
-    // Surface a dedicated glyph (escalator maps to stairs — closest icon) so foot
+    // Surface a dedicated glyph (escalator maps to stairs: closest icon) so foot
     // routing shows "take the lift/stairs" instead of a bare straight arrow.
     case 39:
       return { type: "elevator" };
@@ -805,7 +805,7 @@ export function transformTraceEdge(
     wayId: edge.way_id,
     length: (edge.length ?? 0) * 1000, // km -> metres
     speed: edge.speed,
-    // Valhalla returns km/h; absent/0 means unknown — passed through as-is.
+    // Valhalla returns km/h; absent/0 means unknown: passed through as-is.
     // The client treats <=0 as null.
     speedLimit: edge.speed_limit,
     surface: edge.surface,
@@ -876,7 +876,7 @@ export function buildCostingOptions(
   // Valhalla enables all four speed sources (incl. "current"/live) by default
   // when speed_types is omitted, so the false branch here is what actually
   // matters: it deliberately excludes live speeds. Callers decide the default
-  // per costing (motorised on, bike/pedestrian off) — this fn just honours it.
+  // per costing (motorised on, bike/pedestrian off). This fn just honours it.
   costingOptions.speed_types = options.useLiveTraffic
     ? ["freeflow", "constrained", "predicted", "current"]
     : ["freeflow", "constrained", "predicted"];
@@ -916,7 +916,7 @@ const BASELINE_SPEED_TYPES = ["freeflow", "constrained", "predicted"];
  * `prioritize_bidirectional` is the important one. Valhalla picks
  * `timedep_forward` whenever the origin carries a `date_time` and the trip is
  * shorter than `max_timedep_distance` (500 km by default), and that algorithm
- * has no alternates implementation — so every ordinary trip silently came back
+ * has no alternates implementation, so every ordinary trip silently came back
  * with a single route. Bidirectional A* has alternates and is itself time-aware
  * (its forward tree advances `seconds_from_now`, so the live-traffic fade still
  * applies); only its reverse tree is approximate, which `reverse_time_tracking`

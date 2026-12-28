@@ -1,8 +1,8 @@
 // Type-only, and deliberately unused at runtime. `oauthProviderClient()`
 // contributes these types to the inferred client shape, but they live in an
 // internal chunk file that TypeScript cannot name when it writes a declaration
-// (TS2883). Importing them from the package root — where they are publicly
-// exported — gives the emitter a nameable path for `@openmapx/core` itself.
+// (TS2883). Importing them from the package root (where they are publicly
+// exported) gives the emitter a nameable path for `@openmapx/core` itself.
 import type {
   AuthServerMetadata,
   OAuthClient,
@@ -24,11 +24,11 @@ import { createAuthClient } from "better-auth/react";
 export interface AuthConfig {
   baseURL: string;
   platformPlugins?: unknown[];
-  /** Override the default passkeyClient() — e.g. with expoPasskeyClient() on native. */
+  /** Override the default passkeyClient(): e.g. with expoPasskeyClient() on native. */
   passkeyPlugin?: unknown;
 }
 
-/** Helper used only for its return type — captures the full plugin-augmented shape. */
+/** Helper used only for its return type: captures the full plugin-augmented shape. */
 function _buildClient(baseURL: string) {
   return createAuthClient({
     baseURL,

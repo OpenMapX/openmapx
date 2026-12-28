@@ -1,7 +1,7 @@
 # The limited mode, and that it genuinely limits something.
 #
 # Choosing "Foreground only" must never request background permission, and
-# guidance must pause the moment the app stops being visible — not on the next
+# guidance must pause the moment the app stops being visible, not on the next
 # callback, and not "soon".
 #
 # Run against a development build pointed at the protocol fixture origin.

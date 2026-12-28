@@ -16,7 +16,7 @@ import type {
  * The provisionally selected `LocationDriver`.
  *
  * Chosen from Expo's documented contract, automated lifecycle tests, clean
- * release builds and simulator smoke runs — not from physical-device evidence,
+ * release builds and simulator smoke runs, not from physical-device evidence,
  * which is deferred to the volunteer store beta. If the same driver-specific
  * background failure reproduces twice there, this file is the only one replaced.
  */

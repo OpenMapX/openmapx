@@ -26,8 +26,8 @@ const poi = (id: string, lng: number, lat: number) => ({ id, coordinates: [lng, 
 describe("poiAlongRoute", () => {
   it("keeps POIs ahead and within the corridor, sorted by along-distance", () => {
     const places = [
-      poi("near-far", 0.0025, 0.0001), // ~278 m along, ~11 m off — ahead
-      poi("near-close", 0.0015, 0.0001), // ~167 m along, ~11 m off — ahead, nearer
+      poi("near-far", 0.0025, 0.0001), // ~278 m along, ~11 m off: ahead
+      poi("near-close", 0.0015, 0.0001), // ~167 m along, ~11 m off: ahead, nearer
     ];
     const out = poiAlongRoute(places, geometry, 0, { speedMps: 14 });
     expect(out.map((o) => o.place.id)).toEqual(["near-close", "near-far"]);
@@ -147,7 +147,7 @@ describe("paddedRouteAheadBounds", () => {
     const [box] = boxes ?? [];
     assert.isDefined(box);
     // The window (1,000 m to 3,000 m along) plus 250 m padding on each side,
-    // converted back to metres, should land close to 750..3,250 m — nowhere
+    // converted back to metres, should land close to 750..3,250 m: nowhere
     // near the edge's full 200 km span.
     const westMeters = box.west * metersPerDegLon(50);
     const eastMeters = box.east * metersPerDegLon(50);
@@ -158,7 +158,7 @@ describe("paddedRouteAheadBounds", () => {
   });
 
   it("bounds a winding, doubling-back route by along-route distance rather than physical proximity", () => {
-    // Advances, retreats, then advances past its previous extent — cumulative
+    // Advances, retreats, then advances past its previous extent: cumulative
     // distance is still monotonic even though the x-coordinate is not.
     const route: LngLat[] = [0, 1000, 400, 1400, 900, 2200].map(
       (eastMeters) => [eastMeters / metersPerDegLon(50), 50] as LngLat,

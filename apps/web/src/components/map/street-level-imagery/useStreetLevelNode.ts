@@ -21,7 +21,7 @@ export function integrationIdFor(providerId: string): string {
 /**
  * A panorama wide enough to need this much texture is safe to request. Both
  * providers cap their `sd` rendition at 2048px, while `hd` is the untouched
- * original — 5376px is typical for Mapillary and some are far larger.
+ * original: 5376px is typical for Mapillary and some are far larger.
  *
  * A GPU limited to 4096 (older integrated chips, plenty of phones) cannot hold
  * those originals, and the sphere fails to render with a bare "panorama cannot
@@ -43,7 +43,7 @@ export function maxTextureSize(): number {
       canvas.getContext("webgl")) as WebGLRenderingContext | null;
     if (gl) size = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 0;
   } catch {
-    // No WebGL (or blocked) — fall through to the conservative rendition.
+    // No WebGL (or blocked): fall through to the conservative rendition.
   }
 
   cachedMaxTextureSize = size;
@@ -66,15 +66,15 @@ export function pickPanoramaUrl(
 /**
  * In-flight and very recently resolved nodes, keyed by composite ref.
  *
- * Each hop is requested twice — once by the virtual-tour plugin's `getNode`
- * and once by the React effect that mirrors the store — and each provider
+ * Each hop is requested twice (once by the virtual-tour plugin's `getNode`
+ * and once by the React effect that mirrors the store) and each provider
  * request costs two upstream calls. Sharing the promise collapses that back to
  * one round trip per image.
  *
  * Entries are deliberately short-lived. Some providers hand out expiring signed
  * asset URLs (Mapillary's `thumb_*_url` are Meta CDN links), so a node held for
  * the life of a long-running map tab would eventually resolve instantly to URLs
- * that 403 — and, having resolved, would never evict itself. Collapsing the
+ * that 403, and, having resolved, would never evict itself. Collapsing the
  * duplicate fetch only needs a few seconds of sharing.
  */
 const NODE_CACHE_TTL_MS = 30_000;
@@ -117,7 +117,7 @@ function remember(key: string, promise: Promise<StreetLevelNode>): Promise<Stree
  *
  * Mapillary serves its panoramas from `*.xx.fbcdn.net`, which is on the
  * tracking lists that Firefox's Enhanced Tracking Protection enforces by
- * default — the fetch is blocked before it leaves the browser and the viewer
+ * default: the fetch is blocked before it leaves the browser and the viewer
  * shows a bare "panorama cannot be loaded" over an image whose metadata,
  * arrows and attribution all arrived fine. Proxying also keeps the user's IP
  * away from the provider, which is the same reason place photos go through it.
@@ -161,7 +161,7 @@ export function fetchStreetLevelNode(
   return remember(key, loadStreetLevelNode(apiUrl, ref));
 }
 
-/** Test seam — the cache is module state and would otherwise leak between cases. */
+/** Test seam: the cache is module state and would otherwise leak between cases. */
 export function clearStreetLevelNodeCache(): void {
   nodeCache.clear();
 }

@@ -3,7 +3,7 @@
 // `withSerwist` in next.config.ts. Why:
 //   * `withSerwist` has not been validated against Next 16 + Turbopack here,
 //     and the standalone-output copy step in `pnpm build` is custom too.
-//   * Custom esbuild also gives us a single, hand-managed sw.js — handy for
+//   * Custom esbuild also gives us a single, hand-managed sw.js: handy for
 //     reasoning about cache behavior without an injected build manifest.
 // Trade-off: precaching is hand-rolled. We use a custom `install` event to
 // pre-cache the offline page + manifest into APP_SHELL_CACHE, which is enough
@@ -66,7 +66,7 @@ declare const self: ServiceWorkerGlobalScope;
 // Replaced at build time by scripts/build-sw.mjs (esbuild `define`) with a
 // per-build id. Weaving it into the app-shell cache name below makes sw.js's
 // bytes change every deploy, so the browser detects a new worker and
-// SwUpdateNotice can surface the "update available" prompt — without it the
+// SwUpdateNotice can surface the "update available" prompt, without it the
 // custom esbuild output is identical across builds and updates never fire.
 declare const __SW_BUILD_ID__: string;
 declare const __SW_BUILD_FILES__: readonly string[];
@@ -241,8 +241,8 @@ const serwist = new Serwist({
   clientsClaim: true,
   // Navigation preload is DISABLED on purpose. With it enabled, Firefox (incl.
   // Firefox Android) surfaces the *failed* preload network request as the
-  // navigation result when offline — even though this SW answers from cache via
-  // respondWith — so an installed PWA shows the browser's "Unable to connect" /
+  // navigation result when offline (even though this SW answers from cache via
+  // respondWith) so an installed PWA shows the browser's "Unable to connect" /
   // "Address not found" page on cold launch instead of the cached app. It only
   // bites top-level navigations (launch/reload), which is why warm in-app use
   // works but a cold reopen doesn't, and why reloading doesn't help. Chromium
@@ -283,7 +283,7 @@ const serwist = new Serwist({
         handler: ({ request }: { request: Request }) => fetch(request, { cache: "no-store" }),
       },
 
-      // Next.js static assets — CacheFirst (immutable, build-hash versioned)
+      // Next.js static assets: CacheFirst (immutable, build-hash versioned)
       {
         matcher: ({ url }: { url: URL }) =>
           url.origin === self.location.origin && url.pathname.startsWith("/_next/static/"),
@@ -386,7 +386,7 @@ const serwist = new Serwist({
         ),
       },
 
-      // Self-hosted map style assets — runtime SWR. Package font requests carry
+      // Self-hosted map style assets: runtime SWR. Package font requests carry
       // an `offlineGlyphs` query and are handled by the explicit route above.
       {
         matcher: ({ url }: { url: URL }) =>
@@ -477,7 +477,7 @@ self.addEventListener("install", (event) => {
 
 let offlineAppWork = Promise.resolve();
 
-// Allow the page to trigger skipWaiting — gates SW updates behind a user
+// Allow the page to trigger skipWaiting: gates SW updates behind a user
 // confirmation in the UI.
 self.addEventListener("message", (event) => {
   // Service-worker message events are same-origin-scoped by the platform, but
@@ -523,7 +523,7 @@ self.addEventListener("message", (event) => {
 // On activation: turn navigation preload OFF and clean up older app-shell
 // caches. Serwist only ever *enables* preload, so a registration that an
 // earlier SW switched on would otherwise stay on for this origin even after we
-// set `navigationPreload: false` above — actively disable it so Firefox stops
+// set `navigationPreload: false` above: actively disable it so Firefox stops
 // breaking offline cold launches. See the config note + workbox#3134.
 self.addEventListener("activate", (event) => {
   event.waitUntil(

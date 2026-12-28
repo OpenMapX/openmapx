@@ -38,7 +38,7 @@
             "Set this field to the issued client_id."
           ],
           "cost": "Free (open data)",
-          "notes": "Optional override — the integration ships with the publicly documented default client (client_id 'gbfs-api'), so most operators leave this blank unless the published credentials get rotated."
+          "notes": "Optional override. The integration ships with the publicly documented default client (client_id 'gbfs-api'), so most operators leave this blank unless the published credentials get rotated."
         }
       },
       "deNwMobidromScooterClientSecret": {
@@ -55,7 +55,7 @@
             "Set this field to that value (must be paired with the matching client ID)."
           ],
           "cost": "Free (open data)",
-          "notes": "Optional override — defaults work out of the box. Only set this together with the client ID when you have your own registered OAuth2 client."
+          "notes": "Optional override. Defaults work out of the box. Only set this together with the client ID when you have your own registered OAuth2 client."
         }
       }
     }

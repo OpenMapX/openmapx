@@ -422,7 +422,7 @@ export function processFix(
   // phantom (a laterally-far fix still projects onto the line somewhere), so any
   // countdown read off it would be wrong. The off-route/reroute UI is the right
   // cue instead; normal cues resume on return. A step-less (or exhausted)
-  // route has no maneuver to announce — `step == null` covers both — so this
+  // route has no maneuver to announce (`step == null` covers both) so this
   // can never surface an undefined step to the caller. Nor has a route whose only
   // step is the one that says which way to set off.
   const noManeuver = step == null || (upcomingIndex === 0 && step.maneuver?.type === "depart");

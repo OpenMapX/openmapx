@@ -11,7 +11,7 @@ import {
 } from "./schema";
 
 /**
- * Each rule here corresponds to something a store rejects late — at upload, or
+ * Each rule here corresponds to something a store rejects late: at upload, or
  * after processing, once an archive has been built and transferred. Discovering
  * them locally in a second is the entire point.
  */

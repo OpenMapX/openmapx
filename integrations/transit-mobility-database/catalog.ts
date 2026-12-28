@@ -14,7 +14,7 @@ export interface MdbCatalogFeed {
   licensing: Licensing;
   /** Stable `mdb-XXXX` foreign key. */
   mdbId: string;
-  /** Daily-mirrored snapshot URL on files.mobilitydatabase.org. Rotates per snapshot — never persist. */
+  /** Daily-mirrored snapshot URL on files.mobilitydatabase.org. Rotates per snapshot, never persist. */
   latestDatasetUrl?: string;
   latestDatasetHash?: string;
   latestDatasetDownloadedAt?: string;
@@ -38,7 +38,7 @@ function primaryLocation(feed: MdbFeed): {
 }
 
 function feedName(feed: MdbFeed): string {
-  if (feed.feed_name && feed.provider) return `${feed.provider} — ${feed.feed_name}`;
+  if (feed.feed_name && feed.provider) return `${feed.provider}: ${feed.feed_name}`;
   return feed.feed_name ?? feed.provider ?? feed.id;
 }
 

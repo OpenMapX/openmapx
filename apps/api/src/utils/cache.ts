@@ -29,7 +29,7 @@ export async function cacheSet(key: string, value: unknown, ttlSeconds: number):
   try {
     await redis.set(key, JSON.stringify(value), "EX", ttlSeconds);
   } catch {
-    // Redis unavailable — proceed without caching
+    // Redis unavailable: proceed without caching
   }
 }
 

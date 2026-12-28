@@ -271,7 +271,7 @@ export function setupLocal(
     },
     // Rental form factors come from the live MOTIS `/rentals` endpoint (the
     // source of truth for what the engine can actually route), not the capability
-    // snapshot — which may be absent/unmounted, leaving every rental access mode
+    // snapshot, which may be absent/unmounted, leaving every rental access mode
     // greyed even when MOTIS has shared-mobility feeds loaded. Getters so the
     // capabilities route serialises the latest cached value.
     refreshRentalFormFactors: () => refreshRentalFormFactors(motisLocalInstance),

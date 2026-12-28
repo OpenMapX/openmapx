@@ -1,6 +1,6 @@
 {
   "name": "GOFS On-Demand Rides",
-  "description": "Reads on-demand transport feeds published in the General On-Demand Feed Specification (GOFS 1.0) — taxi registries, microtransit and paratransit operators — to show which services cover your trip, how long the wait is, what the ride costs and how to book it. Feeds come from the community-maintained GOFS registry plus any the operator of this deployment adds.",
+  "description": "Reads on-demand transport feeds published in the General On-Demand Feed Specification (GOFS 1.0) from taxi registries, microtransit and paratransit operators to show which services cover your trip, how long the wait is, what the ride costs and how to book it. Feeds come from the community-maintained GOFS registry plus any the operator of this deployment adds.",
   "dataSources": {
     "gofs": {
       "purpose": "Service areas, operating hours, service brands, wait times, fare estimates and booking links for on-demand transport covering your trip",

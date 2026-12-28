@@ -48,7 +48,7 @@ const kb = (bytes: number) => Math.round(bytes / 1024);
  * Floating QA HUD for a navigation performance run, opt-in via `?navperf=1`.
  *
  * Deliberately inert unless that flag is present: without it this component
- * renders null and — more importantly — attaches no map listener, performance
+ * renders null and (more importantly) attaches no map listener, performance
  * observer, interval or animation frame, so it cannot influence the very
  * behaviour it exists to measure. Even with the flag, measurement begins only on
  * an explicit start click and the export is only ever produced by a click, so a
@@ -56,7 +56,7 @@ const kb = (bytes: number) => Math.round(bytes / 1024);
  *
  * The readout refreshes once per second rather than per frame: a HUD that
  * re-rendered on every sample would be measuring itself. Sibling of
- * {@link NavSimControl}, and intentionally styled like it — this is a QA
+ * {@link NavSimControl}, and intentionally styled like it. This is a QA
  * instrument, not a user feature.
  */
 export function NavPerfControl() {
@@ -130,7 +130,7 @@ export function NavPerfControl() {
     return {
       frames: s
         ? `fps ${s.frames.estimatedFps}, p95 ${s.frames.p95Ms}ms, >32 ${s.frames.over32ms}, >50 ${s.frames.over50ms}`
-        : "fps —",
+        : "fps n/a",
       longTasks: s?.longTasks.supported
         ? `long tasks ${s.longTasks.count}, ${Math.round(s.longTasks.totalMs)}ms, max ${Math.round(s.longTasks.longestMs)}ms`
         : "long tasks n/a",
@@ -147,7 +147,7 @@ export function NavPerfControl() {
               res.routing.transferBytes +
               res.other.transferBytes,
           )}kB`
-        : "net —",
+        : "net n/a",
       elapsed: s ? `${Math.round(s.elapsedMs / 1000)}s` : "0s",
     };
   }, [snapshot]);

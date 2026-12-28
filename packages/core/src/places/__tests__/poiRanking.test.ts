@@ -413,7 +413,7 @@ describe("rankPoiResults spatial deduplication parity", () => {
       place("hl-straddle-overflow", "Polar", [11.0, 85.0001], {
         website: "https://polar.example",
       }),
-      // Both well above 85°N (~15 m apart in longitude — huge degree delta at 88°N!).
+      // Both well above 85°N (~15 m apart in longitude: huge degree delta at 88°N!).
       place("hl-88-a", "Polar", [11.0, 88.0], { address: "Ice 1" }),
       place("hl-88-b", "Polar", [11.004, 88.0], { address: "Ice 1" }),
       // Coincident above 85°N.

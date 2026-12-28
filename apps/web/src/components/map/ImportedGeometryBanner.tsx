@@ -13,7 +13,7 @@ import { floatingChipSx } from "@/components/search/floatingChipSx";
 import { hasTracks } from "@/lib/importedTracks";
 
 /**
- * Floating chip shown while an imported GPX/GeoJSON/KML overlay is on the map —
+ * Floating chip shown while an imported GPX/GeoJSON/KML overlay is on the map:
  * names the file, leads to its tracks and lets the user clear the overlay.
  */
 export function ImportedGeometryBanner() {

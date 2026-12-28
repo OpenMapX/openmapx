@@ -38,7 +38,7 @@ vi.mock("next-intl", () => ({
   },
 }));
 
-// importOriginal so the real tzOffsetLabel runs — a wholesale mock without it
+// importOriginal so the real tzOffsetLabel runs: a wholesale mock without it
 // silently omits tzOffsetLabel, which passed only because destinationTimeZone
 // defaulted to null in every existing spec here and short-circuited before
 // tzOffsetLabel was ever called.
@@ -205,7 +205,7 @@ describe("TransitDetailsView destination time zone", () => {
   it("renders neither the chip nor the caption when the zone id can't be resolved to an offset", () => {
     // A zone id the platform doesn't recognise (stale/unrecognised tzid):
     // tzOffsetLabel returns null, endTime already falls back to the viewer's
-    // zone, and the caption must not claim a re-zoning that didn't happen —
+    // zone, and the caption must not claim a re-zoning that didn't happen:
     // it has to be gated on the resolved label, not the raw prop.
     const itinerary = makeItinerary([undefined]);
     const markup = renderToStaticMarkup(

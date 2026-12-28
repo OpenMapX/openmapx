@@ -32,7 +32,7 @@ function nextViableAlternative(
 
 /**
  * "Connection at risk" warning shown while riding a transit leg whose onward
- * change is tight or already lost — the realtime arrival vs the next leg's
+ * change is tight or already lost: the realtime arrival vs the next leg's
  * departure minus the transfer walk. Amber when tight, red when likely missed,
  * and it surfaces the next viable alternative departure (from MOTIS leg
  * alternatives) so the rider can react early instead of after the miss.

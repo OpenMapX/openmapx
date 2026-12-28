@@ -15,8 +15,8 @@ import { ManeuverBanner } from "./ManeuverBanner";
 
 /**
  * Turn-by-turn guidance for a transit WALK leg (access to the first stop, egress,
- * or a transfer walk). Reuses the driving {@link ManeuverBanner} — same card,
- * icons, "In {distance}" countdown and "Then…" preview — by mapping the MOTIS
+ * or a transfer walk). Reuses the driving {@link ManeuverBanner} (same card,
+ * icons, "In {distance}" countdown and "Then…" preview) by mapping the MOTIS
  * walk steps onto its maneuver/instruction props. Tracks which step you're on
  * from the leg progress.
  */

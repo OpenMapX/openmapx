@@ -5,7 +5,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
     <Box
       sx={{
         // Root body is h-dvh + overflow-hidden, so this layout owns its own
-        // scroll container — otherwise long lists (offline areas) clip below
+        // scroll container, otherwise long lists (offline areas) clip below
         // the viewport with no way to reach them.
         height: "100dvh",
         display: "flex",

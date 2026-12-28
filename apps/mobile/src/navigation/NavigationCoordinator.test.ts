@@ -661,7 +661,7 @@ describe("NavigationCoordinator serialization", () => {
     const { sessionId } = await running(context);
 
     // The foreground app and the headless task are separate coordinators over
-    // one database, so a conflict is genuinely reachable — unlike within a
+    // one database, so a conflict is genuinely reachable, unlike within a
     // single instance, where the serial queue prevents it. This stands in for
     // that second writer by committing between the batch's read and its swap.
     let intercepted = false;

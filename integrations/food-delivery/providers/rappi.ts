@@ -26,7 +26,7 @@ export const rappiProvider: DeliveryProvider = {
   fallbackKind: "search",
   regions: ["mx", "co", "br", "ar", "cl", "pe", "ec", "uy", "cr"],
   build(q, config) {
-    // Bare `rappi.com` 302s to a country homepage and drops the query — the
+    // Bare `rappi.com` 302s to a country homepage and drops the query: the
     // country TLD is mandatory. `/search?query=` is server-rendered and scopes
     // to the domain's city; city comes from the storefront, so query = name.
     const tld = (q.countryCode && RAPPI_TLD[q.countryCode]) ?? "com.mx";

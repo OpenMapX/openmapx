@@ -20,7 +20,7 @@ import {
 } from "../routeMatcher";
 import { snapToRoute } from "./support/turfSnapOracle";
 
-/** ~111 m per 0.001° of latitude — used to build fixtures with round distances. */
+/** ~111 m per 0.001° of latitude: used to build fixtures with round distances. */
 const M = 0.001 / 111.32;
 
 /** A due-north route from [8, 50] of `meters` length. */
@@ -38,7 +38,7 @@ function localToLngLat(eastMeters: number, northMeters: number): [number, number
 }
 
 /** A finely sampled arc of a circle of `radiusM`, sweeping `totalAngleDeg`
- * clockwise from north — used to build a smoothly curving route. */
+ * clockwise from north: used to build a smoothly curving route. */
 function arcRoute(radiusM: number, totalAngleDeg: number, steps = 400): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
@@ -56,7 +56,7 @@ function arcPoint(radiusM: number, angleDeg: number): [number, number] {
 
 /**
  * A switchback: a straight 100 m approach heading east into a full 180° U-turn
- * of `radiusM`, then a straight 100 m exit continuing west — tangents match
+ * of `radiusM`, then a straight 100 m exit continuing west: tangents match
  * smoothly at both joins, so the whole thing is one legitimately contiguous
  * road, not two roads glued together.
  */
@@ -66,7 +66,7 @@ function hairpinRoute(radiusM: number): [number, number][] {
 
 /**
  * A route that runs north, detours 150 m east and 100 m north and back, then
- * continues north — a rectangular loop-out, like a service road or ramp,
+ * continues north: a rectangular loop-out, like a service road or ramp,
  * whose two ends are close together (120 m apart) despite the ~420 m of
  * route between them.
  */
@@ -228,7 +228,7 @@ describe("projectFlowToRoute", () => {
   it("splits into separate spans when a segment leaves the corridor and rejoins", () => {
     const route = northRoute(2000);
     // Follows the route, swings ~140 m off it (well past the 25 m corridor),
-    // then rejoins further along — a slip road or loop doubling back.
+    // then rejoins further along: a slip road or loop doubling back.
     const wanderer = segment([
       [8, 50 + 400 * M],
       [8, 50 + 500 * M],
@@ -279,7 +279,7 @@ describe("projectFlowToRoute", () => {
   });
 
   it("does not split a segment that legitimately follows a curving route", () => {
-    // radius 2000 m, sampled 15deg-85deg: chord ~2294 m, route arc ~2443 m —
+    // radius 2000 m, sampled 15deg-85deg: chord ~2294 m, route arc ~2443 m:
     // a ~150 m arc/chord gap from curvature alone, on a route wide enough
     // that the forward guard's fixed corridor-only slack (50 m) would have
     // misfired here; the step-proportional slack must not.
@@ -293,10 +293,10 @@ describe("projectFlowToRoute", () => {
   it("keeps a hairpin as one span instead of splitting it where the route turns ~180°", () => {
     // A switchback: 100 m straight approach, a full 180° U-turn (radius
     // 1000 m), 100 m straight exit. The flow segment follows the route
-    // exactly at all four vertices but — like real feed data — skips the
+    // exactly at all four vertices but (like real feed data) skips the
     // curve's interior, jumping straight from the turn's start to its end:
     // chord = 2r = 2000 m, route arc = π*r ≈ 3141.6 m, so
-    // routeStep/segStep ≈ π/2 ≈ 1.5708 for that one jump — the semicircle
+    // routeStep/segStep ≈ π/2 ≈ 1.5708 for that one jump: the semicircle
     // bound from RUN_STEP_SLACK_FACTOR's derivation. A factor of 1.5 fails
     // to clear it (1.5708 > 1.5) and breaks the run right there, producing
     // two ~100 m spans (the approach and exit legs) with the entire curve
@@ -309,7 +309,7 @@ describe("projectFlowToRoute", () => {
     // also needs a wider-than-default bearing tolerance: at each end of a
     // circular bend the local route tangent is off the chord connecting the
     // turn's two ends by half the swept angle (90° here, from the
-    // tangent-chord angle theorem) — well over the default 45°, but nothing
+    // tangent-chord angle theorem): well over the default 45°, but nothing
     // to do with the forward guard under test.
     const radius = 1000;
     const route = hairpinRoute(radius);
@@ -325,7 +325,7 @@ describe("projectFlowToRoute", () => {
 
   it("matches the pass of a doubling-back route the segment actually sits on", () => {
     // Northbound for 2 km, a wide excursion east, then southbound ~21 m to the
-    // east of the outbound leg — close enough that both carriageways fall
+    // east of the outbound leg: close enough that both carriageways fall
     // inside the corridor box built around the segment, while everything
     // between them lies far outside it. The two are 2 km apart along the route
     // despite being metres apart on the ground, so a matcher that stitched the
@@ -430,7 +430,7 @@ function vectorToLngLat(v: [number, number, number]): LngLat {
 }
 
 /**
- * The point at fraction `t` of the great circle from `a` to `b` — the path the
+ * The point at fraction `t` of the great circle from `a` to `b`: the path the
  * route actually takes between two vertices, which for an east-west pair at
  * high latitude runs well poleward of the latitude they share.
  */
@@ -753,7 +753,7 @@ describe("projectFlowToRoute against direct Turf snapping", () => {
     // north of that latitude at its midpoint, so a segment sitting exactly on
     // the route falls outside any box drawn around the route's endpoints. Turf
     // puts these samples within a nanometre of the carriageway, so the flow
-    // must be projected, not dropped — before this was fixed, no span came back
+    // must be projected, not dropped, before this was fixed, no span came back
     // at all.
     const seg = polarBowSegment();
     for (const point of seg.geometry.coordinates as LngLat[]) {

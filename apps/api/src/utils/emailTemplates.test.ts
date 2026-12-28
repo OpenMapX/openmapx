@@ -13,7 +13,7 @@ it.each([
 ] as const)("localizes %s and escapes both HTML links", (template, title, action) => {
   const url = 'https://example.test/?a=1&b="x"';
   const de = template(url, "de-AT");
-  expect(de.subject).toBe(title + " — OpenMapX");
+  expect(de.subject).toBe(title + " | OpenMapX");
   expect(de.text).toContain(url);
   expect(de.text).toContain("Falls du");
   expect(de.html).toContain('lang="de"');

@@ -105,7 +105,7 @@ function geometryIntersectsBbox(
  * either its item index (leaf level) or the offset of its first child.
  *
  * A parent box is the union of its children, so a subtree is skipped only when
- * the query box misses that union — which no contained child can intersect.
+ * the query box misses that union, which no contained child can intersect.
  * Candidate pruning is therefore conservative: it can hand back boxes the exact
  * predicate later rejects, but it can never drop a box the exact predicate
  * would have accepted.

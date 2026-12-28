@@ -14,7 +14,7 @@ import { useTextSearchResults } from "./useTextSearch";
  * free-text results (same rich shape, also filtered). Both underlying hooks
  * always run, but only the active one fetches (the other is disabled by its
  * `enabled` guard). `dominantCategory` is the category whose facet filters
- * apply — the active category in category mode, or the inferred majority
+ * apply: the active category in category mode, or the inferred majority
  * category of the text results.
  *
  * The captured search origin/area is shared by displayed distances and intent

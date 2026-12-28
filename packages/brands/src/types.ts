@@ -1,7 +1,7 @@
 import type { BrandDetail, BrandKind, BrandPresence, BrandSummary } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 
-/** One catalogued chain, operator, or network — keyed by its Wikidata QID. */
+/** One catalogued chain, operator, or network: keyed by its Wikidata QID. */
 export type BrandEntry = BrandDetail;
 
 /** Which upstream datasets supplied each field of a brand. */
@@ -25,7 +25,7 @@ export interface BrandArtifact {
 }
 
 /**
- * One ranked autocomplete hit — core's `BrandSummary` plus the score's origin.
+ * One ranked autocomplete hit: core's `BrandSummary` plus the score's origin.
  * Matches how core already expresses `BrandSuggestResponse.matches`.
  */
 export type BrandMatch = BrandSummary & {

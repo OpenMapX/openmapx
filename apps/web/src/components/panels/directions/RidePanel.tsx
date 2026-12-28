@@ -73,7 +73,7 @@ function compareRanks(a: ReturnType<typeof quoteRank>, b: ReturnType<typeof quot
  * Ride directions surface. The route itself is drawn by the normal driving
  * query the directions panel already runs; this panel adds provider selection,
  * quotes and the handoff. Only one provider's detail is shown at a time unless
- * the operator has unlocked comparison — several ride-hailing providers' terms
+ * the operator has unlocked comparison: several ride-hailing providers' terms
  * forbid presenting them alongside competitors.
  */
 export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
@@ -221,7 +221,7 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
     ? providers.filter((p) => !comparison?.comparableProviderIds.includes(p.id))
     : providers;
   // While comparing, the list above already covers the comparable providers,
-  // so the detail block below belongs to the chip row only — otherwise the
+  // so the detail block below belongs to the chip row only, otherwise the
   // auto-selected default could render a second CTA for a provider already
   // shown in the list.
   const detailProvider = comparing

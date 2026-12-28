@@ -112,7 +112,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
           <AlertsBanner alerts={alerts} />
         </Box>
       )}
-      {/* Trip remarks (all of them — list view shows only the top one) */}
+      {/* Trip remarks (all of them: list view shows only the top one) */}
       {departure.remarks && departure.remarks.length > 0 && (
         <Box sx={{ px: 2, pt: 1, display: "flex", flexDirection: "column", gap: 0.5 }}>
           {departure.remarks.map((remark: TripRemark, i) => (

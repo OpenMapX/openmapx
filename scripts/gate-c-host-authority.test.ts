@@ -19,7 +19,7 @@ import type { LoadedService, ServiceManifest } from "../packages/core/src/servic
 import { findAuthorityViolations, findUnknownNamedServices } from "./check-ops-authority";
 
 /**
- * Gate C — host authority.
+ * Gate C: host authority.
  *
  * Check the generated Compose mounts as well as the source manifests.
  */
@@ -83,7 +83,7 @@ function withManifests(
   }
 }
 
-describe("Gate C — host authority", () => {
+describe("Gate C: host authority", () => {
   const services = renderFullStack();
 
   it("renders every built-in service so the inspection is meaningful", () => {

@@ -55,8 +55,8 @@ export interface NavProgress extends ProgressResult {
   strayed?: { coords: LngLat; heading: number | null };
   /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
-   * up to `geometry.length - 2`). Lets consumers read per-segment route data —
-   * e.g. `route.segmentSpeedLimits[segmentIndex]` — for the user's exact spot.
+   * up to `geometry.length - 2`). Lets consumers read per-segment route data:
+   * e.g. `route.segmentSpeedLimits[segmentIndex]`: for the user's exact spot.
    */
   segmentIndex: number;
   etaEpochMs: number;
@@ -107,7 +107,7 @@ export interface VoiceScheduleConfig {
 
 export interface NavTickOptions {
   mode: TravelMode;
-  /** Reject fixes worse than this (m) — a sanity gate, not the off-route test. */
+  /** Reject fixes worse than this (m): a sanity gate, not the off-route test. */
   accuracyCapMeters: number;
   /** Fixes worse than this (m) are still used but flag "weak GPS". */
   weakGpsMeters: number;
@@ -126,7 +126,7 @@ export interface NavTickOptions {
   guidance: {
     /** Lead time (s) at/below the mode's reference speed. */
     leadSeconds: number;
-    /** Lead time (s) at/above `highSpeedMps` — larger, for fast lane changes. */
+    /** Lead time (s) at/above `highSpeedMps`: larger, for fast lane changes. */
     maxLeadSeconds: number;
     /** Speed (m/s) at which the lead reaches `maxLeadSeconds`. */
     highSpeedMps: number;
@@ -212,9 +212,9 @@ export interface NavTickState {
   atStart?: boolean;
   /** Accuracy-weighted speed trend from real fixes only; synthetic coasts leave it alone. */
   speedEstimate?: NavigationSpeedState;
-  /** Previous raw fix position — for deriving the motion bearing when GPS heading is absent. */
+  /** Previous raw fix position: for deriving the motion bearing when GPS heading is absent. */
   lastRaw?: LngLat;
-  /** Previous perpendicular deviation (m) — for the stationary-jitter dead-band. */
+  /** Previous perpendicular deviation (m): for the stationary-jitter dead-band. */
   lastDeviation?: number;
   /** Timestamp a sustained U-turn started (ms), else null. */
   uTurnSinceMs?: number | null;

@@ -1,12 +1,12 @@
 /**
- * Gating tests for integration-host.ts — the enable/disable semantics
+ * Gating tests for integration-host.ts: the enable/disable semantics
  * (`config.enabled`, `isEnabledIntegrationScheme`, `getIntegrationsByDomain`
  * exclusion) and the injected disallowed-source / disallowed-integration
  * resolvers exposed through the IntegrationContext.
  *
  * These live in a separate file (with their own fixture set and fresh
  * module-level resolver state) because the resolvers are module-level singletons
- * and the main characterization suite is extended by concurrent work — a
+ * and the main characterization suite is extended by concurrent work: a
  * separate file keeps both changes conflict-free.
  */
 
@@ -60,7 +60,7 @@ afterEach(async () => {
   vi.mocked(secretsKeyProblem).mockReturnValue(null);
 });
 
-describe("integration-host — disallowed resolvers via ctx", () => {
+describe("integration-host: disallowed resolvers via ctx", () => {
   let app: FastifyInstance;
 
   beforeEach(async () => {
@@ -85,7 +85,7 @@ describe("integration-host — disallowed resolvers via ctx", () => {
   });
 });
 
-describe("integration-host — config.enabled gating", () => {
+describe("integration-host: config.enabled gating", () => {
   let app: FastifyInstance;
 
   beforeEach(async () => {

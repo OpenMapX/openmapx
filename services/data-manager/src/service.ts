@@ -200,7 +200,7 @@ registerApi(app, {
   }),
 });
 
-// E6.1c — Validate the age private-key file early so operators get a clear
+// E6.1c: Validate the age private-key file early so operators get a clear
 // error at startup rather than a confusing "encrypted feed skipped" log
 // halfway through a multi-hour GTFS run. Unset is fine: Transitous's
 // fetch.py just skips encrypted entries when the env-var is absent.
@@ -387,7 +387,7 @@ void start().catch(async (err) => {
   process.exit(1);
 });
 
-// Graceful shutdown — stop new cron fires, wait for any in-flight sync
+// Graceful shutdown: stop new cron fires, wait for any in-flight sync
 // (bounded), then exit. Production-side this gives operators a clean SIGTERM
 // path during `docker compose restart data-manager`; without it, a bounce
 // during a multi-hour sync would truncate the catalog write.
@@ -425,7 +425,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 const onFatal = createFatalProcessHandler({
   fatal: (fields, message) => {
-    process.stderr.write("data-manager: fatal uncaught error — exiting\n");
+    process.stderr.write("data-manager: fatal uncaught error, exiting\n");
     rootLogger.fatal(fields, message);
   },
   exit: (code) => process.exit(code),

@@ -2,7 +2,7 @@
  * Shape guard for credential-vault key names.
  *
  * A service manifest's `configSchema` may declare fields flagged
- * `x-openmapx-secret: true`. Those key names are not merely labels — the
+ * `x-openmapx-secret: true`. Those key names are not merely labels: the
  * render step turns each one into
  *   - a FILENAME under `<generation>/.generated-secrets/<serviceId>/<key>`,
  *   - a Docker secret target mounted at `/run/secrets/<key>`, and
@@ -31,7 +31,7 @@ export function isValidSecretKey(key: string): boolean {
 export function assertValidSecretKey(key: string): void {
   if (!isValidSecretKey(key)) {
     throw new Error(
-      `Invalid credential key "${key}" — must be 1-64 characters of letters, digits, "_" or "-", starting with a letter or digit`,
+      `Invalid credential key "${key}": must be 1-64 characters of letters, digits, "_" or "-", starting with a letter or digit`,
     );
   }
 }

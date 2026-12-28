@@ -4,8 +4,8 @@
 #
 # This image exists so third-party upstream Python never executes inside a
 # service that holds platform authority. It therefore ships the *minimum* that
-# the upstream catalog scripts need — python3 with the pinned Transitous
-# requirements, gtfsclean, and `age` for encrypted feed credentials — and
+# the upstream catalog scripts need (python3 with the pinned Transitous
+# requirements, gtfsclean, and `age` for encrypted feed credentials) and
 # deliberately ships no Docker CLI, no Compose plugin, and no repository
 # checkout.
 #

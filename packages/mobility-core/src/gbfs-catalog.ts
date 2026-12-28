@@ -1,5 +1,5 @@
 /**
- * GBFS catalog — loads the MobilityData systems.csv registry to discover
+ * GBFS catalog: loads the MobilityData systems.csv registry to discover
  * GBFS feeds worldwide. Similar to the transit dynamic registry pattern.
  */
 
@@ -315,10 +315,10 @@ function entryMatchesCity(entry: GbfsCatalogEntry, cityLower: string): boolean {
 /**
  * Sort catalog entries by relevance to a specific city and form factor.
  * Priority tiers:
- *   3 — city match + scooter keyword (e.g. "bolt_berlin" when searching Berlin)
- *   2 — city match only (e.g. "nextbike_berlin")
- *   1 — scooter keyword only (e.g. "voi_de", nationwide feeds)
- *   0 — neither
+ *   3: city match + scooter keyword (e.g. "bolt_berlin" when searching Berlin)
+ *   2: city match only (e.g. "nextbike_berlin")
+ *   1: scooter keyword only (e.g. "voi_de", nationwide feeds)
+ *   0: neither
  */
 export function sortByRelevance(
   entries: GbfsCatalogEntry[],

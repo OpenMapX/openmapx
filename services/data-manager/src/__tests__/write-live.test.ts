@@ -30,7 +30,7 @@ import { trafficFixture } from "./live-writer-fixture.js";
  * which places the tile member's DATA at byte offset 1536 (512 + 512 + 512).
  *
  * All offset math below is independent of `write-live.ts`'s own resolution
- * logic — it's recomputed directly from this fixture's layout so the tests
+ * logic: it's recomputed directly from this fixture's layout so the tests
  * aren't circular.
  */
 
@@ -160,7 +160,7 @@ function readTileHeader(tarPath: string, dataOffset: number) {
 }
 
 /**
- * The invariants a real Valhalla checks when it loads a traffic tile — if any
+ * The invariants a real Valhalla checks when it loads a traffic tile. If any
  * drift, Valhalla silently DISCARDS the whole tile (bug #4's signature). Any
  * write path that corrupts the header fails here even though the unit under
  * test never runs Valhalla.
@@ -246,20 +246,20 @@ describe("writeLiveTraffic", () => {
     ]);
     const valid = { baseGraphId, edgeCount: EDGE_COUNT, version: 3 };
 
-    // Cycle 1 — write a live speed.
+    // Cycle 1: write a live speed.
     await writeLiveTraffic({
       tarPath,
       statePath,
       waysToEdges,
       csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
     });
-    // directed_edge_count (offset 16), version (20), tile_id (0) must all survive
-    // — Valhalla silently discards the entire tile if the count is garbage.
+    // directed_edge_count (offset 16), version (20), tile_id (0) must all survive:
+    // Valhalla silently discards the entire tile if the count is garbage.
     expectTileValhallaValid(tarPath, TILE_DATA_OFFSET, valid);
     // last_update (offset 8), not offset 16, is stamped with a recent epoch.
     expect(readTileHeader(tarPath, TILE_DATA_OFFSET).lastUpdate).toBeGreaterThan(1_700_000_000n);
 
-    // Cycle 2 — the edge disappears, so the staleness path clears it. That write
+    // Cycle 2: the edge disappears, so the staleness path clears it. That write
     // path must not corrupt the header either.
     await writeLiveTraffic({
       tarPath,
@@ -342,7 +342,7 @@ describe("writeLiveTraffic", () => {
     // Run 2: SAME CSV row is still present, but the way has been dropped from
     // waysToEdges (e.g. a graph rebuild renumbered it away). The identity from
     // run 1 wasn't re-written, so it's re-resolved via idxMap (bypassing
-    // waysToEdges) and cleared — not left stale.
+    // waysToEdges) and cleared, not left stale.
     const second = await writeLiveTraffic({
       tarPath,
       statePath,
@@ -370,7 +370,7 @@ describe("writeLiveTraffic", () => {
   it("skips clearing a persisted edge whose index is now out of bounds (rebuilt/shrunk tar)", async () => {
     // Simulate a previous cycle that wrote an edge which, after a traffic.tar
     // rebuild, now has an index past the current tile's directed_edge_count.
-    // The clear path must re-resolve + bounds-check and SKIP — never zero at a
+    // The clear path must re-resolve + bounds-check and SKIP, never zero at a
     // now-invalid offset that could land in an adjacent tile's header.
     const staleIndex = EDGE_COUNT; // one past the fixture tile's valid 0..5
     writeFileSync(
@@ -399,7 +399,7 @@ describe("writeLiveTraffic", () => {
       appliedObservationIds: [],
     });
 
-    // No byte anywhere changed — the out-of-range would-be offset (and the
+    // No byte anywhere changed: the out-of-range would-be offset (and the
     // tile-header bytes it would have corrupted) are untouched.
     expect(readFileSync(tarPath)).toEqual(before);
   });
@@ -977,7 +977,7 @@ describe("writeLiveTraffic overrides", () => {
     });
 
     // A missing tile is NOT a tar/way-map mismatch (it's a way this Valhalla
-    // graph doesn't have), so it must not inflate `outOfBounds` — but a dropped
+    // graph doesn't have), so it must not inflate `outOfBounds`, but a dropped
     // closure can't vanish without a trace either.
     expect(res.written).toBe(0);
     expect(res.outOfBounds).toBe(0);
@@ -1014,7 +1014,7 @@ describe("writeLiveTraffic overrides", () => {
     expect(res.closedEdges).toBe(1);
     expect(res.overridesUnresolved).toBe(1);
     expect(res.appliedObservationIds).toEqual([]);
-    // The edge that DID resolve is still closed in the tar — the withdrawal is
+    // The edge that DID resolve is still closed in the tar: the withdrawal is
     // about what we claim, not about writing less.
     expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
   });

@@ -29,7 +29,7 @@ function sheetTop(): number | null {
 }
 
 /**
- * Where the phone card rests: above an open sheet, or above the map footer —
+ * Where the phone card rests: above an open sheet, or above the map footer:
  * never over the map credits, which have to stay readable.
  */
 function usePhoneCardBottom(): string {

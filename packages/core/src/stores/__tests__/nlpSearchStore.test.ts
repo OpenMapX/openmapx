@@ -100,7 +100,7 @@ describe("useNlpSearchStore", () => {
 
       it("applies time_constraint regardless of which selectors are present (no category gating)", () => {
         // In ad-hoc filter mode, the model is trusted to only emit time_constraint
-        // when the user explicitly mentions time — we don't gate on category id.
+        // when the user explicitly mentions time. We don't gate on category id.
         const intent = makeIntent({
           filter: makeFilter({
             selectors: [{ tags: [{ key: "amenity", op: "=", value: "school" }] }],

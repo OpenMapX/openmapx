@@ -146,7 +146,7 @@ describe("list snapshot + public projections", () => {
       parseStoredListSnapshot({ ...stored, places: [{ ...dbPlace, ids: { saved: "internal" } }] }),
     ).toBeNull();
   });
-  it("snapshot keeps only public place fields — no database ids", () => {
+  it("snapshot keeps only public place fields: no database ids", () => {
     const snap = listSnapshotFrom({ name: "$favorites", icon: "heart" }, [dbPlace]);
     if (!snap) throw new Error("Snapshot rejected");
     expect(snap.places[0]).toEqual({

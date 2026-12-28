@@ -559,7 +559,7 @@ describe("against the live Freebee feed shape", () => {
   });
 
   it("is unavailable on a day the YYYYMMDD calendar excludes", async () => {
-    // 2026-08-09 is a Sunday; the calendar covers mon–fri only.
+    // 2026-08-09 is a Sunday; the calendar covers weekdays only.
     const result = await leanProvider().getAvailability({
       pickup: LEAN_IN_ZONE,
       pickupAt: "2026-08-09T09:00",
@@ -590,8 +590,8 @@ describe("against the live Freebee feed shape", () => {
 
 /**
  * One provider serves many requests over its lifetime, so the static feed must
- * be re-consulted per operation — through the shared document cache and its
- * TTL policy — while a single operation (a quote resolves availability,
+ * be re-consulted per operation (through the shared document cache and its
+ * TTL policy) while a single operation (a quote resolves availability,
  * realtime booking and wait times) still works from one coherent snapshot.
  */
 describe("static feed lifetime across provider operations", () => {

@@ -407,7 +407,7 @@ describe("filter stage", () => {
     );
 
     // The resolution pre-check fails once citing Metra, then passes after it's
-    // skipped — exactly how the real generate-motis-config.py behaves.
+    // skipped: exactly how the real generate-motis-config.py behaves.
     const { runScript, state } = makeRunner(["Error: Could not resolve f-metra", "ok"]);
     const ctx = buildJobContext({
       dataDir: tmp,

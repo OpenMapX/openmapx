@@ -11,7 +11,7 @@ import { ALL_CATEGORIES, useNaturalEventStore } from "./store";
 
 /**
  * Stands in for "no day limit" as a toggle-button value. A ToggleButton's value
- * cannot be null — the group reserves null for "nothing selected" — so the
+ * cannot be null (the group reserves null for "nothing selected") so the
  * store's `days: null` is mapped to this sentinel at the boundary.
  */
 const ALL_DAYS = 0;

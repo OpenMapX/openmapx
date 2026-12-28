@@ -12,7 +12,7 @@ import { useOptionalEnv } from "../runtime/EnvProvider";
  * Below the threshold an overlay is treated as unusable: the layer selector
  * prevents new selections and shows a "Zoom N+" hint; active selections remain
  * removable. Overlays that fetch viewport-bbox
- * data skip fetching entirely — which is what keeps a country-sized view from
+ * data skip fetching entirely, which is what keeps a country-sized view from
  * pulling (and painting) thousands of features.
  *
  * An absent or zero `minZoom` means the overlay is never gated. That is the

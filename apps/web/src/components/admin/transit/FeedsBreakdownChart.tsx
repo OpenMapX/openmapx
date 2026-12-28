@@ -11,7 +11,7 @@ import type { TransitStateSummary } from "@/lib/admin/transitHooks";
 
 /**
  * Pure-CSS bar chart for the by-region / by-status counts. Keeps the dep
- * surface flat — recharts is already in apps/web for the analytics pages
+ * surface flat: recharts is already in apps/web for the analytics pages
  * but this view is tiny enough that the inline bars stay denser, and SSR
  * stays trivial.
  */

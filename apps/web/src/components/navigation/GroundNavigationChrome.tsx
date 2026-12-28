@@ -45,8 +45,8 @@ interface Props {
 }
 
 /**
- * Builds the ground-navigation chrome's structure — layout, the menu/dialog
- * state machine, the arrived/live branch — without ever reading `progress`
+ * Builds the ground-navigation chrome's structure (layout, the menu/dialog
+ * state machine, the arrived/live branch) without ever reading `progress`
  * itself. Every value that changes on a GPS fix lives in one of the hot slots
  * this renders (`NavManeuverSlot`, `NavBottomBarSlot`, `NavSpeedSlot`,
  * `NavAlertSlot`, `NavStatusSlot`), so an accepted fix re-renders only those,
@@ -85,7 +85,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
   }, [rerouteFailedNonce, knownRerouteFailure]);
 
   // The mobile sheet is a fixed-position host (it lives above the map, not in
-  // this column's flow), so nothing here reserves space for it any more —
+  // this column's flow), so nothing here reserves space for it any more:
   // lift the speed limit badge by its live height, the same way MapControls
   // and LegendHost lift the map's own bottom-anchored chrome.
   const vh = useWindowHeight();

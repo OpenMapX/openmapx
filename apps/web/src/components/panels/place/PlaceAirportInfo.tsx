@@ -191,7 +191,7 @@ export function PlaceAirportInfo({ airport, attributions }: Props) {
         <InfoOutlinedIcon fontSize="inline" />
         <Typography variant="caption">{t("informationalDisclaimer")}</Typography>
       </Box>
-      {/* Attribution — rendered via the shared builder (SectionAttribution). */}
+      {/* Attribution: rendered via the shared builder (SectionAttribution). */}
       <Box sx={{ px: 2, py: 1 }}>
         <SectionAttribution attributions={attributions} />
       </Box>

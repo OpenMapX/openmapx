@@ -99,7 +99,7 @@ function bboxKey(bbox: BBox): string {
 /**
  * `?horizonDays=7` → "in effect within a week"; `0` → "active now". Anything
  * that isn't a non-negative integer reads as absent (no temporal filter), never
- * as `0` — a typo must not silently hide every upcoming closure.
+ * as `0`: a typo must not silently hide every upcoming closure.
  */
 function parseHorizonDays(raw: string | undefined): number | undefined {
   if (raw == null || raw.trim() === "") return undefined;
@@ -123,7 +123,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
   // GET /events?bbox=west,south,east,north[&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
   // Aggregates every enabled road-conditions provider into one GeoJSON
-  // FeatureCollection — consumed by both the map overlay and navigation.
+  // FeatureCollection: consumed by both the map overlay and navigation.
   // `kinds` are registry kinds to keep, `excludeKinds` registry kinds to leave
   // out and `types` bare registry type codes, AND-ed as the provider
   // filters them; `minSeverity` is a severity label, and an unknown label
@@ -192,7 +192,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
   // GET /flow?bbox=west,south,east,north
   // Non-tile fallback: aggregates every provider's live speed/congestion
-  // segments into one GeoJSON FeatureCollection — the Martin vector tiles
+  // segments into one GeoJSON FeatureCollection: the Martin vector tiles
   // (Task 2) are the primary path, this route backs providers/consumers
   // that can't speak MVT.
   ctx.registerRoute("GET", "/flow", async (req, reply) => {

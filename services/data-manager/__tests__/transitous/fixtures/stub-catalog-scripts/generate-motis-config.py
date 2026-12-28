@@ -7,7 +7,7 @@ Jinja-templated config; the live test only needs MOTIS to import the seeded
 feeds and answer probes on port 8080.
 
 The data-manager's `assemble-staging` stage is what copies config + feeds from
-`out/` into the staging container's mount — this stub only mirrors the real
+`out/` into the staging container's mount. This stub only mirrors the real
 script's job of producing `out/config.yml` (it does NOT touch the staging dir).
 
 Recognises:
@@ -25,7 +25,7 @@ from pathlib import Path
 # Tiny OSM extract the E9 test drops into the stub catalog root. MOTIS 2.x
 # refuses to import a config with a `gbfs:` section unless STREET_ROUTING is
 # enabled ("feature GBFS requires feature STREET_ROUTING"), and street routing
-# needs an OSM input — so whenever the extract is present we copy it into
+# needs an OSM input, so whenever the extract is present we copy it into
 # `out/` (assemble-staging links every config-referenced input from there) and
 # enable street routing in the emitted config.
 OSM_EXTRACT = "berlin-tiny.osm.pbf"
@@ -92,7 +92,7 @@ def main(argv: list[str]) -> int:
     if street_routing:
         shutil.copyfile(osm_extract, out_dir / OSM_EXTRACT)
 
-    # Serialise as YAML by hand to avoid pulling in PyYAML — keeps the stub
+    # Serialise as YAML by hand to avoid pulling in PyYAML: keeps the stub
     # self-contained on a stock python3 install. MOTIS infers the dataset name
     # from the key; each entry points at a GTFS zip relative to the data dir we
     # mount in the container (/motis-data).

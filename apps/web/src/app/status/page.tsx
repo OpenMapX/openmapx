@@ -5,7 +5,7 @@ import StatusDashboard from "./StatusDashboard";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("systemStatus");
-  return { title: `${t("title")} — OpenMapX`, robots: "noindex" };
+  return { title: `${t("title")} | OpenMapX`, robots: "noindex" };
 }
 
 export default function StatusPage() {

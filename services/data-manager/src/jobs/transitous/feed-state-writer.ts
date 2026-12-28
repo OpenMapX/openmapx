@@ -87,7 +87,7 @@ export interface FeedStateKey {
 /** Record one fetch outcome for a feed. */
 export interface FetchOutcome extends FeedStateKey {
   ok: boolean;
-  /** sha256 of the freshly fetched archive — only set on success. */
+  /** sha256 of the freshly fetched archive, only set on success. */
   hash?: string;
 }
 

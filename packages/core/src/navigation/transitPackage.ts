@@ -13,7 +13,7 @@ import {
  *
  * A planned trip alone is not enough: it says which train, not which stops that
  * train makes. Counting stops is how a rider knows when to get off, so the
- * package carries a *capture* — the board-to-alight slice of each ride — taken
+ * package carries a *capture* (the board-to-alight slice of each ride) taken
  * while the connection still worked.
  *
  * Two rules keep it honest:
@@ -22,7 +22,7 @@ import {
  *    explicit `missing` capture, and the shell falls back to the itinerary's own
  *    times. It never guesses intermediate stops.
  *  - **Identity excludes what changes.** The fingerprint covers the structural
- *    shape of the trip — legs, trips, endpoints, scheduled times — and excludes
+ *    shape of the trip (legs, trips, endpoints, scheduled times) and excludes
  *    the rotating refresh token and live timestamps, so a refresh that updates a
  *    delay does not read as a different journey.
  */
@@ -83,8 +83,8 @@ export function transitItineraryFingerprint(itinerary: TripItinerary): string {
 /**
  * Builds the captured package, or explains why it cannot.
  *
- * The per-leg slicing — including the explicit `missing` capture when a journey
- * could not be fetched — belongs to `captureTransitLegStops`, which the browser
+ * The per-leg slicing (including the explicit `missing` capture when a journey
+ * could not be fetched) belongs to `captureTransitLegStops`, which the browser
  * already uses. Reimplementing it here would be a second answer to "which stops
  * does this train make between boarding and alighting", and the two would drift.
  */

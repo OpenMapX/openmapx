@@ -83,7 +83,7 @@ export function toSavedRow(
       sublabel !== undefined
         ? sublabel
         : labeled
-          ? place.name + (place.address ? ` — ${place.address}` : "")
+          ? place.name + (place.address ? `, ${place.address}` : "")
           : (place.address ?? undefined),
     coordinates: coordinates ?? [place.lng, place.lat],
     type: "labeled_place",

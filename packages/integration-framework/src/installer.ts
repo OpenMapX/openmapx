@@ -147,7 +147,7 @@ export interface InstallResult {
 
 // Matches anything that *looks like* a URL scheme (e.g. `https://`, `http://`,
 // `ssh://`, `git@github.com:`). If it matches, we treat the source as a Git
-// URL attempt and route it through the allowlist — even non-https schemes —
+// URL attempt and route it through the allowlist (even non-https schemes)
 // so the user gets a precise error rather than "this isn't a local directory".
 const URL_SCHEME_REGEX = /^([a-z][a-z0-9+.-]*:\/\/|git@)/i;
 

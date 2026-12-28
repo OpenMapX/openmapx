@@ -89,7 +89,7 @@ describe("setOverlayLayerVisible", () => {
     expect(requireEntry(id).getState().panelOpen).toBe(true);
   });
 
-  it("does not close exclusion peers — the pure-refactor guarantee", () => {
+  it("does not close exclusion peers: the pure-refactor guarantee", () => {
     const peer = makeOverlay();
     const target = makeOverlay([peer]);
     requireEntry(peer).getState().openPanel();

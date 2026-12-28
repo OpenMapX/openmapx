@@ -146,7 +146,7 @@ describe("feed proxy transaction", () => {
 
   it("takes the candidate value when a route's upstream changed (rotated key/URL)", async () => {
     // The primary keeps the same /feed/<id> location, now pointing at the
-    // refreshed upstream for the same logical feed — mirroring upstream
+    // refreshed upstream for the same logical feed: mirroring upstream
     // Transitous. Rollback still restores the old bytes if the candidate is bad.
     const fx = setup(
       { same: { url: "https://new.example/feed" } },

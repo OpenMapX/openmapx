@@ -156,7 +156,7 @@ describe("check-legal-tables for a privacy notice", () => {
   it("requires the notice in every locale the privacy page renders", () => {
     writeIntegration("notice-probe", {}, { en: { privacyNotice: notice }, de: {} });
     expect(problemsOf("notice-probe")).toEqual([
-      "de: strings.privacyNotice is missing — another locale has one, and the privacy page renders every locale",
+      "de: strings.privacyNotice is missing: another locale has one, and the privacy page renders every locale",
     ]);
   });
 

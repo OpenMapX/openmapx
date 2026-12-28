@@ -479,7 +479,7 @@ describe("mapVehicleToResult", () => {
     it("emits the combined battery+range token when both are known", () => {
       // Compound combos resolve against the consuming integration's
       // `summary.batteryRange` template so the separator/unit are
-      // locale-correct — no English literal crosses the contract.
+      // locale-correct: no English literal crosses the contract.
       const result = mapVehicleToResult(makeVehicle({ batteryLevel: 80, rangeMeters: 25000 }));
       expect(result.summary).toEqual({
         $t: "summary.batteryRange",

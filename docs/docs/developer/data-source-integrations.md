@@ -72,7 +72,7 @@ Observe these constraints:
 - `bbox` is a `BoundingBox` object `{ south, west, north, east }` (not a tuple), re-exported from `@openmapx/core` along with the `DataSource*` result types.
 - `filters` is an open `Record<string, unknown>`: the active filter values keyed by the filter ids from `getFilters()`. There is no dedicated filter type.
 
-### `meta` — how points render
+### How `meta` controls point rendering {/* #meta--how-points-render */}
 
 `DataSourceMeta` is static rendering and place-panel configuration the frontend reads once. The orchestrator returns it alongside the filter list when the web app enumerates available sources:
 

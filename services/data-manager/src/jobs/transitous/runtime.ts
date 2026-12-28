@@ -5,7 +5,7 @@ import { createSingleFlightController, type SingleFlightController } from "./sin
  * module-level reference is the simplest way to share the inflight latch
  * between the sync worker and the shutdown path.
  *
- * Tests should not import this — they construct isolated controllers via
+ * Tests should not import this: they construct isolated controllers via
  * `createSingleFlightController()`.
  */
 let cached: SingleFlightController | null = null;

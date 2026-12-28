@@ -10,8 +10,8 @@ import {
 } from "./testing/foregroundHarness";
 
 /**
- * Settings the user changes during a trip — voice, keep-screen-on, voice
- * timing — must change what the native session does, not just what the page
+ * Settings the user changes during a trip (voice, keep-screen-on, voice
+ * timing) must change what the native session does, not just what the page
  * shows.
  */
 

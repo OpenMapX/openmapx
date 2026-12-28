@@ -29,7 +29,7 @@ export interface MangroveVerifiedReview {
   ok: true;
   /** Canonical single-line PEM of the key that actually signed the record. */
   kid: string;
-  /** Payload decoded from the signed JWT body — the only trustworthy copy. */
+  /** Payload decoded from the signed JWT body: the only trustworthy copy. */
   payload: Record<string, unknown>;
 }
 

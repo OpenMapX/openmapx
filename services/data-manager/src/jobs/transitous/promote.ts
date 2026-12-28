@@ -25,7 +25,7 @@ const SMOKE_BUDGET_MS = 30_000;
 
 // How long to wait for the primary to come back healthy after the swap.
 // The primary loads the promoted dataset before it binds its
-// server — for a real region (e.g. Germany) that's several minutes, and a
+// server: for a real region (e.g. Germany) that's several minutes, and a
 // route_shapes-augmented dataset is larger still, so a tight budget false-times-
 // out and triggers an unnecessary rollback of a good build. 60 min; the check
 // exits as soon as the primary is healthy, so a fast load isn't penalised.
@@ -65,7 +65,7 @@ const STAGING_CONFIG_FILE = "config.yml";
  *
  * The previous implementation degraded to a tautological "directory
  * non-empty" check, which let a partially-written staging volume pass
- * the gate. We deliberately do NOT keep that fallback — empty or junk-
+ * the gate. We deliberately do NOT keep that fallback: empty or junk-
  * filled staging dirs should fail closed.
  */
 function isImportShaped(dir: string): boolean {

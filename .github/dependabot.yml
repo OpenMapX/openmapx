@@ -80,7 +80,7 @@ updates:
           - "@changesets/*"
     ignore:
       # @types/node tracks the Node runtime (26 LTS); don't let it jump a major
-      # ahead of the runtime — bump it deliberately when the Node version moves.
+      # ahead of the runtime: bump it deliberately when the Node version moves.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # The published extension CLI and the OTP code generator use the compiler

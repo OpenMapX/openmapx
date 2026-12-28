@@ -55,10 +55,10 @@ describe("NearbyParkingCarousel", () => {
     expect(screen.getByText("navigation.parkingFeeFree")).toBeInTheDocument();
     expect(screen.getByText(/navigation.parkingOptionsCount/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "navigation.nearbyParking — navigation.previewOnMap" }),
+      screen.getByRole("button", { name: "navigation.nearbyParking, navigation.previewOnMap" }),
     ).toBeInTheDocument();
     const preview = screen.getByRole("button", {
-      name: "Central Garage — navigation.previewOnMap",
+      name: "Central Garage, navigation.previewOnMap",
     });
     expect(preview.parentElement?.closest("[role='button'], button")).toBeNull();
     const driveButtons = screen.getAllByRole("button", { name: /navigation.driveHere/ });

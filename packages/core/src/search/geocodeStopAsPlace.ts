@@ -16,7 +16,7 @@ import { haversineDistance } from "../utils/coordinates";
 import { matchKey } from "./searchSuggestion";
 
 /**
- * Collect every identifier a transit stop carries — its explicit `ids`
+ * Collect every identifier a transit stop carries. Its explicit `ids`
  * map when the producer populated one, plus the primary scheme/value
  * derived from the canonical `scheme:value` id string. Transit providers
  * namespace their stop ids in that form (see `integrations/transit-*`),
@@ -163,7 +163,7 @@ export async function geocodeStopAsPlace(stop: TransitStop): Promise<Place | nul
       matchMetres = metres;
     }
     if (!match) return null;
-    // When the geocoder matches an OSM feature, promote `osm` to primary —
+    // When the geocoder matches an OSM feature, promote `osm` to primary:
     // either way we keep every known id from the stop so downstream panels
     // can dispatch to the transit provider even after matching OSM.
     const stopIdentity = collectStopIdentity(stop);
@@ -205,7 +205,7 @@ export async function geocodeStopAsPlace(stop: TransitStop): Promise<Place | nul
       coordinates: match.coordinates,
       category: match.type ?? "station",
       // Always mark the Place as a transit stop, even when the geocoder
-      // reported a more specific rawCategory — downstream UI uses this
+      // reported a more specific rawCategory: downstream UI uses this
       // marker to decide whether to render the stop panel, and every
       // Place reaching this function came through an explicit transit-stop
       // click/search flow.

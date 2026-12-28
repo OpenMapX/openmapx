@@ -3,7 +3,7 @@
  *
  * The app opened a browser, the browser signed somebody in, and the app came
  * back with an opaque code and the verifier it kept. This turns that pair into a
- * session — once, immediately, and with nothing written down.
+ * session: once, immediately, and with nothing written down.
  *
  * "Nothing written down" is the constraint that shapes the rest. There is no
  * retry, no queue, and no persistence of a partially-completed exchange. If the
@@ -66,7 +66,7 @@ function wellFormed(handoff: SystemAuthHandoff): boolean {
  * Redeems the handoff and establishes the WebView session.
  *
  * The one-time token exists only inside this function. It is not returned, not
- * stored, and not logged — the caller learns whether it worked, which is all
+ * stored, and not logged: the caller learns whether it worked, which is all
  * the caller has any use for.
  */
 export async function redeemSystemAuth(
@@ -107,8 +107,8 @@ export async function redeemSystemAuth(
   } catch {
     return "unavailable";
   } finally {
-    // Not a security control on its own — the string was already copied by the
-    // engine — but it keeps the value out of anything that snapshots locals.
+    // Not a security control on its own (the string was already copied by the
+    // engine) but it keeps the value out of anything that snapshots locals.
     token = "";
   }
 

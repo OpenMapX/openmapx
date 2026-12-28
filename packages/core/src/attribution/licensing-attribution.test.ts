@@ -319,7 +319,7 @@ it("keeps captured source identity and its own URL alongside a disclaimer-only n
       name: "Dataset publisher",
       url: "https://dataset.test/source",
       attributionText:
-        'Required disclaimer — <a href="https://other.test/notice">Other publisher</a>',
+        'Required disclaimer | <a href="https://other.test/notice">Other publisher</a>',
       licensing: {
         version: 1,
         bindings: [
@@ -472,12 +472,15 @@ it("says beside a changed source's credit that its data was modified, in the vie
     },
   };
   const shown = buildAttributionPresentation(receipt, "map", { modified: "Daten verändert" });
-  expect(shown.visibleHtml).toMatch(/Die Autobahn GmbH des Bundes.* — Daten verändert$/);
+  expect(shown.visibleHtml).toMatch(/Die Autobahn GmbH des Bundes.* \(Daten verändert\)$/);
   expect(shown.fullHtml).toContain("Daten verändert");
-  expect(buildAttributionPresentation(receipt, "map").visibleHtml).toMatch(/ — data modified$/);
+  expect(buildAttributionPresentation(receipt, "map").visibleHtml).toMatch(/ \(data modified\)$/);
   const unchanged = buildAttributionPresentation({ ...receipt, modified: undefined }, "map");
   expect(unchanged.visibleHtml).not.toContain("modified");
   expect(unchanged.fullHtml).not.toContain("modified");
+  expect(dedupeAttributionHtml([unchanged.visibleHtml, shown.visibleHtml])).toEqual([
+    shown.visibleHtml,
+  ]);
   // A licence that asks for no change notice gets none, however the data was changed.
   const [binding] = receipt.licensing.bindings;
   assert.isDefined(binding);

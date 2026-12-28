@@ -21,7 +21,7 @@ export function isGarageVehicleId(vehicleId: string): boolean {
  * Single source of truth for building the `POST /directions/ev` request body.
  * `DirectionsPanelContent` (the plan card) and `RouteLayer` (the map line +
  * charge-stop pins) each run their own independent `useEvDirections(req)`
- * call — same pattern `useDirections` already uses for the non-EV route — so
+ * call (same pattern `useDirections` already uses for the non-EV route) so
  * both must build byte-identical requests for the query cache to hit. Do NOT
  * inline this construction in either caller; extend this function instead.
  */
@@ -75,8 +75,8 @@ export function buildEvDirectionsRequest(
 ): EvDirectionsRequest | null {
   if (!input.isEvMode || !input.allWaypointsFilled || !input.vehicleId) return null;
   const isGarage = isGarageVehicleId(input.vehicleId);
-  // A garage selection that resolves to nothing — the vehicle was deleted, or
-  // its spec is incomplete — must not silently plan with another car.
+  // A garage selection that resolves to nothing (the vehicle was deleted, or
+  // its spec is incomplete) must not silently plan with another car.
   if (isGarage && !input.garageVehicle) return null;
   const request: EvDirectionsRequest = {
     waypoints: input.waypoints,

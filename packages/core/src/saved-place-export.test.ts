@@ -28,7 +28,7 @@ describe("placesToGeoJson", () => {
     const [first, second] = fc.features;
     assert.isDefined(first);
     assert.isDefined(second);
-    // GeoJSON coordinates MUST be [lng, lat] — guard against a silent swap.
+    // GeoJSON coordinates MUST be [lng, lat]: guard against a silent swap.
     expect(first.geometry).toEqual({ type: "Point", coordinates: [13.3777, 52.5163] });
     expect(first.properties).toEqual({
       name: "Brandenburg Gate",

@@ -780,8 +780,8 @@ function chooseBestJourneyPattern(
 
 /**
  * Map a MOTIS transitModes allow-list to Entur (Transmodel) transportMode enum
- * values for the JourneyPlanner v3 `modes` filter. Returns undefined — "all
- * modes" — when no modes are given or none map.
+ * values for the JourneyPlanner v3 `modes` filter. Returns undefined ("all
+ * modes") when no modes are given or none map.
  */
 const MOTIS_MODE_TO_ENTUR: Record<string, EnturTransportMode> = {
   HIGHSPEED_RAIL: "rail",

@@ -63,8 +63,8 @@ export function Contact({ legal, locale }: { legal: PublicLegalConfig; locale: L
         <p>
           {de
             ? "Kontakt zur Datenschutzbeauftragten oder zum Datenschutzbeauftragten"
-            : "Data protection officer"}{" "}
-          — {dpoContact}
+            : "Data protection officer"}
+          : {dpoContact}
         </p>
       )}
       {(!name || !street || !city || !country || !dataRequestEmail) && (
@@ -198,8 +198,8 @@ export function Recipients({
             country="HU"
             url="https://openfreemap.org/privacy/"
             locale={locale}
-          />{" "}
-          —{" "}
+          />
+          <br />
           {de
             ? "Ihr Gerät lädt Kartenkacheln und Schriftzeichen direkt. IP-Adresse und Kachelkoordinaten können den betrachteten Bereich erkennen lassen."
             : "Your device requests tiles and glyphs directly. The provider sees your IP address and the map area in tile coordinates."}
@@ -212,8 +212,8 @@ export function Recipients({
             country="CH"
             url="https://www.maptiler.com/privacy-policy/"
             locale={locale}
-          />{" "}
-          —{" "}
+          />
+          <br />
           {de
             ? "Unser Server sendet die Kachelkoordinaten für Satellitenbilder."
             : "Our server sends tile coordinates for satellite imagery."}
@@ -256,7 +256,7 @@ export function Recipients({
           sx={{ my: 1.5, "& summary": { cursor: "pointer", fontWeight: 600 } }}
         >
           <summary>
-            {de ? s.labelDe : s.labelEn} —{" "}
+            {de ? s.labelDe : s.labelEn}:{" "}
             {[...new Set(s.rows.map((row) => row.service))].join(", ")}
           </summary>
           <ul>
@@ -277,7 +277,7 @@ export function Recipients({
                   </>
                 )}
                 <br />
-                <strong>{de ? "Übermittelte Daten" : "Data sent"}</strong> —{" "}
+                <strong>{de ? "Übermittelte Daten" : "Data sent"}</strong>:{" "}
                 {row.dataSent ||
                   (de ? "Angaben zur Übermittlung fehlen." : "Transfer details unavailable.")}
               </li>
@@ -287,7 +287,7 @@ export function Recipients({
       ))}
       {remotes.length > 0 && (
         <p>
-          <strong>{de ? "Server von Erweiterungen" : "Extension servers"}</strong> —{" "}
+          <strong>{de ? "Server von Erweiterungen" : "Extension servers"}</strong>:{" "}
           {remotes.map((i, index) => i?.name || remoteIds[index]).join(", ")}.{" "}
           {de
             ? "Je nach Anfrage können diese Dienste Kartenausschnitte, Filter, Zeiten oder Datensatzkennungen erhalten."
@@ -296,7 +296,7 @@ export function Recipients({
       )}
       {engines && (
         <p>
-          <strong>{de ? "Separat eingerichtete Server" : "Separately configured servers"}</strong> —{" "}
+          <strong>{de ? "Separat eingerichtete Server" : "Separately configured servers"}</strong>:{" "}
           {engines}.{" "}
           {de
             ? "Diese Server unter der Kontrolle des Betreibers können je nach Funktion Suchbegriffe, Koordinaten und Reisedaten erhalten. Das gilt auch bei der Einstellung „Nur lokale Anfragen“."
@@ -313,7 +313,7 @@ export function Recipients({
           <ul>
             {privacySources.map((source) => (
               <li key={source.sourceId}>
-                {source.sourceId} ({source.relationship}) — {source.location}, {source.retention}
+                {source.sourceId} ({source.relationship}): {source.location}, {source.retention}
               </li>
             ))}
           </ul>

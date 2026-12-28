@@ -7,7 +7,7 @@ import { type MobileLocale, resolveMobileLocale } from "../../config/nativeCopy"
  * These strings come from the same canonical `@openmapx/i18n` catalogs the web
  * app uses, so there is exactly one place a translator edits them. The lookup is
  * a plain object read rather than an ICU formatter because none of the shell
- * strings interpolate — the navigation cues that do get the real formatter in
+ * strings interpolate: the navigation cues that do get the real formatter in
  * `@openmapx/i18n/navigationCues`.
  *
  * This module deliberately avoids `next-intl`, React context and any DOM access

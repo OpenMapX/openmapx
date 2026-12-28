@@ -3,7 +3,7 @@
 /**
  * Subtle haptic feedback for deliberate touch interactions (sheet snaps,
  * successful saves, download completion). Uses the Vibration API, which only
- * does anything on Android Chrome — iOS Safari and desktop ignore it, so every
+ * does anything on Android Chrome: iOS Safari and desktop ignore it, so every
  * call is a safe no-op there. Gated on a user setting and `prefers-reduced-motion`.
  */
 
@@ -51,7 +51,7 @@ function vibrate(pattern: number | number[]): void {
   try {
     navigator.vibrate(pattern);
   } catch {
-    // ignore — vibration is purely decorative
+    // ignore: vibration is purely decorative
   }
 }
 

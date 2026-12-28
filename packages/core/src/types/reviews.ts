@@ -5,9 +5,9 @@ export interface ReviewSubject {
   lat: number;
   /** Longitude, WGS84. */
   lng: number;
-  /** Canonical place name — used in the Mangrove geo-URI query string. */
+  /** Canonical place name (used in the Mangrove geo-URI query string. */
   name: string;
-  /** Optional stable OSM reference (e.g. "node/12345") — passed to providers as metadata. */
+  /** Optional stable OSM reference (e.g. "node/12345")) passed to providers as metadata. */
   osmId?: string;
 }
 

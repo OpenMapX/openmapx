@@ -69,7 +69,7 @@ describe("clipSpans", () => {
 /**
  * A private copy of the pre-split `buildBandFeatures`, kept only here as the
  * oracle for the differential tests below. Production no longer exports this
- * combined form — it now ships `buildStaticSpanFeatures` +
+ * combined form: it now ships `buildStaticSpanFeatures` +
  * `buildCurrentSpanFeatures` + `activeSpanFilter` instead, and this function
  * is what proves the split is exactly equivalent to what it replaced.
  */
@@ -144,7 +144,7 @@ function normalize(features: readonly GeoJSON.Feature[]): unknown[] {
  * the current-span source holds. Alternates never receive `alongMeters` (the
  * production component never calls `buildCurrentSpanFeatures` for one, and
  * its filter is the plain `variant == "alt"`), so this only threads
- * `alongMeters` through for an "active" route — matching how
+ * `alongMeters` through for an "active" route, matching how
  * `RouteTrafficLayer` calls these functions.
  */
 function actualDrawnFeatures(

@@ -43,7 +43,7 @@ export interface EnsureCatalogOptions {
  * clone + shallow submodules. Returns the catalog dir. The pull is best-effort:
  * a failed refresh keeps the cached checkout rather than erroring.
  *
- * Lock enforcement (pinning to a recorded SHA) is intentionally NOT here — it's
+ * Lock enforcement (pinning to a recorded SHA) is intentionally NOT here. It's
  * a daemon-only concern layered on top by the caller.
  */
 export async function ensureCatalog(opts: EnsureCatalogOptions): Promise<string> {

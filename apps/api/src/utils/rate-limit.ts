@@ -16,7 +16,7 @@ interface RateLimiterOptions {
   /** Time window in milliseconds to fully refill the bucket. */
   windowMs: number;
   /** Optional function to derive a key from the request (default: composite
-   *  of `request.ip` + socket peer — see `requestNetworkKey`). */
+   *  of `request.ip` + socket peer: see `requestNetworkKey`). */
   keyFn?: (request: FastifyRequest) => string;
   /**
    * Optional 429 body. Routes with their own closed error taxonomy pass one so
@@ -82,11 +82,11 @@ export function clientAddressKey(address: string | undefined): string {
 
 /**
  * Default rate-limit key. Combines:
- *  - `request.ip` — the trusted-proxy-derived client IP. Fastify reads
+ *  - `request.ip`: the trusted-proxy-derived client IP. Fastify reads
  *    `X-Forwarded-For` only when the socket peer is inside
  *    `TRUST_PROXY_RANGES`, so behind the shipped proxy this is the real
  *    client and a direct client cannot choose it.
- *  - `request.socket.remoteAddress` — the actual TCP peer, which the
+ *  - `request.socket.remoteAddress`: the actual TCP peer, which the
  *    attacker can never spoof (it's whatever socket the connection landed on).
  *
  * Both halves pass through {@link clientAddressKey}, so every address in one

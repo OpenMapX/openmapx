@@ -161,8 +161,9 @@ Conventions:
 - `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
+- Avoid em and en dashes in application text, comments and documentation. Use a short sentence, a comma or parentheses. Keep ordinary hyphens, compact ranges, missing-value markers and exact names or notices from a source. Follow [the UI examples](docs/docs/developer/ui-guide.md#several-facts-together) for labels. Run `pnpm check-code-hygiene` to check tracked files. It also runs in `pnpm check:policy`.
 - Don't add divider comments (`// ----` or `// ====`).
-- Add a comment only when the _why_ is non-obvious. Don't narrate the _what_ — well-named identifiers cover that.
+- Add a comment only when the _why_ is non-obvious. Let well-named identifiers explain _what_ the code does.
 
 ### Commit messages
 

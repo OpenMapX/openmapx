@@ -187,6 +187,9 @@ export function resolveSearchAction(
   }
   if (row.type === "labeled_place" && row.coordinates) {
     const identity = idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates);
+    // Older rows without a saved record encoded the address in the sublabel.
+    // Current rows use the structured name and address above.
+    const [name, address] = row.sublabel?.split(" — ") ?? [];
     return select({
       kind: "place",
       flyTo: row.coordinates,
@@ -203,8 +206,8 @@ export function resolveSearchAction(
                 row.sublabel ? "sublabel" : "label",
                 row.sublabel ? "sublabel" : "label",
               )),
-          name: row.sublabel?.split(" — ")[0] || row.label,
-          address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
+          name: name || row.label,
+          address: address ?? row.sublabel ?? row.label,
           coordinates: row.coordinates,
         }),
       },

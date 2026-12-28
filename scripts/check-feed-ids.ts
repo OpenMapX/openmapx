@@ -52,7 +52,7 @@ function loadDataSourceStringKeys(dir: string, locale: string): Set<string> | un
 
 /**
  * Checks #1–2 against the repo at `repoRoot`. Returns a flat list of
- * human-readable violation strings — empty means the gate is clean.
+ * human-readable violation strings: empty means the gate is clean.
  */
 export function collectFeedIdViolations(repoRoot: string): string[] {
   const violations: string[] = [];
@@ -107,7 +107,7 @@ function main(): void {
 
   for (const id of runtimeDataSourceIntegrations(REPO_ROOT)) {
     console.log(
-      `ℹ ${id}: runtime data sources — no static sourceIds to check; the host validates ` +
+      `ℹ ${id}: runtime data sources, no static sourceIds to check; the host validates ` +
         `each supplied sourceId against feedIdSchema.`,
     );
   }

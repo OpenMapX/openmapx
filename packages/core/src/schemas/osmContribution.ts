@@ -1,7 +1,7 @@
 /**
  * The single request/response contract for OpenStreetMap place contributions.
  *
- * The browser may express only small *semantic* operations here — never a raw
+ * The browser may express only small *semantic* operations here, never a raw
  * OSM key, a tag map, geometry, or a complete element. The server owns the tag
  * allowlist and translates these operations through a versioned policy, so a
  * new editable fact cannot be introduced from the client side alone.
@@ -452,7 +452,7 @@ export const osmSemanticDiffSchema = z
   .strict();
 export type OsmSemanticDiff = z.infer<typeof osmSemanticDiffSchema>;
 
-/** The exact, server-authoritative tag result. Response-only — never a request. */
+/** The exact, server-authoritative tag result. Response-only, never a request. */
 export const osmTagDiffSchema = z
   .object({
     add: z.array(z.object({ key: z.string(), value: z.string() }).strict()),

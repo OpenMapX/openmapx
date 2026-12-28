@@ -43,7 +43,7 @@ describe("puckPoseChanged", () => {
 
   it("publishes the metre-scale movement one frame of walking produces", () => {
     // ~1.4 m/s over a 16 ms frame is ~0.02 m, an order below the camera's own
-    // threshold — the puck still has to track it frame by frame.
+    // threshold: the puck still has to track it frame by frame.
     const last = pose(13.4, 52.5, 90);
     expect(puckPoseChanged(last, pose(13.4 + 2e-7, 52.5, 90))).toBe(true);
     expect(

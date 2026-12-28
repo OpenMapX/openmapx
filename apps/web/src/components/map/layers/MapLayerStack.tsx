@@ -11,7 +11,7 @@ import { findMissingLayers } from "./desiredStack";
 /**
  * Re-asserts the canonical layer order for the whole map. Every layer declares
  * its slot when it is created; this is the single place that repairs the stack
- * after the events that scramble it — a style swap, a basemap change, or two
+ * after the events that scramble it: a style swap, a basemap change, or two
  * create-effects landing in an unlucky order. Mounted once, next to the layers.
  */
 export function MapLayerStack() {

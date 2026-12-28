@@ -42,7 +42,7 @@ function mockReply(): MockReply {
 }
 
 // Typed as RouteHandler (not a hand-rolled shape) so the object literals
-// below mirror the real dispatcher's req exactly — useful signal while
+// below mirror the real dispatcher's req exactly: useful signal while
 // editing. It is not a compile-time guard on its own: integration test
 // files are excluded from apps/api/tsconfig.integrations.json, so this
 // file is never part of the build-time check. The guard that actually
@@ -64,7 +64,7 @@ function register(sources = manifest.dataSources): RouteHandler {
 }
 
 // The real dispatcher always sends query/params/body/headers, even when
-// empty — mirror that shape rather than passing only the field this handler
+// empty: mirror that shape rather than passing only the field this handler
 // happens to read.
 function baseReq(headers: Record<string, string | string[] | undefined> = {}) {
   return routeRequest({ headers });
@@ -104,7 +104,7 @@ describe("overlay-sun-time /timezones", () => {
     await handler(baseReq(), first);
 
     // Node lowercases incoming header names, and a real client echoes back
-    // exactly the (already-quoted) ETag value it received — the dispatcher
+    // exactly the (already-quoted) ETag value it received: the dispatcher
     // test in apps/api/src/integration-host.test.ts proves that round-trip
     // for real over HTTP; this only re-proves the handler's own comparison.
     const second = mockReply();

@@ -5,7 +5,7 @@ import type { HotelSearchParams } from "../types/hotel";
 /**
  * Build the absolute URL of the backend redirect endpoint that forwards to the
  * chosen OTA's pre-filled search (hotel name + dates + occupancy). URL-building
- * logic stays on the server — mirrors buildDeliveryOpenUrl.
+ * logic stays on the server: mirrors buildDeliveryOpenUrl.
  */
 export function buildHotelOpenUrl(provider: string, p: HotelSearchParams): string {
   const params: Record<string, string> = { name: p.name };

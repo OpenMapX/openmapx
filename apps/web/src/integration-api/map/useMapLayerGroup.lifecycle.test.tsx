@@ -49,7 +49,7 @@ describe("useMapLayerGroup lifecycle", () => {
     expect(findMissingLayers(fake.map)).toEqual([]);
 
     // `MapCanvas` nulls the shared ref in its own cleanup, and it is a sibling of
-    // the layers — so it can run first and leave them unmounting with no map.
+    // the layers, so it can run first and leave them unmounting with no map.
     mapRef.current = null;
     unmount();
 

@@ -2,7 +2,7 @@
  * Stable identifiers for locally scheduled alerts.
  *
  * An identifier has to survive a process restart so the shell can reconcile what
- * it believes is scheduled against what the operating system actually holds —
+ * it believes is scheduled against what the operating system actually holds:
  * otherwise a recovered session either duplicates its alerts or silently loses
  * them.
  *
@@ -21,7 +21,7 @@ export type NotificationCategory = "alight" | "transfer" | "departure" | "critic
 /**
  * FNV-1a, 32-bit, run twice with different offsets.
  *
- * Not a security primitive and not claimed to be one — it exists to spread
+ * Not a security primitive and not claimed to be one. It exists to spread
  * inputs across the identifier space so two sessions do not collide. Nothing
  * secret is hashed, so collision resistance is the only property needed.
  */

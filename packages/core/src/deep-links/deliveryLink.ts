@@ -6,7 +6,7 @@ import type { DeliverySearchParams } from "../types/delivery";
  * Build the absolute URL of the backend redirect endpoint that forwards to the
  * chosen platform's pre-filled search. Returning the API URL (rather than the
  * final platform URL) keeps every provider's URL-building + affiliate logic on
- * the server — the UI just `window.open`s this synchronously on click.
+ * the server: the UI just `window.open`s this synchronously on click.
  */
 export function buildDeliveryOpenUrl(provider: string, p: DeliverySearchParams): string {
   const params: Record<string, string> = { name: p.name };

@@ -205,7 +205,7 @@ export function DataSourceLayer() {
   }, [searchResults, searchAttributions, registry, activeSource]);
 
   // Apply client-side filters (speed, operator, opening hours) to the search
-  // results from React Query. No manual accumulation — React Query is the
+  // results from React Query. No manual accumulation: React Query is the
   // single source of truth and handles caching/staleness.
   const filteredResults = useMemo(
     () => applyClientSideFilters(capturedResults, filters, openingHoursFilter),

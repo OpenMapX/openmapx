@@ -12,7 +12,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
  *
  * Used by both the driving {@link ManeuverBanner} (its "Then …" preview) and the
  * transit {@link TransitLegBanner} (its next-stop preview) so the two stay
- * visually identical — change the look here once and both follow.
+ * visually identical: change the look here once and both follow.
  */
 export function NavBannerShell({
   leading,

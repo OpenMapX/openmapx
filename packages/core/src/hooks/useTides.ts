@@ -5,7 +5,7 @@ import type { TideProvider, TidesPayload, TidesResponse } from "../types/tides";
 /**
  * Knowledge integrations that publish a `/tides?lat=&lng=` endpoint returning
  * a `TidesResponse` (or HTTP 204 for "no station in range"). Probed in this
- * order on the client — the first to return data wins, then the lookup short-
+ * order on the client: the first to return data wins, then the lookup short-
  * circuits. National prediction networks first, then IOC observations
  * for global coastal coverage.
  */
@@ -36,7 +36,7 @@ const TIDE_PROVIDERS: ReadonlyArray<{ endpoint: string; provider: TideProvider }
  * Fetch today + tomorrow high/low tide events for the nearest available
  * station across all installed prediction networks (NOAA, Canada, Norway,
  * Pegelonline, IOC). Returns `null` (HTTP 204) when no station from any
- * provider is within range — the calling component should self-hide in that case.
+ * provider is within range: the calling component should self-hide in that case.
  *
  * Networks are probed in priority order on the client; the first non-204
  * response wins. Stop the sequence when the last consumer leaves.

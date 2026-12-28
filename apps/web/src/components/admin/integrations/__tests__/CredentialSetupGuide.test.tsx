@@ -17,7 +17,7 @@ describe("CredentialSetupGuide", () => {
   it("drops an unsafe (javascript:) url instead of rendering a link", () => {
     const { container } = render(<CredentialSetupGuide setup={{ url: "javascript:alert(1)" }} />);
     expect(screen.queryByRole("link", { name: /get api key/i })).toBeNull();
-    // url was the only field — nothing actionable remains, so render nothing.
+    // url was the only field: nothing actionable remains, so render nothing.
     expect(container.innerHTML).toBe("");
   });
 
@@ -48,7 +48,7 @@ describe("CredentialSetupGuide", () => {
   it("hides the step list until expanded, then reveals it", async () => {
     const user = userEvent.setup();
     render(<CredentialSetupGuide setup={{ steps: ["First step", "Second step"] }} />);
-    // Collapsed by default (unmountOnExit) — steps are not in the DOM.
+    // Collapsed by default (unmountOnExit): steps are not in the DOM.
     expect(screen.queryByText("First step")).toBeNull();
     await user.click(screen.getByRole("button", { name: /how to get this key/i }));
     expect(screen.queryByText("First step")).not.toBeNull();

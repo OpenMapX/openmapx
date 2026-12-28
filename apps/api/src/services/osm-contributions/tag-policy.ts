@@ -3,7 +3,7 @@
  *
  * Everything here is pure and deterministic: preview and publish call the same
  * function, so what a person approves is exactly what is sent. The invariant is
- * enforced, not merely tested — after applying changes the result is compared
+ * enforced, not merely tested, after applying changes the result is compared
  * against the base, and any key outside the operation's computed ownership set
  * (or any structural difference) raises rather than being written.
  */
@@ -191,7 +191,7 @@ export function buildContextFields(
         return {
           kind: "address",
           field: "address",
-          // Only the semantic component name crosses the boundary — never the
+          // Only the semantic component name crosses the boundary, never the
           // `addr:*` key the server owns.
           entries: descriptor.entries.map((entry) => ({
             key: entry.component,

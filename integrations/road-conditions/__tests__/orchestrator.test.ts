@@ -310,7 +310,7 @@ describe("aggregateRoadConditions", () => {
 
   it("post-filters events outside the horizon, for providers that ignore the option", async () => {
     const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
-    // This provider deliberately ignores `opts` — the guarantee has to hold
+    // This provider deliberately ignores `opts`: the guarantee has to hold
     // regardless of whether a provider pushed the filter down.
     const ctx = ctxWith([
       provider("ignores-opts", async () => [

@@ -45,7 +45,7 @@ describe("useRouteFlow", () => {
 
   it("does not re-hash the route geometry on a re-render that keeps the same input array identity", () => {
     // `routeFlowQueryKey` (and, inside it, `routeFingerprint`) is expensive to
-    // rerun on every render once `routes` has settled — that is the whole
+    // rerun on every render once `routes` has settled. That is the whole
     // reason it sits behind its own `useMemo`. `fetchRouteFlow` doesn't prove
     // this (the query is disabled here), so watch the fingerprinting call
     // itself instead.

@@ -353,7 +353,7 @@ export function osrmRouteSegmentSpeedLimits(r: OsrmRoute): (number | null)[] | u
  * share a boundary coordinate but not a segment, so each step contributes
  * exactly `coords - 1` segments and the total equals the overview geometry's
  * segment count. Returns undefined when the total doesn't match `expectedLen`
- * (the overview diverged — fall back to per-step `speedLimit`) or when every
+ * (the overview diverged: fall back to per-step `speedLimit`) or when every
  * segment is unknown (a useless all-null array).
  */
 export function joinSegmentSpeedLimits(

@@ -151,7 +151,7 @@ function scheduleDayLabel(day: string, translate: RoadConditionTranslate): strin
   return SCHEDULE_WEEKDAY_CODES.has(code) ? translate(`schedule.days.${code}`) : day.trim();
 }
 
-/** Recurring windows ("Mon, Wed, 22:00–06:00, 6 Aug – 14 Aug"), or "" for none. */
+/** Recurring windows ("Mon, Wed, 22:00–06:00, 6 Aug to 14 Aug"), or "" for none. */
 function scheduleText(
   validity: RoadConditionEvent["validity"],
   input: RoadConditionPopupInput,

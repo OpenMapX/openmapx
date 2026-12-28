@@ -32,7 +32,7 @@ export interface ProbeFailure {
   reason: string;
   /**
    * True when the probe never reached the server (connection refused, DNS,
-   * timeout) — i.e. retryable while the server is still starting. False/absent
+   * timeout): i.e. retryable while the server is still starting. False/absent
    * when the server responded but the response itself was bad (HTTP error,
    * non-JSON body), which is a terminal failure that should not be retried.
    */
@@ -170,8 +170,8 @@ export async function probe(
  * Poll `url` until it answers 200 + JSON (returns null) or `deadline` passes.
  *
  * Unlike a single {@link probe}, this is a *liveness* poll, so it retries EVERY
- * non-200 — a refused connection (server not bound yet) AND an HTTP/content-type
- * error — until the server is ready. MOTIS's `/api/v1/health` in particular
+ * non-200 (a refused connection (server not bound yet) AND an HTTP/content-type
+ * error) until the server is ready. MOTIS's `/api/v1/health` in particular
  * returns HTTP 400 while the timetable is still importing and only flips to 200
  * once it can serve, so a poll that bailed on the first 400 would never see a
  * healthy staging during a real (multi-minute) import. Each attempt's timeout is

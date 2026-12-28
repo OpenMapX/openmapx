@@ -94,7 +94,7 @@ function sampleCoords(coords: number[][]): LngLat[] {
  * carriageway, cap the speed on another and restrict lorries on a third.
  *
  * The routing integration depends only on the `road-conditions` capability
- * contract — never on `@openconditions/*` packages directly.
+ * contract, never on `@openconditions/*` packages directly.
  */
 export async function activeClosuresForBbox(
   ctx: HostIntegrationContext,

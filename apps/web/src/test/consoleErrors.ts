@@ -1,7 +1,7 @@
 /**
  * Capture `console.error` calls for a test.
  *
- * Always `restore()` in an `afterEach` — a test that throws before restoring
+ * Always `restore()` in an `afterEach`: a test that throws before restoring
  * leaves every later test's console swallowed.
  */
 export interface CapturedConsoleErrors {

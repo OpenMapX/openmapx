@@ -5,8 +5,8 @@ import type { MapFooterBox } from "@/lib/mapFooterCenter";
 import { subscribeMobileFooterSurfaces, topMobileFooterSurface } from "@/lib/mobileFooterSurface";
 
 /**
- * Map chrome that rides the mobile bottom sheet — the footer, the legend tab,
- * the map controls, the scale and the speed-limit badge — follows the sheet's
+ * Map chrome that rides the mobile bottom sheet (the footer, the legend tab,
+ * the map controls, the scale and the speed-limit badge) follows the sheet's
  * scroll position through a CSS scroll-driven animation instead of a position
  * written from script.
  *

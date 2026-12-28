@@ -24,7 +24,7 @@ import { COMMAND_PALETTE_LISTBOX_ID, SEARCH_INPUT_ID } from "./constants";
 import { useCommandPaletteDomEffects } from "./useCommandPaletteDomEffects";
 
 interface Props {
-  /** Command list — provided by `GlobalKeybindings` so the palette, the
+  /** Command list: provided by `GlobalKeybindings` so the palette, the
    * shortcuts dialog, and the global listener all share a single instance. */
   commands: Command[];
 }
@@ -77,7 +77,7 @@ export function CommandPalette({ commands }: Props) {
     });
   }, []);
 
-  // Hand-off to SearchBar — runs the user's query through the regular search flow.
+  // Hand-off to SearchBar: runs the user's query through the regular search flow.
   const handleSearchOnMap = useCallback(() => {
     const q = query.trim();
     close();

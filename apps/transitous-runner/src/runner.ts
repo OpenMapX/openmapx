@@ -42,7 +42,7 @@ export interface TransitousRunnerOptions {
 /**
  * The only variables from this container's own environment that upstream code
  * may see. Each names a path this service already mounts; none is a platform
- * credential, and the caller cannot add to the list — a request carries no
+ * credential, and the caller cannot add to the list: a request carries no
  * environment at all.
  */
 const FORWARDED_ENV = ["TRANSITOUS_FEED_PROXY_KEY_FILE"] as const;

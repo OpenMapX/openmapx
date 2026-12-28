@@ -26,7 +26,7 @@ An icon is 24 px in a header, 20 px in a button or row (`fontSize="small"`) and 
 
 ## Several facts together
 
-Write facts the way you would say them. Never put a dot (`·` or `•`) between them. Keep punctuation within words such as `col·legi` and use bullets for lists.
+Write facts the way you would say them. Avoid em and en dashes between phrases. For example, write “You’re offline. Showing cached data.” Keep a compact range such as `10–30 min` or a single dash for a missing value. Never put a dot (`·` or `•`) between facts. Keep punctuation within words such as `col·legi` and use bullets for lists.
 
 | The facts                              | Write                                      | Example                          |
 | -------------------------------------- | ------------------------------------------ | -------------------------------- |

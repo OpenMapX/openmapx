@@ -1,7 +1,7 @@
 /**
  * Shared helpers for concrete weather providers.
  *
- * Anything generic enough to appear in 2+ providers lives here — provider-
+ * Anything generic enough to appear in 2+ providers lives here: provider-
  * specific URL builders, response parsers, and symbol-code → WMO maps stay
  * in each provider because every upstream uses a different vocabulary.
  */
@@ -15,7 +15,7 @@ export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 
 /**
  * Round to 4 decimal places. Used throughout for coordinate stability and
- * cache-key normalization — same coord ± floating noise should hit the same
+ * cache-key normalization: same coord ± floating noise should hit the same
  * URL.
  */
 export function round4(n: number): number {

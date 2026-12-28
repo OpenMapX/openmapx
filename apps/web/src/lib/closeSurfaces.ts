@@ -7,8 +7,8 @@ import {
 } from "@openmapx/core";
 
 /**
- * Closes the selected place — the card beside a list, or the standalone place
- * panel — the way the card's own close button does.
+ * Closes the selected place (the card beside a list, or the standalone place
+ * panel) the way the card's own close button does.
  */
 export function closePlaceSelection(): void {
   usePlaceStore.getState().setSelectedPlace(null);

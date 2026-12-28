@@ -241,7 +241,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.status(400).send({ error: "Invalid tags: must be a JSON object" });
         return;
       }
-      // Every tag value must be a string — non-string values (e.g. numbers)
+      // Every tag value must be a string: non-string values (e.g. numbers)
       // would otherwise reach escapeOverpassLiteral and throw an unhandled 500.
       if (!Object.values(parsed).every((v) => typeof v === "string")) {
         reply.status(400).send({ error: "Invalid tags: values must be strings" });

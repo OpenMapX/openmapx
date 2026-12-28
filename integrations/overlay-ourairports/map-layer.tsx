@@ -31,13 +31,13 @@ const LABEL_LAYER_ID = "openmapx-airports-labels";
 
 /** Importance rank from the backend: 0 = large, 1 = medium, 2 = small, … */
 const TYPE_COLORS: Array<[number, string]> = [
-  [0, "#0ea5e9"], // large — sky blue
-  [1, "#3b82f6"], // medium — blue
-  [2, "#6366f1"], // small — indigo
-  [3, "#0891b2"], // seaplane base — cyan
-  [4, "#f97316"], // heliport — orange
-  [5, "#a3a3a3"], // balloonport — neutral
-  [6, "#94a3b8"], // closed — slate
+  [0, "#0ea5e9"], // large: sky blue
+  [1, "#3b82f6"], // medium: blue
+  [2, "#6366f1"], // small: indigo
+  [3, "#0891b2"], // seaplane base: cyan
+  [4, "#f97316"], // heliport: orange
+  [5, "#a3a3a3"], // balloonport: neutral
+  [6, "#94a3b8"], // closed: slate
 ];
 
 const RANK_COLOR_EXPR = [
@@ -72,12 +72,12 @@ function typeQueryParams(filter: AirportTypeFilter): string {
     case "scheduled":
       return "scheduledOnly=1";
     case "ifr":
-      // Approximate "IFR-capable" via the type filter — small airports usually
+      // Approximate "IFR-capable" via the type filter: small airports usually
       // include the VFR-only fields. Pragmatic single-source proxy without
       // crossing into FAA data.
       return "types=large_airport,medium_airport";
     case "with_iata":
-      // No direct backend filter for "has IATA" — fall back to scheduled
+      // No direct backend filter for "has IATA": fall back to scheduled
       // service which is a near-superset. Lets us ship the filter without
       // adding a backend knob.
       return "scheduledOnly=1";
@@ -86,7 +86,7 @@ function typeQueryParams(filter: AirportTypeFilter): string {
   }
 }
 
-// Importing `maplibre-gl` types only — runtime instance comes from the page.
+// Importing `maplibre-gl` types only: runtime instance comes from the page.
 import type * as maplibregl from "maplibre-gl";
 
 function airportsGroup(minZoom: number, dark: boolean): MapLayerGroup {
@@ -163,7 +163,7 @@ export function AirportsOverlay() {
   const fetchAirports = useCallback(async () => {
     const map = mapRef.current;
     // Checked before the fetched-key de-dup so a skipped fetch never claims
-    // the key — crossing back over the threshold refetches the same viewport.
+    // the key: crossing back over the threshold refetches the same viewport.
     if (!map || map.getZoom() < minZoom) return;
     const b = map.getBounds();
     const params = new URLSearchParams({
@@ -243,7 +243,7 @@ export function AirportsOverlay() {
     };
   }, [mapRef, mapReady, layerVisible, fetchAirports]);
 
-  // Fetch when the overlay is shown or the filter changes — `fetchAirports` is
+  // Fetch when the overlay is shown or the filter changes: `fetchAirports` is
   // recreated with the new filter baked in, so its identity is the change signal here.
   useEffect(() => {
     if (!mapReady || !layerVisible) return;
@@ -287,8 +287,8 @@ export function AirportsOverlay() {
         rawCategory: "aeroway/aerodrome",
       });
       usePlaceStore.getState().setSelectedPlace(place);
-      // `setSelectedPlace` alone updates the URL but doesn't open the sidebar
-      // — match the SearchBar's selection flow so the place panel actually
+      // `setSelectedPlace` alone updates the URL but doesn't open the sidebar:
+      // match the SearchBar's selection flow so the place panel actually
       // renders when the user clicks a marker.
       useSidebarStore.getState().openSidebar(PANEL.PLACE);
     },

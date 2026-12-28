@@ -6,7 +6,7 @@ import type { MatchResult } from "../types/routing";
  * that don't return per-segment limits on the route itself (Valhalla): the trace
  * sent to the matcher is a slice of `route.geometry`, so the caller can offset
  * these into a route-geometry-indexed array and look up the limit for the
- * segment the user is on — no per-fix map-match poll.
+ * segment the user is on: no per-fix map-match poll.
  *
  * A point yields `null` when it didn't match an edge, the edge carries no limit,
  * or the limit is non-positive (the engine's "unknown" sentinel).
@@ -20,7 +20,7 @@ export function matchSpeedLimitsByPoint(match: MatchResult): (number | null)[] {
 }
 
 /**
- * The first speed limit (km/h) worth showing from a precedence list — typically
+ * The first speed limit (km/h) worth showing from a precedence list, typically
  * the route's per-segment value, then a map-match value, then the per-step
  * fallback. Null, undefined and non-positive candidates are treated as unknown
  * and skipped; returns null when none qualify.

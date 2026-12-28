@@ -221,7 +221,7 @@ export function alertPopupContent(
     title,
     subtitle: event !== title ? event : "",
     tags: [{ text: labels.severityText, color: sevColor }],
-    facts: [areaDesc, [onset, expires].filter(Boolean).join(" — ")],
+    facts: [areaDesc, [onset, expires].filter(Boolean).join(" – ")],
     rows: [
       { label: labels.issued, value: issued },
       { label: labels.issuer, value: issuer },

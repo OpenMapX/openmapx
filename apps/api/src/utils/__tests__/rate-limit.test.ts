@@ -82,13 +82,13 @@ describe("RateLimiter", () => {
     const limiter = new RateLimiter({ max: 1, windowMs: 60_000 });
     const app = buildApp(limiter);
 
-    // First client (default 127.0.0.1) — burns its single token.
+    // First client (default 127.0.0.1): burns its single token.
     const a1 = await app.inject({ method: "GET", url: "/ping" });
     expect(a1.statusCode).toBe(200);
     const a2 = await app.inject({ method: "GET", url: "/ping" });
     expect(a2.statusCode).toBe(429);
 
-    // Different remote address — gets its own bucket.
+    // Different remote address: gets its own bucket.
     const b1 = await app.inject({
       method: "GET",
       url: "/ping",
@@ -103,7 +103,7 @@ describe("RateLimiter", () => {
   it("uses the resolved client IP behind an explicitly trusted private proxy", async () => {
     // The bucket key is `req.ip`, which under `trustProxy` is the leftmost
     // X-Forwarded-For entry. Two real clients behind the same proxy must
-    // therefore get separate buckets — otherwise rate limits collapse to a
+    // therefore get separate buckets, otherwise rate limits collapse to a
     // single bucket per upstream proxy in deployment.
     const limiter = new RateLimiter({ max: 1, windowMs: 60_000 });
     const app = buildApp(limiter, { trustProxy: "uniquelocal" });

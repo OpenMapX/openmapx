@@ -414,7 +414,7 @@ describe("bakePredicted", () => {
   it("warns when the map covers too little of the feed, which matchRatePct cannot see", async () => {
     // The shape of the 2026-07-27 incident: a wide feed, a map holding almost
     // none of it, and every way it does hold matching perfectly. matchRatePct
-    // reads 100 here — only coverageRatePct moves.
+    // reads 100 here, only coverageRatePct moves.
     const profiles = Array.from({ length: 100 }, (_, i) => profileFor(String(i + 1)));
     const waysToEdges = new Map<number, WayEdge[]>([
       [1, [edgeAt(10)]],
@@ -446,7 +446,7 @@ describe("bakePredicted", () => {
     );
 
     expect(opsCalls).toHaveLength(0);
-    // The refresh must still have run — it is the only thing that can recover a
+    // The refresh must still have run: it is the only thing that can recover a
     // stale map, so skipping it would make a zero-row bake permanent.
     expect(refreshWaysCalls).toHaveLength(1);
     expect(result.rows).toBe(0);

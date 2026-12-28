@@ -30,7 +30,7 @@ const sectionsDe: LegalSection[] = [
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("legal");
   return {
-    title: `${t("imprint")} — OpenMapX`,
+    title: `${t("imprint")} | OpenMapX`,
     description: t("imprintDescription"),
   };
 }

@@ -1506,7 +1506,7 @@ describe("renderServiceSnippet healthcheck", () => {
     const test = (snippet.healthcheck as { test: string[] }).test;
     expect(test[0]).toBe("CMD-SHELL");
     const cmd = test[1];
-    // IPv4 literal, not `localhost` — `localhost` resolves to `::1` first and is
+    // IPv4 literal, not `localhost`: `localhost` resolves to `::1` first and is
     // refused by IPv4-only servers (e.g. MOTIS binds 0.0.0.0 = IPv4 only).
     expect(cmd).toContain("http://127.0.0.1:8080/api/v1/health");
     expect(cmd).not.toContain("localhost");
@@ -1520,7 +1520,7 @@ describe("service secret (file-based) delivery", () => {
     serviceSecretKeys: new Map([["ingest", ["NY_511_API_KEY", "LTA_ACCOUNT_KEY"]]]),
   };
 
-  it("mounts each vault key as a Docker secret and points <KEY>_FILE at it — never the value", () => {
+  it("mounts each vault key as a Docker secret and points <KEY>_FILE at it, never the value", () => {
     const snippet = renderServiceSnippet(svc("ingest"), ctxWithSecrets);
     expect(snippet.secrets).toEqual([
       { source: "ingest__NY_511_API_KEY", target: "NY_511_API_KEY" },

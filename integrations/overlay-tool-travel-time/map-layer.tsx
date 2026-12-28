@@ -80,7 +80,7 @@ function travelTimeGroup(
   origin: GeoJSON.FeatureCollection,
 ): MapLayerGroup {
   // `route-markers`, not an overlay band: the isochrone is the user's
-  // active in-progress query — origin + contours drawn above the base
+  // active in-progress query: origin + contours drawn above the base
   // labels, exactly like the route's own waypoint pins.
   return {
     sources: {
@@ -454,7 +454,7 @@ export function TravelTimeLayer() {
     ),
   );
 
-  // Click handler to set origin — disabled in anchored mode (e.g. Explore), where
+  // Click handler to set origin: disabled in anchored mode (e.g. Explore), where
   // the origin is the searched place and a global click would hijack marker clicks.
   useEffect(() => {
     const map = currentMap;
@@ -523,7 +523,7 @@ export function TravelTimeLayer() {
     };
   }, [currentMap, mapReady, isActive, anchored]);
 
-  // Cursor management — crosshair only when click-to-place is available (not anchored).
+  // Cursor management: crosshair only when click-to-place is available (not anchored).
   useEffect(() => {
     const map = currentMap;
     if (!map) return;

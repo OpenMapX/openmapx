@@ -50,7 +50,7 @@ const CATEGORY_KEYWORDS = [
 
 /**
  * Keywords matched against search-result display names to detect transit places.
- * Multilingual — covers German, French, Spanish, Dutch.
+ * Multilingual: covers German, French, Spanish, Dutch.
  */
 const NAME_KEYWORDS = [
   // English
@@ -140,7 +140,7 @@ const CATEGORY_BLOCKLIST = [
   "training",
   // "fuel" is a standalone keyword match
   "fuel",
-  // "railway" false positives — infrastructure, not passenger stops
+  // "railway" false positives: infrastructure, not passenger stops
   "signal_box",
   "crossing",
   "level_crossing",
@@ -212,7 +212,7 @@ export function isTransitEligiblePlace(place: Place | null): boolean {
   if (!place) return false;
   if (place.ids?.coordinate !== undefined) return false;
   // Synthetic/opened transit stops are explicitly transit places. The
-  // synthetic-stop builder always sets `rawCategory: "transit_stop"` — use
+  // synthetic-stop builder always sets `rawCategory: "transit_stop"`. Use
   // that as the canonical marker now that the old `transitStop` scheme is
   // gone and per-provider schemes (tfl, mb, …) vary across providers.
   if (place.rawCategory === "transit_stop") return true;

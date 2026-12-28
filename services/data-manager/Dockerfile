@@ -184,7 +184,7 @@ ENV OVERTURE_DUCKDB_EXTENSION_DIR=/opt/duckdb/extensions
 ENV NODE_ENV=production
 
 # Run as a dedicated non-root user. The data-manager writes to /data which is
-# bind-mounted from the host — the host-side permissions need to allow writes
+# bind-mounted from the host: the host-side permissions need to allow writes
 # by UID/GID 1001, or operators can override via `docker run --user` /
 # compose `user:`. The Node slim image ships a "node" user at UID 1000 we could reuse,
 # but the 1001 UID aligns with conventions used by the rest of the project's

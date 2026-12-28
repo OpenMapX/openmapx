@@ -50,10 +50,10 @@ const acrossDateLine = (box: BoundingBox | null) => {
   return null;
 };
 
-// A deliberately different-shaped fixture for the filter search response —
+// A deliberately different-shaped fixture for the filter search response:
 // different ids, names, coordinates, *and* length (2 vs 3) from `places`. If
-// the filter-path render below ever picked up `places` instead — e.g. because
-// `active` inside useRouteSearch stopped selecting `useFilterSearch` — the
+// the filter-path render below ever picked up `places` instead (e.g. because
+// `active` inside useRouteSearch stopped selecting `useFilterSearch`) the
 // results would come back as 3 items with `places`' ids, not 2 with these,
 // and the assertions below would catch it.
 const filterPlaces: Poi[] = [
@@ -62,7 +62,7 @@ const filterPlaces: Poi[] = [
 ];
 
 // Most of these tests only exercise the category path, so this starts (and is
-// reset to) disabled/no-data — that also means it never needs a real
+// reset to) disabled/no-data: that also means it never needs a real
 // QueryClientProvider. The filter-branch test below swaps in real data.
 let filterSearchResult: {
   data?: { results: Poi[] };
@@ -765,7 +765,7 @@ describe("useRouteSearch route index ownership", () => {
   });
 
   it("selects the filter search over the category search when a filter is given", () => {
-    // Same route, same progress (none published — both hooks read the default
+    // Same route, same progress (none published. Both hooks read the default
     // alongMeters=0). The category and filter mocks return deliberately
     // different fixtures (`places` vs `filterPlaces`, 3 items vs 2, disjoint
     // ids), so the filter-path render's `results` can only match `filterPlaces`

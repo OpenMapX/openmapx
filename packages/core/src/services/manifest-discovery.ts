@@ -25,7 +25,7 @@ const SKIP_DIRS = new Set([
 const MAX_DEPTH = 4;
 
 /**
- * Hard ceiling on directories visited per repo — a denial-of-service backstop
+ * Hard ceiling on directories visited per repo: a denial-of-service backstop
  * against a very wide or adversarial tree, independent of `MAX_DEPTH`.
  */
 const MAX_DIRS = 2_000;
@@ -37,12 +37,12 @@ const MAX_DIRS = 2_000;
  * directory paths (whatever form `repoRoot` was given in).
  *
  * Safety properties for untrusted (community-cloned) repos:
- * - a directory that holds a manifest is a service leaf — it is recorded and not
+ * - a directory that holds a manifest is a service leaf. It is recorded and not
  *   descended into (no service nested inside a service);
  * - symlinked directories are never traversed (`readdir` reports a symlink's own
  *   dirent type, so `isDirectory()` is false for them) and a symlinked
  *   `service.json` is rejected (checked with `lstat`, which does not follow
- *   links) — together this prevents escaping the repo via a link;
+ *   links): together this prevents escaping the repo via a link;
  * - heavy/irrelevant directories and dot-directories are skipped;
  * - the depth limit and the {@link MAX_DIRS} cap bound total work.
  */

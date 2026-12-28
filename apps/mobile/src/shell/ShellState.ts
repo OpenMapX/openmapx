@@ -2,7 +2,7 @@
  * Every state the native shell can be in, and the only actions each one offers.
  *
  * The constraint that shapes this file: **there is no second navigation UI.**
- * The product is the web app; native renders only what the web app cannot —
+ * The product is the web app; native renders only what the web app cannot,
  * because it has not loaded, cannot load, or is suspended while guidance
  * continues. So the action vocabulary is deliberately tiny, and a state that
  * offers something it should not is a test failure rather than a design review.

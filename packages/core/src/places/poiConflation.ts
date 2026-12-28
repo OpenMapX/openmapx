@@ -16,7 +16,7 @@ export interface ConflationPoint {
   /** Wikidata/brand-wikidata id; equal ids within the window short-circuit to a match. */
   wikidata?: string;
   /**
-   * Canonicalized phone numbers (digits, country/trunk prefix folded — see
+   * Canonicalized phone numbers (digits, country/trunk prefix folded. See
    * geo-server parsePhones). The most specific business-identity signal: when
    * both sides have at least one number, INTERSECTING sets confirm the match and
    * fully DISJOINT sets reject it (different numbers → different businesses, even
@@ -26,10 +26,10 @@ export interface ConflationPoint {
    */
   phones?: string[];
   /**
-   * Website host (no scheme/`www.`, lowercased — see geo-server websiteDomain).
+   * Website host (no scheme/`www.`, lowercased. See geo-server websiteDomain).
    * A brand/site-level corroboration: an equal domain within the window confirms
    * a match. Weaker than phone (chains share one domain across branches; social /
-   * booking platforms host thousands of unrelated businesses — see
+   * booking platforms host thousands of unrelated businesses. See
    * GENERIC_WEBSITE_HOSTS), so it only confirms, never rejects.
    */
   website?: string;
@@ -453,7 +453,7 @@ function categoryCompatible(a: ConflationPoint, b: ConflationPoint): boolean {
 }
 
 // Relaxed name floor inside the always-merge band. Proximity is strong
-// corroborating evidence, so the floor is lower than the soft-window floor — but
+// corroborating evidence, so the floor is lower than the soft-window floor, but
 // it is NOT zero: in dense areas two clearly-different businesses sit within a
 // few metres (adjacent shops, mall units, stacked POIs), and distance alone must
 // never force a merge. A bare-distance auto-merge produced ~75% false links on
@@ -466,7 +466,7 @@ const ADDRESS_MATCH_NAME_FLOOR = 0.5;
 // these, a shared address + equal category confirms the match even without a
 // name signal. Excluded "plural" categories (restaurants, cafes, bars, gyms, …)
 // routinely co-locate (food courts, multi-tenant buildings), so they still need
-// a name match — a shared address + "both are restaurants" is NOT enough.
+// a name match: a shared address + "both are restaurants" is NOT enough.
 // Non-identifying website hosts: social, link-in-bio, map and food-ordering
 // platforms list thousands of unrelated businesses, so a shared one of these is
 // NOT evidence of the same business. The website-confirm branch skips them.
@@ -559,8 +559,8 @@ function scoreAfterDistance(
   // business (confirm); both non-empty yet DISJOINT → different numbers, so
   // different businesses (reject) even when name, address or brand coincide
   // (distinct co-located shops, two branches of one chain in-window). The
-  // confirm is category-gated so a shared switchboard — a hotel's reception
-  // number listed on its restaurant and bar — does not merge those distinct
+  // confirm is category-gated so a shared switchboard (a hotel's reception
+  // number listed on its restaurant and bar) does not merge those distinct
   // units; an incompatible category falls through to address/name instead.
   const aPhones = a.phones;
   const bPhones = b.phones;
@@ -586,7 +586,7 @@ function scoreAfterDistance(
   // Address corroboration. A shared address is a strong location signal but does
   // NOT confirm the business: OSM and Overture map different POIs at the same
   // building, so a matching address alone links different businesses. Treat it as
-  // necessary-not-sufficient — a CONTRADICTING address rejects even a strong name
+  // necessary-not-sufficient: a CONTRADICTING address rejects even a strong name
   // match; a matching address confirms only with a name signal, or an equal
   // category that is singular-per-address.
   if (a.addressKey && b.addressKey) {

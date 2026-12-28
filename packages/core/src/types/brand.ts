@@ -32,7 +32,7 @@ export interface BrandDetail extends BrandSummary {
   countries: string[];
   /** Primary OSM tag sets as "key=value" strings, e.g. ["shop=supermarket"]. */
   tagSets: string[];
-  /** Number of NSI items referencing this QID — a chain-size proxy for ranking. */
+  /** Number of NSI items referencing this QID: a chain-size proxy for ranking. */
   itemCount: number;
 }
 

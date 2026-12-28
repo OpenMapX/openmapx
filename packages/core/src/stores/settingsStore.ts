@@ -181,7 +181,7 @@ function readEvPreferCheaper(): boolean {
 }
 
 function readEvHomePricePerKwh(): number | null {
-  // Distinguish "never set" from a genuine 0 — `Number(null)`/`Number("")`
+  // Distinguish "never set" from a genuine 0: `Number(null)`/`Number("")`
   // are both 0, which would masquerade as a real tariff and feed a bogus
   // zero cost into the estimate + backend request. Same presence idiom as
   // readEvVehicleId/readVoiceName.

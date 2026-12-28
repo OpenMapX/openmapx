@@ -9,7 +9,7 @@ import {
 
 const bundle: ExtensionManifest = {
   id: "openconditions-road-conditions",
-  name: "OpenConditions — Road Conditions",
+  name: "OpenConditions: Road Conditions",
   version: "1.0.0",
   platform: "1.0",
   services: [

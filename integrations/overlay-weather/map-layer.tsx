@@ -177,7 +177,7 @@ export function WeatherLayer() {
     };
   }, [radarActive, env.apiUrl, setRadarMeta, setRadarLoading, setRadarUnavailable]);
 
-  // Radar animation — use store.getState() to avoid re-creating interval on every frame
+  // Radar animation: use store.getState() to avoid re-creating interval on every frame
   const frameCountRef = useRef(allFrames.length);
   frameCountRef.current = allFrames.length;
 

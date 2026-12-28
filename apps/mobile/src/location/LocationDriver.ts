@@ -10,7 +10,7 @@ import type { CanonicalLocationFix } from "@openmapx/navigation-session";
  * replaced by a project-owned native module. The coordinator, persistence,
  * bridge, web UI and pure engines stay untouched.
  *
- * Expo types never appear here — leaking them would make that swap a rewrite.
+ * Expo types never appear here: leaking them would make that swap a rewrite.
  */
 
 export type LocationPermissionState =

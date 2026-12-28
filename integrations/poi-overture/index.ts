@@ -256,7 +256,7 @@ function captureRowContributors<T extends PoiSearchResult | ReturnType<typeof cr
 
 /**
  * Rows fetched per bbox query. Ordered nearest-first, so this is a candidate
- * pool the orchestrator narrows further — one row beyond it is fetched so
+ * pool the orchestrator narrows further. One row beyond it is fetched so
  * hitting the ceiling is detectable and can be reported as truncation. Kept
  * above the display cap so this augment source still has something to
  * contribute after fusion with OSM.
@@ -469,7 +469,7 @@ export const overtureProvider: PoiSearchProvider = {
 export function setup(ctx: IntegrationContext): void {
   const db = ctx.db;
   if (!db) {
-    ctx.log.warn("[poi-overture] ctx.db undefined — manifest must require postgis");
+    ctx.log.warn("[poi-overture] ctx.db undefined. Manifest must require postgis");
     return;
   }
   bindDb(db);

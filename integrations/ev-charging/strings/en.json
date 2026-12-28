@@ -153,8 +153,8 @@
     "tariffFor": "{connectors}: {tariff}",
     "allConnectors": "All connectors",
     "tariffDetails": "View tariff details",
-    "note": "Direct payment price at this charger — your provider's roaming or subscription price may differ.",
-    "noteOperator": "Price published by the operator — your provider's roaming or subscription price may differ."
+    "note": "Direct payment price at this charger. Your provider's roaming or subscription price may differ.",
+    "noteOperator": "Price published by the operator. Your provider's roaming or subscription price may differ."
   },
   "tariffType": {
     "ad_hoc": "Ad hoc",

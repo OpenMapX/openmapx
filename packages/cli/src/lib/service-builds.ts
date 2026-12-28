@@ -40,7 +40,7 @@ import { buildTileMbtiles, tileserverBasemapMode } from "./tile-mbtiles";
  * Builds stage into `<dir>.next` and swap at the end, but the consumers still
  * hold the old inodes through their hardlinked mounts until they restart and
  * the post-build link pass runs. Refusing while a consumer (listed per service
- * in {@link BUILD_ARTIFACTS}) is up keeps that window explicit — nothing in
+ * in {@link BUILD_ARTIFACTS}) is up keeps that window explicit. Nothing in
  * this project supports live rebuilds.
  */
 export function consumersBlockingBuild(ids: readonly string[]): string[] {
@@ -412,7 +412,7 @@ export async function assertBuildConsumersStopped(plannedIds: readonly string[],
   if (running.length > 0) {
     throw new BuildConsumerCheckFailed(
       `Refusing to build: ${running.join(", ")} ${running.length === 1 ? "is" : "are"} running. ` +
-        `Stop first with \`openmapx services stop ${running.join(" ")}\` — live rebuilds ` +
+        `Stop first with \`openmapx services stop ${running.join(" ")}\`. Live rebuilds ` +
         `leave the consumer reading stale data until it's restarted.`,
     );
   }

@@ -24,7 +24,7 @@
           "steps": [
             "Go to github.com/settings/tokens (Settings → Developer settings → Personal access tokens → Tokens (classic)).",
             "Click 'Generate new token (classic)', add a note and an expiration.",
-            "Leave ALL scope checkboxes unchecked — a token with no scopes can read public information.",
+            "Leave ALL scope checkboxes unchecked. A token with no scopes can read public information.",
             "Generate the token and copy it."
           ],
           "cost": "Free.",
@@ -169,7 +169,7 @@
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,
-      "notes": "Auto-discovered from the public-transport/transport-apis registry (~85 regional operators across many countries). Queried server-side only when no hand-crafted provider covers the requested area; this is a category of recipients, not a single controller — see the linked registry for the operator list, each governed by its own terms.",
+      "notes": "Auto-discovered from the public-transport/transport-apis registry (~85 regional operators across many countries). Queried server-side only when no hand-crafted provider covers the requested area; this is a category of recipients, not a single controller. See the linked registry for the operator list, each governed by its own terms.",
       "licensing": {
         "version": 1,
         "bindings": [

@@ -15,7 +15,7 @@ export interface EnsureTrafficExtractDeps {
   logger?: TrafficExtractLogger;
   /**
    * Skip the presence check and rebuild unconditionally. Used by the guard
-   * cron once it has already determined the extract is stale — re-checking
+   * cron once it has already determined the extract is stale: re-checking
    * presence there would be a no-op since the file exists, just outdated.
    */
   force?: boolean;
@@ -32,7 +32,7 @@ export interface EnsureTrafficExtractResult {
  *
  * Ordering constraint: the extract is sized to the graph's directed-edge
  * count at build time and cannot grow in place. Any Valhalla tile rebuild
- * (new OSM PBF) invalidates it, and a stale extract doesn't fail soft —
+ * (new OSM PBF) invalidates it, and a stale extract doesn't fail soft:
  * Valhalla throws mid-request when a traffic tile's `directed_edge_count`
  * disagrees with the graph tile it maps to. `isTrafficExtractStale` +
  * `cron.ts`'s guard cron detect that condition and call this with
@@ -56,7 +56,7 @@ export async function ensureTrafficExtract(
 /**
  * True when a rebuild is due: the traffic extract is missing outright, or the
  * graph tiles directory is newer than it (a prior tile rebuild invalidated
- * the edge-count-sized extract). Used by the slow guard cron in `cron.ts` —
+ * the edge-count-sized extract). Used by the slow guard cron in `cron.ts`:
  * see the ordering-constraint note on `ensureTrafficExtract`.
  */
 export async function isTrafficExtractStale(): Promise<boolean> {

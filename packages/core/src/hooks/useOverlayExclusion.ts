@@ -9,7 +9,7 @@ import { closeExclusionPeers } from "../stores/overlayRegistry";
  * already happened, not itself deciding to change anything, so there's
  * nothing to route through a transaction. When that visibility change came
  * from a contextual-automation transaction that already closed these same
- * peers, this fires again afterward but is a no-op — closeExclusionPeers only
+ * peers, this fires again afterward but is a no-op: closeExclusionPeers only
  * calls closePanel() on a peer that's still open, so a peer already closed by
  * the transaction is left alone and its userRevision (and the automation
  * restore snapshot keyed on it) is never touched a second time.

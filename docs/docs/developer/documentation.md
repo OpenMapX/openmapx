@@ -31,7 +31,7 @@ Write a guide for decisions the directory cannot make, such as when a fallback s
 
 ## Write for the next action
 
-Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Describe what readers can do now. Cut promotional claims, repeated summaries and implementation history. Include a date or version only when it changes what the reader should do.
+Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Use a new sentence, a comma or parentheses instead of an em or en dash. See the [writing rules for contributors](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#code-style) for exceptions. Describe what readers can do now. Cut promotional claims, repeated summaries and implementation history. Include a date or version only when it changes what the reader should do.
 
 State the required access, platform and working directory before a command. Give a complete example and explain placeholders. Put the expected result and recovery step beside the command. Warn before a step loses data or sends it elsewhere. Distinguish an optional integration from a default, and an accepted job from a finished one.
 

@@ -30,7 +30,7 @@ export function visibleSheetHeight({
  * The height the sheet should collapse to.
  *
  * A panel renders more inside its peek subtree while the sheet is open than it
- * keeps when collapsed — meta rows that drop out at peek, say. Measuring the
+ * keeps when collapsed: meta rows that drop out at peek, say. Measuring the
  * subtree as it stands would aim the collapse at a height that stops existing
  * the moment it lands, and the sheet would re-anchor lower right after
  * settling. Discounting those parts makes the target the collapsed height at

@@ -80,7 +80,7 @@ export interface FeedFileEntry {
 /**
  * Mutable scratch carried between stages. Stages read upstream artifacts from
  * here rather than from `StageResult.artifacts` (which is JSON-serialised for
- * persistence). Keep this as small as possible — only what cross-stage
+ * persistence). Keep this as small as possible, only what cross-stage
  * coordination genuinely needs.
  */
 export interface JobState {
@@ -98,7 +98,7 @@ export interface JobState {
   operatorMetadataDir?: string;
   /** Set of `<id>` (lowercased) the catalog expects to see on disk. */
   expectedFeedIds?: Set<string>;
-  /** Datasets reported to the caller — populated by gc on success / fetch on partial. */
+  /** Datasets reported to the caller: populated by gc on success / fetch on partial. */
   downloaded?: DatasetMetadata[];
   /** When non-zero some fetches succeeded but others did not. */
   partialSuccess?: boolean;
@@ -142,7 +142,7 @@ export interface JobContext {
   catalogDir: string;
   /** `<dataDir>/.transitous-downloads` */
   downloadsDir: string;
-  /** `<dataDir>/gtfs` — also the Transitous build output (`out/` symlinks here). */
+  /** `<dataDir>/gtfs`: also the Transitous build output (`out/` symlinks here). */
   outDir: string;
   /**
    * The inactive slot, `<dataDir>/motis/slots/<A|B>`: assemble-staging builds
@@ -167,7 +167,7 @@ export interface JobContext {
   feedProxyUrl?: string;
   logger: JobLogger;
   abortSignal: AbortSignal;
-  /** Persistence hook — called as each stage completes. */
+  /** Persistence hook: called as each stage completes. */
   onStageComplete: (result: StageResult) => Promise<void>;
   /** Runtime knobs used by the stages but not visible to callers. */
   runner: CommandRunner;

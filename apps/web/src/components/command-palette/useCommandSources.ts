@@ -185,7 +185,7 @@ export function useCommandSources({
 
     // Panels
     if (isSignedIn) {
-      // Saved lists/labels are stored per-user behind auth — only surface
+      // Saved lists/labels are stored per-user behind auth, only surface
       // the command when the user can actually use it.
       out.push({
         id: "panels.saved",
@@ -360,7 +360,7 @@ export function useCommandSources({
 
     out.push({
       // Note: `KeyboardShortcutsDialog` filters this command out of its own
-      // shortcut listing — the "Show keyboard shortcuts" row is hardcoded
+      // shortcut listing: the "Show keyboard shortcuts" row is hardcoded
       // under Navigation there to keep ⌘K / ? / `/` together. Renaming
       // `actions.shortcuts` will break that filter.
       id: "actions.shortcuts",

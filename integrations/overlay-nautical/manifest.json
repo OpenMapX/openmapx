@@ -351,7 +351,7 @@
     },
     {
       "sourceId": "dfo-iwls",
-      "name": "Fisheries and Oceans Canada — CHS/IWLS",
+      "name": "Fisheries and Oceans Canada (CHS/IWLS)",
       "url": "https://www.dfo-mpo.gc.ca/science/data-donnees/iwls-snhe-eng.html",
       "commercialUse": "yes",
       "providerCountry": "CA",
@@ -365,7 +365,7 @@
         "bindings": [
           {
             "scope": "data",
-            "subject": "Fisheries and Oceans Canada — CHS/IWLS material",
+            "subject": "Fisheries and Oceans Canada (CHS/IWLS) material",
             "license": {
               "kind": "spdx",
               "expression": "OGL-Canada-2.0",

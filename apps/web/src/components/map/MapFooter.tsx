@@ -35,8 +35,8 @@ const MERGE_GAP = 16;
  * wrap onto their own line(s) within that single bar (`marginLeft: auto` keeps
  * them right-aligned on whichever line they land on).
  *
- * Merging only moves which element paints the background — the layout is
- * identical in both stages — so measuring the gap can't feed back into the
+ * Merging only moves which element paints the background (the layout is
+ * identical in both stages) so measuring the gap can't feed back into the
  * measurement and oscillate.
  */
 export function MapFooter() {

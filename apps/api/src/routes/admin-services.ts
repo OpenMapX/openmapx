@@ -118,12 +118,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     getSharedMobilityOperationsState(),
   );
 
-  // GET /admin/services — registry services with the latest host reading
+  // GET /admin/services: registry services with the latest host reading
   registerServiceAdminRoute(app, "listAdminServices", async () => {
     return readServiceInventory();
   });
 
-  // GET /admin/services/:id — single service detail
+  // GET /admin/services/:id: single service detail
   registerServiceAdminRoute(app, "getAdminService", async (req, reply) => {
     let svc: ReturnType<ReturnType<typeof getServiceRegistry>["get"]>;
     try {
@@ -154,7 +154,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // GET /admin/services/selection — requested + effective selection roots
+  // GET /admin/services/selection: requested + effective selection roots
   registerServiceAdminRoute(app, "getAdminServiceSelection", async (_req, reply) => {
     let registry: ReturnType<typeof getServiceRegistry>;
     try {
@@ -166,7 +166,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return await getServiceSelectionSummary(registry);
   });
 
-  // GET /admin/services/:id/config — schema + per-field resolved values with
+  // GET /admin/services/:id/config: schema + per-field resolved values with
   // sources, read-only: the admin UI shows each value's source and the
   // `SERVICE_<ID>_<KEY>` variable that changes it on the host.
   registerServiceAdminRoute(app, "getAdminServiceConfig", async (req, reply) => {
@@ -211,7 +211,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // GET /admin/deployment — deployment mode detection
+  // GET /admin/deployment: deployment mode detection
   registerServiceAdminRoute(app, "getAdminDeployment", async () => {
     const { INFRA_DIR, isDockerAvailable } = await import("../services/admin-ops");
     const dockerAvailable = await isDockerAvailable();
@@ -232,7 +232,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // GET /admin/services/data — data inventory (OSM, builds, MOTIS health)
+  // GET /admin/services/data: data inventory (OSM, builds, MOTIS health)
   registerServiceAdminRoute(app, "getAdminServiceData", async (request) => {
     const [inventory, datasets] = await Promise.all([
       inspectDataInventory(request.query, dataManagerOptions()).then(unwrapDataManagerResponse),
@@ -246,13 +246,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // GET /admin/services/backups — list on-disk backup manifests
+  // GET /admin/services/backups: list on-disk backup manifests
   registerServiceAdminRoute(app, "listAdminServiceBackups", async () => {
     const inventory = await readBackupInventory();
     return presentBackupInventory(inventory, await readTargetView({ inventory }));
   });
 
-  // GET /admin/services/backups/status — schedule, last run, free space, last prune, off-host target
+  // GET /admin/services/backups/status: schedule, last run, free space, last prune, off-host target
   registerServiceAdminRoute(app, "getAdminBackupStatus", async (_req, reply) => {
     try {
       // Host keys can change without invalidating the API's inventory cache.
@@ -268,7 +268,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // POST /admin/services/backups/:name/copy — copy one backup to the off-host target now
+  // POST /admin/services/backups/:name/copy: copy one backup to the off-host target now
   registerServiceAdminRoute(app, "copyAdminServiceBackup", async (req, reply) => {
     if (!hasOnlyBodyKeys(req.body, new Set())) {
       reply.status(400);
@@ -354,7 +354,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return { ok: true, jobId };
   });
 
-  // DELETE /admin/services/backups/:name/copy — delete this instance's copy on the off-host target
+  // DELETE /admin/services/backups/:name/copy: delete this instance's copy on the off-host target
   registerServiceAdminRoute(app, "deleteAdminServiceBackupCopy", async (req, reply) => {
     const name = req.params.name.trim();
     try {

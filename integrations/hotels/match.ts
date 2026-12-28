@@ -1,7 +1,7 @@
 // Shared hotel name-matching helpers. The LiteAPI rate matcher (liteapi.ts
 // pickBestHotel) and the Trip.com typeahead matcher (typeahead.ts
 // pickKeywordMatch) must decide "is this candidate the same hotel as the query?"
-// IDENTICALLY — otherwise the live price badge and the deep link can
+// IDENTICALLY, otherwise the live price badge and the deep link can
 // resolve to different properties for the same place. Keep the rule here, once.
 
 /** Lowercase, fold diacritics, collapse to single-spaced alphanumerics. */
@@ -28,7 +28,7 @@ const MIN_TOKEN_OVERLAP = 0.6;
 /**
  * Does the candidate name plausibly refer to the same hotel as the query?
  * Substring either way (exact/contained names) OR a high token overlap. Pure
- * substring is too strict: real OTA names append marketing words — Trip.com
+ * substring is too strict: real OTA names append marketing words: Trip.com
  * returns "Windsor Palace Luxury Heritage Hotel since 1906 by Paradise Inn
  * Group" for a query of "Windsor Palace Hotel", where neither contains the
  * other but all query tokens are present.

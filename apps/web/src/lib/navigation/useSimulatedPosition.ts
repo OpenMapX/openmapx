@@ -10,11 +10,11 @@ import { SIM_INTERVAL_MS, useNavSimStore } from "./navSimStore";
  * `onFix` the device positions go to, so the whole trip (snap, progress, voice,
  * off-route, reroute, speed limit) runs unchanged.
  *
- * Fixes are regenerated whenever the route changes — including after a reroute,
+ * Fixes are regenerated whenever the route changes (including after a reroute,
  * which begins at the current position, so playback continues seamlessly from
  * the start of the new geometry. With the off-route offset on, every fix sits
  * laterally off the line, so a reroute fires, applies, and (still offset)
- * re-trips — a continuous reroute-stress loop until the offset is cleared.
+ * re-trips) a continuous reroute-stress loop until the offset is cleared.
  */
 export function useSimulatedPosition(active: boolean, onFix: (fix: FixInput) => void): void {
   const onFixRef = useRef(onFix);
@@ -38,7 +38,7 @@ export function useSimulatedPosition(active: boolean, onFix: (fix: FixInput) => 
   }, [active, enabled, route, speedMps, offsetMeters]);
 
   // Restart playback from the top when the fix set changes (new route / speed /
-  // offset) — but NOT when only the playback rate changes (handled below).
+  // offset), but NOT when only the playback rate changes (handled below).
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset is keyed on the fix set identity.
   useEffect(() => {
     idxRef.current = 0;
@@ -66,8 +66,8 @@ export function useSimulatedPosition(active: boolean, onFix: (fix: FixInput) => 
         return;
       }
       // Stamp at delivery rather than reusing the generated clock, which is
-      // zero-based and would make every epoch derived from a fix — the ETA,
-      // and so the faster-route check that compares it against `Date.now()` —
+      // zero-based and would make every epoch derived from a fix (the ETA,
+      // and so the faster-route check that compares it against `Date.now()`)
       // read as decades in the past. Delivery time is also what a real
       // receiver reports, so it stays honest at any playback rate.
       idxRef.current = index + 1;

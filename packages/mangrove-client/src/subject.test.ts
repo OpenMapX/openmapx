@@ -112,7 +112,7 @@ describe("haversineDistanceMeters", () => {
   });
 
   it("rejects far-apart McDonald's branches at the configured tolerance", () => {
-    // Aachen vs Tokyo McDonald's — must be way past the matching threshold.
+    // Aachen vs Tokyo McDonald's: must be way past the matching threshold.
     const aachen = { lat: 50.7753, lng: 6.0839 };
     const tokyo = { lat: 35.6762, lng: 139.6503 };
     const dist = haversineDistanceMeters(aachen, tokyo);
@@ -121,7 +121,7 @@ describe("haversineDistanceMeters", () => {
   });
 
   it("matches reviews within ~30m of the queried place", () => {
-    // 30 meters north of Aachen reference — same building footprint.
+    // 30 meters north of Aachen reference: same building footprint.
     const place = { lat: 50.7753, lng: 6.0839 };
     const nearby = { lat: 50.7753 + 30 / 111_320, lng: 6.0839 };
     const dist = haversineDistanceMeters(place, nearby);

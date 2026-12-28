@@ -100,13 +100,13 @@ export function parseRefShaPair(ref: string): { branch: string; sha: string } {
   const at = ref.indexOf("@");
   if (at <= 0 || at === ref.length - 1) {
     throw new Error(
-      `Invalid Transitous ref "${ref}" — expected "<branch>@<sha>" (e.g. "main@abc123…")`,
+      `Invalid Transitous ref "${ref}": expected "<branch>@<sha>" (e.g. "main@abc123…")`,
     );
   }
   const branch = ref.slice(0, at);
   const sha = ref.slice(at + 1);
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) {
-    throw new Error(`Invalid Transitous ref "${ref}" — SHA segment "${sha}" is not a hex string`);
+    throw new Error(`Invalid Transitous ref "${ref}". SHA segment "${sha}" is not a hex string`);
   }
   return { branch, sha };
 }

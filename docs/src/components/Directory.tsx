@@ -109,7 +109,7 @@ export default function Directory() {
                 {item.credentials.map((c, i) => (
                   <li key={i}>
                     {c.url ? <a href={c.url}>{c.label}</a> : c.label}
-                    {c.checkedBy.length > 0 && ' — needed for ' + c.checkedBy.join(', ')}
+                    {c.checkedBy.length > 0 && ', needed for ' + c.checkedBy.join(', ')}
                   </li>
                 ))}
               </ul>

@@ -16306,7 +16306,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMapX API",
-    "description": "Generated from the API's own route table and the integration route registry. Do not edit by hand — run `pnpm openapi:generate`.",
+    "description": "Generated from the API's own route table and the integration route registry. Do not edit by hand: run `pnpm openapi:generate`.",
     "version": "1.0.0"
   },
   "tags": [

@@ -16,7 +16,7 @@ export function LayerDetailsTile({
   labelWidth?: number;
   onClick?: () => void;
   disabled?: boolean;
-  /** Rendered under the label — used for the zoom-gate hint. */
+  /** Rendered under the label: used for the zoom-gate hint. */
   children?: ReactNode;
 }) {
   return (

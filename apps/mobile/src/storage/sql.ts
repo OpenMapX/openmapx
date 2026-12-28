@@ -110,7 +110,7 @@ export const CREATE_TERMINAL_ACK = `CREATE TABLE terminal_ack (
 
 /**
  * Command dedupe. Stores the message ID, the exact response envelope and an
- * expiry — never the command payload, which may carry a route.
+ * expiry, never the command payload, which may carry a route.
  */
 export const CREATE_PROCESSED_COMMANDS = `CREATE TABLE processed_commands (
   instance TEXT NOT NULL,
@@ -154,7 +154,7 @@ export const CREATE_DIAGNOSTIC_EVENTS_INDEX = `CREATE INDEX idx_diagnostic_event
   ON diagnostic_events (created_at_ms)`;
 
 /**
- * A record that could not be parsed. Stores a reason and identity only — never
+ * A record that could not be parsed. Stores a reason and identity only, never
  * the original session JSON, which may hold a route, a fix or a refresh token,
  * and which would otherwise outlive the session it came from.
  */

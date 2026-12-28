@@ -24,7 +24,7 @@ function parsePagination(query: Record<string, string | string[] | undefined>): 
 /**
  * Read-only public attribution resolver. Backed by the singleton
  * `AttributionIndex` initialised in `initIntegrations`. Returns 503 when the
- * index hasn't been initialised — the index is created during host startup,
+ * index hasn't been initialised: the index is created during host startup,
  * so a 503 indicates a misconfigured boot, not a transient outage.
  */
 const INDEX_UNAVAILABLE = {

@@ -11,7 +11,7 @@ interface SimulateOptions {
   stepMeters?: number;
   /**
    * Target ground speed, m/s. When set, it drives both the fix spacing and the
-   * `speed` reported on each fix — preferred for the navigation sim harness so
+   * `speed` reported on each fix: preferred for the navigation sim harness so
    * the engine (camera dead-reckoning, speed-adaptive voice) sees a realistic
    * speed rather than estimating it.
    */
@@ -21,7 +21,7 @@ interface SimulateOptions {
   accuracy?: number;
   /**
    * Constant lateral offset (metres) applied perpendicular to the direction of
-   * travel — to the right of it, with a fixed sign for the whole run — to
+   * travel (to the right of it, with a fixed sign for the whole run) to
    * simulate a consistent off-route GPS bias. Applied perpendicular (not due
    * north) so it produces real cross-track deviation on a route of any heading.
    */

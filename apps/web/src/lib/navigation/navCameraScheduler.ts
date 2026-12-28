@@ -7,7 +7,7 @@ import type { PaddingOptions } from "maplibre-gl";
  *
  * The loop has two jobs that are easy to conflate: integrating a pose every
  * frame, and publishing that pose to MapLibre. Publication is the expensive
- * half, so it happens only once a pose has moved far enough to be visible —
+ * half, so it happens only once a pose has moved far enough to be visible,
  * and when nothing has been published for a couple of frames there is, by
  * definition, nothing left to animate and the loop can stop asking for frames.
  */
@@ -15,8 +15,8 @@ import type { PaddingOptions } from "maplibre-gl";
 /**
  * Puck thresholds. Repositioning a DOM marker is cheap, so these sit far below
  * anything renderable (~0.1 mm, ~0.0001°) and exist only to recognise a pose
- * that has genuinely stopped converging. Anything a traveller can do — down to
- * a walking pace — clears them on every frame, so the puck's moving cadence is
+ * that has genuinely stopped converging. Anything a traveller can do (down to
+ * a walking pace) clears them on every frame, so the puck's moving cadence is
  * exactly the frame cadence.
  */
 export const PUCK_LNGLAT_EPSILON = 1e-9;
@@ -31,7 +31,7 @@ export const CAMERA_BEARING_EPSILON = 0.05;
 export const CAMERA_ZOOM_EPSILON = 0.004;
 /**
  * Pitch threshold. The approach tilt eases at a second-scale time constant, so
- * a fifth of a degree per published frame is well inside the visible slope —
+ * a fifth of a degree per published frame is well inside the visible slope:
  * anything smaller reads as a converged pitch.
  */
 export const CAMERA_PITCH_EPSILON = 0.2;
@@ -51,7 +51,7 @@ export const CAMERA_ZOOM_SETTLED = 0.0005;
 export const CAMERA_PADDING_EPSILON = 0.5;
 /**
  * Consecutive frames that must publish nothing before the loop sleeps. Two,
- * because the first frame after a wake runs with dt = 0 — the filters cannot
+ * because the first frame after a wake runs with dt = 0: the filters cannot
  * move on it, so a single settled frame is not evidence that the pose has
  * converged.
  */
@@ -121,7 +121,7 @@ function pitchChanged(last: number | undefined, next: number | undefined): boole
 
 /**
  * Whether a camera pose warrants another `jumpTo`. Zoom only participates while
- * the loop still commands zoom — once the user has taken zoom control the loop
+ * the loop still commands zoom: once the user has taken zoom control the loop
  * leaves it alone, so a zoom delta must not by itself force a camera transform.
  */
 export function cameraPoseChanged(
@@ -159,7 +159,7 @@ export interface FrameSettlement {
   settledFrames: number;
   /**
    * `performance.now()` value until which the loop must keep running whatever
-   * the pose does — the enter-follow ease and the post-gesture grace window
+   * the pose does: the enter-follow ease and the post-gesture grace window
    * both end with a camera hand-back that nothing else would wake.
    */
   holdUntilMs: number;

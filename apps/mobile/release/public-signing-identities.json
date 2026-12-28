@@ -1,5 +1,5 @@
 {
-  "$comment": "Public identity material only. Never a private key, a .p12, a provisioning profile, a keystore, or a store API key — see docs/docs/developer/mobile-store-operations.md for where those live. Every value here is published by the app itself or by the stores, so committing it discloses nothing.",
+  "$comment": "Public identity material only. Never a private key, a .p12, a provisioning profile, a keystore, or a store API key. See docs/docs/developer/mobile-store-operations.md for where those live. Every value here is published by the app itself or by the stores, so committing it discloses nothing.",
   "status": "pending-enrollment",
   "statusNote": "Neither store account exists yet, so no identity has been issued. The values below are placeholders that assert-store-links.mts recognises as such: it reports 'not yet issued' rather than passing, because association files carrying placeholders would silently fail verification in production.",
   "apple": {

@@ -71,7 +71,7 @@ export function tzOffsetMinutes(date: Date, timeZone: string): number | null {
   // Deliberately not matching "UTC" here: unlike "GMT", there's no confirmed
   // engine whose gmtZeroFormat renders it, and `\bUTC\b` would also match
   // inside a *signed* string like "UTC+02:00" (`\b` matches right before the
-  // `+`) if some engine used "UTC" as the offset prefix instead of "GMT" —
+  // `+`) if some engine used "UTC" as the offset prefix instead of "GMT":
   // silently parsing every non-zero offset as zero. A speculative branch that
   // can produce a confidently wrong answer is worse than the null it would
   // replace.

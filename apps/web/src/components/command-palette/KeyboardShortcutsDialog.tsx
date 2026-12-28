@@ -64,7 +64,7 @@ export function KeyboardShortcutsDialog({ open, onClose, commands }: Props) {
 
     for (const cmd of commands) {
       if (!cmd.shortcut) continue;
-      // Skip the help command itself — it's already hardcoded above so it
+      // Skip the help command itself: it's already hardcoded above so it
       // appears in the Navigation section, not duplicated under Actions.
       if (cmd.id === "actions.shortcuts") continue;
       const row: Row = {

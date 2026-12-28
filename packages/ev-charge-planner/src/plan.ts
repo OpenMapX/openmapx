@@ -671,11 +671,11 @@ export function estimateSessionCost(
 
 /**
  * Ranking penalty (seconds) for a site's CURRENT live occupancy, gated by how
- * soon after now we'd arrive. Soft nudge only — never a hard filter, so a busy
+ * soon after now we'd arrive. Soft nudge only, never a hard filter, so a busy
  * charger that is the only reachable option is still chosen. Zero when no
  * charge point has a fresh status or the arrival is beyond the horizon
  * (occupancy that far out says nothing about the state on arrival). We do NOT
- * predict future occupancy — only weigh the present state for imminent stops.
+ * predict future occupancy, only weigh the present state for imminent stops.
  */
 function availabilityPenaltySec(
   { site, pick }: Candidate,

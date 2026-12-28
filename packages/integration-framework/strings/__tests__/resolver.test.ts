@@ -120,7 +120,7 @@ describe("resolveToken", () => {
     expect(out).toBe("row.completelyUnknown");
   });
 
-  it("treats shared.* keys as framework-only — does NOT look in integration catalog", () => {
+  it("treats shared.* keys as framework-only: does NOT look in integration catalog", () => {
     const integrationWithSharedKey = {
       en: { shared: { row: { source: "SHOULD NOT WIN" } } },
     };
@@ -160,7 +160,7 @@ describe("resolveToken", () => {
   });
 });
 
-describe("resolveToken — wall-clock values", () => {
+describe("resolveToken: wall-clock values", () => {
   const catalog = { en: { span: "{start} – {end}" }, de: { span: "{start} bis {end}" } };
   const resolve = (locale: string, start: string, end: string) =>
     resolveToken(

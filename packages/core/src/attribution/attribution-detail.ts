@@ -179,6 +179,6 @@ export function serializeAttributionDetail(
 ): string {
   const html = attributionDetailParts(entry, labels)
     .map((part) => (part.subject ? escapeHtml(part.subject) + ": " : "") + part.html)
-    .join(" — ");
+    .join(" | ");
   return format === "text" ? staticAttributionText(html) : html;
 }

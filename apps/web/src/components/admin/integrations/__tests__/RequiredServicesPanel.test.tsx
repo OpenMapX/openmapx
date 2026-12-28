@@ -37,7 +37,7 @@ it("warns about an installed service that has exited", async () => {
   render(<RequiredServicesPanel integrationId="demo" requires={[{ service: "stopped" }]} />, {
     wrapper: createQueryWrapper(),
   });
-  expect((await screen.findByText("Installed — Exited")).closest(".MuiChip-root")).toHaveClass(
+  expect((await screen.findByText("Installed (Exited)")).closest(".MuiChip-root")).toHaveClass(
     "MuiChip-colorError",
   );
 });

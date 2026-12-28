@@ -74,7 +74,7 @@ describe("createViewportFetchScheduler", () => {
     }
 
     // ~60s of continuous motion throttled to one evaluation per 5s is ~12
-    // evaluations, not 3600 — each evaluation reads the viewport once and,
+    // evaluations, not 3600: each evaluation reads the viewport once and,
     // since it never left the padded box, never fires onDue.
     expect(getViewportCalls).toBeGreaterThan(0);
     expect(getViewportCalls).toBeLessThanOrEqual(15);
@@ -112,7 +112,7 @@ describe("createViewportFetchScheduler", () => {
     expect(onDue).toHaveBeenCalledTimes(1);
   });
 
-  it("holds no repeating short timer once motion stops — only the freshness deadline", () => {
+  it("holds no repeating short timer once motion stops, only the freshness deadline", () => {
     const scheduler = makeScheduler({ freshnessDeadlineMs: 90_000 });
     scheduler.recordFetch(WORLD, Date.now());
     for (let i = 0; i < 60; i++) {
@@ -140,7 +140,7 @@ describe("createViewportFetchScheduler", () => {
     viewport = WORLD;
     scheduler.markDirty();
     // The camera keeps moving between markDirty and the coalesced evaluation
-    // actually running — the decision must reflect the viewport at the time
+    // actually running: the decision must reflect the viewport at the time
     // it runs, not a value captured back when markDirty fired.
     viewport = FAR_AWAY;
     vi.advanceTimersByTime(0);

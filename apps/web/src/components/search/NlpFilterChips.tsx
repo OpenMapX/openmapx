@@ -23,7 +23,7 @@ export function NlpUnmappedNotice({ attributes }: { attributes: string[] }) {
         gap: 0.75,
         color: "text.secondary",
         pointerEvents: "auto",
-        // Give the notice an opaque pill background — it floats over the map, so
+        // Give the notice an opaque pill background. It floats over the map, so
         // without this the muted caption is nearly unreadable against the tiles.
         bgcolor: "background.paper",
         px: 1.25,

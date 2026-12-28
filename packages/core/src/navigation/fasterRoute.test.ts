@@ -212,7 +212,7 @@ describe("a faster route check", () => {
   });
 });
 
-describe("a faster route check — shortcuts that hug the corridor", () => {
+describe("a faster route check: shortcuts that hug the corridor", () => {
   // A route that overshoots to 12 km, doubles back to 6 km, then runs to 20 km.
   // Every point of it lies on the same straight line, which is exactly what a
   // missed-turn reroute or a service-road loop looks like: a candidate cutting
@@ -244,8 +244,8 @@ describe("a faster route check — shortcuts that hug the corridor", () => {
     expect(r.faster).not.toBeNull();
     expect(r.faster?.savedSeconds).toBe(1200);
     // The corridor turns back at 12 km, so that is the true branch. The skip is
-    // only visible at the 20 km vertex — the first whose corridor projection
-    // jumps — so the branch is reported at the 8 km vertex before it. Under-
+    // only visible at the 20 km vertex (the first whose corridor projection
+    // jumps) so the branch is reported at the 8 km vertex before it. Under-
     // stating it is the safe direction: it can only make the lead-time gate
     // stricter, never propose a turn the driver has already passed.
     expect(r.faster?.divergenceMeters).toBeCloseTo(8_000, -2);

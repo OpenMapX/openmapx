@@ -469,7 +469,7 @@ async function fetchSensorCommunity(
   const outcome: ProviderRead["outcome"] =
     succeeded.length === 0 ? "failed" : succeeded.length < results.length ? "partial" : "ok";
 
-  // Group entries by location ID — multiple hardware sensors at the same
+  // Group entries by location ID: multiple hardware sensors at the same
   // location produce separate entries; we merge them into one station.
   const byLocation = new Map<number, SensorCommunityEntry[]>();
   for (const entries of succeeded) {

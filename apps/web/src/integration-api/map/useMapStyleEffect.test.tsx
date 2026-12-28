@@ -141,7 +141,7 @@ describe("useMapStyleEffect", () => {
     );
     expect(seen).toEqual(["first"]);
 
-    // NaN equals NaN under Object.is — should not re-run
+    // NaN equals NaN under Object.is: should not re-run
     view.rerender(
       <Harness
         target={target}

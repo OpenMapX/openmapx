@@ -37,7 +37,7 @@ const bounds = (ring: Ring) => ({
   maxY: Math.max(...ring.map((p) => p[1])),
 });
 
-/** Tip x of each arrow along a west–east road: rings of one glyph lie within its 5 m. */
+/** Tip x of each arrow along a west-east road: rings of one glyph lie within its 5 m. */
 function tipsX(placed: Ring[]): number[] {
   const tips: number[] = [];
   for (const maxX of placed.map((ring) => bounds(ring).maxX).sort((a, b) => b - a)) {

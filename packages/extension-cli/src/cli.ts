@@ -23,7 +23,7 @@ const program = new Command();
 
 program
   .name("openmapx-ext")
-  .description("OpenMapX extension authoring CLI — scaffold, package, and validate integrations")
+  .description("Scaffold, package, and validate OpenMapX integrations")
   // Keep the global --version before subcommands; bundle owns --version as metadata.
   .enablePositionalOptions()
   .version(packageInfo.version);

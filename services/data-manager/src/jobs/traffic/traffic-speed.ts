@@ -3,23 +3,23 @@
  * source-verified against master 2026-07-04).
  *
  * `TrafficSpeed` is one 8-byte little-endian bitfield, LSB-first:
- * - `overall_encoded_speed` — bits 0-6
- * - `encoded_speed1`        — bits 7-13
- * - `encoded_speed2`        — bits 14-20
- * - `encoded_speed3`        — bits 21-27
- * - `breakpoint1`           — bits 28-35
- * - `breakpoint2`           — bits 36-43
- * - `congestion1`           — bits 44-49
- * - `congestion2`           — bits 50-55
- * - `congestion3`           — bits 56-61
- * - `has_incidents`         — bit 62
- * - `spare`                 — bit 63
+ * - `overall_encoded_speed`: bits 0-6
+ * - `encoded_speed1`: bits 7-13
+ * - `encoded_speed2`: bits 14-20
+ * - `encoded_speed3`: bits 21-27
+ * - `breakpoint1`: bits 28-35
+ * - `breakpoint2`: bits 36-43
+ * - `congestion1`: bits 44-49
+ * - `congestion2`: bits 50-55
+ * - `congestion3`: bits 56-61
+ * - `has_incidents`: bit 62
+ * - `spare`: bit 63
  *
  * Speeds are stored as `kph >> 1` (2 km/h resolution). `127` is the
- * `UNKNOWN_TRAFFIC_SPEED_RAW` sentinel — never a real speed. `breakpoint1 == 0`
+ * `UNKNOWN_TRAFFIC_SPEED_RAW` sentinel, never a real speed. `breakpoint1 == 0`
  * marks the record invalid/no-data (an all-zero record, as a fresh skeleton
  * contains, means "no live data"). A **valid record with overall speed `0`
- * means CLOSED** — `0` must never be written to represent "no data"; that's
+ * means CLOSED**: `0` must never be written to represent "no data"; that's
  * what the unknown sentinel + `breakpoint1 = 0` is for.
  */
 
@@ -42,7 +42,7 @@ export function representableTrafficSpeed(kph: number | null): number | null {
 /**
  * Encodes a live speed (km/h) as an 8-byte little-endian `TrafficSpeed`
  * record. `null` (and any unrepresentable sub-2 km/h or non-finite input, treated the
- * same as `null`) produces the "unknown" sentinel record — used to clear a
+ * same as `null`) produces the "unknown" sentinel record: used to clear a
  * previously-written edge back to "no live data".
  */
 export function encodeTrafficSpeed(kph: number | null): Buffer {

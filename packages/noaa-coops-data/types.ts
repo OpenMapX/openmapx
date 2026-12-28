@@ -23,7 +23,7 @@ export interface NoaaStation extends ContributingRecord {
   timezoneCorrHours?: number;
   /** Catalog this station belongs to. A single station can appear in several. */
   types: NoaaStationType[];
-  /** Whether the station has tide-prediction harmonics — drives the "Tides" widget. */
+  /** Whether the station has tide-prediction harmonics: drives the "Tides" widget. */
   tidal?: boolean;
 }
 

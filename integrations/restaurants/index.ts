@@ -5,8 +5,8 @@ import {
 } from "@openmapx/integration-framework";
 import { normalizeWebsite, resolveRestaurantLinks } from "./menu.js";
 
-const POSITIVE_TTL = 7 * 24 * 60 * 60; // 7 days — menus rarely move
-const NEGATIVE_TTL = 24 * 60 * 60; // 1 day — give new menus a chance to appear
+const POSITIVE_TTL = 7 * 24 * 60 * 60; // 7 days: menus rarely move
+const NEGATIVE_TTL = 24 * 60 * 60; // 1 day: give new menus a chance to appear
 // A website that could not be read says nothing about its menu: try it again
 // soon, without crawling a site that is down on every place opened.
 const UNREACHABLE_TTL = 15 * 60;
@@ -26,7 +26,7 @@ interface CachedMenu {
  * Restaurant integration. Resolves a link to a restaurant's menu from its own
  * website (schema.org `hasMenu` → menu-link heuristics) so the place panel can
  * show a "Menu" row. OSM `website:menu` tags are handled client-side and never
- * reach this route. We link to menus — we never rehost menu content.
+ * reach this route. We link to menus: we never rehost menu content.
  *
  * Routes (under `/api/integrations/restaurants`):
  *   GET /menu?website=<url>  → { menuUrl, source, format } or 204 if none found

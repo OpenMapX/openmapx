@@ -3,7 +3,7 @@
  * internal-combustion cars sit around ~170 g/km; the EEA's new-car figures are
  * lower (~110–120 g/km) but the on-road fleet average is higher. This is a
  * deliberately single-factor approximation (no engine-type or elevation
- * modelling) — surfaced only as an explicitly-labelled estimate.
+ * modelling): surfaced only as an explicitly-labelled estimate.
  */
 export const AVERAGE_CAR_CO2_GRAMS_PER_KM = 170;
 

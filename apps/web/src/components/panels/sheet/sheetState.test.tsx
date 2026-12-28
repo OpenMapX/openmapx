@@ -15,7 +15,7 @@ describe("detentFromSnapEvent", () => {
 
   it("reports expanded from sheetState, not from the index", () => {
     // Short content resolves `expanded` below the top snap index, and that is
-    // when the content scroller unlocks — so sheetState is the authority.
+    // when the content scroller unlocks, so sheetState is the authority.
     expect(detentFromSnapEvent({ sheetState: "expanded", snapIndex: 2 }, PLACE_DETENTS)).toEqual({
       detent: "mid",
       isExpanded: true,

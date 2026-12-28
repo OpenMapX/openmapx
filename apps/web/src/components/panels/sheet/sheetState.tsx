@@ -30,7 +30,7 @@ export interface MobileSheetApi {
 }
 
 /**
- * Default for consumers rendered outside a mobile sheet — the desktop panels
+ * Default for consumers rendered outside a mobile sheet: the desktop panels
  * render the same children in a plain Paper. Reporting a fully expanded sheet
  * means panels can use the hook without an isMobile branch.
  */
@@ -56,7 +56,7 @@ const INTERACTIVE =
  *
  * Returns an onClick for a panel's outermost element. It deliberately ignores
  * taps that started on a control: those already do something, and letting the
- * expand run as the event bubbles would undo whatever the control just did —
+ * expand run as the event bubbles would undo whatever the control just did:
  * selecting a route collapses the sheet, and an unguarded handler would
  * immediately re-expand it.
  */
@@ -84,7 +84,7 @@ export function detentFromSnapEvent(
 
 /**
  * Reports whether the observed element has scrolled out of the sheet's
- * scroller — drives the header morph and the docked action bar without reading
+ * scroller: drives the header morph and the docked action bar without reading
  * scroll offsets every frame. With `whole`, an element only partly on screen
  * counts as out of view too.
  */

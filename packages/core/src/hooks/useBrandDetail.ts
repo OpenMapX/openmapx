@@ -13,7 +13,7 @@ export interface BrandLogoAttribution extends PlacePhoto {
 
 /**
  * Shared query definition for one brand's detail record, so `useBrandDetail`
- * and `useBrandLogos` cannot drift on the query key or staleness policy —
+ * and `useBrandLogos` cannot drift on the query key or staleness policy,
  * which matters here specifically because they need to share a cache entry.
  */
 function brandDetailQueryOptions(qid: string | null) {
@@ -43,7 +43,7 @@ export function useBrandDetail(qid: string | null) {
  *
  * A result list can carry any number of distinct brands, and calling
  * `useBrandDetail` once per row would make the hook count track the list
- * length — a rules-of-hooks violation the moment the list changes size.
+ * length: a rules-of-hooks violation the moment the list changes size.
  * `useQueries` sidesteps that: it is always exactly one hook call here, and
  * each query still shares its cache entry with `useBrandDetail` (same
  * `["brand-detail-v2", qid]` key), so a brand already resolved elsewhere (e.g.
@@ -76,7 +76,7 @@ export function useBrandLogos(qids: string[]): Map<string, BrandDetail | undefin
 /**
  * Author + licence for one brand's displayed Commons logo, resolved lazily
  * and non-blocking: callers paint the name/fallback immediately and display
- * only the captured selected file once its matching metadata resolves. Degrades silently — `enabled: false` when there's no
+ * only the captured selected file once its matching metadata resolves. Degrades silently: `enabled: false` when there's no
  * logo to attribute, and the query itself never throws into the UI since
  * callers only read `data`, never `error`.
  */

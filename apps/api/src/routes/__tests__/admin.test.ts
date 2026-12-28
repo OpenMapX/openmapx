@@ -65,7 +65,7 @@ vi.mock("../../services/activity-jobs.js", () => ({
   cancelDataManagerActivityJob: vi.fn().mockResolvedValue(false),
 }));
 
-// DB — multiple tables used across admin.ts
+// DB: multiple tables used across admin.ts
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
 const mockDbDelete = vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) }));

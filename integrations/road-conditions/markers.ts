@@ -212,7 +212,7 @@ function midpointOfLine(line: readonly LngLat[]): LngLat | null {
  */
 export function representativePoint(
   // `coordinates` is optional so a real GeoJSON `Geometry` union type-checks
-  // here too — its `GeometryCollection` member has no `coordinates` of its
+  // here too: its `GeometryCollection` member has no `coordinates` of its
   // own, only nested `geometries`, which the branch below reads separately.
   geometry: { type: string; coordinates?: unknown } | null | undefined,
 ): LngLat | null {
@@ -269,7 +269,7 @@ export function representativePoint(
  * Marker placement point(s) for one incident: every real endpoint for a
  * MultiPoint, otherwise the single {@link representativePoint}. A MultiPoint
  * from these feeds carries only the endpoints of a linear event ("zwischen X
- * und Y") with NO road path between them — often the two ends of a motorway
+ * und Y") with NO road path between them: often the two ends of a motorway
  * closure kilometres apart. A marker at each real endpoint reads honestly;
  * `representativePoint`'s centroid for the same geometry is a straight-line
  * average that can land on a curving road's shoulder or off the road

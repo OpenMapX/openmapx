@@ -142,7 +142,7 @@ describe("Provider contract and temporal capability conformance", () => {
     for (const provider of ride) {
       assertRideProviderContract(provider);
       // Booking and tracking are declared on the contract but implemented by
-      // nothing we ship — a partner adapter would be a deliberate, reviewed
+      // nothing we ship: a partner adapter would be a deliberate, reviewed
       // addition, not something that appears by accident.
       expect(provider.capabilities.booking).toBe(false);
       expect(provider.capabilities.tracking).toBe(false);

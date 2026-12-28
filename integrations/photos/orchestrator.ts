@@ -188,8 +188,8 @@ export async function searchPhotos(
 
 /**
  * Fast tag-based photo lookup for hero images on place detail pages.
- * Only calls providers that support searchByTags — no geo-search, no coordinate queries.
- * Never throws — individual provider failures are silently dropped.
+ * Only calls providers that support searchByTags: no geo-search, no coordinate queries.
+ * Never throws: individual provider failures are silently dropped.
  */
 export async function searchHeroPhotos(
   osmTags: Record<string, string>,
@@ -419,7 +419,7 @@ export async function resolveOsmTags(
       return place?.osmTags ?? undefined;
     }
   } catch {
-    // Tag resolution failed — coordinate-based providers will still work
+    // Tag resolution failed: coordinate-based providers will still work
   }
   return undefined;
 }

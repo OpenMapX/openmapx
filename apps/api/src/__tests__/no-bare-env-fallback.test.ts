@@ -97,7 +97,7 @@ describe("no bare ?? fallback on a process.env read", () => {
     );
     expect(
       offenders,
-      `Bare \`??\` fallback on a process.env read — Compose \`\${VAR:-}\` injects ` +
+      `Bare \`??\` fallback on a process.env read: Compose \`\${VAR:-}\` injects ` +
         `empty strings, which \`??\` keeps. Use envString/envInt from @openmapx/core/server-env ` +
         `(or add to ALLOWLIST with justification):\n${offenders.join("\n")}`,
     ).toEqual([]);

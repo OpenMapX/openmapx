@@ -14,7 +14,7 @@ function place(id: string, osmTags?: Record<string, string>): CategoryPlace {
   return { id, name: id, coordinates: [0, 0], osmTags };
 }
 
-describe("useCategorySearchStore — ad-hoc filter", () => {
+describe("useCategorySearchStore: ad-hoc filter", () => {
   beforeEach(() => {
     useCategorySearchStore.getState().clearCategory();
     useOpeningHoursStore.getState().reset();
@@ -116,7 +116,7 @@ describe("search ordering identity", () => {
   });
 });
 
-describe("useCategorySearchStore — brand facet lifecycle", () => {
+describe("useCategorySearchStore: brand facet lifecycle", () => {
   // A brand picked from one search's results must not drop places from the next.
   beforeEach(() => {
     useCategorySearchStore.getState().clearCategory();
@@ -127,13 +127,13 @@ describe("useCategorySearchStore — brand facet lifecycle", () => {
   it("a stale brand facet selection no longer narrows the results of the next text search", () => {
     useCategoryFacetStore.getState().setMultiFacet("brand", ["Q41171373"]);
 
-    // User starts an unrelated free-text search — the same transition
+    // User starts an unrelated free-text search: the same transition
     // useTextSearchResults' underlying store observes.
     useCategorySearchStore.getState().setExploreText("pizza near me");
 
     const results = [
       place("aldi-branch", { "brand:wikidata": "Q41171373" }),
-      place("pizzeria-luigi"), // no brand tag at all — must survive
+      place("pizzeria-luigi"), // no brand tag at all: must survive
     ];
     const selections = useCategoryFacetStore.getState().selections;
     const filtered = applyFacetFilters(results, selections);

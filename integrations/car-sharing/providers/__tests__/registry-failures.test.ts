@@ -44,7 +44,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("searchRegionalClients — one source rejects", () => {
+describe("searchRegionalClients: one source rejects", () => {
   // Use Berlin bbox (around 13.4, 52.5)
   const bbox: BoundingBox = { south: 52.4, west: 13.3, north: 52.6, east: 13.5 };
 
@@ -75,8 +75,8 @@ describe("searchRegionalClients — one source rejects", () => {
   });
 });
 
-describe("searchRegionalClients — all sources reject", () => {
-  // Use Paris bbox (around 2.3, 48.8) — isolated from the Berlin clients above
+describe("searchRegionalClients: all sources reject", () => {
+  // Use Paris bbox (around 2.3, 48.8): isolated from the Berlin clients above
   const bbox: BoundingBox = { south: 48.7, west: 2.2, north: 48.9, east: 2.4 };
 
   it("returns empty array and logs error when every client rejects", async () => {

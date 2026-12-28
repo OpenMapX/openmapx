@@ -4,7 +4,7 @@ import { create } from "zustand";
 export interface OverlayStoreBase {
   panelOpen: boolean;
   layerVisible: boolean;
-  /** Bumped by every direct call to openPanel/closePanel/setLayerVisible — but
+  /** Bumped by every direct call to openPanel/closePanel/setLayerVisible, but
    *  NOT by a write applied through runOverlayTransaction (overlayRegistry.ts).
    *  A direct call always originates outside contextual automation (a legend
    *  checkbox, the deep-link applier, another integration), so this is the
@@ -55,7 +55,7 @@ export function notifyOverlayChangeListeners(): void {
 /**
  * True while a transaction (runOverlayTransaction, overlayRegistry.ts) is
  * applying its own writes, so the base actions below know to skip the
- * userRevision bump — a transaction's writes are automation re-stating a
+ * userRevision bump: a transaction's writes are automation re-stating a
  * decision it already made, not a new user/external change. This MUST only
  * ever be true for the duration of a synchronous call: if a transaction ever
  * awaited something between opening and closing this window, an unrelated
@@ -68,7 +68,7 @@ let inOverlayTransaction = false;
 /**
  * Runs `apply` with the shared transaction flag set, so every base-store
  * write it triggers (however many stores it touches) skips the userRevision
- * bump. `apply` must be fully synchronous — see the flag's own doc comment.
+ * bump. `apply` must be fully synchronous. See the flag's own doc comment.
  */
 export function runInOverlayTransaction<T>(apply: () => T): T {
   const previous = inOverlayTransaction;
@@ -84,7 +84,7 @@ export function runInOverlayTransaction<T>(apply: () => T): T {
  * Subscribe to state changes across ALL overlay stores. Unlike subscribing to a
  * store instance directly, this signal survives an instance being replaced in
  * the registry (a lazy-loaded map-layer's module-scope createOverlayStore call
- * overwrites any store auto-created for the same overlayId earlier) — every
+ * overwrites any store auto-created for the same overlayId earlier). Every
  * store, including later replacements, forwards its changes here. Pair with
  * getRegisteredOverlayStore lookups at read time for always-current state.
  */

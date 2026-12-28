@@ -61,8 +61,8 @@ export const mangroveKeypair = pgTable(
  *
  * `identityString` for webauthn wraps is the age plugin identity returned
  * from `age.webauthn.createCredential` (begins with `AGE-PLUGIN-FIDO2PRF-1...`).
- * It encodes the credential id, RP id, and transport hint — no secret
- * material — so it's safe to store cleartext.
+ * It encodes the credential id, RP id, and transport hint (no secret
+ * material) so it's safe to store cleartext.
  */
 export const mangroveKeypairWrap = pgTable(
   "mangrove_keypair_wrap",
@@ -76,7 +76,7 @@ export const mangroveKeypairWrap = pgTable(
     /** User-friendly label ("Main passphrase", "iPhone", "YubiKey primary"). */
     label: text("label").notNull(),
     /**
-     * age plugin identity string (webauthn only). Not a secret — but handing
+     * age plugin identity string (webauthn only). Not a secret, but handing
      * it out to the wrong origin would let a passkey with PRF on that origin
      * attempt to unlock, so we only ever surface it to the authenticated user.
      */

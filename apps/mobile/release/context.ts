@@ -103,7 +103,7 @@ export function gitState(): {
  * The major version of the JDK on PATH, or null when there is none.
  *
  * `java -version` writes to stderr, which is why the output is read from there
- * rather than from stdout — a detail that costs an afternoon if missed.
+ * rather than from stdout: a detail that costs an afternoon if missed.
  */
 export function javaMajor(): number | null {
   // `spawnSync` rather than `execFileSync` because `java -version` exits 0 and

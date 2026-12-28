@@ -30,7 +30,7 @@ type WdEntity = {
   sitelinks?: Record<string, { title: string }>;
 };
 
-// Property config — each entry describes one Wikidata property to extract
+// Property config: each entry describes one Wikidata property to extract
 type PropConfig =
   | { id: string; label: string; type: "time" }
   | { id: string; label: string; type: "count" }
@@ -194,7 +194,7 @@ export const wikidataSource: KnowledgeProvider = {
       result.description = desc.charAt(0).toUpperCase() + desc.slice(1);
     }
 
-    // External platform IDs — used downstream to build direct review links
+    // External platform IDs: used downstream to build direct review links
     const EXTERNAL_ID_PROPS: Record<string, string> = {
       P3108: "yelp", // Yelp business ID
       P3134: "tripadvisor", // Tripadvisor location ID
@@ -275,7 +275,7 @@ export const wikidataSource: KnowledgeProvider = {
         }
       })(),
       (async () => {
-        // Main image (P18) — fetch rich metadata from Commons
+        // Main image (P18): fetch rich metadata from Commons
         const p18 = bestClaim(entity.claims, "P18");
         if (p18?.mainsnak.datavalue?.type === "string") {
           const p18Filename = p18.mainsnak.datavalue.value as string;

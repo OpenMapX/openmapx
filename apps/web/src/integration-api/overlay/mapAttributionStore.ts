@@ -11,7 +11,7 @@ import { create } from "zustand";
 /**
  * Registry of the credits currently owed by whatever the main map paints.
  *
- * The main map runs with MapLibre's built-in AttributionControl disabled — the
+ * The main map runs with MapLibre's built-in AttributionControl disabled: the
  * credits are rendered by `<MapFooter>` instead, so they can share one bar with
  * the legal links (and merge with them on narrow viewports). The shared rendered
  * tracker registers captured visible layer receipts; `useMapAttributions` owns
@@ -54,7 +54,7 @@ export {
   projectAttributionPresentations as projectMapAttributions,
 } from "@openmapx/core/attribution";
 
-// Base-map credits lead the strip — the imagery/map data the whole view rests
+// Base-map credits lead the strip: the imagery/map data the whole view rests
 // on comes first, then per-layer credits in registration order.
 const BASE_LAYER_KEY = "base";
 const isBaseOwner = (key: string) =>

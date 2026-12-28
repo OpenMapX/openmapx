@@ -64,7 +64,7 @@ export function PlaceHotelActions({
   const { data: config } = useHotelConfig(lodging);
   const liveEnabled = config?.liveEnabled ?? false;
   const { checkIn, checkOut, adults, rooms, currency, guestNationality } = useHotelSearchStore();
-  // Only fetch the live rate once the compare dialog is open — the badge lives
+  // Only fetch the live rate once the compare dialog is open: the badge lives
   // inside it, so an unopened panel shouldn't spend a (paid) LiteAPI lookup. The
   // Prices tab fetches eagerly via its own hook; the sticky store shares the cache.
   const { data: offers } = useHotelOffers(
@@ -85,7 +85,7 @@ export function PlaceHotelActions({
 
   if (!lodging) return null;
   // Booking.com (universal) always resolves for a lodging place, so the button
-  // always has at least one option — no need to gate on the (now deferred) list.
+  // always has at least one option: no need to gate on the (now deferred) list.
   const providers = providersData?.providers ?? [];
 
   return (

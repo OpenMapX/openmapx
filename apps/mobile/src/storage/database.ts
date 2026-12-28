@@ -7,8 +7,8 @@ import { migrateSessionSchema } from "./migrations";
  *
  * A single lazily-opened connection is shared by the foreground app and the
  * headless background task, because both run in the same JavaScript context.
- * Opening is memoised on a promise so two concurrent callers — a location
- * callback arriving while the UI is still starting up — cannot race into two
+ * Opening is memoised on a promise so two concurrent callers (a location
+ * callback arriving while the UI is still starting up) cannot race into two
  * connections and two migration runs.
  */
 
@@ -19,7 +19,7 @@ export const DATABASE_NAME = "openmapx-navigation.db";
  *
  * Depending on a structural port rather than `SQLite.SQLiteDatabase` keeps the
  * storage layer honest about its surface, and lets the test suite substitute a
- * real SQLite engine — `expo-sqlite` has no Node implementation, so testing
+ * real SQLite engine: `expo-sqlite` has no Node implementation, so testing
  * against the Expo type directly would mean mocking away the very constraints
  * and transaction semantics these tests exist to verify.
  */

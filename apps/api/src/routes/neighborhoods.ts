@@ -47,7 +47,7 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
       }
       const [west, south, east, north] = viewport;
       if (north - south > MAX_BBOX_SPAN || east - west > MAX_BBOX_SPAN) {
-        // Too coarse to be a city — return nothing so the section self-hides.
+        // Too coarse to be a city: return nothing so the section self-hides.
         return { neighborhoods: [] };
       }
 
@@ -72,7 +72,7 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
         return data;
       } catch (error) {
         if (error === ownerDisabled) return reply.status(404).send({ error: "Not found" });
-        // Overpass hiccups shouldn't surface as a panel error — degrade to empty.
+        // Overpass hiccups shouldn't surface as a panel error: degrade to empty.
         if (error instanceof OverpassRateLimitError || error instanceof OverpassTimeoutError) {
           return { neighborhoods: [] };
         }

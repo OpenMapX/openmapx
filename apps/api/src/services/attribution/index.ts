@@ -31,7 +31,7 @@ export interface AttributionIndexInitOpts {
 }
 
 /**
- * AttributionIndex — singleton runtime service that resolves Attribution rows
+ * AttributionIndex: singleton runtime service that resolves Attribution rows
  * against MOTIS license.json and integration manifest dataSources. Loaded once
  * at startup, cached in memory + Redis, and refreshed when the MOTIS
  * license.json mtime changes (polled every 60s).
@@ -124,7 +124,7 @@ export class AttributionIndex {
           motisGroup.push(resolved);
         }
       } else {
-        // Pass-through shape — preserve caller's fields but tag the origin as
+        // Pass-through shape: preserve caller's fields but tag the origin as
         // integration-manifest because that is the most common reason a caller
         // supplied an Attribution we don't have an indexed row for (a
         // hand-rolled integration row predating the manifest).
@@ -172,7 +172,7 @@ export class AttributionIndex {
     await this.warmRedis();
   }
 
-  /** Stop the mtime poller — call this on shutdown. */
+  /** Stop the mtime poller: call this on shutdown. */
   close(): void {
     if (this.mtimePollHandle) {
       clearInterval(this.mtimePollHandle);

@@ -137,7 +137,7 @@ export interface RouteStep extends ContributingRecord {
   lanes?: ManeuverLane[];
   /**
    * Engine-authored spoken phrasing, when available (Valhalla `verbal_*`). These
-   * are tuned for text-to-speech — they spell out road refs ("U.S. 2 22"),
+   * are tuned for text-to-speech: they spell out road refs ("U.S. 2 22"),
    * append the next cue, and read more naturally than the on-screen
    * `instruction`. The navigation voice prefers them and falls back to
    * `instruction` when absent, so engines that don't supply them still work.
@@ -194,7 +194,7 @@ export interface Route extends ContributingRecord {
   distance: number;
   duration: number;
   /**
-   * Trip duration in seconds with live traffic excluded — the same path recosted
+   * Trip duration in seconds with live traffic excluded: the same path recosted
    * against freeflow/constrained/predicted speeds only. Present only when the
    * engine returned a recosting for a motorised route; `undefined` otherwise.
    * Compare against `duration` (which does include live traffic) to get the
@@ -230,7 +230,7 @@ export interface Route extends ContributingRecord {
    * `segmentSpeedLimits[i]` is the limit on the segment from `geometry[i]` to
    * `geometry[i+1]`, so its length is `geometry.length - 1`. `null` where the
    * limit is unknown. Lets navigation read the live limit for the segment the
-   * user is on (`snap.segmentIndex`) straight from the route — no per-fix
+   * user is on (`snap.segmentIndex`) straight from the route: no per-fix
    * map-match. Populated by engines that return per-segment `maxspeed`
    * annotations (OSRM); omitted otherwise.
    */
@@ -246,7 +246,7 @@ export interface Route extends ContributingRecord {
   sourceIds?: string[];
   /**
    * Whether the route uses a toll road, as its engine reported it. `undefined`
-   * when the engine does not say — never read that as toll-free.
+   * when the engine does not say, never read that as toll-free.
    */
   hasTolls?: boolean;
   /** Elevation values (metres) at regular intervals along the route */
@@ -446,7 +446,7 @@ export interface MatchPoint {
   /**
    * Normalised position along the matched edge, in the range [0, 1].
    * Multiply by `edges[edgeIndex].length` (metres) for an absolute offset.
-   * (Valhalla returns this as a ratio, not an absolute distance — see
+   * (Valhalla returns this as a ratio, not an absolute distance. See
    * https://valhalla.github.io/valhalla/api/map-matching/api-reference/.)
    */
   distanceAlongEdgeRatio?: number;
@@ -464,7 +464,7 @@ export interface MatchResult {
   provider?: string;
 }
 
-/** Request body for `POST /directions/ev` — a route with EV charge stops inserted. */
+/** Request body for `POST /directions/ev`: a route with EV charge stops inserted. */
 export interface EvDirectionsRequest {
   /** Origin and destination. Stops on the way are refused, because the planner adds only charging stops. */
   waypoints: LngLat[];
@@ -517,7 +517,7 @@ export interface TariffPrice {
 
 export interface EvChargeStop extends ContributingRecord {
   fieldContributors?: FieldContributors;
-  /** Subset of the charging station identity/location needed to render the stop — not the full provider record. */
+  /** Subset of the charging station identity/location needed to render the stop, not the full provider record. */
   station: ContributingRecord & {
     fieldContributors?: FieldContributors;
     id: string;
@@ -584,7 +584,7 @@ export type EvPlanWarning =
 
 /**
  * Response for `POST /directions/ev`. EV mode always returns a single
- * primary route (no alternates — inserted stops make the request
+ * primary route (no alternates: inserted stops make the request
  * multi-waypoint, and Valhalla only produces alternates for exactly 2), so
  * `routes` has length 1 and `activeRouteIndex` is 0.
  */
@@ -749,7 +749,7 @@ export interface ScheduleDirectionsRequest extends BikeRoutingOptions {
 
 /**
  * Response for `POST /directions/schedule`. `routes` always holds exactly one
- * route — a scheduled trip is a chain, and alternates only exist for a single
+ * route: a scheduled trip is a chain, and alternates only exist for a single
  * unconstrained pair of points.
  */
 export interface ScheduledDirectionsResult extends DirectionsResult {

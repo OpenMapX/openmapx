@@ -63,7 +63,7 @@ export function SearchBarFrame({
           sm: "auto",
         },
         // Above CategoryChips (z-index 10) so the dropdown covers the chip
-        // band on mobile when the user is typing — the chips stay rendered
+        // band on mobile when the user is typing: the chips stay rendered
         // (cheap, ready when search is dismissed) but visually hidden. In
         // fullscreen the bar sits above the white backdrop (z 12).
         zIndex: fullScreen ? 13 : 11,

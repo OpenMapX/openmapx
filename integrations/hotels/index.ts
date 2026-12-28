@@ -47,7 +47,7 @@ export function setup(ctx: IntegrationContext): void {
   /**
    * Resolve an OTA's exact hotel id, degrading to null on ANY failure (a Redis
    * cache error, etc.) so a resolver hiccup omits the row / 404s rather than
-   * 500-ing the request — mirrors the /offers route's defensive try/catch.
+   * 500-ing the request: mirrors the /offers route's defensive try/catch.
    */
   const safeResolve = async (id: string, q: Parameters<typeof resolveOtaHotelId>[1]) => {
     try {
@@ -92,7 +92,7 @@ export function setup(ctx: IntegrationContext): void {
     reply.send({ providers });
   });
 
-  // Hotel-aware: for THIS hotel, return only the providers we can deep-link —
+  // Hotel-aware: for THIS hotel, return only the providers we can deep-link:
   // exact for id-only OTAs (Wikidata resolved), always for Booking.
   ctx.registerRoute("GET", "/resolve", async (req, reply) => {
     const parsed = parseHotelQuery(scalarQueries(req.query));
@@ -135,7 +135,7 @@ export function setup(ctx: IntegrationContext): void {
     "/offers",
     async (req, reply) => {
       if (!ratesProvider || !(await ratesAllowed())) {
-        // Live rates not configured — deep-links remain the experience.
+        // Live rates not configured: deep-links remain the experience.
         reply.status(204).send({});
         return;
       }
@@ -160,12 +160,12 @@ export function setup(ctx: IntegrationContext): void {
           : (q.countryCode ?? "us").toUpperCase(),
       };
       // The hotel name is part of the key because searchOffer picks WHICH nearby
-      // hotel to price by name — two different hotels rounding to the same coords
+      // hotel to price by name: two different hotels rounding to the same coords
       // must not share a cached rate.
       const key = `hotels:offer:contributors-v1:${q.name.toLowerCase()}:${q.lat.toFixed(4)}:${q.lng.toFixed(4)}:${q.checkIn}:${q.checkOut}:${q.adults ?? 2}:${q.rooms ?? 1}:${opts.currency}:${opts.guestNationality}`;
       try {
         // Explicit get/set (not withCache) so positives and "no availability"
-        // negatives get different TTLs — see OFFER_NEGATIVE_TTL. "" is the negative
+        // negatives get different TTLs: see OFFER_NEGATIVE_TTL. "" is the negative
         // sentinel (distinct from a cache miss).
         const cached = await ctx.cache.get<HotelOffer | "">(key);
         let best: HotelOffer | null;

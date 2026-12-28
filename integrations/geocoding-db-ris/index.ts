@@ -46,7 +46,7 @@ export function setup(ctx: HostIntegrationContext): void {
   // resolve it via the RIS station lookup. lookupDbStation returns a
   // Place extended with a station-specific `dataSourceDetail`; its own
   // return type is `Record<string, unknown>` to bypass the shape mismatch
-  // between `StationDetail` and the generic `DataSourceDetail` type —
+  // between `StationDetail` and the generic `DataSourceDetail` type:
   // casting here keeps the resolver signature clean without widening the
   // core typing.
   registerPlaceResolver("eva", async (value, resolverCtx) => {

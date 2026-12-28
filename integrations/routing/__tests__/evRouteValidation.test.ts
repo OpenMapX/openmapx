@@ -71,7 +71,7 @@ async function invokeEvRoute(body: Record<string, unknown>) {
   return reply;
 }
 
-describe("POST /directions/ev — input hardening", () => {
+describe("POST /directions/ev: input hardening", () => {
   it.each([
     ["waypoints are missing", {}],
     ["socStartPct is out of range", { ...VALID_BODY, socStartPct: 150 }],

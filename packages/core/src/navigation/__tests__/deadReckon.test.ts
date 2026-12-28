@@ -62,7 +62,7 @@ describe("stepDeadReckon", () => {
   const opts = { tauSeconds: 0.45, maxLeadSeconds: 1.5, routeLengthMeters: 1000 };
 
   it("eases toward a stationary target without overshooting", () => {
-    // ~3 s of 60fps frames — several time constants — converges to the target.
+    // ~3 s of 60fps frames (several time constants) converges to the target.
     let displayed = 0;
     for (let i = 0; i < 180; i++) {
       displayed = stepDeadReckon(

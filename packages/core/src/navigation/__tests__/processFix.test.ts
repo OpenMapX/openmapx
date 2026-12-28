@@ -347,7 +347,7 @@ describe("processFix", () => {
       opts,
     );
     expect(f1.progress?.currentStepIndex).toBe(0);
-    // ~2 m past it — within the 5 m exit window: must NOT flip to step 1 yet.
+    // ~2 m past it: within the 5 m exit window: must NOT flip to step 1 yet.
     const f2 = processFix(
       route,
       { coords: [0.00202, 0], accuracy: 5, timestampMs: 1000 },
@@ -355,7 +355,7 @@ describe("processFix", () => {
       opts,
     );
     expect(f2.progress?.currentStepIndex).toBe(0);
-    // ~10 m past it — beyond the exit: now advance.
+    // ~10 m past it: beyond the exit: now advance.
     const f3 = processFix(
       route,
       { coords: [0.0021, 0], accuracy: 5, timestampMs: 2000 },
@@ -444,7 +444,7 @@ describe("processFix", () => {
   });
 });
 
-// A route with geometry but no steps — a limited provider, a malformed
+// A route with geometry but no steps: a limited provider, a malformed
 // response, or a restored offline session can all produce `steps: []` on an
 // otherwise valid route. Arrival must key off destination distance alone
 // (there is no step-advance gate to reach), and the maneuver-announcement

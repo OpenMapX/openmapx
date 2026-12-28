@@ -35,7 +35,7 @@ export interface OvertureQualityCase {
 export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   {
     id: "aachen-centre-cafes",
-    description: "Medium German city — cafés around Aachen cathedral and market",
+    description: "Medium German city: cafés around Aachen cathedral and market",
     region: "europe/germany/nordrhein-westfalen",
     category: "cafes",
     bbox: { west: 6.08, south: 50.773, east: 6.09, north: 50.779 },
@@ -85,7 +85,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "aachen-centre-restaurants",
-    description: "Medium German city — restaurants around Aachen cathedral",
+    description: "Medium German city: restaurants around Aachen cathedral",
     region: "europe/germany/nordrhein-westfalen",
     category: "restaurants",
     bbox: { west: 6.08, south: 50.772, east: 6.09, north: 50.779 },
@@ -118,7 +118,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "aachen-supermarkets",
-    description: "Medium German city — supermarkets and grocery stores across central Aachen",
+    description: "Medium German city: supermarkets and grocery stores across central Aachen",
     region: "europe/germany/nordrhein-westfalen",
     category: "supermarkets",
     bbox: { west: 6.07, south: 50.765, east: 6.105, north: 50.79 },
@@ -157,7 +157,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "aachen-pharmacies",
-    description: "Medium German city — pharmacies around Aachen city centre",
+    description: "Medium German city: pharmacies around Aachen city centre",
     region: "europe/germany/nordrhein-westfalen",
     category: "pharmacies",
     bbox: { west: 6.08, south: 50.768, east: 6.098, north: 50.78 },
@@ -208,7 +208,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "aachen-hotels",
-    description: "Medium German city — hotels from Aachen station to Quellenhof",
+    description: "Medium German city: hotels from Aachen station to Quellenhof",
     region: "europe/germany/nordrhein-westfalen",
     category: "hotels",
     bbox: { west: 6.08, south: 50.767, east: 6.098, north: 50.783 },
@@ -241,7 +241,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "aachen-fuel",
-    description: "Medium German city — fuel stations across Aachen",
+    description: "Medium German city: fuel stations across Aachen",
     region: "europe/germany/nordrhein-westfalen",
     category: "fuel",
     bbox: { west: 6.065, south: 50.76, east: 6.11, north: 50.795 },
@@ -274,7 +274,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "berlin-mitte-cafes",
-    description: "Large German city — cafés from Brandenburg Gate to Potsdamer Platz",
+    description: "Large German city: cafés from Brandenburg Gate to Potsdamer Platz",
     region: "europe/germany/berlin",
     category: "cafes",
     bbox: { west: 13.37, south: 52.51, east: 13.39, north: 52.52 },
@@ -329,7 +329,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "monschau-centre-cafes",
-    description: "Rural Germany — cafés in Monschau old town",
+    description: "Rural Germany: cafés in Monschau old town",
     region: "europe/germany/nordrhein-westfalen",
     category: "cafes",
     bbox: { west: 6.235, south: 50.55, east: 6.25, north: 50.56 },
@@ -379,7 +379,7 @@ export const OVERTURE_QUALITY_BASELINE: readonly OvertureQualityCase[] = [
   },
   {
     id: "maastricht-centre-cafes",
-    description: "Non-German city — cafés around Maastricht Vrijthof",
+    description: "Non-German city: cafés around Maastricht Vrijthof",
     region: "europe/netherlands",
     category: "cafes",
     bbox: { west: 5.68, south: 50.845, east: 5.7, north: 50.855 },

@@ -7,7 +7,7 @@
 // under `predev` and `prebuild` so the file is always present in dev and
 // production builds.
 //
-// Community integrations are not scanned here — they ship as immutable
+// Community integrations are not scanned here. They ship as immutable
 // artifacts that may not be installed at web-build time. The licenses page
 // reads `dist/licenses.json` from each installed artifact at request time
 // and merges those notices on top of this static list.

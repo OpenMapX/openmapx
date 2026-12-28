@@ -55,7 +55,7 @@ export function SatelliteLayer() {
       if (!res.ok) return;
       setCapabilities((await res.json()) as Capabilities);
     } catch {
-      // silent — capabilities unavailable, keep defaults
+      // silent: capabilities unavailable, keep defaults
     }
   }, [env.apiUrl, setCapabilities]);
 

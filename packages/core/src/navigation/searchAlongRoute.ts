@@ -102,7 +102,7 @@ export function poiAlongRoute<T extends { coordinates: LngLat }>(
 
 /**
  * Bounding box of the route ahead of the current position, up to
- * `lookaheadMeters`, for a corridor POI query — the box of all route vertices
+ * `lookaheadMeters`, for a corridor POI query: the box of all route vertices
  * whose along-distance falls in `[fromAlongMeters, fromAlongMeters + lookahead]`.
  * Returns null when nothing falls in the window. Pure.
  */
@@ -157,7 +157,7 @@ function metersToLonDegrees(meters: number, latDeg: number): number {
 }
 
 /** `lng`, shifted by ±360 from `previous` if needed so the two are never more
- * than 180° apart — turns a route's raw (wrapped) coordinates into a
+ * than 180° apart: turns a route's raw (wrapped) coordinates into a
  * continuous sequence a dateline crossing can't fool a min/max scan on. */
 function unwrapLongitude(lng: number, previous: number): number {
   let unwrapped = lng;
@@ -182,8 +182,8 @@ function normalizeLongitude(lng: number): number {
  */
 function splitAntimeridian(west: number, east: number): Array<[number, number]> {
   // Shift the whole span by whatever multiple of 360° brings `west` into
-  // range; `east` moves the same amount, so the span's width — and thus
-  // whether it still crosses 180° on the other side — is unchanged.
+  // range; `east` moves the same amount, so the span's width (and thus
+  // whether it still crosses 180° on the other side) is unchanged.
   const shift = Math.round((normalizeLongitude(west) - west) / 360) * 360;
   const shiftedWest = west + shift;
   const shiftedEast = east + shift;
@@ -275,7 +275,7 @@ export const DEFAULT_CORRIDOR_PAD_METERS = 250;
  * instead of an empty one, and features just off the line stay inside the
  * padded corridor rather than falling just outside a bbox drawn tight to the
  * route. Returns `null` only for geometry too short or too broken to bound at
- * all — a window entirely past the route's end still returns a (degenerate,
+ * all: a window entirely past the route's end still returns a (degenerate,
  * padded) box around its final point, since that is where the route ahead
  * actually is.
  */
@@ -307,7 +307,7 @@ export function paddedRouteAheadBounds(
  * Route progress rounded down to a 5 km bucket, so ordinary GPS noise moving
  * the reported along-route position back and forth by a few metres can never
  * change a request's identity. Pair with {@link progressBucketStartMeters} to
- * query a window starting at the bucket boundary — callers decide how far
+ * query a window starting at the bucket boundary: callers decide how far
  * past that to look ahead, since baking a fixed lookahead in here would
  * silently cap it for every caller.
  */

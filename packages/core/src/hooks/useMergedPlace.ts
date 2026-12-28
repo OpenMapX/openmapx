@@ -87,7 +87,7 @@ function mergePlaceFields(
     ? {
         ...nom,
         // Identity fields: selected wins so `id`/`primaryScheme`/`ids`
-        // stay coherent with what the client originally constructed —
+        // stay coherent with what the client originally constructed:
         // Nominatim's linked refs get folded into the ids map instead
         // of rewriting the primary.
         id: selected.id,
@@ -158,7 +158,7 @@ function mergePlaceFields(
 
   if (nom) {
     // Data-source places (OCM, OSM-multisource, etc.) own their address,
-    // phone, website, and opening hours — the data source curates them and
+    // phone, website, and opening hours: the data source curates them and
     // they shouldn't be overwritten by whatever Overpass happens to return
     // for a nearby OSM node. Use data-source values first, fall back to
     // OSM only to fill genuine gaps.
@@ -309,7 +309,7 @@ export function useMergedPlace(
     (selectedItem !== null && selectedPlace?.ids?.[selectedItem.sourceId] === selectedItem.itemId);
 
   // Skip the backend lookup for pure-coordinate places (synthetic id, no
-  // resolver) — reverse-geocoding covers them. For everything else,
+  // resolver): reverse-geocoding covers them. For everything else,
   // /api/places/:id dispatches to the registered scheme resolver, which
   // reads any osmFilters from the provider's manifest itself.
   const placeDetailsId = selectedPlace

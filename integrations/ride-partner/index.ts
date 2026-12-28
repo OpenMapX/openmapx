@@ -22,7 +22,7 @@ export const PARTNER_CREDENTIALS: readonly PartnerCredential[] = [
 /**
  * Ride partner scaffolding. Registers no provider: it exists to carry the
  * credential fields and their setup guides, and to tell an operator loudly
- * when they have stored a key that nothing can yet use — silently accepting
+ * when they have stored a key that nothing can yet use: silently accepting
  * one would read as "the integration is working".
  */
 export function setup(ctx: IntegrationContext): void {

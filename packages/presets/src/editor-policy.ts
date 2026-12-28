@@ -128,7 +128,7 @@ function matchesWildcardPreset(
 
 /**
  * Top candidates by identifying specificity, then schema match score. Lexical
- * order only stabilizes output — it is never a semantic tiebreaker.
+ * order only stabilizes output: it is never a semantic tiebreaker.
  */
 function topCandidates(candidates: readonly EditorPresetEntry[]): EditorPresetEntry[] {
   if (candidates.length === 0) return [];
@@ -340,7 +340,7 @@ function categoryDisabledReason(
 
 /**
  * The curated v1 field model for one live element. Values come only from the
- * supplied live tag object — never from merged or enriched place data.
+ * supplied live tag object, never from merged or enriched place data.
  */
 export function buildEditableFieldModel(input: {
   tags: Readonly<Record<string, string>>;
@@ -475,7 +475,7 @@ export function buildEditableFieldModel(input: {
  *
  * Only the old preset's concrete identifying tags may be removed and only the
  * target's concrete identifying tags applied. `addTags` (creation-time schema
- * defaults) are deliberately not applied to an existing place — they would
+ * defaults) are deliberately not applied to an existing place. They would
  * assert facts the contributor never claimed.
  */
 export function previewCategoryTransition(input: {

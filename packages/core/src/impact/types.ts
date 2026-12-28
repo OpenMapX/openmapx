@@ -1,6 +1,6 @@
 /**
  * Provenance-aware route impact and emissions types (Issue #304).
- * Simplified client-side model inspired by ISO 14083 / GLEC Framework —
+ * Simplified client-side model inspired by ISO 14083 / GLEC Framework,
  * not a certified compliance declaration.
  */
 

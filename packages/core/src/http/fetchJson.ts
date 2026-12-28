@@ -336,7 +336,7 @@ export interface FetchJsonOptions {
    * Ceiling for the buffered response body in bytes. Defaults to
    * {@link DEFAULT_FETCH_JSON_MAX_BYTES}; deployments may lower or raise the
    * default with `OPENMAPX_FETCH_JSON_MAX_BYTES` (raising is logged once).
-   * The request fails loudly on breach — a
+   * The request fails loudly on breach: a
    * truncated JSON document would parse into silently wrong data.
    */
   maxBytes?: number;
@@ -453,7 +453,7 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
  * mode and Fetch's default behavior.
  *
  * Throws on a non-2xx response (with `label` in the message) or on timeout /
- * network / parse errors — unless `nullOnError` is set, in which case it
+ * network / parse errors, unless `nullOnError` is set, in which case it
  * resolves to `null` on any failure.
  */
 export function fetchJson<T>(

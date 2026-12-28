@@ -32,14 +32,14 @@ describe("toMdbCatalogFeed", () => {
     const row = toMdbCatalogFeed(feed({}));
     expect(row).toEqual({
       id: "mobilitydb:de:mdb-1234",
-      name: "Acme Transit — All routes",
+      name: "Acme Transit: All routes",
       source: "mobilitydb",
       countryCode: "de",
       url: "https://example.org/gtfs.zip",
       licensing: licensingFromDeclaration(
         undefined,
         "https://creativecommons.org/licenses/by/4.0/",
-        "Acme Transit — All routes",
+        "Acme Transit: All routes",
       ),
       mdbId: "mdb-1234",
       latestDatasetUrl: "https://files.mobilitydatabase.org/mdb-1234/snapshot.zip",
@@ -50,7 +50,7 @@ describe("toMdbCatalogFeed", () => {
     });
   });
 
-  it("leaves `license` undefined when the URL pattern is unknown — gate decides", () => {
+  it("leaves `license` undefined when the URL pattern is unknown: gate decides", () => {
     const row = toMdbCatalogFeed(
       feed({
         source_info: {

@@ -1,7 +1,7 @@
 import type { FlightProvider, FlightSearchQuery } from "../types.js";
 
 /**
- * Skiplagged — hidden-city / "skiplagging" search. Consumer path is
+ * Skiplagged: hidden-city / "skiplagging" search. Consumer path is
  * `/flights/{ORIG}/{DEST}/{out}[/{in}]/`, IATA codes uppercase, dates
  * `YYYY-MM-DD`. The product is one-way / single-traveller oriented, so it has
  * no passenger or cabin parameters.

@@ -30,9 +30,9 @@ const LODGING_CATEGORIES = new Set([
 ]);
 
 /**
- * Whether a place offers lodging — gates the hotel prices/booking surface.
+ * Whether a place offers lodging: gates the hotel prices/booking surface.
  * Checks the OSM `tourism` tag, the resolved category, and the raw category
- * (split into segments so we match whole tokens, never substrings — mirrors the
+ * (split into segments so we match whole tokens, never substrings: mirrors the
  * fix in foodPlace.ts). Works for POIs from any geocoding source.
  */
 export function isLodging(place: Place): boolean {

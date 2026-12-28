@@ -2,7 +2,7 @@
 /**
  * Runs the local Maestro smoke flows against an installed build.
  *
- * Maestro is a local binary driving a local simulator or emulator — no hosted
+ * Maestro is a local binary driving a local simulator or emulator: no hosted
  * device farm, no account, no upload. The wrapper exists so the flows document
  * their own prerequisites: an installed app and a chosen application id, which
  * differ between a development build and a release-configured one.
@@ -46,7 +46,7 @@ function main(): number {
     console.log(
       "[mobile:smoke] maestro is not installed; install it from https://maestro.dev and run again",
     );
-    console.log("[mobile:smoke] skipped — flows require an attached simulator or emulator");
+    console.log("[mobile:smoke] skipped. Flows require an attached simulator or emulator");
     return 0;
   }
 

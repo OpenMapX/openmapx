@@ -152,10 +152,10 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     });
   });
 
-  // GET /admin/integrations/env-vars — bulk env-var catalogue used by the
+  // GET /admin/integrations/env-vars: bulk env-var catalogue used by the
   // /admin/integrations/bulk page so the operator can copy a complete list
   // of host overrides into infra/docker/.env without opening each
-  // integration. Returned values are never the secret bodies — only field
+  // integration. Returned values are never the secret bodies, only field
   // names, present/missing flags, and non-secret defaults.
   registerIntegrationAdminRoute(app, "listAdminIntegrationEnvVars", async () => {
     const all = getAllIntegrations();
@@ -295,7 +295,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     return { ok: true, jobId };
   });
 
-  // PATCH /admin/integrations/:id/config — update non-secret config fields
+  // PATCH /admin/integrations/:id/config: update non-secret config fields
   registerIntegrationAdminRoute(app, "patchAdminIntegrationConfig", async (request, reply) => {
     const integration = getIntegration(request.params.id);
     if (!integration) return reply.status(404).send({ error: "Integration not found" });
@@ -400,7 +400,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     return { ok: true, jobId };
   });
 
-  // GET /admin/integrations/:id/health/history — health timeline for an integration
+  // GET /admin/integrations/:id/health/history: health timeline for an integration
   registerIntegrationAdminRoute(app, "getAdminIntegrationHealthHistory", async (request, reply) => {
     const integration = getIntegration(request.params.id);
     if (!integration) return reply.status(404).send({ error: "Integration not found" });

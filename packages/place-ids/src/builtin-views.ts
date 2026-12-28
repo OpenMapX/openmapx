@@ -74,8 +74,8 @@ export function registerBuiltinIdSchemeViews(): void {
     scheme: "eva",
     label: "EVA",
     displayOrder: 30,
-    // EVA numbers don't have a canonical public URL — bahn.de's station
-    // detail pages use a different slug-based id — so leave `buildUrl` off.
+    // EVA numbers don't have a canonical public URL (bahn.de's station
+    // detail pages use a different slug-based id) so leave `buildUrl` off.
   });
 
   registerIdSchemeView({

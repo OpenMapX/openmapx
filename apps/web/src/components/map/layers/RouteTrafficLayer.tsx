@@ -45,7 +45,7 @@ const MOTORISED = new Set(["driving", "motorcycle"]);
  * Live congestion painted on the route itself: the band is a slice of the drawn
  * line at the line's own width, so the casing still frames it and a coloured
  * stretch reads as part of the route rather than a road crossing it. Only
- * worse-than-free-flow stretches are painted — plain blue means clear ahead.
+ * worse-than-free-flow stretches are painted: plain blue means clear ahead.
  *
  * Drawn whenever a motorised route is on the map, independent of the
  * traffic-flow overlay toggle: that toggle governs other roads, and turning it
@@ -127,7 +127,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
     [rawRoutes],
   );
   // Congestion keeps polling in planning mode (there is no nav status to gate
-  // on) and throughout an active drive, but stops once the driver arrives —
+  // on) and throughout an active drive, but stops once the driver arrives:
   // the disabled query keeps its last-fetched spans, so the bands stay drawn
   // exactly as `enabled` alone would draw them; only the refetching stops.
   const live = !navigating || isLiveNavigationStatus(navStatus);
@@ -135,7 +135,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
 
   useRenderedMapAttributions("route-flow", [ACTIVE_LAYER, CURRENT_LAYER, ALT_LAYER], enabled);
 
-  // The whole picture, untrimmed — never re-published on progress alone (see
+  // The whole picture, untrimmed, never re-published on progress alone (see
   // `routes`'s own comment above).
   const staticFeatures = useMemo(
     () => (enabled ? buildStaticSpanFeatures(routes, spansByRoute) : EMPTY_FEATURE_COLLECTION),
@@ -145,7 +145,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
   const activeRoute = useMemo(() => routes.find((route) => route.variant === "active"), [routes]);
 
   // The handful of features (usually 0 or 1) the driver is inside right now.
-  // This *is* meant to change every GPS fix — cheap because it is small, not
+  // This *is* meant to change every GPS fix: cheap because it is small, not
   // because it is memoized away.
   const currentFeatures = useMemo(() => {
     if (!enabled || !activeRoute || currentAlongMeters <= 0) return EMPTY_FEATURE_COLLECTION;
@@ -208,7 +208,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
         },
         {
           // No filter needed: this source only ever holds the current span(s).
-          // Same paint as `route-traffic-active` — it is the same road, just
+          // Same paint as `route-traffic-active`. It is the same road, just
           // drawn from a source that only carries the one span the driver is
           // presently inside.
           id: CURRENT_LAYER,

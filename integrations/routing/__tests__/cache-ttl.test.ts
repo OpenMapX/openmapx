@@ -8,8 +8,8 @@ const H = 60 * MIN;
  * The directions cache TTL is tuned for turn-by-turn-grade freshness: anything
  * riding *current* live traffic (an immediate trip, or a departure within the
  * live-traffic horizon) must stay short so a forming jam isn't hidden for
- * minutes, while a far-future pinned departure — which depends only on the
- * deterministic weekly predicted profiles — may be cached aggressively.
+ * minutes, while a far-future pinned departure (which depends only on the
+ * deterministic weekly predicted profiles) may be cached aggressively.
  */
 describe("cacheTtlSeconds", () => {
   const LIVE = 30;

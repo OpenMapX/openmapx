@@ -204,7 +204,7 @@ function prepareTrip(
  *
  * The order matters: consent, then commit, then start the driver. Starting
  * first would mean a crash between the two left the operating system tracking
- * a session no record mentions — precisely the state a user cannot discover
+ * a session no record mentions: precisely the state a user cannot discover
  * or stop.
  */
 async function startSession(

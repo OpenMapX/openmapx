@@ -1,9 +1,9 @@
 // Well-known capabilities and data types used in service manifests.
 //
 // `provides:` (and integration `requires.capability:`) holds **service
-// capabilities** — what kind of role a service plays in the stack
+// capabilities**: what kind of role a service plays in the stack
 // (routing-engine, geocoder, database, …). `produces.type:` and
-// `consumes.type:` hold **data types** — what kind of dataset flows between
+// `consumes.type:` hold **data types**: what kind of dataset flows between
 // services (osm-pbf, gtfs, tile-fonts, …). The two are different namespaces
 // and we register them separately.
 //
@@ -36,7 +36,7 @@ export const WELL_KNOWN_CAPABILITIES: ReadonlySet<string> = new Set([
   "road-conditions-feed",
   // Local model inference
   "llm-inference",
-  // Source-data delivery — service-role capabilities a service may declare
+  // Source-data delivery: service-role capabilities a service may declare
   // ("I'm the kind of service that delivers OSM/GTFS/tile assets"). No
   // built-in service declares or requires them today; the built-in
   // data-manager delivers data through `produces:`. The corresponding

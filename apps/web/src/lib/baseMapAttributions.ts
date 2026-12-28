@@ -2,7 +2,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 
 /**
- * Canonical base-map credits — the single source of truth for the OSM /
+ * Canonical base-map credits: the single source of truth for the OSM /
  * OpenMapTiles / hosted-provider attribution shown across the app. `BaseAttributions`
  * registers these in the main map's attribution registry (rendered by
  * `MapFooter`); `baseMapCreditsHtml` in `map.ts` renders the same objects as HTML

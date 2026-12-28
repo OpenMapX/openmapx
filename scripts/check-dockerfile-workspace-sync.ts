@@ -146,7 +146,7 @@ const integrationClosure = requiredPackages(integrationDependencies());
  * Every image checked, with the closure it must stage: the images that bake
  * `integrations/` need the integrations' closure, each bundled image its own.
  * `stagesSource` marks the ones whose runner imports workspace code under tsx
- * and therefore needs the package *source*, not just its manifest — `apps/web`
+ * and therefore needs the package *source*, not just its manifest: `apps/web`
  * and the bundled images do not, because their builds bundle workspace code.
  */
 const IMAGES: { path: string; stagesSource: boolean; required: Set<string> }[] = [
@@ -176,7 +176,7 @@ const IMAGES: { path: string; stagesSource: boolean; required: Set<string> }[] =
 const empty = IMAGES.filter((image) => image.required.size === 0);
 if (empty.length > 0) {
   console.error(
-    `✗ Computed an empty required-package set for ${empty.map((i) => i.path).join(", ")} — ` +
+    `✗ Computed an empty required-package set for ${empty.map((i) => i.path).join(", ")}: ` +
       "the manifest walk is broken; fix scripts/check-dockerfile-workspace-sync.ts before " +
       "trusting this gate.",
   );
@@ -190,7 +190,7 @@ for (const { path: dockerfile, stagesSource, required } of IMAGES) {
   if (missingManifests.length > 0) {
     completenessErrors.push(
       `${dockerfile} never stages package.json for: ${missingManifests.join(", ")}\n` +
-        "    `pnpm install --frozen-lockfile` cannot satisfy the workspace link without it — " +
+        "    `pnpm install --frozen-lockfile` cannot satisfy the workspace link without it. " +
         "the image build fails. Add `COPY packages/<pkg>/package.json packages/<pkg>/` to every " +
         "stage that installs.",
     );
@@ -292,7 +292,7 @@ async function report(): Promise<void> {
     process.exit(1);
   }
   console.log(
-    `✓ Dockerfile workspace packages complete — ${IMAGES.map(
+    `✓ Dockerfile workspace packages complete: ${IMAGES.map(
       (image) => `${image.path}: ${image.required.size}`,
     ).join(", ")} packages staged; bundles build for ${Object.keys(RUNTIME_BUNDLES).join(", ")}.`,
   );

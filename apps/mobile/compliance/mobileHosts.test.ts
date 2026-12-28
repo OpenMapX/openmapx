@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest";
  * hosts, not the user-entered address or providers the web page contacts.
  *
  * This scans the committed native source for anything that looks like an
- * absolute URL. A new hard-coded endpoint — an analytics beacon, a crash
- * reporter, a "just this once" fetch — would appear here, which is the point:
+ * absolute URL. A new hard-coded endpoint (an analytics beacon, a crash
+ * reporter, a "just this once" fetch) would appear here, which is the point:
  * the data-practice registry declares what leaves the device, and a host that no
  * row covers is a practice nobody reviewed.
  */

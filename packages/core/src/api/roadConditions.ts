@@ -26,7 +26,7 @@ export interface FetchRoadConditionsOptions {
   minSeverity?: RoadConditionSeverityLabel;
   /**
    * Keep only conditions in effect within the next `n` days (`0` = active now).
-   * Omit for no temporal filter — navigation relies on that, since it evaluates
+   * Omit for no temporal filter: navigation relies on that, since it evaluates
    * validity at the chosen travel time and must still see future closures.
    */
   horizonDays?: number;
@@ -64,7 +64,7 @@ function str(v: unknown): string | undefined {
 
 /**
  * A genuine `{ type: "FeatureCollection", features: [] }` must read as
- * `ok: true` with zero events — that is the whole point of distinguishing it
+ * `ok: true` with zero events: that is the whole point of distinguishing it
  * from a failed aggregation (see `fetchRoadConditionsWithStatus`). So the only
  * shapes this rejects are ones a well-formed response could never take: a
  * non-object body, or a `features` field present but not an array.

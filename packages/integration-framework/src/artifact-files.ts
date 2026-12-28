@@ -25,9 +25,9 @@ import {
 } from "./artifact-layout";
 
 // The artifact contract. Packaging copies exactly these entries into a fresh
-// staging directory; everything else in the source tree — dotfiles, `.env*`,
+// staging directory; everything else in the source tree (dotfiles, `.env*`,
 // VCS data, sources, tests, source maps, lockfiles, `node_modules`, caches,
-// files below `assets/` outside the archive layout — is simply never
+// files below `assets/` outside the archive layout) is simply never
 // collected, so it cannot leak into a release even if it sits next to a
 // declared file.
 const MAX_LOCALE_FILES = 100;
@@ -131,7 +131,7 @@ export function collectArtifactFiles(
   const preview = resolveLayerSelectorPreview(directory, manifest);
   if (preview) {
     // `resolveLayerSelectorPreview` returns a realpath, so the relative path
-    // has to be taken against the canonical root too — otherwise a symlinked
+    // has to be taken against the canonical root too, otherwise a symlinked
     // temp root (macOS `/var` -> `/private/var`) yields an escaping path.
     const relativePreview = relative(realpathSync(directory), preview).split(sep).join("/");
     const staged = collectStagedFile(

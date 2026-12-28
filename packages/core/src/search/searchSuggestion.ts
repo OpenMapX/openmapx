@@ -57,7 +57,7 @@ const TEXT_SCORE = {
 /**
  * Text-only floor for rows the client adds itself (categories, chains, recent
  * searches): they must share a word start or at least a substring with the
- * query. Geocoder rows are kept below it — the provider may have matched a
+ * query. Geocoder rows are kept below it: the provider may have matched a
  * typo the text check cannot see.
  */
 export const MIN_SUGGESTION_TEXT_SCORE = TEXT_SCORE.contains;

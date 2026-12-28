@@ -3,7 +3,7 @@
   "description": "Londoner öffentliche Verkehrsdaten",
   "dataSources": {
     "tfl": {
-      "purpose": "Londoner Nahverkehrsdaten — Haltestellen, Ankünfte, Störungen, Linienstatus, Routenhaltefolgen",
+      "purpose": "Londoner Nahverkehrsdaten: Haltestellen, Ankünfte, Störungen, Linienstatus, Routenhaltefolgen",
       "dataSent": "Suchtext für Haltestellen, Koordinaten (Breitengrad, Längengrad), Suchradius, Haltestellentypen; Linien-ID, Richtung und Haltestellen-ID",
       "dataReceived": "Haltestellen mit Verkehrsmitteln; Live-Ankunftsvorhersagen; Linien-Störungsstatus; Routen-Haltestellenfolgen"
     }

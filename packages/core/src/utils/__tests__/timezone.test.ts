@@ -12,7 +12,7 @@ const SUMMER = new Date("2026-07-15T12:00:00Z");
 
 /**
  * Safari 16.0-16.3 doesn't recognize `timeZoneName: "longOffset"` and throws
- * a RangeError from the `Intl.DateTimeFormat` constructor itself — this
+ * a RangeError from the `Intl.DateTimeFormat` constructor itself. This
  * reproduces exactly that by rejecting only that option value and delegating
  * everything else (including the id-only validation call) to the real
  * constructor, so `shortOffset` remains available as the retry path.
@@ -39,7 +39,7 @@ function withLongOffsetUnsupported<T>(fn: () => T): T {
 /**
  * Simulates an engine whose CLDR `gmtZeroFormat` renders a zero UTC offset as
  * a bare "GMT" (no sign, no digits) for the localized-GMT `timeZoneName`
- * variants, instead of V8's "GMT+00:00"/"GMT+0" — this is the shape
+ * variants, instead of V8's "GMT+00:00"/"GMT+0". This is the shape
  * `tzOffsetMinutes`'s regex previously rejected outright, returning `null`
  * for every zero-offset zone on such an engine.
  */
@@ -73,8 +73,8 @@ function withBareGmtZeroFormat<T>(fn: () => T): T {
 
 /**
  * Simulates a hypothetical engine whose localized-GMT `timeZoneName` variants
- * use "UTC" rather than "GMT" as the offset prefix — i.e. "UTC+02:00" instead
- * of "GMT+02:00" — to prove the bare-word fallback doesn't also accept a
+ * use "UTC" rather than "GMT" as the offset prefix (i.e. "UTC+02:00" instead
+ * of "GMT+02:00") to prove the bare-word fallback doesn't also accept a
  * *signed* "UTC" string as zero. `\bUTC\b` alone would match right before the
  * "+" in "UTC+02:00", which is exactly the failure mode `\b(?:GMT|UTC)\b`
  * (an earlier version of the zero-offset fallback) had: it silently returned
@@ -170,7 +170,7 @@ describe("tzOffsetMinutes", () => {
   it("does not parse a signed UTC-prefixed offset as zero", () => {
     // Regression: a `\bUTC\b` alternative in the zero-offset fallback would
     // match right before the "+" in "UTC+02:00" and silently return 0 for
-    // this genuinely non-zero offset — worse than the null it degrades to
+    // this genuinely non-zero offset: worse than the null it degrades to
     // now that "UTC" isn't matched at all.
     expect(withUtcSignedFormat(() => tzOffsetMinutes(WINTER, "Europe/Berlin"))).toBeNull();
     expect(withUtcSignedFormat(() => tzOffsetMinutes(WINTER, "America/New_York"))).toBeNull();

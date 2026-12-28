@@ -1,6 +1,6 @@
 {
   "name": "Ride Partners",
-  "description": "Holds the credential fields and setup guides for ride-hailing partners whose APIs need a commercial agreement (Yango, Karhoo). No adapter is implemented, so storing a credential here does not yet make the partner appear in ride mode — it is groundwork for a future integration.",
+  "description": "Holds the credential fields and setup guides for ride-hailing partners whose APIs need a commercial agreement (Yango, Karhoo). No adapter is implemented, so storing a credential here does not yet make the partner appear in ride mode.",
   "dataSources": {
     "yango": {
       "purpose": "Credential storage for a future Yango fare and wait-time integration",

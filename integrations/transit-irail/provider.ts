@@ -608,7 +608,7 @@ export async function planConnections(
   arriveBy?: boolean,
   numItineraries = 3,
 ): Promise<TripPlan | null> {
-  // iRail only covers Belgium — at least one endpoint must be within Belgium
+  // iRail only covers Belgium: at least one endpoint must be within Belgium
   const BE_BBOX = { west: 2.54, south: 49.49, east: 5.92, north: 51.51 };
   const inBelgium = (lat: number, lng: number) =>
     lat >= BE_BBOX.south && lat <= BE_BBOX.north && lng >= BE_BBOX.west && lng <= BE_BBOX.east;
@@ -616,7 +616,7 @@ export async function planConnections(
 
   const stations = await getAllStations();
 
-  // Max snap distance ~20 km — keep results relevant to the Belgian rail network
+  // Max snap distance ~20 km: keep results relevant to the Belgian rail network
   const MAX_SNAP_DIST_DEG = 0.18; // ~20 km at European latitudes
 
   function nearestStation(lat: number, lng: number): IrailStation | null {

@@ -45,7 +45,7 @@ export default function TermsContent({
           mb: 4,
         }}
       >
-        Last updated: November 25, 2026
+        Last updated: December 28, 2026
       </Typography>
       <Section title={T.scope}>
         <Typography>
@@ -288,12 +288,12 @@ export default function TermsContent({
         <Section title={T.aiSearch} id={IDS.aiSearch}>
           <Typography>
             OpenMapX uses artificial-intelligence models to interpret natural-language search
-            queries — for example, turning &quot;quiet café with outdoor seating near the park&quot;
+            queries, for example, turning &quot;quiet café with outdoor seating near the park&quot;
             into a structured search. Depending on this deployment&apos;s configuration,
             interpretation may run on a locally hosted model and/or a third-party cloud model. AI
             interpretation is probabilistic: it can misunderstand your query, omit relevant results,
             surface irrelevant ones, or otherwise produce inaccurate or incomplete output. Results
-            are suggestions, not authoritative answers — do not rely on them for safety-, legal-,
+            are suggestions, not authoritative answers. Do not rely on them for safety-, legal-,
             financial-, or health-critical decisions, and independently verify anything important.
             The underlying map data, routing, and place information remain subject to the
             &quot;Accuracy and No Warranty&quot; section above.
@@ -358,8 +358,8 @@ export default function TermsContent({
           which describes how we collect, use, and protect your data.
         </Typography>
         <Typography sx={{ mt: 1 }}>
-          If you use the OpenStreetMap contribution feature, note that what you publish — including
-          your OpenStreetMap user name — becomes public and permanent in OpenStreetMap&apos;s own
+          If you use the OpenStreetMap contribution feature, note that what you publish, including
+          your OpenStreetMap user name, becomes public and permanent in OpenStreetMap&apos;s own
           database. The Privacy Policy&apos;s &ldquo;OpenStreetMap Contributions&rdquo; section
           explains exactly what is sent and on what legal basis.
         </Typography>
@@ -464,8 +464,8 @@ export default function TermsContent({
             <Typography>
               <strong>You act through your own account.</strong> Contributions are published with
               your own linked OpenStreetMap account, not the operator&apos;s. You are responsible
-              for the content you submit — the changed values, your changeset comment, your stated
-              source and any note text — and for ensuring it is factual, lawful and verifiable.
+              for the content you submit, the changed values, your changeset comment, your stated
+              source and any note text, and for ensuring it is factual, lawful and verifiable.
             </Typography>
           </li>
           <li>
@@ -602,7 +602,7 @@ export default function TermsContent({
         <Typography sx={{ mt: 1 }}>
           These licences describe what you may do with data OpenMapX <em>displays</em> to you. They
           are not permission to move data in the other direction. Nothing above allows you to copy
-          facts from one provider into another provider&apos;s database — in particular, do not copy
+          facts from one provider into another provider&apos;s database. In particular, do not copy
           any third-party content into OpenStreetMap through the contribution feature unless you
           hold a right or licence that permits it (see Sections&nbsp;5 and&nbsp;11).
         </Typography>

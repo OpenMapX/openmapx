@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   decodeTransportApisLock,
   resolveTransportApisCandidate,
   transportApisLockJson,
+  writePinAndLock,
   writeTransportApisLock,
 } from "./pin-transport-apis";
 
@@ -87,6 +88,27 @@ export const TRANSPORT_APIS_LOCKED_AT = "old-time";
         readFileSync(join(temporaryRoot, "infra", "docker", "transport-apis.lock.json"), "utf8"),
       ),
     ).toMatchObject(LOCK);
+  });
+
+  it("restores both registry files if the final lock rename fails", () => {
+    temporaryRoot = mkdtempSync(join(tmpdir(), "openmapx-transport-apis-pin-"));
+    const root = temporaryRoot;
+    const docker = join(root, "infra", "docker");
+    const registry = join(root, "integrations", "transit-dynamic-registry");
+    mkdirSync(registry, { recursive: true });
+    // A directory accepts a staged sibling but cannot be replaced by a file.
+    mkdirSync(join(docker, "transport-apis.lock.json"), { recursive: true });
+    const originals = ["pin.ts", "manifest.json"].map((name) => {
+      const bytes = readFileSync(join(__dirname, "../integrations/transit-dynamic-registry", name));
+      const path = join(registry, name);
+      writeFileSync(path, bytes);
+      return { path, bytes };
+    });
+
+    expect(() => writePinAndLock(root, LOCK)).toThrow(/previous files restored/);
+    for (const { path, bytes } of originals) expect(readFileSync(path)).toEqual(bytes);
+    expect(readdirSync(registry).sort()).toEqual(["manifest.json", "pin.ts"]);
+    expect(readdirSync(docker)).toEqual(["transport-apis.lock.json"]);
   });
 
   it("resolves a real candidate from injected repository, commit, listing, and file responses", async () => {

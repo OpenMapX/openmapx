@@ -171,12 +171,12 @@ export interface DataSourceDetailSection extends ContributingRecord {
    * Table rows. Two shapes are accepted, distinguished by cell count:
    *
    *  - `[label, value]` 2-tuples for the canonical key/value layout. The
-   *    label (left cell) is `I18nToken`-strict — a raw string here is a
+   *    label (left cell) is `I18nToken`-strict: a raw string here is a
    *    compile error, which is what keeps un-translated labels off the wire.
    *    The value (right cell) is `Translatable` (token, raw string, or number),
    *    because the right column legitimately mixes translated text with
    *    upstream pass-through: operator addresses, prices, formatted numbers.
-   *    A value may also be a `Translatable[]` — a list of tokens/strings the
+   *    A value may also be a `Translatable[]`: a list of tokens/strings the
    *    client resolves individually and joins (e.g. a localized list of vehicle
    *    accessories in a single cell).
    *  - Wider rows of **3 or more** cells for true multi-column tables driven
@@ -197,12 +197,12 @@ export interface DataSourceDetailSection extends ContributingRecord {
    * How the client should lay out ≥3-cell rows. Ignored for 2-cell key/value
    * rows, which always render as label/value.
    *
-   *  - `"connector"` (default): the plug-style row — first cell as the title,
+   *  - `"connector"` (default): the plug-style row: first cell as the title,
    *    the middle cells joined into a caption beneath it, the last cell as a
    *    right-hand status. Suits `[type, power, current, qty, status, kind]`,
    *    where `kind` (`available`, `busy`, `out`, `planned` or `unknown`) is not
    *    shown but picks the status colour.
-   *  - `"pricing"`: `[label, price, conditions]` — label left with the
+   *  - `"pricing"`: `[label, price, conditions]`: label left with the
    *    conditions as a caption beneath it, price right. The conditions cell may
    *    be an empty string, and a blank label continues the row above it.
    */
@@ -254,7 +254,7 @@ export interface DataSourceDetailSection extends ContributingRecord {
   /**
    * Optional clickable links rendered beneath the section caption/body (e.g.
    * a tariff terms link). `url` is omitted when an entry carries descriptive
-   * text but no link target — it then renders as plain text instead of a link.
+   * text but no link target: it then renders as plain text instead of a link.
    */
   links?: { label: Translatable; url?: string }[];
   /** When true, the section renders collapsed by default. Embed sections default collapsed in the web UI. */
@@ -263,11 +263,11 @@ export interface DataSourceDetailSection extends ContributingRecord {
 
 /**
  * Identity hints used by the place resolver to constrain the OSM snap so we
- * don't pull in unrelated business metadata from a "compound" OSM node — e.g.
+ * don't pull in unrelated business metadata from a "compound" OSM node (e.g.
  * an optician kiosk that's also tagged `amenity=bicycle_rental`. When the
  * provider supplies one of these, `lookupByOsmFilters` will only accept
  * candidates whose tags match at least one identity field (ref, operator,
- * network, or brand — case-insensitive). When omitted, falls back to the old
+ * network, or brand) case-insensitive). When omitted, falls back to the old
  * nearest-match behaviour.
  */
 export interface OsmIdentity {
@@ -285,7 +285,7 @@ export interface DataSourceDetail extends ContributingRecord {
    * Id of the data-source provider that produced this detail (e.g. "parking",
    * "ev-charging"). Stamped by the host's data-source route so the client can
    * resolve this detail's `I18nToken`s against the correct integration string
-   * catalog. `sources` is unreliable for this — it lists upstream feeds (often
+   * catalog. `sources` is unreliable for this. It lists upstream feeds (often
    * a generic "osm") that several integrations share, so picking the catalog
    * by source coverage ties and selects the wrong integration.
    */

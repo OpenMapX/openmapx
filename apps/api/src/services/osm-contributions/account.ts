@@ -3,7 +3,7 @@
  * rights.
  *
  * Two rules matter here. First, the token is resolved through Better Auth's
- * public server API and never leaves this module — the public capability
+ * public server API and never leaves this module: the public capability
  * projection carries only account metadata. Second, permission is read from
  * OSM's own `/permissions` endpoint rather than the locally stored scope
  * string, so a revoked authorization cannot look effective.

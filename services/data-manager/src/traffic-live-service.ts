@@ -108,11 +108,11 @@ interface TrafficLiveLog {
 export interface TrafficLiveOptions {
   /**
    * data-manager's own view of the same `traffic.tar` file the Valhalla
-   * container mmaps. They don't share a container filesystem — Valhalla mounts
+   * container mmaps. They don't share a container filesystem: Valhalla mounts
    * host `data/valhalla/osm-pbf` at `/custom_files` (its `osm-pbf` consume
    * mount), and data-manager reaches that SAME host dir through its own `/data`
    * mount. Defaults to `TRAFFIC_TAR_PATH`, then `<dataDir>/valhalla/osm-pbf/
-   * traffic.tar` — the host path Valhalla's `/custom_files/traffic.tar`
+   * traffic.tar`: the host path Valhalla's `/custom_files/traffic.tar`
    * resolves to. NOT data-manager's `/data/osm` produce dir (a separate
    * hardlink target Valhalla only sees after an explicit `POST /link`).
    */
@@ -703,7 +703,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         // and re-trace the lot once OpenConditions returns.
         if (lastConditions) {
           // Keyed on the CURRENT conditions, so a lifted closure's traces leave
-          // both the file and this process instead of growing forever — a span
+          // both the file and this process instead of growing forever: a span
           // key binds the observation id and geometry, so a dropped entry could
           // never be hit again anyway.
           const referenced = new Set(
@@ -744,7 +744,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         shortcutIndex: shortcuts === null ? "missing" : shortcuts.length,
       });
       // A non-zero out-of-bounds count means waysToEdges references edges the
-      // current traffic.tar doesn't have — a version mismatch the daily
+      // current traffic.tar doesn't have: a version mismatch the daily
       // extract-guard cron resolves by rebuilding both.
       if (result.outOfBounds > 0) {
         log.warn("traffic-live: skipped out-of-range edges (traffic.tar/waysToEdges mismatch)", {
@@ -773,7 +773,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
      * successful write). An observation with even one edge that failed to
      * resolve is absent, because a router treats presence here as "the graph
      * already reflects this event" and reports its shared traffic as applied to
-     * a route — a partially-written event would claim protection while its
+     * a route: a partially-written event would claim protection while its
      * unwritten edges stay open. Cap-only observations are included too: their
      * speed caps are written the same way.
      */

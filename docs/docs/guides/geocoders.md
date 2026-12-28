@@ -132,12 +132,12 @@ Check the country codes, dates and sources in `status`, then [start and test the
 
 Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) for data from GraphHopper's Photon dumps. Tachyon may merge official addresses into prebuilt country indexes. The following credits apply where the named register appears in `openmapx data tachyon status`. Tachyon converts coordinates and combines the addresses with OpenStreetMap streets. See [Tachyon's source notes](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/registers.md).
 
-- Austria — © [Österreichisches Adressregister, BEV](https://www.bev.gv.at/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- Belgium — [BeST Address, BOSA and the Regions of Belgium](https://opendata.bosa.be/), Open Data / CC0.
-- Switzerland — © [swisstopo, Amtliches Gebäudeadressverzeichnis](https://www.swisstopo.admin.ch/), Open Data.
-- Czechia — [RÚIAN, ČÚZK](https://vdp.cuzk.cz/), Open Data.
-- France — [Base Adresse Nationale, IGN/Etalab](https://adresse.data.gouv.fr/), [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
-- Luxembourg — [BD-Adresses, ACT Luxembourg](https://data.public.lu/), CC0.
+- Austria: © [Österreichisches Adressregister, BEV](https://www.bev.gv.at/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Belgium: [BeST Address, BOSA and the Regions of Belgium](https://opendata.bosa.be/), Open Data / CC0.
+- Switzerland: © [swisstopo, Amtliches Gebäudeadressverzeichnis](https://www.swisstopo.admin.ch/), Open Data.
+- Czechia: [RÚIAN, ČÚZK](https://vdp.cuzk.cz/), Open Data.
+- France: [Base Adresse Nationale, IGN/Etalab](https://adresse.data.gouv.fr/), [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+- Luxembourg: [BD-Adresses, ACT Luxembourg](https://data.public.lu/), CC0.
 
 #### Share a combined index {/* #tachyon-index-licence */}
 

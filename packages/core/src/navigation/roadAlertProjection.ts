@@ -12,9 +12,9 @@ import { distanceAtVertex } from "./deadReckon";
  * Being near the route is not enough: a stop sign on a side street stands a
  * few metres from the priority road, and a speed bump on a parallel street or
  * one passing below a bridge can be just as close. An alert belongs to the
- * route only when the route *arrives along* one of the alert's roads — it
+ * route only when the route *arrives along* one of the alert's roads (it
  * passes the alert's position, and the road behind that position, in the
- * direction of travel, lies on the route just before it — and the road says the
+ * direction of travel, lies on the route just before it) and the road says the
  * alert applies to traffic travelling that way.
  *
  * Route geometry from the routing engines is made of the same OpenStreetMap

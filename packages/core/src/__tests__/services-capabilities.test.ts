@@ -94,7 +94,7 @@ describe("capabilityNameErrors", () => {
   });
 });
 
-describe("validateServiceManifest — capability names", () => {
+describe("validateServiceManifest: capability names", () => {
   const baseManifest = {
     id: "myservice",
     name: "My Service",
@@ -104,7 +104,7 @@ describe("validateServiceManifest — capability names", () => {
     container: { image: "owner/image", tag: "latest", expose: [80], memory: "256m" },
   };
 
-  // A community-tier fixture — validate it the way the registry validates a
+  // A community-tier fixture: validate it the way the registry validates a
   // manifest discovered in a cloned repo.
   const validateCommunity = (raw: unknown) => validateServiceManifest(raw, { firstParty: false });
 

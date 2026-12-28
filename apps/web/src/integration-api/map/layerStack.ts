@@ -35,7 +35,7 @@ export const MAP_LAYER_SLOTS = [
   // Above the points, not below them with the other area fills: a heatmap
   // renders the same features its circle layer does, and those circles sit
   // exactly on the heat maxima. Underneath, an opaque marker covers the hot
-  // core and leaves only the cool outer halo showing — the density peak, which
+  // core and leaves only the cool outer halo showing: the density peak, which
   // is the whole point of a heatmap, becomes the one part you cannot see.
   "overlay-heat",
   "overlay-markers",
@@ -100,7 +100,7 @@ export function layerRank(slot: MapLayerSlot, order = 0): number {
 }
 
 /**
- * The base style's own first symbol layer (labels, shields) — the anchor
+ * The base style's own first symbol layer (labels, shields): the anchor
  * everything below `basemap-symbols` inserts before. Registered layers are
  * excluded from the search: several overlay-markers layers are themselves
  * `type: "symbol"` (e.g. POI labels), and once one lands earlier in the style
@@ -108,7 +108,7 @@ export function layerRank(slot: MapLayerSlot, order = 0): number {
  * back on itself instead of resolving to the real boundary.
  *
  * Returns `undefined` when every `type: "symbol"` layer in the style is
- * itself registered — a transient state mid-load, or a base style that ships
+ * itself registered: a transient state mid-load, or a base style that ships
  * no label layer at all. Callers then treat "top of stack" as the anchor, so
  * a below-labels layer briefly lands above everything until the next
  * `styledata`/`idle` pass re-runs `anchorMapLayers` and repairs it. Don't read
@@ -124,13 +124,13 @@ function firstSymbolLayerId(
 
 /**
  * The id the given slot's layer must be inserted before, so that it lands in
- * canonical order: whichever comes first in style order — the first registered
+ * canonical order: whichever comes first in style order: the first registered
  * layer ranked strictly above it, or (for a slot under the labels) the base
  * style's first symbol layer. `undefined` means "top of the stack".
  *
  * The anchor has to compete inside the walk rather than act as a fallback after
  * it. As a fallback, a below-labels layer added while some above-labels layer
- * was already registered would anchor to that layer instead — and land above the
+ * was already registered would anchor to that layer instead, and land above the
  * labels, because that is where the above-labels layer sits.
  */
 export function resolveBeforeId(
@@ -175,7 +175,7 @@ export function planAnchorMoves(
     return !previous || indexOf(previous.id) < indexOf(r.id);
   });
   // With no base-style symbol layer to straddle, `symbolIndex` is +Infinity and
-  // no above-labels layer can ever be past it — so the check could never be
+  // no above-labels layer can ever be past it, so the check could never be
   // satisfied, every call would return a non-empty plan, and `MapLayerStack`'s
   // idle handler would move layers, re-render and re-run forever. Nothing left
   // to straddle means nothing to repair.
@@ -193,7 +193,7 @@ export function planAnchorMoves(
   for (const registration of [...present].reverse()) {
     const belowLabels = MAP_LAYER_SLOTS.indexOf(registration.slot) < SYMBOL_SLOT_INDEX;
     // The walk runs top rank first. The first below-labels layer it reaches must
-    // anchor to the symbol layer, not to the above-labels layer before it —
+    // anchor to the symbol layer, not to the above-labels layer before it:
     // otherwise every layer under it inherits that anchor and the whole
     // below-labels band is stranded above the labels, which no later pass undoes.
     if (belowLabels && !crossedSymbol) {

@@ -1,5 +1,5 @@
 {
-  "$comment": "Five ordinary flows, in two languages. Every one uses a public route between public places — never a real home or work address, never a real account. A screenshot is the most widely distributed artefact the project produces, and it is permanent.",
+  "$comment": "Five ordinary flows, in two languages. Every one uses a public route between public places, never a real home or work address, never a real account. A screenshot is the most widely distributed artefact the project produces, and it is permanent.",
   "devices": {
     "apple": { "size": "6.9-inch", "width": 1320, "height": 2868, "alphaAllowed": false },
     "google": { "size": "phone", "minWidth": 1080, "minHeight": 1920, "alphaAllowed": false }

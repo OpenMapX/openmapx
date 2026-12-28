@@ -377,7 +377,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
               // `grey.50` is a fixed-light hex regardless of palette mode,
               // and `theme.palette.mode` always reads "light" under our CSS-
               // variable theme. Use applyStyles("dark", …) to flip via the
-              // .dark class — same fix as the compose preview block.
+              // .dark class: same fix as the compose preview block.
               bgcolor: "grey.50",
               color: "text.primary",
               ...theme.applyStyles("dark", { bgcolor: "grey.900" }),

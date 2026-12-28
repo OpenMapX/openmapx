@@ -65,7 +65,7 @@ const SOURCE_HEADERS: Record<string, { icon: ReactNode; titleKey: string }> = {
   "de-stadtteilauto": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
   "de-nw-wuppertal": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
   "de-nw-bielefeld": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
-  // GBFS can be any type — will be resolved by prefix
+  // GBFS can be any type: will be resolved by prefix
   gbfs: { icon: <InfoIcon fontSize="small" />, titleKey: "sharedMobility" },
   // Parking
   parking: { icon: <LocalParkingIcon fontSize="small" />, titleKey: "parking" },
@@ -125,7 +125,7 @@ export function resolveSourceHeader(
 
 interface Props {
   detail: DataSourceDetail;
-  /** Integration/domain id (e.g. "ev-charging", "parking", "webcam") — used as
+  /** Integration/domain id (e.g. "ev-charging", "parking", "webcam"): used as
    * a fallback to resolve the section icon when the data source identifier is
    * generic (e.g. "osm"). */
   domain?: string;
@@ -238,7 +238,7 @@ export function DataSourceSections({ detail, domain }: Props) {
   const meta = pickIntegrationForSources(registry.getByDomain("data-source"), detail.sources);
   // Scope token resolution to the integration that produced the detail. The
   // host stamps `providerId`; fall back to `domain` (this panel's owning
-  // integration) before `meta` — `meta` is an attribution heuristic that ties
+  // integration) before `meta`: `meta` is an attribution heuristic that ties
   // when sources share a generic prefix (e.g. "osm") and can pick an unrelated
   // integration, leaking raw token keys like `value.undergroundGarage`.
   const resolveT = useDataSourceI18nResolver(detail.providerId ?? domain ?? meta?.id);
@@ -262,7 +262,7 @@ export function DataSourceSections({ detail, domain }: Props) {
   return (
     <Box>
       <Divider sx={{ mx: 2, my: 1 }} />
-      {/* Section header — like Transit section */}
+      {/* Section header, like Transit section */}
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 2, pt: 1.5, pb: 0.5 }}>
         <PanelSectionTitle icon={header.icon} gutterBottom={false}>
           {header.titleKey ? t(header.titleKey) : header.titleFallback}

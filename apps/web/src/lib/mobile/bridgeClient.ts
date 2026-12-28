@@ -25,8 +25,8 @@ import {
  * whether a command arrived and whether an answer came back.
  *
  * The failure it exists to prevent is a promise that never settles. A page
- * waiting forever on a reply that the shell dropped — because the document
- * reloaded, because the shell is incompatible, because the request timed out —
+ * waiting forever on a reply that the shell dropped, because the document
+ * reloaded, because the shell is incompatible, because the request timed out:
  * shows a spinner the user cannot escape. So every pending request has a
  * deadline, a reload cancels all of them, and the queue is bounded.
  */
@@ -184,8 +184,8 @@ export class BridgeClient {
   /**
    * Binds to the injected descriptor and starts listening.
    *
-   * Returns false when there is no shell, or a shell whose transport is missing
-   * — which is a broken shell rather than a browser, and the caller must not
+   * Returns false when there is no shell, or a shell whose transport is missing,
+   * which is a broken shell rather than a browser, and the caller must not
    * treat it as one.
    */
   attach(): boolean {

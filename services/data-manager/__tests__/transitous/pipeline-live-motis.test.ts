@@ -144,7 +144,7 @@ import { BERLIN_TINY_OSM_PBF_BASE64 } from "./fixtures/tiny-osm";
 const LIVE_SCENARIO_BUDGET_MS = 12 * 60_000;
 // The containers pin `container_name` (motis / motis-staging / ...) to mirror
 // the generated production compose. This suite must therefore not run
-// concurrently with itself — the fixed names would collide. CI serialises it
+// concurrently with itself: the fixed names would collide. CI serialises it
 // via the workflow concurrency group.
 
 const ORDERED_STAGES: StageName[] = [
@@ -403,7 +403,7 @@ async function composeDown(composeFile: string, cwd: string): Promise<void> {
       stdio: "pipe",
     });
   } catch {
-    // Best effort — the test owns cleanup.
+    // Best effort: the test owns cleanup.
   }
 }
 
@@ -458,7 +458,7 @@ async function failureDiagnostics(
   }
   // Container-side view of the slot MOTIS imports from. After a failed import
   // the wrapper holds until its alias or request changes (see motisService), so
-  // `exec` still works — this shows the archive sizes MOTIS itself sees, which
+  // `exec` still works: this shows the archive sizes MOTIS itself sees, which
   // reveals a bind-mount that resolved to an empty or unreadable file.
   try {
     const role = service === PRIMARY_SERVICE ? "live" : "staging";
@@ -570,8 +570,8 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     }
 
     // The canary's three tiny GTFS feeds import in seconds, so the pipeline's
-    // production-scale health waits — 30 min for staging (motis-health) and
-    // 20 min for the primary after the swap (promote) — dwarf this test's 12 min
+    // production-scale health waits (30 min for staging (motis-health) and
+    // 20 min for the primary after the swap (promote)) dwarf this test's 12 min
     // scenario budget. Left at their defaults, ANY failure to become healthy manifests
     // as an opaque "Test timed out" with the pipeline still mid-poll: the
     // `failureDiagnostics` calls below (which fold `docker logs motis-staging`
@@ -627,7 +627,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     }
 
     // Tiny OSM extract covering the Berlin fixture area. The stub config
-    // generator copies it into `out/` and enables `street_routing` — MOTIS 2.x
+    // generator copies it into `out/` and enables `street_routing`: MOTIS 2.x
     // hard-refuses a config with a `gbfs:` section unless street routing (and
     // therefore an OSM PBF input) is enabled.
     writeFileSync(
@@ -690,7 +690,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     // Clean slate. `compose down` only reaps containers in THIS run's project; a
     // crashed earlier run can leave pinned `motis`/`motis-staging` containers
     // under a different project that would collide with our `up`. Force-remove
-    // them by name first — best effort, ignore "no such container".
+    // them by name first: best effort, ignore "no such container".
     await execa(
       "docker",
       ["rm", "-f", PRIMARY_SERVICE, STAGING_SERVICE, FEED_PROXY_SERVICE, GBFS_FIXTURE_SERVICE],
@@ -700,7 +700,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     // Bring the containers up. Each MOTIS wrapper waits until its alias names a
     // slot with a config: motis-import points `staging` at the candidate, and
     // promote stops staging and points `live` at it. The pipeline never creates,
-    // restarts or stops a container — creation is the deploy step's job,
+    // restarts or stops a container: creation is the deploy step's job,
     // mirrored here.
     await execa("docker", ["compose", "-f", composeFile, "up", "-d"], {
       cwd: dataDir,
@@ -752,7 +752,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
           // The stub catalog has a placeholder `.git`. Any git invocation (pull,
           // submodule update, reset, fetch, checkout) would fail against it; the
           // pipeline swallows pull failures but submodule update is
-          // unconditional. Pretend every git call succeeded — the catalog tree
+          // unconditional. Pretend every git call succeeded: the catalog tree
           // is already at the state we want.
           return;
         }
@@ -963,7 +963,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
         expect.objectContaining({ id: "berlin-hbf", reachable: true }),
       ]);
       // Lattice sampling against the real endpoint. This asserts the request
-      // contract — batching, alignment, ordering — not latency: the fixture's
+      // contract (batching, alignment, ordering) not latency: the fixture's
       // street graph is a 400-byte PBF, so timings here would say nothing about
       // a real regional deployment.
       const sampledField = await sampleMotisTravelTimeField(
@@ -981,7 +981,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
         true,
       );
       // The origin sits inside this bbox, so at least one point must be
-      // reachable — an all-null field would mean the lattice never reached the
+      // reachable: an all-null field would mean the lattice never reached the
       // street graph at all.
       expect(sampledField.unreachableCount).toBeLessThan(sampledField.values.length);
 
@@ -1120,7 +1120,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
         "rt.triptix.tech",
       );
 
-      // Sanity cap only — see LIVE_SCENARIO_BUDGET_MS. Multiple real MOTIS
+      // Sanity cap only: see LIVE_SCENARIO_BUDGET_MS. Multiple real MOTIS
       // imports and boots run here, so only guard against a pathological hang.
       const elapsed = Date.now() - started;
       console.error(`E9 live MOTIS lifecycle elapsed: ${elapsed}ms`);

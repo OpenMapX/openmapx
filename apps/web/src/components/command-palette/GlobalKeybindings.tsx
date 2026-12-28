@@ -13,7 +13,7 @@ export function GlobalKeybindings() {
   // Stable references so useCommandSources' useMemo deps don't churn.
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
-  // Single source of truth — palette, shortcuts dialog, and listener all
+  // Single source of truth: palette, shortcuts dialog, and listener all
   // share the same Command[] instance.
   const commands = useCommandSources({ openShortcutsDialog: openShortcuts, onNotify: setNotice });
 

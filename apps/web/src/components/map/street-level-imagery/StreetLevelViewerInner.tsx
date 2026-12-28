@@ -88,8 +88,8 @@ export default function StreetLevelViewerInner() {
    * Move the tour to a node, recording it so the store→viewer effect doesn't
    * re-issue the same navigation.
    *
-   * On failure — the metadata resolved but the panorama asset 404s or its URL
-   * expired — the marker is cleared again. Leaving it set would strand the
+   * On failure: the metadata resolved but the panorama asset 404s or its URL
+   * expired: the marker is cleared again. Leaving it set would strand the
    * viewer on the previous image while the store, info card and deep link all
    * describe the new one, with a re-click no-oping because nothing changed.
    */
@@ -120,8 +120,8 @@ export default function StreetLevelViewerInner() {
   // Load the active node's metadata and arrows.
   //
   // Keyed on the ref STRING, not the ref object: `requestImageLoad` allocates a
-  // fresh object on every call — including the one fired from `node-changed`
-  // after each arrow hop — so depending on identity would refetch a node the
+  // fresh object on every call (including the one fired from `node-changed`
+  // after each arrow hop) so depending on identity would refetch a node the
   // plugin just fetched itself, doubling network per hop.
   useEffect(() => {
     const ref = activeRefString ? parseStreetLevelRef(activeRefString) : null;
@@ -188,7 +188,7 @@ export default function StreetLevelViewerInner() {
                   // Only offer hops to providers the user has already accepted.
                   // The plugin fetches the target panorama the instant an arrow
                   // is clicked, so filtering here is what keeps the consent gate
-                  // meaningful — a dialog shown afterwards is too late.
+                  // meaningful: a dialog shown afterwards is too late.
                   links: target.arrows
                     .filter((arrow) => acceptedProvidersRef.current.includes(arrow.providerId))
                     .map((arrow) => ({

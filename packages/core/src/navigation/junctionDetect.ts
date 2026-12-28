@@ -44,7 +44,7 @@ function decisionPoints(route: Route, cum: number[]): JunctionDecisionPoint[] {
     if (!DECISION_TYPES.has(maneuverType)) continue;
     // A decision is only a decision once you are on the motorway: the previous
     // step drives on it, or is itself a decision (a split further along an exit
-    // ramp). Reached from an ordinary road it is an on-ramp instead — and a
+    // ramp). Reached from an ordinary road it is an on-ramp instead, and a
     // junction number is no help, because on-ramps carry the same number as the
     // exit ("Take exit 16 onto A 57"). Exits off a trunk road, which the engine
     // never flags, are offered by `findJunctionCandidates` for OSM to confirm.
@@ -60,7 +60,7 @@ function decisionPoints(route: Route, cum: number[]): JunctionDecisionPoint[] {
 const CANDIDATE_TYPES = new Set(["fork", "off ramp"]);
 
 /**
- * Forks the engine gave no motorway evidence for — exits off a trunk road
+ * Forks the engine gave no motorway evidence for: exits off a trunk road
  * look exactly like an on-ramp's fork from a town street. They are only
  * candidates: the junctions lookup promotes one when OpenStreetMap shows a
  * motorway or trunk carriageway running through the split in the route's

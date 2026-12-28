@@ -113,7 +113,7 @@ function DesktopSidebar({
           left: 0,
           width: PANEL_WIDTH,
           height: "100dvh",
-          // Light mode: keep the side rail on background.paper (#fff) —
+          // Light mode: keep the side rail on background.paper (#fff):
           // light mode already looks correct flat.
           // Dark mode: switch to background.default (#1c1c1c) so the
           // floating DetailShell card on #2d2d2d visibly elevates off it.

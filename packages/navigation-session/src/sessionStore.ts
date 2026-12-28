@@ -18,7 +18,7 @@ import type { LocationProfileKind } from "./location/profileKinds";
  */
 
 /**
- * Post-commit intents. Data only — a serialised closure could not survive the
+ * Post-commit intents. Data only: a serialised closure could not survive the
  * process recreation these records exist to tolerate.
  */
 export type SessionEffect =

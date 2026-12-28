@@ -20,7 +20,7 @@ describe("isPanelShiftActive", () => {
     ).toBe(true);
   });
 
-  it("is not active while navigating — the panel is hidden during turn-by-turn", () => {
+  it("is not active while navigating: the panel is hidden during turn-by-turn", () => {
     // Regression: the legal footer stayed shifted right by PANEL_WIDTH during
     // navigation even though the directions panel is hidden, so it no longer
     // sat flush against the map's left edge.

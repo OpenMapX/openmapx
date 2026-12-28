@@ -43,7 +43,7 @@ function hasElevationSamples(
  * used (elevation samples, else geometry vertices).
  *
  * Deliberate Phase-1 simplification (diverges from spec D3): the per-road
- * `speedFactor(stepSpeedKph)` term is NOT implemented — `baseWhPerKm` is
+ * `speedFactor(stepSpeedKph)` term is NOT implemented: `baseWhPerKm` is
  * treated as speed-independent. Highway vs. city aero drag is folded into the
  * per-vehicle constant. The spec's speed term is a Phase-2 refinement; the
  * function signature leaves room (`ConsumptionOpts`) to add it without changing

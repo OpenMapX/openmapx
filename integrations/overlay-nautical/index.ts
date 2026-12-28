@@ -50,12 +50,12 @@ import {
 } from "./stations";
 
 const FETCH_TIMEOUT_MS = 15_000;
-const SEAMARK_CACHE_TTL = 24 * 60 * 60; // 24h — OpenSeaMap tiles refresh daily
-const DEPTH_CONTOUR_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — contour data is very stable
-const DEPTH_RELIEF_CACHE_TTL = 30 * 24 * 60 * 60; // 30d — GEBCO updates yearly
-const NOAA_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — NOAA updates charts weekly
-const HARBORS_CACHE_TTL = 6 * 60 * 60; // 6h — harbours rarely change
-const HARBOR_FACILITIES_CACHE_TTL = 24 * 60 * 60; // 24h — facilities are static
+const SEAMARK_CACHE_TTL = 24 * 60 * 60; // 24h: OpenSeaMap tiles refresh daily
+const DEPTH_CONTOUR_CACHE_TTL = 7 * 24 * 60 * 60; // 7d: contour data is very stable
+const DEPTH_RELIEF_CACHE_TTL = 30 * 24 * 60 * 60; // 30d: GEBCO updates yearly
+const NOAA_CACHE_TTL = 7 * 24 * 60 * 60; // 7d: NOAA updates charts weekly
+const HARBORS_CACHE_TTL = 6 * 60 * 60; // 6h: harbours rarely change
+const HARBOR_FACILITIES_CACHE_TTL = 24 * 60 * 60; // 24h: facilities are static
 /** Beyond a large screen at the lowest zoom that shows harbours. */
 const HARBORS_BBOX_LIMITS: BoundingBoxLimits = {
   maxLatitudeSpan: 6,
@@ -67,7 +67,7 @@ const HARBORS_CELLS_PER_DEGREE = 10;
 
 const NOAA_WMS_LAYER = "0"; // Default NOAAChartDisplay MapServer layer.
 
-const STATIONS_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — matches the catalog refresh window
+const STATIONS_CACHE_TTL = 7 * 24 * 60 * 60; // 7d: matches the catalog refresh window
 const MERGED_CATALOG_MEM_TTL_MS = 15 * 60 * 1000; // 15m generation-scoped in-memory freshness
 /** A network that is down is asked again after a minute, not on every move of the map. */
 const INCOMPLETE_CATALOG_MEM_TTL_MS = 60 * 1000;
@@ -84,7 +84,7 @@ const NOAA_STATION_TYPES = new Set<NoaaStationType>([
   "currents-predictions",
 ]);
 
-/** Rank for marker styling — tide stations rank highest. */
+/** Rank for marker styling: tide stations rank highest. */
 const _STATION_TYPE_RANK: Record<NoaaStationType, number> = {
   "tide-predictions": 0,
   "water-level": 1,
@@ -111,7 +111,7 @@ interface StationFeatureProperties {
   hasTide: boolean;
   hasWaterLevel: boolean;
   hasCurrents: boolean;
-  /** Render priority — tide > water-level > currents. */
+  /** Render priority: tide > water-level > currents. */
   rank: number;
 }
 
@@ -763,9 +763,9 @@ export function setup(ctx: IntegrationContext): void {
   // handler can route to the matching place-resolver scheme.
   //
   // Query params:
-  //   `west`, `south`, `east`, `north` — bbox (required)
-  //   `types` — `tide-predictions,water-level,currents` filter (optional)
-  //   `networks` — `noaa,ca-iwls,...` filter (optional; defaults to all)
+  //   `west`, `south`, `east`, `north`: bbox (required)
+  //   `types`: `tide-predictions,water-level,currents` filter (optional)
+  //   `networks`: `noaa,ca-iwls,...` filter (optional; defaults to all)
   ctx.registerRoute("GET", "/stations", async (req, reply) => {
     const west = Number.parseFloat(scalarQueries(req.query).west ?? "");
     const south = Number.parseFloat(scalarQueries(req.query).south ?? "");

@@ -246,7 +246,7 @@ function getOverlayState(id: string) {
 }
 
 // A deep link's `ov` param is the clearest possible expression of user
-// intent — someone opened (or shared) a URL naming these exact overlays — so
+// intent (someone opened (or shared) a URL naming these exact overlays) so
 // every write here is tagged "user" and, unlike contextual automation, is
 // never restored away later.
 function openOverlay(id: string): void {
@@ -629,8 +629,8 @@ function applyPanels(
 /**
  * Closes one open surface the way its own close control does. Back uses this
  * when it only has to step out of something, so whatever stays open keeps its
- * full in-memory state — the loaded place, the list and its scroll position, a
- * search the URL cannot express — instead of being rebuilt from the URL.
+ * full in-memory state (the loaded place, the list and its scroll position, a
+ * search the URL cannot express) instead of being rebuilt from the URL.
  */
 function closeSegment(segment: string): void {
   const kind = segment.split(":", 1)[0];
@@ -995,7 +995,7 @@ export function DeepLinkManager() {
   }, [mapReady, mapRef, writeUrl]);
 
   // Second phase: replay the overlay part of a link that arrived before the
-  // registry existed. Runs once per pending link — a later metadata refresh
+  // registry existed. Runs once per pending link: a later metadata refresh
   // re-populates the registry but must not re-apply a link the user has since
   // moved on from.
   useEffect(() => {

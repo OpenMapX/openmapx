@@ -10,7 +10,7 @@ export { overtureKnowledgeSource } from "./provider.js";
 export function setup(ctx: HostIntegrationContext): void {
   const db = ctx.db;
   if (!db) {
-    ctx.log.warn("[knowledge-overture] ctx.db undefined — manifest must require postgis");
+    ctx.log.warn("[knowledge-overture] ctx.db undefined. Manifest must require postgis");
     return;
   }
 

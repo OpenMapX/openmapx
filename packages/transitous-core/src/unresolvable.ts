@@ -76,8 +76,8 @@ export interface PruneUnresolvableSourcesOptions {
   countries: string[];
   /**
    * Runs upstream's import-only config generation over `countries` and rejects
-   * with its output. The caller owns HOW that happens — a private runner
-   * service for the daemon, the tools container for the CLI — so this module
+   * with its output. The caller owns HOW that happens (a private runner
+   * service for the daemon, the tools container for the CLI) so this module
    * never assembles an argv or names an interpreter.
    */
   runCheck: (countries: string[]) => Promise<void>;
@@ -89,11 +89,11 @@ export interface PruneUnresolvableSourcesOptions {
 /**
  * Pre-skip sources that upstream's `generate-motis-config.py` can't resolve, by
  * RUNNING that script and acting on its own `Error: Could not resolve <id>`
- * verdict — rather than reimplementing transitland.py's resolution rules (which
+ * verdict, rather than reimplementing transitland.py's resolution rules (which
  * would silently drift when upstream changes them).
  *
  * Both `fetch.py` and `generate-motis-config.py` `sys.exit(1)` the moment a
- * selected source is unresolvable — e.g. a Transitland feed that gained
+ * selected source is unresolvable: e.g. a Transitland feed that gained
  * `authorization=basic_auth` upstream and we hold no key for. fetch.py runs
  * per-feed-file and config-gen runs over all of them, so one such source breaks
  * the whole sync. The caller runs this before the fetch stage. The check uses
@@ -117,7 +117,7 @@ export async function pruneUnresolvableSources(
   for (let i = 0; i < cap; i++) {
     try {
       await opts.runCheck(opts.countries);
-      return skipped; // Everything resolves — fetch + config-gen are safe.
+      return skipped; // Everything resolves: fetch + config-gen are safe.
     } catch (err) {
       const ids = parseUnresolvableIds(resolveErrorText(err));
       if (ids.length === 0) {

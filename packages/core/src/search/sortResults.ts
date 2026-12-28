@@ -1,7 +1,7 @@
 import type { BoundingBox, LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
 
-/** Mirrors `SearchIntent["sort_by"]` — the orderings an NL query can request. */
+/** Mirrors `SearchIntent["sort_by"]`: the orderings an NL query can request. */
 export type ResultSort = "relevance" | "distance" | "rating";
 
 /**
@@ -36,12 +36,12 @@ export function validResultCoordinates(
 
 /**
  * Reorder explore results to honour an NL search `sort_by`:
- * - `distance` — ascending great-circle distance from the supplied reference,
+ * - `distance`: ascending great-circle distance from the supplied reference,
  *   with unknown coordinates last. No-op when the reference is invalid.
- * - `rating` — descending rating, with unrated places sinking to the end. No-op
+ * - `rating`: descending rating, with unrated places sinking to the end. No-op
  *   when no result carries a rating (the current `CategoryPlace` shape has none;
  *   kept generic so a future rating enrichment is honoured automatically).
- * - `relevance`/undefined — the backend's original order.
+ * - `relevance`/undefined: the backend's original order.
  *
  * Returns the input array unchanged (same reference) whenever no reordering
  * applies, so callers can use the result directly as a memo value without churn.

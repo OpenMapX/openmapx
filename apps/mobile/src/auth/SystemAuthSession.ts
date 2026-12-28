@@ -3,7 +3,7 @@ import type { AuthPurpose } from "@openmapx/core/navigation";
 /**
  * Signing in through the system browser.
  *
- * Embedded user agents are not a durable contract for OAuth or WebAuthn — one
+ * Embedded user agents are not a durable contract for OAuth or WebAuthn. One
  * provider blocks them outright, another breaks them at a version bump, and
  * platform authenticators are simply not available inside a WebView. So the
  * approved operations happen in the real browser, and this is the narrow piece
@@ -83,8 +83,8 @@ export class SystemAuthSession {
   /**
    * Runs one system-browser attempt.
    *
-   * The URL is constructed here from the compiled origin, so no caller — and no
-   * bridge message — can contribute a host, a path, or a redirect.
+   * The URL is constructed here from the compiled origin, so no caller (and no
+   * bridge message) can contribute a host, a path, or a redirect.
    */
   async open(purpose: AuthPurpose): Promise<SystemAuthResult> {
     // A second concurrent attempt would leave two verifiers alive and make the
@@ -123,7 +123,7 @@ export class SystemAuthSession {
     }
   }
 
-  /** Forgets an attempt outright — cancellation, backgrounding, or restart. */
+  /** Forgets an attempt outright: cancellation, backgrounding, or restart. */
   cancel(): void {
     this.attempt = null;
   }

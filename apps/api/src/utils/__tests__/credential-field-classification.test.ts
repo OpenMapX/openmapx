@@ -3,7 +3,7 @@
 // marked `x-openmapx-secret: true`. Such fields are vault-backed and render only
 // on the admin **Credentials** tab; everything else renders on **Config**. A
 // credential field missing the marker leaks into the Config form (plaintext) and
-// never appears under Credentials — the exact bug this test prevents.
+// never appears under Credentials: the exact bug this test prevents.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

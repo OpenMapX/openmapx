@@ -49,7 +49,7 @@ export type EdgeOverride = { contributorIds?: string[] } & (
 );
 
 export interface ConditionsToEdgesResult {
-  /** Keyed by `edgeKey` — `${level}:${tile}:${index}`. */
+  /** Keyed by `edgeKey`: `${level}:${tile}:${index}`. */
   overrides: Map<string, EdgeOverride & { edge: WayEdge }>;
   /** Condition ids (`<recordId>#<effectId>`) that produced at least one closed edge. */
   appliedObservationIds: Set<string>;

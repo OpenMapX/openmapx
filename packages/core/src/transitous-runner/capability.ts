@@ -8,7 +8,7 @@ import type { TransitousRunnerScript } from "./contract";
  * tokens: a token is minted per run, carries its own issue time, and is
  * unforgeable without the key. The runner enforces the "single use" half by
  * remembering the nonce of every token it has already honoured, so a token
- * captured in transit buys an attacker nothing — it is either already spent or
+ * captured in transit buys an attacker nothing. It is either already spent or
  * expired within minutes.
  */
 

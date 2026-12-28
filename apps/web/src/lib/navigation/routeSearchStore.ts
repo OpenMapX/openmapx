@@ -8,7 +8,7 @@ import { create } from "zustand";
  * {@link RouteSearchControl}; both read this store. `categoryKey` is a
  * `CategoryId` or `preset:<id>` (see {@link useRouteSearch}); `brand` is a
  * specific chain picked from the picker's brand suggestions. The two are
- * mutually exclusive — picking one clears the other.
+ * mutually exclusive: picking one clears the other.
  */
 interface RouteSearchState {
   /** The category picker sheet is open. */

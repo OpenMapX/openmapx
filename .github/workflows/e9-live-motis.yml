@@ -50,7 +50,7 @@ jobs:
         # The feed-proxy variables snippet that gen-full-config runs imports
         # ruamel.yaml. In production it runs in the transitous-runner image; this
         # canary runs the runner's fixed argv with host python3, so install the
-        # same requirements here — otherwise config generation catches the
+        # same requirements here, otherwise config generation catches the
         # missing module and refuses an unproxied config.
         run: python3 -m pip install -r apps/transitous-runner/requirements.txt
 

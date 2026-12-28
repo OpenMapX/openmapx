@@ -30,7 +30,7 @@ import {
  * Drive the heading puck and the follow camera from one shared, dead-reckoned
  * pose. A `requestAnimationFrame` loop advances an along-route distance toward
  * where the traveller actually is (predicting forward at the fix speed between
- * GPS fixes), then places the puck there and — in follow mode — keeps the camera
+ * GPS fixes), then places the puck there and (in follow mode) keeps the camera
  * centred and course-up. Because puck and camera read the same smoothed pose
  * they stay locked; because the motion is continuous the marker glides instead
  * of snapping each fix.
@@ -224,7 +224,7 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // Chrome moving under the map (a sheet detent, a rewrapped banner) changes
   // the padding target; the next frame resolves it once and eases toward it.
   // This subscription covers every input of that target, which is what lets the
-  // loop treat the cached one as good until told otherwise — so failing to bind
+  // loop treat the cached one as good until told otherwise, so failing to bind
   // it does not merely drop a wake, it freezes the framing for the whole trip.
   // `styleVersion` is what announces a map: `mapRef` is a stable object, and a
   // rebuilt map neither clears `mapReady` nor re-runs anything else here.

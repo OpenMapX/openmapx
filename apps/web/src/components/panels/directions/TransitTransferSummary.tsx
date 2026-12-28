@@ -14,7 +14,7 @@ import { useTransferInfo } from "@/lib/navigation/useTransferInfo";
  * Inline interchange summary in the planning itinerary timeline: a calm "change
  * here" marker (vs the nav amber card) at a transfer between two rides. Shares
  * {@link useTransferInfo} with the nav {@link TransitTransferCard} so both show
- * the same facts — next line + destination, boarding platform (flagged on
+ * the same facts: next line + destination, boarding platform (flagged on
  * change), step-free option, level change, and the transfer walk.
  */
 export function TransitTransferSummary({

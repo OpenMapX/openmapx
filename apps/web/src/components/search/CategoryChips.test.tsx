@@ -39,7 +39,7 @@ import {
 import { CategoryChips } from "./CategoryChips";
 
 // The measured registration observes its element, and jsdom ships no
-// ResizeObserver — without this the hook falls back to its observer-less path
+// ResizeObserver, without this the hook falls back to its observer-less path
 // and the tests would exercise something the browser never runs.
 class ResizeObserverStub {
   observe() {}
@@ -50,7 +50,7 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 
 /**
  * jsdom lays nothing out, so an unstubbed `getBoundingClientRect` reports an
- * all-zero box — and a zero extent is exactly how the registry spells "not on
+ * all-zero box, and a zero extent is exactly how the registry spells "not on
  * screen". Every assertion here would then pass for the wrong reason, so the
  * chip row is given the box it occupies on a phone.
  */

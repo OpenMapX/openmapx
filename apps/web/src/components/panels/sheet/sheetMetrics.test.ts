@@ -39,7 +39,7 @@ describe("visibleSheetHeight", () => {
 
   // Real readings from a Pixel 6 Pro and from iOS Safari, both at full
   // expansion. The scroll track is not exactly twice the host height there, so
-  // the two bounds differ — and scrollTop can sit a pixel past the track's end.
+  // the two bounds differ, and scrollTop can sit a pixel past the track's end.
   // The fixture above cannot tell the two clamps apart; these can.
   it("never reports more than the host height when the track overshoots it", () => {
     expect(visibleSheetHeight({ scrollTop: 726, scrollHeight: 1448, clientHeight: 723 })).toBe(723);

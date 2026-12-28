@@ -16,7 +16,7 @@ export { MAPTILER_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION
 
 /**
  * Render a base-map credit as an HTML anchor, keeping the leading "© " outside
- * the link to match the form `useMapAttributions` registers — so the substring
+ * the link to match the form `useMapAttributions` registers, so the substring
  * dedup collapses identical credits regardless of which path emitted them.
  */
 function creditHtml(attr: Attribution): string {
@@ -64,12 +64,12 @@ export async function loadMaptilerStyle(
 
 /**
  * Base-map credits as HTML for `<MapCredits>` on an embedded map that does NOT
- * mount `BaseAttributions`/`useMapAttributions` — the offline area picker, the
+ * mount `BaseAttributions`/`useMapAttributions`: the offline area picker, the
  * offline preview, and the place / street-level mini-map. Both
  * `loadMaptilerStyle` and `loadOpenMapXStyle` blank the style's own source
  * `attribution`, so these strings are the single source of truth for credits on
  * those maps. Credits (see {@link baseMapVectorCredits}): OSM (data) +
- * OpenMapTiles (our OSM-Bright-derived style — CC-BY 4.0 design + the schema)
+ * OpenMapTiles (our OSM-Bright-derived style: CC-BY 4.0 design + the schema)
  * always, plus the active hosted vector provider. Rendered from the
  * shared {@link OSM_ATTRIBUTION} et al. so the metadata can't drift from the
  * main map's.
@@ -80,10 +80,10 @@ export function baseMapCreditsHtml(env: BasemapEnv): string[] {
 
 /**
  * The vector base-map credits owed for our style, in display order:
- * - OpenStreetMap — the underlying data (ODbL).
- * - OpenMapTiles — our style derives from OSM Bright, whose design is CC-BY 4.0
+ * - OpenStreetMap: the underlying data (ODbL).
+ * - OpenMapTiles: our style derives from OSM Bright, whose design is CC-BY 4.0
  *   and requires a visible "© OpenMapTiles" credit; the tile schema is theirs too.
- * - MapTiler — only when the deployment renders MapTiler's hosted `v3-openmaptiles`
+ * - MapTiler, only when the deployment renders MapTiler's hosted `v3-openmaptiles`
  *   tiles. Credit OpenFreeMap for both hosted and downloaded vectors.
  */
 export function baseMapVectorCredits(env: BasemapEnv): Attribution[] {
@@ -144,7 +144,7 @@ export async function loadOpenMapXStyle(
   // Attribution is contributed via `useMapAttributions` (per-Attribution
   // side-channel sources) so MapLibre's substring dedup works cleanly across
   // layers. The upstream MapTiler tilejson bakes a bundled "© MapTiler © OSM"
-  // string into its `attribution` field — explicitly set this to empty so
+  // string into its `attribution` field: explicitly set this to empty so
   // MapLibre's source spec wins over the tilejson value and doesn't
   // re-introduce the bundled string. See useMapAttributions.ts.
   style.sources.openmaptiles.attribution = "";

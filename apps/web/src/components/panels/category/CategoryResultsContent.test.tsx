@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 // No active category/text query means every underlying search hook stays
-// disabled — the panel mounts idle, which is all the tap-to-expand wiring
+// disabled: the panel mounts idle, which is all the tap-to-expand wiring
 // under test needs.
 function MapProbe({ map }: { map: { zoomIn: () => void; zoomOut: () => void } }) {
   useMap().mapRef.current = map as never;

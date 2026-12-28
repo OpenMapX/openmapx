@@ -29,7 +29,7 @@ function readBoolPref(key: string, fallback: boolean): boolean {
 /**
  * Navigation runs in one of two parallel modes. `"ground"` is full
  * turn-by-turn driving/walking/cycling navigation (route + progress + reroute).
- * `"transit"` is a follow-along mode for a planned public-transit itinerary —
+ * `"transit"` is a follow-along mode for a planned public-transit itinerary:
  * no rerouting; it just reports the current leg, next stop, and overall ETA.
  */
 export type NavKind = "ground" | "transit";
@@ -51,7 +51,7 @@ export interface NavigationRouteOptions extends BikeRoutingOptions {
  * Resolved MOTIS transit options captured when transit navigation starts, so an
  * on-trip replan reuses the user's original choices (preferred modes,
  * Deutschlandticket-filtered set, wheelchair, first/last-mile access) even after
- * the directions panel — and its store — has been reset (e.g. Escape, new
+ * the directions panel (and its store) has been reset (e.g. Escape, new
  * search). Mirrors the `opts` shape sent to MOTIS `/plan`.
  */
 export interface TransitReplanOptions {

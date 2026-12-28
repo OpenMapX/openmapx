@@ -4,7 +4,7 @@
  * The overlay registry is populated by IntegrationProvider only after the
  * `/api/integrations` fetch resolves, while the map (and therefore
  * DeepLinkManager) is ready almost immediately. This file starts with a
- * genuinely uninitialized registry — module state is per test file — to pin
+ * genuinely uninitialized registry (module state is per test file) to pin
  * down what a deep link must do across that gap.
  */
 import { useWeatherStore } from "@integrations/overlay-weather/store";

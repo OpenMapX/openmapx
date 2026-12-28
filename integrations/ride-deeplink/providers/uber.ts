@@ -9,7 +9,7 @@ import type { DeepLinkConfig, DeepLinkProvider } from "../types.js";
  *     location JSON objects under `pickup` and `drop[0]`, and requires
  *     `client_id`;
  *   - the app scheme (`uber://riderequest`) takes flat bracketed scalars under
- *     `pickup[…]` and `dropoff[…]` — note `dropoff`, not `drop`.
+ *     `pickup[…]` and `dropoff[…]`: note `dropoff`, not `drop`.
  *
  * Uber's API terms forbid presenting Uber in an aggregated view alongside
  * competitors, which is why this provider sets `permitsComparison: false`
@@ -64,7 +64,7 @@ export const uberProvider: DeepLinkProvider = {
 
     // Uber documents client_id as required on the universal link. Rather than
     // ship a web URL that may quietly ignore the trip, an unconfigured
-    // deployment links to the plain site and says so — that is what
+    // deployment links to the plain site and says so. That is what
     // `carriesCoordinates: false` exists for. The app scheme still carries the
     // trip for anyone who has Uber installed.
     if (!clientId) {

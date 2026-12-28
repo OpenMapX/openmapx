@@ -63,7 +63,7 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
       const plan = planRes.data;
       if (!plan) {
         reply.status(503).send({
-          error: "Trip planning unavailable — no transit provider could serve this route",
+          error: "Trip planning unavailable. No transit provider could serve this route",
         });
         return;
       }

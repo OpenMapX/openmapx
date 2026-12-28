@@ -15,8 +15,8 @@ import { groundNavigationView, transitNavigationView } from "./navigationViews";
 const OFFLINE_VIEWS = [groundNavigationView.load, transitNavigationView.load];
 
 /**
- * The gate: picks which of three navigation roots to show — the resume prompt,
- * nothing, or the live chrome — from `status`/`kind` alone, so nothing those
+ * The gate: picks which of three navigation roots to show (the resume prompt,
+ * nothing, or the live chrome) from `status`/`kind` alone, so nothing those
  * roots do ever re-renders this component or each other. The hooks for a saved
  * trip are unconditional because they are what finds one while idle.
  */

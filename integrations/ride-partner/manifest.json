@@ -17,7 +17,7 @@
       "yangoClientId": {
         "type": "string",
         "title": "Yango Client ID (clid)",
-        "description": "Requires a Yango partner agreement. Storing this does not yet enable a Yango provider — no adapter is implemented.",
+        "description": "Requires a Yango partner agreement. Storing this does not yet enable a Yango provider because no adapter is implemented.",
         "x-openmapx-secret": true,
         "x-openmapx-setup": {
           "url": "https://yango.com/en_int/partner-program/documentation/",
@@ -35,7 +35,7 @@
       "yangoApiKey": {
         "type": "string",
         "title": "Yango API Key",
-        "description": "Requires a Yango partner agreement. Storing this does not yet enable a Yango provider — no adapter is implemented.",
+        "description": "Requires a Yango partner agreement. Storing this does not yet enable a Yango provider because no adapter is implemented.",
         "x-openmapx-secret": true,
         "x-openmapx-setup": {
           "url": "https://yango.com/en_int/partner-program/documentation/",
@@ -46,19 +46,19 @@
             "Paste the key here."
           ],
           "cost": "No public price schedule; set by the partner agreement.",
-          "notes": "Yango requires a cost disclaimer to be shown beside any fare estimate — fares vary with demand."
+          "notes": "Yango requires a cost disclaimer to be shown beside any fare estimate because fares vary with demand."
         }
       },
       "karhooClientId": {
         "type": "string",
         "title": "Karhoo Client ID",
-        "description": "Requires a Karhoo demand-partner account. Storing this does not yet enable a Karhoo provider — no adapter is implemented.",
+        "description": "Requires a Karhoo demand-partner account. Storing this does not yet enable a Karhoo provider because no adapter is implemented.",
         "x-openmapx-secret": true,
         "x-openmapx-setup": {
           "url": "https://karhoo.readme.io/",
           "urlLabel": "Karhoo developer portal",
           "steps": [
-            "Contact Karhoo to open a demand-partner account — credentials are registered by a Karhoo representative, not self-service.",
+            "Contact Karhoo to open a demand-partner account. Credentials are registered by a Karhoo representative, not self-service.",
             "Karhoo provisions sandbox credentials first, then production ones once integration is reviewed.",
             "Paste the client id here and the secret in the Karhoo Client Secret field."
           ],
@@ -69,7 +69,7 @@
       "karhooClientSecret": {
         "type": "string",
         "title": "Karhoo Client Secret",
-        "description": "Requires a Karhoo demand-partner account. Storing this does not yet enable a Karhoo provider — no adapter is implemented.",
+        "description": "Requires a Karhoo demand-partner account. Storing this does not yet enable a Karhoo provider because no adapter is implemented.",
         "x-openmapx-secret": true,
         "x-openmapx-setup": {
           "url": "https://karhoo.readme.io/",

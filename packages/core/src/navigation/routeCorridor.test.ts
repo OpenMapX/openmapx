@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isNearRoute, ROUTE_CORRIDOR_METERS } from "./routeCorridor";
 import { prepareRouteMatcher } from "./routeMatcher";
 
-// A west–east route along latitude 50 (about 7 km long).
+// A west-east route along latitude 50 (about 7 km long).
 const route = prepareRouteMatcher([
   [6.0, 50.0],
   [6.1, 50.0],

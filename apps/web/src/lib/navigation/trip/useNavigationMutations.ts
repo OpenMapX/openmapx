@@ -14,7 +14,7 @@ import { useWalkOffer, walkLeft } from "./walkOffer";
  * The one rule that shapes this: never claim an end that did not happen.
  * Clearing the store first would hide the navigation screen while the installed
  * app is still holding a location subscription, a foreground service, and a
- * notification — leaving the user with no way back to a trip that is very much
+ * notification, leaving the user with no way back to a trip that is very much
  * still running. So the store is only cleared once the session has acknowledged,
  * and if the acknowledgement never comes the page reconciles from a full
  * snapshot instead of guessing. A refused or unanswered End is reported to the

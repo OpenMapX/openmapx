@@ -55,7 +55,7 @@ export interface GeneratedNativeSurface {
   gradleProperties: string;
   /**
    * `android:foregroundServiceType` of Expo's location service as declared by
-   * whichever manifest wins the merge — the app's own, or the library's.
+   * whichever manifest wins the merge: the app's own, or the library's.
    */
   locationServiceForegroundType: string | undefined;
 }

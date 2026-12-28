@@ -32,7 +32,7 @@ import {
 } from "./visual-style";
 
 /**
- * Registry kinds offered as filter chips — also the glyph legend, so the same
+ * Registry kinds offered as filter chips. Also the glyph legend, so the same
  * row both explains the marker icons and hides a kind from the query when
  * turned off. Curated to the common road situations; the other kinds always
  * show.
@@ -64,7 +64,7 @@ const SEVERITY_STEPS: { value: MinSeverity; color?: string }[] = [
  */
 const UNRATED_KEYS = ["none", "unknown"] as const;
 
-/** Time-horizon steps, narrowest first — the default is the first. */
+/** Time-horizon steps, narrowest first: the default is the first. */
 const HORIZON_STEPS: Horizon[] = ["active", "week", "all"];
 
 // Forward `className` so MUI's Chip can tag the svg with `.MuiChip-icon`

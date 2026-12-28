@@ -191,7 +191,7 @@ function filterSyntax(filter: unknown): "legacy" | "expression" | "neutral" {
 
 /**
  * `filter` narrowed to leave out one feature, written in the syntax the filter
- * already uses — basemap styles still ship legacy filters on some POI layers.
+ * already uses: basemap styles still ship legacy filters on some POI layers.
  */
 export function filterWithoutFeature(
   filter: FilterSpecification | undefined | null,

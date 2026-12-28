@@ -29,14 +29,14 @@ import { RouteBadge } from "./RouteBadge";
 
 interface LineDetailProps {
   routeId: string;
-  /** Already-fetched route data — used immediately for the header without a loading flash. */
+  /** Already-fetched route data: used immediately for the header without a loading flash. */
   routeHint?: MergedRoute;
-  /** Place the user came from — used to derive a hint stop for the stop sequence query. */
+  /** Place the user came from: used to derive a hint stop for the stop sequence query. */
   place?: Place;
   /** When omitted, no stop is highlighted and stop clicks are no-ops. */
   currentStop?: TransitStop;
   onBack: () => void;
-  /** Requires `currentStop` to be provided — no-op without it. */
+  /** Requires `currentStop` to be provided: no-op without it. */
   onSelectStop?: (stop: TransitStop) => void;
 }
 

@@ -10,7 +10,7 @@ import { receiveCarDestinations } from "./receiveCarDestinations";
  * Production composition of the bridge.
  *
  * Kept apart from `App` so the transport can be exercised without a renderer,
- * and so the shell description has exactly one definition — a capability
+ * and so the shell description has exactly one definition: a capability
  * reported here that no processor implements would be a promise the page would
  * act on.
  */
@@ -80,7 +80,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
     registry,
     now: () => Date.now(),
     // Unique within one shell process, which is all a correlation id needs to
-    // be — it is never a secret and never addresses anything.
+    // be: it is never a secret and never addresses anything.
     nextMessageId: () => {
       messageCounter += 1;
       return `n${messageCounter}-${Date.now().toString(36)}`;

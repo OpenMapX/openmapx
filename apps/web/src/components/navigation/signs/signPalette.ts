@@ -1,7 +1,7 @@
 /**
  * Sign colours per country. Real-sign colours, deliberately constant per
- * country (real signs are not themed). Countries without an entry — and an
- * unknown or absent country — use the EU default: blue motorway shields, a
+ * country (real signs are not themed). Countries without an entry (and an
+ * unknown or absent country) use the EU default: blue motorway shields, a
  * yellow primary-route shield, green European routes.
  */
 

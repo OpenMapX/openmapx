@@ -13,8 +13,8 @@ import type { SnapResult } from "./types";
  * geometry identity and reuse it for every query against that route; the index
  * is only valid for the exact array it was built from.
  *
- * The result of {@link snapPreparedRoute} is identical — coordinates, index and
- * both distances, to the last bit — to the Turf reference that scans
+ * The result of {@link snapPreparedRoute} is identical (coordinates, index and
+ * both distances, to the last bit) to the Turf reference that scans
  * the whole line on the same geometry. Edges are only skipped when a conservative spherical lower bound
  * proves they cannot beat the best exact result found so far, and the survivors
  * are evaluated with the same Turf primitive.
@@ -152,8 +152,8 @@ export function resetRouteMatcherCounters(): void {
 }
 
 /**
- * Great-circle distance in metres, mirroring `@turf/distance` exactly —
- * including the `% 360` in `degreesToRadians` and the operation order — because
+ * Great-circle distance in metres, mirroring `@turf/distance` exactly,
+ * including the `% 360` in `degreesToRadians` and the operation order, because
  * the cumulative distances it feeds must reproduce Turf's running total to the
  * last bit. (Turf writes the squares as `Math.pow(x, 2)`; `x ** 2` is the same
  * operation, and the tests compare the result against Turf's own output.)
@@ -298,7 +298,7 @@ function buildIndex(geometry: LngLat[]): MatcherIndex {
     if (crx === 0 && cry === 0 && crz === 0) {
       // Turf's own degenerate branch: with a zero segment axis it returns the
       // segment's end point for a same-direction pair, and the query itself for
-      // an antipodal one — the latter has no bounding cap at all.
+      // an antipodal one: the latter has no bounding cap at all.
       if (!(dot > 0)) {
         alwaysList.push(i);
         continue;
@@ -561,8 +561,8 @@ function projectOntoEdge(
  * Project a raw fix onto a prepared route. Identical in every field to
  * the Turf reference that scans the whole line on the same geometry.
  *
- * `seedSegmentIndex` may name an edge to evaluate first — typically the
- * previous result's `segmentIndex` — which tightens the bound early. It only
+ * `seedSegmentIndex` may name an edge to evaluate first, typically the
+ * previous result's `segmentIndex`, which tightens the bound early. It only
  * ever changes the order edges are considered in, never which ones qualify.
  */
 export function snapPreparedRoute(

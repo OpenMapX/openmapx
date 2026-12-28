@@ -7,7 +7,7 @@
  * interpolates between lattice points, so a location within about a cell of the
  * edge can fall on either side. Those cases are reported, not gated. Beyond two
  * cells there is no sampling excuse, and disagreement means the pipeline is
- * wrong — that is what makes the run exit non-zero.
+ * wrong: that is what makes the run exit non-zero.
  */
 
 export interface SamplePoint {

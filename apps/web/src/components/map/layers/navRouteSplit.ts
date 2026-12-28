@@ -18,17 +18,17 @@ export interface NavRouteLine {
   cumulativeKm: number[];
   /**
    * Cumulative planar distance along the route in normalized Web-Mercator
-   * [0,1] space — the measure MapLibre's `line-progress` accumulates.
+   * [0,1] space: the measure MapLibre's `line-progress` accumulates.
    * Verified against `convertLine()` in `@maplibre/geojson-vt`'s
    * `convert.ts`: it walks the *unsimplified* coordinates and sums Euclidean
    * distance between successive `projectX`/`projectY` points, not geodesic
    * distance. The Mercator scale factor is `1 / cos(latitude)`, so this
-   * diverges from `cumulativeKm` as soon as a route spans varying latitude —
+   * diverges from `cumulativeKm` as soon as a route spans varying latitude:
    * that divergence is exactly why {@link navRouteProgressFraction} cannot
    * just divide `alongMeters` by `lengthKm`.
    */
   mercatorCumulative: number[];
-  /** Total planar Mercator distance — the denominator for a `line-progress` fraction. */
+  /** Total planar Mercator distance: the denominator for a `line-progress` fraction. */
   mercatorTotal: number;
 }
 
@@ -97,14 +97,14 @@ export function buildNavRouteLine(geometry: LngLat[]): NavRouteLine | null {
  * Convert an along-route geodesic distance (metres, as reported by the
  * navigation engine) into the `line-progress` fraction MapLibre's
  * `line-gradient` expects. `alongMeters / geodesicTotalMeters` is the wrong
- * formula — see {@link NavRouteLine.mercatorCumulative}'s doc comment for
+ * formula: see {@link NavRouteLine.mercatorCumulative}'s doc comment for
  * why. This instead locates the same physical point {@link splitNavRoute}'s
  * "traveled" slice would cut at (same geodesic walk, same `@turf/along`
  * primitives `lineSliceAlong` uses), projects it into normalized-Mercator
  * space, and returns the planar fraction along that measure.
  *
  * Never returns `NaN`: degenerate geometry (fewer than two points, or a `NaN`
- * coordinate from a bad polyline decode — see the same failure mode in
+ * coordinate from a bad polyline decode. See the same failure mode in
  * `routeFlowBands.ts`) resolves to `0`. It throws only when `prepared` was not
  * built by {@link buildNavRouteLine}, whose tables match the line's vertices.
  */
@@ -117,7 +117,7 @@ export function navRouteProgressFraction(prepared: NavRouteLine, alongMeters: nu
   if (!Number.isFinite(mercatorTotal) || mercatorTotal <= 0) return 0;
 
   // Clamping against the engine's reported distance rather than the
-  // geometry's own length is deliberately wrong here — see splitNavRoute's
+  // geometry's own length is deliberately wrong here. See splitNavRoute's
   // doc comment. A stale `alongMeters` from a previous (longer) route must
   // land at the line end, not throw or overshoot.
   const safeAlongMeters = Number.isNaN(alongMeters)

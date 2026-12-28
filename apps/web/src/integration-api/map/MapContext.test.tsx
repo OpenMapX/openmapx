@@ -126,7 +126,7 @@ describe("MapContext camera wrappers", () => {
     expect(last(fake)?.options).not.toHaveProperty("duration");
     expect(lastInstantRequestAt(fake.map)).toBe(1000);
     // Recorded like any other, so chrome opening alongside it can still be
-    // framed against — instantly.
+    // framed against: instantly.
     expect(activeCameraRequest(fake.map)).toMatchObject({ kind: "flyTo", duration: 0 });
   });
 

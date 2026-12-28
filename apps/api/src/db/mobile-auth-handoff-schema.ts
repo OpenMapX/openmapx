@@ -6,8 +6,8 @@ import { user } from "./auth-schema";
  * One in-flight transfer of a session from the system browser into the WebView.
  *
  * The installed app never holds a session. When a sign-in has to happen in the
- * system browser — because embedded user agents are not a durable contract for
- * OAuth or WebAuthn — the browser establishes the session, and this row is the
+ * system browser, because embedded user agents are not a durable contract for
+ * OAuth or WebAuthn: the browser establishes the session, and this row is the
  * only thing that crosses back. It is deliberately not a token: it is a lookup
  * key that can be redeemed exactly once, by whoever proves they started the
  * attempt.

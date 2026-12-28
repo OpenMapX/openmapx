@@ -16,7 +16,7 @@ export interface ResolveServiceConfigInput {
   /**
    * Manifest's `container.environment` baseline. Threading this through to
    * `resolveServiceConfigFromEnv` keeps schema defaults from overlaying keys
-   * the manifest already provides a value for — otherwise a boolean default of
+   * the manifest already provides a value for, otherwise a boolean default of
    * `true` would stringify to "true" and silently replace a carefully chosen
    * "True" in the manifest. Optional because tests can still exercise the
    * env/default cascade without constructing a full manifest.

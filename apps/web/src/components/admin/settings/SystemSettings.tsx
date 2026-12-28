@@ -435,7 +435,7 @@ function SettingField({
   }
 
   // Secrets resolved from an env var are redacted server-side ("***") and must
-  // never be displayed — show a readable note instead of masked dots. Every
+  // never be displayed: show a readable note instead of masked dots. Every
   // other field (including non-secret env overrides) shows its real value so
   // the operator can see what's actually in effect.
   const isEnvSecret = setting.envOverride && setting.secret;
@@ -649,7 +649,7 @@ function SettingsGroupPanel({
           continue;
         // Keep configured credentials unless the operator replaces or explicitly clears them.
         if (s.secret && renderedValues[s.key] === "***") continue;
-        // Don't write fields hidden by their showWhen predicate — saving while
+        // Don't write fields hidden by their showWhen predicate: saving while
         // a field is hidden would clobber the stored value of the option that
         // isn't currently active.
         if (!isVisible(s, renderedValues)) continue;

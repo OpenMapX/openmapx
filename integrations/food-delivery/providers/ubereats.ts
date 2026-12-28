@@ -37,8 +37,8 @@ const COUNTRY_NAMES: Record<string, string> = {
 
 /**
  * Build the Uber Eats delivery-location object. Verified empirically: only the
- * coordinates plus a free-text address are needed — the Google-Places
- * `reference` may be left empty — so it can be constructed from OSM data alone
+ * coordinates plus a free-text address are needed (the Google-Places
+ * `reference` may be left empty) so it can be constructed from OSM data alone
  * (no Places API). Used both as the base64 `pl` URL param and as the `uev2.loc`
  * cookie value for the server-side store resolver below.
  */
@@ -123,7 +123,7 @@ const GENERIC_SINGLE_NAME_TOKENS = new Set([
   "sushi",
 ]);
 
-/** Lowercase, strip diacritics, collapse non-alphanumerics — for name matching. */
+/** Lowercase, strip diacritics, collapse non-alphanumerics: for name matching. */
 function normalizeName(s: string): string {
   return foldDiacritics(s)
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -161,19 +161,19 @@ function toUberStoreUrl(actionUrl: string, countryCode?: string): string {
 }
 
 /**
- * Resolve a restaurant to its exact Uber Eats `/store/<slug>/<uuid>` page — the
+ * Resolve a restaurant to its exact Uber Eats `/store/<slug>/<uuid>` page: the
  * same canonical URL "Order with Google" links to, which works for logged-out
  * users (unlike the `?pl=` feed URL, which Uber gates behind an address wall).
  * Sets the delivery location as the `uev2.loc` cookie and queries Uber Eats'
  * (undocumented) `getFeedV1` endpoint, then among the name-matching stores picks
  * the one whose map marker is closest to the queried coordinates (chains have
  * many same-named branches in a city, so first-match is not enough). Returns
- * null when the nearest match is farther than {@link UBEREATS_MAX_MATCH_KM} —
- * i.e. this exact restaurant likely isn't on Uber Eats — so the caller falls
+ * null when the nearest match is farther than {@link UBEREATS_MAX_MATCH_KM}
+ * (i.e. this exact restaurant likely isn't on Uber Eats) so the caller falls
  * back to {@link buildUberEatsPl} rather than linking a wrong branch.
  *
  * This is the one place we call a platform's internal API rather than pure
- * deep-linking — justified because it yields the precise store page Google
+ * deep-linking: justified because it yields the precise store page Google
  * itself uses, is a single cached server-side request to a fixed host, and
  * degrades gracefully.
  */

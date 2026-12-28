@@ -4,10 +4,10 @@
  *
  * Adds four non-US networks alongside the existing NOAA catalog:
  *
- *  - **IOC** Sea Level Station Monitoring Facility (UNESCO) — global observations
- *  - **DFO IWLS** (Canada) — predictions + observations
- *  - **Kartverket** Sehavnivå (Norway) — predictions + observations
- *  - **WSV Pegelonline** (Germany) — coastal/estuarine observations
+ *  - **IOC** Sea Level Station Monitoring Facility (UNESCO): global observations
+ *  - **DFO IWLS** (Canada): predictions + observations
+ *  - **Kartverket** Sehavnivå (Norway): predictions + observations
+ *  - **WSV Pegelonline** (Germany): coastal/estuarine observations
  *
  * No API key is required. IOC data/products are offered for non-commercial use;
  * commercial use requires permission from the relevant data originators,
@@ -61,7 +61,7 @@ export interface MergedTideStation extends ContributingRecord {
   name: string;
   lat: number;
   lng: number;
-  /** Capabilities at this station — predictions / observations / currents. */
+  /** Capabilities at this station: predictions / observations / currents. */
   types: TideStationCapability[];
   /** ISO 3166-1 alpha-2 country code, when known. */
   country?: string;

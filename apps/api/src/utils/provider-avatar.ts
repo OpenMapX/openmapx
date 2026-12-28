@@ -6,7 +6,7 @@
  * may hold ciphertext once `account.encryptOAuthTokens` is on, so the hooks
  * must resolve a usable token through Better Auth's public server API rather
  * than reading the column. Resolving can refresh and persist the account, which
- * fires the update hook again — hence the per-user/provider re-entry guard.
+ * fires the update hook again: hence the per-user/provider re-entry guard.
  */
 
 /** Providers whose profile picture may become the OpenMapX avatar. */
@@ -87,7 +87,7 @@ export function createProviderAvatarSync(deps: ProviderAvatarDeps): ProviderAvat
         if (image.state === "found") {
           await deps.setUserImage(userId, image.url);
         } else if (image.state === "absent" && providerId === "openstreetmap") {
-          // OSM was the source and no longer has a picture — clear it.
+          // OSM was the source and no longer has a picture: clear it.
           await deps.setUserImage(userId, null);
         }
       });

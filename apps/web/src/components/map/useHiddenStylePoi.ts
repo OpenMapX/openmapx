@@ -24,7 +24,7 @@ function sameFilter(a: unknown, b: unknown): boolean {
 
 /**
  * Hides the basemap's own POI icon and label for the selected place while it
- * is selected, so the place is marked once — by its pin — instead of by the
+ * is selected, so the place is marked once (by its pin) instead of by the
  * pin plus the map's label beside it.
  *
  * The POI is left out through its layers' filters and restored on

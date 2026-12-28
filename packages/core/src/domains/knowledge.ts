@@ -22,11 +22,11 @@ export interface KnowledgeResult extends ContributingRecord {
   brand?: { name: string; wikidata?: string };
   /** Multilingual name variants keyed by BCP-47 language tag. */
   names?: Record<string, string>;
-  /** Contact phone supplied by a source — fills a gap when the base place lacks one. */
+  /** Contact phone supplied by a source: fills a gap when the base place lacks one. */
   phone?: string;
-  /** Contact email supplied by a source — fills a gap when the base place lacks one. */
+  /** Contact email supplied by a source: fills a gap when the base place lacks one. */
   email?: string;
-  /** Contact website/homepage supplied by a source — fills a gap when the base place lacks one. */
+  /** Contact website/homepage supplied by a source: fills a gap when the base place lacks one. */
   website?: string;
   /** Social-profile URLs (e.g. Facebook/Instagram) supplied by a source. */
   socials?: string[];

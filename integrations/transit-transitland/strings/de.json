@@ -3,7 +3,7 @@
   "description": "Weltweite Haltestellen- und Routendaten",
   "dataSources": {
     "transitland": {
-      "purpose": "Globale Nahverkehrsdaten — Haltestellen, Routen, Abfahrten über Transitland-Aggregator",
+      "purpose": "Globale Nahverkehrsdaten: Haltestellen, Routen, Abfahrten über Transitland-Aggregator",
       "dataSent": "Begrenzungsrahmen, optionaler Routentypfilter, Onestop-ID der Linie oder Haltestelle, Abfahrtszeitfenster und Seitenzeiger",
       "dataReceived": "Haltestellen mit Onestop-ID, Name, Koordinaten, Routentypen; Routen mit Geometrie, Farben; Abfahrten mit Echtzeiten"
     }

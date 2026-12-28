@@ -6,7 +6,7 @@ import { useBackDismiss } from "@/lib/useBackDismiss";
 
 /**
  * Back during turn-by-turn or transit guidance ends the trip, like the End
- * button, and returns to the route that was being followed — instead of
+ * button, and returns to the route that was being followed, instead of
  * leaving the app mid-trip.
  */
 export function NavigationBackHandler() {

@@ -54,7 +54,7 @@ export function NavBottomBar({
   const t = useTranslations("navigation");
   const locale = useLocale();
   const fmt = useDateTimeFormat();
-  // Just the arrival time — no "ETA"/"Ankunft" label, to keep the bar terse.
+  // Omit the ETA label to keep the bar compact.
   const etaTime = etaEpochMs === null ? null : fmt.time(etaEpochMs);
   const secondaryLine = secondary ?? (
     <>

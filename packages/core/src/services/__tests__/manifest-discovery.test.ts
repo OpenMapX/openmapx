@@ -50,7 +50,7 @@ describe("findServiceManifestDirs", () => {
 
   it("treats a manifest dir as a leaf and does not descend into it", () => {
     manifest("a");
-    manifest("a", "nested"); // would be a service inside a service — ignored
+    manifest("a", "nested"); // would be a service inside a service: ignored
     expect(names()).toEqual(["a"]);
   });
 
@@ -63,8 +63,8 @@ describe("findServiceManifestDirs", () => {
   });
 
   it("does not search past the depth limit", () => {
-    manifest("l1", "l2", "l3", "l4"); // depth 4 — found
-    manifest("d1", "d2", "d3", "d4", "d5"); // depth 5 — too deep
+    manifest("l1", "l2", "l3", "l4"); // depth 4: found
+    manifest("d1", "d2", "d3", "d4", "d5"); // depth 5, too deep
     expect(names()).toEqual(["l4"]);
   });
 

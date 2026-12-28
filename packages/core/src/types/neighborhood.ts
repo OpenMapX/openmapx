@@ -10,7 +10,7 @@ import type { PlacePhoto } from "./place";
 export interface NeighborhoodCard extends ContributingRecord {
   fieldContributors?: FieldContributors;
   photo?: PlacePhoto;
-  /** Stable id — the OSM ref (`node/123`, `relation/456`) when available. */
+  /** Stable id: the OSM ref (`node/123`, `relation/456`) when available. */
   id: string;
   name: string;
   coordinates: LngLat;

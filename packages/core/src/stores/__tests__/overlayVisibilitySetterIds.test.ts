@@ -7,7 +7,7 @@ import { overlayIdOf } from "../overlayRegistry";
 /**
  * The legend migration to useOverlayVisibilitySetter traded a store reference
  * (always resolves to the right overlay) for a string literal (typo-able, and
- * a wrong id silently no-ops — setOverlayLayerVisible returns undefined for
+ * a wrong id silently no-ops: setOverlayLayerVisible returns undefined for
  * an unregistered id rather than throwing). This file closes that hole by
  * deriving the expected id from each package's manifest the same way the
  * runtime does (overlayIdOf) and asserting every call site matches, instead
@@ -21,7 +21,7 @@ function passedOverlayId(source: string): string | undefined {
   return source.match(/useOverlayVisibilitySetter\(\s*"([^"]+)"\s*\)/)?.[1];
 }
 
-describe("useOverlayVisibilitySetter overlay ids — integration legends", () => {
+describe("useOverlayVisibilitySetter overlay ids: integration legends", () => {
   const legendDirs = readdirSync(INTEGRATIONS_ROOT).filter((entry) => {
     const path = join(INTEGRATIONS_ROOT, entry);
     return statSync(path).isDirectory() && existsSync(join(path, "legend.tsx"));
@@ -46,7 +46,7 @@ describe("useOverlayVisibilitySetter overlay ids — integration legends", () =>
   });
 });
 
-describe("useOverlayVisibilitySetter overlay ids — apps/web call sites", () => {
+describe("useOverlayVisibilitySetter overlay ids: apps/web call sites", () => {
   const STREET_LEVEL_IMAGERY_FILES = [
     "apps/web/src/components/map/Pegman.tsx",
     "apps/web/src/integration-api/components/StreetLevelLegend.tsx",

@@ -83,7 +83,7 @@ describe("Wikipedia knowledge provider", () => {
   it("splits an 'en:Title' tag and maps the summary into a KnowledgeResult", async () => {
     routes = {
       "/page/summary/": summaryBody(),
-      // Commons metadata lookup for the lead image — return none so we exercise
+      // Commons metadata lookup for the lead image. Return none so we exercise
       // the summary mapping without the rich-photo branch.
       "titles=": { query: { pages: {} } },
     };

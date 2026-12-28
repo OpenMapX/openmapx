@@ -518,7 +518,7 @@ interface PlaceLink {
 
 /** Build a deterministic cache key from prefix + data. */
 function hashKey(prefix: string, data: unknown): string {
-  // Simple but deterministic key — no crypto needed for cache keys
+  // Simple but deterministic key: no crypto needed for cache keys
   const json = JSON.stringify(data);
   let hash = 0;
   for (let i = 0; i < json.length; i++) {
@@ -789,7 +789,7 @@ export function createPlaceTransit(
 
   /**
    * Find all transit stops that belong to a given OSM place.
-   * Returns ALL stops its names link (see {@link linkByName}) — NOT deduplicated —
+   * Returns ALL stops its names link (see {@link linkByName}) (NOT deduplicated)
    * so that multiple providers' entries for the same physical station are all kept
    * (their routes/departures will be merged separately).
    *
@@ -922,7 +922,7 @@ export function createPlaceTransit(
 
     // Map: "(mode):(shortName)" -> best MergedRoute candidate
     const byKey = new Map<string, MergedRoute>();
-    // Attribute only providers that actually returned routes — NOT the stop-search
+    // Attribute only providers that actually returned routes: NOT the stop-search
     // fan-out, which queries every provider (and the dynamic registry's whole
     // operator catalog) regardless of whether they contribute displayed lines.
     const allFresh: Freshness[] = [stopsRes.freshness];
@@ -952,7 +952,7 @@ export function createPlaceTransit(
           } as MergedRoute);
         } else {
           let contributed = false;
-          // Already seen — merge providers
+          // Already seen: merge providers
           if (!existing.providers.includes(providerName)) {
             retainFieldReceipt(existing, "providers", route.contributors ?? [], true);
             existing.providers.push(providerName);
@@ -1114,7 +1114,7 @@ export function createPlaceTransit(
    * right (see {@link choosePlatform}), and a destination that riders can
    * recognise (see {@link chooseHeadsign}).
    *
-   * Not cached — caller refetches every 30s for real-time data.
+   * Not cached: caller refetches every 30s for real-time data.
    */
   function buildMergedTimetable(
     boards: StopBoard[],

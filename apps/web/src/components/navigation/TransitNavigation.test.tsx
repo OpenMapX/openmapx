@@ -121,7 +121,7 @@ describe("TransitNavigation overview", () => {
     fireEvent.click(view.getByText("navigation.overview"));
 
     // A trip overview is read like a map, whatever pose the follow camera was
-    // holding — and the framing only straightens and levels when it is asked to.
+    // holding, and the framing only straightens and levels when it is asked to.
     expect(mapCtx.fitBounds).toHaveBeenCalledWith(
       [
         [8, 50],

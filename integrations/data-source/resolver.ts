@@ -74,7 +74,7 @@ function placeResolver(
   ) => Promise<Place | null>,
 ): PlaceResolver<Place> {
   return async (value, ctx) => {
-    // Resolver needs coordinates to run — the client always has them on
+    // Resolver needs coordinates to run: the client always has them on
     // hand (the marker it clicked came with lat/lng in its feature props).
     const { lat, lng, hasAddress, lang } = ctx;
     if (lat === undefined || lng === undefined) return null;
@@ -84,7 +84,7 @@ function placeResolver(
     let place = match && !isVehicle ? await match(value, lat, lng, !hasAddress, lang) : null;
 
     // Skip the reverse-geocode fallback when the caller already has an
-    // address — data-source items supply their own, and the client merge
+    // address: data-source items supply their own, and the client merge
     // keeps those over any OSM-derived address anyway. Avoids a Nominatim
     // call on every cold fetch. Vehicles are the
     // exception: their preview `address` is the marker label ("Dott
@@ -109,7 +109,7 @@ function placeResolver(
     // When Overpass returned nothing but the caller already has an address,
     // return a minimal placeholder so the route still runs enrichment
     // (photos, knowledge, review-links) and responds 200 instead of 404.
-    // `address: ""` is just a required-field filler — the client merge
+    // `address: ""` is just a required-field filler: the client merge
     // substitutes the data-source's own address.
     if (!place && hasAddress) {
       place = createPlace({

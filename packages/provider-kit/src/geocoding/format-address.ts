@@ -5,7 +5,7 @@
  * whether the state/region is shown vary by country. The underlying formatter
  * picks a template from `country_code`, so the whitelist below intentionally
  * keeps `state` + `country_code` to support US-style "San Francisco, CA 94102"
- * output globally — the formatter derives `state_code` from `state` +
+ * output globally: the formatter derives `state_code` from `state` +
  * `country_code`, unless `fullState` asks for the state's name there.
  */
 
@@ -94,13 +94,13 @@ export function formatAddress(
 }
 
 /**
- * Format just the street line — "Kinderhauser Straße 40" (DE) or
+ * Format just the street line: "Kinderhauser Straße 40" (DE) or
  * "40 Main Street" (US). House-number/street order is country-dependent, so we
  * reuse the formatter rather than concatenating by hand. Returns "" when there
  * is no street to render.
  *
  * Used to derive a display name for address-type places (buildings, house
- * numbers) that have no POI name of their own — without this, Nominatim's
+ * numbers) that have no POI name of their own, without this, Nominatim's
  * `display_name` leads with the bare house number in DE/AT/CH ("40, …"), so a
  * naive `display_name.split(",")[0]` yields just "40".
  *

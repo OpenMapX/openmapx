@@ -143,7 +143,7 @@ export function AuditLog() {
       return;
     }
     // Top-level navigation to the download endpoint sends the admin session
-    // cookie and lets the server-set Content-Disposition drive the download —
+    // cookie and lets the server-set Content-Disposition drive the download:
     // no client-side serialization of the rows here.
     const a = document.createElement("a");
     a.href = exportUrl(format);

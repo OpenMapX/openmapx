@@ -47,7 +47,7 @@ describe("replayRecording", () => {
     expect(first.routeIndex).toBe(0);
   });
 
-  it("is deterministic — the same recording replays to identical results", () => {
+  it("is deterministic: the same recording replays to identical results", () => {
     expect(replayRecording(recording)).toEqual(replayRecording(recording));
   });
 

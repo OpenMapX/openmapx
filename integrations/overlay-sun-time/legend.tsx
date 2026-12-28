@@ -63,7 +63,7 @@ export default function SunTimeLegend() {
   // Controls always reflect a concrete instant; a null store value simply means
   // "whatever the clock says right now". `nowMs` is the shared tick map-layer.tsx
   // owns (it mounts whenever the overlay is enabled, unlike this legend, which
-  // only mounts while the panel is open) — reading it here instead of calling
+  // only mounts while the panel is open): reading it here instead of calling
   // Date.now() at render keeps this display and the map terminator from drifting.
   const shown = new Date(timeMs ?? nowMs);
   const minutesOfDay = shown.getHours() * 60 + shown.getMinutes();

@@ -8,7 +8,7 @@ export interface ExternalRef {
   label: string;
   /** The identifier value (displayed to the user, copyable). */
   value: string;
-  /** External URL if the scheme's view can build one — otherwise undefined. */
+  /** External URL if the scheme's view can build one, otherwise undefined. */
   url?: string;
 }
 
@@ -17,7 +17,7 @@ export interface ExternalRef {
  * references. Each scheme is looked up in the core presentation registry
  * (`registerIdSchemeView`); internal schemes, empty values, and schemes
  * without an explicit registration are dropped. Appearing in the user-
- * facing cross-reference list requires an opt-in — per-provider dispatch
+ * facing cross-reference list requires an opt-in: per-provider dispatch
  * schemes (transit providers, data-source item ids) are not cross-refs
  * and shouldn't be shown.
  */

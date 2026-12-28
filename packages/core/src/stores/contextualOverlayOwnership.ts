@@ -4,8 +4,8 @@ import { getOverlayEntry, restoreOverlaySnapshot, runOverlayTransaction } from "
 export interface ContextualOverlayOwnership {
   /**
    * Claims automation ownership of `overlayId` for `ownerKey`. The first
-   * claim (no other owner currently holds this overlay) opens it — closing
-   * exclusion peers through the normal transaction path — and snapshots the
+   * claim (no other owner currently holds this overlay) opens it (closing
+   * exclusion peers through the normal transaction path) and snapshots the
    * whole displaced closure so release() can restore it later. A second
    * simultaneous owner (a different `ownerKey`, or the same one reacquiring)
    * just adds to the refcount; the original snapshot stays authoritative, so
@@ -14,7 +14,7 @@ export interface ContextualOverlayOwnership {
   acquire: (overlayId: OverlayId, ownerKey: string) => void;
   /**
    * Releases `ownerKey`'s claim. Only once the last owner has released does
-   * this restore the pre-acquire snapshot — and even then, only for entries
+   * this restore the pre-acquire snapshot, and even then, only for entries
    * whose userRevision hasn't moved since the snapshot was taken; a userRevision
    * that moved means a direct (user/external) write happened in between, and
    * that write wins over the restore.
@@ -43,7 +43,7 @@ const heldByAnyTracker = new Set<HeldOverlay>();
  * a tracker holds it, it was closed before that tracker's claim, and nothing
  * else (a user toggle, a deep link) has written to it since. This is exactly
  * the state the tracker's release would undo, so it is not a choice anyone
- * made and must not be persisted as one — a URL that carried it would bring it
+ * made and must not be persisted as one: a URL that carried it would bring it
  * back after a reload as a user selection that no release ever closes.
  */
 export function isOverlayOpenOnlyByContext(overlayId: OverlayId): boolean {

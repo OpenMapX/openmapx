@@ -118,7 +118,7 @@ const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/;
  * This fails CLOSED. A pin the agent cannot report, a missing or malformed
  * ref, or a ref whose SHA is not an exact 40-hex commit all abort
  * preparation. Continuing would run upstream Transitous code against whatever
- * the catalog's remote HEAD happens to be — code that was never reviewed and is
+ * the catalog's remote HEAD happens to be: code that was never reviewed and is
  * not what any operator pinned.
  */
 async function enforceTransitousLock(
@@ -134,14 +134,14 @@ async function enforceTransitousLock(
     ({ sha } = parseRefShaPair(lock.ref));
   } catch (error) {
     throw new Error(
-      `transitous-pipeline: refusing to run — the catalog lock ref is malformed (${(error as Error).message})`,
+      `transitous-pipeline: refusing to run: the catalog lock ref is malformed (${(error as Error).message})`,
     );
   }
   if (!FULL_COMMIT_SHA.test(sha)) {
     // An abbreviated SHA is ambiguous and a symbolic ref is mutable; neither
     // identifies exactly one reviewed commit.
     throw new Error(
-      "transitous-pipeline: refusing to run — the catalog lock must pin an exact 40-character commit",
+      "transitous-pipeline: refusing to run: the catalog lock must pin an exact 40-character commit",
     );
   }
   const safeArgs = safeDirArgs(catalogDir);

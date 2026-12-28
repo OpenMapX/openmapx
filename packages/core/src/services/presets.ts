@@ -8,7 +8,7 @@ import { CORE_SERVICE_ID } from "./core-service-ids";
  * When a service is added or removed from a preset, update both the entry
  * here and the README's deployment-preset section if applicable. The renderer
  * still expands dependencies (depends_on, consumed producers), so each preset
- * only needs to list the *root* services the operator wants — postgis, redis,
+ * only needs to list the *root* services the operator wants: postgis, redis,
  * data-manager, traefik, etc. follow automatically.
  */
 export const PRESETS: Record<string, readonly string[]> = {

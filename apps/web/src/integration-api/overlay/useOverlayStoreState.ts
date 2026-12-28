@@ -11,7 +11,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
  * Overlay store instances are replaceable: a lazy-loaded map-layer's
  * module-scope `createOverlayStore({ overlayId })` overwrites whatever store
  * was auto-created for that id earlier (by `initOverlayRegistry` or a previous
- * lookup). Subscribing to a specific instance therefore goes stale — actions
+ * lookup). Subscribing to a specific instance therefore goes stale: actions
  * like `toggleOverlay` always operate on the CURRENT registered instance. So
  * every hook here subscribes to the global overlay change signal (which every
  * instance, including replacements, feeds) and resolves the store fresh via
@@ -55,7 +55,7 @@ export function useOverlaySetLayerVisible(overlayId: string): (visible: boolean)
 }
 
 /**
- * Reactively report whether any of the given overlays has its panel open — the
+ * Reactively report whether any of the given overlays has its panel open: the
  * same condition each legend uses to decide whether to render (see
  * OverlayLegend). The id list may vary between renders; it is frozen to a
  * content-keyed reference so the snapshot callback only changes when the ids
@@ -73,7 +73,7 @@ export function useAnyOverlayPanelOpen(overlayIds: string[]): boolean {
 }
 
 /**
- * The given overlays whose panel is open, in the order given — the legends the
+ * The given overlays whose panel is open, in the order given: the legends the
  * map is showing. Reported as a stable list that only changes when the open
  * set does.
  */

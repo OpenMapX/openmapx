@@ -164,7 +164,7 @@ export function MapCanvas({
     if (!containerRef.current) return;
     if (!carSurface) initializeMapClickModes();
 
-    // Read initial viewport values once at mount — not reactive dependencies.
+    // Read initial viewport values once at mount, not reactive dependencies.
     // Adding center/zoom/bearing/pitch to the dep array would cause the map to
     // be destroyed and re-created every time the user pans or zooms.
     const { bearing, pitch, ...storeView } = useMapStore.getState();
@@ -322,7 +322,7 @@ export function MapCanvas({
         cleanupContextLost = () => canvas.removeEventListener("webglcontextlost", onContextLost);
       }
 
-      // Every later style load — a dark/light swap, a basemap switch — bumps the
+      // Every later style load (a dark/light swap, a basemap switch) bumps the
       // counter layers rebuild on. Registering it once here rather than per swap
       // is what makes that unconditional: a `once` attached after `setStyle` is
       // called can miss a style that resolves from cache, and the counter then

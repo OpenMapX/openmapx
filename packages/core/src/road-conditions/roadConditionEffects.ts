@@ -12,7 +12,7 @@ import { localDateInZone, zonedWallClockToInstant } from "../utils/wallClock";
  * The host's mirror of the OpenConditions model `Effect`: what a situation
  * does to traffic, one typed rule per effect. The provider sends records 1:1;
  * this module validates each effect at the boundary and answers the questions
- * consumers ask of one — is it in force at an instant, which vehicles does it
+ * consumers ask of one: is it in force at an instant, which vehicles does it
  * bind, does it close the road for cars, what speed does it cap.
  *
  * Schemas are open (unknown keys are kept, not rejected) so a producer minor

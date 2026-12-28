@@ -32,7 +32,7 @@ describe("PlaceLocalTime", () => {
     // Default every helper to the real Tokyo-vs-Berlin values for the frozen
     // instant above (Tokyo is 7h ahead of Berlin in July: CEST UTC+2 vs
     // UTC+9). Tests that need a specific bail branch override one helper's
-    // return value, leaving the other two live — each test only renders
+    // return value, leaving the other two live. Each test only renders
     // once, so a single overridden value is enough.
     tzDiffMinutes.mockReturnValue(420);
     tzOffsetLabel.mockReturnValue("UTC+9");
@@ -44,12 +44,12 @@ describe("PlaceLocalTime", () => {
     render(<PlaceLocalTime lat={35.68} lng={139.69} />);
 
     expect(screen.getByText("localTimeAt:19:00")).toBeInTheDocument();
-    // The exact string — not just a substring match on the offset — also
+    // The exact string (not just a substring match on the offset) also
     // catches formatLead picking "behind" instead of "ahead" for a positive
     // diff.
     expect(screen.getByText("UTC+9, ahead")).toBeInTheDocument();
     // Goes through the user's time-format preference rather than a
-    // hardcoded 24h formatter — the whole point of switching off
+    // hardcoded 24h formatter: the whole point of switching off
     // formatInTimeZone.
     expect(time).toHaveBeenCalledWith(expect.any(Date), { timeZone: "Asia/Tokyo" });
   });
@@ -69,7 +69,7 @@ describe("PlaceLocalTime", () => {
 
     expect(container.firstChild).toBeNull();
     // The label is the validity gate ahead of `fmt.time`, which throws
-    // (rather than degrading) for a zone id the platform doesn't recognise —
+    // (rather than degrading) for a zone id the platform doesn't recognise:
     // it must never be reached once the label has failed to resolve.
     expect(time).not.toHaveBeenCalled();
   });

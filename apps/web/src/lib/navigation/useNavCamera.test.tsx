@@ -1038,8 +1038,8 @@ describe("useNavCamera camera ownership", () => {
       expect(harness.frames.pending()).toBe(0);
       let transitions = harness.fake.state.cameraTransitions.length;
 
-      // Chrome that moves by less than a pixel cannot move the target at all —
-      // it is resolved in whole pixels — so nothing reaches the camera.
+      // Chrome that moves by less than a pixel cannot move the target at all
+      // (it is resolved in whole pixels) so nothing reaches the camera.
       act(() => publishMapObstruction("test-nav-column", "left", 0.4));
       harness.frames.flush(60);
       expect(harness.fake.state.cameraTransitions).toHaveLength(transitions);
@@ -1100,7 +1100,7 @@ describe("useNavCamera camera ownership", () => {
       harness.frames.flush(60);
 
       // Resolving the target is the loop's only container measurement, and the
-      // frame has already moved the puck by the time it would run — measuring
+      // frame has already moved the puck by the time it would run: measuring
       // per frame would force a layout in the hottest loop in the app.
       const map = harness.fake.map as unknown as { getContainer: () => unknown };
       const measure = map.getContainer.bind(map);

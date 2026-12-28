@@ -51,7 +51,7 @@ export function NavTrafficSignalsLayer() {
   const group = useMemo<MapLayerGroup>(
     () => ({
       // Registering the icon is asynchronous, so it cannot be part of the
-      // descriptor's data — a style change drops it along with everything else
+      // descriptor's data: a style change drops it along with everything else
       // and it lands a tick later, briefly rendering nothing.
       images: { [TRAFFIC_LIGHT_IMAGE_ID]: loadTrafficLightImage },
       sources: { [SOURCE]: { type: "geojson", data } },

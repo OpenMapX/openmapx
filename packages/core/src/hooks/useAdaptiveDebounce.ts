@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
  *   results already visible via client-side filtering)
  *
  * This lets the first API call fire quickly while subsequent refinements
- * arrive even faster — without increasing total API load significantly
+ * arrive even faster, without increasing total API load significantly
  * because the debounce is still in place.
  */
 export function useAdaptiveDebounce(

@@ -44,7 +44,7 @@ export async function generateFeedProxyConfig(
   reloaded: boolean;
   reloadError?: string;
   entries: number;
-  /** Feed ids our proxy serves (vars keys) — used to scope the RT rewrite. */
+  /** Feed ids our proxy serves (vars keys): used to scope the RT rewrite. */
   feedIds: string[];
 }> {
   // Transitous's generator emits two side-effect files: out/config.yml (already

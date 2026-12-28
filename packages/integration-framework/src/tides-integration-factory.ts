@@ -46,7 +46,7 @@ export function tidePredictionWindow(series: "events" | "curve"): { from: Date; 
   };
 }
 
-/** A station record carrying at least coordinates — provider types extend this. */
+/** A station record carrying at least coordinates: provider types extend this. */
 export interface TideStationBase {
   lat: number;
   lng: number;
@@ -206,7 +206,7 @@ export function createTidesIntegration<S extends TideStationBase>(
         return;
       }
 
-      // Include the UTC date — events are bucketed today/tomorrow on the
+      // Include the UTC date: events are bucketed today/tomorrow on the
       // client, so a cached response that spans midnight UTC would land
       // yesterday's events under today's label until the TTL expires.
       const dayKey = new Date().toISOString().slice(0, 10);

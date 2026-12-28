@@ -221,7 +221,7 @@ export interface OneToManyBatchQuery {
  * to `destinations`, with `null` where no itinerary exists.
  *
  * Shared by the exact point check and the lattice sampler so the two cannot
- * drift into different routing assumptions — a point must not be inside a
+ * drift into different routing assumptions: a point must not be inside a
  * sampled polygon yet excluded by the exact filter because the two paths sent
  * MOTIS different options.
  */

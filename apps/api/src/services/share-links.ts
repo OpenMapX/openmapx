@@ -231,7 +231,7 @@ export const ownerShareColumns = {
   expiresAt: shareLink.expiresAt,
 };
 
-/** Owner projection: every field copied explicitly — never the hash or snapshot. */
+/** Owner projection: every field copied explicitly, never the hash or snapshot. */
 export function toOwnerShare(row: {
   id: string;
   targetType: string;

@@ -45,7 +45,7 @@ export default function TermsContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 25. November 2026
+        Zuletzt aktualisiert: 28. Dezember 2026
       </Typography>
       <Section title={T.scope}>
         <Typography>
@@ -305,17 +305,17 @@ export default function TermsContentDe({
       {disclosures.some((d) => d.type === "ai-search" && d.aiActive) && (
         <Section title={T.aiSearch} id={IDS.aiSearch}>
           <Typography>
-            OpenMapX verwendet KI-Modelle, um natürlichsprachliche Suchanfragen zu interpretieren —
-            etwa „ruhiges Café mit Außenbereich in der Nähe des Parks" in eine strukturierte Suche
-            zu übersetzen. Je nach Konfiguration dieser Instanz kann die Interpretation auf einem
-            lokal gehosteten Modell und/oder einem Cloud-Modell eines Drittanbieters erfolgen. Die
-            KI-Interpretation ist probabilistisch: Sie kann Ihre Anfrage missverstehen, relevante
-            Ergebnisse auslassen, irrelevante anzeigen oder anderweitig ungenaue oder unvollständige
-            Ausgaben erzeugen. Ergebnisse sind Vorschläge, keine verbindlichen Antworten — verlassen
-            Sie sich bei sicherheits-, rechts-, finanz- oder gesundheitskritischen Entscheidungen
-            nicht darauf und überprüfen Sie wichtige Angaben eigenständig. Die zugrunde liegenden
-            Kartendaten, Routing- und Ortsinformationen unterliegen weiterhin dem Abschnitt
-            „Genauigkeit und Gewährleistungsausschluss" oben.
+            OpenMapX verwendet KI-Modelle, um natürlichsprachliche Suchanfragen zu interpretieren,
+            etwa um „ruhiges Café mit Außenbereich in der Nähe des Parks“ in eine strukturierte
+            Suche zu übersetzen. Je nach Konfiguration dieser Instanz kann die Interpretation auf
+            einem lokal gehosteten Modell und/oder einem Cloud-Modell eines Drittanbieters erfolgen.
+            Die KI-Interpretation ist probabilistisch: Sie kann Ihre Anfrage missverstehen,
+            relevante Ergebnisse auslassen, irrelevante anzeigen oder anderweitig ungenaue oder
+            unvollständige Ausgaben erzeugen. Ergebnisse sind Vorschläge, keine verbindlichen
+            Antworten. Verlassen Sie sich bei sicherheits-, rechts-, finanz- oder
+            gesundheitskritischen Entscheidungen nicht darauf und überprüfen Sie wichtige Angaben
+            eigenständig. Die zugrunde liegenden Kartendaten, Routing- und Ortsinformationen
+            unterliegen weiterhin dem Abschnitt „Genauigkeit und Gewährleistungsausschluss“ oben.
           </Typography>
         </Section>
       )}
@@ -385,10 +385,10 @@ export default function TermsContentDe({
         </Typography>
         <Typography sx={{ mt: 1 }}>
           Wenn Sie die OpenStreetMap-Beitragsfunktion nutzen, beachten Sie bitte: Was Sie
-          ver&ouml;ffentlichen &mdash; einschlie&szlig;lich Ihres OpenStreetMap-Benutzernamens
-          &mdash; wird in der Datenbank von OpenStreetMap &ouml;ffentlich und dauerhaft. Der
-          Abschnitt &bdquo;OpenStreetMap-Beitr&auml;ge&ldquo; der Datenschutzerkl&auml;rung
-          erl&auml;utert genau, was &uuml;bermittelt wird und auf welcher Rechtsgrundlage.
+          ver&ouml;ffentlichen, einschlie&szlig;lich Ihres OpenStreetMap-Benutzernamens, wird in der
+          Datenbank von OpenStreetMap &ouml;ffentlich und dauerhaft. Der Abschnitt
+          &bdquo;OpenStreetMap-Beitr&auml;ge&ldquo; der Datenschutzerkl&auml;rung erl&auml;utert
+          genau, was &uuml;bermittelt wird und auf welcher Rechtsgrundlage.
         </Typography>
       </Section>
       <Section title={T.reviews}>
@@ -509,10 +509,10 @@ export default function TermsContentDe({
             <Typography>
               <strong>Sie handeln unter Ihrem eigenen Konto.</strong> Beitr&auml;ge werden mit Ihrem
               eigenen verkn&uuml;pften OpenStreetMap-Konto ver&ouml;ffentlicht, nicht mit dem des
-              Anbieters. Sie sind f&uuml;r die von Ihnen eingereichten Inhalte verantwortlich
-              &mdash; die ge&auml;nderten Werte, Ihren Kommentar zum &Auml;nderungssatz, Ihre
-              Quellenangabe und jeden Hinweistext &mdash; und daf&uuml;r, dass diese sachlich
-              richtig, rechtm&auml;&szlig;ig und &uuml;berpr&uuml;fbar sind.
+              Anbieters. Sie sind f&uuml;r die von Ihnen eingereichten Inhalte verantwortlich (die
+              ge&auml;nderten Werte, Ihren Kommentar zum &Auml;nderungssatz, Ihre Quellenangabe und
+              jeden Hinweistext) und daf&uuml;r, dass diese sachlich richtig, rechtm&auml;&szlig;ig
+              und &uuml;berpr&uuml;fbar sind.
             </Typography>
           </li>
           <li>
@@ -657,7 +657,7 @@ export default function TermsContentDe({
           Diese Lizenzen regeln, was Sie mit den von OpenMapX <em>angezeigten</em> Daten tun
           d&uuml;rfen. Sie erlauben nicht den umgekehrten Weg. Nichts von dem Vorstehenden gestattet
           es Ihnen, Angaben aus der Datenbank eines Anbieters in die eines anderen zu
-          &uuml;bernehmen &mdash; insbesondere d&uuml;rfen Sie fremde Inhalte nicht &uuml;ber die
+          &uuml;bernehmen. Insbesondere d&uuml;rfen Sie fremde Inhalte nicht &uuml;ber die
           Beitragsfunktion nach OpenStreetMap &uuml;bernehmen, sofern Ihnen kein entsprechendes
           Recht bzw. keine entsprechende Lizenz zusteht (siehe Abschnitte&nbsp;5 und&nbsp;11).
         </Typography>

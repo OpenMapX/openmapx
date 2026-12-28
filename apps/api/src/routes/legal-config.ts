@@ -17,7 +17,7 @@ import { valhallaEndpoint } from "../utils/valhalla-endpoint";
  * need to render. Values resolve exactly like every other setting
  * (environment, then the administration's stored value, then the default),
  * and the periods are the ones the API's retention enforces. Only non-secret
- * legal fields are exposed here — never any setting from another group.
+ * legal fields are exposed here, never any setting from another group.
  */
 const PUBLIC_LEGAL_SETTINGS = {
   name: "legal.controller.name",

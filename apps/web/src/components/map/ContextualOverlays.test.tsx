@@ -26,7 +26,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
  * Registers a fresh store + registry entry for one of the ids
  * ContextualOverlays' own CONTEXTUAL_OVERLAYS table names. registerOverlayEntry
  * dedups by id and entries can't be unregistered, so this only needs to run
- * once per id for the whole file — re-running createOverlayStore for the same
+ * once per id for the whole file: re-running createOverlayStore for the same
  * id between tests resets that overlay back to a fresh (closed, revision 0)
  * store without touching the registry entry (whose getState() already
  * resolves the current instance dynamically).
@@ -63,7 +63,7 @@ function isActive(id: string): boolean {
 }
 
 beforeEach(() => {
-  // "road-conditions" is deliberately left unregistered here — it stands in
+  // "road-conditions" is deliberately left unregistered here. It stands in
   // for an overlay integration that isn't deployed, exercising the
   // getOverlayEntry guard every test implicitly.
   resetOverlay("traffic-flow", ["traffic"]);
@@ -162,7 +162,7 @@ describe("ContextualOverlays", () => {
     expect(isActive("traffic-flow")).toBe(true);
 
     // A direct closePanel() call is what the layer selector's toggleOverlay
-    // ultimately does — user intent by construction.
+    // ultimately does: user intent by construction.
     act(() => overlayState("traffic-flow").closePanel());
     expect(isActive("traffic-flow")).toBe(false);
 
@@ -178,7 +178,7 @@ describe("ContextualOverlays", () => {
     });
     expect(isActive("traffic-flow")).toBe(true);
 
-    // Direct call, not through the automation transaction — bumps userRevision
+    // Direct call, not through the automation transaction: bumps userRevision
     // even though the visible value doesn't change.
     act(() => overlayState("traffic-flow").openPanel());
 

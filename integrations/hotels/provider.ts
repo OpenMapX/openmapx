@@ -6,7 +6,7 @@ import type { HotelQuery } from "./types.js";
 /**
  * A live hotel-rates provider. `searchOffer` does read-only price display.
  * Optional `prebook`/`book` (booking) methods can be added to the SAME object
- * later — the shape is fixed now so booking drops in without touching call sites.
+ * later: the shape is fixed now so booking drops in without touching call sites.
  */
 export interface HotelRatesProvider {
   readonly id: string;

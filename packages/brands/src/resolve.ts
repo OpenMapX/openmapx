@@ -57,7 +57,7 @@ function presentIn(entry: BrandEntry, country: string): boolean {
  * Deterministic and deliberately narrow: the normalized name must equal one of
  * an entry's `matchNames` and the entry must be catalogued with `opts.tagSet`.
  * With `opts.country`, only entries present there (or worldwide, or without
- * country data) count — a brand catalogued only elsewhere is not this one.
+ * country data) count: a brand catalogued only elsewhere is not this one.
  * Anything but exactly one survivor is no answer: a guessed brand is worse
  * than none.
  */
@@ -78,7 +78,7 @@ export function matchBrandName(
  * Finds the catalogued identity behind a POI's tags.
  *
  * QID keys are checked first and in precedence order; a QID is unambiguous
- * where a name is not. There is deliberately no name-based fallback here —
+ * where a name is not. There is deliberately no name-based fallback here:
  * matching "Star" by name across 26k brands produces confident wrong answers.
  */
 export function resolveBrandByTags(

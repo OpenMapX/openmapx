@@ -23,7 +23,7 @@ export interface MangroveTransport<TReview = unknown, TAggregate = unknown> {
   signer?: SignerTransport;
   /**
    * Fetch the server-side encrypted keypair envelope.
-   * Return `null` when the user has none yet (i.e. needs setup) — typically
+   * Return `null` when the user has none yet (i.e. needs setup), typically
    * mapped from a 204 No Content response.
    */
   getKeypairEnvelope(options?: { signal?: AbortSignal }): Promise<EnvelopeState | null>;

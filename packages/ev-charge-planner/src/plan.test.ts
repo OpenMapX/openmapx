@@ -23,7 +23,7 @@ const vehicle: EvVehicleSpec = {
 const NOW = Date.parse("2026-10-05T10:00:00+02:00");
 
 // straight flat east-west route: 7 pts at lat 50 spanning 2.7° lon ≈ 193 km
-// (NOT 300 km — cos(50°) shrinks longitude; energy uses the haversine geometry).
+// (NOT 300 km: cos(50°) shrinks longitude; energy uses the haversine geometry).
 function longRoute() {
   const pts: [number, number][] = Array.from({ length: 7 }, (_, i) => [i * 0.45, 50]);
   return {

@@ -89,7 +89,7 @@ describe("buildGeoJson", () => {
 
   it("uses the fallback image when the place's QID has not resolved to an image", () => {
     // Q1 is a real brand identity, but its logo either has none or failed to
-    // load — the caller only ever adds a QID's image id to brandImageIds once
+    // load: the caller only ever adds a QID's image id to brandImageIds once
     // `loadBrandMarkerImage` resolved `true` for it, so an unresolved QID here
     // must degrade to the fallback marker exactly like "no brand" does.
     const geojson = buildGeoJson(

@@ -2,7 +2,7 @@
   "id": "osrm",
   "name": "OSRM",
   "version": "1.0.0",
-  "description": "Open Source Routing Machine — region-only alternative to Valhalla (~4GB RAM per country).",
+  "description": "Open Source Routing Machine, a region-only alternative to Valhalla (~4GB RAM per country).",
   "license": "BSD-2-Clause",
   "quality": "built-in",
   "homepage": "https://project-osrm.org/",

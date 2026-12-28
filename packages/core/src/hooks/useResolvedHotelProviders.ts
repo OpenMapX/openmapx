@@ -7,7 +7,7 @@ interface HotelProvidersResponse {
   providers: HotelProviderInfo[];
 }
 
-/** Hotel-identity params for /resolve. Dates are intentionally NOT included —
+/** Hotel-identity params for /resolve. Dates are intentionally NOT included:
  *  the resolvable provider set is per-hotel, not per-stay, so the result caches
  *  across date changes. */
 export interface ResolveHotelParams {
@@ -39,6 +39,6 @@ export function useResolvedHotelProviders(params: ResolveHotelParams, enabled = 
       return apiClient.get<HotelProvidersResponse>(API_ENDPOINTS.hotelResolve, q, { signal });
     },
     enabled: enabled && Boolean(name),
-    staleTime: 60 * 60 * 1000, // 1 hour — resolvable set is stable per hotel
+    staleTime: 60 * 60 * 1000, // 1 hour: resolvable set is stable per hotel
   });
 }

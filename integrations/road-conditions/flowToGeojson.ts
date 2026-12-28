@@ -16,7 +16,7 @@ export interface RoadFlowFeatureCollection {
  * Serializes flow segments into the GeoJSON FeatureCollection the `/flow`
  * fallback route (and any non-tile consumer) uses. Unlike
  * `eventsToFeatureCollection`, optional fields are omitted rather than
- * nulled — the traffic-flow overlay's Martin vector tiles already treat a
+ * nulled: the traffic-flow overlay's Martin vector tiles already treat a
  * missing MVT attribute as "absent", so this mirrors that rather than
  * inventing a `null` convention the tile path doesn't have.
  */

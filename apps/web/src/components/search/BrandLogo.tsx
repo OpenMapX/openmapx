@@ -24,7 +24,7 @@ interface BrandLogoProps {
  * Roughly two thirds of catalogued brands have no Commons logo; icon-only uses
  * fall back to the ordinary preset icon, and heading uses show only the heading.
  * NSI-derived Commons filenames can go stale (renamed or deleted on Commons, or
- * a proxy 404), so a failed load also falls back — keyed on the failed URL
+ * a proxy 404), so a failed load also falls back: keyed on the failed URL
  * itself rather than a boolean, so switching to a different brand with a fresh
  * logo tries again instead of staying stuck on the fallback.
  */

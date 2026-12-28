@@ -33,12 +33,12 @@ describe("findNearestStation", () => {
   });
 
   it("returns null when nothing is within range (inland user)", () => {
-    // Denver, CO — far from any tide station
+    // Denver, CO: far from any tide station
     const nearest = findNearestStation(STATIONS, 39.7392, -104.9903, 50);
     expect(nearest).toBeNull();
   });
 
-  it("respects maxKm — a tight radius rejects a moderately-close station", () => {
+  it("respects maxKm: a tight radius rejects a moderately-close station", () => {
     const nearest = findNearestStation(STATIONS, 37.7749, -122.4194, 1);
     expect(nearest).toBeNull();
   });

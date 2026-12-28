@@ -8,9 +8,9 @@ export interface ResolveOptions {
   locale: string;
   /** Fallback locale used when `locale` is missing the key (typically "en"). */
   fallbackLocale: string;
-  /** Framework shared strings — always consulted for `shared.*` keys. */
+  /** Framework shared strings: always consulted for `shared.*` keys. */
   shared: LocaleStrings;
-  /** Per-integration strings — consulted first for non-`shared.*` keys. */
+  /** Per-integration strings: consulted first for non-`shared.*` keys. */
   integration: LocaleStrings | undefined;
 }
 
@@ -93,7 +93,7 @@ function format(
   values: Record<string, string | number> | undefined,
 ): string {
   if (!values) return template;
-  // ICU MessageFormat — same engine next-intl uses, so plural/select syntax
+  // ICU MessageFormat: same engine next-intl uses, so plural/select syntax
   // works identically between server-emitted templates and client-side strings.
   // A malformed template (unbalanced braces, bad plural syntax) throws on
   // construction; fall back to the raw template so a single bad catalog entry

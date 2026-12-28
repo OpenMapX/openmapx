@@ -52,7 +52,7 @@ function runSwiftTests(): void {
     throw new Error("the Swift policy tests require macOS with the Xcode toolchain");
   }
   for (const module of modulesWith("Package.swift")) {
-    console.log(`\n[native-tests] swift test — ${module}`);
+    console.log(`\n[native-tests] swift test: ${module}`);
     run("swift", ["test"], join(modulesRoot, module));
   }
 }
@@ -95,7 +95,7 @@ function runKotlinTests(): void {
     run("npx", ["--no-install", "expo", "prebuild", "-p", "android", "--no-install"], mobileRoot);
   }
   const modules = modulesWith("android/build.gradle");
-  console.log(`\n[native-tests] gradle — ${modules.join(", ")}`);
+  console.log(`\n[native-tests] gradle: ${modules.join(", ")}`);
   const androidSdk = resolveAndroidSdk();
   run(
     "./gradlew",

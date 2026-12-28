@@ -28,7 +28,7 @@ export interface SampleFieldOptions {
  * Batches run sequentially: MOTIS performs one timetable search per request and
  * reuses it for the whole batch, so concurrency would multiply that search
  * without improving throughput while adding load the journey planner competes
- * with. Failure is all-or-nothing — a field missing a failed batch's samples
+ * with. Failure is all-or-nothing: a field missing a failed batch's samples
  * would contour that region as unreachable, which is silently wrong rather than
  * visibly broken.
  */

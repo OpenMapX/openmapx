@@ -22,7 +22,7 @@
           "urlLabel": "Get Transitland API key",
           "steps": [
             "Go to the Transitland sign-up page and create (or sign in to) an Interline account.",
-            "Pick a plan — the free 'Transitland Explorer' plan or a paid plan — and press Order.",
+            "Pick a plan (the free 'Transitland Explorer' plan or a paid plan) and press Order.",
             "Sign in to your Interline account at any time to retrieve your API key.",
             "Paste the key into the Transitland API Key field. OpenMapX sends it in the apikey header."
           ],

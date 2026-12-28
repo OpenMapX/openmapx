@@ -789,7 +789,7 @@ describe("traffic-live conditions merge", () => {
           [20, [{ forward: true, level: 0, tile: 9999, index: 0 }]],
         ]),
       // Way 20's tile is absent from this tar, so `a:2` was requested but
-      // never written — the applied set must not claim it.
+      // never written: the applied set must not claim it.
       writeLiveTraffic: async () => ({
         written: 1,
         matched: 0,

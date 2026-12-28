@@ -90,7 +90,7 @@ export function HotelRateOptions({
     : [effNationality, ...NATIONALITIES];
   const regionNames = useMemo(() => new Intl.DisplayNames(locale, { type: "region" }), [locale]);
   // Intl.DisplayNames.of THROWS (not returns undefined) on a structurally
-  // invalid region subtag, so a bad code would crash render — fall back to the
+  // invalid region subtag, so a bad code would crash render: fall back to the
   // raw code instead.
   const regionLabel = (cc: string): string => {
     try {

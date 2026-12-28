@@ -31,7 +31,7 @@ const MAX_HEIGHT_FRACTION = 0.9;
  *
  * The header and menu are measured with a `ResizeObserver` and fed to the
  * shared sheet as pixel peek/max-height detents, rather than using its
- * `content-height` mode — that mode is mutually exclusive with the
+ * `content-height` mode: that mode is mutually exclusive with the
  * `nested-scroll` + `expand-to-scroll` mode this sheet (like every other one)
  * runs in. The measurement is seeded synchronously in a layout effect, so the
  * first paint already has the right numbers instead of momentarily collapsing
@@ -43,7 +43,7 @@ const MAX_HEIGHT_FRACTION = 0.9;
  * else visible below it) and right after the menu while expanded (matching the
  * generic sheet's convention of landing the inset once, after the content).
  * Moving it keeps `headerPx`/`menuPx` themselves invariant across `expanded`
- * toggling — the inset is composed into the detent lengths as a CSS `calc()`
+ * toggling: the inset is composed into the detent lengths as a CSS `calc()`
  * against `--omx-safe-bottom` instead, so there is nothing to re-measure or
  * resnap to when the swap happens.
  *
@@ -111,8 +111,8 @@ export function NavSwipeSheet({
     return () => ro.disconnect();
   }, [footerEl]);
 
-  // `headerPx` and `menuPx` are pure content measurements — no safe-area inset
-  // baked in — so this stays invariant across `expanded` toggling too.
+  // `headerPx` and `menuPx` are pure content measurements (no safe-area inset
+  // baked in) so this stays invariant across `expanded` toggling too.
   const peekPx = headerPx + footerPx;
   const cap = viewportH > 0 ? viewportH * MAX_HEIGHT_FRACTION : peekPx + menuPx;
   const expandedContentPx = Math.min(peekPx + menuPx, cap);

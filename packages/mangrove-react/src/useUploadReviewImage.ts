@@ -10,7 +10,7 @@ const PASSTHROUGH_MIME: readonly string[] = ["image/jpeg", "image/png", "image/w
 /**
  * Strip EXIF/XMP/IPTC metadata (and any other ancillary chunks) by re-encoding
  * the image through a Canvas. Browsers bundled canvas encoders only emit the
- * pixel data and baseline header — metadata is discarded as a side effect.
+ * pixel data and baseline header: metadata is discarded as a side effect.
  *
  * `createImageBitmap(..., { imageOrientation: "from-image" })` applies any
  * EXIF Orientation flag to the pixels before we drop the tag, so the uploaded

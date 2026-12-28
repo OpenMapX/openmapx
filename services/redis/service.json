@@ -2,7 +2,7 @@
   "id": "redis",
   "name": "Valkey (Redis-compatible)",
   "version": "1.0.0",
-  "description": "Valkey — cached results and cache invalidation.",
+  "description": "Valkey stores cached results and handles cache invalidation.",
   "license": "BSD-3-Clause",
   "quality": "built-in",
   "homepage": "https://valkey.io/",

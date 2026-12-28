@@ -119,7 +119,7 @@ export async function loadGenerationConfigSnapshot(): Promise<GenerationConfigSn
  * Env vars are always strings, but `configSchema` keys can be typed (integer,
  * number, boolean, array). Coerce the raw string to the declared type so
  * numeric/boolean knobs set via `INTEGRATION_<ID>_<KEY>` reach integrations as
- * the right type — otherwise consumers that type-check (e.g. `typeof === "number"`)
+ * the right type, otherwise consumers that type-check (e.g. `typeof === "number"`)
  * silently drop the override and fall back to defaults. Unknown/`string` types
  * pass through unchanged; values that can't be coerced fall back to the raw string.
  */
@@ -142,7 +142,7 @@ export function coerceEnvValue(raw: string, type: string | undefined): unknown {
         try {
           return JSON.parse(t);
         } catch {
-          // not JSON — fall back to comma-separated parsing
+          // not JSON: fall back to comma-separated parsing
         }
       }
       return t
@@ -161,7 +161,7 @@ export function coerceEnvValue(raw: string, type: string | undefined): unknown {
  * compose file) injects an empty string when a var is unset, rather than
  * leaving it undefined. Without this check, that empty string would win the
  * env layer's "highest priority" and blank out a lower-priority vault or
- * database value instead of leaving it alone — matching how
+ * database value instead of leaving it alone, matching how
  * `apps/api/src/routes/admin.ts` already treats an empty env var as absent
  * when computing credential-source status.
  */
@@ -310,7 +310,7 @@ export async function resolveConfigWithSources(
     }
   }
 
-  // Env layer — highest priority. Pattern: `INTEGRATION_<ID>_<KEY>` via the
+  // Env layer: highest priority. Pattern: `INTEGRATION_<ID>_<KEY>` via the
   // shared `integrationEnvVarName` helper, which splits the lowerCamel key's
   // words (`apiKey` → `INTEGRATION_<ID>_API_KEY`).
   for (const key of knownKeys) {

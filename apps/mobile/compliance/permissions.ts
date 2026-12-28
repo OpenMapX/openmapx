@@ -1,8 +1,8 @@
 /**
  * The exact protected capabilities this app is allowed to ship.
  *
- * Stated positively — the complete permitted set, not a list of things to avoid
- * — because an allowlist fails closed and a denylist fails open. A dependency
+ * Stated positively (the complete permitted set, not a list of things to avoid)
+ * because an allowlist fails closed and a denylist fails open. A dependency
  * that starts declaring a permission nobody asked for shows up as an *extra*
  * against this set, whereas a denylist only catches the ones somebody thought
  * to write down.
@@ -49,7 +49,7 @@ export const IOS_BACKGROUND_MODES: PermissionEntry[] = [
     id: "location",
     practiceId: "background-location-active-navigation",
     reason:
-      "The only background mode. `audio` stays undeclared unless volunteer-beta evidence proves spoken guidance needs it — declaring a mode the app does not demonstrably require is a review finding.",
+      "The only background mode. `audio` stays undeclared unless volunteer-beta evidence proves spoken guidance needs it. Declaring a mode the app does not demonstrably require is a review finding.",
   },
 ];
 
@@ -201,7 +201,7 @@ export interface SurfaceViolation {
  *
  * `unexpected` and `forbidden` both mean "this must not ship". They are
  * distinguished because a forbidden entry has a written reason worth printing,
- * while an unexpected one is something nobody has considered at all — which is
+ * while an unexpected one is something nobody has considered at all, which is
  * arguably the more alarming of the two.
  */
 export function diffPermissionSurface(observed: Partial<PermissionSurface>): SurfaceViolation[] {
@@ -231,7 +231,7 @@ export function diffPermissionSurface(observed: Partial<PermissionSurface>): Sur
         platform,
         kind: "missing",
         id,
-        reason: `${label} is required and absent — the app would ask for nothing and guide nobody`,
+        reason: `${label} is required and absent. The app would ask for nothing and guide nobody`,
       });
     }
   };

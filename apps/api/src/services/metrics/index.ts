@@ -30,7 +30,7 @@ import { processLogger } from "../../process-logger";
  *
  * The exporter is the Prometheus text format, served at `/api/internal/metrics`
  * by Fastify. The endpoint is intended to be reachable only from inside the
- * Docker network — Prometheus scrapes are aggregate counters and contain no
+ * Docker network: Prometheus scrapes are aggregate counters and contain no
  * PII, but a publicly accessible `/metrics` endpoint still leaks operational
  * detail (provider catalogue, request volume) so we keep it internal-only.
  *
@@ -43,7 +43,7 @@ const METER_NAME = "openmapx-transit";
 /**
  * MetricReader subclass that exposes the collected snapshot on demand. The
  * stock PrometheusExporter spins up its own HTTP server, which conflicts with
- * Fastify's port + auth model — we want to serve `/metrics` on the same port
+ * Fastify's port + auth model: we want to serve `/metrics` on the same port
  * as the rest of the API so it inherits the existing helmet/cors stack.
  */
 class CollectableMetricReader extends MetricReader {
@@ -277,7 +277,7 @@ export function initMetrics(): MetricsHandle {
   async function renderPrometheus(): Promise<string> {
     const collected = await reader.snapshot();
     if (collected.errors.length > 0) {
-      // Surface but do not throw — partial collection is fine for scraping.
+      // Surface but do not throw: partial collection is fine for scraping.
       processLogger.warn(
         { component: "metrics", errors: collected.errors },
         "Some metrics could not be collected",
@@ -345,8 +345,8 @@ export function initMetrics(): MetricsHandle {
 
 /**
  * Access the metrics handle, initialising on first call. Code paths that
- * want to bump counters should call this rather than `initMetrics()` directly
- * — it makes the lazy-init pattern explicit at the call site.
+ * want to bump counters should call this rather than `initMetrics()` directly:
+ * it makes the lazy-init pattern explicit at the call site.
  */
 export function getMetrics(): MetricsHandle {
   return singleton ?? initMetrics();
@@ -584,7 +584,7 @@ export type OsmContributionMetricOutcome =
 
 /**
  * Record one completed contribution operation. The signature accepts only the
- * two enums and a duration — there is no arbitrary label map to widen.
+ * two enums and a duration: there is no arbitrary label map to widen.
  */
 export function recordOsmContributionOperation(
   operation: OsmContributionMetricOperation,

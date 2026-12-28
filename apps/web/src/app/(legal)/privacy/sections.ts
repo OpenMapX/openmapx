@@ -4,7 +4,7 @@ import type { LegalSection } from "@/components/legal/LegalPageShell";
 /**
  * Single source of truth for the Privacy Policy's sections. Both the rendered
  * `<Section>` headings (content.*.tsx) and the sidebar nav (page.tsx) derive
- * their titles/anchors from here, so they can never drift out of sync — the
+ * their titles/anchors from here, so they can never drift out of sync: the
  * anchor slug is computed from the same string on both sides.
  */
 type Loc = "en" | "de";
@@ -90,7 +90,7 @@ const TITLES: Record<Loc, Record<SectionKey, { title: string; label: string }>> 
   },
 };
 
-/** Section titles for a locale, keyed — for the content to render headings. */
+/** Section titles for a locale, keyed: for the content to render headings. */
 export function privacyTitles(loc: Loc): Record<SectionKey, string> {
   return Object.fromEntries(KEYS.map((k) => [k, TITLES[loc][k].title])) as Record<
     SectionKey,

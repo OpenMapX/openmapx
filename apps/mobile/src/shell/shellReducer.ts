@@ -6,7 +6,7 @@ import type { ShellState } from "./ShellState";
  * Two orderings matter, and both are easy to get wrong by accident:
  *
  *  - **A running session outranks a page failure.** If guidance is active and
- *    the page cannot load, the user must be told that guidance continues — not
+ *    the page cannot load, the user must be told that guidance continues, not
  *    shown a generic "could not load" screen that implies everything stopped.
  *  - **A load succeeding does not clear a session problem.** Permission loss and
  *    a quarantined session survive a reload, because reloading the page does not

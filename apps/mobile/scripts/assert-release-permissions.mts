@@ -5,7 +5,7 @@
  * The app config states what the app should request; this reads what it actually
  * requests, after every config plugin and every transitive dependency has had
  * its say. Those are different things, and the gap between them is where an
- * unwanted permission arrives — a library adds `CAMERA` to its manifest,
+ * unwanted permission arrives: a library adds `CAMERA` to its manifest,
  * the merge pulls it in, and nothing in the committed source mentions it.
  *
  * Run after `expo prebuild`:
@@ -145,7 +145,7 @@ if (violations.length > 0 || extraChecks.length > 0) {
   fail([
     ...violations.map(
       (violation) =>
-        `${violation.platform} ${violation.kind}: ${violation.id} — ${violation.reason}`,
+        `${violation.platform} ${violation.kind}: ${violation.id}: ${violation.reason}`,
     ),
     ...extraChecks,
   ]);

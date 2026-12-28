@@ -6,7 +6,7 @@ import { checkManifestSandbox, deriveGrants } from "../services/sandbox-policy";
 import type { LoadedService, ServiceManifest } from "../services/types";
 
 /**
- * Gate A — community containment (Tracks 1–3).
+ * Gate A: community containment (Tracks 1–3).
  *
  * One manifest attempts every capability the community boundary forbids at
  * once: a platform-origin proxy route, a host bind mount, Compose
@@ -37,7 +37,7 @@ function communityManifest(overrides: Partial<ServiceManifest> = {}): ServiceMan
   } as ServiceManifest;
 }
 
-describe("Gate A — community containment", () => {
+describe("Gate A: community containment", () => {
   it("refuses a manifest that attempts every forbidden capability at once", () => {
     const hostile = communityManifest({
       exposure: { proxy: { enabled: true, pathPrefix: "/weather" } },
@@ -178,7 +178,7 @@ describe("Gate A — community containment", () => {
   });
 
   it("still permits the same capabilities for an audited first-party manifest", () => {
-    // The boundary keys on provenance, not on a self-declared label — otherwise
+    // The boundary keys on provenance, not on a self-declared label, otherwise
     // a community manifest could claim its way across it.
     const firstParty = communityManifest({
       quality: "built-in",
@@ -210,7 +210,7 @@ describe("Gate A — community containment", () => {
     expect(rendered).not.toMatch(/traefik\./);
 
     // Interpolation is neutralized by doubling the dollar sign, which Compose
-    // renders as a literal. What must not appear is a RESOLVABLE reference —
+    // renders as a literal. What must not appear is a RESOLVABLE reference:
     // a `$` that is not itself escaped by another `$`.
     expect(rendered).not.toMatch(/(?<!\$)\$\{REDIS_PASSWORD\}/);
     expect(rendered).not.toMatch(/(?<!\$)\$REDIS_PASSWORD\b/);

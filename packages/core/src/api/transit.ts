@@ -18,7 +18,7 @@ import { API_ENDPOINTS, transitPath } from "./endpoints";
  *
  * The React hooks in `hooks/transit` are thin wrappers over these, so the
  * headless mobile coordinator can plan, refresh and fetch journeys with its own
- * `credentials: "omit"` client without a React runtime — and without the two
+ * `credentials: "omit"` client without a React runtime, and without the two
  * paths drifting into different query parameters.
  */
 
@@ -255,7 +255,7 @@ export interface TransitStopAreaRequest {
 }
 
 /**
- * Fetches the physical shape of a stop — its platform and stop place — or null
+ * Fetches the physical shape of a stop (its platform and stop place) or null
  * when nothing better than a circle around its point is known. The position,
  * name, platform and mode travel along because they are what a stop is matched
  * by when its id says nothing about the map.

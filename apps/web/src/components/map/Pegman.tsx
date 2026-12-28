@@ -16,8 +16,8 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { MAP_TOUCH_SIZE } from "./controlPlacement";
 
-const SEARCH_BUF = 20; // feature query buffer (px) — logic only
-const CIRCLE_R = 10; // visual indicator radius — smaller than the boy
+const SEARCH_BUF = 20; // feature query buffer (px): logic only
+const CIRCLE_R = 10; // visual indicator radius: smaller than the boy
 const GHOST_SIZE = 38; // px rendered height of the ghost icon
 // Boy icon feet land at y=20 in a 24-unit viewBox
 const PIN_TIP_OFFSET = GHOST_SIZE * (20 / 24);
@@ -191,7 +191,7 @@ export function Pegman() {
             }}
           />
 
-          {/* Ghost icon — pin tip precisely at cursor */}
+          {/* Ghost icon: pin tip precisely at cursor */}
           <Box
             sx={{
               position: "fixed",

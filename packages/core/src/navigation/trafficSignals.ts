@@ -97,7 +97,7 @@ export interface GeometryWindow {
  * and `maxMeters` along-route metres, starting at `startIndex`. Always retain
  * two points to advance even if one sparse segment exceeds the distance budget.
  * Windows overlap by one point so a signal on a cut isn't dropped. `endMeters`
- * is the cumulative distance from the route start to the window's last point —
+ * is the cumulative distance from the route start to the window's last point:
  * the hook fetches the next window once the driver nears it. Pass `cum` (a
  * pre-computed `cumulativeDistances(geometry)`) to avoid the O(N) recompute on
  * repeated window advances.

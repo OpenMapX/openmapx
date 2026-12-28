@@ -190,7 +190,7 @@ describe("narrowed render preserves the vault-secret record", () => {
     expect(composeYaml).toContain(
       "./.generated-secrets/openconditions-ingest/SE_TRAFIKVERKET_API_KEY",
     );
-    // The excluded service itself is NOT rendered — only its secret record.
+    // The excluded service itself is NOT rendered, only its secret record.
     expect(composeYaml).not.toContain("openconditions-ingest:\n");
   });
 });

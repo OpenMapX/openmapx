@@ -5,8 +5,8 @@ import { gzipSync } from "node:zlib";
 // Platform `tar` dialects disagree about the flags that make output
 // reproducible (`--mtime`, `--owner`, `--group` are GNU-only; bsdtar rejects
 // them), so the artifact packager builds the archive itself. Every header field
-// that would otherwise vary by machine — owner, group, mode, mtime, and entry
-// order — is fixed here, which is what makes two builds of the same source
+// that would otherwise vary by machine (owner, group, mode, mtime, and entry
+// order) is fixed here, which is what makes two builds of the same source
 // produce byte-identical bytes.
 
 const BLOCK = 512;

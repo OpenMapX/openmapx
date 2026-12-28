@@ -251,7 +251,7 @@ describe("stripTransitSecretsForSnapshot", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // The package itself keeps it — native is its exclusive consumer.
+    // The package itself keeps it: native is its exclusive consumer.
     expect(JSON.stringify(result.startPackage)).toContain(TOKEN);
     expect(JSON.stringify(stripTransitSecretsForSnapshot(result.startPackage))).not.toContain(
       TOKEN,

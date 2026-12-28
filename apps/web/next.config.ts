@@ -12,7 +12,7 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * The native shell reports it back in the handshake, so a shell and a page that
  * disagree about the protocol can be told apart from a shell and a page that
  * merely disagree about a feature. It is therefore fixed when the bundle is
- * built and inlined into it — a value read from the server at runtime would
+ * built and inlined into it: a value read from the server at runtime would
  * change under a page that had not changed, which is the opposite of useful.
  */
 function resolveBuildId(): string {
@@ -35,7 +35,7 @@ function resolveBuildId(): string {
 //
 // Content-Security-Policy is deliberately absent: it carries a per-request nonce
 // and is set in `src/proxy.ts`. A static copy here would be a second policy, and
-// browsers enforce both — so the two disagreeing produces failures that are very
+// browsers enforce both, so the two disagreeing produces failures that are very
 // hard to attribute back to either.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },

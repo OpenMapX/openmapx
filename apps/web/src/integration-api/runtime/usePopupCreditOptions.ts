@@ -7,8 +7,8 @@ import { useAttributionLabels } from "@/lib/attributionLabels";
 import { useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 
 /**
- * The viewer's wording for popup credits — the change notice, the credits
- * disclosure and source links — and the logos they resolve, as panel credit
+ * The viewer's wording for popup credits (the change notice, the credits
+ * disclosure and source links) and the logos they resolve, as panel credit
  * strips use them. Keep the result in a ref for popups built in imperative
  * map handlers.
  */

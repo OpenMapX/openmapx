@@ -17,7 +17,7 @@ describe("fatal process policy", () => {
 
     handler(failure);
 
-    expect(fatal).toHaveBeenCalledWith({ err: failure }, "Fatal uncaught error — exiting");
+    expect(fatal).toHaveBeenCalledWith({ err: failure }, "Fatal uncaught error, exiting");
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 });

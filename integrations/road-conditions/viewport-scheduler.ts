@@ -3,14 +3,14 @@
  * MapLibre `moveend` stream. Plain camera panning fires `moveend` once per
  * gesture, but a followed navigation camera fires it once per animation frame
  * (up to ~60/s) for the whole duration of a drive. A naive "debounce that
- * resets on every event" scheduler never settles under that load — the
- * refetch it is meant to eventually run simply never happens — and even when
+ * resets on every event" scheduler never settles under that load (the
+ * refetch it is meant to eventually run simply never happens) and even when
  * it does fire it churns a `clearTimeout`/`setTimeout` pair on the hot path.
  *
  * This module separates the `moveend` handler (which must stay a flag flip)
  * from the actual "should we refetch" decision (a coalesced evaluation that
  * runs no more than once per `evalThrottleMs`, and reads the viewport itself
- * exactly once per run — never a value captured earlier).
+ * exactly once per run, never a value captured earlier).
  */
 
 export interface ViewportBox {
@@ -22,7 +22,7 @@ export interface ViewportBox {
 
 export interface ViewportFetchSchedulerOptions {
   /**
-   * How long fetched data may go without a refresh even with zero movement —
+   * How long fetched data may go without a refresh even with zero movement:
    * the caller's provider-freshness contract, not a UI debounce.
    */
   freshnessDeadlineMs: number;
@@ -45,7 +45,7 @@ export interface ViewportFetchSchedulerOptions {
    * `setTimeout` returns a `number`) and Node (where `@types/node` overloads
    * the same global to return a `Timeout`). `apps/api`'s tsconfig sees both
    * declarations at once, which makes `ReturnType<typeof setTimeout>` resolve
-   * to an unstable union — pinning the handle type to `unknown` here sidesteps
+   * to an unstable union: pinning the handle type to `unknown` here sidesteps
    * that instead of fighting it.
    */
   setTimeout?: (handler: () => void, delayMs: number) => unknown;
@@ -55,7 +55,7 @@ export interface ViewportFetchSchedulerOptions {
 export interface ViewportFetchScheduler {
   /**
    * The `moveend` hot path. In the common case (an evaluation is already
-   * pending) this is a single comparison — no timer churn, no `getBounds()`,
+   * pending) this is a single comparison: no timer churn, no `getBounds()`,
    * no state update, no request.
    */
   markDirty: () => void;
@@ -63,14 +63,14 @@ export interface ViewportFetchScheduler {
    * Tell the scheduler a fetch was just initiated for `viewport`, so future
    * evaluations compare against it and the next freshness deadline is armed
    * from `at` (default: now). Callers should call this for every fetch they
-   * initiate, not only ones the scheduler itself asked for via `onDue` — an
+   * initiate, not only ones the scheduler itself asked for via `onDue`: an
    * immediate fetch on mount or a filter change establishes the baseline the
    * same way a scheduled one does.
    */
   recordFetch: (viewport: ViewportBox, at?: number) => void;
   /**
    * Shorten the current freshness timer to an ABSOLUTE deadline in epoch
-   * milliseconds — unlike `freshnessDeadlineMs`, which is a duration. The
+   * milliseconds, unlike `freshnessDeadlineMs`, which is a duration. The
    * producer states when its evaluation stops being current, so the caller
    * passes that instant through rather than converting it into a policy of its
    * own. A deadline at or before now arms an immediate evaluation; a deadline
@@ -92,7 +92,7 @@ const DEFAULT_EVAL_THROTTLE_MS = 5000;
 
 /**
  * Whether `current` sits fully inside `reference` padded by `paddingFactor`
- * of `reference`'s own width/height on every side. Plain lng/lat comparison —
+ * of `reference`'s own width/height on every side. Plain lng/lat comparison:
  * matches the rest of this integration, which does not special-case the
  * antimeridian for viewport bboxes either.
  */

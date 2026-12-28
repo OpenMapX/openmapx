@@ -4,7 +4,7 @@ import { hashKey, round } from "./closure-exclusions.js";
 import type { LandmarkPoint } from "./landmarks-query.js";
 
 /**
- * `POST /navigation/landmarks` — fuel stations, places of worship, pharmacies,
+ * `POST /navigation/landmarks`: fuel stations, places of worship, pharmacies,
  * supermarkets and branded fast food near manoeuvre points, for voice prompts
  * such as "At the Aral petrol station, turn left". All uncached points of a
  * request share one Overpass query; each point's answer is cached for a week.

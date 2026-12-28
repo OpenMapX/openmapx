@@ -1,7 +1,7 @@
 /**
  * Unit tests for env-value coercion. Env vars are always strings, so numeric,
  * boolean and array configSchema keys set via `INTEGRATION_<ID>_<KEY>` must be
- * coerced to their declared type — otherwise consumers that type-check (e.g.
+ * coerced to their declared type, otherwise consumers that type-check (e.g.
  * `typeof === "number"`) silently drop the override.
  */
 

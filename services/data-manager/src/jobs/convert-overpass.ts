@@ -116,7 +116,7 @@ export async function convertPbfToBz2ForRegion(
   const osmEntries = opts.store.getAll().filter((d) => d.type === "osm-pbf");
   let [picked] = osmEntries;
   if (!picked) {
-    throw new Error("no osm-pbf downloads found — run `openmapx data download osm <region>` first");
+    throw new Error("no osm-pbf downloads found. Run `openmapx data download osm <region>` first");
   }
 
   if (opts.region) {
@@ -132,7 +132,7 @@ export async function convertPbfToBz2ForRegion(
     throw new Error(
       `multiple osm-pbf downloads are registered (${osmEntries
         .map((d) => d.region ?? d.id)
-        .join(", ")}) — pass \`region\` to disambiguate which one to convert for Overpass`,
+        .join(", ")}). Pass \`region\` to disambiguate which one to convert for Overpass`,
     );
   }
 

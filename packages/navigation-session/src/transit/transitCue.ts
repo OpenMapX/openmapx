@@ -61,7 +61,7 @@ export function boundedName(value: unknown, limit = MAX_NAME_LENGTH): string | n
 
   // A codepoint filter rather than a regular expression: what counts as a
   // control character is the point of this function, and spelling it out is
-  // clearer than an escape range — and keeps literal control bytes out of the
+  // clearer than an escape range, and keeps literal control bytes out of the
   // source file.
   let cleaned = "";
   for (const character of value) {

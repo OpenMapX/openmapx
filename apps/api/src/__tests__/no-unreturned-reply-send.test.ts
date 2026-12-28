@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  *
  * Fastify route handlers MUST `return reply` after sending (see
  * [[project-fastify-return-reply-contract]]). A bare `reply.send(...)` /
- * `reply.status(x).send(...)` at statement position — i.e. NOT returned — leaves
+ * `reply.status(x).send(...)` at statement position (i.e. NOT returned) leaves
  * the handler resolving to `undefined`, which races a second send if any
  * preSerialization hook ever yields to the event loop. A unit test against one
  * route can't catch a new offender; this AST scan of the whole route surface
@@ -89,7 +89,7 @@ describe("no unreturned reply.send() in the route surface", () => {
     );
     expect(
       offenders,
-      `Unreturned reply.send() — these race a second send (ERR_HTTP_HEADERS_SENT) if a ` +
+      `Unreturned reply.send(): these race a second send (ERR_HTTP_HEADERS_SENT) if a ` +
         `preSerialization hook ever awaits. Use \`return reply.send(...)\`:\n${offenders.join("\n")}`,
     ).toEqual([]);
   });

@@ -46,7 +46,7 @@ interface StoredSavedMirror extends SavedMirror {
 }
 
 interface SavedMirror {
-  /** Owner of the mirror — so one user's saved data is never seeded for another. */
+  /** Owner of the mirror, so one user's saved data is never seeded for another. */
   userId?: string;
   lists?: SavedList[];
   labels?: LabeledPlace[];

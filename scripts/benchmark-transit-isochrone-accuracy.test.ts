@@ -136,8 +136,8 @@ describe("stratifiedSamplePoints", () => {
 /**
  * The same invariant the live benchmark gates on, exercised without MOTIS.
  *
- * It runs the whole pipeline — lattice, marching squares, ring assembly,
- * winding and holes, point-in-polygon — against the field the contour was
+ * It runs the whole pipeline (lattice, marching squares, ring assembly,
+ * winding and holes, point-in-polygon) against the field the contour was
  * derived from. A systematic error such as inverted inside/outside, a reversed
  * ring, or a hole classified as an exterior would surface here rather than
  * waiting for a deployment with real data.

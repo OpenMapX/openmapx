@@ -26,7 +26,7 @@ import { mergeFreshness } from "./result-merge.js";
  * delta wins.
  *
  * Departures that already carry realtime fields (`expectedAt`,
- * `delaySeconds`, or `canceled`) are skipped — typically because the base
+ * `delaySeconds`, or `canceled`) are skipped, typically because the base
  * provider is itself MOTIS, which already merges GTFS-RT into its
  * `stoptimes` response. Skipping them avoids a redundant round-trip.
  */
@@ -37,7 +37,7 @@ export interface EnrichDeparturesOptions {
    * bbox-scoped providers are skipped.
    */
   bbox?: BBox;
-  /** The stop the departures belong to — forwarded to `getTripUpdate`. */
+  /** The stop the departures belong to: forwarded to `getTripUpdate`. */
   stopId: string;
   board?: "departure" | "arrival";
 }

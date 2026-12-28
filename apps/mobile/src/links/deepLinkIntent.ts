@@ -3,7 +3,7 @@
  *
  * A deep link arrives from outside the app: another app, a browser, a
  * notification, a QR code. It is therefore treated as hostile input with one
- * narrow job — naming a place on the map the user already has, or asking to see
+ * narrow job: naming a place on the map the user already has, or asking to see
  * the trip already running.
  *
  * The single rule that everything else follows from: **a link can never select a
@@ -78,7 +78,7 @@ export function parseDeepLinkIntent(
 }
 
 /**
- * `openmapx://…` — the app's own scheme.
+ * `openmapx://…`: the app's own scheme.
  *
  * Any app on the device can send one of these, so the accepted vocabulary is
  * exactly two shapes and the host is not allowed to name anything.
@@ -94,7 +94,7 @@ function parseSchemeLink(url: URL): DeepLinkIntent | null {
 }
 
 /**
- * `https://openmapx.com/…` — a verified App Link or Universal Link.
+ * `https://openmapx.com/…`: a verified App Link or Universal Link.
  *
  * The OS has already checked the association, but this checks the origin again:
  * the same parser also runs on links that arrived through other routes, and an
@@ -107,8 +107,8 @@ function parseHttpsLink(url: URL, config: DeepLinkConfig): DeepLinkIntent | null
   } catch {
     return null;
   }
-  // Compared as a whole origin, so a matching host on a different port — or a
-  // host that only matches after some encoding is undone — is not a match.
+  // Compared as a whole origin, so a matching host on a different port (or a
+  // host that only matches after some encoding is undone) is not a match.
   if (url.origin !== selected.origin) return null;
 
   const path = normalisePath(url.pathname);

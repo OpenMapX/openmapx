@@ -34,7 +34,7 @@ afterEach(() => {
   }
 });
 
-// parseConfigInputs — pure unit tests
+// parseConfigInputs: pure unit tests
 
 // The real MOTIS config.yml format (as produced by generate-motis-config.py):
 //
@@ -49,7 +49,7 @@ afterEach(() => {
 //   osm: germany.osm.pbf
 //
 // `path:` is indented under a dataset key; `osm:` is at top level.
-// The regex is `^\s*path:\s*["']?([^"'\s]+)["']?\s*$` — it matches any
+// The regex is `^\s*path:\s*["']?([^"'\s]+)["']?\s*$`. It matches any
 // line where `path:` is preceded only by whitespace (no `- ` prefix).
 
 describe("parseConfigInputs", () => {

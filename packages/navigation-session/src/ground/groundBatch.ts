@@ -35,7 +35,7 @@ import { routeLine } from "./routeLine";
  *
  * The operating system delivers fixes in clumps, sometimes long after they were
  * taken. Processing each one and committing each one would multiply writes,
- * multiply snapshots, and — worst — speak a queue of maneuvers the user has
+ * multiply snapshots, and (worst) speak a queue of maneuvers the user has
  * already driven past. So every fix runs through the engine, all of the engine's
  * state changes are kept, and only the *effects* are filtered by whether they
  * still describe the present.

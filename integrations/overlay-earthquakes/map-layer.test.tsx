@@ -36,7 +36,7 @@ const FEATURE_PROPERTIES = {
 describe("buildEarthquakePopupHtml", () => {
   it("labels the tsunami flag as an oceanic region, not a warning", () => {
     const html = popupIn("en", FEATURE_PROPERTIES);
-    expect(html).toContain("Oceanic region — tsunami possible");
+    expect(html).toContain("Tsunami possible in this ocean region");
     expect(html).not.toContain("advisory");
   });
 
@@ -49,7 +49,7 @@ describe("buildEarthquakePopupHtml", () => {
 
   it("has the German labels", () => {
     const html = popupIn("de", FEATURE_PROPERTIES);
-    expect(html).toContain("Ozeanregion — Tsunami möglich");
+    expect(html).toContain("Tsunami im Meeresgebiet möglich");
     expect(html).toContain("Ereignisseite");
     expect(html).toContain("M 7,1");
     expect(html).toContain("Groß");

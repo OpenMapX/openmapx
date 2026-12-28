@@ -30,7 +30,7 @@ export const FLOW_LOS_COLORS: Readonly<Record<string, string>> = {
 
 export const FLOW_FALLBACK_COLOR = TRAFFIC_BAND_COLORS.freeFlow;
 
-/** The ramp evaluated in plain JS — for tests, legends and any non-MapLibre consumer. */
+/** The ramp evaluated in plain JS: for tests, legends and any non-MapLibre consumer. */
 export function flowColorFor(los: string, speedRatio?: number | null): string {
   if (los === "blocked" || speedRatio == null || !Number.isFinite(speedRatio)) {
     return FLOW_LOS_COLORS[los] ?? FLOW_FALLBACK_COLOR;
