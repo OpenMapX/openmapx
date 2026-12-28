@@ -61,6 +61,17 @@ function localeKey(locale: string | undefined): string {
   return locale === undefined ? "\0" : `l:${locale}`;
 }
 
+/**
+ * The instant and zone to format `d` with: without a `timeZone`, the device's
+ * wall clock written as UTC. A formatter created without a zone keeps the one
+ * the device had then, so a cached one would not follow the device abroad.
+ */
+function zoned(d: Date, timeZone: string | undefined): [at: number, timeZone: string] {
+  if (timeZone) return [d.getTime(), timeZone];
+  const wallClock = new Date(Date.UTC(0, 0, 1, d.getHours(), d.getMinutes(), d.getSeconds()));
+  return [wallClock.setUTCFullYear(d.getFullYear(), d.getMonth(), d.getDate()), "UTC"];
+}
+
 /** Whether times show AM/PM: the user's time-format setting, else the locale's own convention. */
 export function usesTwelveHourClock(locale?: string, timeFormat: TimeFormat = "auto"): boolean {
   if (timeFormat !== "auto") return timeFormat === "12h";
@@ -82,7 +93,8 @@ export function formatClockTime(
   const d = toDate(value);
   if (!d) return "";
   const hour12 = usesTwelveHourClock(locale, timeFormat);
-  const key = `${localeKey(locale)}\0${hour12 ? "1" : "0"}\0${seconds ? "1" : "0"}\0${timeZone || ""}`;
+  const [at, zone] = zoned(d, timeZone);
+  const key = `${localeKey(locale)}\0${hour12 ? "1" : "0"}\0${seconds ? "1" : "0"}\0${zone}`;
   let formatter = clockTimeFormatters.get(Intl.DateTimeFormat, key);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat(locale, {
@@ -90,11 +102,11 @@ export function formatClockTime(
       minute: "2-digit",
       hour12,
       ...(seconds ? { second: "2-digit" } : {}),
-      ...(timeZone ? { timeZone } : {}),
+      timeZone: zone,
     });
     clockTimeFormatters.set(Intl.DateTimeFormat, key, formatter);
   }
-  return formatter.format(d);
+  return formatter.format(at);
 }
 
 /** Extract zero-padded year/month/day parts in the given zone (locale-independent). */
@@ -102,18 +114,18 @@ function numericDateParts(
   d: Date,
   timeZone?: string,
 ): { year: string; month: string; day: string } {
-  const key = timeZone || "";
-  let formatter = numericDateFormatters.get(Intl.DateTimeFormat, key);
+  const [at, zone] = zoned(d, timeZone);
+  let formatter = numericDateFormatters.get(Intl.DateTimeFormat, zone);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat("en-US", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-      ...(timeZone ? { timeZone } : {}),
+      timeZone: zone,
     });
-    numericDateFormatters.set(Intl.DateTimeFormat, key, formatter);
+    numericDateFormatters.set(Intl.DateTimeFormat, zone, formatter);
   }
-  const parts = formatter.formatToParts(d);
+  const parts = formatter.formatToParts(at);
   let year = "";
   let month = "";
   let day = "";
@@ -133,18 +145,19 @@ export function formatCalendarDate(
   const d = toDate(value);
   if (!d) return "";
   if (dateFormat === "auto") {
-    const key = `${localeKey(locale)}\0${timeZone || ""}`;
+    const [at, zone] = zoned(d, timeZone);
+    const key = `${localeKey(locale)}\0${zone}`;
     let formatter = autoDateFormatters.get(Intl.DateTimeFormat, key);
     if (formatter === undefined) {
       formatter = new Intl.DateTimeFormat(locale ?? [], {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
-        ...(timeZone ? { timeZone } : {}),
+        timeZone: zone,
       });
       autoDateFormatters.set(Intl.DateTimeFormat, key, formatter);
     }
-    return formatter.format(d);
+    return formatter.format(at);
   }
   const { year, month, day } = numericDateParts(d, timeZone);
   switch (dateFormat) {
