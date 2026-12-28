@@ -75,6 +75,54 @@ describe("maneuverArrowLine", () => {
       null,
     );
   });
+
+  it("matches linear vertex scanning across duplicate vertices and exact boundaries", () => {
+    const route: LngLat[] = [];
+    for (let i = 0; i < 300; i++) {
+      const lng = i * 0.0001;
+      const lat = Math.sin(i * 0.07) * 0.0003;
+      route.push([lng, lat]);
+      if (i % 15 === 0) route.push([lng, lat]);
+    }
+    const routeCum = cumulativeDistances(route);
+    const total = distanceAtVertex(routeCum, routeCum.length - 1);
+
+    const referenceSlice = (fromMeters: number, toMeters: number): LngLat[] => {
+      const start = positionAt(route, routeCum, fromMeters).point;
+      const pts: LngLat[] = [start];
+      for (const [i, vertex] of route.entries()) {
+        if (i === 0) continue;
+        if (i === route.length - 1) break;
+        const along = distanceAtVertex(routeCum, i);
+        if (along <= fromMeters) continue;
+        if (along >= toMeters) break;
+        pts.push(vertex);
+      }
+      const end = positionAt(route, routeCum, toMeters).point;
+      const last = pts.at(-1) ?? start;
+      if (last[0] !== end[0] || last[1] !== end[1]) pts.push(end);
+      return pts;
+    };
+
+    const probes = [
+      0,
+      5,
+      distanceAtVertex(routeCum, 15),
+      distanceAtVertex(routeCum, 60),
+      total / 2,
+      total - 10,
+      total,
+      total + 50,
+    ];
+    for (const along of probes) {
+      const from = Math.max(along - 60, 0);
+      const to = Math.min(along + 40, total);
+      const expected = referenceSlice(from, to);
+      expect(maneuverArrowLine(route, routeCum, along, { before: 60, after: 40 })).toEqual(
+        expected.length >= 2 ? expected : null,
+      );
+    }
+  });
 });
 
 describe("raisedArrowPolygon", () => {

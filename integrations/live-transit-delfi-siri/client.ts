@@ -9,6 +9,8 @@ export const FEED_URL =
 const PREFIX = "delfi-siri:rhein-ruhr";
 const MANIFEST = `${PREFIX}:manifest`;
 const LEASE = `${PREFIX}:refresh`;
+const BUCKET_COUNT = 64;
+const WRITE_CONCURRENCY = 16;
 const TTL = { softMs: 300_000, hardMs: 600_000, staleIfErrorMs: 600_000 };
 interface Manifest {
   generation: string;
@@ -119,16 +121,48 @@ export function createSiriClient(ctx: HostIntegrationContext, now: () => number 
       if (stopped || !(await allowed()) || now() - Date.parse(responseTimestamp) > 1_800_000)
         return;
       const generation = randomUUID();
+      const bucketTtl = {
+        ...TTL,
+        hardMs: TTL.hardMs + 60_000,
+        staleIfErrorMs: TTL.hardMs + 60_000,
+      };
       // Publish only after every bucket exists. Readers pin one generation.
-      for (let i = 0; i < 64; i++) {
-        if (stopped || !(await allowed())) return;
-        await runtime.write(key(generation, i), groups[i], {
-          ...TTL,
-          hardMs: TTL.hardMs + 60_000,
-          staleIfErrorMs: TTL.hardMs + 60_000,
-        });
-      }
-      if (stopped || !(await allowed())) return;
+      let nextIndex = 0;
+      let aborted = false;
+      let hasError = false;
+      let firstError: unknown;
+      const workerCount = Math.min(WRITE_CONCURRENCY, BUCKET_COUNT);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (true) {
+          if (aborted || hasError || stopped) {
+            aborted = true;
+            return;
+          }
+          const i = nextIndex;
+          if (i >= BUCKET_COUNT) return;
+          nextIndex = i + 1;
+          if (!(await allowed())) {
+            aborted = true;
+            return;
+          }
+          if (aborted || hasError || stopped) {
+            aborted = true;
+            return;
+          }
+          try {
+            await runtime.write(key(generation, i), groups[i], bucketTtl);
+          } catch (error) {
+            if (!hasError) {
+              hasError = true;
+              firstError = error;
+            }
+            return;
+          }
+        }
+      });
+      await Promise.all(workers);
+      if (hasError) throw firstError;
+      if (aborted || stopped || !(await allowed())) return;
       await runtime.write(
         MANIFEST,
         {

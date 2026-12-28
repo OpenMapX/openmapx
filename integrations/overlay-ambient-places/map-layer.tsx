@@ -3,6 +3,7 @@
 import { useTheme } from "@mui/material/styles";
 import { categoryPlaceToPlace, PANEL, usePlaceStore, useSidebarStore } from "@openmapx/core";
 import {
+  AMBIENT_FORMAT_VERSION,
   AMBIENT_LIMITS,
   type AmbientPlace,
   ambientIdentityKeys,
@@ -11,7 +12,12 @@ import {
   ambientPlaceToCategoryPlace,
   matchAmbientBasemap,
 } from "@openmapx/core/ambient-places";
-import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import {
+  contributorsForRecordFields,
+  readCapturedContributors,
+  readCapturedFieldContributors,
+} from "@openmapx/mobility-core/contributors";
 import type {
   ExpressionSpecification,
   FilterSpecification,
@@ -47,12 +53,163 @@ const LANDMARK: ExpressionSpecification = [
   [">=", ["get", "rank"], 2500],
   ["<", ["get", "rank"], 2600],
 ];
+const AMBIENT_ID_PATTERN = /^(osm:(node|way|relation)\/\d+|overture:.+)$/;
+
 function fromFeature(
   feature: Pick<MapGeoJSONFeature, "geometry" | "properties">,
 ): AmbientPlace | null {
   return feature.geometry.type === "Point"
     ? ambientPlaceFromTile(feature.properties ?? {}, feature.geometry.coordinates)
     : null;
+}
+
+function isValidOwnAmbientFeature(
+  feature: Pick<MapGeoJSONFeature, "geometry" | "properties">,
+  floorZoom: number,
+  occupied: ReadonlySet<string>,
+): boolean {
+  if (feature.geometry.type !== "Point") return false;
+  const coordinates = feature.geometry.coordinates;
+  let longitude = coordinates[0];
+  const latitude = coordinates[1];
+  if (longitude === undefined || latitude === undefined) return false;
+  if (Number.isFinite(longitude) && (longitude < -180 || longitude > 180)) {
+    longitude = ((((longitude + 180) % 360) + 360) % 360) - 180;
+  }
+  if (
+    !Number.isFinite(longitude) ||
+    !Number.isFinite(latitude) ||
+    Math.abs(longitude) > 180 ||
+    Math.abs(latitude) > 85.051129
+  ) {
+    return false;
+  }
+  const properties = feature.properties;
+  if (
+    !properties ||
+    typeof properties.id !== "string" ||
+    !AMBIENT_ID_PATTERN.test(properties.id) ||
+    typeof properties.name !== "string"
+  ) {
+    return false;
+  }
+  if (Number(properties.min_zoom) > floorZoom) return false;
+  if (occupied.has(properties.id)) return false;
+  if (
+    typeof properties.gers_id === "string" &&
+    properties.gers_id &&
+    occupied.has(`overture:${properties.gers_id}`)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function ownNameField(properties: Record<string, unknown>, locale: string): string {
+  const lang = locale.split("-")[0] ?? locale;
+  if (lang === "de" && properties.name_de && String(properties.name_de)) return "names.de";
+  if (lang === "en" && properties.name_en && String(properties.name_en)) return "names.en";
+  return "name";
+}
+
+function rawContributorKeyPart(raw: unknown): string {
+  if (typeof raw === "string") return `s:${raw}`;
+  if (raw === undefined) return "u";
+  return `j:${JSON.stringify(raw)}`;
+}
+
+/**
+ * Projection key for ambient-place attribution that reads tile properties
+ * directly without decoding full place records or cloning source lineage.
+ */
+export function ambientFeatureContributorKey(
+  feature: MapGeoJSONFeature,
+  floorZoom: number,
+  locale: string,
+  occupied: ReadonlySet<string>,
+  matchedBasemap: ReadonlyMap<string, AmbientPlace>,
+): string {
+  const own =
+    feature.layer.id === AMBIENT_LABEL_LAYER || feature.layer.id === AMBIENT_LANDMARK_LAYER;
+  if (own) {
+    if (!isValidOwnAmbientFeature(feature, floorZoom, occupied)) return "empty";
+    const properties = feature.properties ?? {};
+    if (Number(properties.format_version) === AMBIENT_FORMAT_VERSION) {
+      const nameField = ownNameField(properties, locale);
+      if (properties.field_contributors !== undefined) {
+        return `own:v1:fc:${nameField}:${rawContributorKeyPart(properties.field_contributors)}`;
+      }
+      return `own:v1:ma:${rawContributorKeyPart(properties._mapAttributions)}`;
+    }
+    const sources =
+      properties.sources === "osm,overture"
+        ? "osm,overture"
+        : properties.sources === "overture"
+          ? "overture"
+          : "osm";
+    return `own:v0:${sources}`;
+  }
+  const place = matchedBasemap.get(ambientBasemapKey(feature));
+  if (
+    !place ||
+    place.minZoom > floorZoom ||
+    occupied.has(place.id) ||
+    (place.gersId !== undefined && occupied.has(`overture:${place.gersId}`))
+  ) {
+    return "empty";
+  }
+  return `base:${place.id}`;
+}
+
+/**
+ * Resolves attribution receipts for rendered ambient-place features without
+ * decoding unused fields or cloning source lineage on every refresh.
+ */
+export function resolveAmbientFeatureContributors(
+  feature: MapGeoJSONFeature,
+  floorZoom: number,
+  locale: string,
+  occupied: ReadonlySet<string>,
+  matchedBasemap: ReadonlyMap<string, AmbientPlace>,
+): Attribution[] {
+  const own =
+    feature.layer.id === AMBIENT_LABEL_LAYER || feature.layer.id === AMBIENT_LANDMARK_LAYER;
+  if (own) {
+    if (!isValidOwnAmbientFeature(feature, floorZoom, occupied)) return [];
+    const properties = feature.properties ?? {};
+    if (Number(properties.format_version) === AMBIENT_FORMAT_VERSION) {
+      const nameField = ownNameField(properties, locale);
+      if (properties.field_contributors !== undefined) {
+        return contributorsForRecordFields(
+          { fieldContributors: readCapturedFieldContributors(properties.field_contributors) },
+          [nameField, "coordinates", "category", "id", "gersId"],
+        );
+      }
+      return contributorsForRecordFields(
+        { contributors: readCapturedContributors(properties._mapAttributions) ?? [] },
+        [nameField, "coordinates", "category", "id", "gersId"],
+      );
+    }
+    const place = fromFeature(feature);
+    return place ? ambientPlaceContributors(place, locale) : [];
+  }
+  const place = matchedBasemap.get(ambientBasemapKey(feature));
+  if (
+    !place ||
+    place.minZoom > floorZoom ||
+    occupied.has(place.id) ||
+    (place.gersId !== undefined && occupied.has(`overture:${place.gersId}`))
+  ) {
+    return [];
+  }
+  // The actual basemap supplies geometry. The associated ambient identity
+  // supplies its clickable name/alias metadata, even when the duplicate is suppressed.
+  return place.fieldContributors === undefined
+    ? ambientPlaceContributors(place, locale)
+    : contributorsForRecordFields(place, [
+        place.names[locale.replace(/-.*/s, "")] ? `names.${locale.replace(/-.*/s, "")}` : "name",
+        "gersId",
+      ]);
 }
 export function AmbientPlacesLayer() {
   const dark = useTheme().palette.mode === "dark";
@@ -79,29 +236,22 @@ export function AmbientPlacesLayer() {
     [mapRef, mapReady, styleVersion],
   );
   useRenderedMapAttributions("overlay-ambient-places", attributionLayers, manifest !== null, {
-    resolveFeatureContributors: (feature) => {
-      const own = LAYERS.includes(feature.layer.id);
-      const place = own
-        ? fromFeature(feature)
-        : matchedBasemap.current.get(ambientBasemapKey(feature));
-      if (
-        !place ||
-        place.minZoom > Math.floor(mapRef.current?.getZoom() ?? 0) ||
-        ambientIdentityKeys(place).some((id) => occupied.has(id))
-      )
-        return [];
-      if (own) return ambientPlaceContributors(place, locale);
-      // The actual basemap supplies geometry. The associated ambient identity
-      // supplies its clickable name/alias metadata, even when the duplicate is suppressed.
-      return place.fieldContributors === undefined
-        ? ambientPlaceContributors(place, locale)
-        : contributorsForRecordFields(place, [
-            place.names[locale.replace(/-.*/s, "")]
-              ? `names.${locale.replace(/-.*/s, "")}`
-              : "name",
-            "gersId",
-          ]);
-    },
+    featureContributorKey: (feature) =>
+      ambientFeatureContributorKey(
+        feature,
+        Math.floor(mapRef.current?.getZoom() ?? 0),
+        locale,
+        occupied,
+        matchedBasemap.current,
+      ),
+    resolveFeatureContributors: (feature) =>
+      resolveAmbientFeatureContributors(
+        feature,
+        Math.floor(mapRef.current?.getZoom() ?? 0),
+        locale,
+        occupied,
+        matchedBasemap.current,
+      ),
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: mapReady and styleVersion invalidate cartography read from the mutable mapRef.current style.
   const group = useMemo<MapLayerGroup | null>(() => {

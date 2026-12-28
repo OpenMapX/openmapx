@@ -11,12 +11,16 @@ import { interpolateSegment } from "./interpolateSegment";
  * resolve an arc-length to a point in O(log n).
  */
 export function cumulativeDistances(geometry: LngLat[]): number[] {
-  const cum = [0];
+  const n = geometry.length;
+  if (n === 0) return [0];
+  const cum = new Array<number>(n);
+  cum[0] = 0;
   let total = 0;
   let previous = geometry[0];
-  for (const vertex of geometry.slice(1)) {
+  for (let i = 1; i < n; i++) {
+    const vertex = geometry[i] as LngLat;
     if (previous) total += haversineDistance(previous, vertex);
-    cum.push(total);
+    cum[i] = total;
     previous = vertex;
   }
   return cum;

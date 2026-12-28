@@ -13,7 +13,7 @@ import {
   deriveCategory,
   deriveImportance,
   extractTerms,
-  isSearchableFeature,
+  isSearchableProperties,
   type OsmTags,
   type SearchTerm,
 } from "./terms.js";
@@ -37,23 +37,47 @@ export interface SearchGeoJsonFeature {
   properties?: Record<string, unknown>;
 }
 
+function isSignedIntegerString(value: string): boolean {
+  const len = value.length;
+  if (len === 0) return false;
+  let i = value.charCodeAt(0) === 45 ? 1 : 0;
+  if (i === len) return false;
+  for (; i < len; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
 function sourceIdentity(
   feature: SearchGeoJsonFeature,
 ): Pick<SearchPlaceRecord, "osmType" | "osmId"> | null {
-  const type = feature.properties?.["@type"];
-  const id = feature.properties?.["@id"];
-  if (
-    (type === "node" || type === "way" || type === "relation") &&
-    /^(?:-?\d+)$/.test(String(id))
-  ) {
-    return { osmType: type, osmId: String(id) };
+  const props = feature.properties;
+  const type = props?.["@type"];
+  if (type === "node" || type === "way" || type === "relation") {
+    const id = props?.["@id"];
+    if (typeof id === "number" && Number.isSafeInteger(id)) {
+      return { osmType: type, osmId: String(id) };
+    }
+    const idStr = String(id);
+    if (isSignedIntegerString(idStr)) {
+      return { osmType: type, osmId: idStr };
+    }
   }
-  const [, kind, osmId] = /^([nwr])(-?\d+)$/.exec(feature.id ?? "") ?? [];
-  if (osmId === undefined) return null;
-  return {
-    osmType: kind === "n" ? "node" : kind === "w" ? "way" : "relation",
-    osmId,
-  };
+  const featureId = feature.id;
+  if (featureId && featureId.length >= 2) {
+    const kind = featureId.charCodeAt(0);
+    if (kind === 110 || kind === 119 || kind === 114) {
+      const osmId = featureId.slice(1);
+      if (isSignedIntegerString(osmId)) {
+        return {
+          osmType: kind === 110 ? "node" : kind === 119 ? "way" : "relation",
+          osmId,
+        };
+      }
+    }
+  }
+  return null;
 }
 
 function representativePoint(geometry: {
@@ -63,36 +87,36 @@ function representativePoint(geometry: {
   if (geometry.type === "Point") return geometry.coordinates as [number, number];
   let points: number[][] = [];
   if (geometry.type === "LineString") points = geometry.coordinates as number[][];
-  if (geometry.type === "Polygon") points = (geometry.coordinates as number[][][])[0] ?? [];
-  if (geometry.type === "MultiPolygon")
+  else if (geometry.type === "Polygon") points = (geometry.coordinates as number[][][])[0] ?? [];
+  else if (geometry.type === "MultiPolygon")
     points = (geometry.coordinates as number[][][][])[0]?.[0] ?? [];
-  if (points.length === 0) return null;
+  const count = points.length;
+  if (count === 0) return null;
   let sin = 0;
   let cos = 0;
   let lat = 0;
-  for (const [lngValue, latValue] of points) {
+  for (let i = 0; i < count; i++) {
+    const pt = points[i];
+    const lngValue = pt?.[0];
+    const latValue = pt?.[1];
     if (lngValue === undefined || latValue === undefined) return null;
     sin += Math.sin((lngValue * Math.PI) / 180);
     cos += Math.cos((lngValue * Math.PI) / 180);
     lat += latValue;
   }
-  return [
-    (Math.atan2(sin / points.length, cos / points.length) * 180) / Math.PI,
-    lat / points.length,
-  ];
+  return [(Math.atan2(sin / count, cos / count) * 180) / Math.PI, lat / count];
 }
 
 export function featureToSearchPlace(feature: SearchGeoJsonFeature): SearchPlaceRecord | null {
-  const tags = Object.fromEntries(
-    Object.entries(feature.properties ?? {}).filter(
-      ([key, value]) => !key.startsWith("@") && typeof value === "string",
-    ),
-  ) as OsmTags;
-  const name = tags.name;
-  if (!isSearchableFeature(tags) || !feature.geometry || name === undefined) return null;
+  const geometry = feature.geometry;
+  const props = feature.properties;
+  if (!geometry || !props) return null;
+  const name = props.name;
+  if (typeof name !== "string" || !isSearchableProperties(props)) return null;
   const identity = sourceIdentity(feature);
-  const point = representativePoint(feature.geometry);
-  if (!identity || !point) return null;
+  if (!identity) return null;
+  const point = representativePoint(geometry);
+  if (!point) return null;
   const [lng, lat] = point;
   if (
     !Number.isFinite(lat) ||
@@ -103,9 +127,26 @@ export function featureToSearchPlace(feature: SearchGeoJsonFeature): SearchPlace
     lng > 180
   )
     return null;
+  const tags: OsmTags = {};
+  for (const key in props) {
+    if (!Object.hasOwn(props, key) || key.charCodeAt(0) === 64) continue;
+    const value = props[key];
+    if (typeof value !== "string") continue;
+    if (key === "__proto__") {
+      Object.defineProperty(tags, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    } else {
+      tags[key] = value;
+    }
+  }
   const terms = extractTerms(tags);
   return {
-    ...identity,
+    osmType: identity.osmType,
+    osmId: identity.osmId,
     name: name.trim(),
     lat,
     lng,

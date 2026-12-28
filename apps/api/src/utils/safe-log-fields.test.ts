@@ -904,3 +904,64 @@ it("redacts administrator ceremony references and nonce material", () => {
     ),
   ).not.toMatch(/synthetic/);
 });
+
+describe("sanitizeLogString differential parity", () => {
+  it("matches unguarded regex redaction and byte-by-byte UTF-8 truncation bit-for-bit", () => {
+    const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/giu;
+    const ORIGIN_RE = /(^|[\s("'])\/[^\s"'<>]*[?#][^\s"'<>]*/gu;
+    const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/giu;
+    const EMAIL_RE = /\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
+    const refSanitize = (value: string): string => {
+      const cleaned = value
+        .replace(/[\0\p{Surrogate}]/gu, "\ufffd")
+        .replace(URL_RE, "[redacted-url]")
+        .replace(ORIGIN_RE, "$1[redacted-url]")
+        .replace(BEARER_RE, "Bearer [redacted]")
+        .replace(EMAIL_RE, "[redacted-email]");
+      let bytes = 0;
+      let count = 0;
+      let output = "";
+      for (const ch of cleaned) {
+        const chBytes = Buffer.byteLength(ch, "utf8");
+        if (count >= 2_048 || bytes + chBytes > 2_048) break;
+        output += ch;
+        bytes += chBytes;
+        count += 1;
+      }
+      return output;
+    };
+
+    const cases = [
+      "",
+      "short plain message",
+      "a".repeat(682),
+      "a".repeat(683),
+      "a".repeat(2_048),
+      "a".repeat(2_049),
+      "a".repeat(3_000),
+      "é".repeat(1_024),
+      "é".repeat(1_025),
+      "中".repeat(682),
+      "中".repeat(683),
+      "🚀".repeat(512),
+      "🚀".repeat(513),
+      `${"a".repeat(2_045)}🚀`,
+      `${"a".repeat(2_046)}🚀`,
+      `${"a".repeat(2_047)}🚀`,
+      "prefix \0 middle \ud800 high \udc00 low \ud83d\ude80 pair suffix",
+      "BEARER\tabc.def-123_+/= and bearer\nxyz and BeArEr   tok",
+      "notbearer token and bearer:nospace",
+      "ftp://u:p@host.test/a?b=c#d and https://x.test/p",
+      "(/api/v1/items?secret=1) and '/path#frag' and \"/a/b?c=1\" and /root?k=v",
+      "/plain/path/without/query",
+      "contact User.Name+tag@Sub.Example.ORG now",
+      `mix https://a.test/x /p?q=1 BeArEr\r\ntok a@b.co \0 \ud800 ${"ü🚀中".repeat(500)}`,
+    ];
+
+    let mismatches = 0;
+    for (const sample of cases) {
+      if (sanitizeLogString(sample) !== refSanitize(sample)) mismatches++;
+    }
+    expect(mismatches).toBe(0);
+  });
+});

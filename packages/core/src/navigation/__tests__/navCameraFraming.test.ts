@@ -202,4 +202,112 @@ describe("navCameraFraming", () => {
       maxPitch: 70,
     });
   });
+
+  it("matches exact reference projection across randomized bearings, pitches, paddings, and edge cases", () => {
+    const FOV_RAD = 0.6435011087932844;
+    const FIT_STEP = 0.05;
+    const refMercator = ([lng, lat]: LngLat): [number, number] => {
+      const clamped = Math.max(Math.min(lat, 85.0511), -85.0511);
+      const s = Math.sin((clamped * Math.PI) / 180);
+      return [(lng + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
+    };
+    const refJunctionFitZoom = (input: Parameters<typeof junctionFitZoom>[0]): number => {
+      const pts = input.legs.map(refMercator);
+      const [cx, cy] = refMercator(input.center);
+      const fits = (zoom: number): boolean => {
+        const worldSize = (input.tileSize ?? 512) * 2 ** zoom;
+        const b = (input.bearing * Math.PI) / 180;
+        const p = (input.pitch * Math.PI) / 180;
+        const dist = input.viewport.height / 2 / Math.tan(FOV_RAD / 2);
+        const scx =
+          input.padding.left +
+          (input.viewport.width - input.padding.left - input.padding.right) / 2;
+        const scy =
+          input.padding.top +
+          (input.viewport.height - input.padding.top - input.padding.bottom) / 2;
+        const cosB = Math.cos(b);
+        const sinB = Math.sin(b);
+        for (const [mx, my] of pts) {
+          const dx = (mx - cx) * worldSize;
+          const dy = (my - cy) * worldSize;
+          const x = dx * cosB + dy * sinB;
+          const y = -dx * sinB + dy * cosB;
+          const ahead = -y;
+          const depth = dist + ahead * Math.sin(p);
+          if (depth <= 1e-6) return false;
+          const scale = dist / depth;
+          const sx = scx + x * scale;
+          const sy = scy - ahead * Math.cos(p) * scale;
+          if (
+            sx < input.padding.left - 1e-6 ||
+            sx > input.viewport.width - input.padding.right + 1e-6
+          )
+            return false;
+          if (
+            sy < input.padding.top - 1e-6 ||
+            sy > input.viewport.height - input.padding.bottom + 1e-6
+          )
+            return false;
+        }
+        return true;
+      };
+      let steps = 0;
+      let hi = Math.ceil(input.maxZoom / FIT_STEP);
+      while (steps < hi) {
+        const mid = Math.floor((steps + hi) / 2);
+        if (fits(input.maxZoom - mid * FIT_STEP)) hi = mid;
+        else steps = mid + 1;
+      }
+      return input.maxZoom - steps * FIT_STEP;
+    };
+
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    let mismatches = 0;
+    for (let trial = 0; trial < 300; trial++) {
+      const centerLng = (rand() - 0.5) * 340;
+      const centerLat = (rand() - 0.5) * 140;
+      const count = trial % 25 === 0 ? 0 : 1 + Math.floor(rand() * 140);
+      const spread = 10 ** (-4 + rand() * 3.5);
+      const legs: LngLat[] = Array.from({ length: count }, () => [
+        centerLng + (rand() - 0.5) * spread,
+        Math.max(-85, Math.min(85, centerLat + (rand() - 0.5) * spread)),
+      ]);
+      const width = 200 + Math.floor(rand() * 1200);
+      const height = 200 + Math.floor(rand() * 1200);
+      const padLeft = Math.floor(rand() * (width * 0.35));
+      const padRight = Math.floor(rand() * (width * 0.35));
+      const padTop = Math.floor(rand() * (height * 0.35));
+      const padBottom = Math.floor(rand() * (height * 0.35));
+      const input = {
+        legs,
+        center: [centerLng, centerLat] as LngLat,
+        bearing: rand() * 720 - 360,
+        pitch: rand() * 75,
+        viewport: { width, height },
+        padding: { top: padTop, bottom: padBottom, left: padLeft, right: padRight },
+        maxZoom: trial % 30 === 0 ? 0 : 12 + rand() * 10,
+        tileSize: trial % 2 === 0 ? 512 : 256,
+      };
+      if (junctionFitZoom(input) !== refJunctionFitZoom(input)) mismatches++;
+    }
+
+    // Degenerate padding where left + right exceeds viewport width.
+    const degenerate = {
+      legs: [[0.001, 0.001] as LngLat],
+      center: [0, 0] as LngLat,
+      bearing: 45,
+      pitch: 60,
+      viewport: { width: 200, height: 400 },
+      padding: { top: 50, bottom: 50, left: 120, right: 120 },
+      maxZoom: 18,
+    };
+    if (junctionFitZoom(degenerate) !== refJunctionFitZoom(degenerate)) mismatches++;
+
+    expect(mismatches).toBe(0);
+  });
 });
