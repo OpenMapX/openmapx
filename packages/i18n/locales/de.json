@@ -1193,6 +1193,7 @@
     "walkDuration": "Fußweg {duration}",
     "bikeDuration": "Fahrrad {duration}",
     "driveDuration": "Auto {duration}",
+    "carPark": "Parkplatz",
     "rentalVehicle": "Leihfahrzeug",
     "book": "Buchen",
     "regionalLocal": "Regional- und Nahverkehr",

@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatOverviewDistance,
   haversineDistance,
+  onwardAccessModes,
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
@@ -85,6 +86,9 @@ export function TransitAlternativesDialog({
     }
     const destination = store.journey?.waypoints.at(-1) ?? store.itinerary.legs.at(-1)?.to;
     if (!destination) return;
+    const options = store.transitReplanOptions;
+    const leg = store.itinerary.legs[store.transitProgress?.currentLegIndex ?? 0];
+    const inVehicle = leg?.mode === "driving" || leg?.mode === "cycling";
     const run = {
       controller: new AbortController(),
       trip: store,
@@ -95,7 +99,8 @@ export function TransitAlternativesDialog({
     setLoading(true);
     void fetchTransitPlan(
       {
-        ...store.transitReplanOptions,
+        ...options,
+        ...(options && !inVehicle ? onwardAccessModes(options) : {}),
         origin: from.origin,
         destination: [destination.lng, destination.lat],
         time: from.time,
