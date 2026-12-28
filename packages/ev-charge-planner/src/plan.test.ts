@@ -1231,6 +1231,13 @@ describe("tariffMatches", () => {
   it("never applies a reservation element", () => {
     expect(tariffMatches(energy(1, { reservation: "RESERVATION" }), session())).toBe(false);
   });
+
+  it.each(["booking", "booking_expires", "booking_cancellation_fees", "booking_overtime"])(
+    "excludes %s from a stop without a booking",
+    (booking) => {
+      expect(tariffMatches(energy(1, { booking }), session())).toBe(false);
+    },
+  );
 });
 
 describe("estimateSessionCost", () => {
@@ -1275,6 +1282,36 @@ describe("estimateSessionCost", () => {
     const cost = estimateSessionCost(s, pickOn(s), facts());
     expect(cost?.amount).toBeCloseTo(16.8);
     expect(cost).toMatchObject({ currency: "EUR", tariffId: "t", price: eurPer(0.6, "kWh") });
+  });
+
+  it("leaves a booking cancellation fee out of the drive-up price", () => {
+    const s = site("s", 1, {
+      tariffs: [
+        tariff("t", [
+          {
+            components: [{ type: "flat", price: 5 }],
+            restrictions: { booking: "booking_cancellation_fees" },
+          },
+          energy(0.5),
+        ]),
+      ],
+    });
+    expect(estimateSessionCost(s, pickOn(s), facts())?.amount).toBeCloseTo(10);
+  });
+
+  it("uses the time rate when only booked drivers have an energy rate", () => {
+    const s = site("s", 1, {
+      tariffs: [
+        tariff("t", [
+          energy(0.1, { booking: "booking" }),
+          { components: [{ type: "time", price: 12 }] },
+        ]),
+      ],
+    });
+    expect(estimateSessionCost(s, pickOn(s), facts())).toMatchObject({
+      amount: 6,
+      price: eurPer(12, "h"),
+    });
   });
 
   it("rounds the billed quantity up to the step size", () => {
