@@ -186,6 +186,9 @@ it("asks for an update when the server refused the progress of a shared trip", (
   );
   s.locale = "de";
   expect(requireProjection(s).detail).toContain("App oder Server");
+  // Also when only the end is ahead, which is as far away as the whole rest of the way.
+  (s.payload.progress as Record<string, unknown>).distanceToNextManeuver = 1200;
+  expect(requireProjection(s).detail).toMatch(/^1,2 km, .*App oder Server/);
 });
 it("hides outdated remaining-distance and ETA while rerouting or GPS is weak", () => {
   const s = ground();
