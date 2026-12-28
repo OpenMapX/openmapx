@@ -34,6 +34,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import type { MapMovementEvent } from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -164,8 +165,14 @@ export function RouteSearchControl() {
     const coords = results.map((r) => r.place.coordinates);
     const { progress } = useNavigationStore.getState();
     if (progress) coords.push(travellerPosition(progress));
-    if (coords.length === 0) return;
-    const box = geoJsonBBox({ type: "MultiPoint", coordinates: coords } as GeoJSON.MultiPoint);
+    const anchor = coords[0];
+    if (!anchor) return;
+    // Keep nearby stops and the traveller in one world copy, even across ±180°.
+    const coordinates = coords.map(([lng, lat]) => [
+      lng + 360 * Math.round((anchor[0] - lng) / 360),
+      lat,
+    ]);
+    const box = geoJsonBBox({ type: "MultiPoint", coordinates });
     if (box) {
       // North-up and level again, not "wherever the reset ease has reached":
       // cached results can arrive while it is still running, and this framing
@@ -196,15 +203,34 @@ export function RouteSearchControl() {
     return () => setCameraMode("follow");
   }, [searching]);
 
+  // A gesture takes control even if the second area hasn't answered yet.
+  // Ignore the north-up transition we started above.
+  useEffect(() => {
+    const map = mapCtx?.mapRef.current;
+    if (!searching || !map || fittedRef.current) return;
+    const movement = map.on("movestart", ({ originalEvent }) => {
+      if (originalEvent) fittedRef.current = true;
+    });
+    // Zoom buttons have no originalEvent. Center uses a camera request and
+    // should still frame the full set when the remaining results arrive.
+    const zoom = map.on("zoomstart", (event: MapMovementEvent & { cameraRequest?: boolean }) => {
+      if (!event.cameraRequest) fittedRef.current = true;
+    });
+    return () => {
+      movement.unsubscribe();
+      zoom.unsubscribe();
+    };
+  }, [mapCtx, searching]);
+
   // Frame the results once they arrive for this search (not on every position
   // update, which would keep yanking the camera while the user pans).
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit once per search session.
   useEffect(() => {
-    if (searching && !fittedRef.current && results.length > 0) {
+    if (searching && !isLoading && !fittedRef.current && results.length > 0) {
       fittedRef.current = true;
       fitToResults();
     }
-  }, [searching, results]);
+  }, [searching, isLoading, results]);
 
   const reset = () => {
     selectionIntent.current++;
@@ -217,6 +243,8 @@ export function RouteSearchControl() {
   };
 
   const handleSelect = (poi: AlongRoutePoi<CategoryPlace>) => {
+    // A later search response must not reframe the map over this selection.
+    fittedRef.current = true;
     selectionIntent.current++;
     cancelAddStop();
     setSelectedId(poi.place.id);

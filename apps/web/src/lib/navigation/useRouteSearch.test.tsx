@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import {
+  ApiRequestAbortedError,
+  apiClient,
   type BoundingBox,
   type DirectionsResult,
   type JourneyIntent,
@@ -9,16 +11,17 @@ import {
   resetRouteMatcherCounters,
   setRouteMatcherCounting,
   type TripSnapshot,
+  useCategorySearch,
   useNavigationStore,
 } from "@openmapx/core";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { nth } from "@/test";
+import { nth, renderHookWithQuery } from "@/test";
 import { moveTrip, showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
-// Fuel prices have their own tests (useRouteSearch.fuel.test.tsx); these run without a query client.
+// Fuel prices have their own tests (useRouteSearch.fuel.test.tsx).
 vi.mock("./useRouteFuelPrices", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./useRouteFuelPrices")>()),
   useRouteFuelPrices: () => null,
@@ -38,6 +41,14 @@ const places: [Poi, Poi, Poi] = [
 ];
 let searchedArea: BoundingBox | null = null;
 let categoryPlaces: (Poi & { routingEntrance?: [number, number] })[] = places;
+const edge: Poi = { id: "edge", name: "Boundary", coordinates: [180, 10] };
+const east: Poi[] = [{ id: "east", name: "East", coordinates: [179.995, 10] }, edge];
+const west: Poi[] = [edge, { id: "west", name: "West", coordinates: [-179.995, 10] }];
+const acrossDateLine = (box: BoundingBox | null) => {
+  if (box?.east === 180) return east;
+  if (box?.west === -180) return west;
+  return null;
+};
 
 // A deliberately different-shaped fixture for the filter search response —
 // different ids, names, coordinates, *and* length (2 vs 3) from `places`. If
@@ -68,11 +79,18 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   return {
     ...actual,
     fetchDirections: directions,
-    useCategorySearch: (_category: string | null, bbox: BoundingBox | null) => {
-      searchedArea = bbox;
-      return { data: { results: categoryPlaces }, isLoading: false, isError: false };
+    useCategorySearch: vi.fn((_category: string | null, bbox: BoundingBox | null) => {
+      if (bbox) searchedArea = bbox;
+      return {
+        data: { results: acrossDateLine(bbox) ?? categoryPlaces },
+        isLoading: false,
+        isError: false,
+      };
+    }),
+    useFilterSearch: (_filter: OverpassFilter | null, bbox: BoundingBox | null) => {
+      const results = acrossDateLine(bbox);
+      return results ? { data: { results }, isLoading: false, isError: false } : filterSearchResult;
     },
-    useFilterSearch: () => filterSearchResult,
   };
 });
 
@@ -259,6 +277,7 @@ describe("useRouteSearch route index ownership", () => {
     expect(accepted).toEqual([]);
   });
   beforeEach(() => {
+    vi.mocked(useCategorySearch).mockReset();
     directions.mockReset().mockRejectedValue(new Error("offline"));
     accepted.length = 0;
     replaceRoute.mockReset().mockImplementation(async (next) => {
@@ -284,6 +303,123 @@ describe("useRouteSearch route index ownership", () => {
     const { result } = renderHook(() => useRouteSearch({ category: "drinking_water" }));
     expect((searchedArea?.north ?? 0) * 110_540).toBeCloseTo(meters, 0);
     expect(result.current.results.map((poi) => poi.place.id)).toEqual(found);
+  });
+
+  function crossDateLine() {
+    const route = freshRoute();
+    route.geometry = [
+      [179.99, 10],
+      [179.995, 10],
+      [-179.995, 10],
+      [-179.99, 10],
+    ];
+    follow(route, {
+      journey: {
+        ...journey,
+        waypoints: [
+          { lng: 179.99, lat: 10 },
+          { lng: -179.99, lat: 10 },
+        ],
+      },
+    });
+  }
+
+  it.each(["category", "brand"])("searches both sides of the date line by %s", (source) => {
+    crossDateLine();
+    const filter: OverpassFilter = {
+      selectors: [{ tags: [{ key: "brand:wikidata", op: "=", value: "Q1" }] }],
+    };
+    const { result } = renderHook(() =>
+      useRouteSearch(source === "brand" ? { filter } : { category: "cafes" }),
+    );
+    expect(result.current.results.map((poi) => poi.place.id)).toEqual(["east", "edge", "west"]);
+  });
+
+  it("shows loading when a failed search automatically retries with no pins", async () => {
+    const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
+    vi.mocked(useCategorySearch).mockImplementation(core.useCategorySearch);
+    const retry = Promise.withResolvers<{ results: Poi[] }>();
+    vi.spyOn(apiClient, "get")
+      .mockRejectedValueOnce(new ApiRequestAbortedError("timeout"))
+      .mockReturnValue(retry.promise);
+    const { result, queryClient, unmount } = renderHookWithQuery(() =>
+      useRouteSearch({ category: "cafes" }),
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    const refresh = queryClient.refetchQueries({ type: "active" });
+    await waitFor(() => expect(result.current.isError).toBe(false));
+    expect(result.current.isLoading).toBe(true);
+    retry.resolve({ results: [] });
+    await refresh;
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    unmount();
+    queryClient.clear();
+  });
+
+  it("keeps a stop unreachable while checking new results, unless its entrance changes", async () => {
+    directions.mockImplementation(async ({ waypoints }) => ({
+      provider: "routing-fixture",
+      routes: waypoints.length === 2 ? [freshRoute()] : [],
+    }));
+    categoryPlaces = [places[0]];
+    const { result, rerender } = renderHook(() => useRouteSearch({ category: "cafes" }));
+    const first = () => nth(result.current.results, 0);
+    await waitFor(() => expect(first().detour?.kind).toBe("unreachable"));
+    directions.mockReturnValue(new Promise(() => {}));
+    categoryPlaces = [places[0], places[1]];
+    rerender();
+    expect(first().detour?.kind).toBe("unreachable");
+    expect(nth(result.current.results, 1).detourPending).toBe(true);
+    categoryPlaces = [{ ...places[0], routingEntrance: [0.0011, 0] }, places[1]];
+    rerender();
+    expect(first().detour).toBeUndefined();
+  });
+
+  it("keeps verified detours when a failed date line search area refreshes", async () => {
+    crossDateLine();
+    directions.mockImplementation(async ({ waypoints }) => ({
+      provider: "routing-fixture",
+      routes: waypoints[1][0] === 180 ? [] : [freshRoute()],
+    }));
+    const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
+    vi.mocked(useCategorySearch).mockImplementation(core.useCategorySearch);
+    let response = Promise.withResolvers<{ results: Poi[] }>();
+    vi.spyOn(apiClient, "get").mockImplementation(async (_, params) =>
+      Number(params?.west) === -180 ? response.promise : { results: east },
+    );
+    const { result, rerender, queryClient, unmount } = renderHookWithQuery(
+      (active: boolean) => useRouteSearch(active ? { category: "cafes" } : null),
+      { initialProps: true },
+    );
+    const kinds = () => result.current.results.map((poi) => poi.detour?.kind);
+    await waitFor(() => expect(result.current.results).toHaveLength(2));
+    expect(result.current.isLoading).toBe(true);
+    expect(directions).not.toHaveBeenCalled();
+    response.reject(new ApiRequestAbortedError("timeout"));
+    await waitFor(() => expect(kinds()).toEqual(["network", "unreachable"]));
+    expect(result.current.isError).toBe(true);
+    directions.mockClear();
+
+    response = Promise.withResolvers();
+    const refresh = queryClient.refetchQueries({ predicate: (q) => q.state.status === "error" });
+    await waitFor(() => expect(result.current.isError).toBe(false));
+    expect(kinds()).toEqual(["network", "unreachable"]);
+    expect(result.current.isLoading).toBe(false);
+    response.reject(new ApiRequestAbortedError("timeout"));
+    await refresh;
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(directions).not.toHaveBeenCalled();
+
+    // Clearing and repeating the search is a new intent, even with cached results.
+    rerender(false);
+    response = Promise.withResolvers();
+    rerender(true);
+    expect(result.current.isLoading).toBe(true);
+    expect(directions).not.toHaveBeenCalled();
+    response.resolve({ results: west });
+    await waitFor(() => expect(kinds()).toEqual(["network", "unreachable", "network"]));
+    unmount();
+    queryClient.clear();
   });
 
   it("publishes network deltas and keeps provider/options on every comparison", async () => {
@@ -620,6 +756,7 @@ describe("useRouteSearch route index ownership", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     setRouteMatcherCounting(false);
     resetRouteMatcherCounters();
     useNavigationStore.getState().clearTrip();
