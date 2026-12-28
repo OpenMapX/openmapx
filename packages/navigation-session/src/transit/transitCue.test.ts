@@ -8,6 +8,7 @@ import {
   boundedName,
   transitAlertCueEffect,
   transitBoardCueEffect,
+  transitConnectionCueEffect,
   transitCueEffect,
   transitCueId,
   transitWalkCueEffect,
@@ -269,5 +270,73 @@ describe("transitAlertCueEffect", () => {
     const cue = transitAlertCueEffect(withRide({ cancelled: true, alerts: [alert] }), 0);
     expect(cue?.cueId).toContain(":transit:alert:cancel:");
     expect(cue?.effect.text).toBe("S1 is canceled");
+  });
+});
+
+describe("transitConnectionCueEffect", () => {
+  /** The S1 arrives at 08:40 plus its delay, five minutes on foot from the U4 at 08:50. */
+  function changing(delayMinutes: number, next: Partial<TripLeg> = {}): TransitMobileSession {
+    const current = session();
+    const legs = legsOf(current);
+    const ride = nth(legs, 1);
+    ride.endTime = new Date(Date.parse(ride.endTime) + delayMinutes * 60_000).toISOString();
+    legs.push({
+      ...ride,
+      tripId: "trip-2",
+      route: { shortName: "U4", longName: "" },
+      startTime: "2026-08-09T08:50:00Z",
+      ...next,
+    });
+    return current;
+  }
+
+  const cueOf = (current: TransitMobileSession, currentLegIndex = 1, offPlan = false) =>
+    transitConnectionCueEffect(current, { currentLegIndex, offPlan });
+
+  it("tells the rider when a delay costs the connection", () => {
+    expect(cueOf(changing(4))).toBeNull();
+    expect(cueOf(changing(6))).toEqual({
+      cueId: "session-t1:transit:connection:trip-2",
+      effect: {
+        kind: "speak",
+        cueId: "session-t1:transit:connection:trip-2",
+        text: "You may miss your connection to U4.",
+        locale: "en",
+        wait: true,
+      },
+    });
+  });
+
+  it("knows that the next ride is late as well, from its stops", () => {
+    const current = changing(6);
+    const { captures } = current.payload.startPackage;
+    const [ride] = captures;
+    const [stop] = ride?.stops ?? [];
+    if (!ride || !stop) throw new Error("no stops");
+    captures.push({
+      ...ride,
+      legIndex: 3,
+      tripId: "trip-2",
+      stops: [{ ...stop, expectedDeparture: "2026-08-09T08:59:00Z" }, stop],
+    });
+    expect(cueOf(current)).toBeNull();
+  });
+
+  it("tells rides without a trip id apart by their scheduled departure, not by the expected one", () => {
+    const idOf = (next: Partial<TripLeg>) =>
+      cueOf(changing(12, { tripId: undefined, scheduledStartTime: undefined, ...next }))?.cueId;
+    expect(["08:50", "08:45"].map((time) => idOf({ scheduledStartTime: time }))).toEqual([
+      "session-t1:transit:connection:U4:08:50",
+      "session-t1:transit:connection:U4:08:45",
+    ]);
+    const later = idOf({ startTime: "2026-08-09T08:51:00Z" });
+    expect(later).toBeDefined();
+    expect(later).toBe(idOf({}));
+  });
+
+  it("leaves a cancelled connection to the news about it, and says nothing on foot or off the ride", () => {
+    expect(cueOf(changing(6, { cancelled: true }))).toBeNull();
+    expect(cueOf(changing(6), 2)).toBeNull();
+    expect(cueOf(changing(6), 1, true)).toBeNull();
   });
 });

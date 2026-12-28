@@ -50,7 +50,7 @@ Follow the walking directions to your stop. Choose **I'm on board** when you boa
 
 Your location alone cannot identify the service you boarded. When the signal drops, check the next stop yourself. The installed app also schedules a get-off reminder for about three minutes before arrival, or for the departure from the stop before yours if that is later. It is a time estimate. In a browser, keep the page open to hear the prompts. After a reload you can [resume the trip](./offline-maps.md#offline-navigation).
 
-With voice guidance on, OpenMapX also tells you about a cancelled ride and serious service alerts on your trip.
+With voice guidance on, OpenMapX also tells you about a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
 
 For a missed connection, choose **Find alternatives**. While riding, this previews onward connections from the planned stop. After getting off, search from your current location. Choose **Use this journey** to switch. This also keeps accessibility requirements when a walking leg needs to change.
 

@@ -3,8 +3,11 @@ import type {
   AlertSeverity,
   ServiceAlert,
   TransitPlace,
+  TripItinerary,
   TripLeg,
 } from "@openmapx/mobility-core/transit";
+import type { TransitLegCapture } from "./mobileProtocol";
+import { expectedArrivalMs, expectedDepartureMs, type ItineraryDates } from "./transitArrival";
 
 /**
  * Transfer, connection-risk, platform and service-alert logic, shared by the
@@ -97,6 +100,30 @@ export function connectionRisk(input: {
   const level: ConnectionRiskLevel =
     bufferSeconds < 0 ? "missed" : bufferSeconds < tightThresholdSeconds ? "tight" : "ok";
   return { bufferSeconds, level };
+}
+
+/**
+ * The change after the ride `legIndex`, and whether the rider still makes it by
+ * the times known now. Null when the rider changes nowhere, or when nothing
+ * tells the times.
+ */
+export function onwardConnection(
+  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+) {
+  const { legs } = itinerary;
+  const transfer = nextTransferFor(legs, legIndex);
+  if (!transfer) return null;
+  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
+  if (arrivalMs === null || departureMs === null) return null;
+  const risk = connectionRisk({
+    currentArrivalMs: arrivalMs,
+    nextDepartureMs: departureMs,
+    transferWalkSeconds: transfer.walkSeconds,
+  });
+  return { ...transfer, arrivalMs, risk };
 }
 
 /**

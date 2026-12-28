@@ -106,6 +106,7 @@ export const TRIP_MESSAGE_KEYS = [
   "walkDir",
   "legCancelled",
   "lineDisrupted",
+  "connectionMissedAnnounce",
   "fasterRouteAnnounce",
   "alertSpeedCamera",
   "alertRailwayCrossing",

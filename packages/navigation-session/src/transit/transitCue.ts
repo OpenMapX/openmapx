@@ -1,7 +1,9 @@
 import {
   collectActiveAlerts,
   continuingRideFor,
+  isTransitRide,
   nextTransferFor,
+  onwardConnection,
   type TransitMobileSession,
   type TransitNavigationEvent,
   type TransitTickState,
@@ -220,20 +222,33 @@ export function transitWalkCueEffect(
   });
 }
 
+/**
+ * News about the trip, which is told once. Whatever is being spoken finishes
+ * first, because the news matters longer than the prompt to get off does. The
+ * same news about a replaced itinerary is no news.
+ */
+function newsEffect(
+  { sessionId, locale }: TransitMobileSession,
+  subject: string,
+  key: "lineDisrupted" | "legCancelled" | "connectionMissedAnnounce",
+  line: string,
+): TransitCueEffect {
+  const text = createTranslator(locale, "navigation")(key, { line });
+  const cueId = `${sessionId}:transit:${subject}`.slice(0, MAX_CUE_ID_LENGTH);
+  return { cueId, effect: { kind: "speak", cueId, text, locale, wait: true } };
+}
+
 /** The alerts that change what the rider does, and are therefore spoken. */
 const SPOKEN_SEVERITIES: ReadonlySet<string> = new Set(["critical", "severe"]);
 
 /**
- * The news about the rest of the trip, once: a ride that is cancelled, else the
- * line with the most severe alert, whose text is on the screen. Whatever is being
- * spoken finishes first, because the news matters longer than the prompt to get
- * off does.
+ * The news about the rest of the trip: a ride that is cancelled, else the line
+ * with the most severe alert, whose text is on the screen.
  */
 export function transitAlertCueEffect(
   session: TransitMobileSession,
   currentLegIndex: number,
 ): TransitCueEffect | null {
-  const { sessionId, locale } = session;
   const legs = legsOf(session);
   const cancelled = legs.slice(currentLegIndex).find((leg) => leg.route && leg.cancelled);
   const disrupted = cancelled
@@ -244,12 +259,29 @@ export function transitAlertCueEffect(
   const about = cancelled ?? disrupted?.leg;
   const line = boundedName(about?.route?.shortName || about?.route?.longName);
   if (!about || !line) return null;
-  const text = createTranslator(locale, "navigation")(
-    disrupted ? "lineDisrupted" : "legCancelled",
-    { line },
-  );
-  const subject = disrupted ? disrupted.alert.id : `cancel:${about.tripId ?? line}`;
-  // The same news about a replaced itinerary is no news.
-  const cueId = `${sessionId}:transit:alert:${subject}`.slice(0, MAX_CUE_ID_LENGTH);
-  return { cueId, effect: { kind: "speak", cueId, text, locale, wait: true } };
+  return disrupted
+    ? newsEffect(session, `alert:${disrupted.alert.id}`, "lineDisrupted", line)
+    : newsEffect(session, `alert:cancel:${about.tripId ?? line}`, "legCancelled", line);
+}
+
+/**
+ * The news that the current ride arrives too late for the next one, by the same
+ * reckoning as the warning on the screen. A cancelled ride is news of its own,
+ * and who got off early is not on the current ride.
+ */
+export function transitConnectionCueEffect(
+  session: TransitMobileSession,
+  { currentLegIndex: legIndex, offPlan }: Pick<TransitTickState, "currentLegIndex" | "offPlan">,
+): TransitCueEffect | null {
+  const { itinerary, captures } = session.payload.startPackage;
+  const ride = legsOf(session)[legIndex];
+  if (offPlan || !isTransitRide(ride) || ride?.cancelled) return null;
+  const connection = onwardConnection(itinerary as unknown as TripItinerary, captures, legIndex);
+  if (connection?.risk.level !== "missed" || connection.nextLeg.cancelled) return null;
+  const { route, tripId, scheduledStartTime } = connection.nextLeg;
+  const line = boundedName(route?.shortName || route?.longName);
+  if (!line) return null;
+  // Not the expected departure, which changes while the news stays the same.
+  const next = tripId ?? `${line}:${scheduledStartTime ?? ""}`;
+  return newsEffect(session, `connection:${next}`, "connectionMissedAnnounce", line);
 }

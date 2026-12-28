@@ -444,6 +444,7 @@ export {
   continuingRideFor,
   itineraryTransferRisk,
   nextTransferFor,
+  onwardConnection,
   SEVERITY_PRIORITY,
   type TransitTransfer,
 } from "./transitConnection";
