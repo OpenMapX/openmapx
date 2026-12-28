@@ -3,6 +3,7 @@ import {
   formatMeasurementDistance,
   isTransitRide,
   type MobileNavigationSession,
+  needsTrainSectionCheck,
   REROUTE_UPDATE_REQUIRED,
   skippedRideStop,
   upcomingManeuverIndex,
@@ -99,6 +100,7 @@ export function projectSurface(
     );
     if (Number.isFinite(eventTime) && eventTime > now && eventTime <= s.expiresAtMs)
       eventAtMs = eventTime;
+    const onward = continuingRideFor(legs, tick.currentLegIndex);
     const phase =
       tick.phase === "walking"
         ? copy.walk
@@ -106,9 +108,11 @@ export function projectSurface(
           ? copy.board
           : tick.phase === "transferring"
             ? copy.transfer
-            : continuingRideFor(legs, tick.currentLegIndex)
-              ? copy.stay
-              : copy.ride;
+            : !onward
+              ? copy.ride
+              : needsTrainSectionCheck(onward)
+                ? copy.section
+                : copy.stay;
     instruction = `${phase} ${destination}`.trim();
     const captures = s.payload.startPackage.captures;
     const capture = captures.find((c) => c.legIndex === tick.currentLegIndex);

@@ -380,11 +380,91 @@ describe("HAFAS journeys and trips without coordinates", () => {
 
     const legs = plan?.itineraries[0]?.legs ?? [];
     expect(legs.map((l) => l.mode)).toEqual(["walking", "subway", "walking"]);
+    expect(legs.map((l) => l.durationSeconds)).toEqual([120, undefined, 180]);
     expect(legs[0]?.from).toMatchObject({ lat: 52.5219, lng: 13.4132 });
     expect(legs[0]?.to).toMatchObject({ lat: 52.5216, lng: 13.4115, stopId: "vbb:900100003" });
     expect(legs[2]?.to).toMatchObject({ name: "Fernsehturm", lat: 52.5208, lng: 13.4094 });
     // A POI's id is not a stop id.
     expect(legs[2]?.to?.stopId).toBeUndefined();
+  });
+
+  it.each([
+    ["a transfer window", { transfer: true }, undefined],
+    ["check-in", { checkin: true }, undefined],
+    ["a missing line", { walking: false }, undefined],
+    ["reversed times", { arrival: "2026-03-10T09:59:00+01:00" }, undefined],
+    ["an invalid arrival", { arrival: "invalid" }, undefined],
+    [
+      "only the departure updated",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:04:00Z",
+        departureDelay: 240,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:05:00Z",
+        arrivalDelay: null,
+      },
+      300,
+    ],
+    [
+      "only the arrival updated",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:00:00Z",
+        departureDelay: null,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:09:00Z",
+        arrivalDelay: 240,
+      },
+      300,
+    ],
+    [
+      "two live times, including an on-time departure",
+      {
+        plannedDeparture: "2026-03-10T09:00:00Z",
+        departure: "2026-03-10T09:00:00Z",
+        departureDelay: 0,
+        plannedArrival: "2026-03-10T09:05:00Z",
+        arrival: "2026-03-10T09:06:00Z",
+        arrivalDelay: 60,
+      },
+      360,
+    ],
+    [
+      "an unpaired live departure and scheduled arrival",
+      { plannedArrival: "2026-03-10T10:20:00+01:00", arrivalDelay: null },
+      undefined,
+    ],
+    [
+      "a mix of planned and live times",
+      { arrival: null, plannedArrival: "2026-03-10T09:20:00Z" },
+      undefined,
+    ],
+    [
+      "a planned pair",
+      {
+        arrival: null,
+        plannedDeparture: "2026-03-10T09:18:00Z",
+        plannedArrival: "2026-03-10T10:20:00+01:00",
+      },
+      120,
+    ],
+  ] as const)("uses only the walk's own times for %s", async (_, fields, seconds) => {
+    const { origin, destination, departure, arrival } = leg(stop("a", 52.5), stop("b", 52.6));
+    const walk = { origin, destination, departure, arrival, walking: true, ...fields };
+    client.journeys.mockResolvedValue({ journeys: [{ legs: [walk] }] });
+    const plan = await hafasMgateAdapter.planJourney(
+      entry(),
+      52.5,
+      13.4,
+      52.6,
+      13.4,
+      "2026-03-10",
+      "09:00",
+    );
+    const legs = plan?.itineraries[0]?.legs;
+    expect(legs).toHaveLength(1);
+    expect(legs?.[0]?.durationSeconds).toBe(seconds);
   });
 
   it("answers no plan when no journey can be placed", async () => {

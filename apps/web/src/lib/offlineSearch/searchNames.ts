@@ -1549,17 +1549,23 @@ async function searchBlocks(
     });
   }
 
-  const anchors = [...settlements.values()].flatMap((found) => found.slice(0, MAX_NAMED_PLACES));
+  const anchors = [...settlements.values()].flatMap((found) =>
+    found.slice(0, MAX_NAMED_PLACES).map(({ name }) => name.coordinates),
+  );
+  if (proximity) anchors.push(proximity);
   const distance = ({ center }: IndexBlock) =>
-    Math.min(
-      from(center),
-      ...anchors.map(({ name }) => haversineDistance(name.coordinates, center)),
-    );
+    anchors.length ? Math.min(...anchors.map((point) => haversineDistance(point, center))) : 0;
   const parts = new Set<string>();
   const nearest = blocks
     .map((block) => ({ block, distance: distance(block) }))
     .sort((a, b) => a.distance - b.distance)
-    .filter(({ block }) => parts.add(block.center.join()).size <= MAX_BLOCKS);
+    .filter(({ block }) => {
+      // Other downloads of a chosen block still count as the same part of the map.
+      const key = block.center.join();
+      if (parts.size === MAX_BLOCKS) return parts.has(key);
+      parts.add(key);
+      return true;
+    });
 
   const metaScratch: LineMetaScratch = { type: META_UNKNOWN, lng: 0, lat: 0, fame: 0, size: 0 };
   const coordScratch: LngLat = [0, 0];
@@ -2040,7 +2046,9 @@ async function searchBlocks(
       signal?.throwIfAborted();
       try {
         const { address, bytes } = await index.tile(block, name.coordinates);
-        const house = bytes && findTileHouse(bytes, address, name.names.name ?? "", number);
+        // The index keeps the local name first, or the first available translation.
+        const [street] = Object.values(name.names);
+        const house = bytes && street && findTileHouse(bytes, address, street, number);
         if (house) return { house, street: name, contributors: block.contributors };
       } catch {
         // The next area may have it too, though not as the map shows it here.
@@ -2077,7 +2085,7 @@ async function searchBlocks(
     const reading = await houseOn(match, typed);
     if (!reading) continue;
     const { house, street, contributors } = reading;
-    const numberFirst = NUMBER_FIRST.test(street.names.name ?? "");
+    const numberFirst = NUMBER_FIRST.test(street.names.name ?? label(street));
     const inOrder = (name: string, at: string) => (numberFirst ? `${at} ${name}` : `${name} ${at}`);
     const text = inOrder(label(street), typed);
     const isExact = isAllTyped(street, number, house.coordinates);

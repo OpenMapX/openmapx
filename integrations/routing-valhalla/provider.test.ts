@@ -714,7 +714,7 @@ describe("transformTrip baseline duration", () => {
 });
 
 describe("transformTrip elevation", () => {
-  const trip = (units: "kilometers" | "miles", ...legElevations: number[][]) => ({
+  const trip = (units: "kilometers" | "miles", ...legElevations: (number[] | undefined)[]) => ({
     units,
     summary: { length: 1, time: 600 },
     legs: legElevations.map((elevation) => ({
@@ -732,6 +732,12 @@ describe("transformTrip elevation", () => {
     expect(route.elevationInterval).toBe(30);
   });
 
+  it("keeps the common interval and heights in metres for imperial routes", () => {
+    const route = transformTrip(trip("miles", [10, 20], [20, 10]), "driving");
+    expect(route.elevation).toEqual([3.048, 6.096, 6.096, 3.048]);
+    expect(route.elevationInterval).toBeCloseTo(29.99232, 5);
+  });
+
   // Answers of Valhalla 3.9.1 with a graph built without elevation.
   it.each([
     ["kilometers", -500],
@@ -745,6 +751,30 @@ describe("transformTrip elevation", () => {
   it("carries no profile when elevation is missing along part of the route", () => {
     const route = transformTrip(trip("kilometers", [12, 14], [-500, 15]), "walking");
     expect(route).not.toHaveProperty("elevation");
+  });
+
+  it.each([
+    { gap: "missing", samples: undefined },
+    { gap: "empty", samples: [] },
+  ])("keeps the route without a partial profile for a leg with $gap samples", ({ samples }) => {
+    const route = transformTrip(trip("kilometers", [12, 14], samples, [50, 52]), "driving");
+    expect(route.legs).toHaveLength(3);
+    expect(route).not.toHaveProperty("elevation");
+    expect(route).not.toHaveProperty("elevationInterval");
+  });
+
+  it("allows an unsampled zero-length leg between measured legs", () => {
+    const answer = trip("kilometers", [12, 14], undefined, [14, 16]);
+    nth(answer.legs, 1).summary.length = 0;
+    expect(transformTrip(answer, "driving").elevation).toEqual([12, 14, 14, 16]);
+  });
+
+  it("does not apply the first leg's sample spacing to differently spaced legs", () => {
+    const answer = trip("kilometers", [12, 14], [14, 16]);
+    nth(answer.legs, 1).elevation_interval = 60;
+    const route = transformTrip(answer, "cycling");
+    expect(route).not.toHaveProperty("elevation");
+    expect(route).not.toHaveProperty("elevationInterval");
   });
 });
 

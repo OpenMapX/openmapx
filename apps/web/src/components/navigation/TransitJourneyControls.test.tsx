@@ -1,4 +1,4 @@
-import { useNavigationStore } from "@openmapx/core";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -359,11 +359,12 @@ it.each([
 });
 
 it.each([
-  { cancelled: false, offered: true },
-  { cancelled: true, offered: false },
+  { cancelled: false, offered: true, checkSection: false },
+  { cancelled: false, offered: true, checkSection: true },
+  { cancelled: true, offered: false, checkSection: false },
 ])(
-  "near the stop offers to stay aboard, not to get off, while the vehicle goes on ($cancelled)",
-  ({ cancelled, offered }) => {
+  "offers to continue where the vehicle goes on (cancelled $cancelled, section check $checkSection)",
+  ({ cancelled, offered, checkSection }) => {
     const ride = {
       mode: "bus",
       tripId: "bus",
@@ -371,7 +372,7 @@ it.each([
       from: { name: "A", lat: 0, lng: 0 },
       to: { name: "B", lat: 0, lng: 0.01 },
       startTime: "",
-      endTime: "",
+      endTime: new Date(Date.now() + 10 * 60_000).toISOString(),
     };
     const itinerary = {
       duration: 1200,
@@ -379,27 +380,63 @@ it.each([
       endTime: "",
       transfers: 0,
       walkDistance: 0,
-      legs: [ride, { ...ride, tripId: "bus-2", interlineWithPrevious: true, cancelled }],
+      legs: [
+        ride,
+        {
+          ...ride,
+          tripId: "bus-2",
+          interlineWithPrevious: true,
+          cancelled,
+          intermodal: checkSection ? { transferType: "changeWithinVehicle" } : undefined,
+        },
+      ],
     } as TripItinerary;
-    showTransitTrip(itinerary, {
-      transitProgress: {
-        currentLegIndex: 0,
-        phase: "riding",
-        position: [0.01, 0],
-        snapped: [0.01, 0],
-        fractionAlongLeg: 1,
-        deviationMeters: 0,
-        arrived: false,
-        confidence: "gps",
-      },
-    });
+    const riding: TransitProgress = {
+      currentLegIndex: 0,
+      phase: "riding",
+      position: [0.005, 0],
+      snapped: [0.005, 0],
+      fractionAlongLeg: 0.5,
+      deviationMeters: 0,
+      arrived: false,
+      confidence: "gps",
+      // The final stop can be skipped even while the train calls at the junction.
+      approachingAlight: false,
+    };
+    showTransitTrip(itinerary, { transitProgress: riding });
     render(controls());
-    const stay = screen.queryByRole("button", { name: "navigation.stayOnBoard" });
+    const section = { name: "navigation.confirmTrainSection" };
+    expect(screen.queryByRole("button", section)).toBeNull();
+    act(() =>
+      showTransitTrip(itinerary, {
+        transitProgress: {
+          ...riding,
+          position: [0.01, 0],
+          snapped: [0.01, 0],
+          fractionAlongLeg: 1,
+        },
+      }),
+    );
+    const stay = screen.queryByRole("button", {
+      name: checkSection ? "navigation.confirmTrainSection" : "navigation.stayOnBoard",
+    });
     const alight = screen.getByRole("button", { name: "navigation.confirmAlight" });
     expect(stay !== null).toBe(offered);
     expect(stay ?? alight).toHaveClass("MuiButton-contained");
     expect(alight.classList.contains("MuiButton-contained")).toBe(!offered);
     expect(screen.queryByText("navigation.alightPrompt") === null).toBe(offered);
+    if (checkSection) {
+      // In a tunnel the rider still needs to confirm at the expected arrival.
+      const due = {
+        ...itinerary,
+        legs: [
+          { ...ride, endTime: new Date(Date.now() - 60_000).toISOString() },
+          ...itinerary.legs.slice(1),
+        ],
+      } as TripItinerary;
+      act(() => showTransitTrip(due, { transitProgress: { ...riding, confidence: "stale" } }));
+      expect(screen.getByRole("button", section)).toBeEnabled();
+    }
   },
 );
 

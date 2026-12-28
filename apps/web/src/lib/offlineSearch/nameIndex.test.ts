@@ -3,6 +3,7 @@ import { type LngLat, prefixedStorageKey } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { idbClear, idbGet, idbKeys, idbSet } from "../idbStore";
 import { withOfflinePackageLock } from "../offlineAreas/packageLock";
+import { OfflinePackageOpenError } from "../offlineAreas/packageResolver";
 import { type DownloadedArea, downloadedAreas } from "./mapTile.fixtures";
 import { deleteOrphanedNames, deleteStoredNames, OfflineNameIndex } from "./nameIndex";
 
@@ -111,6 +112,63 @@ describe("OfflineNameIndex", () => {
     await index.prepare(null);
     expect(await placeNames(index)).toEqual(["Berlin"]);
     expect(read.every((tile) => tile.startsWith("berlin/15/"))).toBe(true);
+  });
+
+  it("keeps later blocks of the same download searchable and retries only the failed block", async () => {
+    const { resolver, isStored, read } = downloadedAreas([rowOfBlocks(3)]);
+    const reader = await resolver.openReader("row");
+    const { tile } = reader;
+    let damaged = true;
+    reader.tile = async (z, x, y) => {
+      if (damaged && x === 8) throw new Error("unreadable tile");
+      return tile(z, x, y);
+    };
+    resolver.openReader = async () => reader;
+    const index = new OfflineNameIndex(resolver, isStored);
+    const names = async () =>
+      Promise.all((await index.readyBlocks()).map((block) => index.names(block)));
+
+    expect(await index.prepare(null)).toBe(false);
+    expect(await names()).toEqual([
+      expect.stringContaining("Shop 1"),
+      expect.stringContaining("Shop 2"),
+    ]);
+
+    damaged = false;
+    read.length = 0;
+    expect(await index.prepare(null)).toBe(true);
+    expect(await names()).toContainEqual(expect.stringContaining("Shop 0"));
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every((path) => Number(path.split("/")[2]) < 16)).toBe(true);
+  });
+
+  it("stops a pass when an open file goes offline and retries it on the next visit", async () => {
+    const { resolver, isStored } = downloadedAreas([rowOfBlocks(3)]);
+    const reader = await resolver.openReader("row");
+    resolver.openReader = async () => reader;
+    const read = vi.spyOn(reader, "tile").mockRejectedValue(new Error("storage unavailable"));
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
+
+    expect(await index.prepare(null)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    read.mockRestore();
+    header.mockRestore();
+    expect(await index.prepare(null)).toBe(true);
+    expect(await index.readyBlocks()).toHaveLength(3);
+  });
+
+  it("does not keep reopening an unavailable archive for every block", async () => {
+    const { resolver, isStored } = downloadedAreas([rowOfBlocks(3)]);
+    const open = vi
+      .spyOn(resolver, "openReader")
+      .mockRejectedValue(new OfflinePackageOpenError("unavailable"));
+    const index = new OfflineNameIndex(resolver, isStored);
+    expect(await index.prepare(null)).toBe(false);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(await index.readyBlocks()).toEqual([]);
   });
 
   it("searches the other areas when one cannot be read", async () => {

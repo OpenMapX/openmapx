@@ -1,4 +1,13 @@
-import type { GroundMobileSession, GroundNavigationStartPackage } from "@openmapx/core/navigation";
+import {
+  freshNavTickState,
+  type GroundMobileSession,
+  type GroundNavigationStartPackage,
+  type NavProgress,
+  navOptionsForMode,
+  processFix,
+  type Route,
+  routeStopWaypointPositions,
+} from "@openmapx/core/navigation";
 import type { SessionMutation } from "../sessionStore";
 import { type GroundPackageError, routeIdFor, validateGroundStartPackage } from "./groundSession";
 
@@ -44,6 +53,47 @@ export function validateGroundReplacement(
 }
 
 /**
+ * A stay belongs to the journey. Reproject the last fix for the new arrival
+ * estimate without carrying over the old line's position, step gate or cues.
+ */
+function progressDuringStay(
+  { payload, lastAcceptedFix }: GroundMobileSession,
+  { journey, destinationWaypoints, route, mode }: GroundNavigationStartPackage,
+) {
+  const previous = payload.progress as unknown as NavProgress | null;
+  if (!previous?.stays || !journey?.schedules || !lastAcceptedFix) return null;
+  // Changes to the stops ahead leave the visited part of the journey intact.
+  const stays = previous.stays.filter(({ index }) => {
+    const before = payload.startPackage.journey?.waypoints[index];
+    const after = journey.waypoints[index];
+    return (
+      journey.schedules?.[index] &&
+      before &&
+      after &&
+      before.lng === after.lng &&
+      before.lat === after.lat
+    );
+  });
+  const last = stays.at(-1);
+  if (!last) return null;
+  const { progress } = processFix(
+    route as unknown as Route,
+    lastAcceptedFix,
+    freshNavTickState(),
+    navOptionsForMode(mode),
+  );
+  if (!progress) return null;
+  // A reroute omits visited stops but a selected alternative can still list
+  // them. Restore the visit on this line without marking any new ones.
+  const first = journey.waypoints.length - (destinationWaypoints.length - 1);
+  const stop =
+    last.index < first
+      ? undefined
+      : routeStopWaypointPositions(route.geometry, destinationWaypoints)[last.index - first];
+  return { ...progress, visitedMeters: stop?.alongMeters ?? 0, stays };
+}
+
+/**
  * Commits the new route and resets every value that belonged to the old one.
  *
  * The cue ledger is deliberately *not* cleared: its entries are namespaced by
@@ -63,6 +113,7 @@ export function applyGroundReplacement(
   nowMs: number,
 ): SessionMutation<GroundMobileSession> {
   const revision = session.revision + 1;
+  const progress = progressDuringStay(session, startPackage);
   const next: GroundMobileSession = {
     ...session,
     revision,
@@ -78,8 +129,9 @@ export function applyGroundReplacement(
         lastRerouteAtMs: session.payload.tickState.lastRerouteAtMs,
         rerouteBackoffMs: session.payload.tickState.rerouteBackoffMs,
         spokenCues: [],
+        ...(progress && { visitedMeters: progress.visitedMeters }),
       },
-      progress: null,
+      progress,
       weakGps: false,
       offRoute: false,
       coasting: false,

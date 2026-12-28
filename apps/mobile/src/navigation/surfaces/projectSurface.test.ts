@@ -166,6 +166,10 @@ it("asks to stay on board where the vehicle continues as the next ride", () => {
     legs: [...itinerary.legs.slice(0, 2), onward],
   };
   expect(projectSurface(s, now)?.instruction).toBe("Stay on board at Messe");
+  Object.assign(onward, { intermodal: { transferType: "changeWithinVehicle" } });
+  expect(projectSurface(s, now)?.instruction).toBe("Check your train section at Messe");
+  s.locale = "de";
+  expect(projectSurface(s, now)?.instruction).toBe("Prüfe deinen Zugteil in Messe");
 });
 it("bounds untrusted feed text and ignores impossible progress", () => {
   const s = ground();

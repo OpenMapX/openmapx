@@ -18,6 +18,7 @@ import {
 import { useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SaveParkingResult, useSaveParking } from "@/components/panels/parking/useSaveParking";
+import { routeTarget } from "@/lib/directions/routeTarget";
 import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
 import { MIN_WALKING_HANDOFF_METERS, PARKING_MODES } from "@/lib/navigation/trip/walkOffer";
@@ -106,7 +107,10 @@ export function useArrivalHandoff({
   const showParkingOptions = isDrivingArrival && !parkingLeg;
   const destination = journey?.waypoints.at(-1);
   const destinationCoords = useMemo<LngLat | null>(
-    () => (destination ? [destination.lng, destination.lat] : (route?.geometry.at(-1) ?? null)),
+    () =>
+      destination
+        ? routeTarget({ coords: [destination.lng, destination.lat], place: destination.place })
+        : (route?.geometry.at(-1) ?? null),
     [destination, route],
   );
   const resolvedDestinationName = destination?.label || destinationName;
@@ -195,7 +199,7 @@ export function useArrivalHandoff({
           roundedPoint(destinationCoords),
           mode,
           routeOptions,
-          measuredParking.map((place) => place.id),
+          measuredParking.map((place) => [place.id, place.coordinates]),
         ])
       : null;
   const measureInputs = useRef({

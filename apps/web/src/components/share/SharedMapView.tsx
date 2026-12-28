@@ -1,7 +1,7 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import { geoJsonBBox, type Route } from "@openmapx/core";
+import { geoJsonBBox, type LngLat, type Route } from "@openmapx/core";
 import {
   type SavedPlaceFieldContributors,
   savedPlaceContributors,
@@ -26,6 +26,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { measureCameraViewport } from "@/lib/cameraPadding";
 import { baseMapVectorCredits } from "@/lib/map";
+import { lineOnMap, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { useSharedMapSync } from "./useSharedMapSync";
 
@@ -66,7 +67,7 @@ interface Props {
   route?: SharedMapRoute | null;
   /**
    * Where the traveller is going, who is the only point then. The map frames both
-   * again only when the traveller leaves it, and not once the viewer has moved it.
+   * again when either leaves the view, until the viewer moves the map.
    */
   destination?: Pick<SharedMapPoint, "lat" | "lng">;
   selection?: SharedPointSelection | null;
@@ -102,7 +103,10 @@ function pointsData(
 }
 
 function routeData(route: SharedMapRoute | null | undefined): GeoJSON.FeatureCollection {
-  return { type: "FeatureCollection", features: route ? routeGeometryFeatures(route, {}) : [] };
+  return {
+    type: "FeatureCollection",
+    features: route ? routeGeometryFeatures(routeOnMap(route), {}) : [],
+  };
 }
 
 function addLayers(map: maplibregl.Map, dark: boolean): void {
@@ -164,14 +168,21 @@ function addLayers(map: maplibregl.Map, dark: boolean): void {
   });
 }
 
+/** Longitude in the copy of the map nearest the reference point. */
+function longitudeNear(lng: number, reference: number): number {
+  return lng + 360 * Math.round((reference - lng) / 360);
+}
+
 function fitToContent(
   map: maplibregl.Map,
   points: readonly SharedMapPoint[],
   geometry: [number, number][] | null,
 ): void {
+  const coordinates = points.map<LngLat>(({ lng, lat }) => [lng, lat]);
+  const line = geometry && lineOnMap(geometry);
   const bbox = geoJsonBBox({
     type: "MultiPoint",
-    coordinates: [...points.map((p) => [p.lng, p.lat]), ...(geometry ?? [])],
+    coordinates: line?.length ? [...lineOnMap(coordinates, line[0]), ...line] : coordinates,
   });
   if (!bbox) return;
   const [west, south, east, north] = bbox;
@@ -242,13 +253,20 @@ export function SharedMapView({ points, route, destination, selection, onSelectP
       geometry: [number, number][] | null,
     ) => {
       const { current: end } = destinationRef;
-      if (end && pinRef.current) {
+      if (!end) return fitToContent(map, points, geometry);
+      const [traveller] = points;
+      if (pinRef.current) {
         pinRef.current.setLngLat([end.lng, end.lat]);
-        const [traveller] = points;
-        const inView = traveller && map.getBounds().contains([traveller.lng, traveller.lat]);
-        if (inView || movedByViewer.current) return;
+        if (movedByViewer.current) return;
+        const bounds = map.getBounds();
+        const center = map.getCenter().lng;
+        const visible = ({ lng, lat }: SharedMapPoint) =>
+          bounds.contains([longitudeNear(lng, center), lat]);
+        if (traveller && visible(traveller) && visible(end)) return;
       }
-      fitToContent(map, end ? [...points, end] : points, geometry);
+      // The destination may be just across the date line from the traveller.
+      const target = traveller ? { ...end, lng: longitudeNear(end.lng, traveller.lng) } : end;
+      fitToContent(map, [...points, target], geometry);
     },
     [],
   );

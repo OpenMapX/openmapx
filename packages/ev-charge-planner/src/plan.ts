@@ -9,12 +9,12 @@ import {
   connectorStandardOf,
   cumulativeDistances,
   haversineDistance,
-  isoWithOffsetInZone,
   itemAt,
   matchesAnyOperator,
   normalizeOperator,
   placeTimeZone,
   positionAt,
+  tzOffsetMinutes,
 } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import {
@@ -56,7 +56,9 @@ const NETWORK_AVOID_PENALTY_SEC = 10 * 60; // symmetric de-prioritisation
 const NOT_PUBLIC_PENALTY_SEC = 20 * 60; // worth a ~20 min longer stop to charge where anyone may
 const VALUE_OF_TIME_PER_HOUR = 20; // currency units/hour (money↔time conversion)
 const MAX_COST_PENALTY_SEC = 6 * 60; // cap: price is a tiebreaker, below the occupancy and network caps
+const TIGHT_MARGIN_PENALTY_SEC = 20 * 60; // prefer a detour margin, but not hours of extra charging
 const MAX_ROUTED_SITES = 100; // sites per stop whose road distances are requested
+const MAX_ALTERNATIVES = 8; // preceding stops to compare per routed site across a gap
 const STRAIGHT_LINE_KMH = 80; // speed assumed when choosing those sites
 const ROUTE_STEP_M = 100; // how exactly the place where the route comes closest to a site is found
 const APPROACH_LEAD_M = 5_000; // road distances start this far before the first site, to include its junction
@@ -68,12 +70,6 @@ type Component = TariffElement["components"][number];
 
 /** Weekdays in `Date.getUTCDay()` order; an invalid date has none. */
 const WEEK: readonly Day[] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
-/** Midnight UTC of a `YYYY-MM-DD` date, moved by whole days. */
-function utcDate(date: string, plusDays = 0): Date {
-  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + plusDays));
-}
 
 /**
  * Standards that carry direct current when the source does not say. NACS and
@@ -150,6 +146,10 @@ export interface LocalArrival {
   /** `HH:MM`, 24-hour. */
   time: string;
   day: Day;
+  /** Seconds into the arrival minute. Tariff windows start on the minute. */
+  second?: number;
+  /** When the station clock changes during the charge, and by how many minutes. */
+  change?: { afterSeconds: number; minutes: number };
 }
 
 /** A planned charging session, as tariff restrictions read it. */
@@ -298,9 +298,10 @@ function sessionAt(
     ...powerCaps(pick, vehicle),
     taperSocPct: vehicle.vehicleTaperSocPct,
   });
+  if (!site.tariffs.length) return { chargeSeconds, cost: null };
   const cost = estimateSessionCost(site, pick, {
     powerKw: chargingKw(pick, vehicle),
-    arrivalLocal: localArrival(site, arrivalMs),
+    arrivalLocal: localArrival(site, arrivalMs, chargeSeconds),
     addedKwh: departKwh - arriveKwh,
     chargeSeconds,
   });
@@ -319,13 +320,40 @@ function chargesInTime(pick: EvsePick, vehicle: PlanInput["vehicle"]): boolean {
   return chargingKw(pick, vehicle) > 0 && fullSec <= MAX_FULL_CHARGE_SEC;
 }
 
-/** The station's wall clock at an instant: the site's own zone, else the zone at its location. */
-function localArrival(site: ChargingSite, atMs: number): LocalArrival {
+/** Read the station's clock from a timestamp already shifted by its UTC offset. */
+function clockAt(localMs: number): LocalArrival {
+  const local = new Date(localMs);
+  const iso = local.toISOString();
+  return {
+    date: iso.slice(0, 10),
+    time: iso.slice(11, 16),
+    day: itemAt(WEEK, local.getUTCDay(), "weekday"),
+    second: local.getUTCSeconds() + local.getUTCMilliseconds() / 1000,
+  };
+}
+
+/** The station's local clock for this charge, using the site's zone or its location. */
+function localArrival(site: ChargingSite, atMs: number, chargeSeconds: number): LocalArrival {
   const [lng, lat] = site.coordinates;
   const zone = placeTimeZone(lat, lng, site.timeZone) ?? "UTC";
-  const iso = isoWithOffsetInZone(new Date(atMs), zone);
-  const date = iso.slice(0, 10);
-  return { date, time: iso.slice(11, 16), day: itemAt(WEEK, utcDate(date).getUTCDay(), "weekday") };
+  const offset = (ms: number) => tzOffsetMinutes(new Date(ms), zone) ?? 0;
+  const start = offset(atMs);
+  const arrival = clockAt(atMs + start * 60_000);
+  const endMs = atMs + chargeSeconds * 1000;
+  const end = offset(endMs);
+  if (start === end) return arrival;
+
+  // Sessions are capped at a week. Find the first minute on the new offset
+  // once per visit, even when several tariffs and daily windows apply.
+  let low = Math.floor(atMs / 60_000);
+  let high = Math.floor(endMs / 60_000);
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (offset(mid * 60_000) === start) low = mid;
+    else high = mid;
+  }
+  arrival.change = { afterSeconds: (high * 60_000 - atMs) / 1000, minutes: end - start };
+  return arrival;
 }
 
 /** `min` inclusive, `max` exclusive, as tariff restrictions bound a value. */
@@ -349,8 +377,8 @@ function dayBefore(day: Day): Day {
  * power, and current (only when the connector states its amperage). The
  * after-midnight part of a window that crosses midnight belongs to the day
  * it started. Energy and duration bounds say where within a session an
- * element applies, not whether it does (see `shareSpan`). Reservation
- * elements never apply to a charging stop.
+ * element applies, not whether it does (see `shareSpan`). Planned stops
+ * have neither a reservation nor a booking.
  */
 export function tariffMatches(
   element: TariffElement,
@@ -358,7 +386,6 @@ export function tariffMatches(
 ): boolean {
   const r = element.restrictions;
   if (!r) return true;
-  if (r.reservation) return false;
   const at = session.arrivalLocal;
   const afterMidnight =
     r.startTime !== undefined &&
@@ -375,8 +402,8 @@ export function tariffMatches(
 
 /**
  * Whether an element can apply to a session at all, whenever it runs: not a
- * reservation, and within its power and current (the current only when the
- * connector states its amperage).
+ * reservation or booking, and within its power and current (the current only
+ * when the connector states its amperage).
  */
 function eligibleFor(
   element: TariffElement,
@@ -384,7 +411,8 @@ function eligibleFor(
 ): boolean {
   const r = element.restrictions;
   if (!r) return true;
-  if (r.reservation || !within(session.powerKw, r.minPowerKw, r.maxPowerKw)) return false;
+  if (r.reservation || r.booking) return false;
+  if (!within(session.powerKw, r.minPowerKw, r.maxPowerKw)) return false;
   const amps = session.connector.maxAmperage;
   return amps === undefined || within(amps, r.minCurrentA, r.maxCurrentA);
 }
@@ -444,19 +472,12 @@ function minutesOf(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-/** The station's wall clock `seconds` after `start`, taking the clock not to change in between. */
+/** The station's wall clock after this much elapsed charging time. */
 function localAfter(start: LocalArrival, seconds: number): LocalArrival {
-  const total = minutesOf(start.time) + Math.floor(seconds / 60);
-  const days = Math.floor(total / MINUTES_PER_DAY);
-  const minute = total - days * MINUTES_PER_DAY;
-  const date = utcDate(start.date, days);
-  const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-  const mm = String(minute % 60).padStart(2, "0");
-  return {
-    date: date.toISOString().slice(0, 10),
-    time: `${hh}:${mm}`,
-    day: itemAt(WEEK, date.getUTCDay(), "weekday"),
-  };
+  const change = start.change;
+  const shift = change && seconds >= change.afterSeconds ? change.minutes : 0;
+  const minute = Date.parse(`${start.date}T${start.time}:00Z`);
+  return clockAt(minute + ((start.second ?? 0) + seconds + shift * 60) * 1000);
 }
 
 /**
@@ -465,18 +486,30 @@ function localAfter(start: LocalArrival, seconds: number): LocalArrival {
  * applying while the vehicle charges.
  */
 function clockCuts(elements: readonly TariffElement[], session: SessionFacts): number[] {
-  const span = session.chargeSeconds / 60;
+  const span = session.chargeSeconds;
   if (!(span > 0)) return [];
   const edges = new Set([0]);
   for (const { restrictions: r } of elements) {
     if (r?.startTime) edges.add(minutesOf(r.startTime));
     if (r?.endTime) edges.add(minutesOf(r.endTime));
   }
-  const start = minutesOf(session.arrivalLocal.time);
+  const { time, second = 0, change } = session.arrivalLocal;
+  const day = MINUTES_PER_DAY * 60;
   const cuts: number[] = [];
-  for (const edge of edges) {
-    const first = (((edge - start) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-    for (let at = first; at < span; at += MINUTES_PER_DAY) if (at > 0) cuts.push(at / span);
+  // On each side of a clock change, a wall-clock edge can be reached once
+  // per day. A skipped hour has no edges and a repeated hour can have two.
+  const addEdges = (from: number, until: number, shift: number) => {
+    const start = (minutesOf(time) + shift) * 60 + second;
+    for (const edge of edges) {
+      const first = edge * 60 - start;
+      const next = first + Math.ceil((from - first) / day) * day;
+      for (let at = next; at < until; at += day) if (at > from) cuts.push(at / span);
+    }
+  };
+  addEdges(0, change?.afterSeconds ?? span, 0);
+  if (change && change.afterSeconds < span) {
+    cuts.push(change.afterSeconds / span);
+    addEdges(change.afterSeconds, span, change.minutes);
   }
   return cuts;
 }
@@ -578,17 +611,28 @@ function costOn(
   if (tariff.maxPrice !== undefined) amount = Math.min(amount, bound(tariff.maxPrice));
 
   const main = firstCharged.component;
+  // Compare only rates paid for the same unit, including VAT as displayed.
+  const rate = (c: Component) => Math.round(c.price * gross(c) * 10_000) / 10_000;
+  const price: TariffPrice = {
+    amount: rate(main),
+    currency: tariff.currency,
+    unit: UNIT[main.type] ?? "session",
+  };
+  let low = price.amount;
+  let high = price.amount;
+  for (const { component } of charged) {
+    if (component.type !== main.type) continue;
+    const value = rate(component);
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  if (low !== high) price.range = [low, high];
   return {
     amount,
     currency: tariff.currency,
     tariffId: tariff.id,
     ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
-    price: {
-      // Up to four decimals, as prices are shown; VAT grossing adds float noise.
-      amount: Math.round(main.price * gross(main) * 10_000) / 10_000,
-      currency: tariff.currency,
-      unit: UNIT[main.type] ?? "session",
-    },
+    price,
   };
 }
 
@@ -601,8 +645,8 @@ const AD_HOC = "ad_hoc";
  * site-wide ones no connector names. VAT is added unless the tariff's prices
  * include it. When an ad-hoc tariff prices the session, tariffs of another
  * known type (profile, regular, member, roaming) are left out, and an ad-hoc
- * tariff wins a tie. Null when no tariff prices the session — callers treat
- * that as "price unknown" (neutral), never as free.
+ * tariff wins a tie. Without an exchange rate there is no cheapest tariff
+ * across currencies. As with missing prices, return null for an unknown cost.
  */
 export function estimateSessionCost(
   site: ChargingSite,
@@ -617,6 +661,8 @@ export function estimateSessionCost(
     return cost ? [{ adHoc: tariff.type === AD_HOC, typed: tariff.type !== undefined, cost }] : [];
   });
   const eligible = costed.some((c) => c.adHoc) ? costed.filter((c) => c.adHoc || !c.typed) : costed;
+  const currency = eligible[0]?.cost.currency;
+  if (eligible.some(({ cost }) => cost.currency !== currency)) return null;
   eligible.sort((a, b) => a.cost.amount - b.cost.amount || Number(b.adHoc) - Number(a.adHoc));
   return eligible[0]?.cost ?? null;
 }
@@ -687,6 +733,12 @@ interface RouteCar {
 interface Visit {
   candidate: Candidate;
   approach: MatrixCell;
+  /** Charging to the target adds no range. Stop here only if the next charger needs a top-up. */
+  topUpOnly: boolean;
+  /** Reachable without the extra margin if the longer session runs past closing. */
+  fallbackFor?: Visit;
+  /** A revised session at the preceding stop, needed only if this visit is chosen. */
+  extended?: Visit;
   /** How many of the stops planned so far come before it; the others are not needed with it. */
   stopsBefore: number;
   /** Seconds from the start of the trip. */
@@ -702,17 +754,16 @@ interface Visit {
 }
 
 /**
- * Visits with the best first: the trip's time plus the soft factors, which are
- * occupancy, access, network preference and price. The price penalty is what
- * the energy costs above the cheapest rate among them in the same currency.
+ * The price penalty is what the energy costs above the cheapest rate among
+ * the alternatives for this stop in the same currency.
  */
-function rankVisits(visits: readonly Visit[], input: PlanInput): Visit[] {
+function visitPenalty(visits: readonly (Visit | undefined)[], input: PlanInput) {
   const costWeight = input.costWeight ?? 1;
   const startsInSec = (input.tripStartMs - input.nowMs) / 1000; // positive for a later departure
   const addedKwh = (visit: Visit) => visit.departKwh - visit.arriveKwh;
   const cheapest = new Map<string, number>();
   for (const visit of visits) {
-    if (!visit.cost) continue;
+    if (!visit?.cost) continue;
     const { amount, currency } = visit.cost;
     const rate = amount / addedKwh(visit);
     cheapest.set(currency, Math.min(rate, cheapest.get(currency) ?? Number.POSITIVE_INFINITY));
@@ -731,17 +782,39 @@ function rankVisits(visits: readonly Visit[], input: PlanInput): Visit[] {
   };
   const accessPenaltySec = ({ site, pick }: Candidate) =>
     site.audience === "unknown" || forCustomers(site, pick.evse) ? NOT_PUBLIC_PENALTY_SEC : 0;
+  return (visit: Visit) =>
+    availabilityPenaltySec(visit.candidate, input.vehicle, startsInSec + visit.arrivalSec) +
+    accessPenaltySec(visit.candidate) +
+    networkBiasSec(visit.candidate.site) +
+    costPenaltySec(visit);
+}
+
+/** When the preceding stop can change, compare the preferences at both stops. */
+function rankVisits(
+  visits: readonly Visit[],
+  input: PlanInput,
+  chosen: readonly Visit[] = [],
+): Visit[] {
+  const previous = (visit: Visit) =>
+    visit.extended ?? (visit.stopsBefore === chosen.length ? chosen.at(-1) : undefined);
+  const penalty = visitPenalty(visits, input);
+  const previousPenalty = visitPenalty(visits.map(previous), input);
+  const spareKwh = input.vehicle.batteryKwh * DETOUR_RESERVE_KWH_FRAC;
   return visits
-    .map((visit) => ({
-      visit,
-      score:
+    .map((visit) => {
+      const before = previous(visit);
+      const tight = before && visit.arriveKwh + REACH_EPS_KWH < spareKwh;
+      const score =
         visit.tripSeconds +
-        availabilityPenaltySec(visit.candidate, input.vehicle, startsInSec + visit.arrivalSec) +
-        accessPenaltySec(visit.candidate) +
-        networkBiasSec(visit.candidate.site) +
-        costPenaltySec(visit),
-    }))
-    .sort((a, b) => a.score - b.score)
+        penalty(visit) +
+        (before ? previousPenalty(before) : 0) +
+        (tight ? TIGHT_MARGIN_PENALTY_SEC : 0);
+      return { visit, score };
+    })
+    .sort(
+      (a, b) =>
+        a.score - b.score || a.visit.candidate.site.id.localeCompare(b.visit.candidate.site.id),
+    )
     .map(({ visit }) => visit);
 }
 
@@ -776,8 +849,9 @@ async function mayChargeThroughout(
 /**
  * Plans the charging stops of a route. Each stop is looked for around the
  * farthest point the car reaches with its reserve, then back to where the car
- * is, then on to where its battery is empty. A stop has to take the car
- * farther than it gets without it, and takes the place of earlier stops the
+ * is, then on to where its battery is empty. If none works, it looks as
+ * far as a full charge at the preceding stop would take it. A stop has to
+ * take the car farther than it gets without it, and replaces earlier stops the
  * car does not need to get there: none is charged at twice, and one that
  * leads nowhere makes way for one that does. When no stop keeps the reserve,
  * the car arrives with less. Both the stops and the searches of a plan are
@@ -787,7 +861,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   const { route, vehicle } = input;
   const { geometry } = route;
   const destination = geometry.at(-1);
-  const stops: PlannedStop[] = [];
+  const chosen: Visit[] = [];
   const warnings: PlanWarning[] = [];
   const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
   const vertexM = cumulativeDistances(geometry);
@@ -800,6 +874,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     Math.max(15, (vehicle.batteryKwh / vehicle.baseWhPerKm) * 1000 * 0.15),
   );
   const windowM = windowKm * 1000;
+  const stepM = 2 * windowM * 0.95;
 
   // The car at the start and after each stop.
   let car: RouteCar = { alongM: 0, seconds: 0, reachKwh: input.socStartKwh };
@@ -814,9 +889,27 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     (route.duration * (toM - fromM)) / (energy.lengthM || 1);
   const arrivesWith = (leftKwh: number) => car.reachKwh >= tripKwh + leftKwh - REACH_EPS_KWH;
 
+  const fullReach = (visit: Visit) =>
+    visit.leaves.reachKwh + (vehicle.batteryKwh - visit.departKwh);
+
+  // The next gap is not known yet. Keep both quick stops and ones from
+  // which a full battery takes the car farthest, even in a crowded window.
+  const alternatives = (visits: Visit[]) => {
+    const quick = rankVisits(visits, input);
+    // Give each increase in range a chance before a slower stop that
+    // reaches no farther. Keep the others as backups in case of closing.
+    let reach = 0;
+    const farther = quick.filter((v) => {
+      if (fullReach(v) <= reach) return false;
+      reach = fullReach(v);
+      return true;
+    });
+    const far = farther.toReversed();
+    return [...new Set([...far.flatMap((v, i) => [v, itemAt(farther, i, "visit")]), ...quick])];
+  };
+
   /** Where to look for the next stop, in this order. Neighbouring search boxes overlap a little. */
-  const searchPoints = (): number[] => {
-    const stepM = 2 * windowM * 0.95;
+  const searchPoints = () => {
     const emptyM = energy.distanceFor(car.reachKwh);
     const safeKwh = car.reachKwh - input.socArrivalMinKwh - spareKwh;
     const firstM = Math.max(car.alongM, energy.distanceFor(safeKwh));
@@ -824,20 +917,63 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     for (let m = firstM; m - windowM > car.alongM; points.push(m))
       m = Math.max(car.alongM, m - stepM);
     for (let m = firstM; m + windowM < emptyM; points.push(m)) m = Math.min(emptyM, m + stepM);
-    return points;
+    const last = chosen.at(-1);
+    const fullKwh = last ? fullReach(last) : car.reachKwh;
+    return { points, ordinaryCount: points.length, fullKwh, previous: last ? [last] : [] };
   };
-  let points = searchPoints();
+  let search = searchPoints();
+
+  // Only after the ordinary search do we know the range of all the top-ups.
+  const searchBeyond = () => {
+    const emptyM = energy.distanceFor(car.reachKwh);
+    const fullM = energy.distanceFor(search.fullKwh);
+    // Overlap the edge of the ordinary range without repeating its search.
+    // A charger just inside it can take a little more to reach by road.
+    if (fullM > emptyM) {
+      const beyondM = Math.min(emptyM + windowM / 2, fullM);
+      search.points.push(beyondM);
+      for (let m = beyondM; m + windowM < fullM; search.points.push(m))
+        m = Math.min(fullM, m + stepM);
+    }
+  };
+
+  /** Charge for the gap and the same detour margin used on the final route. */
+  const chargeForGap = (last: Visit, requiredReachKwh: number): Visit => {
+    const { candidate, arriveKwh, arrivalSec } = last;
+    // A provisional final stop may now need less than a full charge.
+    const needKwh = last.departKwh + (requiredReachKwh + spareKwh - last.leaves.reachKwh);
+    const departKwh = departureKwh(input, arriveKwh, needKwh, false);
+    if (departKwh === last.departKwh) return last;
+    const session = sessionAt(candidate.site, candidate.pick, vehicle, {
+      arrivalMs: input.tripStartMs + arrivalSec * 1000,
+      arriveKwh,
+      departKwh,
+    });
+    const extraSeconds = session.chargeSeconds - last.chargeSeconds;
+    return {
+      ...last,
+      ...session,
+      topUpOnly: false,
+      departKwh,
+      leaves: {
+        alongM: last.leaves.alongM,
+        seconds: last.leaves.seconds + extraSeconds,
+        reachKwh: last.leaves.reachKwh + (departKwh - last.departKwh),
+      },
+    };
+  };
 
   /**
-   * The stop at a candidate, given the road to it from a point of the route
-   * before it. Null when the car cannot get there or no farther with it.
+   * Ways to reach a candidate by road. Compare alternative charging sessions
+   * only after the matrix has bounded the number of sites.
    */
   const visitTo = (
     candidate: Candidate,
     fromM: number,
     approach: MatrixCell,
     onwardSeconds: number,
-  ): Visit | null => {
+    estimate = false,
+  ): Visit[] | null => {
     const { site, pick, alongM, offRouteM } = candidate;
     // The detour is what the road to the site takes beyond the route itself.
     const detourKm = Math.max(offRouteM, approach.km * 1000 - (alongM - fromM)) / 1000;
@@ -848,52 +984,105 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     const thereKwh = energy.usedAt(alongM) + detour.kwh;
     // Never the car that has just charged here: this stop would take the place of that one.
     const passing = cars.filter(
-      (earlier, i) => earlier.alongM <= alongM && stops[i - 1]?.site.id !== site.id,
+      (earlier, i) => earlier.alongM <= alongM && chosen[i - 1]?.candidate.site.id !== site.id,
     );
     const from = passing.find(({ reachKwh }) => reachKwh >= thereKwh + spareKwh) ?? passing.at(-1);
-    if (!from || from.reachKwh < thereKwh) return null;
-    const arriveKwh = from.reachKwh - thereKwh;
-    // The last stop when the rest of the trip fits on one charge. If that leaves less
-    // than the reserve, the search goes on for a stop that keeps it. (General above-taper
-    // bridging to reach an INTERMEDIATE charger is Phase 2; here taper-insufficiency
-    // ends the search as unreachable.)
-    const finishKwh = detour.kwh + tripKwh - energy.usedAt(alongM);
-    const needKwh = finishKwh + input.socArrivalMinKwh;
-    const isLast = finishKwh <= vehicle.batteryKwh;
-    const departKwh = departureKwh(input, arriveKwh, isLast ? needKwh : 0, isLast);
-    const reachKwh = energy.usedAt(alongM) + departKwh - detour.kwh;
-    if (reachKwh < car.reachKwh + MIN_PROGRESS_KWH) return null;
+    if (!from) return null;
+    const needsCharge = from.reachKwh < thereKwh;
+    if (needsCharge && (from !== car || misses.length < search.ordinaryCount)) return null;
 
-    const arrivalSec = from.seconds + driveSeconds(from.alongM, alongM) + detour.seconds;
-    const arrivalMs = input.tripStartMs + arrivalSec * 1000;
-    const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs });
-    const { chargeSeconds, cost } = session;
-    // What this stop leaves to charge later is taken to go at the car's own speed.
-    const laterKwh = Math.max(0, needKwh - departKwh);
-    const laterSeconds = (laterKwh / Math.max(vehicle.maxDcKw, vehicle.maxAcKw)) * 3600;
-    return {
-      candidate,
-      approach,
-      stopsBefore: cars.indexOf(from),
-      arrivalSec,
-      arriveKwh,
-      departKwh,
-      chargeSeconds,
-      cost,
-      tripSeconds: arrivalSec + chargeSeconds + laterSeconds + onwardSeconds,
-      leaves: { alongM, seconds: arrivalSec + chargeSeconds + detour.seconds, reachKwh },
+    const after = (extended?: Visit): Visit | null => {
+      const departure = extended?.leaves ?? from;
+      const arriveKwh = Math.max(0, departure.reachKwh - thereKwh);
+      // The last stop when the rest of the trip fits on one charge. If that leaves less
+      // than the reserve, the search goes on for a stop that keeps it.
+      const finishKwh = detour.kwh + tripKwh - energy.usedAt(alongM);
+      const needKwh = finishKwh + input.socArrivalMinKwh;
+      const isLast = finishKwh <= vehicle.batteryKwh;
+      const target = departureKwh(input, arriveKwh, isLast ? needKwh : 0, isLast);
+      // At an early stop even the shortest useful top-up must cover going
+      // there and back plus the margin. Check its hours for at least that long.
+      const breakEven = arriveKwh + 2 * detour.kwh;
+      const topUpOnly =
+        !chosen.length &&
+        !isLast &&
+        misses.length < search.ordinaryCount &&
+        target < breakEven + MIN_PROGRESS_KWH;
+      const departKwh = topUpOnly ? Math.min(vehicle.batteryKwh, breakEven + spareKwh) : target;
+      const reachKwh = energy.usedAt(alongM) + departKwh - detour.kwh;
+      if (reachKwh < Math.max(car.reachKwh, departure.reachKwh) + MIN_PROGRESS_KWH) return null;
+
+      const arrivalSec =
+        departure.seconds + driveSeconds(departure.alongM, alongM) + detour.seconds;
+      const arrivalMs = input.tripStartMs + arrivalSec * 1000;
+      const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs });
+      const { chargeSeconds, cost } = session;
+      // What this stop leaves to charge later is taken to go at the car's own speed.
+      const laterKwh = Math.max(0, needKwh - departKwh);
+      const laterSeconds = (laterKwh / Math.max(vehicle.maxDcKw, vehicle.maxAcKw)) * 3600;
+      return {
+        candidate,
+        approach,
+        topUpOnly,
+        extended,
+        stopsBefore: extended ? extended.stopsBefore + 1 : cars.indexOf(from),
+        arrivalSec,
+        arriveKwh,
+        departKwh,
+        chargeSeconds,
+        cost,
+        tripSeconds: arrivalSec + chargeSeconds + laterSeconds + onwardSeconds,
+        leaves: { alongM, seconds: arrivalSec + chargeSeconds + detour.seconds, reachKwh },
+      };
     };
+    const last = chosen.at(-1);
+    const direct = needsCharge ? null : after();
+    if (!needsCharge && (from !== car || !last || estimate)) return direct && [direct];
+    const possible = search.previous.filter(
+      (v) =>
+        v.candidate.site.id !== site.id &&
+        v.leaves.alongM <= alongM &&
+        fullReach(v) + REACH_EPS_KWH >= thereKwh,
+    );
+    return (estimate ? possible.slice(0, 1) : possible).flatMap((v) => {
+      const revised = chargeForGap(v, thereKwh);
+      if (revised === last) return direct ?? [];
+      const next = after(revised);
+      if (!next) return [];
+      if (v === last && direct && revised.departKwh > last.departKwh)
+        return [next, { ...direct, fallbackFor: next }];
+      return next;
+    });
   };
 
-  /**
-   * The next stops with the best first, then those that take the place of the
-   * last one. That one led nowhere, so what counts is how far the car gets.
-   */
+  // A replacement may reach farther but take hours longer. Compare it with
+  // charging longer at the chosen stop once the next charger is known.
+  const forGap = (v: Visit) =>
+    v.topUpOnly || (v.stopsBefore === chosen.length - 1 && v.leaves.reachKwh < tripKwh);
+
+  const rememberAlternatives = async (visits: Visit[]) => {
+    const last = chosen.at(-1);
+    const previous = new Map(search.previous.map((v) => [v.candidate.site.id, v]));
+    if (last) previous.delete(last.candidate.site.id);
+    for (const visit of visits) {
+      const { id } = visit.candidate.site;
+      if (
+        !visit.extended &&
+        forGap(visit) &&
+        id !== last?.candidate.site.id &&
+        fullReach(visit) >= car.reachKwh + MIN_PROGRESS_KWH &&
+        (await isChoice(visit, visits))
+      )
+        previous.set(id, visit);
+    }
+    search.previous = alternatives([...previous.values()]).slice(0, MAX_ALTERNATIVES);
+    if (last) search.previous.push(last);
+    search.fullKwh = Math.max(car.reachKwh, ...search.previous.map(fullReach));
+  };
+
   const bestFirst = (visits: readonly Visit[]): Visit[] => {
-    const next = visits.filter(({ stopsBefore }) => stopsBefore === stops.length);
-    const instead = visits.filter(({ stopsBefore }) => stopsBefore < stops.length);
-    instead.sort((a, b) => b.leaves.reachKwh - a.leaves.reachKwh);
-    return [...rankVisits(next, input), ...instead];
+    const next = visits.filter((v) => !forGap(v));
+    return [...rankVisits(next, input, chosen), ...alternatives(visits.filter(forGap))];
   };
 
   const isOpenFor = ({ candidate, arrivalSec, chargeSeconds }: Visit) => {
@@ -907,17 +1096,26 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
    * charge point for customers stands back for its public one, which comes first,
    * unless that one is closed.
    */
-  const isChoice = async (visit: Visit, visits: readonly Visit[]) => {
+  const isChoice = async (visit: Visit, visits: readonly Visit[]): Promise<boolean> => {
+    // The final route will charge for the margin wherever possible, even
+    // when the shorter session scores better at a slow charger.
+    if (visit.fallbackFor && (await isChoice(visit.fallbackFor, visits))) return false;
+    if (visit.extended && !(await isOpenFor(visit.extended))) return false;
     for (const other of visits) {
-      if (other.candidate.site === visit.candidate.site && (await isOpenFor(other)))
+      if (
+        other.candidate.site === visit.candidate.site &&
+        other.extended?.candidate === visit.extended?.candidate &&
+        (await isOpenFor(other))
+      )
         return other === visit;
     }
     return false;
   };
 
   for (let searches = 0; destination && searches < MAX_SEARCHES; searches++) {
-    if (arrivesWith(input.socArrivalMinKwh) || stops.length === MAX_STOPS) break;
-    const centreM = points[misses.length];
+    if (arrivesWith(input.socArrivalMinKwh) || chosen.length === MAX_STOPS) break;
+    if (misses.length === search.ordinaryCount) searchBeyond();
+    const centreM = search.points[misses.length];
     if (centreM === undefined) break;
 
     let sites: ChargingSite[];
@@ -956,12 +1154,13 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
 
     // Only the part of the route the car can reach: a road it takes again later is out of reach.
     const stretchM = Math.max(0, centreM - 2 * windowM);
-    const stretchEndM = Math.min(energy.distanceFor(car.reachKwh), centreM + 2 * windowM);
+    const rangeKwh = misses.length < search.ordinaryCount ? car.reachKwh : search.fullKwh;
+    const stretchEndM = Math.min(energy.distanceFor(rangeKwh), centreM + 2 * windowM);
     const stretch = Array.from(
       { length: Math.ceil((stretchEndM - stretchM) / ROUTE_STEP_M) + 1 },
       (_, i) => routePoint(Math.min(stretchEndM, stretchM + i * ROUTE_STEP_M)),
     );
-    let candidates: Candidate[] = compatible.flatMap(({ site, pick }) => {
+    const candidates: Candidate[] = compatible.flatMap(({ site, pick }) => {
       const closest = closestTo(site.coordinates, stretch);
       if (!closest) return [];
       const offRouteM = haversineDistance(closest.point, site.coordinates);
@@ -971,7 +1170,11 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     const firstM = candidates.reduce((min, { alongM }) => Math.min(min, alongM), centreM);
     const fromM = Math.max(0, firstM - APPROACH_LEAD_M);
     const fromPoint = routePoint(fromM).point;
-    if (candidates.length > MAX_ROUTED_SITES) {
+    // The public and customer-only options share the same road distance.
+    // Keep both, public first, to check their hours at the actual arrival time.
+    const bySite = Map.groupBy(candidates, ({ site }) => site);
+    let routedSites = [...bySite.keys()];
+    if (routedSites.length > MAX_ROUTED_SITES) {
       const straightLine = (from: LngLat, to: LngLat): MatrixCell => {
         const km = haversineDistance(from, to) / 1000;
         return { km, seconds: (km / STRAIGHT_LINE_KMH) * 3600 };
@@ -980,23 +1183,26 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         const { coordinates } = candidate.site;
         const approach = straightLine(fromPoint, coordinates);
         const onward = straightLine(coordinates, destination);
-        return visitTo(candidate, fromM, approach, onward.seconds) ?? [];
+        return visitTo(candidate, fromM, approach, onward.seconds, true) ?? [];
       });
       // The others come last: by road the car may get there at another time.
-      const choices: Candidate[] = [];
-      const others: Candidate[] = [];
+      const options = Map.groupBy(visits, ({ candidate }) => candidate.site);
+      const choices: ChargingSite[] = [];
+      const others: ChargingSite[] = [];
       for (const visit of bestFirst(visits)) {
         if (choices.length === MAX_ROUTED_SITES) break;
-        ((await isChoice(visit, visits)) ? choices : others).push(visit.candidate);
+        const { site } = visit.candidate;
+        const open = await isChoice(visit, options.get(site) ?? []);
+        (open ? choices : others).push(site);
       }
-      candidates = [...choices, ...others].slice(0, MAX_ROUTED_SITES);
+      routedSites = [...new Set([...choices, ...others])].slice(0, MAX_ROUTED_SITES);
     }
-    if (candidates.length === 0) {
+    if (routedSites.length === 0) {
       misses.push("unreachable");
       continue;
     }
     // Only the ways to and from each site matter, never those between sites.
-    const siteCoordinates = candidates.map(({ site }) => site.coordinates);
+    const siteCoordinates = routedSites.map((site) => site.coordinates);
     let approach: (MatrixCell | null)[][];
     let onward: (MatrixCell | null)[][];
     try {
@@ -1009,31 +1215,54 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       break;
     }
 
-    const visits = candidates.flatMap((candidate, i) => {
+    const visits = routedSites.flatMap((site, i) => {
       const toSite = approach[0]?.[i];
       const fromSite = onward[i]?.[0];
-      return toSite && fromSite ? (visitTo(candidate, fromM, toSite, fromSite.seconds) ?? []) : [];
+      if (!toSite || !fromSite) return [];
+      return (bySite.get(site) ?? []).flatMap(
+        (candidate) => visitTo(candidate, fromM, toSite, fromSite.seconds) ?? [],
+      );
     });
     let best: Visit | undefined;
     for (const visit of bestFirst(visits)) {
+      if (forGap(visit)) break;
       if (!(await isChoice(visit, visits))) continue;
       best = visit;
       break;
     }
     if (!best) {
+      await rememberAlternatives(visits);
       misses.push("unreachable");
       continue;
     }
 
-    const { candidate, stopsBefore, arriveKwh, departKwh, chargeSeconds } = best;
+    const { stopsBefore, extended } = best;
+    if (extended) {
+      chosen[stopsBefore - 1] = extended;
+      cars[stopsBefore] = extended.leaves;
+    }
+    chosen.length = stopsBefore;
+    chosen.push(best);
+    car = best.leaves;
+    cars.length = stopsBefore + 1;
+    cars.push(car);
+    search = searchPoints();
+    if (!extended && !arrivesWith(0)) await rememberAlternatives(visits);
+    misses = [];
+  }
+
+  const stops: PlannedStop[] = [];
+  for (const [i, visit] of chosen.entries()) {
+    const { candidate, arriveKwh, departKwh, chargeSeconds } = visit;
     const { site, pick } = candidate;
-    stops.length = stopsBefore;
+    const next = chosen[i + 1];
     stops.push({
-      // The approach cell supplies arrival SOC and arrival time. Earlier selected
-      // approaches also affect the later tariff's wall-clock arrival time.
+      // Earlier approaches affect arrival time and tariffs. A longer charge
+      // also uses the approach to the next site to set the departure charge.
       matrixContributors: snapshotContributors(
         stops.at(-1)?.matrixContributors ?? [],
-        best.approach.contributors ?? [],
+        visit.approach.contributors ?? [],
+        next?.extended ? (next.approach.contributors ?? []) : [],
       ),
       site,
       evse: pick.evse,
@@ -1046,13 +1275,8 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       departSocKwh: departKwh,
       chargeSeconds,
       addedKwh: departKwh - arriveKwh,
-      estimatedCost: best.cost ?? undefined,
+      estimatedCost: visit.cost ?? undefined,
     });
-    car = best.leaves;
-    cars.length = stopsBefore + 1;
-    cars.push(car);
-    points = searchPoints();
-    misses = [];
   }
 
   if (misses.length > 0 && misses.every((kind) => kind === "no-charger-data"))
@@ -1090,10 +1314,9 @@ export async function planOnRoute(
   const { batteryKwh } = vehicle;
   const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
   const totalEnergyKwh = energy.usedAt(energy.lengthM);
-  const warnings = [...plan.warnings];
-  const goesOn = !warnings.some(
-    ({ kind }) => kind === "unreachable" || kind === "no-allowed-network",
-  );
+  let warnings = [...plan.warnings];
+  const blocksTrip = (w: PlanWarning) =>
+    w.kind === "unreachable" || w.kind === "no-allowed-network";
   const toDestination = plan.stops.length;
   let runsEmpty = false;
   /** Warns of what a leg leaves in the battery. The car does not get farther than one it runs empty on. */
@@ -1113,7 +1336,7 @@ export async function planOnRoute(
   const legs = toDestination > 0 ? route.legs : [route];
   if (legs.length !== toDestination + 1) {
     const addedKwh = plan.stops.reduce((sum, stop) => sum + stop.addedKwh, 0);
-    if (goesOn) check(toDestination, socStartKwh + addedKwh - totalEnergyKwh);
+    if (!warnings.some(blocksTrip)) check(toDestination, socStartKwh + addedKwh - totalEnergyKwh);
     return { ...plan, warnings, totalEnergyKwh };
   }
 
@@ -1125,6 +1348,17 @@ export async function planOnRoute(
     alongM += distance;
     return energy.usedAt((alongM / legsM) * energy.lengthM) - beforeKwh;
   });
+  // The estimate allowed the same detour out of the charger as into it.
+  // The routed last leg can fit on a full charge even when that estimate did not.
+  if (
+    toDestination > 0 &&
+    energy.lengthM > 0 &&
+    itemAt(legs, toDestination, "leg").distance > 0 &&
+    itemAt(legKwh, toDestination, "leg") <= batteryKwh + REACH_EPS_KWH
+  ) {
+    warnings = warnings.filter((w) => !blocksTrip(w) || w.afterStopIndex !== toDestination - 1);
+  }
+  const goesOn = !warnings.some(blocksTrip);
   let departKwh = socStartKwh;
   let seconds = 0;
   const stops: PlannedStop[] = [];

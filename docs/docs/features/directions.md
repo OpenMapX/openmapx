@@ -55,15 +55,23 @@ Search covers the first 1,000 km. A partial result can omit places. Check the de
 
 Choose the electric vehicle option for driving. Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve. Enter the **Outside temperature** when it is cold or hot. Without it, the plan assumes 20 °C and can promise too much range in winter.
 
+If several tariffs apply to the same charge in different currencies, OpenMapX leaves out the estimate for that stop and the trip total. Check the tariffs in the station details. If you enter a home electricity price and every stop has a known price, the plan shows a total for each currency.
+
 Use one start and one destination. The planner selects charging stops. It needs Valhalla and a charging-site provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions). If no charger data appears, check coverage with the operator before changing your reserve.
+
+To limit charging stops to your **Preferred networks**, select **Only route to these networks**. If none of their chargers are in range, choose **Route without the network restriction** to try other networks for this plan. Your saved preference still applies when you change the trip or vehicle.
 
 The plan leaves out chargers that are private or need a permit, and those with parking kept for others, such as employees or taxis. It also leaves out chargers that by their stated hours are closed at any time while you would charge. A stop marked **Customers only** belongs to a place such as a shop or hotel. Check that you may charge there before you rely on it. The way through the stops can take longer than first planned. A stop marked **May be closed while you charge** may then no longer be open.
 
-When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
+The planner can suggest charging past your target to reach the next charger or your destination. When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
 
-Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
+Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. If the rate changes during a charging stop, the plan shows the range of rates used for the estimate. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
-Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
+Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
+
+The arrival time you see and [share](#share-your-arrival) includes planned charging. The remaining driving time excludes charging. If a single charge takes more than 24 hours, navigation keeps the stop but leaves that charge out of the arrival estimate.
+
+OpenMapX uses your position to tell when you reach and leave a charger. It counts down the planned stay from your arrival, even if you change the route ahead. Leaving early or skipping the stop removes any unused time. A poor GPS signal can affect when the countdown starts or ends.
 
 ## Turn-by-turn navigation
 

@@ -13,6 +13,7 @@ import {
 } from "./RouteLayer.test-support";
 
 const { fake, drawn } = createRouteLayerFixture();
+const waypoints = [{ coords: [8, 50] }];
 const activateRoute = vi.hoisted(() => vi.fn());
 const openCharger = vi.hoisted(() => vi.fn());
 const fitBounds = vi.hoisted(() => vi.fn());
@@ -59,7 +60,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDataSources: () => ({ data: { sources: [] } }),
   useDirectionsStore: () => ({
-    waypoints: [{ coords: [8, 50] }],
+    waypoints,
     setActiveRouteIndex: activateRoute,
   }),
 }));
@@ -165,6 +166,54 @@ it("connects a place to a route that ends away from it, credits that and frames 
   } finally {
     route.geometry = geometry;
     drawn.mode = mode;
+  }
+});
+
+it("keeps the road, charge stop and last gap together across the date line", () => {
+  const route = nth(drawn.routes, 0);
+  const original = route.geometry;
+  const stop = createChargeStop();
+  stop.station.coordinates = [-179.25, 50];
+  const oldStops = drawn.evStops;
+  const oldEv = drawn.isEvMode;
+  const first = nth(waypoints, 0);
+  const line: typeof route.geometry = [
+    [179, 50],
+    [-179, 50],
+  ];
+  try {
+    waypoints.splice(0, 1, { coords: [179, 50] }, { coords: [-178.5, 50] });
+    route.geometry = line;
+    drawn.isEvMode = true;
+    drawn.evStops = [stop];
+    render(<RouteLayer />);
+    const features = (id: string) =>
+      (fake.state.sources.get(id)?.data as GeoJSON.FeatureCollection<GeoJSON.LineString>).features;
+    const active = features("route-source").find((f) => f.properties?.type === "active");
+    expect(active?.geometry.coordinates).toEqual([
+      [179, 50],
+      [181, 50],
+    ]);
+    expect(nth(features("route-gaps-source"), 0).geometry.coordinates).toEqual([
+      [181, 50],
+      [181.5, 50],
+    ]);
+    expect(fitBounds).toHaveBeenLastCalledWith(
+      [
+        [179, 50],
+        [181.5, 50],
+      ],
+      80,
+    );
+    expect(line).toEqual([
+      [179, 50],
+      [-179, 50],
+    ]);
+  } finally {
+    waypoints.splice(0, 2, first);
+    route.geometry = original;
+    drawn.isEvMode = oldEv;
+    drawn.evStops = oldStops;
   }
 });
 

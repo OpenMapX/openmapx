@@ -572,6 +572,7 @@ export type JourneyCallFieldsFragment = {
 export type TripLegFieldsFragment = {
   mode: Mode;
   ride: boolean;
+  duration: number;
   expectedStartTime: string;
   expectedEndTime: string;
   distance: number;
@@ -1129,6 +1130,7 @@ export type PlanTripQuery = {
       legs: Array<{
         mode: Mode;
         ride: boolean;
+        duration: number;
         expectedStartTime: string;
         expectedEndTime: string;
         distance: number;
@@ -1901,6 +1903,7 @@ export const TripLegFieldsFragmentDoc = new TypedDocumentString(
     fragment TripLegFields on Leg {
   mode
   ride
+  duration
   expectedStartTime
   expectedEndTime
   distance
@@ -2627,6 +2630,7 @@ export const PlanTripDocument = new TypedDocumentString(`
 fragment TripLegFields on Leg {
   mode
   ride
+  duration
   expectedStartTime
   expectedEndTime
   distance

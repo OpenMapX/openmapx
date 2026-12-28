@@ -8653,6 +8653,9 @@
       "TransitLegAlternative": {
         "kind": "interface",
         "members": {
+          "accessSeconds?": {
+            "signature": "number | undefined"
+          },
           "contributors?": {
             "signature": "readonly Attribution[] | undefined"
           },

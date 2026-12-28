@@ -35,6 +35,7 @@ const ALL_INTENTS: NavigationCueIntent[] = [
   { kind: "alight", stop: "Hauptbahnhof", next: true },
   { kind: "transfer", stop: "Hauptwache", line: "U6" },
   { kind: "stay", stop: "Hauptwache", line: "U6" },
+  { kind: "stay", stop: "Thun", line: "IC8", checkSection: true },
   { kind: "platform-change", platform: "4" },
   { kind: "off-route" },
   { kind: "weak-gps" },

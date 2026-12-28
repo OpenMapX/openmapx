@@ -190,6 +190,72 @@ describe("native voice input", () => {
     f.fire("result", { isFinal: true, results: [{ transcript: "Aachen" }] });
     expect(f.emit).toHaveBeenLastCalledWith({ requestId: "s", state: "final", text: "Aachen" });
   });
+  it.each(["ios", "android"])("waits for end after the abort error on %s", async (platform) => {
+    const f = fixture(platform);
+    await f.controller.start("r", "en-US");
+    f.controller.cancel("r");
+    await jest.advanceTimersByTimeAsync(3000);
+    // Both recognisers can emit an abort error before their teardown finishes.
+    const next = f.controller.start("s", "en-US");
+    f.fire("error", { error: "aborted" });
+    await jest.advanceTimersByTimeAsync(10);
+    f.fire("result", { isFinal: true, results: [{ transcript: "late" }] });
+    expect(f.module.start).toHaveBeenCalledTimes(1);
+    expect(f.emit.mock.calls.some(([event]) => event.text === "late")).toBe(false);
+    f.fire("end");
+    await next;
+    expect(f.module.start).toHaveBeenCalledTimes(2);
+    f.fire("result", { isFinal: true, results: [{ transcript: "Aachen" }] });
+    expect(f.emit).toHaveBeenLastCalledWith({ requestId: "s", state: "final", text: "Aachen" });
+    f.fire("end");
+  });
+  it("keeps an abort without end unconfirmed even if it reported an error", async () => {
+    const f = fixture();
+    await f.controller.start("r", "en-US");
+    f.controller.cancel("r");
+    f.fire("error", { error: "aborted" });
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(f.audio.release).toHaveBeenCalledTimes(1);
+    const next = f.controller.start("s", "en-US");
+    await jest.advanceTimersByTimeAsync(3000);
+    await next;
+    expect(f.module.start).toHaveBeenCalledTimes(1);
+    expect(f.emit).toHaveBeenLastCalledWith({ requestId: "s", state: "error", error: "busy" });
+  });
+  it("does not abort again after a stopped recogniser reports a terminal error", async () => {
+    const f = fixture();
+    await f.controller.start("r", "en-US");
+    f.controller.stop("r");
+    f.fire("error", { error: "no-speech" });
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(f.module.abort).not.toHaveBeenCalled();
+    expect(f.audio.release).toHaveBeenCalledTimes(1);
+  });
+  it("releases iOS audio once when cancelled while waiting for guidance", async () => {
+    let acquired!: () => void;
+    let released!: () => void;
+    const audio = {
+      acquire: () =>
+        new Promise<void>((resolve) => {
+          acquired = resolve;
+        }),
+      release: jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            released = resolve;
+          }),
+      ),
+    };
+    const f = fixture("ios", 35, true, audio);
+    const start = f.controller.start("r", "en-US");
+    await jest.advanceTimersByTimeAsync(0);
+    f.controller.cancel("r");
+    acquired();
+    await start;
+    released();
+    expect(audio.release).toHaveBeenCalledTimes(1);
+    expect(f.module.start).not.toHaveBeenCalled();
+  });
   it("survives the permission prompt pausing the app and starts once it resumes", async () => {
     const f = fixture();
     f.module.getMicrophonePermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });

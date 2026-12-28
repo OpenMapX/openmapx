@@ -40,6 +40,7 @@ import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace"
 import { positionBounds } from "@/lib/positionBounds";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { type RouteGap, routeGaps } from "@/lib/routeGaps";
+import { lineInView, lineOnMap, pointNear, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_ALT_OPACITY, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { createAnimationFrameCoalescer } from "@/lib/timers";
 import { routeGeometryFeatures } from "./routeGeometryFeatures";
@@ -94,8 +95,16 @@ export function RouteLayer() {
   const t = useTranslations("directions");
   const theme = useTheme();
   const { waypoints, setActiveRouteIndex } = useDirectionsStore();
-  const { routes, activeRouteIndex, provider, mode, isEvMode, evStops, navigating } =
-    useDrawnDirectionsRoutes();
+  const {
+    routes: drawn,
+    activeRouteIndex,
+    provider,
+    mode,
+    isEvMode,
+    evStops,
+    navigating,
+  } = useDrawnDirectionsRoutes();
+  const routes = useMemo(() => drawn.map(routeOnMap), [drawn]);
   // Charge-stop pins open the place card with the same category the data-source
   // layer applies, so the card looks identical however the charger was reached.
   const { data: dataSourcesData } = useDataSources();
@@ -153,7 +162,11 @@ export function RouteLayer() {
   const gapFeatures = useMemo(() => {
     const shown = routeFeatures.features.length > 0 && mode !== "ride";
     const route = shown ? routes[activeRouteIndex] : undefined;
-    const { start, end } = routeGaps(route?.geometry, origin, destination);
+    const { start, end } = routeGaps(
+      route?.geometry,
+      origin && pointNear(origin, route?.geometry[0]),
+      destination && pointNear(destination, route?.geometry.at(-1)),
+    );
     const spans = route ? captureGeometryContributors(route) : [];
     const feature = (gap: RouteGap | null, contributors: readonly Attribution[] = []) =>
       gap
@@ -309,10 +322,11 @@ export function RouteLayer() {
       const refresh = (Marker: typeof maplibregl.Marker) => {
         if (cancelled) return;
         const container = map.getContainer();
+        const center = map.getCenter().lng;
         const anchors = routePillAnchors(
           pillData.map(({ index, route, label }) => ({
             routeIndex: index,
-            geometry: route.geometry,
+            geometry: lineInView(route.geometry, center),
             width: Math.max(64, label.length * 9 + 28),
           })),
           activeRouteIndex,
@@ -518,7 +532,12 @@ export function RouteLayer() {
     // EV charge-stop coordinates are inserted waypoints, so they should
     // already lie on `activeGeom` — widen the box anyway in case a stop sits
     // just off the drawn line (rounding/matching slack).
-    const stopCoords = isEvMode ? evStops.map((stop) => stop.station.coordinates) : [];
+    const stopCoords = isEvMode
+      ? lineOnMap(
+          evStops.map((stop) => stop.station.coordinates),
+          activeGeom[0],
+        )
+      : [];
     const gapCoords = gapFeatures.features.flatMap(({ geometry }) => geometry.coordinates);
     const bounds = positionBounds([...activeGeom, ...stopCoords, ...gapCoords]);
     if (!bounds) return;

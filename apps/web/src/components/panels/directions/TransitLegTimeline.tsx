@@ -17,7 +17,6 @@ import {
   formatMeasurementDistance,
   routeColor,
   safeHref,
-  tzOffsetLabel,
   useSettingsStore,
 } from "@openmapx/core";
 import type { TransitLegCapture } from "@openmapx/core/navigation";
@@ -49,7 +48,7 @@ import {
   TransitLiveBadge,
 } from "@/components/panels/directions/TransitRouteView";
 import { TransitTransferSummary } from "@/components/panels/directions/TransitTransferSummary";
-import { tripPlaceName } from "@/components/panels/directions/transitSummary";
+import { continuationLabels, tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { LegAlerts } from "@/components/panels/transit/LegAlerts";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
@@ -63,7 +62,7 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { additionalCredits } from "@/lib/attributionCredits";
 import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
 import { trainLabel } from "@/lib/trainLabel";
-import { legTransitTime } from "@/lib/transitTime";
+import { legTransitTime, transitClockText } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
 import { getBikeStatus, getWheelchairStatus, unconfirmedBikeRides } from "./transitAccessibility";
 
@@ -351,8 +350,6 @@ export function TransitLegTimeline({
   destinationLabel,
   selectedAttributions,
   consolidated = false,
-  originTimeZone = null,
-  destinationTimeZone = null,
   onStopClick,
   onOpenLeg,
   onSelectItinerary,
@@ -368,8 +365,6 @@ export function TransitLegTimeline({
   selectedAttributions: Attribution[];
   /** Navigation already credits the exact set of displayed legs and stops. */
   consolidated?: boolean;
-  originTimeZone?: string | null;
-  destinationTimeZone?: string | null;
   /** Opens a stop; without it the stops are plain text. */
   onStopClick?: (place: TripLeg["from"]) => void;
   /** Opens a ride's departures; without it the line name is plain text. */
@@ -410,6 +405,7 @@ export function TransitLegTimeline({
         const stops = street ? undefined : renderStops?.(leg, i);
         const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
+        const continuation = continuingRideFor(legs, i);
         // A walk starts at the platform the ride before it arrives at.
         const startPlatform = !isWalk
           ? selectLegPlatform(itinerary, leg, i, captures, "departure")
@@ -476,7 +472,12 @@ export function TransitLegTimeline({
                   <StreetLegSummary
                     leg={leg}
                     label={t(street.durationKey, {
-                      duration: formatDuration(Math.round(duration) * 60, locale),
+                      duration: formatDuration(
+                        isWalk && leg.durationSeconds != null
+                          ? leg.durationSeconds
+                          : Math.round(duration) * 60,
+                        locale,
+                      ),
                     })}
                   />
                   {leg.rental && (
@@ -599,7 +600,15 @@ export function TransitLegTimeline({
                       </Typography>
                       {leg.alternatives.map((alt, alternativeIndex) => {
                         const candidate = composeTransitAlternative(itinerary, i, alternativeIndex);
-                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${fmt.time(alt.startTime, originTimeZone && tzOffsetLabel(new Date(alt.startTime), originTimeZone) ? { timeZone: originTimeZone } : undefined)} – ${fmt.time(alt.endTime, destinationTimeZone && tzOffsetLabel(new Date(alt.endTime), destinationTimeZone) ? { timeZone: destinationTimeZone } : undefined)}`;
+                        // Compact departures omit the alternative's stops. Use the
+                        // original ride, including any stay-on-board continuation.
+                        let last = i;
+                        while (legs[last + 1]?.interlineWithPrevious) last++;
+                        const from = alt.legs?.find((l) => l.route)?.from ?? leg.from;
+                        const to = alt.legs?.findLast((l) => l.route)?.to ?? legs[last]?.to;
+                        const departure = transitClockText(fmt.time, alt.startTime, from);
+                        const arrival = transitClockText(fmt.time, alt.endTime, to);
+                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${departure} – ${arrival}`;
                         return candidate && onSelectItinerary ? (
                           <Button
                             key={`${alt.tripId}:${alt.routeShortName}:${alt.startTime}:${alt.endTime}`}
@@ -652,10 +661,10 @@ export function TransitLegTimeline({
               </TimelineRow>
             )}
             {/* The same vehicle continues as the next ride */}
-            {continuingRideFor(legs, i) && (
+            {continuation && (
               <TimelineRow through={segment} divider>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  {tn("stayOnBoard")}
+                  {tn(continuationLabels(continuation).instruction)}
                 </Typography>
               </TimelineRow>
             )}

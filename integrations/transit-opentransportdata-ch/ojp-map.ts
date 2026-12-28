@@ -443,6 +443,8 @@ function mapOjpTripLeg(
     ...(cancelled ? { cancelled: true } : {}),
     alightNameSuffix: leg.alightCall?.nameSuffix,
     boardNameSuffix: leg.boardCall?.nameSuffix,
+    durationSeconds:
+      leg.kind === "timed" ? undefined : (leg.walkDurationSeconds ?? leg.durationSeconds),
     endTime,
     formation: mapOjpFormation(leg.service?.datedTrainNumberRefs),
     from: {
@@ -510,6 +512,13 @@ function mapOjpTripLeg(
   };
 }
 
+function isOnboardTransfer(leg: OjpTripLeg): boolean {
+  return (
+    leg.kind === "transfer" &&
+    (leg.transferType === "remainInVehicle" || leg.transferType === "changeWithinVehicle")
+  );
+}
+
 export function mapTripResponseToPlan(
   runtime: SwissProviderRuntime,
   response: OjpTripResponse,
@@ -524,14 +533,41 @@ export function mapTripResponseToPlan(
     // A trip that cannot be placed in time cannot be taken, so it is not offered.
     if (!timedLegs || !startTime || !endTime) return [];
     const fareBundle = mapOjpFareBundle(runtime, fareResults?.[index], trip);
-    const legs = timedLegs.map((timedLeg) =>
-      mapOjpTripLeg(
+    const legs: TripLeg[] = [];
+    let walkDistance = 0;
+    let rides = 0;
+    for (const [i, timedLeg] of timedLegs.entries()) {
+      const { leg } = timedLeg;
+      const previous = timedLegs[i - 1]?.leg;
+      // These transfers describe a train continuing or splitting. Keep the
+      // supplier's type and dwell time on the onward ride, out of the walk.
+      if (isOnboardTransfer(leg)) continue;
+      const mapped = mapOjpTripLeg(
         runtime,
         timedLeg,
         businessDatasets,
-        timedLeg.leg.id ? fareBundle?.legAssignments.get(timedLeg.leg.id) : undefined,
-      ),
-    );
+        leg.id ? fareBundle?.legAssignments.get(leg.id) : undefined,
+      );
+      if (leg.kind !== "timed") {
+        walkDistance += leg.lengthMeters ?? 0;
+      } else if (
+        previous &&
+        isOnboardTransfer(previous) &&
+        timedLegs[i - 2]?.leg.kind === "timed"
+      ) {
+        mapped.interlineWithPrevious = true;
+        mapped.intermodal = {
+          ...mapped.intermodal,
+          transferType: previous.transferType,
+          durationSeconds: previous.durationSeconds,
+          guidanceTexts: [...previous.guidanceTexts, ...leg.guidanceTexts],
+        };
+      } else {
+        rides++;
+      }
+      legs.push(mapped);
+    }
+    if (!legs.length) return [];
     return {
       contributors: snapshotContributors(
         contributorsForRecords(legs),
@@ -543,11 +579,8 @@ export function mapTripResponseToPlan(
       ...(fareBundle ? { fare: fareBundle.fare } : {}),
       legs,
       startTime,
-      transfers:
-        trip.transfers ?? Math.max(0, trip.legs.filter((leg) => leg.kind === "timed").length - 1),
-      walkDistance: trip.legs
-        .filter((leg) => leg.kind !== "timed")
-        .reduce((sum, leg) => sum + (leg.lengthMeters ?? 0), 0),
+      transfers: trip.transfers ?? Math.max(0, rides - 1),
+      walkDistance,
     };
   });
   if (!itineraries.length) return null;
@@ -643,8 +676,14 @@ export function mapJourneyStopFromCall(
   const expectedArrival = call.arrivalEstimated;
   const scheduledDeparture = call.departureTimetabled;
   const expectedDeparture = call.departureEstimated;
+  // An ordinary timed call clears a previous skip. An incomplete call says nothing.
+  const timedCall =
+    rawRef &&
+    [scheduledDeparture, scheduledArrival, expectedDeparture, expectedArrival].some(
+      (time) => time && Number.isFinite(Date.parse(time)),
+    );
   return {
-    ...(serviceCanceled || call.notServiced ? { canceled: true } : {}),
+    canceled: serviceCanceled || (call.notServiced ?? (timedCall ? false : undefined)),
     contributors: swissContributors(
       runtime,
       "ojp",

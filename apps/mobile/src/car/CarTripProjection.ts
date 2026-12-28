@@ -193,6 +193,7 @@ export function buildCarTripProjection(
   > &
     Pick<GroundMobileSession, "locale" | "units">,
   now: number,
+  scheduledArrivalMs?: number,
 ): CarTripProjection | null {
   if (snapshot.status !== "active") return null;
   const route = routeContainerSchema.safeParse(snapshot.route);
@@ -290,7 +291,7 @@ export function buildCarTripProjection(
     maneuverEtaMs: now + secondsToManeuver * 1000,
     remainingDistance: p.distanceRemaining,
     remainingSeconds: Math.ceil(p.durationRemaining),
-    etaMs: now + p.durationRemaining * 1000,
+    etaMs: scheduledArrivalMs ?? now + p.durationRemaining * 1000,
     rerouting: reroute.success && ["pending", "in-flight"].includes(reroute.data.status),
     locale: snapshot.locale,
     units: snapshot.units,

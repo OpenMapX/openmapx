@@ -12,14 +12,18 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { transitClockText } from "@/lib/transitTime";
 
-/** Earliest alternative departure that leaves after `notBeforeMs`, or null. */
+/** Earliest alternative the rider can reach, or null. */
 function nextViableAlternative(
   alternatives: TripLeg["alternatives"],
-  notBeforeMs: number,
+  arrivalMs: number,
+  walkSeconds: number,
 ): { startTime: string; routeShortName?: string } | null {
   if (!alternatives) return null;
   const viable = alternatives
-    .filter((a) => new Date(a.startTime).getTime() >= notBeforeMs)
+    .filter((a) => {
+      const access = a.accessSeconds ?? walkSeconds;
+      return Date.parse(a.startTime) >= arrivalMs + access * 1000;
+    })
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
   return viable[0] ?? null;
 }
@@ -42,7 +46,7 @@ export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
 
   const missed = risk.level === "missed";
   // A viable alternative must leave after we can realistically be at the stop.
-  const alt = nextViableAlternative(nextLeg.alternatives, arrivalMs + walkSeconds * 1000);
+  const alt = nextViableAlternative(nextLeg.alternatives, arrivalMs, walkSeconds);
 
   return (
     <Box

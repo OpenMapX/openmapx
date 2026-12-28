@@ -78,10 +78,11 @@ export function SearchBarFrame({
           // instead of a shadow, which would float it above its own surface.
           outline: docked ? "1px solid var(--omx-border-light)" : "none",
           outlineOffset: -1,
+          // A full pill radius grows with the card and clips the controls during the transition.
           borderRadius:
             !fullScreen && openBelow
               ? [roundEnd, roundEnd, RADIUS.surface, RADIUS.surface].join(" ")
-              : RADIUS.full,
+              : roundEnd,
           overflow: "hidden",
           transition: transitionFor(["box-shadow", "border-radius", "background-color"]),
           // Bar turns into a light grey pill while focused,

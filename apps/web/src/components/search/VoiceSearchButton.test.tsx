@@ -19,6 +19,7 @@ function installFakeRecognition() {
     current: {
       lang: string;
       start: ReturnType<typeof vi.fn>;
+      onend: (() => void) | null;
       onresult: ((e: unknown) => void) | null;
       onerror: ((e: { error: string }) => void) | null;
     } | null;
@@ -52,8 +53,66 @@ function setMediaDevices(getUserMedia: ReturnType<typeof vi.fn>) {
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
 }
 
+function finalResult(transcript: string) {
+  return {
+    resultIndex: 0,
+    results: { length: 1, 0: { isFinal: true, length: 1, 0: { transcript } } },
+  };
+}
+
 describe("VoiceSearchButton", () => {
-  it("reports dictation through onResult", async () => {
+  it.each(["result", "error"])(
+    "ignores a late %s while the next session requests the microphone",
+    async (event) => {
+      const rec = installFakeRecognition();
+      const onResult = vi.fn();
+      const stream = { getTracks: () => [] };
+      const next = Promise.withResolvers<typeof stream>();
+      setMediaDevices(vi.fn().mockResolvedValueOnce(stream).mockReturnValueOnce(next.promise));
+      try {
+        render(<VoiceSearchButton onResult={onResult} />);
+        const button = await screen.findByLabelText("search.voiceSearchAriaLabel");
+        fireEvent.click(button);
+        await waitFor(() => expect(rec.current?.start).toHaveBeenCalledOnce());
+        const previous = rec.current;
+        fireEvent.click(button);
+        fireEvent.click(button);
+        act(() => {
+          if (event === "result") previous?.onresult?.(finalResult("Berlin"));
+          else previous?.onerror?.({ error: "network" });
+          previous?.onend?.();
+        });
+        expect(onResult).not.toHaveBeenCalled();
+        expect(screen.queryByText("search.voiceErrorNetwork")).toBeNull();
+        expect(button).toHaveAttribute("aria-pressed", "true");
+        await act(async () => next.resolve(stream));
+        expect(rec.current).not.toBe(previous);
+        fireEvent.click(button);
+        expect(button).toHaveAttribute("aria-pressed", "false");
+        act(() => rec.current?.onresult?.(finalResult("Bonn")));
+        expect(onResult).toHaveBeenLastCalledWith("Bonn", true);
+      } finally {
+        uninstall();
+      }
+    },
+  );
+
+  it("ignores a browser transcript delivered after the button unmounts", async () => {
+    const rec = installFakeRecognition();
+    const onResult = vi.fn();
+    try {
+      const { unmount } = render(<VoiceSearchButton onResult={onResult} />);
+      fireEvent.click(await screen.findByLabelText("search.voiceSearchAriaLabel"));
+      expect(rec.current?.start).toHaveBeenCalledOnce();
+      unmount();
+      rec.current?.onresult?.(finalResult("Bonn"));
+      expect(onResult).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+    }
+  });
+
+  it.each([false, true])("reports the final dictation result (stopped: %s)", async (stopped) => {
     const recRef = installFakeRecognition();
     const stopTrack = vi.fn();
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] });
@@ -66,12 +125,8 @@ describe("VoiceSearchButton", () => {
       expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
       expect(stopTrack).toHaveBeenCalled();
       expect(recRef.current?.lang).toContain("-");
-      act(() => {
-        recRef.current?.onresult?.({
-          resultIndex: 0,
-          results: { length: 1, 0: { isFinal: true, length: 1, 0: { transcript: "berlin" } } },
-        });
-      });
+      if (stopped) fireEvent.click(screen.getByLabelText("search.voiceSearchAriaLabel"));
+      act(() => recRef.current?.onresult?.(finalResult("berlin")));
       expect(onResult).toHaveBeenCalledWith("berlin", true);
     } finally {
       uninstall();
@@ -297,6 +352,7 @@ describe("VoiceSearchButton inside the installed shell", () => {
       const view = render(<VoiceSearchButton onResult={onResult} />);
       const button = await screen.findByLabelText("search.voiceSearchAriaLabel");
       fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
       expect(h.send).toHaveBeenCalledWith("voice.start", {
         requestId: expect.any(String),
         locale: expect.stringContaining("-"),
@@ -304,6 +360,7 @@ describe("VoiceSearchButton inside the installed shell", () => {
       act(() => h.emit("partial", "Berlin"));
       expect(onResult).toHaveBeenLastCalledWith("Berlin", false);
       fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "false");
       expect(h.send.mock.calls.at(-1)?.[0]).toBe("voice.stop");
       act(() => h.emit("final", "Berlin Hbf"));
       expect(onResult).toHaveBeenLastCalledWith("Berlin Hbf", true);
