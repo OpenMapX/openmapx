@@ -135,4 +135,306 @@ describe("OurAirports search index", () => {
   it("byCode returns null for unknown codes", () => {
     expect(index.byCode("ZZZZ")).toBeNull();
   });
+
+  describe("differential parity against linear reference", () => {
+    const TYPE_RANK: Record<string, number> = {
+      large_airport: 0,
+      medium_airport: 1,
+      small_airport: 2,
+      seaplane_base: 3,
+      heliport: 4,
+      balloonport: 5,
+      closed_airport: 6,
+    };
+
+    function linearStartsAWord(text: string, query: string): boolean {
+      for (let at = text.indexOf(query); at !== -1; at = text.indexOf(query, at + 1)) {
+        if (at === 0 || !/[\p{L}\p{N}]/u.test(text.charAt(at - 1))) return true;
+      }
+      return false;
+    }
+
+    function linearQueryMatches(records: AirportRecord[], q: string, limit = 10) {
+      const byTypedCodeMap = new Map<string, AirportRecord>();
+      const entries = records.map((r) => {
+        for (const code of [r.iata, r.icao, r.ident]) {
+          if (code && !byTypedCodeMap.has(code)) byTypedCodeMap.set(code, r);
+        }
+        return {
+          record: r,
+          nameLower: r.name.toLowerCase(),
+          keywordsLower: r.keywords?.toLowerCase() ?? "",
+        };
+      });
+
+      const trimmed = q.trim();
+      if (trimmed.length === 0) return [];
+      const queryLower = trimmed.toLowerCase();
+      const queryUpper = trimmed.toUpperCase();
+      const ranked: Array<{
+        rank: number;
+        typeRank: number;
+        match: {
+          record: AirportRecord;
+          kind: "authoritative_code" | "name" | "keyword";
+          matchedValue: string;
+          namespace?: "iata" | "icao" | "ident";
+        };
+      }> = [];
+      const seen = new Set<number>();
+
+      const exact = byTypedCodeMap.get(queryUpper);
+      if (exact) {
+        const codeFields = [
+          ["iata", exact.iata],
+          ["icao", exact.icao],
+          ["ident", exact.ident],
+        ] as const;
+        const evidence = codeFields.find(([, value]) => value?.toUpperCase() === queryUpper);
+        ranked.push({
+          rank: 0,
+          typeRank: TYPE_RANK[exact.type] ?? 99,
+          match: {
+            record: exact,
+            kind: "authoritative_code",
+            matchedValue: evidence?.[1] ?? queryUpper,
+            namespace: evidence?.[0],
+          },
+        });
+        seen.add(exact.id);
+      }
+
+      for (const entry of entries) {
+        if (seen.has(entry.record.id)) continue;
+        let rank: number | null = null;
+        let matchedValue = entry.record.name;
+        if (entry.nameLower.startsWith(queryLower)) {
+          rank = 1;
+        } else if (linearStartsAWord(entry.nameLower, queryLower)) {
+          rank = 2;
+        } else if (linearStartsAWord(entry.keywordsLower, queryLower)) {
+          const keyword = entry.record.keywords
+            ?.split(",")
+            .map((value) => value.trim())
+            .find((value) => linearStartsAWord(value.toLowerCase(), queryLower));
+          if (keyword) {
+            rank = 3;
+            matchedValue = keyword;
+          }
+        }
+        if (rank !== null) {
+          ranked.push({
+            rank,
+            typeRank: TYPE_RANK[entry.record.type] ?? 99,
+            match: {
+              record: entry.record,
+              kind: rank === 3 ? "keyword" : "name",
+              matchedValue,
+            },
+          });
+          seen.add(entry.record.id);
+        }
+        if (ranked.length >= limit * 20) break;
+      }
+
+      ranked.sort((a, b) => {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        if (a.typeRank !== b.typeRank) return a.typeRank - b.typeRank;
+        return a.match.record.name.localeCompare(b.match.record.name);
+      });
+      return ranked.slice(0, limit).map(({ match }) => match);
+    }
+
+    const corpus: AirportRecord[] = [
+      fra,
+      fkb,
+      eddf_tiny,
+      {
+        id: 10,
+        ident: "KLAX",
+        type: "large_airport",
+        iata: "LAX",
+        icao: "KLAX",
+        scheduledService: true,
+        lat: 33.9425,
+        lng: -118.408,
+        name: "Los Angeles (LAX) International",
+        keywords: "(lax-hub), -field, O'Hare-link",
+      },
+      {
+        id: 11,
+        ident: "EDDK",
+        type: "large_airport",
+        iata: "CGN",
+        icao: "EDDK",
+        scheduledService: true,
+        lat: 50.8659,
+        lng: 7.1427,
+        name: "Köln/Bonn Konrad-Adenauer Airport",
+        keywords: "Köln, Cologne, Bonn, Überflug",
+      },
+      {
+        id: 12,
+        ident: "EDDM",
+        type: "large_airport",
+        iata: "MUC",
+        icao: "EDDM",
+        scheduledService: true,
+        lat: 48.3538,
+        lng: 11.7861,
+        name: "Flughafen München",
+        keywords: "MUC, München, Munich, Strasse-Nord",
+      },
+      {
+        id: 13,
+        ident: "LSZH",
+        type: "large_airport",
+        iata: "ZRH",
+        icao: "LSZH",
+        scheduledService: true,
+        lat: 47.4647,
+        lng: 8.5492,
+        name: "Zürich-Kloten Airport",
+        keywords: "ZRH, Zürich, Kloten, 🛫Skyline",
+      },
+      {
+        id: 14,
+        ident: "OA-SUR",
+        type: "small_airport",
+        scheduledService: false,
+        lat: 40,
+        lng: 10,
+        name: "🛫Jetport Alpha,Beta",
+        keywords: "foo, bar, baz, alpha,beta",
+      },
+      {
+        id: 15,
+        ident: "OA-DUP",
+        type: "heliport",
+        scheduledService: false,
+        lat: 41,
+        lng: 11,
+        name: "Alpha Alpha Field",
+        keywords: "alpha, alpha-two",
+      },
+      // Duplicate ID record to verify identical `seen` behavior in ascending entry order.
+      {
+        id: 15,
+        ident: "OA-DUP-2",
+        type: "large_airport",
+        scheduledService: true,
+        lat: 41.1,
+        lng: 11.1,
+        name: "Alpha Duplicate ID Large Airport",
+        keywords: "alpha",
+      },
+      // 240 additional entries to cross the `limit * 20` truncation boundary.
+      ...Array.from({ length: 240 }, (_, i) => ({
+        id: 1000 + i,
+        ident: `M${String(i).padStart(4, "0")}`,
+        type: (i % 5 === 0
+          ? "large_airport"
+          : i % 3 === 0
+            ? "medium_airport"
+            : "small_airport") as AirportRecord["type"],
+        scheduledService: i % 3 === 0,
+        lat: 45 + (i % 10) * 0.1,
+        lng: 5 + (i % 10) * 0.1,
+        name:
+          i % 2 === 0
+            ? `Municipal Field ${String(240 - i).padStart(3, "0")}`
+            : `West Municipal Strip ${String(i).padStart(3, "0")}`,
+        keywords: i % 4 === 0 ? `muni-${i}, common-tag, district ${i % 12}` : undefined,
+      })),
+    ];
+
+    const built = buildSearchIndex(corpus);
+
+    const queries = [
+      // Empty / whitespace
+      "",
+      "   ",
+      // 1-char
+      "f",
+      "k",
+      "m",
+      "s",
+      "(",
+      "-",
+      "z",
+      // 2-char (ASCII, Unicode, punctuation)
+      "fr",
+      "ba",
+      "kö",
+      "mü",
+      "zü",
+      "sö",
+      "üb",
+      "(l",
+      "-f",
+      "'h",
+      "mu",
+      "zz",
+      // 3+ char (names, words, keywords, Unicode, punctuation, surrogates)
+      "fra",
+      "frankfurt",
+      "baden",
+      "konrad",
+      "adenauer",
+      "köln",
+      "münchen",
+      "zürich",
+      "söll",
+      "über",
+      "(lax",
+      "lax)",
+      "-field",
+      "field",
+      "hare",
+      "o'hare",
+      "jetport",
+      "skyline",
+      "🛫jet",
+      "🛫sky",
+      "foo, bar",
+      "alpha,beta",
+      // Exact codes (IATA, ICAO, ident) + whitespace + mixed case
+      "FRA",
+      "fra",
+      "  eddf ",
+      "KLAX",
+      "LAX",
+      "CGN",
+      "M0010",
+      "OA-DUP",
+      // Mid-word non-matches
+      "furt",
+      "lingen",
+      "port",
+      "nicipal",
+      // `limit * 20` cutoff boundary queries
+      "mu",
+      "mun",
+      "muni",
+      "municipal",
+      "common",
+      "district 4",
+      "alpha",
+      // Non-airport misses
+      "cafe central",
+      "alexanderplatz",
+      "hauptstrasse",
+      "bäckerei",
+    ];
+
+    it("matches linear reference bit-for-bit across all query lengths, scripts, boundaries, and limits", () => {
+      for (const q of queries) {
+        for (const limit of [1, 3, 5, 10]) {
+          expect(built.queryMatches(q, limit), `query=${JSON.stringify(q)} limit=${limit}`).toEqual(
+            linearQueryMatches(corpus, q, limit),
+          );
+        }
+      }
+    });
+  });
 });

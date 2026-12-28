@@ -277,15 +277,27 @@ function zxyToTileId(z: number, x: number, y: number): number {
 }
 
 function findEntry(entries: DirectoryEntry[], tileId: number): DirectoryEntry | undefined {
-  for (const [index, entry] of entries.entries()) {
-    if (entry.runLength === 0) {
-      const next = entries[index + 1];
-      if (tileId >= entry.tileId && (!next || tileId < next.tileId)) return entry;
-      if (entry.tileId > tileId) return undefined;
-      continue;
+  let low = 0;
+  let high = entries.length - 1;
+  while (low <= high) {
+    const mid = low + ((high - low) >>> 1);
+    const entry = entries[mid];
+    if (!entry) break;
+    if (entry.tileId < tileId) {
+      low = mid + 1;
+    } else if (entry.tileId > tileId) {
+      high = mid - 1;
+    } else if (entry.tileId === tileId) {
+      return entry;
+    } else {
+      return undefined;
     }
-    if (tileId >= entry.tileId && tileId < entry.tileId + entry.runLength) return entry;
-    if (entry.tileId > tileId) return undefined;
+  }
+  if (high >= 0) {
+    const entry = entries[high];
+    if (entry && (entry.runLength === 0 || tileId < entry.tileId + entry.runLength)) {
+      return entry;
+    }
   }
   return undefined;
 }
