@@ -1381,10 +1381,33 @@ describe("transit refresh answers", () => {
     }
   });
 
+  it("retires the repaired final walk when a refresh replaces it after Undo", async () => {
+    const { context } = await awaitingRefresh(({ payload }) => {
+      Object.assign(payload.tickState, {
+        currentLegIndex: 1,
+        phase: "riding",
+        walkRevision: 1,
+        repairedWalkLegIndex: 2,
+      });
+      const legs = (payload.startPackage.itinerary as { legs: Record<string, unknown>[] }).legs;
+      nth(legs, 2).durationSeconds = 2400;
+    });
+    try {
+      await context.coordinator.applyTransitRefresh(answer());
+      const { payload } = await saved(context);
+      const legs = (payload.startPackage.itinerary as { legs: Record<string, unknown>[] }).legs;
+      expect(nth(legs, 2).durationSeconds).not.toBe(2400);
+      expect(payload.tickState.repairedWalkLegIndex).toBeUndefined();
+    } finally {
+      await context.close();
+    }
+  });
+
   it("keeps a repaired walk's own route when the refresh does not move its target", async () => {
     const repaired = { type: "LineString", coordinates: [[8.6, 50.1]] };
     const { context } = await awaitingRefresh((session) => {
       session.payload.tickState.walkRevision = 1;
+      session.payload.tickState.repairedWalkLegIndex = 0;
       session.payload.tickState.currentWalkStepIndex = 2;
       const legs = (session.payload.startPackage.itinerary as { legs: Record<string, unknown>[] })
         .legs;

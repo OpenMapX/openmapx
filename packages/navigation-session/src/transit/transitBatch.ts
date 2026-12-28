@@ -19,9 +19,9 @@ import type { SessionEffect, SessionMutation } from "../sessionStore";
 import {
   type TransitCueEffect,
   transitAlertCueEffect,
-  transitBoardCueEffect,
   transitConnectionCueEffect,
   transitCueEffect,
+  transitRideCueEffect,
   transitWalkCueEffect,
 } from "./transitCue";
 
@@ -134,10 +134,10 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     speakOnce(transitCueEffect(session, event));
   }
 
-  speakOnce(transitBoardCueEffect(session, tickState));
+  speakOnce(transitRideCueEffect(session, tickState));
   if (!arrived) {
     speakOnce(transitAlertCueEffect(session, tickState.currentLegIndex));
-    speakOnce(transitConnectionCueEffect(session, tickState));
+    speakOnce(transitConnectionCueEffect(session, tickState, nowMs));
   }
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {

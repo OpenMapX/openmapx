@@ -1,4 +1,4 @@
-import type { EvVehicleSpec } from "@openmapx/core";
+import type { BBox, EvVehicleSpec } from "@openmapx/core";
 import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
@@ -203,7 +203,7 @@ describe("runEvPlan", () => {
     expect(rerouteWps.length).toBe(3); // origin + charger + dest
   });
 
-  it("fails when the route through the charging stops comes back without a route", async () => {
+  function noRouteViaChargers() {
     const ctx = fakeCtx();
     const answerBaseRoute = ctx._valhalla.getRoute.getMockImplementation();
     assert.isDefined(answerBaseRoute, "the fake Valhalla has no base route answer");
@@ -212,25 +212,8 @@ describe("runEvPlan", () => {
         ? { routes: [], activeRouteIndex: 0, waypoints: [] }
         : answerBaseRoute(waypoints),
     );
-    const getProviders = (): ResolvedRoutingProvider[] => [
-      { integrationId: "valhalla", provider: ctx._valhalla },
-    ];
-    await expect(
-      runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
-        waypoints: [
-          [0, 50],
-          [2.7, 50],
-        ],
-        vehicleId: "tesla:model_3:2024:model_3_long_range",
-        socStartPct: 40,
-        socArrivalMinPct: 10,
-        socTargetPct: 80,
-        ambientTempC: 20,
-        avoidClosures: false,
-      }),
-    ).rejects.toThrow("Routing via the charging stops returned no route");
-    expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
-  });
+    return ctx;
+  }
 
   it("threads closure exclusions into both routing calls", async () => {
     // Route runs along lat=50 from lng 0 to lng 2.7 (same fixture geometry as
@@ -785,6 +768,26 @@ describe("runEvPlan", () => {
       expect(warnings).toEqual([{ kind: "below-reserve" }]);
     });
 
+    it("fails when the engine cannot route through an essential charger", async () => {
+      // The direct route takes 42.5 kWh. At 50% the car has only 30 kWh.
+      const ctx = noRouteViaChargers();
+      await expect(plan(ctx, { socStartPct: 50 })).rejects.toThrow(
+        "Routing via the charging stops returned no route",
+      );
+      expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
+    });
+
+    it("uses the direct route when the engine finds no route through an optional charger", async () => {
+      // At 75% the same car has 45 kWh, enough to finish below the requested reserve.
+      const ctx = noRouteViaChargers();
+      const { stops, totals, warnings, routes } = await plan(ctx, { socStartPct: 75 });
+      expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
+      expect(stops).toEqual([]);
+      expect(warnings).toEqual([{ kind: "below-reserve" }]);
+      expect(totals).toMatchObject({ chargeSeconds: 0, driveSeconds: 12_000, arrivalSocPct: 4 });
+      expect(nth(routes, 0).geometry).toHaveLength(7);
+    });
+
     it("goes without a stop for the reserve that takes more than the car has", async () => {
       // The trip takes 42.5 kWh, and the way to the charger 45 kWh or more.
       const args = { socStartPct: 75 };
@@ -835,10 +838,35 @@ describe("runEvPlan", () => {
       );
     });
 
-    it("shows no charge on arrival when the plan ends before the destination", async () => {
-      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }));
+    it("shows no arrival charge or trip cost when the plan ends before the destination", async () => {
+      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }), {
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
       expect(result.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
       expect(result.totals).not.toHaveProperty("arrivalSocPct");
+      expect(result.totals).not.toHaveProperty("estimatedCost");
+    });
+
+    it("does not price missing energy at home when the allowed networks cannot cover the trip", async () => {
+      const result = await plan(fakeCtx(), {
+        preferredNetworks: ["Elsewhere"],
+        exclusiveNetworks: true,
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
+      expect(result.warnings).toContainEqual({ kind: "no-allowed-network", afterStopIndex: -1 });
+      expect(result.totals).not.toHaveProperty("estimatedCost");
+    });
+
+    it("still prices a reachable drive below the requested reserve", async () => {
+      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }), {
+        socStartPct: 75,
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
+      expect(result.warnings).toContainEqual({ kind: "below-reserve" });
+      expect(result.totals.estimatedCost).toMatchObject({ currency: "EUR", publicKwh: 0 });
     });
 
     it("marks a stop that may be closed by the time the car charges there", async () => {
@@ -883,6 +911,53 @@ describe("runEvPlan", () => {
     expect(query).toEqual({ excludedSourceIds: ["ocm-charging"], maxSites: 8000 });
     expect(result.stops).toHaveLength(0);
     expect(result.warnings.some((w) => w.kind === "no-charger-data")).toBe(true);
+  });
+
+  it.each([1, -1])("can reach the charger across the date line (side %i)", async (side) => {
+    // The road turns south just before the date line. The charger is a short
+    // detour from that turn, on the other side.
+    const start: [number, number] = [side * 179.4, 50];
+    const turn: [number, number] = [side * 179.98, 50];
+    const end: [number, number] = [turn[0], 49];
+    const charger = chargingSite({ coordinates: [-side * 179.99, 50] });
+    const provider = sitesProvider();
+    provider.searchSites.mockImplementation(async ([west, , east]: BBox) => {
+      if (west < -180 || east > 180 || west > east) throw new Error("invalid bbox");
+      if (west <= charger.coordinates[0] && east >= charger.coordinates[0])
+        return { sites: [charger] };
+      return side === 1 ? { sites: [] } : { sites: [], partial: "unavailable" };
+    });
+    const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(provider) });
+    ctx._valhalla.getRoute.mockImplementation(async (points: [number, number][]) => {
+      const via = points.length === 3 ? charger.coordinates : turn;
+      const legs = [
+        { geometry: [start, via], distance: 42_000, duration: 1800, steps: [] },
+        { geometry: [via, end], distance: 111_000, duration: 4000, steps: [] },
+      ];
+      const route = {
+        geometry: [start, via, end],
+        distance: 153_000,
+        duration: 5800,
+        legs,
+        steps: [],
+        mode: "driving",
+      };
+      return { routes: [route], activeRouteIndex: 0, waypoints: [] };
+    });
+    const result = await runEvPlan(
+      ctx as unknown as HostIntegrationContext,
+      () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+      { waypoints: [start, end], vehicle: compactCar, socStartPct: 30, avoidClosures: false },
+    );
+    expect(result.stops).toHaveLength(1);
+    expect(result.warnings.some((w) => w.kind === "partial-charger-data")).toBe(side === -1);
+    expect(provider.searchSites).toHaveBeenCalledTimes(2);
+    expect(provider.searchSites.mock.calls.map(([, query]) => query.maxSites)).toEqual([
+      4000, 4000,
+    ]);
+    // Approach distances start just before the turn, not back at the trip origin.
+    const [sources] = nth(ctx._valhalla.getMatrix.mock.calls, 0);
+    expect(side * sources[0][0]).toBeGreaterThan(179.85);
   });
 
   it("without a charging provider the plan warns and has no stops", async () => {
@@ -1062,6 +1137,48 @@ describe("runEvPlan", () => {
     expect(nth(result.stops, 0).station.id).toBe(SITE_ID);
     expect(nth(result.stops, 0).attributions).toEqual([{ sourceId: "b-src", name: "B" }]);
   });
+
+  it.each([
+    ["JPY", "JPY", 500.6, 501],
+    ["JPY", "EUR", 500.6, 501],
+    ["KWD", "KWD", 1.234, 1.234],
+    ["KWD", "EUR", 1.234, 1.234],
+  ] as const)(
+    "uses the same precision for a %s stop and the trip total in %s",
+    async (currency, homeCurrency, price, amount) => {
+      const tariff: EnergyTariff = {
+        ...energyTariff("flat", 0, currency),
+        elements: [{ components: [{ type: "flat", price }] }],
+      };
+      const ctx = fakeCtx({
+        getIntegrationsByDomain: chargingDomain(
+          sitesProvider([chargingSite({ tariffs: [tariff] })]),
+        ),
+      });
+      const result = await runEvPlan(
+        ctx as unknown as HostIntegrationContext,
+        () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
+        {
+          waypoints: [
+            [0, 50],
+            [2.7, 50],
+          ],
+          vehicleId: "tesla:model_3:2024:model_3_long_range",
+          socStartPct: 40,
+          avoidClosures: false,
+          homePricePerKwh: 0,
+          homeCurrency,
+        },
+      );
+      expect(result.stops).toHaveLength(1);
+      expect(nth(result.stops, 0).estimatedCost).toEqual({ currency, amount });
+      const total = result.totals.estimatedCost;
+      expect(currency === homeCurrency ? total : total?.otherCurrencies?.[0]).toMatchObject({
+        currency,
+        amount,
+      });
+    },
+  );
 
   it("a stop's estimated cost is rounded to cents", async () => {
     const site = chargingSite({ tariffs: [energyTariff("odd", 0.3917)] });

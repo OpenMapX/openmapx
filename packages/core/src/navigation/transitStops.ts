@@ -350,6 +350,12 @@ export function refreshTransitCaptures(
           "canceled",
           "departed",
         ]);
+        // An omitted status cannot reinstate a skipped endpoint. Keep its original credit too.
+        const keepSkip =
+          stop.canceled &&
+          fresh.canceled === undefined &&
+          (i === 0 || i === capture.stops.length - 1);
+        if (keepSkip) liveFields.delete("canceled");
         const merged = {
           ...stable,
           expectedArrival: fresh.expectedArrival,
@@ -359,7 +365,7 @@ export function refreshTransitCaptures(
           scheduledPlatform: fresh.scheduledPlatform,
           arrivalPlatform: fresh.arrivalPlatform,
           departurePlatform: fresh.departurePlatform,
-          canceled: fresh.canceled,
+          canceled: keepSkip ? true : fresh.canceled,
           departed: fresh.departed,
         };
         // Most captures have one receipt for every populated field. Keep that
@@ -411,6 +417,7 @@ function matchingOccurrence(
  * The platform of a ride's departure or arrival. The captured stops know more
  * about it, but the itinerary counts where it is newer or alone names one.
  * Capture endpoints already identify the ridden occurrence, including loops.
+ * A service skipping a stop has no platform there.
  */
 export function selectLegPlatform(
   itinerary: ItineraryDates,
@@ -418,7 +425,7 @@ export function selectLegPlatform(
   legIndex: number,
   captures: readonly TransitLegCapture[],
   event: "arrival" | "departure",
-) {
+): ReturnType<typeof selectStopPlatform> & { skipped?: true; skipContributors?: Attribution[] } {
   const endpoint = event === "departure" ? leg.from : leg.to;
   const planned = selectStopPlatform(
     { platform: endpoint?.platformCode, scheduledPlatform: endpoint?.scheduledPlatformCode },
@@ -428,7 +435,16 @@ export function selectLegPlatform(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
   );
   const stop = event === "departure" ? capture?.stops[0] : capture?.stops.at(-1);
-  if (!capture || !stop || (planned.code && !stopsAreCurrent(capture, itinerary))) return planned;
+  if (!capture || !stop) return planned;
+  // A newer itinerary can move a platform without confirming that the train calls here again.
+  if (stop.canceled && stop.stopId === endpoint?.stopId) {
+    return {
+      ...selectStopPlatform({}, event),
+      skipped: true,
+      skipContributors: contributorsForField(stop, "canceled"),
+    };
+  }
+  if (planned.code && !stopsAreCurrent(capture, itinerary)) return planned;
   const captured = selectStopPlatform(stop, event);
   return captured.code ? captured : planned;
 }

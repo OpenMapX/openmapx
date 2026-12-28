@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishMapObstruction } from "@/lib/mapObstructions";
-import { createFakeMap, expectStyleSwapIsLossless, nth } from "@/test";
+import { createFakeMap, expectStyleSwapIsLossless, type FakeMap, nth } from "@/test";
 import { drawnRoutes } from "./RouteLayer.test-support";
 import { routePillAnchors } from "./routePillAnchors";
 
@@ -13,11 +13,11 @@ function pillLngLat(pill: HTMLElement): [number, number] {
   return [numberAt(parts, 0), numberAt(parts, 1)];
 }
 
-const fake = createFakeMap({
+const fake: FakeMap = createFakeMap({
   styleLoaded: true,
   containerWidth: 1200,
   containerHeight: 800,
-  project: ([lng, lat]) => ({ x: 300 + lng * 600, y: 300 + lat * 500 }),
+  project: ([lng, lat]) => ({ x: 300 + (lng - fake.state.center.lng) * 600, y: 300 + lat * 500 }),
   baseLayers: [{ id: "place-labels", type: "symbol" }],
 });
 const selectRoute = vi.fn();
@@ -87,6 +87,7 @@ import { RouteLayer } from "./RouteLayer";
 
 afterEach(() => {
   cleanup();
+  fake.state.center.lng = 0;
   publishMapObstruction("task24-test", "left", null);
   drawn = pillRoutes();
   locale = "en";
@@ -94,6 +95,17 @@ afterEach(() => {
 });
 
 describe("RouteLayer map pills", () => {
+  it("keeps the duration visible when the camera wraps to the next world", async () => {
+    nth(drawn.routes, 0).geometry = [
+      [179.9, 0],
+      [-179.5, 0.2],
+    ];
+    fake.state.center.lng = -179.9;
+    render(<RouteLayer />);
+    const [lng] = pillLngLat(await screen.findByText("20 min"));
+    expect(lng).toBeCloseTo(-179.8);
+  });
+
   it("shows selected duration and a selectable alternative delta without duplicating on a style swap", async () => {
     const { rerender } = render(<RouteLayer />);
     expect(await screen.findByText("20 min")).toBeInTheDocument();

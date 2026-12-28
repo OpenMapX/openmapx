@@ -1,7 +1,8 @@
-import { useNavigationStore } from "@openmapx/core";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { sentToPageTrip, showTransitTrip } from "@/test/trips";
@@ -83,11 +84,16 @@ it("requires explicit boarding, then provides alighting and undo", async () => {
   act(() => showTransitTrip(itinerary, { transitProgress: at("waiting-to-board") }));
   expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
 });
-it("shows the captured boarding platform while walking toward a distant stop", () => {
+it.each([
+  { mode: "walking", skipped: false },
+  { mode: "walking", skipped: true },
+  { mode: "cycling", skipped: true },
+  { mode: "driving", skipped: true },
+])("explains skipped boarding on the way to the stop ($mode, $skipped)", ({ mode, skipped }) => {
   const itinerary = {
     legs: [
       {
-        mode: "walking",
+        mode,
         from: { name: "Home", lat: 0, lng: 0 },
         to: { name: "Stop", lat: 0, lng: 0.02 },
         geometry: {
@@ -102,7 +108,7 @@ it("shows the captured boarding platform while walking toward a distant stop", (
         mode: "bus",
         tripId: "bus",
         route: { shortName: "12" },
-        from: { name: "Stop", lat: 0, lng: 0.02, platformCode: "37" },
+        from: { stopId: "board", name: "Stop", lat: 0, lng: 0.02, platformCode: "37" },
         to: { name: "End", lat: 0, lng: 0.03 },
       },
     ],
@@ -117,6 +123,8 @@ it("shows the captured boarding platform while walking toward a distant stop", (
         stops: [
           {
             stopId: "board",
+            canceled: skipped,
+            fieldContributors: { canceled: [{ sourceId: "calls", name: "Live calls" }] },
             name: "Stop",
             lat: 0,
             lng: 0.02,
@@ -138,7 +146,18 @@ it("shows the captured boarding platform while walking toward a distant stop", (
   });
   render(controls());
   expect(screen.queryByText("navigation.boardPrompt")).toBeNull();
-  expect(screen.getByText("transit.platform 3")).toBeInTheDocument();
+  const credits = JSON.stringify(useMapAttributionStore.getState().byLayer);
+  expect(credits.includes("Live calls")).toBe(skipped);
+  if (skipped) {
+    expect(screen.getByRole("alert")).toHaveTextContent("navigation.rideStopSkipped");
+    expect(screen.queryByText("transit.platform 3")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "navigation.findTransitAlternatives" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "navigation.confirmBoard" })).toBeEnabled();
+  } else {
+    expect(screen.getByText("transit.platform 3")).toBeInTheDocument();
+  }
   expect(screen.queryByText("transit.platform 37")).toBeNull();
 });
 
@@ -202,6 +221,110 @@ it.each([
 );
 
 it.each([
+  { prediction: "expected", current: true, passed: false },
+  { prediction: "delay", current: true, passed: false },
+  { prediction: "schedule", current: true, passed: true },
+  { prediction: "expected", current: false, passed: true },
+])(
+  "checks a passed departure against the $prediction update (current=$current)",
+  ({ prediction, current, passed }) => {
+    const now = Date.now();
+    const startTime = new Date(now - 5 * 60_000).toISOString();
+    const from = { name: "Central", stopId: "a", lat: 0, lng: 0 };
+    const to = { name: "Museum", stopId: "b", lat: 0, lng: 0.01 };
+    const itinerary = {
+      refreshedAt: new Date(now).toISOString(),
+      legs: [
+        {
+          mode: "bus",
+          tripId: "bus",
+          route: { shortName: "12" },
+          from,
+          to,
+          scheduledStartTime: startTime,
+          startTime,
+        },
+      ],
+    } as TripItinerary;
+    const boarding = {
+      ...from,
+      scheduledDeparture: startTime,
+      expectedDeparture:
+        prediction === "expected" ? new Date(now + 4 * 60_000).toISOString() : undefined,
+      delaySeconds: prediction === "delay" ? 540 : undefined,
+    };
+    showTransitTrip(itinerary, {
+      itineraryLive: false,
+      transitCaptures: [
+        {
+          legIndex: 0,
+          tripId: "bus",
+          status: "captured",
+          capturedAtMs: current ? now : now - 1,
+          stops: [boarding, to],
+        },
+      ],
+    });
+    render(controls());
+    expect(!!screen.queryByText("navigation.departurePassed")).toBe(passed);
+    expect(!!screen.queryByText("navigation.delayMinutes")).toBe(!passed);
+    expect(!!screen.queryByText("navigation.departureLive")).toBe(!passed);
+    expect(!!screen.queryByText("navigation.departureScheduled")).toBe(passed);
+  },
+);
+
+it("credits an on-time stop prediction in collapsed controls and retires it after boarding", () => {
+  const now = Date.now();
+  const startTime = new Date(now + 300_000).toISOString();
+  const from = { name: "Central", stopId: "a", lat: 0, lng: 0 };
+  const to = { name: "Museum", stopId: "b", lat: 0, lng: 0.01 };
+  const itinerary = {
+    legs: [{ mode: "bus", tripId: "bus", from, to, startTime, realtime: false }],
+  } as TripItinerary;
+  const boarding = {
+    ...from,
+    scheduledDeparture: startTime,
+    expectedDeparture: startTime,
+    fieldContributors: {
+      expectedDeparture: [{ sourceId: "vehicle", name: "Vehicle feed" }],
+      delaySeconds: [{ sourceId: "unused", name: "Unused delay" }],
+    },
+  };
+  const transitCaptures = [
+    {
+      legIndex: 0,
+      tripId: "bus",
+      status: "captured" as const,
+      capturedAtMs: now,
+      stops: [boarding, to],
+    },
+  ];
+  const credits = () => JSON.stringify(useMapAttributionStore.getState().byLayer);
+  showTransitTrip(itinerary, { transitCaptures, itineraryLive: false });
+  render(controls());
+  expect(credits()).toContain("Vehicle feed");
+  expect(credits()).not.toContain("Unused delay");
+  expect(screen.getByText("navigation.departureLive")).toBeInTheDocument();
+  act(() => showTransitTrip(itinerary, { transitCaptures, liveDataUnavailable: true }));
+  expect(screen.getByText("navigation.departureLastKnown")).toBeInTheDocument();
+  expect(credits()).toContain("Vehicle feed");
+  act(() =>
+    showTransitTrip(itinerary, {
+      transitCaptures,
+      transitProgress: {
+        phase: "riding",
+        currentLegIndex: 0,
+        snapped: [0, 0],
+        fractionAlongLeg: 0,
+        deviationMeters: 0,
+        arrived: false,
+      },
+    }),
+  );
+  expect(credits()).not.toContain("Vehicle feed");
+});
+
+it.each([
   { realtime: true, unavailable: true, label: "navigation.departureLastKnown" },
   { realtime: false, unavailable: false, label: "navigation.departureLastKnown" },
   { realtime: true, unavailable: false, label: "navigation.departureLive" },
@@ -236,11 +359,12 @@ it.each([
 });
 
 it.each([
-  { cancelled: false, offered: true },
-  { cancelled: true, offered: false },
+  { cancelled: false, offered: true, checkSection: false },
+  { cancelled: false, offered: true, checkSection: true },
+  { cancelled: true, offered: false, checkSection: false },
 ])(
-  "near the stop offers to stay aboard, not to get off, while the vehicle goes on ($cancelled)",
-  ({ cancelled, offered }) => {
+  "offers to continue where the vehicle goes on (cancelled $cancelled, section check $checkSection)",
+  ({ cancelled, offered, checkSection }) => {
     const ride = {
       mode: "bus",
       tripId: "bus",
@@ -248,7 +372,7 @@ it.each([
       from: { name: "A", lat: 0, lng: 0 },
       to: { name: "B", lat: 0, lng: 0.01 },
       startTime: "",
-      endTime: "",
+      endTime: new Date(Date.now() + 10 * 60_000).toISOString(),
     };
     const itinerary = {
       duration: 1200,
@@ -256,27 +380,63 @@ it.each([
       endTime: "",
       transfers: 0,
       walkDistance: 0,
-      legs: [ride, { ...ride, tripId: "bus-2", interlineWithPrevious: true, cancelled }],
+      legs: [
+        ride,
+        {
+          ...ride,
+          tripId: "bus-2",
+          interlineWithPrevious: true,
+          cancelled,
+          intermodal: checkSection ? { transferType: "changeWithinVehicle" } : undefined,
+        },
+      ],
     } as TripItinerary;
-    showTransitTrip(itinerary, {
-      transitProgress: {
-        currentLegIndex: 0,
-        phase: "riding",
-        position: [0.01, 0],
-        snapped: [0.01, 0],
-        fractionAlongLeg: 1,
-        deviationMeters: 0,
-        arrived: false,
-        confidence: "gps",
-      },
-    });
+    const riding: TransitProgress = {
+      currentLegIndex: 0,
+      phase: "riding",
+      position: [0.005, 0],
+      snapped: [0.005, 0],
+      fractionAlongLeg: 0.5,
+      deviationMeters: 0,
+      arrived: false,
+      confidence: "gps",
+      // The final stop can be skipped even while the train calls at the junction.
+      approachingAlight: false,
+    };
+    showTransitTrip(itinerary, { transitProgress: riding });
     render(controls());
-    const stay = screen.queryByRole("button", { name: "navigation.stayOnBoard" });
+    const section = { name: "navigation.confirmTrainSection" };
+    expect(screen.queryByRole("button", section)).toBeNull();
+    act(() =>
+      showTransitTrip(itinerary, {
+        transitProgress: {
+          ...riding,
+          position: [0.01, 0],
+          snapped: [0.01, 0],
+          fractionAlongLeg: 1,
+        },
+      }),
+    );
+    const stay = screen.queryByRole("button", {
+      name: checkSection ? "navigation.confirmTrainSection" : "navigation.stayOnBoard",
+    });
     const alight = screen.getByRole("button", { name: "navigation.confirmAlight" });
     expect(stay !== null).toBe(offered);
     expect(stay ?? alight).toHaveClass("MuiButton-contained");
     expect(alight.classList.contains("MuiButton-contained")).toBe(!offered);
     expect(screen.queryByText("navigation.alightPrompt") === null).toBe(offered);
+    if (checkSection) {
+      // In a tunnel the rider still needs to confirm at the expected arrival.
+      const due = {
+        ...itinerary,
+        legs: [
+          { ...ride, endTime: new Date(Date.now() - 60_000).toISOString() },
+          ...itinerary.legs.slice(1),
+        ],
+      } as TripItinerary;
+      act(() => showTransitTrip(due, { transitProgress: { ...riding, confidence: "stale" } }));
+      expect(screen.getByRole("button", section)).toBeEnabled();
+    }
   },
 );
 

@@ -62,6 +62,39 @@ describe("TransitNavBottomBar", () => {
     useNavigationStore.getState().clearTrip();
   });
 
+  function bar(trip: TripItinerary) {
+    return (
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={{
+          navigation: {
+            end: "End",
+            arriveAt: "Arrive {time}",
+            delayMinutes: "+{minutes} min",
+            timeUnknown: "Time unavailable",
+          },
+        }}
+      >
+        <TransitNavBottomBar itinerary={trip} />
+      </NextIntlClientProvider>
+    );
+  }
+
+  it("drops the clock and countdown during a cancellation and restores both when it runs", () => {
+    const cancelled = {
+      ...itinerary,
+      legs: itinerary.legs.map((leg, index) => (index === 2 ? { ...leg, cancelled: true } : leg)),
+    };
+    showTransitTrip(cancelled);
+    const { rerender } = render(bar(cancelled));
+    expect(screen.getByRole("status")).toHaveTextContent(/^Time unavailable$/);
+    expect(screen.getByRole("button", { name: "End" })).toBeEnabled();
+    rerender(bar(itinerary));
+    expect(screen.getByRole("status")).toHaveTextContent("40 min");
+    expect(screen.getByRole("status")).toHaveTextContent("Arrive");
+  });
+
   it("counts down to an arrival that is late with the last vehicle, and says how late", () => {
     const vehicle: TransitLegCapture = {
       legIndex: 2,
@@ -71,17 +104,7 @@ describe("TransitNavBottomBar", () => {
       stops: [{ stopId: "end", expectedArrival: at(52) }] as TransitLegCapture["stops"],
     };
     showTransitTrip(itinerary, { transitCaptures: [vehicle] });
-    render(
-      <NextIntlClientProvider
-        locale="en"
-        timeZone="UTC"
-        messages={{
-          navigation: { end: "End", arriveAt: "Arrive {time}", delayMinutes: "+{minutes} min" },
-        }}
-      >
-        <TransitNavBottomBar itinerary={itinerary} />
-      </NextIntlClientProvider>,
-    );
+    render(bar(itinerary));
     expect(screen.getByRole("status")).toHaveTextContent("47 min");
     expect(screen.getByRole("status")).toHaveTextContent("+7 min");
   });

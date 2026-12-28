@@ -130,6 +130,28 @@ describe("RouteTrafficLayer", () => {
     expect(fake.state.layers.has("route-traffic-active")).toBe(false);
   });
 
+  it("keeps the original traffic query but draws a short crossing in both directions", () => {
+    const route = nth(drawn.routes, 0);
+    const original = route.geometry;
+    try {
+      route.geometry = [
+        [179.997, 0],
+        [179.999, 0],
+        [-179.999, 0],
+        [179.997, 0],
+      ];
+      render(<RouteTrafficLayer />);
+      expect(useRouteFlow.mock.lastCall?.[0][0]?.geometry).toBe(route.geometry);
+      const source = fake.state.sources.get("route-traffic-source");
+      const data = source?.data as GeoJSON.FeatureCollection<GeoJSON.LineString>;
+      const line = nth(data.features, 0).geometry.coordinates;
+      expect(nth(line, 2)[0]).toBeCloseTo(180.001, 6);
+      expect(nth(line, -1)[0]).toBeCloseTo(179.997, 6);
+    } finally {
+      route.geometry = original;
+    }
+  });
+
   it("paints bands sliced from the active route", () => {
     render(<RouteTrafficLayer />);
     expect(fake.state.layers.has("route-traffic-active")).toBe(true);

@@ -323,18 +323,21 @@ async function readExact(
 }
 
 export class LocalPmtilesReader {
-  private readonly headerPromise: Promise<LocalPmtilesHeader>;
-  private rootPromise: Promise<DirectoryEntry[]> | undefined;
-  private readonly leaves = new Map<string, Promise<DirectoryEntry[]>>();
+  private headerPromise: Promise<LocalPmtilesHeader> | undefined;
+  private readonly directories = new Map<string, Promise<DirectoryEntry[]>>();
 
-  constructor(private readonly file: OfflineArchiveFile) {
-    this.headerPromise = Promise.all([file.size(), readExact(file, 0, HEADER_LENGTH)]).then(
-      ([size, bytes]) => validateHeader(parseHeader(bytes), size),
-    );
-  }
+  constructor(private readonly file: OfflineArchiveFile) {}
 
+  // Readers live across map visits. Share pending and successful reads, but let
+  // the next request try again after a storage failure.
   async header(): Promise<LocalPmtilesHeader> {
-    return await this.headerPromise;
+    this.headerPromise ??= Promise.all([this.file.size(), readExact(this.file, 0, HEADER_LENGTH)])
+      .then(([size, bytes]) => validateHeader(parseHeader(bytes), size))
+      .catch((error) => {
+        this.headerPromise = undefined;
+        throw error;
+      });
+    return this.headerPromise;
   }
 
   async metadata(): Promise<Record<string, unknown>> {
@@ -350,11 +353,28 @@ export class LocalPmtilesReader {
     return parsed as Record<string, unknown>;
   }
 
-  private async rootDirectory(header: LocalPmtilesHeader): Promise<DirectoryEntry[]> {
-    this.rootPromise ??= readExact(this.file, header.rootOffset, header.rootLength).then((bytes) =>
+  private async directory(
+    header: LocalPmtilesHeader,
+    offset: number,
+    length: number,
+  ): Promise<DirectoryEntry[]> {
+    const key = `${offset}:${length}`;
+    const cached = this.directories.get(key);
+    if (cached) return cached;
+    const reading = readExact(this.file, offset, length).then((bytes) =>
       decodeDirectory(bytes, header.internalCompression),
     );
-    return await this.rootPromise;
+    this.directories.set(key, reading);
+    try {
+      return await reading;
+    } catch (error) {
+      if (this.directories.get(key) === reading) this.directories.delete(key);
+      throw error;
+    }
+  }
+
+  private rootDirectory(header: LocalPmtilesHeader): Promise<DirectoryEntry[]> {
+    return this.directory(header, header.rootOffset, header.rootLength);
   }
 
   private async leafDirectory(
@@ -364,15 +384,7 @@ export class LocalPmtilesReader {
     if (header.leafLength === 0 || entry.offset > header.leafLength - entry.length) {
       throw new Error("PMTiles leaf entry exceeds the leaf directory section");
     }
-    const key = `${entry.offset}:${entry.length}`;
-    let leaf = this.leaves.get(key);
-    if (!leaf) {
-      leaf = readExact(this.file, header.leafOffset + entry.offset, entry.length).then((bytes) =>
-        decodeDirectory(bytes, header.internalCompression),
-      );
-      this.leaves.set(key, leaf);
-    }
-    return await leaf;
+    return this.directory(header, header.leafOffset + entry.offset, entry.length);
   }
 
   private async tilePayload(
@@ -384,6 +396,18 @@ export class LocalPmtilesReader {
     }
     const bytes = await readExact(this.file, header.tileDataOffset + entry.offset, entry.length);
     return header.tileCompression === GZIP ? await gunzip(bytes) : bytes;
+  }
+
+  /** Every tile needs the same header and root. Keep leaf and tile failures local. */
+  static async open(file: OfflineArchiveFile): Promise<LocalPmtilesReader> {
+    const reader = new LocalPmtilesReader(file);
+    try {
+      await reader.rootDirectory(await reader.header());
+      return reader;
+    } catch (error) {
+      await reader.close();
+      throw error;
+    }
   }
 
   /** Traverse every directory and verify its semantic relationship to the header. */
@@ -476,7 +500,7 @@ export class LocalPmtilesReader {
   }
 
   async close(): Promise<void> {
-    this.leaves.clear();
+    this.directories.clear();
     await this.file.close();
   }
 
@@ -499,6 +523,16 @@ export class LocalPmtilesReader {
     }
     if (!entry || entry.runLength === 0) return undefined;
     return await this.tilePayload(header, entry);
+  }
+
+  /** After a tile fails, check whether storage can still serve the archive. */
+  async canReadHeader(): Promise<boolean> {
+    try {
+      await readExact(this.file, 0, HEADER_LENGTH);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

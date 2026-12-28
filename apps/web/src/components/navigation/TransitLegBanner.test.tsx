@@ -137,10 +137,69 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
     phase: "waiting-to-board",
   });
 
+  it("does not ask the rider to board the final vehicle again after getting off elsewhere", () => {
+    const leg = freshLeg();
+    const { container, rerender } = render(
+      <TransitLegBanner
+        leg={leg}
+        legIndex={0}
+        transitProgress={{ ...progressAt(0), offPlan: true, phase: "transferring" }}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<TransitLegBanner leg={leg} legIndex={0} transitProgress={progressAt(0)} />);
+    expect(screen.getByText("alightAt")).toBeTruthy();
+  });
+
   it("names where to get off rather than the stop the rider stands at", () => {
     render(<TransitLegBanner leg={freshLeg()} legIndex={0} transitProgress={waitingAt(0)} />);
     expect(screen.getByText("alightAtCount")).toBeTruthy();
     expect(screen.queryByText("nextStop")).toBeNull();
+  });
+
+  it("names a skipped boarding stop without telling the rider to board", () => {
+    const leg = freshLeg();
+    showTransitTrip(tripAlong(leg), {
+      transitCaptures: useNavigationStore.getState().transitCaptures.map((capture) => ({
+        ...capture,
+        stops: capture.stops.map((stop, i) => ({ ...stop, canceled: i === 0 })),
+      })),
+    });
+    const { rerender } = render(
+      <TransitLegBanner leg={leg} legIndex={0} transitProgress={waitingAt(0)} />,
+    );
+    expect(screen.getByText("rideStopSkipped")).toBeTruthy();
+    expect(screen.queryByText("boardSelectedLine")).toBeNull();
+    expect(screen.queryByText("alightAtCount")).toBeNull();
+    rerender(
+      <TransitLegBanner
+        leg={{ ...leg, route: undefined }}
+        legIndex={0}
+        transitProgress={waitingAt(0)}
+      />,
+    );
+    expect(screen.getByText("rideStopSkipped")).toBeTruthy();
+    rerender(<TransitLegBanner leg={leg} legIndex={0} transitProgress={progressAt(0.0005)} />);
+    expect(screen.queryByText("rideStopSkipped")).toBeNull();
+    expect(screen.getByText(/^nextStop/)).toBeTruthy();
+  });
+
+  it("never tells the rider to get off at a skipped stop, even with an older proximity fix", () => {
+    const leg = freshLeg();
+    showTransitTrip(tripAlong(leg), {
+      transitCaptures: useNavigationStore.getState().transitCaptures.map((capture) => ({
+        ...capture,
+        stops: capture.stops.map((stop) => ({ ...stop, canceled: stop.stopId === "s3" })),
+      })),
+    });
+    const approaching = { ...progressAt(0.0035), approachingAlight: true, stopCursor: 3 };
+    render(<TransitLegBanner leg={leg} legIndex={0} transitProgress={approaching} />);
+    expect(screen.getByText("rideStopSkipped")).toBeTruthy();
+    expect(screen.queryByText("alightAt")).toBeNull();
+    expect(screen.queryByText("stopsToGo")).toBeNull();
+    expect(screen.queryByText("alightNext")).toBeNull();
+    expect(playAlarmTone).not.toHaveBeenCalled();
+    expect(notifyGetOff).not.toHaveBeenCalled();
   });
 
   it("shows the next stop once aboard", () => {
@@ -266,6 +325,20 @@ describe("TransitLegBanner get-off alarm", () => {
       "stayOnBoardS8towards",
     );
     expect(screen.queryByText("alightNext")).not.toBeInTheDocument();
+    expect(playAlarmTone).not.toHaveBeenCalled();
+    expect(notifyGetOff).not.toHaveBeenCalled();
+
+    rerender(
+      <TransitLegBanner
+        leg={leg}
+        legIndex={0}
+        continuesAs={{ ...onward, intermodal: { transferType: "changeWithinVehicle" } }}
+        transitProgress={approaching()}
+      />,
+    );
+    expect(screen.getByText("checkTrainSection").closest('[role="status"]')).toHaveTextContent(
+      "checkTrainSectionS8towards",
+    );
     expect(playAlarmTone).not.toHaveBeenCalled();
     expect(notifyGetOff).not.toHaveBeenCalled();
 

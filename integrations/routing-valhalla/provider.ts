@@ -658,6 +658,36 @@ function transformLeg(
   };
 }
 
+/** A route has one sample interval. Gaps would shorten the drive for the EV planner
+ * and join unrelated heights in the walking or cycling profile. */
+function tripElevation(
+  legs: readonly ValhallaLeg[],
+  metresPerUnit: number,
+): Pick<Route, "elevation" | "elevationInterval"> {
+  const elevation: number[] = [];
+  let elevationInterval: number | undefined;
+  for (const leg of legs) {
+    if (!leg.elevation?.length) {
+      if (leg.summary.length === 0) continue;
+      return {};
+    }
+    // The request interval is metres, but Valhalla echoes it in feet for miles.
+    const spacing = leg.elevation_interval;
+    const interval =
+      typeof spacing === "number" && Number.isFinite(spacing) && spacing > 0
+        ? spacing * metresPerUnit
+        : ELEVATION_INTERVAL;
+    if (elevationInterval !== undefined && interval !== elevationInterval) return {};
+    elevationInterval = interval;
+    for (const sample of leg.elevation) {
+      const metres = sample * metresPerUnit;
+      if (!Number.isFinite(metres) || Math.round(metres) <= NO_ELEVATION_DATA) return {};
+      elevation.push(metres);
+    }
+  }
+  return elevationInterval === undefined ? {} : { elevation, elevationInterval };
+}
+
 export function transformTrip(
   trip: ValhallaTrip,
   mode: TravelMode,
@@ -686,22 +716,6 @@ export function transformTrip(
   const allCoords = legs.flatMap((leg) => leg.geometry);
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
 
-  const samples = trip.legs.flatMap((leg) =>
-    (leg.elevation ?? []).map((value) => value * elevationMetresPerUnit),
-  );
-  // A gap anywhere would read as a cliff, so such a route has no profile.
-  const elevation =
-    samples.length > 0 && samples.every((value) => Math.round(value) > NO_ELEVATION_DATA)
-      ? samples
-      : undefined;
-  // The request interval is metres, but Valhalla echoes it in feet for miles.
-  const returnedInterval = trip.legs.find((leg) => leg.elevation?.length)?.elevation_interval;
-  const elevationInterval =
-    typeof returnedInterval === "number" &&
-    Number.isFinite(returnedInterval) &&
-    returnedInterval > 0
-      ? returnedInterval * elevationMetresPerUnit
-      : ELEVATION_INTERVAL;
   const baselineDuration = trip.summary.time_baseline;
 
   return {
@@ -717,7 +731,7 @@ export function transformTrip(
     steps,
     mode,
     ...(typeof trip.summary.has_toll === "boolean" && { hasTolls: trip.summary.has_toll }),
-    ...(elevation && { elevation, elevationInterval }),
+    ...tripElevation(trip.legs, elevationMetresPerUnit),
   };
 }
 

@@ -28,7 +28,7 @@ export function NavBottomBarSlot({ menuToggle }: Props) {
 
   const distanceRemaining = progress?.distanceRemaining ?? route?.distance ?? 0;
   const durationRemaining = progress?.durationRemaining ?? route?.duration ?? 0;
-  // The arrival counts the stays planned at stops ahead; the remaining time is the drive alone.
+  // Arrival includes time left at this stop and later stays. Remaining time is the drive alone.
   const destination = useTripStops().at(-1);
   const etaEpochMs =
     destination?.arrivalMs ?? progress?.etaEpochMs ?? Date.now() + durationRemaining * 1000;

@@ -1,3 +1,4 @@
+import { captureTransitLegStops, refreshTransitCaptures } from "@openmapx/core/navigation";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
@@ -933,6 +934,7 @@ describe("transit-opentransportdata-ch provider", () => {
     );
     const itinerary = nth(plan?.itineraries ?? [], 0);
     expect(itinerary.walkDistance).toBe(250);
+    expect(itinerary.legs[0]?.durationSeconds).toBe(180);
     expect(itinerary.legs[1]).toEqual(
       expect.objectContaining({
         alightNameSuffix: "Gleis 3",
@@ -1674,7 +1676,7 @@ it("does not let a delayed shared observation overwrite newer local data", async
   expect((await second.getRoute("otdch:ojp:91006:H"))?.shortName).toBe("IC99");
 });
 
-describe("OJP cancellations without a GTFS-RT update", () => {
+describe("OJP without a GTFS-RT update", () => {
   function serveOjp(rewrite: { stopEvent?: string; trip?: string; tripInfo?: string }) {
     const defaultImpl = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
@@ -1697,6 +1699,78 @@ describe("OJP cancellations without a GTFS-RT update", () => {
       return defaultImpl(input, init);
     });
   }
+
+  it.each(["remainInVehicle", "changeWithinVehicle"])(
+    "keeps %s on board between rides without adding a transfer walk",
+    async (transferType) => {
+      const provider = await loadProvider();
+      serveOjp({
+        trip: TRIP_RESPONSE_XML.replace(
+          "<EndTime>2025-02-03T15:16:00Z",
+          "<EndTime>2025-02-03T15:31:00Z",
+        )
+          .replace("PT31M", "PT46M")
+          .replace(
+            "</Trip>",
+            `
+            <Leg><Id>3</Id><TransferLeg>
+              <TransferType>${transferType}</TransferType>
+              <Duration>PT5M</Duration>
+              <Length>100</Length>
+            </TransferLeg></Leg>
+            <Leg><Id>4</Id><TimedLeg>
+              <LegBoard>
+                <siri:StopPointRef>ch:1:sloid:7100:3:4</siri:StopPointRef>
+                <ServiceDeparture><TimetabledTime>2025-02-03T15:21:00Z</TimetabledTime></ServiceDeparture>
+              </LegBoard>
+              <LegAlight>
+                <ServiceArrival><TimetabledTime>2025-02-03T15:31:00Z</TimetabledTime></ServiceArrival>
+              </LegAlight>
+              <Service><PublishedServiceName><Text>IC8</Text></PublishedServiceName></Service>
+            </TimedLeg></Leg>
+          </Trip>`,
+          ),
+      });
+      const plan = await provider.planTrip({
+        from: { lat: 46.948, lng: 7.438 },
+        to: { lat: 46.758, lng: 7.629 },
+        departureTime: "2025-02-03T14:45:00Z",
+      });
+      expect(plan?.itineraries[0]).toMatchObject({
+        walkDistance: 250,
+        transfers: 0,
+        legs: [
+          { mode: "walking", durationSeconds: 180 },
+          { route: { shortName: "IC6" } },
+          {
+            route: { shortName: "IC8" },
+            interlineWithPrevious: true,
+            intermodal: { transferType, durationSeconds: 300 },
+            startTime: "2025-02-03T15:21:00Z",
+          },
+        ],
+      });
+    },
+  );
+
+  it("counts only the walk when a transfer includes a buffer", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      trip: TRIP_RESPONSE_XML.replaceAll("ContinuousLeg", "TransferLeg").replace(
+        "<Length>250</Length>",
+        "<WalkDuration>PT2M</WalkDuration><BufferTime>PT1M</BufferTime>",
+      ),
+    });
+    const plan = await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      departureTime: "2025-02-03T14:45:00Z",
+    });
+    expect(plan?.itineraries[0]?.legs[0]).toMatchObject({
+      durationSeconds: 120,
+      intermodal: { durationSeconds: 180, bufferTimeSeconds: 60 },
+    });
+  });
 
   it("names where an arriving service comes from", async () => {
     const provider = await loadProvider();
@@ -1782,19 +1856,88 @@ describe("OJP cancellations without a GTFS-RT update", () => {
     expect(journey?.stops.every((stop) => stop.canceled === true)).toBe(true);
   });
 
-  it("cancels only the stop the service no longer calls at", async () => {
+  it.each([
+    ["service", "<Cancelled>false</Cancelled>"],
+    ["service", ""],
+    ["stop", ""],
+  ])(
+    "restores a cancelled %s when a fresh journey reports an ordinary call (%s)",
+    async (kind, flag) => {
+      const tripId = "otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA";
+      const legs = [
+        {
+          tripId,
+          from: { stopId: "otdch:ch:1:sloid:7000:5:10" },
+          to: { stopId: "otdch:ch:1:sloid:7050:0:1" },
+        },
+      ];
+      const response = {
+        tripInfo:
+          kind === "service"
+            ? TRIP_INFO_RESPONSE_XML.replace("<Service>", "<Service><Cancelled>true</Cancelled>")
+            : TRIP_INFO_RESPONSE_XML.replace(
+                "<Text>Münsingen</Text></StopPointName>",
+                "$&<NotServicedStop>true</NotServicedStop>",
+              ),
+      };
+      serveOjp(response);
+      const lookup = async () => {
+        const provider = await loadProvider();
+        return { [tripId]: (await provider.getVehicleJourney(tripId))?.stops };
+      };
+      const previous = captureTransitLegStops(legs, await lookup(), 1);
+      expect(previous[0]?.stops.at(-1)?.canceled).toBe(true);
+      response.tripInfo = TRIP_INFO_RESPONSE_XML.replace("<Service>", `<Service>${flag}`);
+      const renewed = refreshTransitCaptures(previous, legs, await lookup(), 2);
+      expect(renewed[0]?.stops.at(-1)?.canceled).toBe(false);
+    },
+  );
+
+  it.each([
+    ["missing service", TRIP_INFO_RESPONSE_XML.replace(/<Service>[\s\S]*?<\/Service>/, "")],
+    ["another journey", TRIP_INFO_RESPONSE_XML.replace("ojp-92-12-_-j25-1-419-TA", "other")],
+    [
+      "another day",
+      TRIP_INFO_RESPONSE_XML.replace("<OperatingDayRef>2025-02-03", "<OperatingDayRef>2025-02-04"),
+    ],
+    [
+      "failed delivery",
+      TRIP_INFO_RESPONSE_XML.replace("<OJPTripInfoDelivery>", "$&<siri:Status>false</siri:Status>"),
+    ],
+    ["no result", "<OJPTripInfoDelivery/>"],
+  ])("does not renew the requested journey from a reply with %s", async (_, tripInfo) => {
+    const provider = await loadProvider();
+    serveOjp({ tripInfo });
+    expect(
+      await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA"),
+    ).toBeNull();
+  });
+
+  it("keeps the cancellation status unknown for an incomplete call", async () => {
     const provider = await loadProvider();
     serveOjp({
-      tripInfo: TRIP_INFO_RESPONSE_XML.replace(
-        "<StopPointName><Text>Münsingen</Text></StopPointName>",
-        "<StopPointName><Text>Münsingen</Text></StopPointName><NotServicedStop>true</NotServicedStop>",
-      ),
+      tripInfo: TRIP_INFO_RESPONSE_XML.replace(/<ServiceArrival>[\s\S]*?<\/ServiceArrival>/g, ""),
     });
     const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
-    expect(journey?.stops.map((stop) => [stop.name, stop.canceled === true])).toEqual([
-      ["Bern", false],
-      ["Münsingen", true],
-      ["Thun", false],
-    ]);
+    expect(journey?.stops.at(-1)?.canceled).toBeUndefined();
   });
+
+  it.each([true, false])(
+    "preserves an explicit NotServicedStop of %s for live guidance",
+    async (skipped) => {
+      const provider = await loadProvider();
+      serveOjp({
+        tripInfo: TRIP_INFO_RESPONSE_XML.replace(
+          "<StopPointName><Text>Münsingen</Text></StopPointName>",
+          `<StopPointName><Text>Münsingen</Text></StopPointName><NotServicedStop>${skipped}</NotServicedStop>`,
+        ),
+      });
+      const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
+      expect(journey?.stops.map((stop) => [stop.name, stop.canceled])).toEqual([
+        ["Bern", false],
+        ["Münsingen", skipped],
+        ["Thun", false],
+      ]);
+    },
+  );
 });

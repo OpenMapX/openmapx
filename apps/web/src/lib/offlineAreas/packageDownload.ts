@@ -9,6 +9,7 @@ import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./package
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
+  OfflineArchiveFile,
   OfflinePackageDownloadProgress,
   OfflinePackageRecord,
   OfflinePackageStorage,
@@ -59,6 +60,10 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function throwIfPaused(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+}
+
 function parseRangeStart(value: string | null): number | undefined {
   const match = /^bytes (\d+)-\d+\/\d+$/.exec(value ?? "");
   return match ? Number(match[1]) : undefined;
@@ -72,10 +77,13 @@ async function hashPrefix(
     read(offset: number, length: number): Promise<Uint8Array>;
   },
   length: number,
+  signal?: AbortSignal,
 ): Promise<ArchiveHash> {
+  throwIfPaused(signal);
   const hash = sha256.create();
   for (let offset = 0; offset < length; ) {
     const chunk = await file.read(offset, Math.min(1024 * 1024, length - offset));
+    throwIfPaused(signal);
     if (chunk.byteLength === 0) throw new Error("offline package partial archive is truncated");
     hash.update(chunk);
     offset += chunk.byteLength;
@@ -118,8 +126,11 @@ export function downloadOfflinePackage(
   if (existing) return existing;
 
   activeDownloads.add(packageId);
-  const operation = withOfflinePackageLock(packageId, "download", () =>
-    downloadOfflinePackageImpl(api, storage, rawManifest, options),
+  const operation = withOfflinePackageLock(
+    packageId,
+    "download",
+    () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
+    options.signal,
   );
   const tracked = operation.finally(() => {
     if (downloadFlights.get(packageId) === tracked) downloadFlights.delete(packageId);
@@ -142,7 +153,10 @@ async function downloadOfflinePackageImpl(
   } = {},
 ): Promise<OfflinePackageRecord> {
   const manifest = validateOfflineMapPackageManifest(rawManifest);
+  throwIfPaused(options.signal);
   const existing = await storage.get(manifest.packageId);
+  // A pause during the lookup must leave the previous archive in place.
+  throwIfPaused(options.signal);
   let record = existing ?? baseRecord(manifest, options.name ?? "Offline map", Date.now());
   if (record.manifest.archive.etag !== manifest.archive.etag) {
     // Only a stored record can carry a different ETag, so this always drops one:
@@ -255,26 +269,36 @@ async function downloadOfflinePackageImpl(
     byteLength: manifest.archive.byteLength,
     retry: record.verifiedPrefixBytes > 0,
   });
-  const file = await storage.openPartial(manifest.packageId);
-  const existingSize = await file.size();
-  let prefix = Math.min(record.verifiedPrefixBytes, existingSize, manifest.archive.byteLength);
-  if (existingSize !== prefix || prefix !== record.verifiedPrefixBytes) {
-    await file.truncate(prefix);
-    record.verifiedPrefixBytes = prefix;
-    record.bytesReceived = prefix;
-  }
-  if (prefix > 0) {
-    metric({
-      event: "resume",
-      packageId: manifest.packageId,
-      status: "started",
-      byteLength: manifest.archive.byteLength,
-      retry: true,
-    });
-  }
-  attemptStartBytes = prefix;
+  let file: OfflineArchiveFile | undefined;
+  let pendingBytes = 0;
+  const flushProgress = async (archive: OfflineArchiveFile) => {
+    // Closing an OPFS writer can fail and leave the next flush with no
+    // writer. Only count these bytes if this flush succeeds.
+    const bytes = pendingBytes;
+    pendingBytes = 0;
+    await archive.flush();
+    record.verifiedPrefixBytes += bytes;
+    record.bytesReceived = record.verifiedPrefixBytes;
+  };
 
   try {
+    file = await storage.openPartial(manifest.packageId);
+    const existingSize = await file.size();
+    let prefix = Math.min(record.verifiedPrefixBytes, existingSize, manifest.archive.byteLength);
+    record.verifiedPrefixBytes = prefix;
+    record.bytesReceived = prefix;
+    attemptStartBytes = prefix;
+    if (existingSize !== prefix) await file.truncate(prefix);
+    if (prefix > 0) {
+      metric({
+        event: "resume",
+        packageId: manifest.packageId,
+        status: "started",
+        byteLength: manifest.archive.byteLength,
+        retry: true,
+      });
+    }
+
     const estimate = await storage.estimate();
     const remainingArchiveBytes = manifest.archive.byteLength - prefix;
     if (estimate.available !== undefined && estimate.available < remainingArchiveBytes) {
@@ -283,9 +307,7 @@ async function downloadOfflinePackageImpl(
         "QuotaExceededError",
       );
     }
-    let hash = await hashPrefix(file, prefix);
-    record.bytesReceived = prefix;
-    record.verifiedPrefixBytes = prefix;
+    let hash = await hashPrefix(file, prefix, options.signal);
     if (prefix < manifest.archive.byteLength) {
       let response = await api.openArchive(
         manifest.packageId,
@@ -302,12 +324,13 @@ async function downloadOfflinePackageImpl(
       // Other HTTP errors leave the verified prefix available for the next retry.
       if (prefix > 0 && !resumeAccepted && [200, 206, 416].includes(response.status)) {
         await response.body?.cancel();
+        throwIfPaused(options.signal);
         await file.truncate(0);
-        await file.flush();
         prefix = 0;
         record.bytesReceived = 0;
         record.verifiedPrefixBytes = 0;
         attemptStartBytes = 0;
+        await file.flush();
         await storage.put(record);
         hash = sha256.create();
         response = await api.openArchive(manifest.packageId, undefined, options.signal);
@@ -330,38 +353,44 @@ async function downloadOfflinePackageImpl(
       }
 
       let lastPersistedAt = Date.now();
-      let lastPersistedBytes = prefix;
       report("downloading", startedAt);
       if (!response.body) throw new Error("offline package archive response has no body");
       const reader = response.body.getReader();
       try {
         while (true) {
-          if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          throwIfPaused(options.signal);
           const item = await reader.read();
           if (item.done) break;
           const chunk = item.value instanceof Uint8Array ? item.value : new Uint8Array(item.value);
+          if (
+            record.bytesReceived + pendingBytes + chunk.byteLength >
+            manifest.archive.byteLength
+          ) {
+            throw new Error("offline package archive length mismatch");
+          }
           await file.append(chunk);
           hash.update(chunk);
-          record.bytesReceived += chunk.byteLength;
-          record.verifiedPrefixBytes = record.bytesReceived;
+          pendingBytes += chunk.byteLength;
           if (
-            record.bytesReceived - lastPersistedBytes >= PROGRESS_BYTES ||
+            pendingBytes >= PROGRESS_BYTES ||
             Date.now() - lastPersistedAt >= PROGRESS_INTERVAL_MS
           ) {
-            await file.flush();
+            await flushProgress(file);
             record.status = "downloading";
             record.updatedAt = Date.now();
             await storage.put(record);
-            lastPersistedBytes = record.bytesReceived;
             lastPersistedAt = Date.now();
             report("downloading", startedAt);
           }
         }
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
       } finally {
         reader.releaseLock();
       }
     }
-    await file.flush();
+    await flushProgress(file);
     if (record.bytesReceived !== manifest.archive.byteLength) {
       throw new Error("offline package archive length mismatch");
     }
@@ -413,12 +442,10 @@ async function downloadOfflinePackageImpl(
     report("ready", startedAt);
     return record;
   } catch (error) {
-    try {
-      await file.flush();
-    } catch {
-      // Preserve the last successfully persisted prefix below.
+    if (file) {
+      if (pendingBytes > 0) await flushProgress(file).catch(() => {});
+      await file.close().catch(() => {});
     }
-    await file.close().catch(() => {});
     const code = offlineErrorCode(error);
     const message = errorMessage(error);
     if (isAbort(error)) {

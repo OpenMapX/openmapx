@@ -21,6 +21,7 @@ import {
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useNavRouteWidthLatitude } from "@/lib/navigation/useNavRouteWidthLatitude";
+import { routeOnMap } from "@/lib/routeOnMap";
 import { navRouteWidths, ROUTE_ALT_OPACITY, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import {
   activeSpanFilter,
@@ -103,7 +104,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
   // congestion source is built from. Letting progress into this dependency
   // list would re-hash every route's geometry, and re-publish the whole
   // congestion picture, on every GPS fix.
-  const routes = useMemo<BandRoute[]>(() => {
+  const rawRoutes = useMemo<BandRoute[]>(() => {
     if (!enabled) return [];
     const source = navigating
       ? navRoutes.map((route, i) => ({ geometry: route.geometry, active: i === 0 }))
@@ -120,9 +121,10 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
       }));
   }, [enabled, navigating, navRoutes, drawn.routes, drawn.activeRouteIndex]);
 
+  const routes = useMemo(() => rawRoutes.map(routeOnMap), [rawRoutes]);
   const flowInputs = useMemo<RouteFlowInput[]>(
-    () => routes.map((route) => ({ id: route.id, geometry: route.geometry })),
-    [routes],
+    () => rawRoutes.map((route) => ({ id: route.id, geometry: route.geometry })),
+    [rawRoutes],
   );
   // Congestion keeps polling in planning mode (there is no nav status to gate
   // on) and throughout an active drive, but stops once the driver arrives:

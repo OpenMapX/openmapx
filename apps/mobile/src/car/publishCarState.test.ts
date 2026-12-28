@@ -52,6 +52,61 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
   jest.useRealTimers();
 });
 
+it("includes stays ahead in the car arrival on full and progress updates", async () => {
+  const publish = jest.fn(async (_json: string) => {});
+  (nativeCar as jest.Mock).mockReturnValue({ publish });
+  const session = groundSessionFixture({ status: "active" });
+  const repository = {
+    instance: "https://arrival.example",
+    loadActive: async () => session,
+  } as unknown as SessionRepository;
+  const pkg = session.payload.startPackage;
+  pkg.destinationWaypoints = [
+    [8.68, 50.11],
+    [8.685, 50.115],
+    [8.69, 50.12],
+  ];
+  pkg.journey = {
+    version: 2,
+    mode: "driving",
+    waypoints: pkg.destinationWaypoints.map(([lng, lat]) => ({ lng, lat })),
+    schedules: [null, { dwellSeconds: 1500 }, null],
+  };
+  const start = session.startedAtMs;
+  const driveEnds = start + 300_000;
+  const update = async (seconds: number, alongMeters: number) => {
+    session.revision++;
+    session.payload.progress = {
+      alongMeters,
+      distanceRemaining: 1200 - alongMeters,
+      durationRemaining: 300 - seconds,
+      currentStepIndex: 0,
+      distanceToNextManeuver: 1200 - alongMeters,
+      etaEpochMs: driveEnds,
+    };
+    await publishCarState(repository, start + seconds * 1000);
+    return JSON.parse(publish.mock.calls.at(-1)?.[0] ?? "{}");
+  };
+  expect(await update(0, 0)).toMatchObject({
+    message: { payload: { snapshot: { type: "full" } } },
+    projection: { etaMs: driveEnds + 1_500_000, remainingSeconds: 300, maneuverEtaMs: driveEnds },
+  });
+  expect(await update(30, 120)).toMatchObject({
+    message: { payload: { snapshot: { type: "progress" } } },
+    projection: { etaMs: driveEnds + 1_500_000, remainingSeconds: 270 },
+  });
+  expect((await update(250, 1000)).projection).toMatchObject({
+    etaMs: driveEnds,
+    remainingSeconds: 50,
+  });
+  session.payload.startPackage = {
+    ...pkg,
+    routeId: "replacement",
+    journey: { ...pkg.journey, schedules: [null, { dwellSeconds: 600 }, null] },
+  };
+  expect((await update(260, 0)).projection.etaMs).toBe(driveEnds + 600_000);
+});
+
 it("publishes a full snapshot for another route on the same line", async () => {
   const publish = jest.fn(async (_json: string) => {});
   (nativeCar as jest.Mock).mockReturnValue({ publish });

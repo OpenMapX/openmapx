@@ -176,6 +176,7 @@ function TransitLiveBadge({ tripId }: { tripId: string }) {
 
 function LiveStopRow({
   time,
+  skipped,
   event = "departure",
   tripId,
   stopId,
@@ -183,13 +184,28 @@ function LiveStopRow({
   ...row
 }: Omit<ComponentProps<typeof TimelineRow>, "time" | "footer"> & {
   time: TransitTime;
+  /** Navigation already has a current report that the vehicle skips this stop. */
+  skipped?: boolean;
   event?: TransitTimeEvent;
   tripId?: string;
   stopId?: string;
   /** Where the event happens: the time reads in that place's local clock. */
   location?: TransitClockLocation | null;
 }) {
-  const { data: journey } = useVehicleJourney(tripId ?? null);
+  const tNav = useTranslations("navigation");
+  const { data: journey } = useVehicleJourney(skipped ? null : (tripId ?? null));
+  if (skipped) {
+    return (
+      <TimelineRow
+        {...row}
+        time={
+          <Typography variant="caption" sx={{ color: "error.main", fontWeight: 600 }}>
+            {tNav("stopSkipped")}
+          </Typography>
+        }
+      />
+    );
+  }
   const stop = stopId ? journey?.stops.find((s) => s.stopId === stopId) : undefined;
   const stopPair = stop ? stopTransitTime(stop, event) : undefined;
   // A timetable-only lookup must not erase the itinerary's retained prediction.

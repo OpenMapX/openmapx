@@ -62,7 +62,12 @@ import type {
 import { type AlternativeContext, alternativeReplacement } from "./alternative-itinerary.js";
 import { delfiTripIdentity } from "./delfi-platforms.js";
 import { motisLegMode, uniqueModes } from "./mode-map.js";
-import { diversifyPlan, isRegional, type PlanQuery } from "./plan-diversity.js";
+import {
+  diversifyPlan,
+  isRegional,
+  isTransit as isTransitLeg,
+  type PlanQuery,
+} from "./plan-diversity.js";
 import {
   decodeMotisLineReference,
   encodeMotisLineReference,
@@ -980,7 +985,7 @@ function mapRental(rental: Rental): TransitRentalInfo {
 
 /** The ride of an alternative, which comes with the walks to and from it. */
 function rideOf(chain: Leg[]): Leg | undefined {
-  return chain.find((l) => l.routeShortName || l.routeLongName || l.routeId) ?? chain[1];
+  return chain.find(isTransitLeg) ?? chain[1];
 }
 
 /**
@@ -996,6 +1001,9 @@ function distinctAlternatives(leg: Leg): Leg[][] {
   return (leg.alternatives ?? []).filter((chain) => {
     const ride = rideOf(chain);
     if (!ride?.startTime || !ride.endTime || !chain.every(legIsPlaceable)) return false;
+    // Compact departures lose cancellation flags. Check the whole ride before
+    // deduplication, including a through service's later legs, but not walks.
+    if (chain.some((leg) => leg.cancelled && (leg === ride || isTransitLeg(leg)))) return false;
     if (seen.has(key(ride))) return false;
     seen.add(key(ride));
     return true;
@@ -1011,9 +1019,17 @@ function mapAlternatives(instance: MotisInstance, alternatives: Leg[][]): Transi
   for (const chain of alternatives) {
     const transit = rideOf(chain);
     if (!transit?.startTime || !transit?.endTime) continue;
+    // Keep the walk to this ride even when navigation drops the full leg chain.
+    const access = chain.slice(0, chain.indexOf(transit));
+    const accessSeconds =
+      access.length > 0 && access.every((leg) => Number.isFinite(leg.duration) && leg.duration >= 0)
+        ? access.reduce((sum, leg) => sum + leg.duration, 0)
+        : undefined;
     out.push({
+      accessSeconds,
       startTime: transit.startTime,
-      endTime: transit.endTime,
+      // Exact trip reconstruction splits through trains where the rider stays on board.
+      endTime: chain.findLast((leg) => leg.interlineWithPreviousLeg)?.endTime ?? transit.endTime,
       tripId: transit.tripId ? `${instance.prefix}${transit.tripId}` : undefined,
       routeShortName:
         transit.displayName || transit.routeShortName ? motisLineName(transit).name : undefined,
@@ -1107,7 +1123,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     }
   }
 
-  const isTransit = !!(leg.routeShortName || leg.routeLongName || leg.routeId);
+  const isTransit = isTransitLeg(leg);
 
   // For transit legs, fall back to scheduled times when realtime data is
   // clearly wrong (e.g. all stops report the same time due to bad GTFS-RT)

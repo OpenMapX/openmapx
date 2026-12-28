@@ -258,8 +258,6 @@ export function TransitDetailsView({
         originLabel={originLabel}
         destinationLabel={destinationLabel}
         selectedAttributions={selectedAttributions}
-        originTimeZone={originTimeZone}
-        destinationTimeZone={destinationTimeZone}
         onStopClick={(place) => handleStopClick(place.name, place.lat, place.lng, place.stopId)}
         onOpenLeg={(leg) =>
           setActiveLeg({ departure: legToMergedDeparture(leg, provider), from: leg.from })

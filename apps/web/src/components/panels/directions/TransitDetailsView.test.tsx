@@ -46,6 +46,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
+    viewerTimeZone: () => "UTC",
     formatMeasurementDistance: (d: number) => `${d} m`,
     formatOverviewDistance: (d: number) => `${d} m`,
     formatDuration: (d: number) => `${d}s`,
@@ -380,6 +381,46 @@ it("tells which rides may refuse the bike that comes along, and nothing without 
   expect(markup()).toContain("requirementsContradicted");
 });
 
+it("asks the rider to check their section when the train divides", () => {
+  const itinerary = makeItinerary([undefined, undefined]);
+  Object.assign(nth(itinerary.legs, 1), {
+    interlineWithPrevious: true,
+    intermodal: { transferType: "changeWithinVehicle" },
+  });
+  render(
+    <TransitLegTimeline
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+    />,
+  );
+  expect(screen.getByText("checkTrainSection")).toBeInTheDocument();
+});
+
+it("shows the provider's walking time when only one end of the walk has a live update", () => {
+  const itinerary = makeItinerary([undefined, undefined, undefined]);
+  Object.assign(nth(itinerary.legs, 1), {
+    mode: "walking",
+    route: undefined,
+    tripId: undefined,
+    startTime: "2026-05-21T08:24:00Z",
+    endTime: "2026-05-21T08:25:00Z",
+    durationSeconds: 300,
+  });
+  render(
+    <TransitLegTimeline
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+    />,
+  );
+  expect(screen.getByText("300s")).toBeInTheDocument();
+});
+
 it("names the platform a ride arrives at where the walk to the next one starts", () => {
   const itinerary = makeItinerary([undefined, undefined, undefined]);
   const [arriving, walk, leaving] = itinerary.legs;
@@ -548,6 +589,51 @@ it("shows legacy compact alternatives by train name without offering an unsafe s
   );
   expect(screen.getByText(/RE42 \d/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /RE42/ })).toBeNull();
+});
+
+it("uses the boarding and final alighting clocks for a compact through-train alternative", () => {
+  const p = makeItinerary([undefined, undefined]);
+  const leg = nth(p.legs, 0);
+  const continuation = nth(p.legs, 1);
+  leg.from = { name: "London", lat: 51.53, lng: -0.13 };
+  leg.to = { name: "Ashford", lat: 51.14, lng: 0.87 };
+  continuation.interlineWithPrevious = true;
+  continuation.from = leg.to;
+  continuation.to = { name: "Paris", lat: 48.88, lng: 2.36 };
+  leg.alternatives = [{ startTime: p.startTime, endTime: p.endTime }];
+  render(
+    <TransitLegTimeline
+      itinerary={p}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+    />,
+  );
+  expect(screen.getByText("transitAlternatives").parentElement?.textContent).toContain(
+    `${p.startTime} UTC+1 – ${p.endTime} UTC+2`,
+  );
+});
+
+it("uses the alternative's own ride stops instead of the trip endpoints", () => {
+  const p = makeItinerary([undefined]);
+  const leg = nth(p.legs, 0);
+  const from = { name: "Paris", lat: 48.88, lng: 2.36 };
+  const to = { name: "London", lat: 51.53, lng: -0.13 };
+  leg.alternatives = [{ startTime: p.startTime, endTime: p.endTime, legs: [{ ...leg, from, to }] }];
+  render(
+    <TransitDetailsView
+      itinerary={p}
+      originLabel="A"
+      destinationLabel="B"
+      originTimeZone="Asia/Tokyo"
+      destinationTimeZone="Asia/Tokyo"
+      onBack={() => {}}
+    />,
+  );
+  expect(screen.getByText("transitAlternatives").parentElement?.textContent).toContain(
+    `${p.startTime} UTC+2 – ${p.endTime} UTC+1`,
+  );
 });
 
 it("omits the line-name separator when the provider supplies only alternative times", () => {

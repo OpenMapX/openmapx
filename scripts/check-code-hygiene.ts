@@ -96,8 +96,15 @@ function isTestData(file: string, line: string): boolean {
 }
 
 // Match only the notation itself so an unrelated dash on the same line still fails.
-function hasProseDash(file: string, line: string): boolean {
+function hasProseDash(file: string, line: string, previousLine: string): boolean {
   if (!DASH.test(line) || isTestData(file, line)) return false;
+  // A range of formatted amounts can span two lines. Keep ordinary joins in scope.
+  if (
+    /^\s*\.join\("–"\),?\s*$/.test(line) &&
+    /\.map\(\(\w+\) => formatMoney\([^)]+\)\)$/.test(previousLine)
+  ) {
+    return false;
+  }
   if (file.startsWith("packages/air-quality/src/data/standards/") && /^\s*"title":/.test(line)) {
     return false; // Published document titles.
   }
@@ -114,6 +121,7 @@ function hasProseDash(file: string, line: string): boolean {
     .replace(/\b(?:Mo–Fr|Mo–Sa|Mon–Fri|Mon–Sun)\b/g, "")
     // Formatted times, years and zoom levels in JSX and templates.
     .replace(/\bstartTime\} – (?=\$?\{endTime\})/g, "")
+    .replace(/\bdeparture\} – (?=\$?\{arrival\})/g, "")
     .replace(/\b(?:minZoom|first|last|start)\}–(?=\$?\{)/g, "")
     .replace(
       /\} *– *(?=\$?\{(?:clockOf|time|at|fmt\.time|hhmm|formatInstant|input\.formatDate)\()/g,
@@ -135,8 +143,9 @@ function hasProseDash(file: string, line: string): boolean {
 function proseFindings(file: string, source: string): CodeHygieneFinding[] {
   const findings: CodeHygieneFinding[] = [];
   if (!DASH.test(source) || !checksProse(file)) return findings;
-  for (const [index, line] of source.split("\n").entries()) {
-    if (hasProseDash(file, line)) {
+  const lines = source.split("\n");
+  for (const [index, line] of lines.entries()) {
+    if (hasProseDash(file, line, lines[index - 1] ?? "")) {
       findings.push({
         file,
         line: index + 1,

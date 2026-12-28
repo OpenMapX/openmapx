@@ -9,7 +9,10 @@
 import { decodePolyline, isoWithOffsetInZone, itemAt } from "@openmapx/core";
 import { type LatLng, latLngOrNull } from "@openmapx/core/coordinates";
 import { isTransitModeRestriction } from "@openmapx/integration-framework";
-import { parseElapsedDurationSeconds } from "@openmapx/mobility-core/duration";
+import {
+  elapsedSecondsBetween,
+  parseElapsedDurationSeconds,
+} from "@openmapx/mobility-core/duration";
 import type { RisClient } from "@openmapx/mobility-core/ris-client";
 import type {
   TransportMode,
@@ -235,6 +238,12 @@ function buildLeg(draft: LegDraft, ends: { from: LatLng; to: LatLng; start: stri
     mode,
     startTime: ends.start,
     endTime: ends.end,
+    durationSeconds:
+      leg.type === "WALK"
+        ? (draft.seconds ??
+          elapsedSecondsBetween(origin?.time, dest?.time) ??
+          elapsedSecondsBetween(origin?.timeSchedule, dest?.timeSchedule))
+        : undefined,
     from: resolveStopEvent(origin, ends.from, draft.fromRequest === true),
     to: resolveStopEvent(dest, ends.to, draft.toRequest === true),
     geometry: {

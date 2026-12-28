@@ -7,10 +7,10 @@ import { transitSessionFixture } from "../testing/transitFixture";
 import {
   boundedName,
   transitAlertCueEffect,
-  transitBoardCueEffect,
   transitConnectionCueEffect,
   transitCueEffect,
   transitCueId,
+  transitRideCueEffect,
   transitWalkCueEffect,
 } from "./transitCue";
 
@@ -76,7 +76,7 @@ describe("transitCueId", () => {
   });
 });
 
-describe("transitBoardCueEffect", () => {
+describe("transitRideCueEffect", () => {
   const waitingFor = (currentLegIndex: number) => ({
     currentLegIndex,
     legEnteredAtMs: 0,
@@ -84,17 +84,40 @@ describe("transitBoardCueEffect", () => {
   });
 
   it("announces boarding with the line, destination and platform", () => {
-    const cue = transitBoardCueEffect(session(), waitingFor(1));
+    const cue = transitRideCueEffect(session(), waitingFor(1));
 
     expect(cue?.effect.text).toBe("Board the S1 towards Wiesbaden on platform 3");
     expect(cue?.effect.wait).toBeUndefined();
+  });
+
+  it("announces a skipped boarding stop even if it already gave the boarding prompt", () => {
+    const trip = session();
+    const first = transitRideCueEffect(trip, waitingFor(1));
+    const stops = nth(trip.payload.startPackage.captures, 0).stops;
+    nth(stops, 0).canceled = true;
+    const skipped = transitRideCueEffect(trip, waitingFor(1));
+    expect(skipped?.effect.text).toBe("S1 skips Hauptbahnhof");
+    expect(skipped?.cueId).not.toBe(first?.cueId);
+    expect(transitRideCueEffect(trip, { ...waitingFor(1), phase: "riding" })).toBeNull();
+    nth(stops, 0).canceled = false;
+    nth(stops, 1).canceled = true;
+    expect(transitRideCueEffect(trip, waitingFor(1))?.effect.text).toBe(first?.effect.text);
+  });
+
+  it("warns before boarding and aboard when the service skips the alighting stop", () => {
+    const trip = session();
+    nth(nth(trip.payload.startPackage.captures, 0).stops, -1).canceled = true;
+    const waiting = transitRideCueEffect(trip, waitingFor(1));
+    const riding = transitRideCueEffect(trip, { ...waitingFor(1), phase: "riding" });
+    expect(waiting?.effect.text).toBe("S1 skips Messe");
+    expect(riding?.effect.text).toBe("S1 skips Messe");
   });
 
   it("takes the itinerary's platform when the feed has none, and names none without either", () => {
     const noPlatform = session();
     nth(nth(noPlatform.payload.startPackage.captures, 0).stops, 0).platform = undefined;
 
-    const text = () => transitBoardCueEffect(noPlatform, waitingFor(1))?.effect.text;
+    const text = () => transitRideCueEffect(noPlatform, waitingFor(1))?.effect.text;
     expect(text()).toBe("Board the S1 towards Wiesbaden on platform 3");
 
     nth(legsOf(noPlatform), 1).from.platformCode = undefined;
@@ -106,12 +129,12 @@ describe("transitBoardCueEffect", () => {
     nth(legsOf(nameless), 1).route = undefined;
 
     // "Board the" is worse than silence.
-    expect(transitBoardCueEffect(nameless, waitingFor(1))).toBeNull();
+    expect(transitRideCueEffect(nameless, waitingFor(1))).toBeNull();
   });
 
   it("says nothing for a walk or a leg that does not exist", () => {
-    expect(transitBoardCueEffect(session(), waitingFor(0))).toBeNull();
-    expect(transitBoardCueEffect(session(), waitingFor(9))).toBeNull();
+    expect(transitRideCueEffect(session(), waitingFor(0))).toBeNull();
+    expect(transitRideCueEffect(session(), waitingFor(9))).toBeNull();
   });
 });
 
@@ -162,6 +185,11 @@ describe("transitCueEffect", () => {
 
     expect(transitCueEffect(continuing, approaching())?.effect.text).toBe(
       "Stay on board at Messe, this service continues as the S8",
+    );
+
+    nth(legs, 2).intermodal = { transferType: "changeWithinVehicle" };
+    expect(transitCueEffect(continuing, approaching())?.effect.text).toBe(
+      "At Messe, check that you’re in the section continuing as the S8",
     );
   });
 
@@ -296,7 +324,30 @@ describe("transitConnectionCueEffect", () => {
   }
 
   const cueOf = (current: TransitMobileSession, currentLegIndex = 1, offPlan = false) =>
-    transitConnectionCueEffect(current, { currentLegIndex, offPlan });
+    transitConnectionCueEffect(current, { currentLegIndex, offPlan, phase: "riding" });
+
+  it("uses the refresh clock only with a recent trusted fix aboard", () => {
+    const current = changing(0);
+    current.updatedAtMs = Date.parse("2026-08-09T08:46:00Z");
+    expect(
+      transitConnectionCueEffect(current, { currentLegIndex: 1, phase: "waiting-to-board" }),
+    ).toBeNull();
+    expect(cueOf(current)).toBeNull();
+    const riding = { currentLegIndex: 1, phase: "riding", progressConfidence: "gps" } as const;
+    current.lastAcceptedFix = {
+      coords: [8.66, 50.11],
+      accuracy: 5,
+      timestampMs: current.updatedAtMs - 31_000,
+    };
+    expect(transitConnectionCueEffect(current, riding)).toBeNull();
+    current.lastAcceptedFix.timestampMs = current.updatedAtMs - 5_000;
+    expect(
+      transitConnectionCueEffect(current, { ...riding, progressConfidence: "uncertain" }),
+    ).toBeNull();
+    expect(transitConnectionCueEffect(current, riding)?.effect.text).toBe(
+      "You may miss your connection to U4.",
+    );
+  });
 
   it("tells the rider when a delay costs the connection", () => {
     expect(cueOf(changing(4))).toBeNull();
@@ -325,6 +376,30 @@ describe("transitConnectionCueEffect", () => {
       stops: [{ ...stop, expectedDeparture: "2026-08-09T08:59:00Z" }, stop],
     });
     expect(cueOf(current)).toBeNull();
+  });
+
+  it("does not suggest changing to a ride that skips the transfer stop", () => {
+    const current = changing(6);
+    const { captures } = current.payload.startPackage;
+    const ride = nth(captures, 0);
+    captures.push({
+      ...ride,
+      legIndex: 3,
+      tripId: "trip-2",
+      stops: [{ ...nth(ride.stops, 0), canceled: true }, nth(ride.stops, -1)],
+    });
+    expect(cueOf(current)).toBeNull();
+    const warning = transitAlertCueEffect(current, 1);
+    expect(warning?.effect).toMatchObject({ text: "U4 skips Hauptbahnhof", wait: true });
+    if (!warning) throw new Error("Missing warning");
+    current.cueLedger.spoken.push(warning.cueId);
+    nth(legsOf(current), 1).alerts = [
+      { id: "a1", severity: "severe", title: "Short trains" } as ServiceAlert,
+    ];
+    expect(transitAlertCueEffect(current, 1)?.effect.text).toContain("disruption on S1");
+    expect(transitCueEffect(current, approaching())?.effect.text).toBe(
+      "Get off at the next stop, Messe",
+    );
   });
 
   it("tells rides without a trip id apart by their scheduled departure, not by the expected one", () => {

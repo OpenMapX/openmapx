@@ -56,7 +56,9 @@ The default cloud policy requires you to sign in first. An open policy also lets
 
 ## Voice search
 
-Choose the microphone, grant permission and speak your query. Tap again to finish. On the web, your browser may send audio to its speech service. Type instead if the button is missing or you prefer to keep audio on your device.
+Choose the microphone, grant permission and speak your query. Tap again to finish. The search runs when the transcript is final. To cancel dictation, edit or clear the text before it finishes.
+
+On the web, your browser may send audio to its speech service. Type instead if the button is missing or you prefer to keep audio on your device.
 
 The native app uses on-device recognition on supported iOS and Android 13 or later devices. The transcript follows the same search and history rules as typed text. Leaving the page or putting the app in the background cancels listening.
 

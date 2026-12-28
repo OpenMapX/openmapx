@@ -1,6 +1,5 @@
 import {
   type Attribution,
-  bboxAroundPoint,
   type DirectionsResult,
   type EvVehicleSpec,
   matchesAnyOperator,
@@ -453,16 +452,20 @@ export async function runEvPlan(
       return openThroughout(openingHours, from, until, place);
     };
     const estimate = await planCharges(planInput, {
-      async requestCorridorChargers(centre, radiusKm) {
-        const bbox = toBBox(bboxAroundPoint(centre, radiusKm * 1000));
-        const answer = await sites.search(bbox, { maxSites: MAX_SITES_PER_WINDOW });
-        if (answer.partial) partialChargerData = true;
+      async requestCorridorChargers(boxes) {
+        const maxSites = MAX_SITES_PER_WINDOW / boxes.length;
+        const answers = await Promise.all(
+          boxes.map((box) => sites.search(toBBox(box), { maxSites })),
+        );
+        const found = answers.flatMap((answer) => answer.sites);
+        const partial = answers.some((answer) => answer.partial);
+        if (partial) partialChargerData = true;
         // An empty answer that is partial (a source failed, or answered for
         // part of the area only) is no evidence that the window has no chargers.
-        if (answer.partial && answer.sites.length === 0) {
+        if (partial && found.length === 0) {
           throw new ChargerSourcesUnavailableError();
         }
-        return answer.sites;
+        return found;
       },
       async requestMatrix(sources, targets) {
         // An engine that failed once is not asked again for this plan.
@@ -489,7 +492,7 @@ export async function runEvPlan(
     // the matrix; the route through the chosen stops says what it really takes.
     const onRoute = (route: Route, plan = estimate) =>
       planOnRoute(plan, { ...planInput, route }, isOpenThroughout);
-    let chosen = base;
+    let chosen: PlannedRoute | undefined = base;
     if (estimate.stops.length > 0) {
       const origin = args.waypoints[0];
       const destination = args.waypoints.at(-1);
@@ -499,24 +502,29 @@ export async function runEvPlan(
         ...estimate.stops.map((s) => s.coordinates),
         destination,
       ];
-      const routed = await routeThrough(wps, { charging: { estimate, onRoute } });
-      if (!routed) throw new Error("Routing via the charging stops returned no route");
-      chosen = routed;
+      chosen = await routeThrough(wps, { charging: { estimate, onRoute } });
+      if (!chosen || (chosen.charge && runsEmpty(chosen.charge))) {
+        // A stop planned to keep the reserve may be inaccessible or too far
+        // off the route. Keep the original route only if the car can finish it.
+        const direct = await onRoute(baseRoute, { ...estimate, stops: [], totalChargeSeconds: 0 });
+        if (direct.arrivalSocKwh !== undefined) chosen = { ...base, charge: direct };
+      }
+      if (!chosen) throw new Error("Routing via the charging stops returned no route");
     }
 
-    let plan = chosen.charge ?? (await onRoute(baseRoute));
-    if (runsEmpty(plan)) {
-      // A stop is no gain when the car gets to the destination only without it.
-      const direct = await onRoute(baseRoute, { ...estimate, stops: [], totalChargeSeconds: 0 });
-      if (!runsEmpty(direct)) [plan, chosen] = [direct, base];
-    }
+    const plan = chosen.charge ?? (await onRoute(baseRoute));
     const { route: finalRoute, closures: closureOutcome } = chosen;
     const { arrivalSocKwh } = plan;
     // The route the sessions were worked out on: the base route when the final one lacks legs.
     const sessionRoute = plan.stops === estimate.stops ? baseRoute : finalRoute;
     const creditsOf = (stop: PlannedStop) => stopContributorFields(stop, sessionRoute, vehicle);
 
-    const tripCost = estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
+    // On an unfinished plan the missing energy cannot be billed as a charge at home.
+    const tripCost = plan.warnings.some(
+      ({ kind }) => kind === "unreachable" || kind === "no-allowed-network",
+    )
+      ? null
+      : estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
     const trafficImpact = await verifyRouteTraffic(
       ctx,
       [finalRoute],
@@ -677,12 +685,8 @@ function evPlanCacheKey(
 }
 
 /**
- * Whole-trip cost: known public sessions priced by their own tariff, and all
- * other energy (home + any unpriced public kWh) valued at the home tariff.
- * Public sessions priced in a currency other than `homeCurrency` are NOT
- * FX-converted (we have no rates): they're reported separately in
- * `otherCurrencies` instead of being dropped from the estimate. Null when no
- * home price is given.
+ * A trip needs a home price and a price for every charging stop. Keep the
+ * public charges in their own currencies, with a separate total for each.
  */
 function estimateTripCost(
   plan: {
@@ -721,13 +725,13 @@ function estimateTripCost(
       );
     }
   }
-  const otherKwh = Math.max(0, plan.totalEnergyKwh - pricedKwh); // home + unpriced public, at home price
+  const otherKwh = Math.max(0, plan.totalEnergyKwh - pricedKwh);
   const amount = otherKwh * homePricePerKwh + homeCurrencyPublicCost;
   const otherCurrencies = [...foreign.entries()]
-    .map(([currency, amt]) => ({ currency, amount: Math.round(amt * 100) / 100 }))
+    .map(([currency, amt]) => ({ currency, amount: roundToMinorUnit(amt, currency) }))
     .sort((a, b) => a.currency.localeCompare(b.currency));
   return {
-    amount: Math.round(amount * 100) / 100,
+    amount: roundToMinorUnit(amount, homeCurrency),
     currency: homeCurrency,
     homeKwh: Math.round(otherKwh * 10) / 10,
     publicKwh: Math.round(pricedKwh * 10) / 10,

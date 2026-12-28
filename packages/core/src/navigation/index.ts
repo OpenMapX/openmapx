@@ -142,6 +142,7 @@ export {
   type ProjectEventsOptions,
   projectEventsToRoute,
 } from "./incidentProjection";
+export { needsTrainSectionCheck } from "./interline";
 export {
   findJunctionCandidates,
   findJunctionDecisionPoints,
@@ -435,7 +436,7 @@ export {
   windowGeometry,
 } from "./trafficSignals";
 export { transitAlternativeOrigin } from "./transitAlternatives";
-export { expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
+export { capturedLegTime, expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
 export {
   type ConnectionRisk,
   type ConnectionRiskLevel,
@@ -444,10 +445,13 @@ export {
   connectionRisk,
   continuingRideFor,
   itineraryTransferRisk,
+  liveTransferFor,
   nextTransferFor,
   onwardConnection,
   SEVERITY_PRIORITY,
+  skippedRideStop,
   type TransitTransfer,
+  upcomingSkippedRide,
 } from "./transitConnection";
 export {
   type BuildTransitPackageInput,
@@ -458,12 +462,13 @@ export {
   transitItineraryFingerprint,
 } from "./transitPackage";
 export {
+  currentRideClockMs,
   isApproachingTransitAlight,
   type PreparedTransitProgress,
   prepareTransitProgress,
   type TransitProgress,
 } from "./transitProgress";
-export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
+export { type TransitPrompt, transitAlightPrompt, transitRidePrompt } from "./transitPrompt";
 export { mergeTransitRefresh } from "./transitRefresh";
 export {
   convexHull,

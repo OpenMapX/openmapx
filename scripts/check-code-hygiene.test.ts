@@ -109,7 +109,25 @@ describe("punctuation in project text", () => {
 });
 
 describe("punctuation exceptions", () => {
+  it("recognises formatted currency ranges while still checking nearby prose", () => {
+    const source = [
+      "price: range",
+      "  .map((amount) => formatMoney(amount, tariff.currency, locale))",
+      '  .join("–"),',
+      'label: facts.join("–"),',
+    ].join("\n");
+    expect(findCodeHygieneFindings("apps/web/src/prices.ts", source)).toEqual([
+      {
+        file: "apps/web/src/prices.ts",
+        line: 4,
+        rule: "prose-dash",
+        snippet: 'label: facts.join("–"),',
+      },
+    ]);
+  });
+
   it.each([
+    ["apps/web/src/trips.ts", `const label = \`\${departure} – \${arrival}\`;`],
     ["apps/web/src/hours.ts", `const hours = \`\${startTime} – \${endTime}\`;`],
     ["packages/core/src/search.test.ts", 'expect(normalize("MÜNCHEN—Hbf")).toBe("munchen hbf");'],
     ["apps/web/src/parser.ts", 'text.replace(/[–—]/g, "-")'],
@@ -122,6 +140,9 @@ describe("punctuation exceptions", () => {
   it.each([
     ["apps/web/src/labels.ts", 'facts.join(" — ")'],
     ["apps/web/src/labels.ts", 'facts.join("—")'],
+    ["apps/web/src/labels.ts", 'facts.join("–")'],
+    ["apps/web/src/labels.ts", 'labels.map((label) => label.trim()).join("–")'],
+    ["apps/web/src/labels.ts", "<td>{departure} – {status}</td>"],
     ["apps/web/src/labels.ts", 'const label = name + "–" + city;'],
     ["docs/guide.md", "5–10–15 minutes — see below"],
     ["apps/web/src/labels.ts", 'facts.join(" – ")'],

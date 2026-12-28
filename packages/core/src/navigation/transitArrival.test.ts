@@ -61,6 +61,19 @@ describe("expectedArrivalMs", () => {
     expect(minutes(itineraryWith(), later)).toBe(20);
     expect(minutes(itineraryWith(), later, stopsFrom(6, { expectedArrival: at(23) }))).toBe(23);
   });
+
+  it("ignores predictions for a different vehicle or stop at the same leg index", () => {
+    const trip = itineraryWith({ tripId: "bus", to: { stopId: "b" }, endTime: at(20) });
+    const current = stopsFrom(6, { expectedArrival: at(23) });
+    expect(minutes(trip, { ...current, tripId: "other" })).toBe(20);
+    expect(minutes(trip, stopsFrom(6, { stopId: "other", expectedArrival: at(23) }))).toBe(20);
+    expect(minutes(trip, current)).toBe(23);
+  });
+
+  it("does not use a forecast for a stop the ride skips", () => {
+    const skipped = stopsFrom(6, { canceled: true, expectedArrival: at(23) });
+    expect(minutes(itineraryWith(), skipped)).toBe(20);
+  });
 });
 
 it("reads the departure from the stop where the rider gets on, by the same rules", () => {

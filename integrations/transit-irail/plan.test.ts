@@ -160,6 +160,7 @@ describe("iRail planTrip", () => {
       endTime: "2026-07-01T07:23:00.000Z",
       duration: 51 * 60,
     });
+    expect(itinerary.legs.map((leg) => leg.durationSeconds)).toEqual([780, undefined, 780]);
     expect(itinerary.legs.map((leg) => [leg.mode, leg.startTime, leg.endTime])).toEqual([
       ["walking", "2026-07-01T06:32:00.000Z", "2026-07-01T06:45:00.000Z"],
       ["rail", "2026-07-01T06:45:00.000Z", "2026-07-01T07:10:00.000Z"],

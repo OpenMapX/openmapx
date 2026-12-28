@@ -46,15 +46,19 @@ If a refresh fails, the last times may remain on screen with a warning. A partia
 
 ## Transit navigation
 
-Follow the walking directions to your stop. Choose **I'm on board** when you board and **I've got off** when you leave. You can undo the last confirmation for two minutes. Where the itinerary continues on the same vehicle, navigation asks you to stay seated instead of getting off. Choose **Stay on board** there.
+Follow the walking directions to your stop. Choose **I'm on board** when you board and **I've got off** when you leave. You can undo the last confirmation for two minutes.
+
+If the same vehicle continues as another service, choose **Stay on board**. If you see **Check your train section**, the train may split. Check the destination on your carriage. At the stop where the service changes, choose **I'm in the right section** to follow the next part of your journey. Without a reliable location, the button appears at the expected arrival time.
 
 Your location alone cannot identify the service you boarded. When the signal drops, check the next stop yourself. The installed app also schedules a get-off reminder for about three minutes before arrival, or for the departure from the stop before yours if that is later. It is a time estimate. In a browser, keep the page open to hear the prompts. After a reload you can [resume the trip](./offline-maps.md#offline-navigation).
 
-With voice guidance on, OpenMapX also tells you about a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
+If the operator reports that your service will skip the stop where you plan to board or get off, OpenMapX replaces the instruction with a warning and cancels any pending get-off reminder for that stop. With voice guidance on, you also hear about the skipped stop, a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
+
+If a recent location shows you’re still approaching your stop after the expected arrival time, OpenMapX checks whether you still have time to walk to your connection. Without a reliable location, it uses the expected arrival. Once OpenMapX detects your arrival, it counts the walk from then, even if you haven’t confirmed getting off. If the connection is at risk, **Next option** shows the earliest suggested departure you have time to reach. OpenMapX uses the walking time to that departure when available. Otherwise it uses the walking time in your original transfer.
 
 You can [share your arrival](./directions.md#share-your-arrival) with people who wait for you.
 
-For a missed connection, choose **Find alternatives**. While riding, this previews onward connections from the planned stop. After getting off, search from your current location. Choose **Use this journey** to switch. This also keeps accessibility requirements when a walking leg needs to change.
+Choose **Alternatives** to open **Find alternatives**. While riding, this previews onward connections from the planned stop. If your service skips that stop, search from your current location after getting off. Choose **Use this journey** to switch. This also keeps accessibility requirements when a walking leg needs to change.
 
 ## Live vehicles on the map
 

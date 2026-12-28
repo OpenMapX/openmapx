@@ -1,8 +1,12 @@
 import {
   continuingRideFor,
   formatMeasurementDistance,
+  isTransitRide,
   type MobileNavigationSession,
+  needsTrainSectionCheck,
   REROUTE_UPDATE_REQUIRED,
+  skippedRideStop,
+  tripArrival,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
 import { SURFACE_FRESH_MS, type SurfaceModel, surfaceCopy, surfaceText } from "./surfaceModel";
@@ -97,6 +101,7 @@ export function projectSurface(
     );
     if (Number.isFinite(eventTime) && eventTime > now && eventTime <= s.expiresAtMs)
       eventAtMs = eventTime;
+    const onward = continuingRideFor(legs, tick.currentLegIndex);
     const phase =
       tick.phase === "walking"
         ? copy.walk
@@ -104,9 +109,11 @@ export function projectSurface(
           ? copy.board
           : tick.phase === "transferring"
             ? copy.transfer
-            : continuingRideFor(legs, tick.currentLegIndex)
-              ? copy.stay
-              : copy.ride;
+            : !onward
+              ? copy.ride
+              : needsTrainSectionCheck(onward)
+                ? copy.section
+                : copy.stay;
     instruction = `${phase} ${destination}`.trim();
     const captures = s.payload.startPackage.captures;
     const capture = captures.find((c) => c.legIndex === tick.currentLegIndex);
@@ -115,6 +122,28 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
+    if (
+      tick.phase === "walking" &&
+      tick.currentLegIndex === legs.length - 1 &&
+      !tripArrival({ legs, endTime: String(itinerary.endTime ?? "") }, captures, tick)
+    )
+      eventAtMs = null;
+    // A canceled ride or skipped boarding stop also invalidates the walk to it.
+    const rideIndex = tick.phase === "walking" ? tick.currentLegIndex + 1 : tick.currentLegIndex;
+    const ride = legs[rideIndex];
+    if (isTransitRide(ride) && tick.phase !== "arrived") {
+      const skipped = skippedRideStop(
+        { legs },
+        rideIndex,
+        captures,
+        tick.phase === "riding" ? "riding" : "waiting-to-board",
+      );
+      if (ride.cancelled || skipped) {
+        instruction = skipped ? `${copy.skipped}: ${surfaceText(skipped.stop)}` : copy.cancelled;
+        eventAtMs = null;
+        detail = "";
+      }
+    }
     if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
     else if (shareUpdate) detail = shareUpdate;

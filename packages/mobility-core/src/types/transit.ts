@@ -378,6 +378,8 @@ export interface TransitFlexInfo extends ContributingRecord {
 
 /** An alternative transit service, which can use a different route. */
 export interface TransitLegAlternative extends ContributingRecord {
+  /** Seconds to reach this departure from the start of the transfer, when known. */
+  accessSeconds?: number;
   /** Validated inclusive parent-leg replacement span, present only with legs. */
   replaces?: { fromLegIndex: number; toLegIndex: number };
   legs?: Array<Omit<TripLeg, "alternatives">>;

@@ -60,9 +60,10 @@ vi.mock("@/lib/launchExplore", () => ({
 const device = vi.hoisted(() => ({
   resolver: undefined as OfflinePackageResolver | undefined,
   isStored: async (_packageId: string) => false,
+  refresh: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/offlineAreas/runtime", () => ({
-  refreshOfflinePackageRuntime: async () => {},
+  refreshOfflinePackageRuntime: device.refresh,
   ensureOfflinePackageRuntime: async () => device.resolver,
 }));
 vi.mock("@/lib/offlineAreas/packageStorage", () => ({
@@ -470,6 +471,42 @@ describe("search without a connection", () => {
     pressEnter(input);
     expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
+  });
+
+  it("waits for the device to report new areas before treating a repeated search as complete", async () => {
+    const resolver = download([
+      BERLIN,
+      {
+        ...BERLIN,
+        id: "new",
+        layers: {
+          poi: [{ id: 871, tags: { name: "Rathausshop", class: "shop" }, at: [13.405, 52.516] }],
+        },
+      },
+    ]);
+    resolver.compatiblePackageIds = () => ["berlin"];
+    connection(false);
+    const client = createAppQueryClient();
+    const input = search("rathausshop", client);
+    await screen.findByText("search.offlineAreasSearched");
+    expect(await options()).toHaveLength(1);
+
+    const refresh = Promise.withResolvers<void>();
+    device.refresh.mockImplementationOnce(() => refresh.promise);
+    fireEvent(window, new Event("focus"));
+    try {
+      await waitFor(() => expect(client.isFetching({ queryKey: ["offline-suggestions"] })).toBe(0));
+      expect(screen.queryByRole("option")).not.toBeInTheDocument();
+      expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument();
+      pressEnter(input);
+      expect(usePlaceStore.getState().selectedPlace).toBeNull();
+    } finally {
+      resolver.compatiblePackageIds = () => ["berlin", "new"];
+      refresh.resolve();
+    }
+
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    await expectChoice("Rathausshop");
   });
 
   it("reports an area it cannot read, and opens nothing by itself then", async () => {

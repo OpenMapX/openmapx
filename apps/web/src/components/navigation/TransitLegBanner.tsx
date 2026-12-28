@@ -15,11 +15,12 @@ import {
   isApproachingTransitAlight,
   JOURNEY_OCCUPANCY_MAX_AGE_MS,
   selectLegPlatform,
+  skippedRideStop,
 } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
-import { tripPlaceName } from "@/components/panels/directions/transitSummary";
+import { continuationLabels, tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
@@ -60,7 +61,7 @@ export function TransitLegBanner({
   transitProgress: TransitProgress | null;
   /** The upcoming change onto another line, when this ride is not the last. */
   transfer?: TransitTransfer | null;
-  /** The ride this vehicle goes on to, when the rider stays seated at the end of this one. */
+  /** The ride this vehicle goes on to when the rider stays aboard. */
   continuesAs?: TripLeg | null;
 }) {
   const t = useTranslations("navigation");
@@ -83,12 +84,16 @@ export function TransitLegBanner({
   // Boarding platform is only relevant until you're on board; once under way the
   // alight platform (surfaced on the "get off" card) is what matters.
   const departed = transitProgress?.phase === "riding";
+  const skipped =
+    itinerary &&
+    skippedRideStop(itinerary, legIndex, captures, departed ? "riding" : "waiting-to-board");
   // Only aboard can the next stop be the one to get off at; waiting at the
   // boarding stop, a fix just past its pole must not sound the get-off alarm.
   const alightSoon =
     departed &&
     transitProgress?.confidence === "gps" &&
     !leg.cancelled &&
+    !skipped &&
     // An older app sends no answer; a ride whose stops are known then gets it from them.
     (transitProgress.approachingAlight ??
       (!!transitProgress.position &&
@@ -112,6 +117,7 @@ export function TransitLegBanner({
     !liveUnavailable &&
     isTransitLeg &&
     !leg.cancelled &&
+    !skipped &&
     transitProgress?.currentLegIndex === legIndex &&
     (departed || boardingSoon) &&
     (!plannedAt || observation.observedAtMs >= Date.parse(plannedAt)) &&
@@ -146,6 +152,10 @@ export function TransitLegBanner({
     if (document.hidden) void notifyGetOff(alightTitle, t("alightAt", { place: leg.to.name }));
   }, [alightNow, ride]);
 
+  // After getting off away from the destination the last ride is still the
+  // current leg for Undo. Its boarding and alighting instructions are over.
+  if (transitProgress?.phase === "transferring" && transitProgress.offPlan) return null;
+
   const leading =
     leg.mode === "walking" || !leg.route ? (
       <DirectionsWalkIcon sx={{ fontSize: 40 }} />
@@ -171,12 +181,14 @@ export function TransitLegBanner({
       ? t("walkTo", { place: tripPlaceName(leg.to, endLabels.destination) })
       : leg.cancelled
         ? [line, tt("canceled")].filter(Boolean).join(": ")
-        : riding && !continuesAs
-          ? t("alightAt", { place: leg.to.name })
-          : t(departed ? "ride" : "boardSelectedLine", {
-              line,
-              to: !departed ? (leg.headsign ?? leg.to.name) : leg.to.name,
-            });
+        : skipped
+          ? t("rideStopSkipped", { line: skipped.line || t("thisService"), stop: skipped.stop })
+          : riding && !continuesAs
+            ? t("alightAt", { place: leg.to.name })
+            : t(departed ? "ride" : "boardSelectedLine", {
+                line,
+                to: !departed ? (leg.headsign ?? leg.to.name) : leg.to.name,
+              });
 
   const stopCount = (count: number) =>
     continuesAs ? t("stopsToGo", { count }) : t("alightAtCount", { place: leg.to.name, count });
@@ -185,7 +197,11 @@ export function TransitLegBanner({
   // `alightSoon`, since the prominent card below carries that message instead,
   // and aboard once the next stop is the one to get off at.
   const secondary =
-    isTransitLeg && !leg.cancelled && !alightSoon && !(riding && stopsRemaining <= 1) ? (
+    isTransitLeg &&
+    !leg.cancelled &&
+    !skipped &&
+    !alightSoon &&
+    !(riding && stopsRemaining <= 1) ? (
       <Typography variant="body2" sx={{ opacity: 0.9, lineHeight: 1.45 }}>
         {riding && nextStopName
           ? t("nextStop", { stop: nextStopName })
@@ -204,7 +220,9 @@ export function TransitLegBanner({
         leading={leading}
         secondary={secondary}
         trailing={
-          isTransitLeg && (occupancy || leg.bikesAllowed || leg.wheelchairAccessible) ? (
+          isTransitLeg &&
+          !skipped &&
+          (occupancy || leg.bikesAllowed || leg.wheelchairAccessible) ? (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
               {occupancy && (
                 <Box
@@ -238,7 +256,7 @@ export function TransitLegBanner({
         >
           {title}
         </Typography>
-        {riding && stopsRemaining > 0 && (
+        {riding && !skipped && stopsRemaining > 0 && (
           <Typography variant="body2" sx={{ fontWeight: 500, mt: 0.25 }}>
             {minutesToAlight === null
               ? t("stopsToGo", { count: stopsRemaining })
@@ -249,6 +267,7 @@ export function TransitLegBanner({
           <TransitDataStatus now={now} realtime={leg.realtime} source={source} onBanner />
         )}
         {isTransitLeg &&
+          !skipped &&
           (((departed || leg.cancelled) && headsign) ||
             (!departed && (boardingPlatform || boardingStopCode || boardingLevel != null))) && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.25, minWidth: 0 }}>
@@ -313,7 +332,7 @@ export function TransitLegBanner({
           )}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {continuesAs ? t("stayOnBoard") : alightTitle}
+              {continuesAs ? t(continuationLabels(continuesAs).instruction) : alightTitle}
             </Typography>
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>

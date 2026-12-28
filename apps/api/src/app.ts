@@ -110,8 +110,8 @@ import {
   bindProviderAccess,
   filterGatedSources,
   getGatedIntegrationIds,
-  getGatedRequestIds,
   getGatedSourceIdsSync,
+  getProviderSourceExclusions,
   getRoadConditionsPolicySnapshot,
   invalidateDataUsePolicy,
   refreshDataUsePolicy,
@@ -474,7 +474,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       done(null, JSON.stringify({ error: "Provider settings changed. Retry the request." }));
     }, done);
   });
-  setDisallowedSourceResolver(getGatedRequestIds);
+  setDisallowedSourceResolver(getProviderSourceExclusions);
   setRoadConditionsPolicyResolver(() => getRoadConditionsPolicySnapshot(true));
   setDisallowedIntegrationResolver(getGatedIntegrationIds);
   // The image proxy refuses a camera host whose only declaring sources the

@@ -165,17 +165,15 @@ export class VoiceInputController {
       else s.drain();
       return;
     }
-    // Wait for the recogniser's own end or error before any later session.
+    // Both platforms emit an "aborted" error before finishing teardown.
+    // Only the old recogniser's end can safely hand over its listeners.
     this.unconfirmed = s;
-    const on: SpeechModule["addListener"] = this.deps.module.addListener.bind(this.deps.module);
-    const watchers: { remove: () => void }[] = [];
-    const confirm = () => {
-      for (const watcher of watchers) watcher.remove();
+    const watcher = this.deps.module.addListener("end", () => {
+      watcher.remove();
       if (this.unconfirmed === s) this.unconfirmed = null;
       if (released) void released.then(s.drain);
       else s.drain();
-    };
-    watchers.push(on("end", confirm), on("error", confirm));
+    });
   }
   /**
    * A started session normally finishes on the recogniser's `end`. Some
@@ -186,23 +184,23 @@ export class VoiceInputController {
    * recogniser's output under a new request id.
    */
   private settle(s: Session): void {
-    s.timers.push(this.clock.setTimeout(() => this.finish(s, false), SETTLE_MS));
+    // Replace the stop deadline too, so it cannot abort after a native error.
+    for (const timer of s.timers) this.clock.clearTimeout(timer);
+    s.timers = [this.clock.setTimeout(() => this.finish(s, false), SETTLE_MS)];
   }
   private abortQuietly(s: Session): void {
     this.emit(s, { state: "ended" });
     s.cancelled = true;
-    for (const timer of s.timers) this.clock.clearTimeout(timer);
-    s.timers = [];
     if (!s.started) {
       this.finish(s);
       return;
     }
+    this.settle(s);
     try {
       this.deps.module.abort();
     } catch {
       /* The settle deadline still releases the session. */
     }
-    this.settle(s);
   }
   private fail(s: Session, error: VoiceError, abort = true): void {
     if (s.cancelled) return;
@@ -212,6 +210,7 @@ export class VoiceInputController {
       this.finish(s);
       return;
     }
+    this.settle(s);
     if (abort) {
       try {
         this.deps.module.abort();
@@ -219,7 +218,6 @@ export class VoiceInputController {
         /* The settle deadline still releases the session. */
       }
     }
-    this.settle(s);
   }
   async start(id: string, locale: string): Promise<void> {
     const previous = this.session;
@@ -251,7 +249,7 @@ export class VoiceInputController {
       if (pending) {
         if (pending === this.unconfirmed) {
           try {
-            // Ask the stuck recogniser again; its end or error confirms it.
+            // Ask the stuck recogniser again and wait for its end.
             this.deps.module.abort();
           } catch {
             /* Still unconfirmed: the wait below answers "busy". */
@@ -351,7 +349,8 @@ export class VoiceInputController {
       this.lease = s;
       await this.deps.audio.acquire(() => this.current(s));
       if (!this.current(s)) {
-        this.finish(s);
+        // Cancellation before recognition starts already handed audio back.
+        if (!s.cancelled) this.finish(s);
         return;
       }
       const cleanup = (subscription: { remove: () => void }) =>
@@ -366,7 +365,7 @@ export class VoiceInputController {
       );
       cleanup(
         on("error", (event) => {
-          s.nativeStopped = true;
+          if (event.error !== "aborted") s.nativeStopped = true;
           this.fail(s, mapVoiceError(event.error), false);
         }),
       );

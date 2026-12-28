@@ -2,10 +2,17 @@
 
 import Box from "@mui/material/Box";
 import { type TransitProgress, useNavigationStore } from "@openmapx/core";
-import { collectActiveAlerts, selectLegPlatform } from "@openmapx/core/navigation";
+import {
+  collectActiveAlerts,
+  isTransitRide,
+  selectLegPlatform,
+  skippedRideStop,
+  upcomingSkippedRide,
+} from "@openmapx/core/navigation";
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { RADIUS } from "@/integration-api/runtime/theme";
 
 /** Cap so a noisy feed can't push the banner over the map. */
@@ -49,15 +56,40 @@ export function TransitAlertBanner({
     });
   }
 
+  // The leg banner covers the current ride. During access, the controls cover the next one.
+  const currentLeg = legs[currentLegIndex];
+  const skipped = upcomingSkippedRide(
+    itinerary,
+    captures,
+    isTransitRide(currentLeg) ? currentLegIndex : currentLegIndex + 1,
+  );
+  useMapAttributions("nav-upcoming-skip", skipped?.contributors ?? []);
+  if (skipped) {
+    cards.push({
+      id: `skip:${skipped.legIndex}:${skipped.event}`,
+      providers: [],
+      severity: "severe",
+      title: t("rideStopSkipped", { line: skipped.line || t("thisService"), stop: skipped.stop }),
+      affectedRouteIds: [],
+      affectedStopIds: [],
+      activePeriods: [],
+    });
+  }
+
   // Boarding platform changed for the ride you're about to catch: prominent while
   // you haven't boarded yet (it's moot once under way).
-  const currentLeg = legs[currentLegIndex];
   const departed = transitProgress?.phase === "riding";
   const boarding =
     currentLeg?.route && !departed
       ? selectLegPlatform(itinerary, currentLeg, currentLegIndex, captures, "departure")
       : undefined;
-  if (currentLeg?.route && boarding?.changed && boarding.code && boarding.scheduledCode) {
+  if (
+    currentLeg?.route &&
+    boarding?.changed &&
+    boarding.code &&
+    boarding.scheduledCode &&
+    !skippedRideStop(itinerary, currentLegIndex, captures)
+  ) {
     cards.push({
       id: `platform:${currentLeg.tripId ?? currentLeg.route.shortName}`,
       providers: [],

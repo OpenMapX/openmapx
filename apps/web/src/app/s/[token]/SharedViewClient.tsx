@@ -42,6 +42,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { buildLocationShareUrl } from "@/lib/deepLink";
 import { resolveListIcon } from "@/lib/listIcon";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { lineOnMap } from "@/lib/routeOnMap";
 import { SaveListCopyButton } from "./SaveListCopyButton";
 import { SharedPageFrame } from "./SharedPageFrame";
 
@@ -102,7 +103,9 @@ export function SharedViewClient({
   // The same points while the page lives, or every render would reset the map's view.
   const points = useMemo<readonly SharedMapPoint[]>(() => {
     if (share?.type === "list") return share.places;
-    return share?.route.waypoints.map(({ lat, lng }) => ({ lat, lng })) ?? [];
+    // Frame the waypoints together even while directions are still loading.
+    const waypoints = share?.route.waypoints.map<LngLat>(({ lng, lat }) => [lng, lat]) ?? [];
+    return lineOnMap(waypoints).map(([lng, lat]) => ({ lng, lat }));
   }, [share]);
   const rows = useRef<HTMLDivElement>(null);
   const selectOnMap = (index: number) => {

@@ -14,6 +14,7 @@ import {
   type TransitNavigationStartPackage,
   type TransitRiderAction,
   transitProgressFromTick,
+  transitRidePrompt,
   transitStartPackageSchema,
   type WalkRoute,
   type WalkRouteStep,
@@ -33,7 +34,11 @@ import {
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
-import { transitBoardCueEffect, transitConnectionCueEffect } from "./transitCue";
+import {
+  transitConnectionCueEffect,
+  transitRideCueEffect,
+  transitUpcomingSkipCueEffect,
+} from "./transitCue";
 import {
   createTransitPreparingSession,
   refreshTokenOf,
@@ -145,6 +150,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload.tickState,
       currentWalkStepIndex: 0,
       walkRevision: (session.payload.tickState.walkRevision ?? 0) + 1,
+      repairedWalkLegIndex: legIndex,
       reachedStepEnd: false,
       distanceToNextStepMeters: route.steps[0]?.distance,
       offPlan: false,
@@ -242,8 +248,9 @@ export class TransitNavigationProcessor implements TransitProcessor {
     // of a cancelled ride that runs after all, or of a delay that costs the connection.
     const { spoken } = session.cueLedger;
     const cues = [
-      transitBoardCueEffect(next, payload.tickState),
+      transitRideCueEffect(next, payload.tickState),
       transitConnectionCueEffect(next, payload.tickState),
+      transitUpcomingSkipCueEffect(next, payload.tickState.currentLegIndex),
     ]
       .filter((cue) => cue !== null)
       .filter(({ cueId }) => !spoken.includes(cueId));
@@ -375,13 +382,29 @@ function adoptRefresh(
     current,
     storedItinerary(parsed.data.itinerary),
     tickState.currentLegIndex,
-    tickState.walkRevision ?? 0,
+    tickState.repairedWalkLegIndex === tickState.currentLegIndex
+      ? (tickState.walkRevision ?? 0)
+      : 0,
   );
   if (!merged) return null;
 
-  const refreshed = { ...parsed.data, itinerary: { ...merged.itinerary } };
+  // Some providers cancel every call when a service is withdrawn. Once it
+  // runs again, those flags no longer describe individual skips. Clear them
+  // before applying any fresh stop reports, including on later rides.
+  const previous = startPackage.captures.map((capture) => {
+    const { legIndex, stops } = capture;
+    if (
+      !current.legs[legIndex]?.cancelled ||
+      merged.itinerary.legs[legIndex]?.cancelled ||
+      !stops.length ||
+      !stops.every((stop) => stop.canceled)
+    )
+      return capture;
+    return { ...capture, stops: stops.map((stop) => ({ ...stop, canceled: undefined })) };
+  });
+  const refreshed = { ...parsed.data, itinerary: { ...merged.itinerary }, captures: previous };
   const captures = refreshTransitCaptures(
-    startPackage.captures,
+    previous,
     current.legs,
     // Each stop is read defensively: one without a usable id and position is skipped.
     outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
@@ -392,14 +415,20 @@ function adoptRefresh(
   // Parsing clones the stops. Compare the original objects to count only
   // updates whose ridden stop sequence matched and passed validation.
   const refreshedLegIndices = captured.success
-    ? captures.flatMap((capture, i) =>
-        capture === startPackage.captures[i] ? [] : [capture.legIndex],
-      )
+    ? captures.flatMap((capture, i) => (capture === previous[i] ? [] : [capture.legIndex]))
     : [];
   if (outcome.capturesOnly && !refreshedLegIndices.length) return null;
+  const updated = captured.success ? captured.data : refreshed;
+  // A reinstated stop needs a new boarding cue, just like a reinstated service.
+  const { currentLegIndex } = tickState;
+  const reinstated =
+    merged.reinstated ||
+    (tickState.phase === "waiting-to-board" &&
+      transitRidePrompt(current, currentLegIndex, startPackage.captures)?.kind === "skipped" &&
+      transitRidePrompt(merged.itinerary, currentLegIndex, updated.captures)?.kind === "board");
   const payload: TransitMobileSession["payload"] = {
     ...session.payload,
-    startPackage: captured.success ? captured.data : refreshed,
+    startPackage: updated,
     navigationDataRevision: (session.payload.navigationDataRevision ?? 0) + 1,
     refreshToken: outcome.capturesOnly
       ? session.payload.refreshToken
@@ -410,7 +439,16 @@ function adoptRefresh(
       // An answer that was on its way when the connection was lost ages from then on.
       ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },
-    ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
+    tickState: {
+      ...tickState,
+      ...(reinstated && { legEnteredAtMs: nowMs }),
+      // An itinerary refresh replaces inactive walks, including the final
+      // walk after undoing an early alight. A stops-only poll leaves it intact.
+      ...(!outcome.capturesOnly &&
+        tickState.repairedWalkLegIndex !== currentLegIndex && {
+          repairedWalkLegIndex: undefined,
+        }),
+    },
   };
   if (!merged.resetWalk) return payload;
 
@@ -420,6 +458,7 @@ function adoptRefresh(
     reachedStepEnd: false,
     distanceToNextStepMeters: undefined,
     walkRevision: (tickState.walkRevision ?? 0) + 1,
+    repairedWalkLegIndex: undefined,
   };
   const progress = transitProgressFromTick(
     {

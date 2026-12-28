@@ -6,9 +6,9 @@ import {
   type OfflinePackageLocalStatus,
   selectOfflinePackage,
 } from "@openmapx/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
-import { createOfflinePackageResolver } from "./packageResolver";
+import { createOfflinePackageResolver, OfflinePackageOpenError } from "./packageResolver";
 import type { OfflinePackageRecord, OfflinePackageStorage } from "./types";
 
 const COMPATIBILITY: OfflinePackageCompatibility = { tileSchema: "openmaptiles" };
@@ -331,6 +331,36 @@ async function createResolverFor(records: readonly OfflinePackageRecord[]) {
 }
 
 describe("offline package resolver index", () => {
+  it("reports an unavailable archive to everyone waiting and allows a later visit to retry", async () => {
+    const record = createRecord({
+      id: packageIdFor(1),
+      bbox: { west: 0, south: 0, east: 1, north: 1 },
+      generatedAt: GENERATED_AT[0],
+      status: "ready",
+      datasetId: "openmapx",
+      tileSchema: "openmaptiles",
+    });
+    const storage = createStorage([record]);
+    const cause = new Error("storage unavailable");
+    const open = vi.fn().mockRejectedValue(cause);
+    storage.openReady = open;
+    const resolver = createOfflinePackageResolver(storage, COMPATIBILITY);
+    await resolver.refresh();
+    const first = resolver.openReader(record.id);
+    const second = resolver.openReader(record.id);
+    await Promise.all(
+      [first, second].map((reader) =>
+        expect(reader).rejects.toBeInstanceOf(OfflinePackageOpenError),
+      ),
+    );
+    expect(open).toHaveBeenCalledTimes(1);
+    await expect(resolver.openReader(record.id)).rejects.toMatchObject({
+      cause,
+      message: cause.message,
+    });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it("returns nothing before the first refresh", () => {
     const specs = createCatalogSpecs(8, 1);
     const resolver = createOfflinePackageResolver(
@@ -410,6 +440,39 @@ describe("offline package resolver index", () => {
     ];
     for (const { geometry, expected } of cases)
       expect(resolver.packageIdsForGeometry(geometry)).toEqual(expected);
+  });
+
+  it("finds both sides of a dateline crossing without crossing Greenwich", async () => {
+    const area = (id: number, west: number, south: number) =>
+      createRecord({
+        id: packageIdFor(id),
+        bbox: { west, south, east: west + 1, north: south + 0.2 },
+        generatedAt: GENERATED_AT[0],
+        status: "ready",
+        datasetId: "openmapx",
+        tileSchema: "openmaptiles",
+      });
+    const resolver = await createResolverFor([
+      area(1, 175, 10.5),
+      area(2, -176, 11.4),
+      area(3, 0, 10.9),
+      area(4, 175, 11.4),
+    ]);
+    const route: [number, number][] = [
+      [170, 10],
+      [-170, 12],
+    ];
+    const expected = [packageIdFor(1), packageIdFor(2)].sort();
+    expect(resolver.packageIdsForGeometry(route)).toEqual(expected);
+    expect(resolver.packageIdsForGeometry(route.toReversed())).toEqual(expected);
+    // The same endpoints, this time explicitly travelling through Greenwich.
+    expect(
+      resolver.packageIdsForGeometry([
+        [170, 10],
+        [0, 11],
+        [-170, 12],
+      ]),
+    ).toEqual([packageIdFor(3)]);
   });
 
   it("still exposes non-ready and incompatible records through get()", async () => {
@@ -626,14 +689,21 @@ for (const size of [1, 16, 256, 1024]) {
         cases++;
       }
 
-      // A dateline-spanning route may collect extra candidates but must not lose
-      // a package the exhaustive scan finds.
+      // Compare a crossing with an exhaustive scan of its two halves.
       const dateline: [number, number][] = [
         [170, 10],
         [-170, 12],
       ];
+      const west = exhaustivePackageIdsForGeometry(records, [
+        [-180, 11],
+        [-170, 12],
+      ]);
+      const east = exhaustivePackageIdsForGeometry(records, [
+        [170, 10],
+        [180, 11],
+      ]);
       expect(resolver.packageIdsForGeometry(dateline)).toEqual(
-        exhaustivePackageIdsForGeometry(records, dateline),
+        [...new Set([...west, ...east])].sort(),
       );
       cases++;
 

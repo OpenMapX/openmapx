@@ -17,15 +17,14 @@ import {
   formatMeasurementDistance,
   routeColor,
   safeHref,
-  tzOffsetLabel,
   useSettingsStore,
 } from "@openmapx/core";
 import type { TransitLegCapture } from "@openmapx/core/navigation";
 import {
-  changedFromPlatform,
   composeWalkInstruction,
   continuingRideFor,
   nextTransferFor,
+  selectLegPlatform,
   walkStepInfo,
 } from "@openmapx/core/navigation";
 import { readableTextOn } from "@openmapx/core/theme";
@@ -49,7 +48,7 @@ import {
   TransitLiveBadge,
 } from "@/components/panels/directions/TransitRouteView";
 import { TransitTransferSummary } from "@/components/panels/directions/TransitTransferSummary";
-import { tripPlaceName } from "@/components/panels/directions/transitSummary";
+import { continuationLabels, tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { LegAlerts } from "@/components/panels/transit/LegAlerts";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
@@ -61,8 +60,9 @@ import { RailDot, type RailSegment, TimelineRow } from "@/components/ui/Timeline
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { additionalCredits } from "@/lib/attributionCredits";
+import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
 import { trainLabel } from "@/lib/trainLabel";
-import { legTransitTime } from "@/lib/transitTime";
+import { legTransitTime, transitClockText } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
 import { getBikeStatus, getWheelchairStatus, unconfirmedBikeRides } from "./transitAccessibility";
 
@@ -263,6 +263,11 @@ function displayedLegContributors(itinerary: TripItinerary, leg: TripLeg, index:
   );
 }
 
+/** A ride ends at the destination row or at the start of the walk off the platform. */
+function showsArrival(legs: readonly TripLeg[], index: number) {
+  return index === legs.length - 1 || legs[index + 1]?.mode === "walking";
+}
+
 /** A plan may carry a roll-up of the receipts of all legs. Exclude hidden
  * legs and fares, but keep independent service terms for the displayed trip. */
 export function visibleJourneyContributors(
@@ -291,10 +296,20 @@ export function visibleJourneyContributors(
     return c.stops.flatMap((stop, i) => {
       const firstStop = i === 0;
       if (firstStop || i === c.stops.length - 1) {
+        const event = firstStop ? "departure" : "arrival";
+        if (
+          stop.canceled &&
+          leg &&
+          selectLegPlatform(itinerary, leg, c.legIndex, captures, event).skipped
+        )
+          return contributorsForRecordFields(stop, ["canceled"]);
         const key = firstStop ? "departurePlatform" : "arrivalPlatform";
-        return stop[key] || stop.platform
-          ? contributorsForRecordFields(stop, [key, "platform", "scheduledPlatform"])
-          : [];
+        const fields = stop[key] || stop.platform ? [key, "platform", "scheduledPlatform"] : [];
+        if (firstStop || showsArrival(itinerary.legs, c.legIndex)) {
+          const prediction = capturedPrediction(itinerary, captures, c.legIndex, event);
+          if (prediction) fields.push(...prediction.fields);
+        }
+        return fields.length ? contributorsForRecordFields(stop, fields) : [];
       }
       if (c.legIndex !== current) return [];
       return contributorsForRecordFields(stop, [
@@ -335,15 +350,13 @@ export function TransitLegTimeline({
   destinationLabel,
   selectedAttributions,
   consolidated = false,
-  originTimeZone = null,
-  destinationTimeZone = null,
   onStopClick,
   onOpenLeg,
   onSelectItinerary,
   live = true,
   fromLegIndex = 0,
   renderStops,
-  legPlatform = plannedPlatform,
+  captures = [],
 }: {
   itinerary: TripItinerary;
   originLabel: string;
@@ -352,8 +365,6 @@ export function TransitLegTimeline({
   selectedAttributions: Attribution[];
   /** Navigation already credits the exact set of displayed legs and stops. */
   consolidated?: boolean;
-  originTimeZone?: string | null;
-  destinationTimeZone?: string | null;
   /** Opens a stop; without it the stops are plain text. */
   onStopClick?: (place: TripLeg["from"]) => void;
   /** Opens a ride's departures; without it the line name is plain text. */
@@ -371,8 +382,8 @@ export function TransitLegTimeline({
    * e.g. with live progress along it.
    */
   renderStops?: (leg: TripLeg, index: number) => ReactNode | undefined;
-  /** Where a ride boards or alights; by default the planned platform. */
-  legPlatform?: (leg: TripLeg, index: number, event: "departure" | "arrival") => LegPlatformInfo;
+  /** Navigation can still refresh a ride's platforms and times independently of the plan. */
+  captures?: readonly TransitLegCapture[];
 }) {
   const t = useTranslations("directions");
   const tn = useTranslations("navigation");
@@ -391,15 +402,30 @@ export function TransitLegTimeline({
         const street = STREET_LEG[leg.mode];
         const segment = railSegment(leg);
         const previous = i > fromLegIndex ? legs[i - 1] : undefined;
-        const duration =
-          (new Date(leg.endTime).getTime() - new Date(leg.startTime).getTime()) / 60000;
         const stops = street ? undefined : renderStops?.(leg, i);
         const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
+        const continuation = continuingRideFor(legs, i);
         // A walk starts at the platform the ride before it arrives at.
         const startPlatform = !isWalk
-          ? legPlatform(leg, i, "departure")
-          : previous?.route && legPlatform(previous, i - 1, "arrival");
+          ? selectLegPlatform(itinerary, leg, i, captures, "departure")
+          : previous?.route && selectLegPlatform(itinerary, previous, i - 1, captures, "arrival");
+        const startPrediction = isWalk
+          ? previous?.route && capturedPrediction(itinerary, captures, i - 1, "arrival")
+          : capturedPrediction(itinerary, captures, i, "departure");
+        const endPrediction =
+          !street && showsArrival(legs, i)
+            ? capturedPrediction(itinerary, captures, i, "arrival")
+            : null;
+        // A single new clock says nothing about how long the ride takes.
+        const duration =
+          (startPrediction && endPrediction && endPrediction.ms > startPrediction.ms
+            ? endPrediction.ms - startPrediction.ms
+            : Date.parse(leg.endTime) - Date.parse(leg.startTime)) / 60_000;
+        const endPlatform =
+          !isWalk && i === legs.length - 1
+            ? selectLegPlatform(itinerary, leg, i, captures, "arrival")
+            : undefined;
         // On foot or by bike to the next ride, which has rows of its own.
         const movesOn = !legs[i + 1]?.route;
 
@@ -416,7 +442,8 @@ export function TransitLegTimeline({
               below={segment}
               divider={i > fromLegIndex}
               node={pointNode(previous, leg, i === 0 && !leg.from.stopId)}
-              time={legTransitTime(leg)}
+              skipped={startPlatform?.skipped}
+              time={startPrediction?.time ?? legTransitTime(leg)}
               event={isWalk && i > 0 ? "arrival" : "departure"}
               tripId={liveTrip(!isWalk ? leg.tripId : legs[i - 1]?.tripId)}
               stopId={leg.from.stopId}
@@ -445,7 +472,12 @@ export function TransitLegTimeline({
                   <StreetLegSummary
                     leg={leg}
                     label={t(street.durationKey, {
-                      duration: formatDuration(Math.round(duration) * 60, locale),
+                      duration: formatDuration(
+                        isWalk && leg.durationSeconds != null
+                          ? leg.durationSeconds
+                          : Math.round(duration) * 60,
+                        locale,
+                      ),
                     })}
                   />
                   {leg.rental && (
@@ -568,7 +600,15 @@ export function TransitLegTimeline({
                       </Typography>
                       {leg.alternatives.map((alt, alternativeIndex) => {
                         const candidate = composeTransitAlternative(itinerary, i, alternativeIndex);
-                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${fmt.time(alt.startTime, originTimeZone && tzOffsetLabel(new Date(alt.startTime), originTimeZone) ? { timeZone: originTimeZone } : undefined)} – ${fmt.time(alt.endTime, destinationTimeZone && tzOffsetLabel(new Date(alt.endTime), destinationTimeZone) ? { timeZone: destinationTimeZone } : undefined)}`;
+                        // Compact departures omit the alternative's stops. Use the
+                        // original ride, including any stay-on-board continuation.
+                        let last = i;
+                        while (legs[last + 1]?.interlineWithPrevious) last++;
+                        const from = alt.legs?.find((l) => l.route)?.from ?? leg.from;
+                        const to = alt.legs?.findLast((l) => l.route)?.to ?? legs[last]?.to;
+                        const departure = transitClockText(fmt.time, alt.startTime, from);
+                        const arrival = transitClockText(fmt.time, alt.endTime, to);
+                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${departure} – ${arrival}`;
                         return candidate && onSelectItinerary ? (
                           <Button
                             key={`${alt.tripId}:${alt.routeShortName}:${alt.startTime}:${alt.endTime}`}
@@ -621,10 +661,10 @@ export function TransitLegTimeline({
               </TimelineRow>
             )}
             {/* The same vehicle continues as the next ride */}
-            {continuingRideFor(legs, i) && (
+            {continuation && (
               <TimelineRow through={segment} divider>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  {tn("stayOnBoard")}
+                  {tn(continuationLabels(continuation).instruction)}
                 </Typography>
               </TimelineRow>
             )}
@@ -634,7 +674,8 @@ export function TransitLegTimeline({
                 above={segment}
                 divider
                 node={<DestinationNode />}
-                time={legTransitTime(leg, "arrival")}
+                skipped={endPlatform?.skipped}
+                time={endPrediction?.time ?? legTransitTime(leg, "arrival")}
                 event="arrival"
                 tripId={liveTrip(!isWalk ? leg.tripId : undefined)}
                 stopId={leg.to.stopId}
@@ -643,7 +684,7 @@ export function TransitLegTimeline({
                 <StopRow onClick={onStopClick && (() => onStopClick(leg.to))}>
                   <PointName
                     name={tripPlaceName(leg.to, destinationLabel)}
-                    platform={!isWalk ? legPlatform(leg, i, "arrival") : undefined}
+                    platform={endPlatform}
                     level={!isWalk ? leg.to.level : undefined}
                   />
                 </StopRow>
@@ -744,19 +785,7 @@ interface LegPlatformInfo {
   code?: string;
   scheduledCode?: string;
   changed?: boolean;
-}
-
-function plannedPlatform(
-  leg: TripLeg,
-  _index: number,
-  event: "departure" | "arrival",
-): LegPlatformInfo {
-  const place = event === "departure" ? leg.from : leg.to;
-  return {
-    code: place.platformCode,
-    scheduledCode: place.scheduledPlatformCode,
-    changed: !!changedFromPlatform(place),
-  };
+  skipped?: true;
 }
 
 function LegPlatform({ code, scheduledCode, changed }: LegPlatformInfo) {

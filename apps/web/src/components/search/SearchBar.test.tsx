@@ -740,6 +740,19 @@ describe("SearchBar", () => {
     }
   });
 
+  it("keeps the top corners fixed as the desktop search card grows", () => {
+    useRecentSearchStore.getState().add("Berlin cafes");
+    renderBar();
+    const input = screen.getByRole("combobox");
+    const card = input.closest(".MuiPaper-root") as HTMLElement;
+    const topCorner = () => parseFloat(getComputedStyle(card).borderRadius);
+    const closed = topCorner();
+    expect(closed).toBeGreaterThan(0);
+    fireEvent.focus(input);
+    expect(screen.getByRole("button", { name: "Berlin cafes" })).toBeVisible();
+    expect(topCorner()).toBe(closed);
+  });
+
   it("runs a recent query again on desktop without navigating to a stored result", async () => {
     useRecentSearchStore.getState().add("Berlin cafes");
     renderBar();

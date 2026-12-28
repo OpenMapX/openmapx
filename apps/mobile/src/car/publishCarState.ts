@@ -1,5 +1,9 @@
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
-import { groundFullSnapshot, groundProgressSnapshot } from "@openmapx/navigation-session";
+import {
+  groundFullSnapshot,
+  groundProgressSnapshot,
+  scheduledArrivalMs,
+} from "@openmapx/navigation-session";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { buildCarTripProjection } from "./CarTripProjection";
 import { activeLimitCredit } from "./carRowCredit";
@@ -127,6 +131,7 @@ async function publish(
           units: session.units,
         },
         now,
+        scheduledArrivalMs(session.payload),
       ),
       message: {
         protocolVersion: MOBILE_PROTOCOL_MAX,

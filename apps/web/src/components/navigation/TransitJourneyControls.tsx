@@ -10,14 +10,21 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { haversineDistance, useNavigationStore } from "@openmapx/core";
-import { continuingRideFor, selectLegPlatform } from "@openmapx/core/navigation";
+import { continuingRideFor, selectLegPlatform, skippedRideStop } from "@openmapx/core/navigation";
+import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import {
+  canConfirmContinuation,
+  continuationLabels,
+} from "@/components/panels/directions/transitSummary";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
+import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
+import { capturedPrediction } from "@/lib/navigation/trip/transitPrediction";
 import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
@@ -41,13 +48,12 @@ export function TransitJourneyControls({
   const runtime = useMobileRuntime();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!itinerary) return null;
   const current = p?.currentLegIndex ?? 0;
-  const leg = itinerary.legs[current];
+  const leg = itinerary?.legs[current];
   const riding = p?.phase === "riding";
   const arrived = p?.arrived;
   const rideIndex = leg?.tripId || leg?.route ? current : current + 1;
-  const ride = itinerary.legs[rideIndex];
+  const ride = itinerary?.legs[rideIndex];
   const canBoard =
     !!ride &&
     (!!ride.tripId || !!ride.route) &&
@@ -70,31 +76,51 @@ export function TransitJourneyControls({
       setPending(false);
     }
   };
-  const departureTime = ride ? legTransitTime(ride) : {};
-  const boarding = ride
-    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
-    : undefined;
+  const boarding =
+    ride && itinerary
+      ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+      : undefined;
+  const skipped =
+    itinerary && (riding || canBoard)
+      ? skippedRideStop(itinerary, rideIndex, captures, riding ? "riding" : "waiting-to-board")
+      : null;
+  const showDeparture = !riding && canBoard && !skipped;
+  const prediction =
+    showDeparture && itinerary
+      ? capturedPrediction(itinerary, captures, rideIndex, "departure")
+      : null;
+  // A boarding time or skip warning stays visible even when the timeline is unmounted.
+  useMapAttributions(
+    "nav-boarding",
+    prediction
+      ? contributorsForRecordFields(prediction.stop, prediction.fields)
+      : (skipped?.contributors ?? []),
+  );
+  if (!itinerary) return null;
+  const departureTime = prediction?.time ?? (ride ? legTransitTime(ride) : {});
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
-  const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
-  const departurePassed =
-    !riding && canBoard && Number.isFinite(departure) && now > departure + 120000;
+  const departure = Date.parse(departureTime.expectedAt ?? departureTime.scheduledAt ?? "");
+  const departurePassed = showDeparture && Number.isFinite(departure) && now > departure + 120000;
   const uncertain = p?.confidence === "uncertain" || p?.confidence === "stale";
   const boardedNudge =
-    !riding &&
-    canBoard &&
+    showDeparture &&
     rideIndex === p?.currentLegIndex &&
     p?.phase === "waiting-to-board" &&
     p?.position &&
     p.deviationMeters < 75 &&
     haversineDistance(p.position, [ride.from.lng, ride.from.lat]) > 150;
-  const continuing = riding && !!continuingRideFor(itinerary.legs, current);
+  const continuing = riding ? continuingRideFor(itinerary.legs, current) : null;
   const nearStop =
     riding && leg && p?.position && haversineDistance(p.position, [leg.to.lng, leg.to.lat]) < 75;
-  const alightNudge = nearStop && !continuing;
+  const alightNudge = nearStop && !continuing && !skipped;
   const undoAvailable = p?.canUndo && (!p.lastActionAtMs || now - p.lastActionAtMs <= 120000);
   const walking = leg?.mode === "walking";
-  const recovering = !riding && (!!ride?.cancelled || !!p?.offPlan);
+  const recovering = !riding && (skipped || !!ride?.cancelled || !!p?.offPlan);
   if (arrived && !undoAvailable) return null;
+  const showContinuation =
+    continuing &&
+    p &&
+    canConfirmContinuation(continuing, p, { itinerary, captures, now, nearStop: !!nearStop });
   return (
     <Box
       component="section"
@@ -102,7 +128,15 @@ export function TransitJourneyControls({
       aria-busy={pending}
       sx={{ px: 2, pt: 1.5, pb: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}
     >
-      {!riding && canBoard && (
+      {skipped && rideIndex !== current && (
+        <Alert severity="warning" sx={{ py: 0 }}>
+          {t("rideStopSkipped", {
+            line: skipped.line || t("thisService"),
+            stop: skipped.stop,
+          })}
+        </Alert>
+      )}
+      {showDeparture && (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 600, lineHeight: 1.4 }}>
@@ -147,9 +181,9 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && itineraryLive && !liveUnavailable
+                !liveUnavailable && (prediction || (ride.realtime && itineraryLive))
                   ? "departureLive"
-                  : !ride.realtime && !timeChanged
+                  : !prediction && !ride.realtime && !timeChanged
                     ? "departureScheduled"
                     : "departureLastKnown",
               )}
@@ -220,20 +254,20 @@ export function TransitJourneyControls({
           {t("transitActionFailed")}
         </Alert>
       )}
-      {continuing && (
+      {showContinuation && (
         <Button
           variant={nearStop ? "contained" : "outlined"}
           disabled={pending || !supported}
           onClick={() => void run("continue")}
           sx={{ minHeight: 44 }}
         >
-          {t("stayOnBoard")}
+          {t(continuationLabels(continuing).confirmation)}
         </Button>
       )}
       <Box sx={{ display: "flex", gap: 1, alignItems: "stretch", flexWrap: "wrap" }}>
         {!arrived && (riding || canBoard) && (
           <Button
-            variant={!walking && (!riding || alightNudge) ? "contained" : "outlined"}
+            variant={!walking && !skipped && (!riding || alightNudge) ? "contained" : "outlined"}
             startIcon={riding ? <DirectionsWalkIcon /> : <DirectionsTransitIcon />}
             loading={pending}
             disabled={pending || !supported}

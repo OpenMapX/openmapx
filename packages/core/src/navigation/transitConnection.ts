@@ -8,6 +8,8 @@ import type {
 } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { expectedArrivalMs, expectedDepartureMs, type ItineraryDates } from "./transitArrival";
+import { isTransitRide } from "./transitStopAreas";
+import { selectLegPlatform } from "./transitStops";
 
 /**
  * Transfer, connection-risk, platform and service-alert logic, shared by the
@@ -65,6 +67,77 @@ export function nextTransferFor(legs: TripLeg[], currentIndex: number): TransitT
   return null;
 }
 
+type LiveItinerary = Pick<TripItinerary, "legs"> & ItineraryDates;
+
+/** The leg where the rider leaves the vehicle, including any changes of line on board. */
+export function alightLegIndex(legs: readonly TripLeg[], index: number): number {
+  let end = index;
+  while (continuingRideFor(legs, end)) end++;
+  return end;
+}
+
+/** Only the stops where the rider boards and leaves matter, even on a through train. */
+export function skippedRideStop(
+  itinerary: LiveItinerary,
+  legIndex: number,
+  captures: readonly TransitLegCapture[],
+  phase: "waiting-to-board" | "riding" = "waiting-to-board",
+) {
+  const { legs } = itinerary;
+  const first = legs[legIndex];
+  if (!first || first.mode === "walking" || first.cancelled) return null;
+  const departure =
+    phase === "waiting-to-board"
+      ? selectLegPlatform(itinerary, first, legIndex, captures, "departure")
+      : null;
+  if (departure?.skipped) {
+    return {
+      event: "departure" as const,
+      contributors: departure.skipContributors,
+      stop: first.from.name,
+      line: first.route?.shortName || first.route?.longName || "",
+    };
+  }
+  const end = alightLegIndex(legs, legIndex);
+  const last = legs[end];
+  if (!last) return null;
+  const arrival = selectLegPlatform(itinerary, last, end, captures, "arrival");
+  if (!arrival.skipped) return null;
+  return {
+    event: "arrival" as const,
+    contributors: arrival.skipContributors,
+    stop: last.to.name,
+    line: last.route?.shortName || last.route?.longName || "",
+  };
+}
+
+/** The next affected ride beyond the current leg. A through service has only one boarding. */
+export function upcomingSkippedRide(
+  itinerary: LiveItinerary,
+  captures: readonly TransitLegCapture[],
+  currentLegIndex: number,
+) {
+  for (let index = currentLegIndex + 1; index < itinerary.legs.length; index++) {
+    const leg = itinerary.legs[index];
+    if (!isTransitRide(leg) || leg?.interlineWithPrevious) continue;
+    const skipped = skippedRideStop(itinerary, index, captures);
+    if (skipped) return { ...skipped, legIndex: index };
+  }
+  return null;
+}
+
+/** A planned change is no longer possible if either ride skips a required stop. */
+export function liveTransferFor(
+  itinerary: LiveItinerary,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+): TransitTransfer | null {
+  const transfer = nextTransferFor(itinerary.legs, legIndex);
+  if (!transfer || skippedRideStop(itinerary, legIndex, captures, "riding")) return null;
+  const nextIndex = itinerary.legs.indexOf(transfer.nextLeg);
+  return skippedRideStop(itinerary, nextIndex, captures) ? null : transfer;
+}
+
 export type ConnectionRiskLevel = "ok" | "tight" | "missed";
 
 export interface ConnectionRisk {
@@ -95,8 +168,8 @@ export function connectionRisk(input: {
   if (!Number.isFinite(currentArrivalMs) || !Number.isFinite(nextDepartureMs)) {
     return { bufferSeconds: 0, level: "ok" };
   }
-  const bufferSeconds =
-    Math.round((nextDepartureMs - currentArrivalMs) / 1000) - Math.max(0, transferWalkSeconds);
+  const readyMs = currentArrivalMs + Math.max(0, transferWalkSeconds) * 1000;
+  const bufferSeconds = Math.round((nextDepartureMs - readyMs) / 1000);
   const level: ConnectionRiskLevel =
     bufferSeconds < 0 ? "missed" : bufferSeconds < tightThresholdSeconds ? "tight" : "ok";
   return { bufferSeconds, level };
@@ -108,18 +181,34 @@ export function connectionRisk(input: {
  * tells the times.
  */
 export function onwardConnection(
-  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
+  itinerary: LiveItinerary,
   captures: readonly TransitLegCapture[],
   legIndex: number,
+  rideClockMs?: number,
+  reachedAlightAtMs?: number,
 ) {
   const { legs } = itinerary;
-  const transfer = nextTransferFor(legs, legIndex);
+  const transfer = liveTransferFor(itinerary, captures, legIndex);
   if (!transfer) return null;
-  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  // A cancellation has its own warning, independent of the clock.
+  if (legs[legIndex]?.cancelled || transfer.nextLeg.cancelled) return null;
+  const expectedMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const arrivalMs = reachedAlightAtMs ?? expectedMs;
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
+  // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
+  const observedMs = reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs);
+  // A position fix during the advertised arrival minute can eat into the
+  // margin, but cannot by itself turn a feasible change into a missed one.
+  const latestArrivalMs = departureMs - transfer.walkSeconds * 1000;
+  const withinArrivalMinute =
+    expectedMs !== null &&
+    expectedMs % 60_000 === 0 &&
+    expectedMs <= latestArrivalMs &&
+    observedMs >= expectedMs &&
+    observedMs < Math.min(expectedMs + 60_000, departureMs);
   const risk = connectionRisk({
-    currentArrivalMs: arrivalMs,
+    currentArrivalMs: withinArrivalMinute ? Math.min(observedMs, latestArrivalMs) : observedMs,
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
   });

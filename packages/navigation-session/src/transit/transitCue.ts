@@ -1,14 +1,16 @@
 import {
   collectActiveAlerts,
   continuingRideFor,
+  currentRideClockMs,
   isTransitRide,
-  nextTransferFor,
+  liveTransferFor,
   onwardConnection,
   type TransitMobileSession,
   type TransitNavigationEvent,
   type TransitTickState,
   transitAlightPrompt,
-  transitBoardPrompt,
+  transitRidePrompt,
+  upcomingSkippedRide,
   type VoiceCue,
 } from "@openmapx/core/navigation";
 import {
@@ -106,9 +108,8 @@ function cueEffect(
 }
 
 /**
- * The cue to board the current ride, for while the rider waits for it; nothing in
- * any other phase, or off the plan after getting off early, when the rider is not
- * at the ride's stop.
+ * A boarding cue while the rider waits, or news of a skipped stop before or
+ * during the ride. After getting off early the rider is off the plan.
  *
  * Its identifier belongs to the leg rather than to an event, because the prompt
  * is due as soon as the ride is the current leg: after the walk to the stop,
@@ -116,22 +117,47 @@ function cueEffect(
  * of it, so the prompt is due again when an undone tap or a replaced trip leads
  * the rider to the ride anew.
  */
-export function transitBoardCueEffect(
+export function transitRideCueEffect(
   session: TransitMobileSession,
   {
     currentLegIndex: legIndex,
     legEnteredAtMs,
+    lastAction,
     phase,
     offPlan,
-  }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs" | "phase" | "offPlan">,
+  }: Pick<
+    TransitTickState,
+    "currentLegIndex" | "legEnteredAtMs" | "lastAction" | "phase" | "offPlan"
+  >,
 ): TransitCueEffect | null {
-  if (phase !== "waiting-to-board" || offPlan) return null;
+  if ((phase !== "waiting-to-board" && phase !== "riding") || offPlan) return null;
   const { itinerary, captures } = session.payload.startPackage;
-  const prompt = transitBoardPrompt(itinerary as unknown as TripItinerary, legIndex, captures);
+  const prompt = transitRidePrompt(
+    itinerary as unknown as TripItinerary,
+    legIndex,
+    captures,
+    phase,
+  );
   const line = boundedName(prompt?.line);
-  const destination = boundedName(prompt?.destination);
-  if (!line || !destination) return null;
-  const platform = boundedName(prompt?.platform, 64);
+  if (!prompt || !line) return null;
+  if (prompt.kind === "skipped") {
+    const stop = boundedName(prompt.stop);
+    if (!stop) return null;
+    // Confirming boarding starts a new phase, but the same warning may have
+    // already been spoken while waiting for this ride.
+    const entered =
+      lastAction?.type === "board" && lastAction.previous.currentLegIndex === legIndex
+        ? (lastAction.previous.legEnteredAtMs ?? legEnteredAtMs)
+        : legEnteredAtMs;
+    return cueEffect(session, `skipped:${prompt.event}:${legIndex}:${entered}`, {
+      kind: "skipped",
+      line,
+      stop,
+    });
+  }
+  const destination = boundedName(prompt.destination);
+  if (!destination) return null;
+  const platform = boundedName(prompt.platform, 64);
   return cueEffect(session, `boarding:${legIndex}:${legEnteredAtMs}`, {
     kind: "board",
     line,
@@ -174,18 +200,19 @@ export function transitCueEffect(
     case "approaching-alight": {
       const legs = legsOf(session);
       const leg = legs[event.legIndex];
+      const { itinerary, captures } = session.payload.startPackage;
       const prompt =
         leg &&
         transitAlightPrompt(
           leg,
-          nextTransferFor(legs, event.legIndex),
+          liveTransferFor(itinerary as unknown as TripItinerary, captures, event.legIndex),
           continuingRideFor(legs, event.legIndex),
         );
       const stop = boundedName(prompt?.stop);
       if (!stop) return null;
       const line = prompt && "line" in prompt ? boundedName(prompt.line) : null;
       if (prompt?.kind === "stay")
-        return line ? cueEffect(session, cueKey, { kind: "stay", stop, line }) : null;
+        return line ? cueEffect(session, cueKey, { ...prompt, stop, line }) : null;
       // Getting off is the one thing a rider cannot recover from missing.
       return cueEffect(
         session,
@@ -243,16 +270,37 @@ function newsEffect(
 /** The alerts that change what the rider does, and are therefore spoken. */
 const SPOKEN_SEVERITIES: ReadonlySet<string> = new Set(["critical", "severe"]);
 
-/**
- * The news about the rest of the trip: a ride that is cancelled, else the line
- * with the most severe alert, whose text is on the screen.
- */
+/** Give advance warning without interrupting the instruction for the current leg. */
+export function transitUpcomingSkipCueEffect(
+  session: TransitMobileSession,
+  currentLegIndex: number,
+) {
+  const { itinerary, captures } = session.payload.startPackage;
+  const skipped = upcomingSkippedRide(
+    itinerary as unknown as TripItinerary,
+    captures,
+    currentLegIndex,
+  );
+  const line = boundedName(skipped?.line);
+  const stop = boundedName(skipped?.stop);
+  if (!skipped || !line || !stop) return null;
+  return cueEffect(
+    session,
+    `upcoming-skip:${skipped.legIndex}:${skipped.event}`,
+    { kind: "skipped", line, stop },
+    { wait: true },
+  );
+}
+
+/** A cancellation, a skipped stop ahead, or the most severe alert on the screen. */
 export function transitAlertCueEffect(
   session: TransitMobileSession,
   currentLegIndex: number,
 ): TransitCueEffect | null {
   const legs = legsOf(session);
   const cancelled = legs.slice(currentLegIndex).find((leg) => leg.route && leg.cancelled);
+  const skipped = !cancelled && transitUpcomingSkipCueEffect(session, currentLegIndex);
+  if (skipped && !session.cueLedger.spoken.includes(skipped.cueId)) return skipped;
   const disrupted = cancelled
     ? undefined
     : collectActiveAlerts(legs, currentLegIndex).find(
@@ -273,13 +321,41 @@ export function transitAlertCueEffect(
  */
 export function transitConnectionCueEffect(
   session: TransitMobileSession,
-  { currentLegIndex: legIndex, offPlan }: Pick<TransitTickState, "currentLegIndex" | "offPlan">,
+  {
+    currentLegIndex: legIndex,
+    offPlan,
+    phase,
+    progressConfidence,
+    lastAcceptedFix,
+    reachedAlightAtMs,
+  }: Pick<
+    TransitTickState,
+    | "currentLegIndex"
+    | "offPlan"
+    | "phase"
+    | "progressConfidence"
+    | "lastAcceptedFix"
+    | "reachedAlightAtMs"
+  >,
+  nowMs = session.updatedAtMs,
 ): TransitCueEffect | null {
   const { itinerary, captures } = session.payload.startPackage;
   const ride = legsOf(session)[legIndex];
-  if (offPlan || !isTransitRide(ride) || ride?.cancelled) return null;
-  const connection = onwardConnection(itinerary as unknown as TripItinerary, captures, legIndex);
-  if (connection?.risk.level !== "missed" || connection.nextLeg.cancelled) return null;
+  if (offPlan || !isTransitRide(ride)) return null;
+  const connection = onwardConnection(
+    itinerary as unknown as TripItinerary,
+    captures,
+    legIndex,
+    phase === "riding"
+      ? currentRideClockMs(
+          nowMs,
+          progressConfidence,
+          (lastAcceptedFix ?? session.lastAcceptedFix)?.timestampMs,
+        )
+      : undefined,
+    reachedAlightAtMs,
+  );
+  if (connection?.risk.level !== "missed") return null;
   const { route, tripId, scheduledStartTime } = connection.nextLeg;
   const line = boundedName(route?.shortName || route?.longName);
   if (!line) return null;
