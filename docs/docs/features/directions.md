@@ -39,9 +39,9 @@ Road updates such as closures are checked separately. Seeing congestion on a [tr
 
 Choose **Add stop** below the start and destination, then pick a place. Drag stops to change their order. This control is hidden when planning an EV trip.
 
-Use the clock on a stop to set **Leave after**, **Be there by** or **Appointment at**. Use **Time at this stop** to add up to a day for a visit. For a 14:00 appointment with a 30-minute stay, arriving at 13:45 still gives a 14:30 departure.
+Use the clock on a stop to set **Leave after**, **Be there by** or **Appointment at**. Use **Time at this stop** to add up to a day for a visit. For a 14:00 appointment with a 30-minute stay, arriving at 13:45 still gives a 14:30 departure. The same appointment at the start also means leaving at 14:30. Any other time at the start or destination is not counted, and the timeline says so.
 
-Each stop uses its own local time. Check the timeline for waiting, visits and missed deadlines. The route card shows travel time alone. To optimize stop order, clear fixed times first. You can keep visit durations. The first and last stops stay fixed.
+Each stop uses its own local time. Check the timeline for waiting, visits, missed deadlines and times that contradict each other. The route card shows travel time alone. To optimize stop order, clear fixed times first. You can keep visit durations. The first and last stops stay fixed.
 
 ### Find stops before you start
 

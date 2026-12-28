@@ -42,9 +42,13 @@ export function TripScheduleCard({
 }: TripScheduleCardProps) {
   const t = useTranslations("directions");
   const locale = useLocale();
-  const { time } = useDateTimeFormat();
+  const { time, dateTime } = useDateTimeFormat();
   // Format the stop's clock without shifting it into the viewer's time zone.
-  const clockOf = (iso: string) => time(iso.slice(0, 16) + ":00Z", { timeZone: "UTC" });
+  const wallClock = (iso: string) => `${iso.slice(0, 16)}:00Z`;
+  const clockOf = (iso: string) => time(wallClock(iso), { timeZone: "UTC" });
+  // Times that contradict each other across days need their dates to make sense.
+  const momentOf = (iso: string, other: string) =>
+    dateOf(iso) === dateOf(other) ? clockOf(iso) : dateTime(wallClock(iso), { timeZone: "UTC" });
   const localZone = viewerTimeZone();
   const labelFor = (index: number) => waypointLabels[index] ?? String(index + 1);
 
@@ -64,15 +68,15 @@ export function TripScheduleCard({
       case "inverted-order":
         return t("scheduleInvertedOrder", {
           from: labelFor(violation.fromIndex),
-          departure: clockOf(violation.earliestDeparture),
+          departure: momentOf(violation.earliestDeparture, violation.latestArrival),
           to: labelFor(violation.toIndex),
-          arrival: clockOf(violation.latestArrival),
+          arrival: momentOf(violation.latestArrival, violation.earliestDeparture),
         });
       case "anchor-conflict":
         return t("scheduleAnchorConflict", {
-          anchor: clockOf(violation.anchor),
+          anchor: momentOf(violation.anchor, violation.latestArrival),
           stop: labelFor(violation.waypointIndex),
-          arrival: clockOf(violation.latestArrival),
+          arrival: momentOf(violation.latestArrival, violation.anchor),
         });
       case "unreachable":
         return t("scheduleUnreachable", {
@@ -165,6 +169,19 @@ export function TripScheduleCard({
             </Typography>
           ))}
         </Box>
+      )}
+
+      {warnings.map(
+        (warning) =>
+          warning.kind === "dwell-ignored-at-endpoint" && (
+            <Typography
+              key={warning.waypointIndex}
+              variant="caption"
+              sx={{ color: "text.secondary", display: "block", mt: 1 }}
+            >
+              {t("scheduleDwellIgnored", { stop: labelFor(warning.waypointIndex) })}
+            </Typography>
+          ),
       )}
 
       {(fidelity === "approximate" ||

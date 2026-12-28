@@ -1392,6 +1392,7 @@
     "scheduleWait": "Wait {duration}",
     "scheduleStay": "Stay {duration}",
     "scheduleTotals": "{travel} travelling, {stops} at stops",
+    "scheduleDwellIgnored": "The time at {stop} is not counted, because the trip starts or ends there.",
     "scheduleApproximate": "Times are estimates — this router does not model traffic or time of day.",
     "scheduleLateArrival": "Be there by {required} at {stop} — {shortfall} short",
     "scheduleEarlyDeparture": "Leaving {stop} after {allowed} makes the arrival time impossible",
