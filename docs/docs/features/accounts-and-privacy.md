@@ -48,7 +48,7 @@ Account authentication and review-key protection are separate. Resetting your Op
 3. Open the archive's README. Check which sources responded and look under `extensions/` for data held by installed extensions. The operator must follow up on missing responses and sources that require manual checks. An unavailable source may still hold data.
 4. Check the request status and response deadline in **Account settings**. The request stays open until the operator completes any outstanding checks.
 
-The server creates a new archive for each download. It retains the request record without a reusable copy of the archive. Wait for one download to finish before starting another. If a download times out, try again.
+The server creates a new archive for each download. It retains the request record without a reusable copy of the archive. Wait for one download to finish before starting another. If a download times out, try again. The phone app [saves archives of up to 50 MB](../overview/using-openmapx.md#save-files-from-the-phone-app).
 
 The archive includes your timeline connection details if you connected [Dawarich](./personal-timeline.md). The operator handles managed location history separately. For a timeline on another instance, contact that service directly.
 

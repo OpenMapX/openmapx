@@ -22,6 +22,7 @@ import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/Web
 import { App } from "./App";
 import { type SystemAuthResult, SystemAuthSession } from "./auth/SystemAuthSession";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
+import { FileSaveController } from "./files/FileSaveController";
 import * as instancesModule from "./instances/instances";
 import * as websiteData from "./instances/websiteData";
 import { IntakeController } from "./intake/IntakeController";
@@ -1171,6 +1172,39 @@ describe("App bridge channel", () => {
     },
   );
 
+  it("drops a file from before a new handshake", async () => {
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    const discard = jest.spyOn(FileSaveController.prototype, "discard");
+    const nonce = await hello();
+    discard.mockClear();
+    // The page does this without a new document when the account changes.
+    await post(nonce, {
+      messageId: "hello-2",
+      type: "web.hello",
+      payload: {
+        webBuildId: "web-build-1",
+        minProtocolVersion: 1,
+        maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+      },
+    });
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves files outside the navigation queue, which an open dialog must not hold up", async () => {
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    jest.spyOn(FileSaveController.prototype, "available").mockReturnValue(true);
+    const dispatch = jest.spyOn(FileSaveController.prototype, "dispatch").mockResolvedValue();
+    const nonce = await hello();
+    const reply = decodedMessages().find((message) => message.type === "native.hello");
+    expect(reply?.payload?.capabilities).toMatchObject({ fileSave: true });
+    const payload = { name: "Trip.gpx", byteLength: 3 };
+    await post(nonce, { messageId: "save-1", type: "export.save", payload });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "export.save", payload }),
+    );
+    expect(mockNavigation.coordinator.dispatch).not.toHaveBeenCalled();
+  });
+
   it("dispatches voice commands outside navigation serialization", async () => {
     mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
     const start = jest.spyOn(VoiceInputController.prototype, "start").mockResolvedValue();
@@ -1616,6 +1650,18 @@ it("cancels voice on document replacement, load failure, visibility and teardown
   expect(cancel).toHaveBeenCalledTimes(4);
   await view.unmount();
   expect(cancel).toHaveBeenCalledTimes(5);
+});
+
+it("drops a file that was being handed over when its page goes away", async () => {
+  const discard = jest.spyOn(FileSaveController.prototype, "discard");
+  const view = await renderApp();
+  discard.mockClear();
+  await act(async () => (mockWebViewProps.onLoadStart as () => void)());
+  expect(discard).toHaveBeenCalledTimes(1);
+  await act(async () => (mockWebViewProps.onError as () => void)());
+  expect(discard).toHaveBeenCalledTimes(2);
+  await view.unmount();
+  expect(discard).toHaveBeenCalledTimes(3);
 });
 
 describe("native diagnostic sharing", () => {

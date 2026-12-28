@@ -94,6 +94,7 @@ const REQUIRED_COVERAGE: { subject: string; practiceId: string }[] = [
   { subject: "local diagnostics buffer", practiceId: "diagnostics-export" },
   { subject: "WebView cookies and cache", practiceId: "webview-storage" },
   { subject: "native offline map downloads", practiceId: "native-offline-maps" },
+  { subject: "files the user saves", practiceId: "saved-files" },
   { subject: "map tile and imagery providers", practiceId: "map-and-media-providers" },
   { subject: "store distribution", practiceId: "store-operational-data" },
   { subject: "on-device voice-search audio", practiceId: "voice-search-audio" },

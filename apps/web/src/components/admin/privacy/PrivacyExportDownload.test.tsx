@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const sdkMocks = vi.hoisted(() => ({ exportCase: vi.fn() }));
 type ExportOptions = {
   onByteChunk: (chunk: Uint8Array, signal: AbortSignal) => Promise<void>;
+  signal: AbortSignal;
 };
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("../users/AdminReauthenticationDialog", async () => {
@@ -28,6 +29,9 @@ vi.mock("@openmapx/core/api-admin-sdk", async (importOriginal) => ({
   exportPrivacyAdminCase: sdkMocks.exportCase,
 }));
 
+import { MAX_SAVED_FILE_BYTES } from "@openmapx/core/navigation";
+import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
+import { dropFileSaves, useFileSaveStore } from "@/stores/fileSaveStore";
 import { PrivacyExportDownload } from "./PrivacyExportDownload";
 import { privacyDetail } from "./privacyFixtures.test-support";
 import { renderPrivacyComponent } from "./privacyTestClient.test-support";
@@ -36,6 +40,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  Object.assign(navigator, { canShare: undefined, share: undefined });
 });
 
 function exportableDetail() {
@@ -135,5 +140,74 @@ describe("assisted export download", () => {
     );
     expect(screen.getByText("privacyAdmin.workflows.exportInBrowser")).toBeVisible();
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+  });
+
+  it("stops when the administrator signs out", async () => {
+    let options: ExportOptions | undefined;
+    sdkMocks.exportCase.mockImplementation((...args: unknown[]) => {
+      options = args[3] as ExportOptions;
+      return new Promise(() => {});
+    });
+    const detail = exportableDetail();
+    renderPrivacyComponent(detail, (client) => (
+      <PrivacyExportDownload detail={detail} client={client} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "privacyAdmin.workflows.saveExport" }),
+    );
+    await waitFor(() => expect(options?.signal.aborted).toBe(false));
+    dropFileSaves();
+    expect(options?.signal.aborted).toBe(true);
+  });
+
+  /** Saves an archive of `parts` frames in the phone app. The app says itself why a file is not saved. */
+  async function saveInPhoneApp(parts: number) {
+    vi.stubGlobal(CHANNEL_GLOBAL, { nonce: "nonce-abc" });
+    const picker = vi.fn();
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = picker;
+    const arrived: number[] = [];
+    sdkMocks.exportCase.mockImplementation(async (...args: unknown[]) => {
+      const { onByteChunk } = args[3] as ExportOptions;
+      for (let part = 1; part <= parts; part++) {
+        await onByteChunk(
+          new Uint8Array(MAX_SAVED_FILE_BYTES / 2),
+          new AbortController().signal,
+        ).catch(() => {
+          throw new Error("The request replaces the error");
+        });
+        arrived.push(part);
+      }
+      return { status: 200 };
+    });
+    const detail = exportableDetail();
+    renderPrivacyComponent(detail, (client) => (
+      <PrivacyExportDownload detail={detail} client={client} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "privacyAdmin.workflows.saveExport" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "privacyAdmin.workflows.downloadExport" }),
+      ).toBeEnabled(),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The web view would open its picker of existing files.
+    expect(picker).not.toHaveBeenCalled();
+    return arrived;
+  }
+
+  it("stops a download that is too large for the phone app to save", async () => {
+    expect(await saveInPhoneApp(4)).toEqual([1, 2]);
+    expect(useFileSaveStore.getState().problem).toBe("tooLarge");
+  });
+
+  it("does not call an export failed that the user did not save", async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException("", "AbortError"));
+    Object.assign(navigator, { canShare: () => true, share });
+    expect(await saveInPhoneApp(1)).toEqual([1]);
+    expect(useFileSaveStore.getState().problem).toBe("cancelled");
   });
 });

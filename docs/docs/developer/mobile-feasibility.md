@@ -35,9 +35,11 @@ pnpm mobile:bundle:check
 
 ### `pnpm mobile:verify`
 
-Runs Jest, the native audio-policy suites, mobile TypeScript checks and the project's Expo doctor wrapper, in order. Jest includes the selected-origin policy, bridge, coordinator, processors and SQLite-backed repository tests. SwiftPM and Gradle test framework-free audio policy. They do not exercise the real `AVAudioSession` or Android `TextToSpeech` behavior. Compiling a Release build also does not establish that those APIs behave correctly on hardware.
+Runs Jest, the native audio-policy suites, mobile TypeScript checks and the project's Expo doctor wrapper, in order. Jest includes the selected-origin policy, bridge, coordinator, processors and SQLite-backed repository tests. SwiftPM and Gradle run the tests of the native modules, and Gradle also compiles these modules and the Android app with them. They do not exercise the real `AVAudioSession` or Android `TextToSpeech` behavior. Compiling a Release build also does not establish that those APIs behave correctly on hardware.
 
-The native test runner can generate the Android project if it is absent. To check SDK compatibility separately, run `pnpm -C apps/mobile exec expo install --check` and `pnpm -C apps/mobile run doctor`. The project wrapper tolerates a version mismatch only while every requested update is younger than the workspace’s minimum release age.
+The native test runner can generate the Android project if it is absent. With only one of the toolchains, run `pnpm -C apps/mobile test:native kotlin` or `pnpm -C apps/mobile test:native swift`. The **Mobile native code** workflow runs both for pull requests that change the app outside `src` or the locked dependencies. The Swift packages leave out the parts that need iOS or Expo, which only an iOS build compiles.
+
+To check SDK compatibility separately, run `pnpm -C apps/mobile exec expo install --check` and `pnpm -C apps/mobile run doctor`. The project wrapper tolerates a version mismatch only while every requested update is younger than the workspace’s minimum release age.
 
 If pnpm reports a trust downgrade, the age exception does not apply. Keep the locked versions and the mobile release blocked until pnpm accepts compatible versions under the workspace policy. When updating, review the `expo-asset>expo-constants` override in `pnpm-workspace.yaml` so the app resolves one native version of `expo-constants`.
 
