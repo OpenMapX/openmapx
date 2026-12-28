@@ -1090,10 +1090,9 @@ export async function planOnRoute(
   const { batteryKwh } = vehicle;
   const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
   const totalEnergyKwh = energy.usedAt(energy.lengthM);
-  const warnings = [...plan.warnings];
-  const goesOn = !warnings.some(
-    ({ kind }) => kind === "unreachable" || kind === "no-allowed-network",
-  );
+  let warnings = [...plan.warnings];
+  const blocksTrip = (w: PlanWarning) =>
+    w.kind === "unreachable" || w.kind === "no-allowed-network";
   const toDestination = plan.stops.length;
   let runsEmpty = false;
   /** Warns of what a leg leaves in the battery. The car does not get farther than one it runs empty on. */
@@ -1113,7 +1112,7 @@ export async function planOnRoute(
   const legs = toDestination > 0 ? route.legs : [route];
   if (legs.length !== toDestination + 1) {
     const addedKwh = plan.stops.reduce((sum, stop) => sum + stop.addedKwh, 0);
-    if (goesOn) check(toDestination, socStartKwh + addedKwh - totalEnergyKwh);
+    if (!warnings.some(blocksTrip)) check(toDestination, socStartKwh + addedKwh - totalEnergyKwh);
     return { ...plan, warnings, totalEnergyKwh };
   }
 
@@ -1125,6 +1124,17 @@ export async function planOnRoute(
     alongM += distance;
     return energy.usedAt((alongM / legsM) * energy.lengthM) - beforeKwh;
   });
+  // The estimate allowed the same detour out of the charger as into it.
+  // The routed last leg can fit on a full charge even when that estimate did not.
+  if (
+    toDestination > 0 &&
+    energy.lengthM > 0 &&
+    itemAt(legs, toDestination, "leg").distance > 0 &&
+    itemAt(legKwh, toDestination, "leg") <= batteryKwh + REACH_EPS_KWH
+  ) {
+    warnings = warnings.filter((w) => !blocksTrip(w) || w.afterStopIndex !== toDestination - 1);
+  }
+  const goesOn = !warnings.some(blocksTrip);
   let departKwh = socStartKwh;
   let seconds = 0;
   const stops: PlannedStop[] = [];
