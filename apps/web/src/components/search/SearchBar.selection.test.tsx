@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
 import { localStorageAdapter } from "@/lib/storage";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
-import { createFakeMap, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
+import { act, createFakeMap, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
 import { SearchBar } from "./SearchBar";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -32,7 +32,6 @@ vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
 }));
 
 vi.mock("@mui/material/useMediaQuery", () => ({ default: () => false }));
-vi.mock("./VoiceSearchButton", () => ({ VoiceSearchButton: () => null }));
 vi.mock("@/components/auth/AccountAvatarButton", () => ({ AccountAvatarButton: () => null }));
 
 const fakeMap = createFakeMap();
@@ -596,6 +595,75 @@ describe("choosing a search suggestion", () => {
       submit: () => fireEvent.submit(input.closest("form") as HTMLFormElement),
     };
   };
+
+  it("lets a new dictation supersede Enter before the first transcript", async () => {
+    answerWith({});
+    const answer = globalThis.fetch;
+    const pending = Promise.withResolvers<void>();
+    const lookup = vi.fn(async () => {
+      await pending.promise;
+      return Response.json(suggestions(KOELN));
+    });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
+      String(input).includes(SUGGEST) ? lookup() : answer(input),
+    );
+    const abort = vi.fn();
+    vi.stubGlobal(
+      "SpeechRecognition",
+      class {
+        start = vi.fn();
+        abort = abort;
+      },
+    );
+
+    const search = renderSearch();
+    const mic = await screen.findByLabelText("search.voiceSearchAriaLabel");
+    search.type("Köln");
+    search.submit();
+    await waitFor(() => expect(lookup).toHaveBeenCalled());
+    fireEvent.click(mic);
+    expect(mic).toHaveAttribute("aria-pressed", "true");
+    pending.resolve();
+    await screen.findByRole("option", { name: /Nordrhein-Westfalen/ });
+    expect(outcome().place).toBeNull();
+    expect(abort).not.toHaveBeenCalled();
+    expect(mic).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it.each(["type", "stop then type", "escape", "submit"])(
+    "keeps a late voice result from taking over after %s",
+    async (action) => {
+      answerWith({});
+      const abort = vi.fn();
+      let recognition: Recognition;
+      class Recognition {
+        onresult: ((event: unknown) => void) | null = null;
+        stop = vi.fn();
+        abort = abort;
+        start() {
+          recognition = this;
+        }
+      }
+      vi.stubGlobal("SpeechRecognition", Recognition);
+      const dictate = (transcript: string, isFinal: boolean) =>
+        act(() =>
+          recognition.onresult?.({ resultIndex: 0, results: [{ 0: { transcript }, isFinal }] }),
+        );
+      const search = renderSearch();
+      const mic = await screen.findByLabelText("search.voiceSearchAriaLabel");
+      fireEvent.click(mic);
+      dictate("Ber", false);
+      expect(outcome().query).toBe("Ber");
+      if (action === "stop then type") fireEvent.click(mic);
+      if (action === "escape") fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+      else if (action === "submit") search.submit();
+      else search.type("Bonn");
+      dictate("Berlin", true);
+      expect(outcome().query).toBe(action === "escape" || action === "submit" ? "Ber" : "Bonn");
+      expect(mic).toHaveAttribute("aria-pressed", "false");
+      expect(abort).toHaveBeenCalledOnce();
+    },
+  );
 
   it("searches the category at the place on Enter, even before the place is found", async () => {
     answerWith({ [`${SUGGEST}?q=Köln`]: suggestions(KOELN) });

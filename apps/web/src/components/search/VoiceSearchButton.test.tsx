@@ -1,9 +1,10 @@
 import type { NativeToWebMessage } from "@openmapx/core/navigation";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { BROWSER_RUNTIME, type MobileRuntime } from "@/lib/mobile/MobileRuntimeProvider";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 import { act, fireEvent, render, screen, waitFor } from "@/test";
-import { VoiceSearchButton } from "./VoiceSearchButton";
+import { VoiceSearchButton, type VoiceSearchHandle } from "./VoiceSearchButton";
 
 const runtime = vi.hoisted(() => ({ current: null as MobileRuntime | null }));
 vi.mock("@/lib/mobile/MobileRuntimeProvider", async (original) => {
@@ -161,8 +162,9 @@ describe("VoiceSearchButton", () => {
     }
   });
 
-  it("does not start recognition if voice search is cancelled while getUserMedia is pending", async () => {
+  it.each(["stop", "edit"])("ignores permission granted after %s", async (action) => {
     const recRef = installFakeRecognition();
+    const ref = createRef<VoiceSearchHandle>();
     let resolveMic: (stream: { getTracks: () => { stop: () => void }[] }) => void = () => {};
     const getUserMedia = vi.fn().mockReturnValue(
       new Promise<{ getTracks: () => { stop: () => void }[] }>((resolve) => {
@@ -171,11 +173,12 @@ describe("VoiceSearchButton", () => {
     );
     setMediaDevices(getUserMedia);
     try {
-      render(<VoiceSearchButton onResult={vi.fn()} />);
+      render(<VoiceSearchButton ref={ref} onResult={vi.fn()} />);
       const micButton = await screen.findByLabelText("search.voiceSearchAriaLabel");
       fireEvent.click(micButton); // start — getUserMedia now pending
       await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
-      fireEvent.click(micButton); // cancel while the preflight is still pending
+      if (action === "stop") fireEvent.click(micButton);
+      else act(() => ref.current?.cancel());
       // The preflight resolves late; it must be ignored.
       await act(async () => {
         resolveMic({ getTracks: () => [{ stop: () => {} }] });
@@ -341,6 +344,26 @@ describe("VoiceSearchButton inside the installed shell", () => {
       }
     },
   );
+
+  it("revokes native results when an edit follows Stop", async () => {
+    const h = nativeRuntime();
+    const onResult = vi.fn();
+    const ref = createRef<VoiceSearchHandle>();
+    try {
+      render(<VoiceSearchButton ref={ref} onResult={onResult} />);
+      const button = await screen.findByLabelText("search.voiceSearchAriaLabel");
+      fireEvent.click(button);
+      fireEvent.click(button);
+      act(() => ref.current?.cancel());
+      act(() => h.emit("final", "Berlin"));
+      expect(onResult).not.toHaveBeenCalled();
+      expect(h.send.mock.calls.at(-1)?.[0]).toBe("voice.cancel");
+      expect(h.listeners.size).toBe(0);
+    } finally {
+      runtime.current = null;
+      delete (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL];
+    }
+  });
 
   it("uses native interim/final results, stop preserves final, unmount cancels without browser capture", async () => {
     const rec = installFakeRecognition();
