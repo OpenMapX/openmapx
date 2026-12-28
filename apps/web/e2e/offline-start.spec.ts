@@ -35,8 +35,8 @@ function archiveOf(tile: Uint8Array): Buffer {
   return Buffer.concat([header, Buffer.from(root), metadata, tile]);
 }
 
-/** Leaves the browser with a downloaded area, as a finished download does. */
-async function storeArea(page: Page): Promise<void> {
+/** A downloaded area as the app records it, and its archive. */
+async function downloadedArea(page: Page) {
   const tile = await page.request.get(`/tiles/data/openmapx/${ZOOM}/550/335.pbf`);
   const archive = archiveOf(await tile.body());
   const sha256 = createHash("sha256").update(archive).digest("hex");
@@ -45,8 +45,6 @@ async function storeArea(page: Page): Promise<void> {
     id: PACKAGE_ID,
     name: "Fixture area",
     status: "ready",
-    recordVersion: 1,
-    byteStore: "indexeddb",
     bytesReceived: archive.length,
     bytesTotal: archive.length,
     verifiedPrefixBytes: archive.length,
@@ -79,6 +77,13 @@ async function storeArea(page: Page): Promise<void> {
       attribution: ["© OpenStreetMap contributors"],
     },
   };
+  return { record, archive: archive.toString("base64") };
+}
+
+type DownloadedArea = Awaited<ReturnType<typeof downloadedArea>>;
+
+/** Leaves the browser with a downloaded area, as a finished download does. */
+async function storeArea(page: Page, { record, archive }: DownloadedArea): Promise<void> {
   await page.evaluate(
     async ({ record, archive }) => {
       const glyphs = await caches.open("openmapx:offline-package-glyphs-fixture");
@@ -92,13 +97,79 @@ async function storeArea(page: Page): Promise<void> {
         const change = database.transaction(["packages", "archives"], "readwrite");
         const blob = new Blob([Uint8Array.from(atob(archive), (byte) => byte.charCodeAt(0))]);
         change.objectStore("archives").put({ key: `${record.id}:ready`, blob });
-        change.objectStore("packages").put(record);
+        change.objectStore("packages").put({ ...record, recordVersion: 1, byteStore: "indexeddb" });
         change.oncomplete = () => resolve();
         change.onerror = () => reject(change.error);
       });
     },
-    { record, archive: archive.toString("base64") },
+    { record, archive },
   );
+}
+
+/** Stands in for the native half of the Android app, which keeps the downloaded area itself. */
+function answerAsAndroidApp({ record, archive }: DownloadedArea): void {
+  const nonce = "fixture";
+  const bytes = atob(archive);
+  const entry = { record, readyBytes: bytes.length, partialBytes: null };
+  const answers: Record<string, (request: never) => [type: string, payload: object]> = {
+    "web.hello": ({ maxProtocolVersion }: { maxProtocolVersion: number }) => [
+      "native.hello",
+      {
+        shellVersion: "1.0.0",
+        shellBuild: "1",
+        selectedProtocolVersion: maxProtocolVersion,
+        minProtocolVersion: maxProtocolVersion,
+        maxProtocolVersion,
+        platform: "android",
+        capabilities: {
+          groundNavigation: true,
+          transitNavigation: true,
+          backgroundLocation: true,
+          localNotifications: true,
+          speech: true,
+          nativeArchiveStore: true,
+        },
+        permission: "denied",
+        locationDriver: "native",
+        activeSession: null,
+      },
+    ],
+    "archive.list": () => ["archive.listed", { records: [entry] }],
+    "archive.get": () => ["archive.record", entry],
+    "archive.verify": () => ["archive.verified", { ok: true, byteLength: bytes.length }],
+    "archive.stat": () => ["archive.status", { exists: true, byteLength: bytes.length }],
+    "archive.read": ({ offset, length }: { offset: number; length: number }) => {
+      const part = bytes.slice(offset, offset + length);
+      const eof = offset + length >= bytes.length;
+      return ["archive.chunk", { offset, data: btoa(part), byteLength: part.length, eof }];
+    },
+    // A complete download whose glyph ranges are empty, so the map draws no labels.
+    "archive.glyph-read": ({ offset }: { offset: number }) => [
+      "archive.glyph-chunk",
+      { exists: true, offset, data: "", byteLength: 0, totalBytes: 0, eof: true },
+    ],
+  };
+  Object.assign(window, {
+    __OPENMAPX_MOBILE_CHANNEL__: { nonce },
+    ReactNativeWebView: {
+      postMessage(message: string) {
+        const { type, messageId, payload, protocolVersion } = JSON.parse(message);
+        const [replyType, reply] = answers[type]?.(payload as never) ?? [
+          "native.error",
+          { code: "unavailable" },
+        ];
+        const detail = {
+          protocolVersion,
+          type: replyType,
+          messageId: crypto.randomUUID(),
+          channelNonce: nonce,
+          sentAtMs: Date.now(),
+          payload: { ...reply, forMessageId: messageId },
+        };
+        setTimeout(() => window.dispatchEvent(new CustomEvent("openmapx:native", { detail })));
+      },
+    },
+  });
 }
 
 test.use({ baseURL: "http://127.0.0.1:4313", serviceWorkers: "allow" });
@@ -113,7 +184,7 @@ test("a browser with a downloaded area opens its map without a connection", asyn
 
   await page.goto("/");
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
-  await storeArea(page);
+  await storeArea(page, await downloadedArea(page));
   await page.goto("/settings/offline");
   await expect(page.getByText("OpenMapX opens in this browser without a connection.")).toBeVisible({
     timeout: 60_000,
@@ -126,5 +197,24 @@ test("a browser with a downloaded area opens its map without a connection", asyn
 
   await page.goto("/settings/offline");
   await page.getByRole("link", { name: "Open the map" }).click();
+  await expectMapShare(page, COLORS.lightWater, 0.4);
+});
+
+test("the Android app opens the same map without a connection", async ({
+  context,
+  errors,
+  page,
+}) => {
+  errors.allowed.push(/^console\.error/);
+
+  await page.addInitScript(answerAsAndroidApp, await downloadedArea(page));
+  await page.goto("/settings/offline");
+  await expect(
+    page.getByText("When you open the app without a connection, you can also search your areas."),
+  ).toBeVisible({ timeout: 60_000 });
+
+  await context.setOffline(true);
+  await page.goto("/");
+  await expect(page.getByPlaceholder("Search OpenMapX")).toBeVisible();
   await expectMapShare(page, COLORS.lightWater, 0.4);
 });

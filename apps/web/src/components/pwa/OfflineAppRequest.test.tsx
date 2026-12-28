@@ -109,8 +109,16 @@ it("gives the copy up only when the only area is gone, not while its archive can
   expect(postMessage.mock.lastCall?.[0]).toMatchObject({ keep: false });
 });
 
-it("asks for nothing in the phone app, which has a map of its own", async () => {
+it("says in the phone app what the copy adds to its built-in map", async () => {
   shell.installed = true;
   await open();
-  expect(postMessage).not.toHaveBeenCalled();
+  expect(screen.getByRole("status")).toHaveTextContent(en.settings.offlineAppSavingInPhoneApp);
+  answer(true);
+  await screen.findByText(en.settings.offlineAppSavedInPhoneApp);
+});
+
+it("does nothing where no service worker can keep a copy, as in the iPhone app", async () => {
+  Reflect.deleteProperty(navigator, "serviceWorker");
+  await open();
+  expect(areas.list).not.toHaveBeenCalled();
 });
