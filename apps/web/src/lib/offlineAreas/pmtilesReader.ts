@@ -337,16 +337,6 @@ export class LocalPmtilesReader {
     return await this.headerPromise;
   }
 
-  /** After a tile fails, check whether storage can still serve the archive. */
-  async canReadHeader(): Promise<boolean> {
-    try {
-      await readExact(this.file, 0, HEADER_LENGTH);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   async metadata(): Promise<Record<string, unknown>> {
     const header = await this.header();
     const bytes = await decodeInternal(
@@ -509,6 +499,16 @@ export class LocalPmtilesReader {
     }
     if (!entry || entry.runLength === 0) return undefined;
     return await this.tilePayload(header, entry);
+  }
+
+  /** After a tile fails, check whether storage can still serve the archive. */
+  async canReadHeader(): Promise<boolean> {
+    try {
+      await readExact(this.file, 0, HEADER_LENGTH);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
