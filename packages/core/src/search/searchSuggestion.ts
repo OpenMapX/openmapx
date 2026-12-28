@@ -960,13 +960,26 @@ export function tripReachPrepared(
 }
 
 /**
- * Whether two rows are one destination to go to, whatever each is called: a
- * square and its station, the Louvre museum and palace, a gate and the stop
- * named after it all lie within a short walk of each other.
+ * A square and its station, the Louvre museum and palace, a gate and the stop
+ * named after it can count as one destination within a short walk.
  */
 export function isSameDestination(a: AutocompleteResult, b: AutocompleteResult): boolean {
   if (!a.coordinates || !b.coordinates) return false;
-  return haversineDistance(a.coordinates, b.coordinates) < SAME_PLACE_MAX_METERS;
+  const nearby = haversineDistance(a.coordinates, b.coordinates) < SAME_PLACE_MAX_METERS;
+  // Two branches of a business can share a name even across the street.
+  // Only count them as one if the suggestions would also merge.
+  if (
+    nearby &&
+    a.type === "poi" &&
+    b.type === "poi" &&
+    transitKind(a) !== "transit" &&
+    transitKind(b) !== "transit" &&
+    matchKey(a.label) === matchKey(b.label) &&
+    needsEntityEvidence(a, b)
+  ) {
+    return sameSuggestion(a, b);
+  }
+  return nearby;
 }
 
 /**
