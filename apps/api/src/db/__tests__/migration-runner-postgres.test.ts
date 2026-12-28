@@ -222,6 +222,14 @@ integration("startup migration runner", () => {
       await run.cancel();
       expect(await outcome).toBe("failed");
       expect(Date.now() - cancelledAt).toBeLessThan(10_000);
+      expect(log.lines.at(-1)).toEqual({
+        level: "warn",
+        fields: {
+          migrations: expect.arrayContaining([SLOW_MIGRATION]),
+          statement: "SELECT pg_sleep(120);",
+        },
+        message: "The database migration ended at this statement",
+      });
 
       const sessions = await control`
         SELECT 1 FROM pg_stat_activity WHERE application_name = 'migration-runner-test'

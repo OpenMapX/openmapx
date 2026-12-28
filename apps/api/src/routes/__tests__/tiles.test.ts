@@ -315,3 +315,18 @@ describe("cycling tile relay boundaries", () => {
     expect(res.statusCode).toBe(502);
   });
 });
+
+it("does not log which tile failed, as that is the area someone looked at", async () => {
+  vi.stubEnv("THUNDERFOREST_API_KEY", "fixture-key");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("fixture outage")));
+  const warn = vi.spyOn(app.log, "warn");
+
+  await app.inject({ method: "GET", url: "/tiles/cyclosm/3/4/2.png" });
+  await app.inject({ method: "GET", url: "/tiles/cycling-routes/3/4/2.png" });
+
+  expect(warn.mock.calls.map(([fields]) => Object.keys(fields as object))).toEqual([
+    ["err"],
+    ["err"],
+    ["err"],
+  ]);
+});

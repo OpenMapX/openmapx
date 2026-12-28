@@ -59,7 +59,8 @@ export async function persistAppLogBatch(
       level: entry.level,
       source: entry.source,
       message: entry.message,
-      metadata: entry.metadata ?? null,
+      // Drizzle cannot take the sanitizer's objects, which have no prototype.
+      metadata: entry.metadata ? { ...entry.metadata } : null,
     })),
   );
 }
@@ -73,6 +74,16 @@ function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
     time: Number.isFinite(entry.time) ? entry.time : Date.now(),
     ...(entry.metadata === undefined ? {} : { metadata: sanitizeLogMetadata(entry.metadata) }),
   };
+}
+
+/**
+ * Whether the server refused a value (SQLSTATE class 22 or 23), so it stored
+ * none of the statement's rows. After other failures, such as a lost
+ * connection, it may have stored them.
+ */
+function isRefusedValue(error: unknown): boolean {
+  const { code } = ((error as Error | null)?.cause ?? error ?? {}) as { code?: unknown };
+  return typeof code === "string" && /^2[23][0-9A-Z]{3}$/.test(code);
 }
 
 export class AppLogger {
@@ -179,14 +190,18 @@ export class AppLogger {
     }
   }
 
-  private async persistBatch(entries: AppLogEntry[]) {
+  private async persistBatch(entries: AppLogEntry[]): Promise<void> {
     if (!this.persistBatchAdapter || entries.length === 0) return;
     try {
       // Re-sanitize at the adapter boundary so later buffer readers cannot
       // mutate a retained entry into a persistence bypass.
       await this.persistBatchAdapter(entries.map(sanitizeEntry));
-    } catch {
-      // silently fail — DB may not be available during startup
+    } catch (error) {
+      // Other failures are ignored — DB may not be available during startup
+      if (entries.length === 1 || !isRefusedValue(error)) return;
+      const middle = entries.length >> 1;
+      await this.persistBatch(entries.slice(0, middle));
+      await this.persistBatch(entries.slice(middle));
     }
   }
 
