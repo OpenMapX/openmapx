@@ -13,8 +13,8 @@ import {
   rankPoiResults,
 } from "@openmapx/core";
 import { LOCAL_SCRIPT_NAME_KEY, resolveLabelName } from "../labelNames";
-import { type OfflineNameIndex, tilesOf } from "./nameIndex";
-import { readTilePois, type TileKind } from "./tileNames";
+import { type OfflineNameIndex, tileAt, tilesOf } from "./nameIndex";
+import { readTilePois, type TileAddress, type TileKind, type TilePoi } from "./tileNames";
 
 /** How far around the middle of the visible map places are looked for. */
 const REACH_M = 8_000;
@@ -123,6 +123,8 @@ const closestTo = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox
 const isInside = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox) =>
   lng >= west && lng <= east && lat >= south && lat <= north;
 
+const tileKey = ({ x, y }: TileAddress) => `${x}/${y}`;
+
 /** The places of a category that the downloaded maps show in `bbox`, ranked as the server does. */
 export async function findCategoryPlaces(
   index: OfflineNameIndex,
@@ -151,75 +153,92 @@ export async function findCategoryPlaces(
   const view = shifted(bbox, middle[0] - lng);
   const around = bboxAroundPoint(middle, REACH_M);
   const isNear = (position: LngLat) => haversineDistance(position, middle) <= REACH_M;
-  let clipped = false;
+  const clippedAreas = new Set<string>();
   const wanted = (await index.areas()).flatMap((area) => {
     // Across 180 degrees the view goes on where the longitudes of the areas start again.
     const parts = [0, 360, -360].flatMap((degrees) => {
       const visible = intersection(view, shifted(area.bbox, degrees));
       if (!visible) return [];
-      clipped ||= !cornersOf(visible).every(isNear);
+      if (!cornersOf(visible).every(isNear)) clippedAreas.add(area.packageId);
       const searched = intersection(visible, around);
       return searched && isNear(closestTo(middle, searched)) ? [shifted(searched, -degrees)] : [];
     });
     return parts.length ? [{ ...area, parts }] : [];
   });
-  const readers = new Map<string, Awaited<ReturnType<typeof index.tileReader>>>();
-  for (const { packageId } of wanted) {
-    signal?.throwIfAborted();
-    await index.tileReader(packageId).then(
-      (reader) => readers.set(packageId, reader),
-      () => {},
-    );
-  }
-  const readable = [...readers.keys()];
-  let failed = wanted.length - readable.length;
+  // Keep only nearby matches until we know which overlapping tiles were readable.
+  const scanned = [];
   for (const { packageId, parts, contributors, nameZoom } of wanted) {
-    const reader = readers.get(packageId);
+    signal?.throwIfAborted();
+    const reader = await index.tileReader(packageId).catch(() => undefined);
     if (!reader) continue;
-    try {
-      for (const tile of parts.flatMap((part) => tilesOf(part, nameZoom))) {
+    const matches: TilePoi[] = [];
+    const failed = new Set<string>();
+    let readAny = false;
+    for (const tile of parts.flatMap((part) => tilesOf(part, nameZoom))) {
+      signal?.throwIfAborted();
+      let pois: TilePoi[];
+      try {
         const bytes = await reader.tile(tile.z, tile.x, tile.y);
         signal?.throwIfAborted();
-        if (!bytes) continue;
-        for (const { id, kind, coordinates, names } of readTilePois(bytes, tile, isWanted)) {
-          if (places.has(id) || !isNear(coordinates)) continue;
-          if (!parts.some((part) => isInside(coordinates, part))) continue;
-          // Where areas overlap, the others can have an older state of the place.
-          if (index.areaShownAt(coordinates, readable) !== packageId) continue;
-          const label = kindLabel(kind);
-          const own =
-            resolveLabelName(names, locale) ??
-            names[LOCAL_SCRIPT_NAME_KEY] ??
-            Object.values(names)[0];
-          const name = own ?? (canBeUnnamed(kind) ? label : undefined);
-          if (!name || (isTransit && !isNewStop(`${label}/${name}`, coordinates))) continue;
-          places.set(id, {
-            id,
-            name,
-            coordinates,
-            category: kind.class === "place_of_worship" ? kind.class : kind.subclass,
-            categoryLabel: label,
-            contributors,
-          });
-        }
+        pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
+      } catch {
+        signal?.throwIfAborted();
+        failed.add(tileKey(tile));
+        continue;
       }
-    } catch {
-      signal?.throwIfAborted();
-      failed++;
+      readAny = true;
+      for (const poi of pois) {
+        if (isNear(poi.coordinates) && parts.some((part) => isInside(poi.coordinates, part)))
+          matches.push(poi);
+      }
+    }
+    if (readAny) scanned.push({ packageId, contributors, nameZoom, failed, matches });
+  }
+
+  // A download can disappear in another tab while the tiles are being read.
+  const stored = new Set(await index.packageIds());
+  signal?.throwIfAborted();
+  const clipped = [...clippedAreas].some((id) => stored.has(id));
+  const count = wanted.filter(({ packageId }) => stored.has(packageId)).length;
+  const available = scanned.filter(({ packageId }) => stored.has(packageId));
+  const readable = available.map(({ packageId }) => packageId);
+  const damaged = available.some(({ failed }) => failed.size);
+  // Only a failed tile permits a fallback. An empty tile can mean a place closed.
+  const readableAt = (coordinates: LngLat) => {
+    if (!damaged) return readable;
+    return available
+      .filter(
+        ({ failed, nameZoom }) =>
+          !failed.size || !failed.has(tileKey(tileAt(coordinates, nameZoom))),
+      )
+      .map(({ packageId }) => packageId);
+  };
+  for (const { packageId, contributors, matches } of available) {
+    for (const { id, kind, coordinates, names } of matches) {
+      if (places.has(id)) continue;
+      if (index.areaShownAt(coordinates, readableAt(coordinates)) !== packageId) continue;
+      const label = kindLabel(kind);
+      const own =
+        resolveLabelName(names, locale) ?? names[LOCAL_SCRIPT_NAME_KEY] ?? Object.values(names)[0];
+      const name = own ?? (canBeUnnamed(kind) ? label : undefined);
+      if (!name || (isTransit && !isNewStop(`${label}/${name}`, coordinates))) continue;
+      places.set(id, {
+        id,
+        name,
+        coordinates,
+        category: kind.class === "place_of_worship" ? kind.class : kind.subclass,
+        categoryLabel: label,
+        contributors,
+      });
     }
   }
+  const complete = !damaged && available.length === count;
   const { results, total, truncated } = rankPoiResults([...places.values()], view);
   return {
     places: results,
-    total: clipped || failed ? undefined : total,
+    total: clipped || !complete ? undefined : total,
     truncated,
     clipped,
-    areas: !wanted.length
-      ? "none"
-      : !failed
-        ? "all"
-        : failed < wanted.length || places.size
-          ? "some"
-          : "unreadable",
+    areas: !count ? "none" : complete ? "all" : available.length ? "some" : "unreadable",
   };
 }
