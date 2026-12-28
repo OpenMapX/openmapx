@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   cosineSimilarity,
   type EmbeddingCache,
+  type EmbeddingCacheEntry,
   embed,
   embedUncached,
   ensureEmbeddingModel,
@@ -22,12 +23,12 @@ function deferredVoid() {
 class MemoryCache implements EmbeddingCache {
   private store = new Map<string, number[]>();
 
-  async get(hash: string): Promise<number[] | null> {
-    return this.store.get(hash) ?? null;
+  async getMany(): Promise<Map<string, number[]>> {
+    return this.store;
   }
 
-  async set(hash: string, _model: string, embedding: number[]): Promise<void> {
-    this.store.set(hash, embedding);
+  async setMany(entries: EmbeddingCacheEntry[]): Promise<void> {
+    for (const { hash, embedding } of entries) this.store.set(hash, embedding);
   }
 }
 
@@ -320,6 +321,72 @@ describe("SqlEmbeddingCache bulk operations", () => {
     expect(fake.calls.filter((c) => c.kind === "insert")).toHaveLength(0);
   });
 
+  it("keeps finished vectors when a request fails, so a retry requests only the missing ones", async () => {
+    const fake = createFakeEmbeddingSql();
+    const cache = new SqlEmbeddingCache(fake.sql);
+    let failing = true;
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const { prompt } = JSON.parse(String(init?.body)) as { prompt: string };
+      if (failing && prompt === "place1200") return new Response(null, { status: 503 });
+      return new Response(JSON.stringify({ embedding: [Number(prompt.slice(5))] }));
+    });
+    const texts = Array.from({ length: 1_500 }, (_, i) => `place${i}`);
+
+    await expect(embed(texts, { fetchImpl, cache })).rejects.toThrow("503");
+    const stored = fake.store.size;
+    expect(stored).toBeGreaterThanOrEqual(1_190);
+    expect(fake.calls.filter((c) => c.kind === "insert")[0]?.rowCount).toBe(1_000);
+
+    failing = false;
+    fetchImpl.mockClear();
+    expect(await embed(texts, { fetchImpl, cache })).toEqual(texts.map((_, i) => [i]));
+    expect(fetchImpl).toHaveBeenCalledTimes(1_500 - stored);
+  });
+
+  it("waits for a block that is still being written before it reports a failed request", async () => {
+    const firstBlock = deferredVoid();
+    const setMany = vi.fn(async (entries: unknown[]) => {
+      if (entries.length === 1_000) await firstBlock.promise;
+    });
+    const cache = { getMany: async () => new Map(), setMany };
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const { prompt } = JSON.parse(String(init?.body)) as { prompt: string };
+      if (prompt === "place1200") return new Response(null, { status: 503 });
+      return new Response(JSON.stringify({ embedding: [1] }));
+    });
+    const reported = vi.fn();
+    const work = embed(
+      Array.from({ length: 1_500 }, (_, i) => `place${i}`),
+      { fetchImpl, cache },
+    ).catch(reported);
+
+    await vi.waitFor(() => expect(setMany).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(reported).not.toHaveBeenCalled();
+
+    firstBlock.resolve();
+    await work;
+    expect(reported).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("503") }),
+    );
+  });
+
+  it("reports the failed request even when storing the finished vectors fails too", async () => {
+    const setMany = vi.fn(() => {
+      throw new Error("insert dropped");
+    });
+    const cache = { getMany: async () => new Map(), setMany };
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const { prompt } = JSON.parse(String(init?.body)) as { prompt: string };
+      if (prompt === "ok") return new Response(JSON.stringify({ embedding: [1] }));
+      await new Promise((resolve) => setImmediate(resolve));
+      return new Response(null, { status: 503 });
+    });
+
+    await expect(embed(["ok", "bad"], { fetchImpl, cache })).rejects.toThrow("503");
+    expect(setMany).toHaveBeenCalledWith([expect.objectContaining({ embedding: [1] })]);
+  });
+
   it("handles partial cache hits with bulk reads and inserts only misses in input order", async () => {
     const fake = createFakeEmbeddingSql();
     const cache = new SqlEmbeddingCache(fake.sql);
@@ -349,26 +416,6 @@ describe("SqlEmbeddingCache bulk operations", () => {
     expect(fake.calls.filter((c) => c.kind === "insert")).toEqual([
       { kind: "insert", rowCount: 2 },
     ]);
-  });
-
-  it("falls back cleanly to single-item get/set when cache does not implement bulk methods", async () => {
-    const store = new Map<string, number[]>();
-    const get = vi.fn(async (hash: string) => store.get(hash) ?? null);
-    const set = vi.fn(async (hash: string, _model: string, vec: number[]) => {
-      store.set(hash, vec);
-    });
-    const legacyCache: EmbeddingCache = { get, set };
-    const fetchImpl = makeFetchImpl([1, 2, 3]);
-
-    const first = await embed(["one", "two", "one"], { fetchImpl, cache: legacyCache });
-    expect(first).toEqual([
-      [1, 2, 3],
-      [1, 2, 3],
-      [1, 2, 3],
-    ]);
-    expect(get).toHaveBeenCalledTimes(2);
-    expect(set).toHaveBeenCalledTimes(2);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it("surfaces dropped DB errors on setup, bulk read, and bulk write and recovers on retry", async () => {
