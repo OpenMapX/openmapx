@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
+import { sharedLinkSchema } from "./sharedLink";
 
 /**
  * What a trip session tells the page about itself: a full snapshot that a
@@ -90,16 +91,6 @@ const offerSchema = z.object({
   route: recordSchema,
   savedSeconds: z.number().finite().nonnegative(),
 });
-
-/** The link of a shared trip, and whose it is. The key that writes its progress stays with the session. */
-const sharedLinkSchema = z.object({
-  token: boundedId,
-  ownerId: boundedId,
-  /** The people with the link hear nothing more until the app or the server is updated. */
-  updateRequired: z.literal(true).optional(),
-});
-
-export type SharedLink = z.infer<typeof sharedLinkSchema>;
 
 const groundProgressFields = {
   kind: z.literal("ground"),

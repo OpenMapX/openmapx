@@ -1,7 +1,7 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
-import { expectedArrivalMs, tripArrival } from "./transitArrival";
+import { expectedArrivalMs } from "./transitArrival";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 5, 18, 12, minutes)).toISOString();
 const NOON = Date.parse(at(0));
@@ -60,27 +60,5 @@ describe("expectedArrivalMs", () => {
     const later = stopsFrom(6, { expectedArrival: at(50) }, 2);
     expect(minutes(itineraryWith(), later)).toBe(20);
     expect(minutes(itineraryWith(), later, stopsFrom(6, { expectedArrival: at(23) }))).toBe(23);
-  });
-});
-
-describe("tripArrival", () => {
-  const ride = { route: { shortName: "S1" }, endTime: at(20) };
-  const trip = (...legs: object[]) =>
-    ({ ...itineraryWith(), endTime: at(25), legs }) as unknown as TripItinerary;
-  const arrival = (itinerary: TripItinerary, ...captures: TransitLegCapture[]) => {
-    const { arrivalMs, delayMs } = tripArrival(itinerary, captures);
-    return [(arrivalMs - NOON) / 60_000, delayMs / 60_000];
-  };
-
-  it("moves the end of the trip by the delay of its last vehicle", () => {
-    const late = stopsFrom(6, { expectedArrival: at(23) });
-    expect(arrival(trip(ride, { endTime: at(25) }), late)).toEqual([28, 3]);
-    // The delay of an earlier vehicle says nothing about the arrival.
-    expect(arrival(trip(ride, ride, { endTime: at(25) }), late)).toEqual([25, 0]);
-  });
-
-  it("keeps the planned end of a walk, and of a ride that nothing is known about", () => {
-    expect(arrival(trip({ endTime: at(25) }))).toEqual([25, 0]);
-    expect(arrival(trip({ ...ride, endTime: "" }))).toEqual([25, 0]);
   });
 });

@@ -186,16 +186,14 @@ function worthKeeping(session: MobileNavigationSession): boolean {
   return parkingLeg === true && journey !== undefined;
 }
 
-/**
- * Whether the trip follows something else since, has come to another part of the
- * way, or has told the people who follow it something. A kept trip that is behind
- * what they were told, or whose share has ended since, could tell them nothing.
- */
+/** Whether the trip follows something else since, or has come to another part of the way. */
 function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession): boolean {
+  // A kept trip that is behind what the people who follow it were told, or whose
+  // share has ended since, could tell them nothing more.
+  if (before.sharing !== now.sharing) return true;
   if (
     before.sessionId !== now.sessionId ||
     before.status !== now.status ||
-    before.sharing !== now.sharing ||
     before.payload.startPackage !== now.payload.startPackage
   )
     return true;

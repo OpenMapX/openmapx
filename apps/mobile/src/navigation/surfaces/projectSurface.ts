@@ -54,9 +54,8 @@ export function projectSurface(
     const seconds = finite(progress.durationRemaining);
     detail = [
       compactText === title ? "" : compactText,
-      ...(shareUpdate
-        ? [shareUpdate]
-        : [remaining, seconds === null ? "" : `${Math.ceil(seconds / 60)} ${copy.minutes}`]),
+      remaining,
+      seconds === null ? "" : `${Math.ceil(seconds / 60)} ${copy.minutes}`,
     ]
       .filter(Boolean)
       .join(", ");
@@ -78,6 +77,8 @@ export function projectSurface(
       instruction = copy.gps;
       detail = "";
       compactText = copy.gpsCompact;
+    } else if (shareUpdate) {
+      detail = [compactText === title ? "" : compactText, shareUpdate].filter(Boolean).join(", ");
     }
   } else {
     const tick = s.payload.tickState;
