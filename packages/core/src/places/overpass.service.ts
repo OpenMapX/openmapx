@@ -10,6 +10,7 @@ import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
 import { addressComponentsFromOsmTags } from "./addressEvidence";
 import { contactsFromOsmTags } from "./contacts";
+import { anySpelling } from "./nameSpellings";
 import { CATEGORY_FILTERS, type CategoryFilter, type OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
@@ -474,16 +475,21 @@ export function escapeOverpassRegex(value: string): string {
 export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const escaped = escapeOverpassRegex(query.trim());
-  const lines = TEXT_SEARCH_KEYS.map(
-    (key) => `nwr["name"~"${escaped}",i]["${key}"](${bboxStr});`,
-  ).join("\n  ");
-  return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  const search = (name: string) => {
+    const lines = TEXT_SEARCH_KEYS.map(
+      (key) => `nwr["name"~"${name}",i]["${key}"](${bboxStr});`,
+    ).join("\n  ");
+    return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  };
+  const literal = escapeOverpassRegex(query.trim());
+  const anySpelled = search(anySpelling(literal));
+  // The other spellings multiply the length, so a very long name is looked up as typed.
+  return anySpelled.length > OVERPASS_QUERY_MAX_LENGTH ? search(literal) : anySpelled;
 }
 
 /**
  * Free-text POI search: matches OSM features whose `name` contains `query`
- * (case-insensitive) within the bbox, scoped to {@link TEXT_SEARCH_KEYS}.
+ * (regardless of case and accents) within the bbox, scoped to {@link TEXT_SEARCH_KEYS}.
  * Returns the same rich shape as {@link searchByCategory} so the results panel
  * and facet filters work identically for text and category searches.
  */
