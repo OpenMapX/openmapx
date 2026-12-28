@@ -40,8 +40,10 @@ const subject = { lat: 50, lng: 6, name: "Cafe" };
 const currentUser = { id: "owner", authorityId: "session", nickname: "  Alex Sample  " };
 const photo = "https://files.mangrove.reviews/new";
 const oldPhoto = "https://files.mangrove.reviews/old";
+/** The review that the dialog edits, if any. */
+let original: Review | undefined;
 
-async function openComposer(onClose = vi.fn(), initial?: Review) {
+async function openComposer(onClose = vi.fn()) {
   const keys = await generateKeypair();
   const pem = await publicKeyToPem(keys.publicKey);
   const { publicJwk, privateJwk } = await keypairToJwk(keys);
@@ -83,19 +85,13 @@ async function openComposer(onClose = vi.fn(), initial?: Review) {
         currentUser={currentUser}
         signerStorageKeys={MANGROVE_SIGNER_STORAGE_KEYS}
       >
-        <WriteReviewDialog open onClose={onClose} subject={subject} initial={initial} />
+        <WriteReviewDialog open onClose={onClose} subject={subject} initial={original} />
       </MangroveProvider>
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/public display name/i)).toHaveTextContent("Alex Sample");
   expect(screen.getByText(/public display name/i)).toHaveTextContent(/full public key/i);
   return { uploads, reviews };
-}
-
-async function publish() {
-  for (const name of [/Terms of Service/i, /Privacy Policy/i, /publish.*Alex Sample/i])
-    await userEvent.click(screen.getByRole("checkbox", { name }));
-  await userEvent.click(screen.getByRole("button", { name: /Publish review/i }));
 }
 
 afterEach(() => {
@@ -192,16 +188,27 @@ describe("public review contributions", () => {
   });
 
   describe("an edited review", () => {
-    const rated = (rating: number, stars: number): Review => ({
-      id: "original",
-      source: "mangrove",
-      subject,
-      rating,
-      stars,
-      opinion: "Good",
-      author: { kid: "author" },
-      createdAt: "2026-12-01T00:00:00.000Z",
-      contributors: [],
+    const edit = (rating: number, stars: number) => {
+      original = {
+        id: "original",
+        source: "mangrove",
+        subject,
+        rating,
+        stars,
+        opinion: "Good",
+        author: { kid: "author" },
+        createdAt: "2026-12-01T00:00:00.000Z",
+        contributors: [],
+      };
+      return openComposer();
+    };
+    const publish = async () => {
+      for (const name of [/Terms of Service/i, /Privacy Policy/i, /publish.*Alex Sample/i])
+        await userEvent.click(screen.getByRole("checkbox", { name }));
+      await userEvent.click(screen.getByRole("button", { name: /Publish review/i }));
+    };
+    afterEach(() => {
+      original = undefined;
     });
 
     it.each([
@@ -211,7 +218,7 @@ describe("public review contributions", () => {
       [75, 4],
       [80, 4],
     ])("keeps a published rating of %i when only the text changes", async (rating, stars) => {
-      const { reviews } = await openComposer(undefined, rated(rating, stars));
+      const { reviews } = await edit(rating, stars);
       await userEvent.type(screen.getByRole("textbox"), " coffee");
       await publish();
       await waitFor(() => expect(reviews).toHaveLength(1));
@@ -219,7 +226,7 @@ describe("public review contributions", () => {
     });
 
     it("publishes the stars the author chooses instead", async () => {
-      const { reviews } = await openComposer(undefined, rated(63, 3.52));
+      const { reviews } = await edit(63, 3.52);
       // Without a layout, a pointer would hover over no star at all.
       fireEvent.click(screen.getByRole("radio", { name: "2 Stars" }));
       await publish();
@@ -236,7 +243,7 @@ describe("public review contributions", () => {
         isAffiliated: false,
         license: "CC-BY-4.0",
       });
-      const { reviews } = await openComposer(undefined, rated(63, 3.52));
+      const { reviews } = await edit(63, 3.52);
       expect(screen.getByRole("textbox")).toHaveValue("Good coffee");
       await publish();
       await waitFor(() => expect(reviews).toHaveLength(1));
