@@ -30,7 +30,7 @@ export function canConfirmContinuation(
   },
 ): boolean {
   if (!needsTrainSectionCheck(onward)) return true;
-  if (progress.confidence === "gps") return progress.approachingAlight ?? nearStop;
+  if (progress.confidence === "gps") return progress.approachingAlight || nearStop;
   const arrival = expectedArrivalMs(itinerary, captures, progress.currentLegIndex);
   return arrival !== null && now >= arrival;
 }

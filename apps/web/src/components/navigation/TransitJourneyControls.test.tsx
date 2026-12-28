@@ -277,6 +277,8 @@ it.each([
       deviationMeters: 0,
       arrived: false,
       confidence: "gps",
+      // The final stop can be skipped even while the train calls at the junction.
+      approachingAlight: false,
     };
     showTransitTrip(itinerary, { transitProgress: riding });
     render(controls());
