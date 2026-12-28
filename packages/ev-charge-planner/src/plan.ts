@@ -351,8 +351,8 @@ function dayBefore(day: Day): Day {
  * power, and current (only when the connector states its amperage). The
  * after-midnight part of a window that crosses midnight belongs to the day
  * it started. Energy and duration bounds say where within a session an
- * element applies, not whether it does (see `shareSpan`). Reservation
- * elements never apply to a charging stop.
+ * element applies, not whether it does (see `shareSpan`). Planned stops
+ * have neither a reservation nor a booking.
  */
 export function tariffMatches(
   element: TariffElement,
@@ -360,7 +360,6 @@ export function tariffMatches(
 ): boolean {
   const r = element.restrictions;
   if (!r) return true;
-  if (r.reservation) return false;
   const at = session.arrivalLocal;
   const afterMidnight =
     r.startTime !== undefined &&
@@ -377,8 +376,8 @@ export function tariffMatches(
 
 /**
  * Whether an element can apply to a session at all, whenever it runs: not a
- * reservation, and within its power and current (the current only when the
- * connector states its amperage).
+ * reservation or booking, and within its power and current (the current only
+ * when the connector states its amperage).
  */
 function eligibleFor(
   element: TariffElement,
@@ -386,7 +385,8 @@ function eligibleFor(
 ): boolean {
   const r = element.restrictions;
   if (!r) return true;
-  if (r.reservation || !within(session.powerKw, r.minPowerKw, r.maxPowerKw)) return false;
+  if (r.reservation || r.booking) return false;
+  if (!within(session.powerKw, r.minPowerKw, r.maxPowerKw)) return false;
   const amps = session.connector.maxAmperage;
   return amps === undefined || within(amps, r.minCurrentA, r.maxCurrentA);
 }
