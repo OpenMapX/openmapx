@@ -26,12 +26,13 @@ function normalize(input: string): string {
     .trim();
 }
 
-function tokenizeAliases(aliases: string[] | string | undefined): string[] {
+function normalizeAliases(aliases: string[] | string | undefined): string[] {
   if (!aliases) return [];
   // The schema's translation files store `aliases` as a newline-separated string,
   // not an array — accept both shapes defensively.
   const list = Array.isArray(aliases) ? aliases : aliases.split("\n");
-  return list.flatMap((a) => normalize(a).split(/\s+/)).filter(Boolean);
+  // Whole, not word by word: a "Mountain Hostel" is no hostel.
+  return list.map((alias) => normalize(alias)).filter(Boolean);
 }
 
 function tokenizeTerms(terms: string[] | string | undefined): string[] {
@@ -72,6 +73,16 @@ export function getTranslations(lang: string): Record<string, RawTranslation> {
   }
 }
 
+/**
+ * What fast food of a cuisine serves: "Pizza Fast Food" is "Pizza", and
+ * "Chinesisches Fast Food" is "Chinesisch". The search looks for the dish
+ * wherever it is served, since a pizzeria may be tagged as either kind.
+ */
+export function servedDish(presetId: string, name: string): string | undefined {
+  if (!presetId.startsWith("amenity/fast_food/")) return undefined;
+  return name.replace(/(?:es)? fast food$/iu, "");
+}
+
 function buildLangIndex(
   lang: string,
   enFallback: Record<string, RawTranslation>,
@@ -87,13 +98,15 @@ function buildLangIndex(
     const nameSrc = t.name ?? tEn.name ?? presetId;
     const aliasesSrc = t.aliases ?? tEn.aliases ?? [];
     const termsSrc = t.terms ?? tEn.terms ?? "";
+    const dish = servedDish(presetId, nameSrc);
+    const { cuisine } = raw.tags;
     out.push({
       presetId,
-      displayName: nameSrc,
-      normalizedName: normalize(nameSrc),
-      normalizedAliases: tokenizeAliases(aliasesSrc),
+      displayName: dish ?? nameSrc,
+      normalizedName: normalize(dish ?? nameSrc),
+      normalizedAliases: normalizeAliases(aliasesSrc),
       normalizedTerms: tokenizeTerms(termsSrc),
-      tags: raw.tags,
+      tags: dish && cuisine ? { cuisine } : raw.tags,
       icon: raw.icon,
       matchScore: raw.matchScore ?? 1,
     });
