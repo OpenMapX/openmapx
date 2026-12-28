@@ -15,6 +15,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { LocationCard, LocationCardAction } from "@/components/panels/locationCard";
+import { SAVE_PARKING_NOTICE } from "@/components/panels/parking/saveParkingNotice";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useWalkOffer, type WalkOffer } from "@/lib/navigation/trip/walkOffer";
@@ -59,10 +60,11 @@ function Offer({ offer, onClose }: { offer: WalkOffer; onClose: () => void }) {
 
   const saveParking = async () => {
     setIsSaving(true);
-    const outcome = await saveHere({ source: "arrival" });
+    const outcome = await saveHere({ source: "arrival", mode: offer.mode });
     setIsSaving(false);
     setSaved(outcome === "saved");
-    setToast(tParking(outcome === "saved" ? "savedToast" : "locationUnavailable"));
+    const notice = SAVE_PARKING_NOTICE[outcome];
+    setToast(notice && tParking(notice));
   };
 
   return (

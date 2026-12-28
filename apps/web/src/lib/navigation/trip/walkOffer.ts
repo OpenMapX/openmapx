@@ -23,6 +23,8 @@ export interface WalkOffer {
   from: LngLat;
   to: LngLat;
   journey: JourneyIntent | null;
+  /** How the vehicle that stays behind was driven. */
+  mode: TravelMode;
 }
 
 /** Holds the offer in memory while its card is open, and no longer. */
@@ -53,5 +55,5 @@ export function walkLeft(): WalkOffer | null {
   const meters = haversineDistance(from, to);
   const near = meters >= MIN_WALKING_HANDOFF_METERS && meters <= MAX_WALKING_HANDOFF_METERS;
   // Whoever ends a trip right after its start has not parked.
-  return near && meters < haversineDistance(from, start) ? { from, to, journey } : null;
+  return near && meters < haversineDistance(from, start) ? { from, to, journey, mode } : null;
 }

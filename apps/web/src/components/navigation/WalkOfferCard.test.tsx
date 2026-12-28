@@ -2,6 +2,7 @@ import type { Route } from "@openmapx/core";
 import { useDirectionsStore, useNavigationStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocationCard } from "@/components/panels/locationCard";
+import type { SaveParkingResult } from "@/components/panels/parking/useSaveParking";
 import type { TripChannel } from "@/lib/navigation/trip/tripChannel";
 import { TripCommands } from "@/lib/navigation/trip/tripCommands";
 import { useWalkOffer } from "@/lib/navigation/trip/walkOffer";
@@ -9,7 +10,7 @@ import { act, render, screen, userEvent, waitFor } from "@/test";
 import { showGroundTrip } from "@/test/trips";
 
 const state = vi.hoisted(() => ({
-  saveHere: vi.fn(async () => "saved" as const),
+  saveHere: vi.fn(async (): Promise<SaveParkingResult> => "saved"),
   fetchDirections: vi.fn(),
 }));
 
@@ -61,6 +62,7 @@ const offer = {
     ],
     avoidFerries: true,
   },
+  mode: "motorcycle" as const,
 };
 
 const planTo = (coords: [number, number] | null) =>
@@ -107,17 +109,27 @@ describe("WalkOfferCard", () => {
     const save = await screen.findByRole("button", { name: "Save parking" });
     expect(state.saveHere).not.toHaveBeenCalled();
     let found = () => {};
-    state.saveHere.mockReturnValueOnce(
-      new Promise((resolve) => (found = () => resolve("saved" as const))),
-    );
+    state.saveHere.mockReturnValueOnce(new Promise((resolve) => (found = () => resolve("saved"))));
     await userEvent.click(save);
-    expect(state.saveHere).toHaveBeenCalledExactlyOnceWith({ source: "arrival" });
+    expect(state.saveHere).toHaveBeenCalledExactlyOnceWith({
+      source: "arrival",
+      mode: "motorcycle",
+    });
     // The position can take a while.
     for (const name of ["Save parking", "Start walking"])
       expect(screen.getByRole("button", { name })).toBeDisabled();
     await act(async () => found());
     expect(await screen.findByText("Parking saved")).toBeInTheDocument();
     expect(save).toBeDisabled();
+  });
+
+  it("can save the parking spot after the question for the vehicle was cancelled", async () => {
+    state.saveHere.mockResolvedValueOnce("cancelled");
+    render(<WalkOfferCard />);
+    const save = await screen.findByRole("button", { name: "Save parking" });
+    await userEvent.click(save);
+    expect(save).toBeEnabled();
+    expect(screen.queryByText(/saved|location/i)).toBeNull();
   });
 
   it("still saves the parking spot when no walk can be planned", async () => {

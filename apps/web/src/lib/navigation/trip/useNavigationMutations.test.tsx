@@ -124,9 +124,17 @@ describe("the walk offered when a drive ends short of its destination", () => {
   });
 
   it("leads from the car to the destination of the journey", async () => {
-    const walk = { from: [10, 50.0168], to: [10, 50.02], journey: nearlyThere.journey };
+    const walk = {
+      from: [10, 50.0168],
+      to: [10, 50.02],
+      journey: nearlyThere.journey,
+      mode: "driving",
+    };
     await expect(offerAfterEnding()).resolves.toEqual(walk);
-    await expect(offerAfterEnding({ mode: "motorcycle" })).resolves.toEqual(walk);
+    await expect(offerAfterEnding({ mode: "motorcycle" })).resolves.toEqual({
+      ...walk,
+      mode: "motorcycle",
+    });
     // The route to a car park ends there and not at the destination.
     const toCarPark = { ...route, geometry: [...route.geometry.slice(0, 1), [10, 50.0175]] };
     await expect(offerAfterEnding({ parkingLeg: true }, toCarPark as Route)).resolves.toEqual(walk);
@@ -149,6 +157,7 @@ describe("the walk offered when a drive ends short of its destination", () => {
       from: [10, 50.0168],
       to: [10, 50.02],
       journey: null,
+      mode: "driving",
     });
   });
 

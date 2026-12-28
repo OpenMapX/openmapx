@@ -108,7 +108,11 @@ describe("SessionAuthorityBoundary", () => {
     );
     expect(screen.getByTestId("tracked")).toHaveTextContent("user-a:1");
     act(() => useAccountSettingsStore.getState().show("timeline"));
-    act(() => useWalkOffer.setState({ offer: { from: [6, 50], to: [6, 50.01], journey: null } }));
+    act(() =>
+      useWalkOffer.setState({
+        offer: { from: [6, 50], to: [6, 50.01], journey: null, mode: "driving" },
+      }),
+    );
 
     sessionState.current = { data: signedInSession("user-b", "session-b"), isPending: false };
     view.rerender(
