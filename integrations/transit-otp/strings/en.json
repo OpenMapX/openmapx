@@ -4,8 +4,8 @@
   "dataSources": {
     "otp": {
       "purpose": "Plan trips using the OpenTripPlanner server chosen by the operator.",
-      "dataSent": "Origin and destination coordinates, time, date, travel mode, number of itineraries, optional arrive-by flag",
-      "dataReceived": "Itineraries with duration, transfers, walk distance, legs with mode, route, encoded polyline geometry, intermediate stops"
+      "dataSent": "Origin and destination coordinates, time, date, travel mode, number of itineraries, optional arrive-by flag, and the trip ID and service day of a ride whose stops are shown",
+      "dataReceived": "Itineraries with duration, transfers, walk distance, legs with mode, route, encoded polyline geometry, intermediate stops, and the stops of a ride with scheduled and live times and platforms"
     }
   }
 }
