@@ -169,6 +169,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   const discard = useTranslations("osmContributions");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
+  const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
 
   // Keep the draft and consents scoped to this dialog and session.
   const lastResetRef = useRef<string | null>(null);
@@ -177,6 +178,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     lastResetRef.current = resetKey;
     setConfirmDiscard(false);
     setSelectedPhotos([]);
+    setFailedPhotos([]);
     setAcceptedTerms(false);
     setAcceptedPrivacy(false);
     setAcceptedPublication(null);
@@ -232,11 +234,13 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
       upload.mutate(file, {
         onSuccess: ({ src, previewSrc }) => {
           setImages((prev) => [...prev, { src, previewSrc }]);
-          uploadNext(index + 1);
         },
+        onError: () => setFailedPhotos((prev) => [...prev, file.name]),
+        onSettled: () => uploadNext(index + 1),
       });
     }
     setSelectedPhotos([]);
+    setFailedPhotos([]);
     uploadNext(0);
   }
 
@@ -512,9 +516,12 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
               </Button>
             </DialogActions>
           </Dialog>
-          {upload.isError && (
-            <Alert severity="error" sx={{ mt: 1 }}>
-              {upload.error.message}
+          {failedPhotos.length > 0 && (
+            <Alert severity="error" sx={{ mt: 1, overflowWrap: "anywhere" }}>
+              {t("reviewPhotosFailed", {
+                count: failedPhotos.length,
+                names: failedPhotos.join(", "),
+              })}
             </Alert>
           )}
         </Box>
