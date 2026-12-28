@@ -283,20 +283,31 @@ export function findTileHouse(
   const others: Point[][] = [];
   for (let i = 0; i < named.length; i++) {
     const feature = named.feature(i);
-    (feature.properties.name === street ? own : others).push(...linesOf(feature));
+    const name =
+      feature.properties.name || Object.values(namesOf(feature.properties)?.names ?? {})[0];
+    (name === street ? own : others).push(...linesOf(feature));
   }
 
   let best: TileHouse | undefined;
   // How much farther this street is than the closest other one; the least ambiguous house wins.
   let bestShare = CORNER_TOLERANCE;
-  for (const { id, point } of candidates) {
-    const coordinates = toLngLat(tile, houses.extent, point);
+  // A vector tile gives each layer its own grid. Work in the streets' units.
+  const scale = named.extent / houses.extent;
+  for (const {
+    id,
+    point: [x, y],
+  } of candidates) {
+    const point: Point = [x * scale, y * scale];
+    const coordinates = toLngLat(tile, named.extent, point);
     const unitMetres =
-      (EQUATOR_M * Math.cos((coordinates[1] * Math.PI) / 180)) / 2 ** tile.z / houses.extent;
+      (EQUATOR_M * Math.cos((coordinates[1] * Math.PI) / 180)) / 2 ** tile.z / named.extent;
     const reach = MAX_HOUSE_DISTANCE_M / unitMetres;
     const distance = distanceToLines(point, own);
     if (distance > reach) continue;
-    const share = distance / Math.min(distanceToLines(point, others), reach);
+    const other = Math.min(distanceToLines(point, others), reach);
+    // At a crossing both distances can be zero. Treat it as a tie, like any
+    // other equal distance, so it cannot override a less ambiguous house.
+    const share = distance === other ? 1 : distance / other;
     if (share >= bestShare) continue;
     best = { id: id ?? `coordinate:${coordinateId(coordinates)}`, coordinates };
     bestShare = share;

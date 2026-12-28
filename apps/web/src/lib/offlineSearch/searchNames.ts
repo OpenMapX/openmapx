@@ -2040,7 +2040,9 @@ async function searchBlocks(
       signal?.throwIfAborted();
       try {
         const { address, bytes } = await index.tile(block, name.coordinates);
-        const house = bytes && findTileHouse(bytes, address, name.names.name ?? "", number);
+        // The index keeps the local name first, or the first available translation.
+        const [street] = Object.values(name.names);
+        const house = bytes && street && findTileHouse(bytes, address, street, number);
         if (house) return { house, street: name, contributors: block.contributors };
       } catch {
         // The next area may have it too, though not as the map shows it here.
@@ -2077,7 +2079,7 @@ async function searchBlocks(
     const reading = await houseOn(match, typed);
     if (!reading) continue;
     const { house, street, contributors } = reading;
-    const numberFirst = NUMBER_FIRST.test(street.names.name ?? "");
+    const numberFirst = NUMBER_FIRST.test(street.names.name ?? label(street));
     const inOrder = (name: string, at: string) => (numberFirst ? `${at} ${name}` : `${name} ${at}`);
     const text = inOrder(label(street), typed);
     const isExact = isAllTyped(street, number, house.coordinates);
