@@ -47,24 +47,17 @@ export interface MobileAuthClientProps {
   purpose: AuthPurpose;
   state: string;
   codeChallenge: string;
-  /** The provider sent the person back here without a result. */
-  providerFailed?: boolean;
 }
 
 type Phase = "idle" | "working" | "error";
 
-export function MobileAuthClient({
-  purpose,
-  state,
-  codeChallenge,
-  providerFailed = false,
-}: MobileAuthClientProps) {
+export function MobileAuthClient({ purpose, state, codeChallenge }: MobileAuthClientProps) {
   const t = useTranslations("mobileAuth");
   const tAccount = useTranslations("account");
   const emailText = useEmailText();
   const { apiUrl } = useEnv();
   const { data: session, isPending } = useSession();
-  const [phase, setPhase] = useState<Phase>(providerFailed ? "error" : "idle");
+  const [phase, setPhase] = useState<Phase>("idle");
   const authenticated = Boolean(session);
   // better-auth reports every refetch of an empty session as pending, and the
   // password step triggers one just before it asks for a two-factor code.

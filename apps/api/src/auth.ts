@@ -7,6 +7,11 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import { admin, customSession, emailOTP, jwt, oneTimeToken, twoFactor } from "better-auth/plugins";
 import { emailHarmony } from "better-auth-harmony";
+import {
+  allEmailSignIn,
+  emailForget,
+  emailSendVerification,
+} from "better-auth-harmony/email/matchers";
 import { eq } from "drizzle-orm";
 import { recordAccountMutationFailure } from "./account/account-context";
 import {
@@ -203,6 +208,8 @@ function createPolicyAuth(
     // Auth's own reading of `X-Forwarded-For` would trust any direct peer.
     advanced: { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } },
     onAPIError: {
+      // Where a provider returns to when its attempt is no longer known.
+      errorURL: `${configuredTrustedWebOrigins()[0]}/`,
       // better-auth answers an error inside an endpoint with a response of its
       // own, a bare 500 for a database error. The account mutation around a
       // deletion still needs that error to recognise an extension's refusing
@@ -255,6 +262,8 @@ function createPolicyAuth(
     },
     emailVerification: {
       sendOnSignUp: true,
+      // One hour, which the confirmation mail names.
+      expiresIn: 3600,
       autoSignInAfterVerification: true,
       async sendVerificationEmail({ user, url }, request) {
         const mail = verifyEmailEmail(url, capturedMailLocale() ?? mailLocale(request?.headers));
@@ -442,7 +451,13 @@ function createPolicyAuth(
       // endpoint: only `/mobile-auth/issue` mints a token, server-side, after
       // its origin check and with the token bound to a PKCE handoff.
       oneTimeToken({ expiresIn: 2, storeToken: "hashed", disableClientRequest: true }),
-      emailHarmony({ allowNormalizedSignin: true }),
+      emailHarmony({
+        allowNormalizedSignin: true,
+        // Every endpoint that looks up a typed address. Harmony's own list leaves
+        // out new confirmation messages and password links, which would then
+        // answer as sent although no account was found.
+        matchers: { signIn: [allEmailSignIn, emailForget, emailSendVerification] },
+      }),
       passkey({
         rpID: envString("PASSKEY_RP_ID", "localhost"),
         rpName: "OpenMapX",

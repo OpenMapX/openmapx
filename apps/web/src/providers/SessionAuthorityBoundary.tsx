@@ -26,6 +26,7 @@ import {
 import { paramsWithoutDeepLink } from "@/lib/deepLink";
 import { useWalkOffer } from "@/lib/navigation/trip/walkOffer";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
+import { useAuthNoticeStore } from "@/stores/authNoticeStore";
 import { scopeRecentHistory } from "@/stores/recentSearchStore";
 import { useSharedTripStore } from "@/stores/sharedTripStore";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
@@ -106,6 +107,8 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     setPreviousAuthority(authority);
     if (!clearing) return;
     closeSettings();
+    // Only this notice is about the session that just ended.
+    useAuthNoticeStore.getState().clearSignOutFailed();
     useSidebarStore.getState().closeAll();
     usePlaceStore.getState().setSelectedPlace(null);
     useSearchStore.getState().reset();

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthNoticeStore } from "@/stores/authNoticeStore";
 import { fireEvent, render, screen, userEvent, waitFor, within } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -12,6 +13,7 @@ const signUpEmail = vi.fn();
 let signInProviders: string[] = [];
 let session: { user: { id: string } } | null = null;
 const signInSocial = vi.fn();
+const sendVerificationEmail = vi.fn();
 vi.mock("@openmapx/core", () => ({
   authClient: {
     signIn: {
@@ -20,6 +22,7 @@ vi.mock("@openmapx/core", () => ({
       social: signInSocial,
     },
     signUp: { email: signUpEmail },
+    sendVerificationEmail,
     twoFactor: { verifyBackupCode: vi.fn(), verifyTotp: vi.fn() },
     emailOtp: { requestPasswordReset: vi.fn(), resetPassword: vi.fn() },
   },
@@ -44,11 +47,14 @@ vi.mock("@/lib/mobile/useSystemAuth", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthNoticeStore.getState().clear();
   systemAuth.route = "in-page";
   signInProviders = ["openstreetmap"];
   session = null;
   signInEmail.mockResolvedValue({ data: {}, error: null });
   signUpEmail.mockResolvedValue({ data: { token: null }, error: null });
+  signInSocial.mockResolvedValue({ data: {}, error: null });
+  sendVerificationEmail.mockResolvedValue({ data: { status: true }, error: null });
 });
 
 describe("AuthDialog providers", () => {
@@ -87,6 +93,60 @@ describe("AuthDialog sign-up", () => {
       password: "fixture-password",
     });
   });
+});
+
+it("offers a new confirmation message to an account that is not confirmed", async () => {
+  signInEmail.mockResolvedValue({ data: null, error: { code: "EMAIL_NOT_VERIFIED" } });
+  const { AuthDialog } = await import("./AuthDialog");
+  render(<AuthDialog open onClose={vi.fn()} callbackPath="/s/list" />);
+  await userEvent.type(screen.getByRole("textbox", { name: /auth\.email/ }), "ada@example.com");
+  await userEvent.type(screen.getByLabelText(/auth\.password/), "fixture-password");
+  await userEvent.click(screen.getByRole("button", { name: "auth.signIn" }));
+
+  await userEvent.click(await screen.findByRole("button", { name: "auth.sendNewMessage" }));
+
+  await screen.findByText("auth.confirmationSent");
+  expect(screen.queryByText("auth.emailNotConfirmed")).toBeNull();
+  expect(sendVerificationEmail).toHaveBeenCalledWith({
+    email: "ada@example.com",
+    callbackURL: `${window.location.origin}/s/list`,
+  });
+});
+
+it("offers and reports a new confirmation message only for the address it concerns", async () => {
+  signInEmail.mockResolvedValue({ data: null, error: { code: "EMAIL_NOT_VERIFIED" } });
+  const answer = Promise.withResolvers<{ data: null; error: { message: string } }>();
+  sendVerificationEmail.mockReturnValueOnce(answer.promise);
+  const { AuthDialog } = await import("./AuthDialog");
+  render(<AuthDialog open onClose={vi.fn()} />);
+  const field = screen.getByRole("textbox", { name: /auth\.email/ });
+  await userEvent.type(field, "ada@example.com");
+  await userEvent.type(screen.getByLabelText(/auth\.password/), "fixture-password");
+  await userEvent.click(screen.getByRole("button", { name: "auth.signIn" }));
+  await userEvent.click(await screen.findByRole("button", { name: "auth.sendNewMessage" }));
+
+  await userEvent.clear(field);
+  await userEvent.type(field, "grace@example.com");
+  expect(screen.queryByRole("button", { name: "auth.sendNewMessage" })).toBeNull();
+  answer.resolve({ data: null, error: { message: "Not sent" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "auth.signIn" })).toBeEnabled());
+  expect(screen.queryByText("Not sent")).toBeNull();
+  expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+
+  await userEvent.clear(field);
+  await userEvent.type(field, "ada@example.com");
+  expect(screen.getByText("Not sent")).toBeInTheDocument();
+});
+
+it("says that a provider sign-in did not start and stays usable", async () => {
+  signInSocial.mockResolvedValue({ data: null, error: { code: "PROVIDER_NOT_FOUND" } });
+  const { AuthDialog } = await import("./AuthDialog");
+  render(<AuthDialog open onClose={vi.fn()} />);
+
+  await userEvent.click(screen.getByRole("button", { name: "auth.continueWith" }));
+
+  await screen.findByText("auth.oauthSignInFailed");
+  expect(screen.getByRole("button", { name: "auth.continueWith" })).toBeEnabled();
 });
 
 it("is named after what it asks for", async () => {
@@ -177,6 +237,36 @@ describe("AuthDialog notice", () => {
   });
 });
 
+describe("AuthDialog and the notice of the page", () => {
+  const cancelled = {
+    kind: "provider-refused",
+    step: "sign-in",
+    provider: "OpenStreetMap",
+    reason: "cancelled",
+  } as const;
+  beforeEach(() => useAuthNoticeStore.getState().show(cancelled));
+
+  it("shows it inside a dialog that stays open until the next attempt", async () => {
+    const { AuthDialog } = await import("./AuthDialog");
+    render(<AuthDialog open onClose={vi.fn()} dismissible={false} />);
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("alert")).toHaveTextContent("auth.oauthSignInCancelled");
+    expect(useAuthNoticeStore.getState().notice).toBeNull();
+
+    await userEvent.click(dialog.getByRole("button", { name: "auth.continueWith" }));
+    expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves it on the page while a dialog can be closed", async () => {
+    const { AuthDialog } = await import("./AuthDialog");
+    render(<AuthDialog open onClose={vi.fn()} />);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useAuthNoticeStore.getState().notice).toEqual(cancelled);
+  });
+});
+
 describe("AuthDialog dismissal policy", () => {
   it("passes the hosting contribution return path to social sign-in", async () => {
     const { AuthDialog } = await import("./AuthDialog");
@@ -186,6 +276,7 @@ describe("AuthDialog dismissal policy", () => {
     expect(signInSocial).toHaveBeenCalledWith({
       provider: "openstreetmap",
       callbackURL: new URL(callbackPath, window.location.origin).href,
+      errorCallbackURL: `${window.location.origin}/?auth-step=sign-in%3Aopenstreetmap`,
     });
   });
 

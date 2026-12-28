@@ -477,6 +477,27 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     },
   );
 
+  it("finds an account by another spelling of its address for messages as for the sign-in", async () => {
+    const email = "spelling.fixture+maps@gmail.com";
+    const typed = "spellingfixture@gmail.com";
+    const { userId } = await verifiedUser(email);
+    await fixture.db.update(user).set({ emailVerified: false }).where(eq(user.id, userId));
+    const signin = await request("/api/auth/sign-in/email", { email: typed, password: PASSWORD });
+    expect(signin.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+
+    for (const path of ["send-verification-email", "request-password-reset"]) {
+      mail.length = 0;
+      const requested = await request(`/api/auth/${path}`, { email: typed });
+      expect(requested.statusCode, requested.body).toBe(200);
+      expect(mail.map(({ to }) => to)).toEqual([email]);
+    }
+  });
+
+  it("returns a provider attempt it does not know to the web app", async () => {
+    const returned = await request("/api/auth/callback/openstreetmap?code=fixture&state=unknown");
+    expect(returned.headers.location).toBe("http://localhost:3000/?error=state_mismatch");
+  });
+
   it("keeps email codes for password reset and email change on a TOTP account", async () => {
     const email = "otp-recovery-fixture@example.test";
     const changedEmail = "otp-recovery-changed@example.test";

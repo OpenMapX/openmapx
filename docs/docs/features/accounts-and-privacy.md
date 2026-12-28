@@ -17,7 +17,9 @@ Check the instance's privacy page for recipients, retention and operator contact
 
 ## Manage sign-in and recovery
 
-Choose **Sign in** or **Create account**. An external sign-in method takes you to the provider's site. If a verification or password reset message does not arrive, check your spam folder and request a new message. Contact the operator if you still cannot sign in.
+Choose **Sign in** or **Create account**. An external sign-in method takes you to the provider's site. If you cancel there, OpenMapX brings you back to the page you came from.
+
+A new account may need a confirmed email address first. The link in the confirmation message is valid for one hour. If the message does not arrive, check your spam folder. For a new one, sign in with your email address and password and choose **Send a new message**. The notice for an expired link offers the same. If a password reset code does not arrive, request another one with **Forgot password?**. Contact the operator if you still cannot sign in.
 
 Open your account menu and choose **Account settings**. Depending on your account's sign-in methods, you can change your name, email, and password, manage linked providers, add passkeys, and set up two-factor authentication.
 
@@ -29,7 +31,7 @@ Changing your email, adding or removing a passkey, connecting a new provider, di
 
 ### Sign out another device
 
-If you lost a phone or used a shared computer, open **Account settings** and find **Signed-in devices**. It lists where your account is signed in, newest first, and marks the device you are using. Choose **Sign out** next to a device, or **Sign out all other devices** to keep only this one. To end the sign-in you are using, choose **Sign out** in the account menu.
+If you lost a phone or used a shared computer, open **Account settings** and find **Signed-in devices**. It lists where your account is signed in, newest first, and marks the device you are using. Choose **Sign out** next to a device, or **Sign out all other devices** to keep only this one. To end the sign-in you are using, choose **Sign out** in the account menu. If that fails, OpenMapX says that you are still signed in. Your review key is locked by then, but try again before you leave a shared computer.
 
 - The names come from what each browser reports. A tablet can appear as a computer, and OpenMapX shows **Unknown device** when it does not recognize the browser or system. Compare the sign-in time if you are unsure.
 - If you signed in to the mobile app through a browser, the app and that browser share one entry under the browser's name. Signing it out ends both.

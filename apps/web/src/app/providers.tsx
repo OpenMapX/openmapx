@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminDraftRoot } from "@/components/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
 import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
+import { AuthNotice } from "../components/auth/AuthNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";
 import { FileSaveNotice } from "../components/FileSaveNotice";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
@@ -137,6 +138,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
       />
       <MutationErrorNotice />
       <AccountCleanupNotice />
+      <AuthNotice />
       <AdminDraftRoot>
         <SessionAuthorityBoundary>
           <KeypairSessionGuard />

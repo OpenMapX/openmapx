@@ -3,6 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useWalkOffer } from "@/lib/navigation/trip/walkOffer";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
+import { useAuthNoticeStore } from "@/stores/authNoticeStore";
 import { act, render, screen } from "@/test";
 
 type SessionState = { data: unknown; isPending: boolean; error?: unknown };
@@ -34,6 +35,7 @@ function AuthorityConsumer() {
 afterEach(() => {
   sessionState.current = { data: null, isPending: false };
   act(() => useAccountSettingsStore.getState().close());
+  useAuthNoticeStore.getState().clear();
 });
 
 describe("SessionAuthorityBoundary", () => {
@@ -125,6 +127,21 @@ describe("SessionAuthorityBoundary", () => {
     expect(screen.getByTestId("tracked")).toHaveTextContent("user-b:2");
     expect(useAccountSettingsStore.getState()).toMatchObject({ open: false, section: null });
     expect(useWalkOffer.getState().offer).toBeNull();
+  });
+
+  it.each([
+    [{ kind: "sign-out-failed" } as const, false],
+    [{ kind: "provider-expired" } as const, true],
+  ])("knows whether the notice %o outlives the session it was shown in", (notice, outlives) => {
+    sessionState.current = { data: signedInSession("user-a", "session-a"), isPending: false };
+    const view = render(<SessionAuthorityBoundary>{null}</SessionAuthorityBoundary>);
+    useAuthNoticeStore.getState().show(notice);
+    view.rerender(<SessionAuthorityBoundary>{null}</SessionAuthorityBoundary>);
+    expect(useAuthNoticeStore.getState().notice).toBe(notice);
+
+    sessionState.current = { data: null, isPending: false };
+    view.rerender(<SessionAuthorityBoundary>{null}</SessionAuthorityBoundary>);
+    expect(useAuthNoticeStore.getState().notice).toBe(outlives ? notice : null);
   });
 
   it("fails closed for a malformed signed-in session", () => {

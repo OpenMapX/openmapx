@@ -67,6 +67,7 @@ describe("useAccountCredentials in a browser", () => {
     expect(api.linkSocial).toHaveBeenCalledWith({
       provider: "openstreetmap",
       callbackURL: window.location.origin,
+      errorCallbackURL: `${window.location.origin}/?auth-step=connect%3Aopenstreetmap`,
       disableRedirect: true,
     });
     expect(result.current.passkeys).toEqual([OLD_KEY, NEW_KEY]);
@@ -81,7 +82,10 @@ describe("useAccountCredentials in a browser", () => {
 
     const handoff = `${window.location.origin}/mobile-auth?purpose=link-provider`;
     expect(api.linkSocial).toHaveBeenCalledWith(
-      expect.objectContaining({ callbackURL: handoff, errorCallbackURL: handoff }),
+      expect.objectContaining({
+        callbackURL: handoff,
+        errorCallbackURL: `${handoff}&auth-step=connect%3Aopenstreetmap`,
+      }),
     );
   });
 });
