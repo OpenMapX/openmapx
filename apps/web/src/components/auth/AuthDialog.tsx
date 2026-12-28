@@ -16,6 +16,7 @@ import { authClient, oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { PasswordField } from "@/components/auth/PasswordField";
+import { useCloseWhenSignedIn } from "@/components/auth/useCloseWhenSignedIn";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useManagedTimeout } from "@/hooks/useTimers";
@@ -109,6 +110,8 @@ export function AuthDialog({
     setMode("sign-in");
     onClose();
   };
+
+  useCloseWhenSignedIn(open && dismissible, handleClose);
 
   const handleAuthenticated = () => {
     resetForm();

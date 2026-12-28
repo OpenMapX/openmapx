@@ -25,6 +25,7 @@ import {
   plannableEvSpec,
   useCreateVehicle,
   useDeleteVehicle,
+  useGarageIdentity,
   useUpdateVehicle,
   useVehicles,
   VEHICLE_KINDS,
@@ -147,7 +148,18 @@ function isNameTaken(error: unknown): boolean {
   return conflict.success && conflict.data.code === "VEHICLE_NAME_TAKEN";
 }
 
-export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface VehiclesDialogProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+/** A vehicle of this browser gets another id in an account, so its editor must not outlive it. */
+export function VehiclesDialog(props: VehiclesDialogProps) {
+  const local = useGarageIdentity() === "local";
+  return <GarageDialog key={local ? "local" : "account"} {...props} />;
+}
+
+function GarageDialog({ open, onClose }: VehiclesDialogProps) {
   const t = useTranslations("vehicles");
   // Connector labels already exist under the EV namespace; charge planning
   // filters on these, so the garage has to be able to set them.

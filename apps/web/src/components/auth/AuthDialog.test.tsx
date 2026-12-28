@@ -10,6 +10,7 @@ vi.mock("@/integration-api/runtime/useFullScreenOnMobile", () => ({
 const signInEmail = vi.fn();
 const signUpEmail = vi.fn();
 let signInProviders: string[] = [];
+let session: { user: { id: string } } | null = null;
 const signInSocial = vi.fn();
 vi.mock("@openmapx/core", () => ({
   authClient: {
@@ -24,6 +25,7 @@ vi.mock("@openmapx/core", () => ({
   },
   oauthProviders: [{ providerId: "openstreetmap", name: "OpenStreetMap", icon: "/osm.svg" }],
   useCapabilities: () => ({ signInProviders }),
+  useSession: () => ({ data: session }),
 }));
 
 // The installed app routes OAuth to the system browser; an ordinary browser
@@ -44,6 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   systemAuth.route = "in-page";
   signInProviders = ["openstreetmap"];
+  session = null;
   signInEmail.mockResolvedValue({ data: {}, error: null });
   signUpEmail.mockResolvedValue({ data: { token: null }, error: null });
 });
@@ -205,6 +208,32 @@ describe("AuthDialog dismissal policy", () => {
     await userEvent.type(screen.getByLabelText(/auth\.password/), "fixture-password");
     await userEvent.click(screen.getByRole("button", { name: "auth.signIn" }));
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "closes once the first session lookup names an account, if dismissible: %s",
+    async (dismissible, closed) => {
+      const { AuthDialog } = await import("./AuthDialog");
+      const onClose = vi.fn();
+      const dialog = () => <AuthDialog open onClose={onClose} dismissible={dismissible} />;
+      const view = render(dialog());
+      expect(onClose).not.toHaveBeenCalled();
+      session = { user: { id: "user-a" } };
+      view.rerender(dialog());
+      view.rerender(dialog());
+      expect(onClose).toHaveBeenCalledTimes(closed);
+    },
+  );
+
+  it("stays open for someone who has to sign in again", async () => {
+    session = { user: { id: "user-a" } };
+    const { AuthDialog } = await import("./AuthDialog");
+    const onClose = vi.fn();
+    render(<AuthDialog open onClose={onClose} />);
     expect(onClose).not.toHaveBeenCalled();
   });
 

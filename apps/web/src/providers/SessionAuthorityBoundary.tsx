@@ -43,7 +43,16 @@ export function useMarkMirrorAvailable() {
 }
 
 /** Nobody has said yet who is signed in: the lookup is still under way or got no answer. */
-const unknownAuthority = Symbol("unknown authority");
+const unknownAuthority: unique symbol = Symbol("unknown authority");
+
+type Authority = typeof unknownAuthority | string | null;
+
+/** The account whose saved places came from the offline copy, or null after copies of several. */
+type Mirror = { mirrorOwner: string | null };
+
+function isMirror(authority: Authority | Mirror): authority is Mirror {
+  return authority !== null && typeof authority === "object";
+}
 
 /** A collision-free identity for one exact authenticated session. */
 function sessionAuthorityKey(session: Session | null | undefined): string | null {
@@ -56,7 +65,9 @@ function sessionAuthorityKey(session: Session | null | undefined): string | null
 /**
  * Remounts private consumers whenever the exact user/session authority changes.
  * This clears component-local state across sign-in, sign-out, and account
- * replacement without depending on a service-worker cache transition.
+ * replacement without depending on a service-worker cache transition. The first
+ * answer about who is signed in replaces nobody, so the map and the panels that
+ * are already open stay mounted.
  */
 export function SessionAuthorityBoundary({ children }: { children: ReactNode }) {
   const state = useSession();
@@ -68,16 +79,17 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
 
   const owner = sessionOwner(state);
   useLayoutEffect(() => scopeRecentHistory(owner), [owner]);
-  const authority = owner === undefined ? unknownAuthority : authorityKey;
-  const [previousAuthority, setPreviousAuthority] = useState<
-    typeof authority | { mirrorOwner: string }
-  >(authority);
+  const authority: Authority = owner === undefined ? unknownAuthority : authorityKey;
+  const [previousAuthority, setPreviousAuthority] = useState<Authority | Mirror>(authority);
   // The offline mirror can be the first authority to expose private data.
-  // Keep its owner until the server confirms or replaces it.
+  // Keep its owner until the server confirms or replaces it. Copies of several
+  // accounts have no owner whose page could stay.
   const markMirrorAvailable = useCallback((mirrorOwner: string) => {
-    setPreviousAuthority({ mirrorOwner });
+    setPreviousAuthority((previous) => ({
+      mirrorOwner: isMirror(previous) && previous.mirrorOwner !== mirrorOwner ? null : mirrorOwner,
+    }));
   }, []);
-  const mirrored = previousAuthority !== null && typeof previousAuthority === "object";
+  const mirrored = isMirror(previousAuthority);
   // A lookup without an answer, for example on a weak connection, is no reason
   // to clear the map and the panels. Only a signed-in account goes with it.
   const changing =
@@ -87,7 +99,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
   const clearing =
     changing &&
     previousAuthority !== unknownAuthority &&
-    !(mirrored && previousAuthority.mirrorOwner === owner);
+    !(mirrored && owner !== null && previousAuthority.mirrorOwner === owner);
   useLayoutEffect(() => {
     if (!changing) return;
     setPreviousAuthority(authority);
@@ -123,9 +135,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     : { authorityKey: null, data: null, isPending, markMirrorAvailable };
 
   return (
-    <SessionAuthorityContext.Provider key={authorityKey ?? "anonymous"} value={value}>
-      {children}
-    </SessionAuthorityContext.Provider>
+    <SessionAuthorityContext.Provider value={value}>{children}</SessionAuthorityContext.Provider>
   );
 }
 
