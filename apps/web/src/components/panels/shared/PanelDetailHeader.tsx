@@ -7,6 +7,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useBackDismiss } from "@/lib/useBackDismiss";
+import { useDetailView } from "../detailViews";
 import { useDetailScroll } from "../panelScroll";
 import { useSearchBarClearance } from "../searchBarClearance";
 
@@ -37,7 +38,8 @@ function useDetailFocus() {
  * Back-button header row shared by panel detail views (trip / line / etc.).
  * Renders the exact `display:flex` row + `IconButton` with `tc("back")` aria
  * label that these views hand-rolled, parameterising only the trailing content.
- * The system Back leaves the detail view like the button does, not the panel.
+ * The system Back and Escape leave the detail view like the button does, not the
+ * panel.
  * A panel that closes rather than steps back passes `onClose` instead, which
  * puts a close button at the end of the row. In a panel that runs under the
  * floating search bar, the header pads itself below it.
@@ -52,6 +54,7 @@ export function PanelDetailHeader({ onBack, onClose, children }: PanelDetailHead
     onBack?.();
   };
   useBackDismiss(Boolean(onBack), back);
+  useDetailView(Boolean(onBack), back);
   return (
     <Box
       sx={{
