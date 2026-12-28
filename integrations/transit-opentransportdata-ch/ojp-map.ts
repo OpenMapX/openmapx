@@ -677,7 +677,7 @@ export function mapJourneyStopFromCall(
   const scheduledDeparture = call.departureTimetabled;
   const expectedDeparture = call.departureEstimated;
   return {
-    ...(serviceCanceled || call.notServiced ? { canceled: true } : {}),
+    canceled: serviceCanceled || call.notServiced,
     contributors: swissContributors(
       runtime,
       "ojp",

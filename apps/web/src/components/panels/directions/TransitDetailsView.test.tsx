@@ -371,6 +371,24 @@ it("tells which rides may refuse the bike that comes along, and nothing without 
   expect(markup()).toContain("requirementsContradicted");
 });
 
+it("asks the rider to check their section when the train divides", () => {
+  const itinerary = makeItinerary([undefined, undefined]);
+  Object.assign(nth(itinerary.legs, 1), {
+    interlineWithPrevious: true,
+    intermodal: { transferType: "changeWithinVehicle" },
+  });
+  render(
+    <TransitLegTimeline
+      itinerary={itinerary}
+      originLabel="A"
+      destinationLabel="B"
+      selectedAttributions={[]}
+      live={false}
+    />,
+  );
+  expect(screen.getByText("checkTrainSection")).toBeInTheDocument();
+});
+
 it("shows the provider's walking time when only one end of the walk has a live update", () => {
   const itinerary = makeItinerary([undefined, undefined, undefined]);
   Object.assign(nth(itinerary.legs, 1), {

@@ -269,6 +269,20 @@ describe("TransitLegBanner get-off alarm", () => {
     expect(playAlarmTone).not.toHaveBeenCalled();
     expect(notifyGetOff).not.toHaveBeenCalled();
 
+    rerender(
+      <TransitLegBanner
+        leg={leg}
+        legIndex={0}
+        continuesAs={{ ...onward, intermodal: { transferType: "changeWithinVehicle" } }}
+        transitProgress={approaching()}
+      />,
+    );
+    expect(screen.getByText("checkTrainSection").closest('[role="status"]')).toHaveTextContent(
+      "checkTrainSectionS8towards",
+    );
+    expect(playAlarmTone).not.toHaveBeenCalled();
+    expect(notifyGetOff).not.toHaveBeenCalled();
+
     // The onward ride is cancelled, so this stop is the last one after all.
     const transfer = { nextLeg: { ...onward, cancelled: true }, walkSeconds: 0 };
     const banner = () => (

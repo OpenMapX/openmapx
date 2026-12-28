@@ -1855,19 +1855,22 @@ describe("OJP without a GTFS-RT update", () => {
     expect(journey?.stops.every((stop) => stop.canceled === true)).toBe(true);
   });
 
-  it("cancels only the stop the service no longer calls at", async () => {
-    const provider = await loadProvider();
-    serveOjp({
-      tripInfo: TRIP_INFO_RESPONSE_XML.replace(
-        "<StopPointName><Text>Münsingen</Text></StopPointName>",
-        "<StopPointName><Text>Münsingen</Text></StopPointName><NotServicedStop>true</NotServicedStop>",
-      ),
-    });
-    const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
-    expect(journey?.stops.map((stop) => [stop.name, stop.canceled === true])).toEqual([
-      ["Bern", false],
-      ["Münsingen", true],
-      ["Thun", false],
-    ]);
-  });
+  it.each([true, false])(
+    "preserves an explicit NotServicedStop of %s for live guidance",
+    async (skipped) => {
+      const provider = await loadProvider();
+      serveOjp({
+        tripInfo: TRIP_INFO_RESPONSE_XML.replace(
+          "<StopPointName><Text>Münsingen</Text></StopPointName>",
+          `<StopPointName><Text>Münsingen</Text></StopPointName><NotServicedStop>${skipped}</NotServicedStop>`,
+        ),
+      });
+      const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
+      expect(journey?.stops.map((stop) => [stop.name, stop.canceled])).toEqual([
+        ["Bern", undefined],
+        ["Münsingen", skipped],
+        ["Thun", undefined],
+      ]);
+    },
+  );
 });

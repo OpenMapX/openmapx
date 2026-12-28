@@ -236,11 +236,12 @@ it.each([
 });
 
 it.each([
-  { cancelled: false, offered: true },
-  { cancelled: true, offered: false },
+  { cancelled: false, offered: true, checkSection: false },
+  { cancelled: false, offered: true, checkSection: true },
+  { cancelled: true, offered: false, checkSection: false },
 ])(
-  "near the stop offers to stay aboard, not to get off, while the vehicle goes on ($cancelled)",
-  ({ cancelled, offered }) => {
+  "offers to continue where the vehicle goes on (cancelled $cancelled, section check $checkSection)",
+  ({ cancelled, offered, checkSection }) => {
     const ride = {
       mode: "bus",
       tripId: "bus",
@@ -256,7 +257,16 @@ it.each([
       endTime: "",
       transfers: 0,
       walkDistance: 0,
-      legs: [ride, { ...ride, tripId: "bus-2", interlineWithPrevious: true, cancelled }],
+      legs: [
+        ride,
+        {
+          ...ride,
+          tripId: "bus-2",
+          interlineWithPrevious: true,
+          cancelled,
+          intermodal: checkSection ? { transferType: "changeWithinVehicle" } : undefined,
+        },
+      ],
     } as TripItinerary;
     showTransitTrip(itinerary, {
       transitProgress: {
@@ -271,7 +281,9 @@ it.each([
       },
     });
     render(controls());
-    const stay = screen.queryByRole("button", { name: "navigation.stayOnBoard" });
+    const stay = screen.queryByRole("button", {
+      name: checkSection ? "navigation.confirmTrainSection" : "navigation.stayOnBoard",
+    });
     const alight = screen.getByRole("button", { name: "navigation.confirmAlight" });
     expect(stay !== null).toBe(offered);
     expect(stay ?? alight).toHaveClass("MuiButton-contained");

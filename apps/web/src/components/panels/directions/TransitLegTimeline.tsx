@@ -49,7 +49,7 @@ import {
   TransitLiveBadge,
 } from "@/components/panels/directions/TransitRouteView";
 import { TransitTransferSummary } from "@/components/panels/directions/TransitTransferSummary";
-import { tripPlaceName } from "@/components/panels/directions/transitSummary";
+import { continuationLabels, tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { LegAlerts } from "@/components/panels/transit/LegAlerts";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
@@ -396,6 +396,7 @@ export function TransitLegTimeline({
         const stops = street ? undefined : renderStops?.(leg, i);
         const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
+        const continuation = continuingRideFor(legs, i);
         // A walk starts at the platform the ride before it arrives at.
         const startPlatform = !isWalk
           ? legPlatform(leg, i, "departure")
@@ -633,10 +634,10 @@ export function TransitLegTimeline({
               </TimelineRow>
             )}
             {/* The same vehicle continues as the next ride */}
-            {continuingRideFor(legs, i) && (
+            {continuation && (
               <TimelineRow through={segment} divider>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  {tn("stayOnBoard")}
+                  {tn(continuationLabels(continuation).instruction)}
                 </Typography>
               </TimelineRow>
             )}

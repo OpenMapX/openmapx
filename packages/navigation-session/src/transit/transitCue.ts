@@ -185,7 +185,7 @@ export function transitCueEffect(
       if (!stop) return null;
       const line = prompt && "line" in prompt ? boundedName(prompt.line) : null;
       if (prompt?.kind === "stay")
-        return line ? cueEffect(session, cueKey, { kind: "stay", stop, line }) : null;
+        return line ? cueEffect(session, cueKey, { ...prompt, stop, line }) : null;
       // Getting off is the one thing a rider cannot recover from missing.
       return cueEffect(
         session,

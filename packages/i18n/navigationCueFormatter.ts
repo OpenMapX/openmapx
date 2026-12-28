@@ -58,7 +58,7 @@ export type NavigationCueIntent =
   /** `next` when the stop is known to be the next one. */
   | { kind: "alight"; stop: string; next?: boolean }
   | { kind: "transfer"; stop: string; line: string }
-  | { kind: "stay"; stop: string; line: string }
+  | { kind: "stay"; stop: string; line: string; checkSection?: boolean }
   | { kind: "platform-change"; platform: string }
   | { kind: "off-route" }
   | { kind: "weak-gps" }
@@ -95,6 +95,7 @@ export const NAVIGATION_CUE_KEYS = [
   "voiceAlightNext",
   "voiceTransfer",
   "voiceStayAboard",
+  "voiceCheckTrainSection",
   "voicePlatformChange",
   "voiceOffRoute",
   "weakGps",
@@ -337,7 +338,7 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
           line: assertText(intent.line, "line"),
         });
       case "stay":
-        return format(locale, "voiceStayAboard", {
+        return format(locale, intent.checkSection ? "voiceCheckTrainSection" : "voiceStayAboard", {
           stop: assertText(intent.stop, "stop"),
           line: assertText(intent.line, "line"),
         });

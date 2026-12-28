@@ -1,3 +1,12 @@
+import type { TripLeg } from "@openmapx/mobility-core/transit";
+
+/** A train can split even though both rides are on the same vehicle. */
+export function continuationLabels(leg: TripLeg) {
+  return leg.intermodal?.transferType === "changeWithinVehicle"
+    ? ({ instruction: "checkTrainSection", confirmation: "confirmTrainSection" } as const)
+    : ({ instruction: "stayOnBoard", confirmation: "stayOnBoard" } as const);
+}
+
 /**
  * The legs a trip's summary chain names: its rides. The walking between them
  * is given as a distance beside the chain; a trip that is all walking keeps its walk.
