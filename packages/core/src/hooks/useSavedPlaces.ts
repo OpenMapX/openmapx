@@ -97,6 +97,18 @@ export function useSavedListPlaces(listId: string | null) {
   });
 }
 
+/**
+ * Whether the known places of a list miss a change made here, such as an import, that is just
+ * being read. Places that are only some time old do not count.
+ */
+export function useSavedListOutdated(listId: string | null): boolean {
+  const owner = useSavedOwner();
+  const queryClient = useQueryClient();
+  const { isFetching } = useSavedListPlaces(listId);
+  const state = queryClient.getQueryState(["savedListPlaces", owner, listId]);
+  return isFetching && state?.isInvalidated === true;
+}
+
 export function useLabeledPlaces() {
   const owner = useSavedOwner();
   return useQuery({
@@ -172,7 +184,11 @@ export function useImportPlaces(options: MutationHookOptions = {}) {
         .then(sdk.unwrapSavedResponse),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, result.listId] });
+      // Also while the list is closed: it opens next and shows what was imported.
+      void queryClient.invalidateQueries({
+        queryKey: ["savedListPlaces", owner, result.listId],
+        refetchType: "all",
+      });
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });

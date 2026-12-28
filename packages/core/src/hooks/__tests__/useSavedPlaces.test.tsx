@@ -12,6 +12,7 @@ import {
   useIsSaved,
   useLabeledPlaces,
   useSavedJourneys,
+  useSavedListOutdated,
   useSavedListPlaces,
   useSavedLists,
   useSaveJourney,
@@ -151,6 +152,78 @@ describe("saved query acquisition", () => {
         ["savedCheck", "u1", "p1"],
       ])
         expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
+  it("refreshes a list that is closed when places are imported into it", async () => {
+    const { id } = list();
+    let places: (typeof place)[] = [];
+    respond((url) => {
+      if (url.pathname.endsWith("/import")) {
+        places = [place];
+        return { listId: id, name: "Trip", imported: 1, skippedDuplicates: 0 };
+      }
+      return { places };
+    });
+    const client = createTestQueryClient();
+    const wrapper = createQueryWrapper(client);
+    const read = () => client.getQueryData(["savedListPlaces", "u1", id]);
+    const opened = renderHook(() => useSavedListPlaces(id), { wrapper });
+    await waitFor(() => expect(read()).toEqual([]));
+    opened.unmount();
+    const { result, unmount } = renderHook(() => useImportPlaces(), { wrapper });
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({
+          target: { listId: id },
+          places: [{ name: "Cafe", lat: 52, lng: 13 }],
+        });
+      });
+      await waitFor(() => expect(read()).toMatchObject([{ name: "Cafe" }]));
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
+  it.each(["imported", "old"])("knows whether a reopened list misses a change: %s", async (why) => {
+    const { id } = list();
+    let read = Promise.resolve({ places: [] as (typeof place)[] });
+    let finish!: () => void;
+    respond((url) =>
+      url.pathname.endsWith("/import")
+        ? { listId: id, name: "Trip", imported: 1, skippedDuplicates: 0 }
+        : read,
+    );
+    const client = createTestQueryClient();
+    client.setDefaultOptions({ queries: { gcTime: 60_000 } });
+    const wrapper = createQueryWrapper(client);
+    const open = () =>
+      renderHook(
+        () => ({ places: useSavedListPlaces(id).data, outdated: useSavedListOutdated(id) }),
+        { wrapper },
+      );
+    const first = open();
+    await waitFor(() => expect(first.result.current).toEqual({ places: [], outdated: false }));
+    first.unmount();
+    read = new Promise((resolve) => (finish = () => resolve({ places: [place] })));
+    if (why === "imported") {
+      const { result, unmount } = renderHook(() => useImportPlaces(), { wrapper });
+      await act(async () => {
+        await result.current.mutateAsync({
+          target: { listId: id },
+          places: [{ name: "Cafe", lat: 52, lng: 13 }],
+        });
+      });
+      unmount();
+    } else client.setQueryData(["savedListPlaces", "u1", id], [], { updatedAt: 1 });
+    const { result, unmount } = open();
+    try {
+      expect(result.current).toEqual({ places: [], outdated: why === "imported" });
+      expect(client.isFetching()).toBe(1);
+      await act(async () => finish());
+      await waitFor(() => expect(result.current).toEqual({ places: [place], outdated: false }));
     } finally {
       unmount();
       client.clear();

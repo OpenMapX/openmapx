@@ -32,6 +32,7 @@ import {
   useMergedPlace,
   useNavigationStore,
   usePlaceStore,
+  useSavedPlacesStore,
   useSearchStore,
   useSidebarStore,
   writeLastMapView,
@@ -470,6 +471,18 @@ describe("DeepLinkManager history entries", () => {
     window.history.back();
     await settled();
     expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.IMPORTED);
+  });
+
+  it("opens a saved list without moving the map from the view of the link", () => {
+    window.history.replaceState(null, "", "/?panel=saved&savedTab=lists&savedList=list-1");
+    render(<DeepLinkManager />);
+
+    expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.SAVED);
+    expect(useSavedPlacesStore.getState()).toMatchObject({
+      selectedListId: "list-1",
+      listToFrame: null,
+    });
+    useSavedPlacesStore.getState().clearSelectedList();
   });
 
   it("restores a text search from its link", () => {
