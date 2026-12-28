@@ -2,6 +2,7 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
+import { useTranslations } from "next-intl";
 import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 const SIGN_WHITE = "#fff";
@@ -17,11 +18,14 @@ interface Props {
 }
 
 export function SpeedLimitBadge({ speedLimit, units, over = false, size = 56 }: Props) {
+  const t = useTranslations("navigation");
   if (speedLimit === null) return null;
-  const value = units === "imperial" ? Math.round(speedLimit / 1.609) : speedLimit;
+  const [limit, unit] =
+    units === "imperial" ? [Math.round(speedLimit / 1.609), "mph"] : [speedLimit, "km/h"];
   return (
     <Box
-      aria-label={over ? "Over the speed limit" : undefined}
+      role="img"
+      aria-label={t(over ? "speedLimitExceeded" : "speedLimit", { limit, unit })}
       sx={{
         width: size,
         height: size,
@@ -41,7 +45,7 @@ export function SpeedLimitBadge({ speedLimit, units, over = false, size = 56 }: 
           fontSize: Math.round(size * 0.36),
         }}
       >
-        {value}
+        {limit}
       </Typography>
     </Box>
   );

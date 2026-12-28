@@ -67,7 +67,7 @@ Choose **Start** to follow the plan as a drive with the charging stops along the
 
 ## Turn-by-turn navigation
 
-The banner shows your next maneuver. Watch for exit numbers, lane guidance and posted signs. Speed limits and alerts depend on the map and a connection. Prompts can refer to a landmark or traffic light. Looking up landmarks can send turn locations to an OpenStreetMap query service.
+The banner shows your next maneuver. Watch for exit numbers, lane guidance and posted signs. While you drive or cycle, the speed that your device measures is shown above the trip details, beside the speed limit if it is known. Speed limits and alerts depend on the map and a connection. Prompts can refer to a landmark or traffic light. Looking up landmarks can send turn locations to an OpenStreetMap query service.
 
 When you start, the banner and the voice tell you which way to set off, for example "Walk north on Lindenstraße". On foot, the banner keeps this for the first metres, and you get it again when a new route begins. By car, motorcycle or bike, you get it only while you stand still at the beginning of the route. If the first turn is very close, you hear that turn instead. Near a stop on the way, the banner also shows how the route goes on from there.
 

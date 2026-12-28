@@ -32,7 +32,7 @@ import { NavMenu } from "./NavMenu";
 import { NavOfflineBannerSlot } from "./NavOfflineBannerSlot";
 import { NavPerfControl } from "./NavPerfControl";
 import { NavSimControl } from "./NavSimControl";
-import { NavSpeedLimitSlot } from "./NavSpeedLimitSlot";
+import { NavSpeedSlot } from "./NavSpeedSlot";
 import { NavStatusSlot } from "./NavStatusSlot";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { RouteSearchControl } from "./RouteSearchControl";
@@ -46,7 +46,7 @@ interface Props {
  * Builds the ground-navigation chrome's structure — layout, the menu/dialog
  * state machine, the arrived/live branch — without ever reading `progress`
  * itself. Every value that changes on a GPS fix lives in one of the hot slots
- * this renders (`NavManeuverSlot`, `NavBottomBarSlot`, `NavSpeedLimitSlot`,
+ * this renders (`NavManeuverSlot`, `NavBottomBarSlot`, `NavSpeedSlot`,
  * `NavAlertSlot`, `NavStatusSlot`), so an accepted fix re-renders only those,
  * not this component or the controls (`RouteSearchControl`, `NavMenu`, the
  * dialogs) it owns.
@@ -228,7 +228,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
               ...(isMobile ? {} : { minHeight: 0 }),
             }}
           >
-            <NavSpeedLimitSlot isMobile={isMobile} sheetClearance={sheetClearance} />
+            <NavSpeedSlot isMobile={isMobile} sheetClearance={sheetClearance} />
             {route &&
               (isMobile ? (
                 <NavSwipeSheet

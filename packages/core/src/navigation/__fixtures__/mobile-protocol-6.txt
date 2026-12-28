@@ -1298,6 +1298,11 @@ native-to-web:snapshot.update/snapshot/|0/weakGps? {"type":"boolean"}
 native-to-web:snapshot.update/snapshot/|0/offRoute? {"type":"boolean"}
 native-to-web:snapshot.update/snapshot/|0/coasting? {"type":"boolean"}
 native-to-web:snapshot.update/snapshot/|0/currentSpeedLimit? {"type":["number","null"]}
+native-to-web:snapshot.update/snapshot/|0/measuredSpeed? {}
+native-to-web:snapshot.update/snapshot/|0/measuredSpeed?/|0 {"type":"object"}
+native-to-web:snapshot.update/snapshot/|0/measuredSpeed?/|0/mps {"minimum":0,"type":"number"}
+native-to-web:snapshot.update/snapshot/|0/measuredSpeed?/|0/atMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
+native-to-web:snapshot.update/snapshot/|0/measuredSpeed?/|1 {"type":"null"}
 native-to-web:snapshot.update/snapshot/|0/reroute? {"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/reroute?/status? {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/reroute?/nextAttemptAtMs? {"type":"number"}

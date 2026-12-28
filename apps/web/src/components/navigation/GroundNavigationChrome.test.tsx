@@ -40,7 +40,7 @@ vi.mock("./NavManeuverSlot", () => ({ NavManeuverSlot: () => null }));
 vi.mock("./NavOfflineBannerSlot", () => ({ NavOfflineBannerSlot: () => null }));
 vi.mock("./NavAlertSlot", () => ({ NavAlertSlot: () => null }));
 vi.mock("./NavStatusSlot", () => ({ NavStatusSlot: () => null }));
-vi.mock("./NavSpeedLimitSlot", () => ({ NavSpeedLimitSlot: () => null }));
+vi.mock("./NavSpeedSlot", () => ({ NavSpeedSlot: () => null }));
 vi.mock("./FasterRouteBanner", () => ({ FasterRouteBanner: () => <div>faster route</div> }));
 /** Stands for a dialog that can be opened and closed. */
 const dialog = ({ open, onClose }: { open: boolean; onClose: () => void }) =>

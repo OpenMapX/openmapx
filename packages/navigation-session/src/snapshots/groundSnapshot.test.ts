@@ -88,6 +88,24 @@ describe("groundFullSnapshot", () => {
     });
   });
 
+  it.each([
+    [13.4, { mps: 13.4, atMs: 1_700_000_100_000 }],
+    [0, { mps: 0, atMs: 1_700_000_100_000 }],
+    [-1, null],
+    [null, null],
+    [undefined, null],
+  ])("says what the receiver measured when it reports the speed %s", (speed, measuredSpeed) => {
+    const lastAcceptedFix = {
+      coords: [8.68, 50.11] as [number, number],
+      accuracy: 4,
+      timestampMs: 1_700_000_100_000,
+      speed,
+    };
+    expect(groundProgressSnapshot(session({ lastAcceptedFix })).measuredSpeed).toEqual(
+      measuredSpeed,
+    );
+  });
+
   it("never carries the raw last fix", () => {
     const snapshot = groundFullSnapshot(session());
     const serialised = JSON.stringify(snapshot);
@@ -241,6 +259,7 @@ describe("groundProgressSnapshot", () => {
       "currentSpeedLimit",
       "kind",
       "liveDataUnavailable",
+      "measuredSpeed",
       "offRoute",
       "progress",
       "reroute",
@@ -265,6 +284,7 @@ describe("the shared snapshot contract", () => {
     const moving = session();
     moving.payload.progress = { alongMeters: 120, speedMps: 12 } as never;
     moving.payload.currentSpeedLimit = 50;
+    if (moving.lastAcceptedFix) moving.lastAcceptedFix.speed = 12;
 
     expect(groundFullSnapshotSchema.safeParse(groundFullSnapshot(moving)).success).toBe(true);
     expect(groundProgressSnapshotSchema.safeParse(groundProgressSnapshot(moving)).success).toBe(

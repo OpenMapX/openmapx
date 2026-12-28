@@ -91,6 +91,12 @@ const offerSchema = z.object({
   savedSeconds: z.number().finite().nonnegative(),
 });
 
+/** The speed the receiver itself reported last, and when it took it. */
+const measuredSpeedSchema = z.object({
+  mps: z.number().finite().nonnegative(),
+  atMs: revisionSchema,
+});
+
 const groundProgressFields = {
   kind: z.literal("ground"),
   sessionId: boundedId,
@@ -102,6 +108,7 @@ const groundProgressFields = {
   offRoute: z.boolean(),
   coasting: z.boolean(),
   currentSpeedLimit: z.number().finite().positive().nullable(),
+  measuredSpeed: measuredSpeedSchema.strict().nullable(),
   activeAlert: activeAlertSchema.strict().nullable(),
   connectivity: connectivitySchema,
   /** Incidents, traffic signals or speed limits are missing or not current. */
@@ -185,6 +192,7 @@ export const transitFullSnapshotSchema = z
   .strict();
 
 export type ActiveRouteAlert = z.infer<typeof activeAlertSchema>;
+export type MeasuredSpeed = z.infer<typeof measuredSpeedSchema>;
 export type GroundFullSnapshot = z.infer<typeof groundFullSnapshotSchema>;
 export type GroundProgressSnapshot = z.infer<typeof groundProgressSnapshotSchema>;
 export type TransitFullSnapshot = z.infer<typeof transitFullSnapshotSchema>;
@@ -238,6 +246,7 @@ export const groundSnapshotWireSchema = z
     offRoute: z.boolean().optional(),
     coasting: z.boolean().optional(),
     currentSpeedLimit: z.number().finite().nullable().optional(),
+    measuredSpeed: measuredSpeedSchema.nullable().optional(),
     reroute: z
       .object({
         status: openText.optional(),
