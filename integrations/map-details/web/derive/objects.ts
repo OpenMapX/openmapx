@@ -3,6 +3,7 @@ import { type Instances, InstanceWriter, type ModelKind } from "./forest";
 import { distanceToPolyline, type Pt, pointAlong, polylineLength } from "./geometry";
 import { hash2, unit } from "./hash";
 import { crossSection, isMotorRoad } from "./roads";
+import { buildUniformGrid, gridCellIndex, type UniformGrid } from "./spatial-grid";
 import { metresPerUnit } from "./units";
 import {
   direction,
@@ -32,8 +33,17 @@ const BENCH_HEIGHT_M = 0.9;
 const LAMP_ROAD_RADIUS_M = 15;
 const SIGNAL_ROAD_RADIUS_M = 3;
 const BENCH_ROAD_RADIUS_M = 10;
+const MAX_ROAD_QUERY_RADIUS_M = Math.max(
+  LAMP_ROAD_RADIUS_M,
+  SIGNAL_ROAD_RADIUS_M,
+  BENCH_ROAD_RADIUS_M,
+);
 const BENCH_MIN_DISTANCE_M = 1;
 const VERTEX_TOLERANCE_UNITS = 0.5;
+const ROAD_GRID_N = 16;
+const VERTEX_HASH_BIAS = 0x800000;
+const VERTEX_HASH_STRIDE = 0x1000000;
+const VERTEX_HASH_LIMIT = 4_000_000;
 
 interface SceneRoad {
   feature: TileFeature;
@@ -48,8 +58,50 @@ interface SceneRoad {
   reversed: boolean;
 }
 
+interface RoadLineEntry {
+  road: SceneRoad;
+  line: Pt[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface InteriorVertex {
+  roadIdx: number;
+  lineIdx: number;
+  k: number;
+  x: number;
+  y: number;
+}
+
 /** Heading that turns a model's front (+y) to face along `v`. */
 const headingAlong = (v: Pt) => Math.atan2(v[1], v[0]) - Math.PI / 2;
+
+function polylineSegmentLength(line: readonly Pt[], fromIndex: number, toIndex: number): number {
+  let length = 0;
+  for (let i = fromIndex + 1; i <= toIndex; i++) {
+    const a = line[i - 1] as Pt;
+    const b = line[i] as Pt;
+    length += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  return length;
+}
+
+function buildRoadGrid(entries: readonly RoadLineEntry[], size: number): UniformGrid | null {
+  if (entries.length <= 8 || !(size > 0)) return null;
+  const pad = MAX_ROAD_QUERY_RADIUS_M + 1e-6;
+  const boxes = new Float64Array(entries.length * 4);
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i] as RoadLineEntry;
+    const base = i * 4;
+    boxes[base] = e.minX - pad;
+    boxes[base + 1] = e.minY - pad;
+    boxes[base + 2] = e.maxX + pad;
+    boxes[base + 3] = e.maxY + pad;
+  }
+  return buildUniformGrid(boxes, entries.length, 0, 0, size, size, ROAD_GRID_N);
+}
 
 /**
  * Derive the street objects whose anchors lie inside the cell; `street` is the
@@ -77,41 +129,208 @@ export function streetObjects(
     signalNode?: Pt,
   ) => {
     if (!inCell(at)) return;
-    if (kind === "signal") signalNodes.push(...(signalNode ?? at));
-    writer.push(kind, [at[0], at[1], heading, height, crown, Math.floor(unit(h, 7) * 4), 0, 1]);
+    if (kind === "signal") {
+      const node = signalNode ?? at;
+      signalNodes.push(node[0], node[1]);
+    }
+    writer.push8(kind, at[0], at[1], heading, height, crown, Math.floor(unit(h, 7) * 4), 0, 1);
   };
 
-  const roads: SceneRoad[] = (street.layers.roads ?? [])
-    .filter((road) => road.type === 2)
-    .map((road) => {
-      const section = crossSection(road.props, leftHand);
-      const tileLines = road.geometry.map((line) =>
-        section.reversed ? [...line].reverse() : line,
-      );
+  const roads: SceneRoad[] = [];
+  const roadLines: RoadLineEntry[] = [];
+  for (const road of street.layers.roads ?? []) {
+    if (road.type !== 2) continue;
+    const section = crossSection(road.props, leftHand);
+    const tileLines = road.geometry.map((line) => (section.reversed ? [...line].reverse() : line));
+    const lines = tileLines.map((line) => line.map(toScene));
+    const sceneRoad: SceneRoad = {
+      feature: road,
+      tileLines,
+      lines,
+      width: section.width,
+      oneway: section.oneway,
+      motor: isMotorRoad(road.props),
+      reversed: section.reversed,
+    };
+    roads.push(sceneRoad);
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li] as Pt[];
+      if (line.length < 2) continue;
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < line.length; i++) {
+        const pt = line[i] as Pt;
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] > maxY) maxY = pt[1];
+      }
+      roadLines.push({ road: sceneRoad, line, minX, minY, maxX, maxY });
+    }
+  }
+  const roadGrid = buildRoadGrid(roadLines, size);
+
+  let vertexBuckets: Map<number, InteriorVertex[]> | null = null;
+  let hasOutOfRangeVertices = false;
+  const ensureVertexIndex = () => {
+    if (vertexBuckets !== null) return vertexBuckets;
+    vertexBuckets = new Map();
+    for (let roadIdx = 0; roadIdx < roads.length; roadIdx++) {
+      const road = roads[roadIdx] as SceneRoad;
+      if (!road.motor) continue;
+      const tileLines = road.tileLines;
+      for (let lineIdx = 0; lineIdx < tileLines.length; lineIdx++) {
+        const line = tileLines[lineIdx] as Pt[];
+        const lastInterior = line.length - 1;
+        for (let k = 1; k < lastInterior; k++) {
+          const p = line[k] as Pt;
+          const x = p[0];
+          const y = p[1];
+          if (Math.abs(x) > VERTEX_HASH_LIMIT || Math.abs(y) > VERTEX_HASH_LIMIT) {
+            hasOutOfRangeVertices = true;
+            continue;
+          }
+          const key =
+            (Math.floor(x) + VERTEX_HASH_BIAS) * VERTEX_HASH_STRIDE +
+            (Math.floor(y) + VERTEX_HASH_BIAS);
+          let bucket = vertexBuckets.get(key);
+          if (!bucket) {
+            bucket = [];
+            vertexBuckets.set(key, bucket);
+          }
+          bucket.push({ roadIdx, lineIdx, k, x, y });
+        }
+      }
+    }
+    return vertexBuckets;
+  };
+
+  const findInteriorMotorVertex = (raw: Pt): InteriorVertex | null => {
+    const rx = raw[0];
+    const ry = raw[1];
+    const buckets = ensureVertexIndex();
+    if (
+      hasOutOfRangeVertices ||
+      Math.abs(rx) > VERTEX_HASH_LIMIT ||
+      Math.abs(ry) > VERTEX_HASH_LIMIT
+    ) {
+      for (let roadIdx = 0; roadIdx < roads.length; roadIdx++) {
+        const road = roads[roadIdx] as SceneRoad;
+        if (!road.motor) continue;
+        for (let lineIdx = 0; lineIdx < road.tileLines.length; lineIdx++) {
+          const line = road.tileLines[lineIdx] as Pt[];
+          const k = line.findIndex(
+            (p) =>
+              Math.abs(p[0] - rx) <= VERTEX_TOLERANCE_UNITS &&
+              Math.abs(p[1] - ry) <= VERTEX_TOLERANCE_UNITS,
+          );
+          if (k > 0 && k < line.length - 1) {
+            const pt = line[k] as Pt;
+            return { roadIdx, lineIdx, k, x: pt[0], y: pt[1] };
+          }
+        }
+      }
+      return null;
+    }
+
+    const bx0 = Math.floor(rx - VERTEX_TOLERANCE_UNITS);
+    const bx1 = Math.floor(rx + VERTEX_TOLERANCE_UNITS);
+    const by0 = Math.floor(ry - VERTEX_TOLERANCE_UNITS);
+    const by1 = Math.floor(ry + VERTEX_TOLERANCE_UNITS);
+    let best: InteriorVertex | null = null;
+    for (let bx = bx0; bx <= bx1; bx++) {
+      const rowKey = (bx + VERTEX_HASH_BIAS) * VERTEX_HASH_STRIDE;
+      for (let by = by0; by <= by1; by++) {
+        const bucket = buckets.get(rowKey + (by + VERTEX_HASH_BIAS));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const v = bucket[i] as InteriorVertex;
+          if (
+            best &&
+            (v.roadIdx > best.roadIdx ||
+              (v.roadIdx === best.roadIdx &&
+                (v.lineIdx > best.lineIdx || (v.lineIdx === best.lineIdx && v.k >= best.k))))
+          ) {
+            continue;
+          }
+          if (
+            Math.abs(v.x - rx) > VERTEX_TOLERANCE_UNITS ||
+            Math.abs(v.y - ry) > VERTEX_TOLERANCE_UNITS
+          ) {
+            continue;
+          }
+          // Preserve `line.findIndex` semantics: if vertex 0 also matches `raw`,
+          // `findIndex` returns 0 and skips this line.
+          const first = (roads[v.roadIdx] as SceneRoad).tileLines[v.lineIdx]?.[0];
+          if (
+            first &&
+            Math.abs(first[0] - rx) <= VERTEX_TOLERANCE_UNITS &&
+            Math.abs(first[1] - ry) <= VERTEX_TOLERANCE_UNITS
+          ) {
+            continue;
+          }
+          best = v;
+        }
+      }
+    }
+    return best;
+  };
+
+  type NearestRoadHit = {
+    d: number;
+    point: Pt;
+    road: SceneRoad;
+    line: Pt[];
+    segment: number;
+    t: number;
+  };
+
+  const nearestRoad = (p: Pt, radius: number, motorOnly: boolean): NearestRoadHit | null => {
+    const px = p[0];
+    const py = p[1];
+    let best: NearestRoadHit | null = null;
+
+    const consider = (
+      entry: RoadLineEntry,
+      current: NearestRoadHit | null,
+    ): NearestRoadHit | null => {
+      if (motorOnly && !entry.road.motor) return current;
+      const lim = (current ? current.d : radius) + 1e-9;
+      if (
+        px < entry.minX - lim ||
+        px > entry.maxX + lim ||
+        py < entry.minY - lim ||
+        py > entry.maxY + lim
+      ) {
+        return current;
+      }
+      const hit = distanceToPolyline(p, entry.line);
+      if (hit.d > radius || (current && hit.d >= current.d)) return current;
+      const a = entry.line[hit.segment] as Pt;
+      const b = entry.line[hit.segment + 1] as Pt;
       return {
-        feature: road,
-        tileLines,
-        lines: tileLines.map((line) => line.map(toScene)),
-        width: section.width,
-        oneway: section.oneway,
-        motor: isMotorRoad(road.props),
-        reversed: section.reversed,
+        d: hit.d,
+        point: [a[0] + (b[0] - a[0]) * hit.t, a[1] + (b[1] - a[1]) * hit.t],
+        road: entry.road,
+        line: entry.line,
+        segment: hit.segment,
+        t: hit.t,
       };
-    });
-  const nearestRoad = (p: Pt, radius: number, motorOnly: boolean) => {
-    let best: { d: number; point: Pt; road: SceneRoad } | null = null;
-    for (const road of roads) {
-      if (motorOnly && !road.motor) continue;
-      for (const line of road.lines) {
-        const hit = distanceToPolyline(p, line);
-        if (hit.d > radius || (best && hit.d >= best.d)) continue;
-        const a = line[hit.segment] as Pt;
-        const b = line[hit.segment + 1] as Pt;
-        best = {
-          d: hit.d,
-          point: [a[0] + (b[0] - a[0]) * hit.t, a[1] + (b[1] - a[1]) * hit.t],
-          road,
-        };
+    };
+
+    if (roadGrid && radius <= MAX_ROAD_QUERY_RADIUS_M) {
+      const cellIdx = gridCellIndex(roadGrid, px, py);
+      const start = roadGrid.offsets[cellIdx] as number;
+      const end = roadGrid.offsets[cellIdx + 1] as number;
+      const indices = roadGrid.indices;
+      for (let k = start; k < end; k++) {
+        best = consider(roadLines[indices[k] as number] as RoadLineEntry, best);
+      }
+    } else {
+      for (let i = 0; i < roadLines.length; i++) {
+        best = consider(roadLines[i] as RoadLineEntry, best);
       }
     }
     return best;
@@ -157,35 +376,41 @@ export function streetObjects(
 
   for (const item of street.layers.furniture ?? []) {
     if (item.type !== 1) continue;
-    for (const raw of item.geometry.flat()) {
-      const at = toScene(raw);
-      const h = hash2(raw[0], raw[1]);
-      const randomHeading = 2 * Math.PI * unit(h, 5);
-      if (item.props.kind === "lamp") {
-        const mount = item.props.mount;
-        if (mount === "wall" || mount === "suspended") continue;
-        const kind: ModelKind = mount === "straight_mast" ? "lamp_lantern" : "lamp_arm";
-        const road = nearestRoad(at, LAMP_ROAD_RADIUS_M, true);
-        const heading = road
-          ? headingAlong([road.point[0] - at[0], road.point[1] - at[1]])
-          : randomHeading;
-        place(kind, at, heading, LAMP_HEIGHT_M, LAMP_HEIGHT_M, h);
-      } else if (item.props.kind === "bench") {
-        const road = nearestRoad(at, BENCH_ROAD_RADIUS_M, false);
-        if (road && road.d < BENCH_MIN_DISTANCE_M) continue;
-        const bearing = direction(item.props.dir);
-        const heading =
-          bearing !== null
-            ? (-bearing * Math.PI) / 180
-            : road
-              ? headingAlong([at[0] - road.point[0], at[1] - road.point[1]])
-              : randomHeading;
-        place("bench", at, heading, BENCH_HEIGHT_M, BENCH_HEIGHT_M, h);
-      } else if (item.props.kind === "signals") {
-        placeSignals(raw, at, h, randomHeading, item.props.sig_dir);
-      } else if (item.props.kind === "stop" || item.props.kind === "give_way") {
-        const which = stopDirection(item.props.dir, item.props.stop_dir, item.props.stop);
-        placeSign(item.props.kind, raw, at, h, which);
+    for (let g = 0; g < item.geometry.length; g++) {
+      const group = item.geometry[g] as Pt[];
+      for (let pi = 0; pi < group.length; pi++) {
+        const raw = group[pi] as Pt;
+        const at = toScene(raw);
+        const h = hash2(raw[0], raw[1]);
+        const randomHeading = 2 * Math.PI * unit(h, 5);
+        if (item.props.kind === "lamp") {
+          if (!inCell(at)) continue;
+          const mount = item.props.mount;
+          if (mount === "wall" || mount === "suspended") continue;
+          const kind: ModelKind = mount === "straight_mast" ? "lamp_lantern" : "lamp_arm";
+          const road = nearestRoad(at, LAMP_ROAD_RADIUS_M, true);
+          const heading = road
+            ? headingAlong([road.point[0] - at[0], road.point[1] - at[1]])
+            : randomHeading;
+          place(kind, at, heading, LAMP_HEIGHT_M, LAMP_HEIGHT_M, h);
+        } else if (item.props.kind === "bench") {
+          if (!inCell(at)) continue;
+          const road = nearestRoad(at, BENCH_ROAD_RADIUS_M, false);
+          if (road && road.d < BENCH_MIN_DISTANCE_M) continue;
+          const bearing = direction(item.props.dir);
+          const heading =
+            bearing !== null
+              ? (-bearing * Math.PI) / 180
+              : road
+                ? headingAlong([at[0] - road.point[0], at[1] - road.point[1]])
+                : randomHeading;
+          place("bench", at, heading, BENCH_HEIGHT_M, BENCH_HEIGHT_M, h);
+        } else if (item.props.kind === "signals") {
+          placeSignals(raw, at, h, randomHeading, item.props.sig_dir);
+        } else if (item.props.kind === "stop" || item.props.kind === "give_way") {
+          const which = stopDirection(item.props.dir, item.props.stop_dir, item.props.stop);
+          placeSign(item.props.kind, raw, at, h, which);
+        }
       }
     }
   }
@@ -208,47 +433,20 @@ export function streetObjects(
     h: number,
     which: "forward" | "backward" | "both" | null,
   ) {
-    let chosen: {
-      road: SceneRoad;
-      travel: Pt;
-      toStart: number;
-      toEnd: number;
-      startClipped: boolean;
-      endClipped: boolean;
-    } | null = null;
-    for (const road of roads) {
-      if (!road.motor || chosen) continue;
-      road.tileLines.forEach((line, lineIndex) => {
-        if (chosen) return;
-        const k = line.findIndex(
-          (p) =>
-            Math.abs(p[0] - raw[0]) <= VERTEX_TOLERANCE_UNITS &&
-            Math.abs(p[1] - raw[1]) <= VERTEX_TOLERANCE_UNITS,
-        );
-        if (k <= 0 || k >= line.length - 1) return;
-        const scene = road.lines[lineIndex] as Pt[];
-        const a = scene[k - 1] as Pt;
-        const b = scene[k + 1] as Pt;
-        const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        chosen = {
-          road,
-          travel: [(b[0] - a[0]) / length, (b[1] - a[1]) / length],
-          toStart: polylineLength(scene.slice(0, k + 1)),
-          toEnd: polylineLength(scene.slice(k)),
-          startClipped: outsideTile(line[0] as Pt),
-          endClipped: outsideTile(line[line.length - 1] as Pt),
-        };
-      });
-    }
-    if (!chosen) return;
-    const { road, travel, toStart, toEnd, startClipped, endClipped } = chosen as {
-      road: SceneRoad;
-      travel: Pt;
-      toStart: number;
-      toEnd: number;
-      startClipped: boolean;
-      endClipped: boolean;
-    };
+    const match = findInteriorMotorVertex(raw);
+    if (!match) return;
+    const road = roads[match.roadIdx] as SceneRoad;
+    const line = road.tileLines[match.lineIdx] as Pt[];
+    const scene = road.lines[match.lineIdx] as Pt[];
+    const k = match.k;
+    const a = scene[k - 1] as Pt;
+    const b = scene[k + 1] as Pt;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const travel: Pt = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const toStart = polylineSegmentLength(scene, 0, k);
+    const toEnd = polylineSegmentLength(scene, k, scene.length - 1);
+    const startClipped = outsideTile(line[0] as Pt);
+    const endClipped = outsideTile(line[line.length - 1] as Pt);
     // The nearer-end rule for undirected signs. A line end outside the tile
     // is where the tile clipped it: the way's real end lies at least that far.
     // Decide only when the nearer end is certain; otherwise draw nothing.
@@ -292,23 +490,15 @@ export function streetObjects(
   ) {
     // The road the node lies on mid-way honours traffic_signals:direction; at a
     // road's end (a junction) the nearest road is used and the direction ignored.
+    const match = findInteriorMotorVertex(raw);
     let chosen: { road: SceneRoad; travel: Pt } | null = null;
-    for (const road of roads) {
-      if (!road.motor || chosen) continue;
-      road.tileLines.forEach((line, lineIndex) => {
-        if (chosen) return;
-        const k = line.findIndex(
-          (p) =>
-            Math.abs(p[0] - raw[0]) <= VERTEX_TOLERANCE_UNITS &&
-            Math.abs(p[1] - raw[1]) <= VERTEX_TOLERANCE_UNITS,
-        );
-        if (k <= 0 || k >= line.length - 1) return;
-        const scene = road.lines[lineIndex] as Pt[];
-        const a = scene[k - 1] as Pt;
-        const b = scene[k + 1] as Pt;
-        const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        chosen = { road, travel: [(b[0] - a[0]) / length, (b[1] - a[1]) / length] };
-      });
+    if (match) {
+      const road = roads[match.roadIdx] as SceneRoad;
+      const scene = road.lines[match.lineIdx] as Pt[];
+      const a = scene[match.k - 1] as Pt;
+      const b = scene[match.k + 1] as Pt;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      chosen = { road, travel: [(b[0] - a[0]) / length, (b[1] - a[1]) / length] };
     }
     let honour = chosen !== null;
     if (!chosen) {
@@ -317,15 +507,13 @@ export function streetObjects(
         place("signal", at, randomHeading, SIGNAL_HEIGHT_M, SIGNAL_HEIGHT_M, h);
         return;
       }
-      const line = nearest.road.lines.find((l) => distanceToPolyline(at, l).d === nearest.d) ?? [];
-      const hit = distanceToPolyline(at, line);
-      const a = line[hit.segment] as Pt;
-      const b = line[hit.segment + 1] as Pt;
+      const a = nearest.line[nearest.segment] as Pt;
+      const b = nearest.line[nearest.segment + 1] as Pt;
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       chosen = { road: nearest.road, travel: [(b[0] - a[0]) / length, (b[1] - a[1]) / length] };
       honour = false;
     }
-    const { road, travel } = chosen as { road: SceneRoad; travel: Pt };
+    const { road, travel } = chosen;
     const which = honour ? signalDirection(sigDir) : "both";
     // Facing travel, the right edge is (ty, −tx) with y north; forward traffic keeps right
     // unless traffic keeps left.
