@@ -229,23 +229,22 @@ export function createCatalogReviewService(options: {
               await gitAt(atlasDir, ["cat-file", "-e", `${commit}^{commit}`]);
             }
           }
-          const [previousFeeds, nextFeeds, previousGbfs] = await Promise.all([
-            active.active
-              ? readCatalogFeedSnapshot(pinnedTransitousCommit(active.active.transitous), git)
-              : Promise.resolve(new Map()),
-            readCatalogFeedSnapshot(candidate.transitousSha, git),
-            active.active
-              ? fetchPinnedGbfsCatalog(active.active.gbfs, safeUpstreamFetch, input.signal)
-              : Promise.resolve(null),
-          ]);
-          const [previousAtlas, nextAtlas] = await Promise.all([
-            active.active
-              ? readAtlasFeedSnapshot(pinnedAtlasCommit(active.active.transitous), (args) =>
-                  gitAt(atlasDir, args),
-                )
-              : Promise.resolve(new Map()),
-            readAtlasFeedSnapshot(candidate.transitlandAtlasSha, (args) => gitAt(atlasDir, args)),
-          ]);
+          const [previousFeeds, nextFeeds, previousGbfs, previousAtlas, nextAtlas] =
+            await Promise.all([
+              active.active
+                ? readCatalogFeedSnapshot(pinnedTransitousCommit(active.active.transitous), git)
+                : Promise.resolve(new Map()),
+              readCatalogFeedSnapshot(candidate.transitousSha, git),
+              active.active
+                ? fetchPinnedGbfsCatalog(active.active.gbfs, safeUpstreamFetch, input.signal)
+                : Promise.resolve(null),
+              active.active
+                ? readAtlasFeedSnapshot(pinnedAtlasCommit(active.active.transitous), (args) =>
+                    gitAt(atlasDir, args),
+                  )
+                : Promise.resolve(new Map()),
+              readAtlasFeedSnapshot(candidate.transitlandAtlasSha, (args) => gitAt(atlasDir, args)),
+            ]);
           const diff = reviewCatalogPair({
             previousAtlas,
             nextAtlas,
@@ -355,8 +354,7 @@ export function createCatalogReviewService(options: {
             pointer = readCurrentCatalogValidation(options.installation),
             slots = readMotisSlotState(options.dataDir);
           if (
-            !completed ||
-            completed.status !== "succeeded" ||
+            completed?.status !== "succeeded" ||
             completed.result?.kind !== "catalog.validate" ||
             completed.result.status !== "passed" ||
             pointer?.selected?.validationId !== validation.validationId ||

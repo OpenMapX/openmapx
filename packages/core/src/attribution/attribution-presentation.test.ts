@@ -357,3 +357,406 @@ describe("source logo references", () => {
     ).toEqual(["source:plain-src"]);
   });
 });
+
+describe("differential parity and immutability for attribution presentation", () => {
+  it("matches reference logic with zero mismatches across complex visible, detail and dedupe cases", async () => {
+    const { needsChange, serializeAttributionDetail } = await import("./attribution-detail");
+    const escapeHtml = (await import("escape-html")).default;
+    const refContainsNoticeText = (candidate: string, notice: string): boolean => {
+      if (!notice) return false;
+      let start = candidate.indexOf(notice);
+      while (start !== -1) {
+        const before = candidate.slice(0, start).trimEnd();
+        const tail = candidate.slice(start + notice.length);
+        const after = tail.trimStart();
+        if (
+          (!before ||
+            notice.startsWith("©") ||
+            before.endsWith("©") ||
+            before.endsWith("|") ||
+            before.endsWith("·")) &&
+          (!after ||
+            after.startsWith("(") ||
+            after.startsWith("|") ||
+            after.startsWith("·") ||
+            tail.startsWith(" \u2014 "))
+        )
+          return true;
+        start = candidate.indexOf(notice, start + 1);
+      }
+      return false;
+    };
+    type RefNotice = ReturnType<typeof attributionHtml.parseAttributionHtml> & { html: string };
+    const refMergeVisible = (a: RefNotice, b: RefNotice): string | undefined => {
+      if (a.html === b.html) return a.html;
+      const text = refContainsNoticeText(a.text, b.text)
+        ? a.text
+        : refContainsNoticeText(b.text, a.text)
+          ? b.text
+          : undefined;
+      if (!text) return undefined;
+      const links = new Map<string, string>();
+      for (const link of [...a.links, ...b.links]) {
+        if (!link.label || (links.has(link.label) && links.get(link.label) !== link.url))
+          return undefined;
+        links.set(link.label, link.url);
+      }
+      const spans = [...links]
+        .map(([label, url]) => ({ label, url, start: text.indexOf(label) }))
+        .sort((x, y) => x.start - y.start);
+      let at = 0;
+      const parts: string[] = [];
+      for (const span of spans) {
+        if (span.start < at || span.start < 0 || text.indexOf(span.label, span.start + 1) !== -1)
+          return undefined;
+        parts.push(escapeHtml(text.slice(at, span.start)));
+        parts.push(
+          `<a href="${escapeHtml(span.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(span.label)}</a>`,
+        );
+        at = span.start + span.label.length;
+      }
+      parts.push(escapeHtml(text.slice(at)));
+      return parts.join("");
+    };
+    const refMergeDetails = (entries: readonly attributionHtml.AttributionDetail[]) => {
+      const groups = new Map<string, attributionHtml.AttributionDetail[]>();
+      const distinct = <T>(items: readonly T[]): T[] => [
+        ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
+      ];
+      for (const entry of entries) {
+        const attr = entry.attribution;
+        const { licensing: _licensing, ...identity } = attr ?? {};
+        const change = needsChange(attr);
+        const key = JSON.stringify(attr ? [identity, change] : [entry.html, entry.links]);
+        const bucket = groups.get(key) ?? [];
+        groups.set(key, bucket);
+        if (!attr) {
+          if (!bucket.length)
+            bucket.push({
+              ...structuredClone(entry),
+              html: attributionHtml.sanitizeAttributionHtml(entry.html),
+            });
+          continue;
+        }
+        const previous = bucket.at(-1);
+        const copy = structuredClone(entry);
+        copy.supplements = entry.supplements ?? (entry.html ? [entry.html] : []);
+        if (previous?.attribution) {
+          const bindings = distinct([
+            ...(previous.attribution.licensing?.bindings ?? []),
+            ...(attr.licensing?.bindings ?? []),
+          ]);
+          const declarations = distinct([
+            ...(previous.attribution.licensing?.declarations ?? []),
+            ...(attr.licensing?.declarations ?? []),
+          ]);
+          const union = {
+            ...attr,
+            licensing:
+              bindings.length || declarations.length
+                ? { version: 1 as const, bindings, declarations }
+                : attr.licensing,
+          };
+          if (bindings.length <= 64 && declarations.length <= 64 && needsChange(union) === change) {
+            previous.attribution = structuredClone(union);
+            previous.links = distinct([...(previous.links ?? []), ...(entry.links ?? [])]);
+            previous.supplements = distinct([...(previous.supplements ?? []), ...copy.supplements]);
+            continue;
+          }
+        }
+        bucket.push(copy);
+      }
+      return [...groups.values()].flat().map((entry) =>
+        entry.attribution
+          ? {
+              ...entry,
+              html: serializeAttributionDetail(
+                entry,
+                entry.labels ?? { modified: "data modified" },
+                "html",
+              ),
+            }
+          : entry,
+      );
+    };
+    const refProject = (
+      entries: readonly (attributionHtml.AttributionPresentation &
+        Pick<attributionHtml.AttributionDetail, "labels">)[],
+    ) => {
+      const groups: { notice: RefNotice; members: attributionHtml.AttributionPresentation[] }[] =
+        [];
+      for (const entry of entries) {
+        if (!entry.visibleHtml) continue;
+        const notice = {
+          html: entry.visibleHtml,
+          ...attributionHtml.parseAttributionHtml(entry.visibleHtml),
+        };
+        let merged = false;
+        for (const group of groups) {
+          if (
+            group.members.some(
+              (member) =>
+                Boolean(member.detail?.modified) !== Boolean(entry.detail?.modified) ||
+                needsChange(member.detail) !== needsChange(entry.detail),
+            )
+          )
+            continue;
+          const combined = refMergeVisible(group.notice, notice);
+          if (!combined) continue;
+          group.notice = { html: combined, ...attributionHtml.parseAttributionHtml(combined) };
+          group.members.push(entry);
+          merged = true;
+          break;
+        }
+        if (!merged) groups.push({ notice, members: [entry] });
+      }
+      const details = refMergeDetails(
+        entries
+          .filter((entry) => entry.fullHtml)
+          .map((entry) =>
+            entry.detail
+              ? {
+                  attribution: entry.detail,
+                  html: entry.fullHtml,
+                  supplements:
+                    entry.fullHtml ===
+                    serializeAttributionDetail(
+                      { html: "", attribution: entry.detail },
+                      entry.labels ?? { modified: "data modified" },
+                      "html",
+                    )
+                      ? []
+                      : [entry.fullHtml],
+                  labels: entry.labels,
+                }
+              : { html: entry.fullHtml },
+          ),
+      );
+      return {
+        fullHtml: details.map((entry) => entry.html),
+        details,
+        visible: groups.map(({ notice, members }) => ({
+          html: notice.html,
+          logos: [...new Set(members.flatMap((entry) => entry.logos))],
+          ...(members.some((entry) => entry.prominence === "normal")
+            ? { prominence: "normal" as const }
+            : {}),
+        })),
+      };
+    };
+
+    // Include tricky mutation-epoch case where group 0 grows from "© A" to "© A | © B"
+    // after group 1 ("© B") was created, so a later "© B" must merge into group 0.
+    const presentations: Array<
+      attributionHtml.AttributionPresentation & Pick<attributionHtml.AttributionDetail, "labels">
+    > = [
+      { fullHtml: "© A", visibleHtml: "© A", logos: ["source:a"] },
+      { fullHtml: "© B", visibleHtml: "© B", logos: ["source:b"] },
+      { fullHtml: "© A | © B", visibleHtml: "© A | © B", logos: ["source:ab"] },
+      { fullHtml: "© B", visibleHtml: "© B", logos: ["source:b2"], prominence: "normal" },
+      { fullHtml: "© B", visibleHtml: "© B", logos: ["source:b3"] },
+      attributionHtml.buildAttributionPresentation(
+        {
+          sourceId: "osm",
+          name: "OpenStreetMap",
+          url: "https://www.openstreetmap.org/copyright",
+          modified: true,
+          licensing: {
+            version: 1,
+            bindings: [
+              {
+                scope: "data",
+                subject: "Map",
+                license: { kind: "spdx", expression: "ODbL-1.0" },
+              },
+            ],
+          },
+        },
+        "map",
+      ),
+      attributionHtml.buildAttributionPresentation(
+        {
+          sourceId: "osm",
+          name: "OpenStreetMap",
+          url: "https://www.openstreetmap.org/copyright",
+          modified: true,
+          licensing: {
+            version: 1,
+            bindings: [
+              {
+                scope: "data",
+                subject: "Roads",
+                license: { kind: "spdx", expression: "CC-BY-4.0" },
+              },
+            ],
+            declarations: [{ text: "OSM terms", url: "https://www.openstreetmap.org/copyright" }],
+          },
+        },
+        "map",
+      ),
+      attributionHtml.buildAttributionPresentation(
+        {
+          sourceId: "osm",
+          name: "OpenStreetMap",
+          url: "https://www.openstreetmap.org/copyright",
+          modified: true,
+          licensing: {
+            version: 1,
+            bindings: [
+              {
+                scope: "data",
+                subject: "Roads",
+                license: { kind: "spdx", expression: "CC-BY-4.0" },
+              },
+            ],
+            declarations: [{ text: "OSM terms", url: "https://www.openstreetmap.org/copyright" }],
+          },
+        },
+        "map",
+      ),
+      {
+        detail: {
+          sourceId: "hand",
+          name: "Hand",
+          url: "https://hand.example/",
+        },
+        fullHtml: "Custom hand-supplied credit",
+        visibleHtml: "Custom hand-supplied credit",
+        logos: ["source:hand"],
+        labels: { modified: "edited" },
+      },
+      {
+        detail: {
+          sourceId: "hand",
+          name: "Hand",
+          url: "https://hand.example/",
+        },
+        fullHtml: "Custom hand-supplied credit 2",
+        visibleHtml: "Custom hand-supplied credit",
+        logos: ["source:hand"],
+        labels: { modified: "edited" },
+      },
+    ];
+
+    expect(projectAttributionPresentations(presentations)).toEqual(refProject(presentations));
+
+    const detailInputs: attributionHtml.AttributionDetail[] = [
+      {
+        html: "Provider",
+        links: [
+          { label: "Home", url: "https://p.example/" },
+          { label: "Home", url: "https://p.example/" },
+        ],
+        supplements: ["Extra 1", "Extra 1"],
+        attribution: {
+          sourceId: "p",
+          name: "Provider",
+          licensing: {
+            version: 1,
+            bindings: [
+              { scope: "data", subject: "A", license: { kind: "spdx", expression: "CC-BY-4.0" } },
+            ],
+          },
+        },
+      },
+      {
+        html: "Provider",
+        links: [{ label: "Docs", url: "https://p.example/docs" }],
+        supplements: ["Extra 2"],
+        attribution: {
+          sourceId: "p",
+          name: "Provider",
+          licensing: {
+            version: 1,
+            bindings: [
+              { scope: "data", subject: "A", license: { kind: "spdx", expression: "CC-BY-4.0" } },
+              { scope: "data", subject: "B", license: { kind: "spdx", expression: "CC-BY-4.0" } },
+            ],
+            declarations: [{ text: "Terms", url: "https://p.example/terms" }],
+          },
+        },
+      },
+      {
+        html: "Provider",
+        attribution: {
+          sourceId: "p",
+          name: "Provider",
+          licensing: {
+            version: 1,
+            bindings: [
+              { scope: "data", subject: "A", license: { kind: "spdx", expression: "CC-BY-4.0" } },
+            ],
+          },
+        },
+      },
+      {
+        html: "Solo",
+        attribution: {
+          sourceId: "solo",
+          name: "Solo",
+        },
+      },
+    ];
+    expect(mergeAttributionDetails(detailInputs)).toEqual(refMergeDetails(detailInputs));
+
+    const dedupeInputs = [
+      "",
+      "   ",
+      "© A",
+      "© A",
+      '<a href="https://a.example/">© A</a>',
+      '<a href="https://a.example/">© A</a> | © B',
+      "© A",
+      '<a href="https://a.example/">© A</a> | © B',
+    ];
+    expect(dedupeAttributionHtml(dedupeInputs)).toEqual([
+      '<a href="https://a.example/">© A</a> | © B',
+    ]);
+  });
+
+  it("never aliases caller-owned arrays or objects in merged attribution details", () => {
+    const binding1 = {
+      scope: "data" as const,
+      subject: "Original A",
+      license: { kind: "spdx" as const, expression: "CC-BY-4.0" },
+    };
+    const binding2 = {
+      scope: "data" as const,
+      subject: "Original B",
+      license: { kind: "spdx" as const, expression: "CC-BY-4.0" },
+    };
+    const decl2 = { text: "Original terms", url: "https://example.test/terms" };
+    const link2 = { label: "Original link", url: "https://example.test/link" };
+    const entries: attributionHtml.AttributionDetail[] = [
+      {
+        html: "Provider",
+        attribution: {
+          sourceId: "p",
+          name: "Provider",
+          licensing: { version: 1, bindings: [binding1] },
+        },
+      },
+      {
+        html: "Provider",
+        links: [link2],
+        supplements: ["Supp 2"],
+        attribution: {
+          sourceId: "p",
+          name: "Provider",
+          licensing: { version: 1, bindings: [binding2], declarations: [decl2] },
+        },
+      },
+    ];
+    const [merged] = mergeAttributionDetails(entries);
+    binding1.subject = "Mutated A";
+    binding2.subject = "Mutated B";
+    decl2.text = "Mutated terms";
+    link2.label = "Mutated link";
+    expect(merged?.attribution?.licensing?.bindings.map((b) => b.subject)).toEqual([
+      "Original A",
+      "Original B",
+    ]);
+    expect(merged?.attribution?.licensing?.declarations?.[0]?.text).toBe("Original terms");
+    expect(merged?.links?.[0]?.label).toBe("Original link");
+  });
+});
