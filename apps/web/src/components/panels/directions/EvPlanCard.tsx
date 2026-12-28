@@ -281,10 +281,13 @@ function EvPlanStopRow({
       }).format(stop.estimatedCost.amount)
     : null;
   // The tariff's own digits (0.389/kWh) are kept; the locale places symbol and separator.
-  const tariffFmt = stop.tariffPrice
+  const tariff = stop.tariffPrice;
+  const tariffFmt = tariff
     ? t("tariffPrice", {
-        price: formatMoney(stop.tariffPrice.amount, stop.tariffPrice.currency, locale),
-        unit: stop.tariffPrice.unit,
+        price: (tariff.range ?? [tariff.amount])
+          .map((amount) => formatMoney(amount, tariff.currency, locale))
+          .join("–"),
+        unit: tariff.unit,
       })
     : null;
   // A member or roaming rate is what holders of that contract pay, not the price at the charger.

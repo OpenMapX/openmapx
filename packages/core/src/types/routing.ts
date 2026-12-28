@@ -506,7 +506,10 @@ export interface EvDirectionsRequest {
 /** A charging stop inserted into an EV route plan. */
 /** A tariff's main price: an amount per unit, e.g. 0.39 EUR per kWh. */
 export interface TariffPrice {
+  /** The first rate applied for this unit. */
   amount: number;
+  /** Lowest and highest applied rates, only when they differ. */
+  range?: readonly [number, number];
   /** ISO 4217 code. */
   currency: string;
   unit: "kWh" | "h" | "session";

@@ -578,17 +578,28 @@ function costOn(
   if (tariff.maxPrice !== undefined) amount = Math.min(amount, bound(tariff.maxPrice));
 
   const main = firstCharged.component;
+  // Compare only rates paid for the same unit, including VAT as displayed.
+  const rate = (c: Component) => Math.round(c.price * gross(c) * 10_000) / 10_000;
+  const price: TariffPrice = {
+    amount: rate(main),
+    currency: tariff.currency,
+    unit: UNIT[main.type] ?? "session",
+  };
+  let low = price.amount;
+  let high = price.amount;
+  for (const { component } of charged) {
+    if (component.type !== main.type) continue;
+    const value = rate(component);
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  if (low !== high) price.range = [low, high];
   return {
     amount,
     currency: tariff.currency,
     tariffId: tariff.id,
     ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
-    price: {
-      // Up to four decimals, as prices are shown; VAT grossing adds float noise.
-      amount: Math.round(main.price * gross(main) * 10_000) / 10_000,
-      currency: tariff.currency,
-      unit: UNIT[main.type] ?? "session",
-    },
+    price,
   };
 }
 

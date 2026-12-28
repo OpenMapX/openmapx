@@ -61,7 +61,7 @@ The plan leaves out chargers that are private or need a permit, and those with p
 
 When no charger lets you keep the minimum arrival reserve, the plan arrives with less and says so. OpenMapX also checks the way through the chosen stops leg by leg. If your car cannot make one of the legs, you cannot start the plan.
 
-Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
+Review the **Charge on arrival** and the driving and charging times. The plan names the temperature it was worked out for. If the rate changes during a charging stop, the plan shows the range of rates used for the estimate. Select each stop to check compatibility, available power, status and tariffs. Availability can change before you arrive. The plan reserves no charger, and estimated costs exclude parking after charging.
 
 Choose **Start** to follow the plan as a drive with the charging stops along the way. This needs a plan that reaches your destination with at most eight charging stops. The arrival time shown while you drive excludes charging. OpenMapX does not read your battery level and keeps the planned stops, so check your remaining range as you go.
 
