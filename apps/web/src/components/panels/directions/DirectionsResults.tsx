@@ -96,7 +96,7 @@ export function DirectionsResults({
                   )
                 }
                 onRetryWithoutNetworkRestriction={() =>
-                  useDirectionsStore.getState().setEvForceNonExclusive(true)
+                  useDirectionsStore.getState().setEvNetworkRetry(ground.evRequest)
                 }
               />
             )}
