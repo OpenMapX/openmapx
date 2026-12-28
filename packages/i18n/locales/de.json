@@ -7239,7 +7239,7 @@
         "corrupt": "Beschädigte Sicherung – kann nicht heruntergeladen werden",
         "started": "Der Download von {name} wurde an Ihren Browser übergeben.",
         "unavailable": "Über diese Browserverbindung kann der Download nicht starten. Öffnen Sie die Verwaltung unter der eigenen Adresse der Instanz, oder exportieren Sie die Sicherung auf dem Host mit openmapx backup export.",
-        "inApp": "Die iPhone-App kann keine Sicherungen speichern. Öffnen Sie die Verwaltung im Browser oder exportieren Sie die Sicherung auf dem Host mit openmapx backup export.",
+        "inApp": "Die iPhone-App kann keine Sicherungen speichern. Öffne die Verwaltung im Browser oder exportiere die Sicherung auf dem Host mit openmapx backup export.",
         "failed": "Der Download konnte nicht gestartet werden."
       },
       "table": {
