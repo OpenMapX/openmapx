@@ -56,6 +56,7 @@ const NETWORK_AVOID_PENALTY_SEC = 10 * 60; // symmetric de-prioritisation
 const NOT_PUBLIC_PENALTY_SEC = 20 * 60; // worth a ~20 min longer stop to charge where anyone may
 const VALUE_OF_TIME_PER_HOUR = 20; // currency units/hour (money↔time conversion)
 const MAX_COST_PENALTY_SEC = 6 * 60; // cap: price is a tiebreaker, below the occupancy and network caps
+const TIGHT_MARGIN_PENALTY_SEC = 20 * 60; // prefer a detour margin, but not hours of extra charging
 const MAX_ROUTED_SITES = 100; // sites per stop whose road distances are requested
 const MAX_ALTERNATIVES = 8; // preceding stops to compare per routed site across a gap
 const STRAIGHT_LINE_KMH = 80; // speed assumed when choosing those sites
@@ -690,7 +691,9 @@ interface Visit {
   approach: MatrixCell;
   /** Charging to the target adds no range. Stop here only if the next charger needs a top-up. */
   topUpOnly: boolean;
-  /** A longer session at the preceding stop, needed only if this visit is chosen. */
+  /** Reachable without the extra margin if the longer session runs past closing. */
+  fallbackFor?: Visit;
+  /** A revised session at the preceding stop, needed only if this visit is chosen. */
   extended?: Visit;
   /** How many of the stops planned so far come before it; the others are not needed with it. */
   stopsBefore: number;
@@ -707,17 +710,16 @@ interface Visit {
 }
 
 /**
- * Visits with the best first: the trip's time plus the soft factors, which are
- * occupancy, access, network preference and price. The price penalty is what
- * the energy costs above the cheapest rate among them in the same currency.
+ * The price penalty is what the energy costs above the cheapest rate among
+ * the alternatives for this stop in the same currency.
  */
-function rankVisits(visits: readonly Visit[], input: PlanInput): Visit[] {
+function visitPenalty(visits: readonly (Visit | undefined)[], input: PlanInput) {
   const costWeight = input.costWeight ?? 1;
   const startsInSec = (input.tripStartMs - input.nowMs) / 1000; // positive for a later departure
   const addedKwh = (visit: Visit) => visit.departKwh - visit.arriveKwh;
   const cheapest = new Map<string, number>();
   for (const visit of visits) {
-    if (!visit.cost) continue;
+    if (!visit?.cost) continue;
     const { amount, currency } = visit.cost;
     const rate = amount / addedKwh(visit);
     cheapest.set(currency, Math.min(rate, cheapest.get(currency) ?? Number.POSITIVE_INFINITY));
@@ -736,16 +738,35 @@ function rankVisits(visits: readonly Visit[], input: PlanInput): Visit[] {
   };
   const accessPenaltySec = ({ site, pick }: Candidate) =>
     site.audience === "unknown" || forCustomers(site, pick.evse) ? NOT_PUBLIC_PENALTY_SEC : 0;
+  return (visit: Visit) =>
+    availabilityPenaltySec(visit.candidate, input.vehicle, startsInSec + visit.arrivalSec) +
+    accessPenaltySec(visit.candidate) +
+    networkBiasSec(visit.candidate.site) +
+    costPenaltySec(visit);
+}
+
+/** When the preceding stop can change, compare the preferences at both stops. */
+function rankVisits(
+  visits: readonly Visit[],
+  input: PlanInput,
+  chosen: readonly Visit[] = [],
+): Visit[] {
+  const previous = (visit: Visit) =>
+    visit.extended ?? (visit.stopsBefore === chosen.length ? chosen.at(-1) : undefined);
+  const penalty = visitPenalty(visits, input);
+  const previousPenalty = visitPenalty(visits.map(previous), input);
+  const spareKwh = input.vehicle.batteryKwh * DETOUR_RESERVE_KWH_FRAC;
   return visits
-    .map((visit) => ({
-      visit,
-      score:
+    .map((visit) => {
+      const before = previous(visit);
+      const tight = before && visit.arriveKwh + REACH_EPS_KWH < spareKwh;
+      const score =
         visit.tripSeconds +
-        availabilityPenaltySec(visit.candidate, input.vehicle, startsInSec + visit.arrivalSec) +
-        accessPenaltySec(visit.candidate) +
-        networkBiasSec(visit.candidate.site) +
-        costPenaltySec(visit),
-    }))
+        penalty(visit) +
+        (before ? previousPenalty(before) : 0) +
+        (tight ? TIGHT_MARGIN_PENALTY_SEC : 0);
+      return { visit, score };
+    })
     .sort(
       (a, b) =>
         a.score - b.score || a.visit.candidate.site.id.localeCompare(b.visit.candidate.site.id),
@@ -831,8 +852,16 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   // which a full battery takes the car farthest, even in a crowded window.
   const alternatives = (visits: Visit[]) => {
     const quick = rankVisits(visits, input);
-    const far = quick.toSorted((a, b) => fullReach(b) - fullReach(a));
-    return [...new Set(far.flatMap((v, i) => [v, itemAt(quick, i, "visit")]))];
+    // Give each increase in range a chance before a slower stop that
+    // reaches no farther. Keep the others as backups in case of closing.
+    let reach = 0;
+    const farther = quick.filter((v) => {
+      if (fullReach(v) <= reach) return false;
+      reach = fullReach(v);
+      return true;
+    });
+    const far = farther.toReversed();
+    return [...new Set([...far.flatMap((v, i) => [v, itemAt(farther, i, "visit")]), ...quick])];
   };
 
   /** Where to look for the next stop, in this order. Neighbouring search boxes overlap a little. */
@@ -865,10 +894,12 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   };
 
   /** Charge for the gap and the same detour margin used on the final route. */
-  const extendLast = (last: Visit, requiredReachKwh: number): Visit => {
+  const chargeForGap = (last: Visit, requiredReachKwh: number): Visit => {
     const { candidate, arriveKwh, arrivalSec } = last;
-    const extraKwh = Math.max(0, requiredReachKwh + spareKwh - last.leaves.reachKwh);
-    const departKwh = Math.min(vehicle.batteryKwh, last.departKwh + extraKwh);
+    // A provisional final stop may now need less than a full charge.
+    const needKwh = last.departKwh + (requiredReachKwh + spareKwh - last.leaves.reachKwh);
+    const departKwh = departureKwh(input, arriveKwh, needKwh, false);
+    if (departKwh === last.departKwh) return last;
     const session = sessionAt(candidate.site, candidate.pick, vehicle, {
       arrivalMs: input.tripStartMs + arrivalSec * 1000,
       arriveKwh,
@@ -935,7 +966,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         target < breakEven + MIN_PROGRESS_KWH;
       const departKwh = topUpOnly ? Math.min(vehicle.batteryKwh, breakEven + spareKwh) : target;
       const reachKwh = energy.usedAt(alongM) + departKwh - detour.kwh;
-      if (reachKwh < (extended?.leaves ?? car).reachKwh + MIN_PROGRESS_KWH) return null;
+      if (reachKwh < Math.max(car.reachKwh, departure.reachKwh) + MIN_PROGRESS_KWH) return null;
 
       const arrivalSec =
         departure.seconds + driveSeconds(departure.alongM, alongM) + detour.seconds;
@@ -960,19 +991,24 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         leaves: { alongM, seconds: arrivalSec + chargeSeconds + detour.seconds, reachKwh },
       };
     };
-    if (!needsCharge && (from !== car || !chosen.length || from.reachKwh >= thereKwh + spareKwh)) {
-      const direct = after();
-      return direct && [direct];
-    }
+    const last = chosen.at(-1);
+    const direct = needsCharge ? null : after();
+    if (!needsCharge && (from !== car || !last || estimate)) return direct && [direct];
     const possible = search.previous.filter(
       (v) =>
         v.candidate.site.id !== site.id &&
         v.leaves.alongM <= alongM &&
         fullReach(v) + REACH_EPS_KWH >= thereKwh,
     );
-    return (estimate ? possible.slice(0, 1) : possible).flatMap(
-      (v) => after(extendLast(v, thereKwh)) ?? [],
-    );
+    return (estimate ? possible.slice(0, 1) : possible).flatMap((v) => {
+      const revised = chargeForGap(v, thereKwh);
+      if (revised === last) return direct ?? [];
+      const next = after(revised);
+      if (!next) return [];
+      if (v === last && direct && revised.departKwh > last.departKwh)
+        return [next, { ...direct, fallbackFor: next }];
+      return next;
+    });
   };
 
   // A replacement may reach farther but take hours longer. Compare it with
@@ -1002,13 +1038,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
 
   const bestFirst = (visits: readonly Visit[]): Visit[] => {
     const next = visits.filter((v) => !forGap(v));
-    const tight = (v: Visit) => v.extended && v.arriveKwh + REACH_EPS_KWH < spareKwh;
-    const ranked = rankVisits(next, input);
-    return [
-      ...ranked.filter((v) => !tight(v)),
-      ...ranked.filter(tight),
-      ...alternatives(visits.filter(forGap)),
-    ];
+    return [...rankVisits(next, input, chosen), ...alternatives(visits.filter(forGap))];
   };
 
   const isOpenFor = ({ candidate, arrivalSec, chargeSeconds }: Visit) => {
@@ -1022,7 +1052,10 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
    * charge point for customers stands back for its public one, which comes first,
    * unless that one is closed.
    */
-  const isChoice = async (visit: Visit, visits: readonly Visit[]) => {
+  const isChoice = async (visit: Visit, visits: readonly Visit[]): Promise<boolean> => {
+    // The final route will charge for the margin wherever possible, even
+    // when the shorter session scores better at a slow charger.
+    if (visit.fallbackFor && (await isChoice(visit.fallbackFor, visits))) return false;
     if (visit.extended && !(await isOpenFor(visit.extended))) return false;
     for (const other of visits) {
       if (
