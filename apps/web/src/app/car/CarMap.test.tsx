@@ -420,6 +420,89 @@ it.each([false, true])(
   },
 );
 
+it("fits and draws car alternatives together and labels the visible world copy", async () => {
+  const fake = createFakeMap({
+    center: { lng: -180, lat: 10 },
+    project: ([lng, lat]) => ({ x: 350 + (lng + 180) * 1000, y: 200 - (lat - 10) * 100 }),
+  });
+  fake.map.resize = () => fake.map;
+  fake.map.isSourceLoaded = () => true;
+  context.mapRef.current = fake.map;
+  useNavigationStore.setState({ cameraMode: "overview", status: "idle" });
+  useMapAttributionStore.setState({ byLayer: style });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(18, 410, 180, 50),
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const routes = [
+    {
+      coordinates: [
+        [179.75, 10],
+        [-179.75, 10],
+      ],
+      contributors: [],
+    },
+    {
+      coordinates: [
+        [-179.99, 11],
+        [-179.75, 11],
+      ],
+      contributors: [],
+    },
+  ] satisfies CarPreview["routes"];
+  const view = render(
+    <CarMap
+      viewport={viewport}
+      preview={{ v: 1, type: "car-preview", planId: "p", selected: 0, routes }}
+      probe={null}
+      position={null}
+      units="metric"
+      send={vi.fn()}
+      error={vi.fn()}
+      frame={{ current: viewport.stable }}
+    />,
+  );
+  try {
+    await waitFor(() => expect(fake.map.getSource("car-preview")).toBeDefined());
+    const features = (id: string) =>
+      (fake.state.sources.get(id)?.data as GeoJSON.FeatureCollection).features;
+    expect.soft(fake.state.cameraTransitions.at(-1)?.options.bounds).toEqual([
+      [179.75, 10],
+      [180.25, 11],
+    ]);
+    expect.soft(features("car-preview").map((f) => f.geometry)).toEqual([
+      {
+        type: "LineString",
+        coordinates: [
+          [179.75, 10],
+          [180.25, 10],
+        ],
+      },
+      {
+        type: "LineString",
+        coordinates: [
+          [180.01, 11],
+          [180.25, 11],
+        ],
+      },
+    ]);
+    expect(features("car-preview-labels")).toContainEqual(
+      expect.objectContaining({ geometry: { type: "Point", coordinates: [-180, 10] } }),
+    );
+    expect(routes[0]?.coordinates[1]).toEqual([-179.75, 10]);
+  } finally {
+    view.unmount();
+    useMapAttributionStore.setState({ byLayer: {} });
+    useNavigationStore.getState().clearTrip();
+  }
+});
+
 it("shows and judges the speed of a trip by the receiver's current reading only", () => {
   vi.useFakeTimers({ now: 1_700_000_000_000 });
   vi.stubGlobal(

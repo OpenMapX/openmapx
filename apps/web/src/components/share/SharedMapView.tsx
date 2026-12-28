@@ -1,7 +1,7 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import { geoJsonBBox, type Route } from "@openmapx/core";
+import { geoJsonBBox, type LngLat, type Route } from "@openmapx/core";
 import {
   type SavedPlaceFieldContributors,
   savedPlaceContributors,
@@ -26,6 +26,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { measureCameraViewport } from "@/lib/cameraPadding";
 import { baseMapVectorCredits } from "@/lib/map";
+import { lineOnMap, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { useSharedMapSync } from "./useSharedMapSync";
 
@@ -102,7 +103,10 @@ function pointsData(
 }
 
 function routeData(route: SharedMapRoute | null | undefined): GeoJSON.FeatureCollection {
-  return { type: "FeatureCollection", features: route ? routeGeometryFeatures(route, {}) : [] };
+  return {
+    type: "FeatureCollection",
+    features: route ? routeGeometryFeatures(routeOnMap(route), {}) : [],
+  };
 }
 
 function addLayers(map: maplibregl.Map, dark: boolean): void {
@@ -174,9 +178,11 @@ function fitToContent(
   points: readonly SharedMapPoint[],
   geometry: [number, number][] | null,
 ): void {
+  const coordinates = points.map<LngLat>(({ lng, lat }) => [lng, lat]);
+  const line = geometry && lineOnMap(geometry);
   const bbox = geoJsonBBox({
     type: "MultiPoint",
-    coordinates: [...points.map((p) => [p.lng, p.lat]), ...(geometry ?? [])],
+    coordinates: line?.length ? [...lineOnMap(coordinates, line[0]), ...line] : coordinates,
   });
   if (!bbox) return;
   const [west, south, east, north] = bbox;

@@ -134,6 +134,27 @@ describe("SharedViewClient", () => {
     ]);
   });
 
+  it("shows nearby waypoints while directions load and opens the original coordinates", () => {
+    renderShare({
+      type: "route",
+      mode: "snapshot",
+      route: {
+        version: 2,
+        waypoints: [
+          { lat: 10, lng: 179.75 },
+          { lat: 10, lng: -179.75 },
+        ],
+        mode: "driving",
+      },
+    });
+    expect(map?.points).toEqual([
+      { lat: 10, lng: 179.75 },
+      { lat: 10, lng: 180.25 },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
+    expect(useDirectionsStore.getState().waypoints[1]?.coords).toEqual([-179.75, 10]);
+  });
+
   it("opens a transit share with its place, time and visit duration", () => {
     const place = { placeId: "osm:node/9", routingEntrance: [10, 53] as [number, number] };
     renderShare({

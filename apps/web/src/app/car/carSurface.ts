@@ -14,6 +14,7 @@ import {
   tripProgressOf,
   tripSnapshotOf,
 } from "@/lib/navigation/trip/tripSnapshots";
+import { lineOnMap } from "@/lib/routeOnMap";
 
 export interface CarHost {
   postMessage(data: string): void;
@@ -128,7 +129,7 @@ export function applyCarCamera(
     const remaining = progress
       ? [progress.snapped, ...geometry.slice(progress.segmentIndex + 1)]
       : geometry;
-    const bounds = geoJsonBBox({ type: "MultiPoint", coordinates: remaining });
+    const bounds = geoJsonBBox({ type: "MultiPoint", coordinates: lineOnMap(remaining) });
     if (!map || !bounds) return;
     store.setCameraMode("overview");
     fitCarBounds(map, bounds, stable, 600);
