@@ -516,7 +516,12 @@ export async function runEvPlan(
     const sessionRoute = plan.stops === estimate.stops ? baseRoute : finalRoute;
     const creditsOf = (stop: PlannedStop) => stopContributorFields(stop, sessionRoute, vehicle);
 
-    const tripCost = estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
+    // On an unfinished plan the missing energy cannot be billed as a charge at home.
+    const tripCost = plan.warnings.some(
+      ({ kind }) => kind === "unreachable" || kind === "no-allowed-network",
+    )
+      ? null
+      : estimateTripCost(plan, args.homePricePerKwh, args.homeCurrency);
     const trafficImpact = await verifyRouteTraffic(
       ctx,
       [finalRoute],

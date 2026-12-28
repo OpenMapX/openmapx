@@ -835,10 +835,35 @@ describe("runEvPlan", () => {
       );
     });
 
-    it("shows no charge on arrival when the plan ends before the destination", async () => {
-      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }));
+    it("shows no arrival charge or trip cost when the plan ends before the destination", async () => {
+      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }), {
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
       expect(result.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
       expect(result.totals).not.toHaveProperty("arrivalSocPct");
+      expect(result.totals).not.toHaveProperty("estimatedCost");
+    });
+
+    it("does not price missing energy at home when the allowed networks cannot cover the trip", async () => {
+      const result = await plan(fakeCtx(), {
+        preferredNetworks: ["Elsewhere"],
+        exclusiveNetworks: true,
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
+      expect(result.warnings).toContainEqual({ kind: "no-allowed-network", afterStopIndex: -1 });
+      expect(result.totals).not.toHaveProperty("estimatedCost");
+    });
+
+    it("still prices a reachable drive below the requested reserve", async () => {
+      const result = await plan(fakeCtx({ getIntegrationsByDomain: () => [] }), {
+        socStartPct: 75,
+        homePricePerKwh: 0.3,
+        homeCurrency: "EUR",
+      });
+      expect(result.warnings).toContainEqual({ kind: "below-reserve" });
+      expect(result.totals.estimatedCost).toMatchObject({ currency: "EUR", publicKwh: 0 });
     });
 
     it("marks a stop that may be closed by the time the car charges there", async () => {
