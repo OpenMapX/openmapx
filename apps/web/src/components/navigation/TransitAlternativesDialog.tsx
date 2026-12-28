@@ -41,6 +41,17 @@ import { transitClockText } from "@/lib/transitTime";
 function identity(s: FollowedPlan = useNavigationStore.getState()) {
   return `${s.tripSessionId}:${s.tripPlanId}`;
 }
+
+function originFor({
+  itinerary,
+  transitProgress,
+  transitCaptures,
+}: ReturnType<typeof useNavigationStore.getState>) {
+  return (
+    itinerary && transitAlternativeOrigin(transitProgress, itinerary, Date.now(), transitCaptures)
+  );
+}
+
 /** Querying never mutates the followed journey. Only explicit, guarded adoption can do so. */
 export function TransitAlternativesDialog({
   open,
@@ -75,7 +86,7 @@ export function TransitAlternativesDialog({
     if (!open) return;
     const store = useNavigationStore.getState();
     if (!store.itinerary) return;
-    const from = transitAlternativeOrigin(store.transitProgress, store.itinerary, Date.now());
+    const from = originFor(store);
     setResults([]);
     setError(null);
     setPreview(from?.preview ? (from.name ?? "") : null);
@@ -127,9 +138,7 @@ export function TransitAlternativesDialog({
   const adopt = async (next: TripItinerary) => {
     const run = flight.current;
     const store = useNavigationStore.getState();
-    const current = store.itinerary
-      ? transitAlternativeOrigin(store.transitProgress, store.itinerary, Date.now())
-      : null;
+    const current = originFor(store);
     if (
       !run ||
       run.controller.signal.aborted ||
@@ -158,9 +167,7 @@ export function TransitAlternativesDialog({
       if (!built.ok) throw Error("capture");
       if (run.controller.signal.aborted || identity() !== identity(run.trip)) return;
       const latest = useNavigationStore.getState();
-      const latestOrigin = latest.itinerary
-        ? transitAlternativeOrigin(latest.transitProgress, latest.itinerary, Date.now())
-        : null;
+      const latestOrigin = originFor(latest);
       if (
         !latestOrigin ||
         latestOrigin.preview ||
