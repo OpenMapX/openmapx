@@ -149,6 +149,43 @@ it("previews connections from the forecast arrival at the alighting stop", async
     time: expectedArrival,
   });
 });
+it("withdraws an open preview when its stop is skipped and waits for a new origin", async () => {
+  const itinerary = trip();
+  const ride = itinerary.legs[0];
+  if (!ride) throw new Error("Missing ride");
+  ride.to.stopId = "b";
+  const progress = { ...waiting(), phase: "riding" as const };
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { itineraries: [trip()] } });
+  showTransitTrip(itinerary, { transitProgress: progress });
+  openDialog();
+  await screen.findByText("navigation.transitAlternativesPreview");
+  const skipped = {
+    transitProgress: progress,
+    transitCaptures: [
+      {
+        legIndex: 0,
+        tripId: "selected",
+        status: "captured" as const,
+        capturedAtMs: 0,
+        stops: [{ ...ride.to, stopId: "b", canceled: true }],
+      },
+    ],
+  };
+  act(() => showTransitTrip(itinerary, skipped));
+  expect(await screen.findByText("navigation.transitAlternativesSkipped")).toBeInTheDocument();
+  expect(screen.queryByText("navigation.transitAlternativesPreview")).toBeNull();
+  expect(screen.queryByRole("button", { name: "navigation.useTransitJourney" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "navigation.refreshTransitAlternatives" }),
+  ).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
+  act(() =>
+    showTransitTrip(itinerary, { ...skipped, transitProgress: { ...waiting(), phase: "walking" } }),
+  );
+  expect(await screen.findByRole("button", { name: "navigation.useTransitJourney" })).toBeEnabled();
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 it("offers only connections with something to ride, however late they come in the answer", async () => {
   start();
   const onFoot = trip();

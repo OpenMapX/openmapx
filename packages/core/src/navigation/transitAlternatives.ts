@@ -1,7 +1,7 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { expectedArrivalMs } from "./transitArrival";
-import { alightLegIndex } from "./transitConnection";
+import { alightLegIndex, skippedRideStop } from "./transitConnection";
 import type { TransitProgress } from "./transitProgress";
 
 export function transitAlternativeOrigin(
@@ -11,6 +11,7 @@ export function transitAlternativeOrigin(
   captures: readonly TransitLegCapture[] = [],
 ): { origin: [number, number]; time: string; preview: boolean; name?: string } | null {
   if (progress?.phase === "riding") {
+    if (skippedRideStop(itinerary, progress.currentLegIndex, captures, "riding")) return null;
     const index = alightLegIndex(itinerary.legs, progress.currentLegIndex);
     const leg = itinerary.legs[index];
     if (!leg || !Number.isFinite(leg.to.lng) || !Number.isFinite(leg.to.lat)) return null;

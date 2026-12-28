@@ -54,6 +54,27 @@ it("looks past a line change on the same vehicle, stopping before a cancelled co
   });
 });
 
+it("does not preview from a skipped alighting stop beyond a through-service junction", () => {
+  const last = { stopId: "end", name: "Museum", lng: 8, lat: 50 };
+  const itinerary = {
+    legs: [
+      { tripId: "one", to: { stopId: "junction", name: "Junction", lng: 7, lat: 50 } },
+      { tripId: "two", interlineWithPrevious: true, to: last },
+    ],
+  } as TripItinerary;
+  const capture = {
+    legIndex: 1,
+    tripId: "two",
+    status: "captured" as const,
+    capturedAtMs: 0,
+    stops: [{ ...last, canceled: true }],
+  };
+  expect(transitAlternativeOrigin(riding, itinerary, 1000, [capture])).toBeNull();
+  expect(
+    transitAlternativeOrigin({ ...riding, phase: "walking" }, itinerary, 1000, [capture]),
+  ).toMatchObject({ origin: [1, 1], preview: false });
+});
+
 it("cannot plan from stale or absent actual location off vehicle", () => {
   expect(transitAlternativeOrigin(null, { legs: [] } as never, 100000)).toBeNull();
   expect(
