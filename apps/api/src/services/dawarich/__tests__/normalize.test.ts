@@ -27,7 +27,7 @@ describe("normalizeDawarichDay", () => {
     expect(personalTimelineDayV1Schema.parse(output)).toEqual(output);
   });
 
-  it("preserves optional signed metrics, continued journeys and elevation dimensions", () => {
+  it("preserves optional signed metrics and elevation dimensions", () => {
     const output = normalizeDawarichDay({
       day: {
         ...timelineDayFixture,
@@ -36,14 +36,11 @@ describe("normalizeDawarichDay", () => {
             ? { ...entry, place: null, name: null, status: null }
             : {
                 ...entry,
-                continuation_of_date: "2026-01-01",
                 distance: -1,
                 avg_speed: -2,
                 speed_unit: "",
                 elevation_gain: -3,
                 elevation_loss: -4,
-                day_distance: -5,
-                day_duration: 1,
               },
         ),
       },
@@ -66,11 +63,7 @@ describe("normalizeDawarichDay", () => {
     });
     const parsed = personalTimelineDayV1Schema.parse(output);
     expect(parsed).toEqual(output);
-    expect(parsed.entries[1]).toMatchObject({
-      continuationOfDate: "2026-01-01",
-      distance: -1,
-      dayDurationSeconds: 1,
-    });
+    expect(parsed.entries[1]).toMatchObject({ distance: -1 });
     expect(parsed.map.tracks.features[0]?.geometry.coordinates[1]).toEqual([12.5, 45.8, 4, 5]);
   });
 
@@ -88,12 +81,12 @@ describe("normalizeDawarichDay", () => {
     expect(result.entries[0]).toMatchObject({
       type: "visit",
       durationMinutes: 25,
-      id: "visit-fixture-1",
+      id: "visit-visit-fixture-1",
     });
     expect(result.entries[1]).toMatchObject({
       type: "journey",
       durationSeconds: 2520,
-      id: "track-fixture-1",
+      id: "journey-track-fixture-1",
     });
     expect(result.entries[0]?.startedAt).toBe("2026-01-02T08:00:00.000Z");
   });
@@ -207,8 +200,6 @@ describe("normalizeDawarichDay", () => {
           {
             ...journey,
             speed_unit: null,
-            day_distance: null,
-            day_duration: null,
           },
         ],
       } as typeof timelineDayFixture,
@@ -220,8 +211,122 @@ describe("normalizeDawarichDay", () => {
     expect(result.entries[0]).not.toHaveProperty("pointCount");
     const normalizedJourney = result.entries.find((entry) => entry.type === "journey");
     expect(normalizedJourney).not.toHaveProperty("speedUnit");
-    expect(normalizedJourney).not.toHaveProperty("dayDistance");
-    expect(normalizedJourney).not.toHaveProperty("dayDurationSeconds");
+  });
+
+  it.each([
+    ["the day it starts", "2026-03-28", 120, 7200, 40],
+    // The clocks go forward, so this day has 23 hours.
+    ["a day it covers", "2026-03-29", 1380, 82_800, 460],
+    ["the day it ends", "2026-03-30", 300, 18_000, 100],
+  ])("gives the part of an entry that lies in %s", (_, date, minutes, seconds, distance) => {
+    // 30 hours, from 22:00 on the 28th until 05:00 on the 30th.
+    const span = { started_at: "2026-03-28T21:00:00Z", ended_at: "2026-03-30T03:00:00Z" };
+    const result = normalizeDawarichDay({
+      day: {
+        ...timelineDayFixture,
+        date,
+        entries: [
+          { ...visitEntryFixture, ...span, duration: 1800 },
+          { ...journeyEntryFixture, ...span, duration: 108_000, distance: 600 },
+        ],
+      },
+      selectedDate: date,
+      timeZone: "Europe/Berlin",
+      distanceUnit: "km",
+    });
+
+    expect(personalTimelineDayV1Schema.parse(result)).toEqual(result);
+    expect(result.entries).toMatchObject([
+      { type: "visit", durationMinutes: 1800, dayDurationMinutes: minutes },
+      {
+        type: "journey",
+        durationSeconds: 108_000,
+        dayDurationSeconds: seconds,
+        dayDistance: distance,
+      },
+    ]);
+  });
+
+  it.each([
+    ["keeps the part Dawarich states", { day_distance: 0.5, day_duration: 3590 }, 0.5, 3590],
+    ["keeps a stated part of zero", { day_distance: 0, day_duration: 0 }, 0, 0],
+    [
+      "calculates a part Dawarich leaves out",
+      { day_distance: null, day_duration: null },
+      0.6,
+      3600,
+    ],
+    ["calculates the distance instead of a negative one", { day_distance: -5 }, 0.6, 3600],
+  ])("%s", (_, stated, dayDistance, dayDurationSeconds) => {
+    const { days } = timelineResponseSchema.parse({
+      days: [
+        {
+          ...timelineDayFixture,
+          entries: [
+            {
+              ...journeyEntryFixture,
+              started_at: "2026-01-01T23:00:00Z",
+              ended_at: "2026-01-02T01:00:00Z",
+              duration: 7200,
+              distance: 1.1,
+              ...stated,
+            },
+          ],
+        },
+      ],
+    });
+    const result = normalizeDawarichDay({
+      day: days[0] as (typeof days)[number],
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+    });
+
+    expect(result.entries[0]).toMatchObject({ dayDistance, dayDurationSeconds });
+  });
+
+  it("states no part for an entry that ends as the day does", () => {
+    const span = { started_at: "2026-01-02T22:00:00Z", ended_at: "2026-01-03T00:00:00Z" };
+    const result = normalizeDawarichDay({
+      day: {
+        ...timelineDayFixture,
+        entries: [
+          { ...visitEntryFixture, ...span },
+          { ...journeyEntryFixture, ...span },
+        ],
+      },
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+    });
+
+    expect(result.entries[0]).not.toHaveProperty("dayDurationMinutes");
+    expect(result.entries[1]).not.toHaveProperty("dayDurationSeconds");
+    expect(result.entries[1]).not.toHaveProperty("dayDistance");
+  });
+
+  it("tells a visit and a journey with the same number in Dawarich apart", () => {
+    const result = normalizeDawarichDay({
+      day: {
+        ...timelineDayFixture,
+        entries: [
+          { ...visitEntryFixture, visit_id: 7 },
+          { ...journeyEntryFixture, track_id: 7 },
+        ],
+      },
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+      tracks: {
+        type: "FeatureCollection",
+        features: [{ ...trackFeatureFixture, properties: { id: 7 } }],
+      },
+    });
+
+    const [visit, journey] = result.entries.map((entry) => entry.id);
+    expect(visit).not.toBe(journey);
+    expect(result.map.visits.features.map((feature) => feature.properties.id)).toEqual([visit]);
+    expect(result.map.tracks.features.map((feature) => feature.properties.id)).toEqual([journey]);
   });
 
   it("normalizes an empty day without bounds and geometry", () => {
@@ -303,7 +408,7 @@ describe("normalizeDawarichDay", () => {
       [before, after].map((coordinates) => ({
         type: "Feature",
         geometry: { type: "LineString", coordinates },
-        properties: { id: "track-fixture-1" },
+        properties: { id: "journey-track-fixture-1" },
       })),
     );
   });
@@ -348,7 +453,9 @@ describe("normalizeDawarichDay", () => {
     });
 
     expect(result.map.tracks.features).toHaveLength(1);
-    expect(result.map.tracks.features[0]?.properties).toEqual({ id: "track-fixture-1" });
+    expect(result.map.tracks.features[0]?.properties).toEqual({
+      id: "journey-track-fixture-1",
+    });
   });
 
   it("strips additive upstream track properties from the browser contract", () => {
@@ -372,7 +479,9 @@ describe("normalizeDawarichDay", () => {
       },
     });
 
-    expect(result.map.tracks.features[0]?.properties).toEqual({ id: "track-fixture-1" });
+    expect(result.map.tracks.features[0]?.properties).toEqual({
+      id: "journey-track-fixture-1",
+    });
     expect(JSON.stringify(result.map.tracks)).not.toMatch(/private-device|private-point/);
   });
 });

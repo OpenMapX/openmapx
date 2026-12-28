@@ -4372,6 +4372,8 @@
     },
     "elevationGain": "Ascent",
     "elevationLoss": "Descent",
+    "since": "since {moment}",
+    "until": "until {moment}",
     "modes": {
       "walking": "Walking",
       "running": "Running",

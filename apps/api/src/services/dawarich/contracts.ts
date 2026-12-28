@@ -63,7 +63,6 @@ export const timelineJourneySchema = z.object({
   speed_unit: z.string().nullable().optional(),
   elevation_gain: finiteNumber.nullable().optional(),
   elevation_loss: finiteNumber.nullable().optional(),
-  continuation_of_date: z.iso.date().nullable().optional(),
   day_distance: finiteNumber.nullable().optional(),
   day_duration: finiteNumber.nonnegative().nullable().optional(),
 });

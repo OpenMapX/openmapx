@@ -72,6 +72,8 @@ export const personalTimelineVisitV1Schema = z.object({
   startedAt: timestamp,
   endedAt: timestamp,
   durationMinutes: finite.nonnegative(),
+  /** The part that lies in this day, when the visit also covers another one. */
+  dayDurationMinutes: finite.nonnegative().optional(),
   pointCount: finite.int().nonnegative().optional(),
   placeId: z.string().min(1).optional(),
   tags: z.array(z.string()),
@@ -90,9 +92,9 @@ export const personalTimelineJourneyV1Schema = z.object({
   speedUnit: z.string().optional(),
   elevationGain: finite.optional(),
   elevationLoss: finite.optional(),
-  continuationOfDate: z.iso.date().optional(),
-  dayDistance: finite.optional(),
+  /** The part that lies in this day, when the journey also covers another one. */
   dayDurationSeconds: finite.nonnegative().optional(),
+  dayDistance: finite.optional(),
 });
 
 // GeoJSON permits additional finite coordinate dimensions (e.g. elevation).
