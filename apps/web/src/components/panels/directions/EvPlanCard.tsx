@@ -218,15 +218,21 @@ export function EvPlanCard({
         <Alert
           severity="warning"
           sx={{ mx: 2, my: 1.5 }}
-          action={
-            onRetryWithoutNetworkRestriction ? (
-              <Button color="inherit" size="small" onClick={onRetryWithoutNetworkRestriction}>
-                {t("routeWithoutRestriction")}
-              </Button>
-            ) : undefined
-          }
+          slotProps={{ message: { sx: { overflow: "visible" } } }}
         >
           {t("noAllowedNetwork")}
+          {onRetryWithoutNetworkRestriction && (
+            <Button
+              variant="outlined"
+              color="inherit"
+              size="small"
+              fullWidth
+              onClick={onRetryWithoutNetworkRestriction}
+              sx={{ mt: 1 }}
+            >
+              {t("routeWithoutRestriction")}
+            </Button>
+          )}
         </Alert>
       )}
 
