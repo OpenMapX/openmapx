@@ -294,7 +294,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
 
   if (isStopMode) {
     return (
-      <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
+      <AttributionDetailsGroup key={place.id} placement="footer" shareNotices="place">
         <Box>
           {/* Minimal stop header */}
           <Box
@@ -374,7 +374,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   };
 
   return (
-    <AttributionDetailsGroup key={place.id} placement="footer" sharePlaceNotices>
+    <AttributionDetailsGroup key={place.id} placement="footer" shareNotices="place">
       {/* Header photo with "View photos" — hidden at peek so the collapsed
           sheet shows the marked [data-omx-peek] subtree (title + chips)
           instead of a cropped slice of the photo. The photo sits ABOVE that

@@ -19,19 +19,14 @@ import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { type JSX, useContext, useState } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import {
-  creditHref,
-  creditLabel,
-  dedupeCreditsForDisplay,
-  linkPlainNotice,
-} from "@/lib/attributionCredits";
+import { creditLabel, dedupeCreditsForDisplay, linkPlainNotice } from "@/lib/attributionCredits";
 import { useAttributionLabels } from "@/lib/attributionLabels";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
 import { AttributionRow } from "./AttributionRow";
 import { AttributionGroupContext, useGroupedAttributionDetails } from "./attributionGroupContext";
-import { canSharePlaceNotice } from "./placeListNotices";
+import { canShareNotice } from "./sharedNotices";
 
 /**
  * Visual variant for the AttributionStrip.
@@ -49,11 +44,7 @@ export interface AttributionStripProps {
   variant?: AttributionStripVariant;
   /** Optional visible label for `panel-header` and accessible label for `plain`. */
   label?: string;
-  /**
-   * When true (default), each chip is a link:
-   *   - Prefer the attribution's own `url` (canonical homepage / data portal)
-   *   - Fall back to the in-app `/licenses` page anchored to this sourceId.
-   */
+  /** Link to a safe source URL when supplied. Credits always opens the captured terms. */
   navigable?: boolean;
   /**
    * Limits eligible optional provenance chips; mandatory notices always render.
@@ -123,19 +114,16 @@ export function AttributionStrip({
   const allLogos = [...logos, ...additionalLogos];
   const owner = useContext(AttributionGroupContext);
   const contentGroup = surface === "content" ? owner : null;
-  // Offline places can also credit the map style in details only. Compare the
-  // visible notices here. The footer checks every entry against the map dialog.
-  const candidates = contentGroup?.sharePlaceNotices
-    ? presentations.filter((entry) => entry.visibleHtml)
-    : presentations;
+  const scope = contentGroup?.shareNotices ?? (contentGroup && placeList ? "place" : undefined);
+  // Compare only visible wording here. The footer checks all details, including
+  // optional acknowledgements, before deferring to a map's disclosure.
+  const candidates = scope ? presentations.filter((entry) => entry.visibleHtml) : [];
   const shared =
-    contentGroup &&
-    (placeList || contentGroup.sharePlaceNotices) &&
-    provenanceDisplay === "details" &&
-    !keepVisibleWithContent
+    scope && provenanceDisplay === "details" && !keepVisibleWithContent
       ? candidates.filter(
           (entry) =>
-            canSharePlaceNotice(entry) && !resolveAttributionLogos(entry.logos, resolveLogo).length,
+            canShareNotice(entry, scope) &&
+            !resolveAttributionLogos(entry.logos, resolveLogo).length,
         )
       : [];
   const { grouped } = useGroupedAttributionDetails(
@@ -143,7 +131,7 @@ export function AttributionStrip({
       entries,
       logos: allLogos,
       ...(shared.length && {
-        listNotices: shared.map((entry) => entry.visibleHtml),
+        sharedNotices: shared.map((entry) => entry.visibleHtml),
         mapEligible:
           shared.length === candidates.length &&
           !additionalDetails.length &&
@@ -242,7 +230,7 @@ export function AttributionStrip({
       {visibleItems.map(({ attr, notice, key }, idx) => {
         const mandatory = notice !== undefined;
         const labelText = attr ? creditLabel(attr) : "";
-        const link = attr ? creditHref(attr) : undefined;
+        const link = safeHref(attr?.url);
         const tooltip = (
           <Box
             component="span"
@@ -287,9 +275,9 @@ export function AttributionStrip({
             <Link
               key={key}
               onClick={(event) => event.stopPropagation()}
-              href={link.href}
-              target={link.external ? "_blank" : undefined}
-              rel={link.external ? "noopener noreferrer" : undefined}
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
               underline="always"
               sx={{
                 color: "inherit",

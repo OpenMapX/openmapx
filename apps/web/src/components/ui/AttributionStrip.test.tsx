@@ -114,11 +114,13 @@ describe("AttributionStrip", () => {
     expect(markup).toContain('href="https://other.example"');
   });
 
-  it("falls back to /licenses anchor when attribution has no url", () => {
-    const markup = renderToStaticMarkup(
+  it("keeps a source without a URL in local details instead of linking to software licences", () => {
+    const { container } = render(
       <AttributionStrip provenanceDisplay="chips" attributions={[tfl]} />,
     );
-    expect(markup).toContain("/licenses#source-tfl");
+    expect(container.querySelector("a")).toBeNull();
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Transport for London");
   });
 
   it("renders plain source credits as linked text with an accessible localized label", () => {
@@ -133,7 +135,7 @@ describe("AttributionStrip", () => {
     expect(markup).toContain('aria-label="Datenquellen"');
     expect(markup.match(/data-source-id="delfi-de"/g)?.length).toBe(1);
     expect(markup).toContain('href="https://www.delfi.de/"');
-    expect(markup).toContain('href="/licenses#source-tfl"');
+    expect(markup).not.toContain("/licenses#source-");
     expect(markup).toContain("CC-BY-4.0");
     expect(markup).not.toContain("Datenquellen<");
   });

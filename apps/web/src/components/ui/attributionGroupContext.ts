@@ -3,16 +3,18 @@
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import { createContext, useId, useLayoutEffect, useSyncExternalStore } from "react";
 
+import type { NoticeScope } from "./sharedNotices";
+
 export interface AttributionGroupContribution {
   entries: readonly AttributionDetail[];
   logos: readonly AttributionLogoRef[];
-  listNotices?: readonly string[];
+  sharedNotices?: readonly string[];
   mapEligible?: boolean;
 }
 export type AttributionGroupPlacement = "details" | "footer";
 interface AttributionGroup {
   register: (id: string, snapshot: string | null) => void;
-  sharePlaceNotices: boolean;
+  shareNotices?: NoticeScope;
 }
 export const AttributionGroupContext = createContext<AttributionGroup | null>(null);
 

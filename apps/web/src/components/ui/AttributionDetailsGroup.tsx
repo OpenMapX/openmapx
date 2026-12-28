@@ -13,7 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
-import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
+import { useMatchingMapCredits } from "@/lib/visibleMapCredits";
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionRow } from "./AttributionRow";
 import {
@@ -21,7 +21,7 @@ import {
   type AttributionGroupContribution,
   type AttributionGroupPlacement,
 } from "./attributionGroupContext";
-import { projectPlaceListCredits } from "./placeListNotices";
+import { type NoticeScope, projectSharedCredits } from "./sharedNotices";
 
 interface AttributionGroupStore {
   members: Map<string, string>;
@@ -71,12 +71,14 @@ function createAttributionGroupStore(): AttributionGroupStore {
 function AttributionDetailsFooter({
   store,
   owner,
+  shareNotices,
   placement,
   label,
   footerSx,
 }: {
   store: AttributionGroupStore;
   owner: RefObject<HTMLDivElement | null>;
+  shareNotices?: NoticeScope;
   placement?: AttributionGroupPlacement;
   label?: string;
   footerSx?: SxProps<Theme>;
@@ -104,7 +106,7 @@ function AttributionDetailsFooter({
     };
   }, [store]);
 
-  const { entries, logos, listNotices, mapEligible } = useMemo(() => {
+  const { entries, logos, sharedNotices, mapEligible } = useMemo(() => {
     void version;
     const values = Array.from(
       store.refCounts.keys(),
@@ -113,21 +115,23 @@ function AttributionDetailsFooter({
     return {
       entries: mergeAttributionDetails(values.flatMap((value) => value.entries)),
       logos: values.flatMap((value) => value.logos),
-      listNotices: [...new Set(values.flatMap((value) => value.listNotices ?? []))],
+      sharedNotices: [...new Set(values.flatMap((value) => value.sharedNotices ?? []))],
       mapEligible: values.every((value) => value.mapEligible),
     };
   }, [store, version]);
 
-  const map = useVisibleMapCredits((state) => (listNotices.length ? state.credits : null));
+  const map = useMatchingMapCredits(sharedNotices.length > 0);
   const { notices, covered } = useMemo(
-    () => projectPlaceListCredits(listNotices, entries, mapEligible, map),
-    [listNotices, entries, mapEligible, map],
+    () => projectSharedCredits(sharedNotices, entries, mapEligible, map),
+    [sharedNotices, entries, mapEligible, map],
   );
 
   if (!entries.length && !logos.length) return null;
 
+  const compact = shareNotices === "journey" && notices.length > 0;
   return (
     <AttributionDetails
+      iconOnly={compact}
       entries={entries}
       logos={logos}
       fallbackFocusTarget={owner}
@@ -140,6 +144,7 @@ function AttributionDetailsFooter({
             label={label}
             action={trigger}
             sx={[
+              compact && { flexWrap: "nowrap", px: 1, columnGap: 0.5, textWrap: "balance" },
               notices.length > 0 && {
                 position: "sticky",
                 bottom: 0,
@@ -160,18 +165,18 @@ function AttributionDetailsFooter({
   );
 }
 
-/** Share one disclosure. A place panel can also share eligible notices across its sections. */
+/** Share one disclosure. Opt into a reviewed scope to also share eligible visible notices. */
 export function AttributionDetailsGroup({
   children,
   placement,
-  sharePlaceNotices = false,
+  shareNotices,
   label,
   footerSx,
   active = true,
 }: {
   children: ReactNode;
   placement?: AttributionGroupPlacement;
-  sharePlaceNotices?: boolean;
+  shareNotices?: NoticeScope;
   active?: boolean;
   label?: string;
   footerSx?: SxProps<Theme>;
@@ -182,8 +187,8 @@ export function AttributionDetailsGroup({
   const owner = useRef<HTMLDivElement>(null);
   // Keep context identity stable so row updates do not broadcast re-renders to siblings.
   const context = useMemo(
-    () => ({ register: store.register, sharePlaceNotices }),
-    [store, sharePlaceNotices],
+    () => ({ register: store.register, shareNotices }),
+    [store, shareNotices],
   );
   return (
     <Box ref={owner} sx={{ display: "contents" }}>
@@ -194,6 +199,7 @@ export function AttributionDetailsGroup({
         <AttributionDetailsFooter
           store={store}
           owner={owner}
+          shareNotices={shareNotices}
           placement={placement}
           label={label}
           footerSx={footerSx}

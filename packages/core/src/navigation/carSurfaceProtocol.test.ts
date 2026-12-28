@@ -251,3 +251,19 @@ it("retains every literal destination once and refuses mandatory interactive lin
     carCreditText([{ ...entry, detail: { ...receipt, notes: "A clickable link is required" } }]),
   ).toBeNull();
 });
+
+it("keeps the name and URL for the reviewed OpenFreeMap product on static car displays", async () => {
+  const { carCreditText, OPENFREEMAP_ATTRIBUTION } = await import("../attribution/carCredits");
+  const { buildAttributionPresentation } = await import("../attribution/attribution");
+  const entry = buildAttributionPresentation(OPENFREEMAP_ATTRIBUTION, "map");
+  expect(entry.visibleHtml).toBe("");
+  expect(carCreditText([entry])).toBe("OpenFreeMap (https://openfreemap.org/)");
+  expect(
+    carCreditText([
+      buildAttributionPresentation(
+        { ...OPENFREEMAP_ATTRIBUTION, notes: "An additional obligation" },
+        "map",
+      ),
+    ]),
+  ).toBeNull();
+});

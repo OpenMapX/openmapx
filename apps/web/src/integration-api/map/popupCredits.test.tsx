@@ -83,13 +83,15 @@ describe("buildPopupCreditsHtml", () => {
     }
   });
 
-  it("links a source to its site, else to its entry on the licenses page", () => {
+  it("keeps an unlinked source in the popup disclosure", () => {
     expect(read(renderPopupCredits([delfi], {}, "chips")).links).toEqual([
       ["https://www.delfi.de/", "DELFI, CC-BY-4.0"],
     ]);
-    expect(read(renderPopupCredits([tfl], {}, "chips")).links).toEqual([
-      ["/licenses#source-tfl", "Transport for London, OGL-UK-3.0"],
-    ]);
+    const html = renderPopupCredits([tfl], {}, "chips");
+    expect(read(html).links).toEqual([]);
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelector("details ul")?.textContent).toContain("Transport for London");
   });
 
   it("keeps the complete credit, licence link and change notice one action away", () => {
