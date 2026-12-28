@@ -9,10 +9,12 @@ import {
   isOnLastStretch,
   type PreparedTransitProgress,
   prepareTransitProgress,
+  TRANSIT_FIX_MAX_AGE_MS,
   type TransitPhase,
   type TransitProgress,
 } from "./transitProgress";
 import {
+  defaultStopAreaShape,
   isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
@@ -45,6 +47,8 @@ export interface TransitTickState {
   progressConfidence?: "gps" | "uncertain" | "stale";
   /** Whether the last position was close to where the rider gets off. */
   approachingAlight?: boolean;
+  /** First trusted fix at this ride's alighting stop, independent of the rider's tap. */
+  reachedAlightAtMs?: number;
   offPlan?: boolean;
   lastActionId?: string;
   lastAction?: {
@@ -58,6 +62,7 @@ export interface TransitTickState {
       currentWalkStepIndex: number;
       stopCursor: number;
       alongMeters: number;
+      reachedAlightAtMs?: number;
       offPlan?: boolean;
       /** Events already emitted before the tap; an undo makes later ones available again. */
       emittedEventIds?: string[];
@@ -168,6 +173,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     state.alongMeters = 0;
     state.stopTracking = undefined;
     state.approachingAlight = false;
+    state.reachedAlightAtMs = undefined;
     state.legEnteredAtMs = nowMs;
   };
   if (
@@ -193,7 +199,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     )
       result.rejectedReason = "invalid";
     else if (fix.coasted) result.rejectedReason = "coasted";
-    else if (fix.timestampMs < nowMs - 30000) result.rejectedReason = "stale";
+    else if (fix.timestampMs < nowMs - TRANSIT_FIX_MAX_AGE_MS) result.rejectedReason = "stale";
     else if (fix.timestampMs > nowMs + 5000) result.rejectedReason = "future";
     else if (state.lastAcceptedFix && fix.timestampMs <= state.lastAcceptedFix.timestampMs)
       result.rejectedReason = "out-of-order";
@@ -216,6 +222,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         state.lastAction = undefined;
         state.stopTracking = undefined;
         state.approachingAlight = false;
+        state.reachedAlightAtMs = restored.reachedAlightAtMs;
         state.offPlan = restored.offPlan ?? false;
         // The get-off reminder of a ride resumed starts over; waiting for one just goes on.
         if (state.phase === "riding") state.legEnteredAtMs = nowMs;
@@ -251,6 +258,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
             currentWalkStepIndex: state.currentWalkStepIndex,
             stopCursor: state.stopCursor ?? 1,
             alongMeters: state.alongMeters ?? 0,
+            reachedAlightAtMs: state.reachedAlightAtMs,
             offPlan: state.offPlan,
             emittedEventIds: [...state.emittedEventIds],
           },
@@ -266,7 +274,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           const end = targets[index]?.end;
           state.offPlan =
             !!pos &&
-            nowMs - pos.timestampMs <= 30000 &&
+            nowMs - pos.timestampMs <= TRANSIT_FIX_MAX_AGE_MS &&
             !!end &&
             !isWithinStopArea(end, pos.coords, pos.accuracy);
           if (index === legs.length - 1) {
@@ -300,6 +308,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           state.alongMeters ?? 0,
           state.stopTracking,
         );
+        const previousTrustedAtMs = state.stopTracking?.alongTimestampMs;
         state.stopTracking = progress.tracking;
         state.stopCursor = progress.cursor;
         state.alongMeters = progress.alongMeters;
@@ -316,6 +325,25 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
             legIndex: index,
             stopsRemaining: capture && Math.max(1, stops.length - progress.cursor),
           });
+        // The approach prompt can be a kilometre early. Only entering the stop
+        // starts the transfer clock, and only the rider can advance the leg.
+        if (state.approachingAlight) {
+          const end = targets[index]?.end ?? [
+            defaultStopAreaShape([leg.to.lng, leg.to.lat], leg.mode),
+          ];
+          if (isWithinStopArea(end, accepted.coords, accepted.accuracy)) {
+            state.reachedAlightAtMs ??= accepted.timestampMs;
+          } else if (
+            // One fix can drift onto the platform while the train is held outside.
+            // A second fix there confirms arrival, even if the transfer walk doubles back.
+            state.reachedAlightAtMs !== undefined &&
+            state.reachedAlightAtMs === previousTrustedAtMs &&
+            snap &&
+            snap.alongMeters < progress.alongMeters
+          ) {
+            state.reachedAlightAtMs = undefined;
+          }
+        }
       } else if (!isTransitRide(leg)) {
         if (snap && indexed && snap.deviationMeters <= corridor) {
           const steps = leg.steps ?? [];
@@ -386,7 +414,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
     if (changed && code && !skippedRideStop(itinerary, state.currentLegIndex, input.captures))
       emit({ type: "platform-change", legIndex: state.currentLegIndex, platform: code });
   }
-  if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > 30000)
+  if (!state.lastAcceptedFix || nowMs - state.lastAcceptedFix.timestampMs > TRANSIT_FIX_MAX_AGE_MS)
     state.progressConfidence = "stale";
   result.confidence = state.progressConfidence === "stale" ? "stale" : "gps";
   return result;
@@ -413,6 +441,7 @@ export function transitProgressFromTick(
     phase: state.phase,
     confidence: state.progressConfidence ?? "stale",
     approachingAlight: state.approachingAlight,
+    reachedAlightAtMs: state.reachedAlightAtMs,
     stopCursor: state.stopCursor ?? 1,
     currentWalkStepIndex: state.currentWalkStepIndex,
     walkRevision: state.walkRevision ?? 0,

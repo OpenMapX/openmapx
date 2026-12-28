@@ -13,6 +13,8 @@ export interface TransitProgress {
    * the snapshots of apps from before this field.
    */
   approachingAlight?: boolean;
+  /** First trusted fix at this ride's alighting stop, even before confirmation. */
+  reachedAlightAtMs?: number;
   stopCursor?: number;
   currentWalkStepIndex?: number;
   walkRevision?: number;
@@ -30,6 +32,22 @@ export interface TransitProgress {
   arrived: boolean;
   /** Where the rider is in the leg: walking to it, waiting at its stop, or aboard. */
   phase: TransitPhase;
+}
+
+export const TRANSIT_FIX_MAX_AGE_MS = 30_000;
+
+/** A refresh or a screen clock can run long after the last GPS update. */
+export function currentRideClockMs(
+  nowMs: number,
+  confidence: TransitProgress["confidence"],
+  positionTimestampMs: number | undefined,
+): number | undefined {
+  return confidence === "gps" &&
+    positionTimestampMs !== undefined &&
+    positionTimestampMs >= nowMs - TRANSIT_FIX_MAX_AGE_MS &&
+    positionTimestampMs <= nowMs + 5000
+    ? nowMs
+    : undefined;
 }
 
 /** One usable leg's prepared index and its total polyline length in metres. */

@@ -1,6 +1,7 @@
 import {
   collectActiveAlerts,
   continuingRideFor,
+  currentRideClockMs,
   isTransitRide,
   liveTransferFor,
   onwardConnection,
@@ -320,13 +321,41 @@ export function transitAlertCueEffect(
  */
 export function transitConnectionCueEffect(
   session: TransitMobileSession,
-  { currentLegIndex: legIndex, offPlan }: Pick<TransitTickState, "currentLegIndex" | "offPlan">,
+  {
+    currentLegIndex: legIndex,
+    offPlan,
+    phase,
+    progressConfidence,
+    lastAcceptedFix,
+    reachedAlightAtMs,
+  }: Pick<
+    TransitTickState,
+    | "currentLegIndex"
+    | "offPlan"
+    | "phase"
+    | "progressConfidence"
+    | "lastAcceptedFix"
+    | "reachedAlightAtMs"
+  >,
+  nowMs = session.updatedAtMs,
 ): TransitCueEffect | null {
   const { itinerary, captures } = session.payload.startPackage;
   const ride = legsOf(session)[legIndex];
-  if (offPlan || !isTransitRide(ride) || ride?.cancelled) return null;
-  const connection = onwardConnection(itinerary as unknown as TripItinerary, captures, legIndex);
-  if (connection?.risk.level !== "missed" || connection.nextLeg.cancelled) return null;
+  if (offPlan || !isTransitRide(ride)) return null;
+  const connection = onwardConnection(
+    itinerary as unknown as TripItinerary,
+    captures,
+    legIndex,
+    phase === "riding"
+      ? currentRideClockMs(
+          nowMs,
+          progressConfidence,
+          (lastAcceptedFix ?? session.lastAcceptedFix)?.timestampMs,
+        )
+      : undefined,
+    reachedAlightAtMs,
+  );
+  if (connection?.risk.level !== "missed") return null;
   const { route, tripId, scheduledStartTime } = connection.nextLeg;
   const line = boundedName(route?.shortName || route?.longName);
   if (!line) return null;

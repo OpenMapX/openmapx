@@ -1,6 +1,7 @@
 import {
   DEFAULT_TRANSIT_TICK_OPTIONS,
   type FixInput,
+  parseMobileSession,
   processTransitFix,
   type TransitMobileSession,
 } from "@openmapx/core/navigation";
@@ -349,6 +350,12 @@ describe("processTransitBatch speech", () => {
       });
     };
     return {
+      resume() {
+        const restored = parseMobileSession(JSON.stringify(current));
+        if (!restored.ok || restored.session.kind !== "transit")
+          throw new Error("Cannot resume trip");
+        current = restored.session;
+      },
       /** Chooses the same trip again. */
       chooseAgain() {
         nowMs += 60_000;
@@ -365,7 +372,8 @@ describe("processTransitBatch speech", () => {
         return spoken({});
       },
       at(lng: number) {
-        nowMs += 420_000;
+        // Even a replay of the five-fix ride finishes before the 08:55 U4.
+        nowMs += 4 * 60_000;
         return spoken({ fixes: [fixAt(nowMs, { coords: [lng, 50.11] })] });
       },
       tap(type: Rider) {
@@ -454,6 +462,38 @@ describe("processTransitBatch speech", () => {
     expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]);
     rider.refresh({ startTime: "2026-08-09T08:37:00Z" });
     expect(rider.at(8.65)).toEqual([]);
+  });
+
+  it("does not announce a missed connection as the rider walks to the U4 without tapping", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.pass(27 * 60_000);
+    rider.at(8.64); // 08:40 at Messe
+    rider.at(8.635);
+    rider.resume();
+    expect(rider.at(8.63)).toEqual([]); // 08:48 at the U4
+    expect(rider.pass(5_000)).toEqual([]);
+    expect(rider.pass(7 * 60_000)).toEqual([]); // Already on the platform at departure.
+  });
+
+  it("stays silent through an on-time change underground without a fix or tap", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68); // 08:09
+    rider.tap("board");
+    // At 08:47 the eight-minute walk still fits before the 08:55 U4.
+    expect(rider.pass(38 * 60_000)).toEqual([]);
+    expect(rider.pass(5_000)).toEqual([]);
+    expect(rider.pass(8 * 60_000)).toEqual([]);
+  });
+
+  it("warns once if a fresh fix puts the train short of the stop too late for the walk", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68);
+    rider.tap("board");
+    expect(rider.pass(34 * 60_000 + 5_000)).toEqual([]);
+    expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]); // 08:47:05
+    expect(rider.pass(5_000)).toEqual([]);
   });
 
   it("prompts for a ride that has no trip id", () => {

@@ -247,6 +247,7 @@ const transitTickStateSchema = z
     distanceToNextStepMeters: z.number().finite().nonnegative().optional(),
     progressConfidence: z.enum(["gps", "uncertain", "stale"]).optional(),
     approachingAlight: z.boolean().optional(),
+    reachedAlightAtMs: safeInteger.optional(),
     offPlan: z.boolean().optional(),
     lastActionId: boundedId.optional(),
     lastAction: z
@@ -262,6 +263,7 @@ const transitTickStateSchema = z
             currentWalkStepIndex: safeInteger,
             stopCursor: z.number().int().min(0).max(2000),
             alongMeters: z.number().finite().nonnegative(),
+            reachedAlightAtMs: safeInteger.optional(),
             offPlan: z.boolean().optional(),
             emittedEventIds: z.array(boundedId).max(MOBILE_SESSION_LEDGER_LIMIT).optional(),
           })

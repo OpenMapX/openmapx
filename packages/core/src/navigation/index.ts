@@ -462,6 +462,7 @@ export {
   transitItineraryFingerprint,
 } from "./transitPackage";
 export {
+  currentRideClockMs,
   isApproachingTransitAlight,
   type PreparedTransitProgress,
   prepareTransitProgress,

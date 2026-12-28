@@ -179,6 +179,53 @@ describe("processTransitFix with stop areas", () => {
     expect(result.state.currentLegIndex).toBe(1);
   });
 
+  it("remembers the first arrival fix through the walk and an undo, without advancing the ride", () => {
+    const aboard = { ...freshTransitTickState(NOW), currentLegIndex: 1, phase: "riding" as const };
+    const near = tick(aboard, xy(1100, 0), NOW + 24 * 60_000);
+    expect(near.state.approachingAlight).toBe(true);
+    expect(near.state.reachedAlightAtMs).toBeUndefined();
+    const reached = NOW + 25 * 60_000;
+    const platform = tick(near.state, xy(1350, 1), reached);
+    const stillThere = tick(platform.state, xy(1500, 1), reached + 10_000);
+    const walking = tick(stillThere.state, xy(1500, 120), reached + 90_000);
+    expect(transitProgressFromTick(walking.state, prepareTransitProgress(trip()))).toMatchObject({
+      reachedAlightAtMs: reached,
+      currentLegIndex: 1,
+      phase: "riding",
+    });
+    const tapped = tick(walking.state, xy(1500, 122), reached + 92_000, {
+      action: { type: "alight", legIndex: 1 },
+    });
+    expect(tapped.state.reachedAlightAtMs).toBeUndefined();
+    const undone = tick(tapped.state, xy(1500, 124), reached + 94_000, {
+      action: { type: "undo", legIndex: 1 },
+    });
+    expect(undone.state.reachedAlightAtMs).toBe(reached);
+  });
+
+  it.each([
+    { secondX: 1285, confirmed: false },
+    { secondX: 1306, confirmed: true },
+  ])(
+    "corrects a drift onto the platform unless a second fix confirms arrival ($confirmed)",
+    ({ secondX, confirmed }) => {
+      const aboard = {
+        ...freshTransitTickState(NOW),
+        currentLegIndex: 1,
+        phase: "riding" as const,
+      };
+      const reached = NOW + 25 * 60_000;
+      const first = tick(aboard, xy(1302, 0), reached);
+      const second = tick(first.state, xy(secondX, 0), reached + 5_000);
+      // Either a train held just outside the station, or a confirmed rider walking back.
+      const outside = tick(second.state, xy(1255, 0), reached + 10_000);
+      expect(outside.state.progressConfidence).toBe("gps");
+      expect(outside.state.reachedAlightAtMs).toBe(confirmed ? reached : undefined);
+      const arrived = tick(outside.state, xy(1350, 0), reached + 120_000);
+      expect(arrived.state.reachedAlightAtMs).toBe(confirmed ? reached : reached + 120_000);
+    },
+  );
+
   it("alights wherever along the arrival platform the train halts", () => {
     const riding: TransitTickState = {
       ...freshTransitTickState(NOW),

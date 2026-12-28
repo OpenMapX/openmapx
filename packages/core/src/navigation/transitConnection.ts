@@ -157,8 +157,8 @@ export function connectionRisk(input: {
   if (!Number.isFinite(currentArrivalMs) || !Number.isFinite(nextDepartureMs)) {
     return { bufferSeconds: 0, level: "ok" };
   }
-  const bufferSeconds =
-    Math.round((nextDepartureMs - currentArrivalMs) / 1000) - Math.max(0, transferWalkSeconds);
+  const readyMs = currentArrivalMs + Math.max(0, transferWalkSeconds) * 1000;
+  const bufferSeconds = Math.round((nextDepartureMs - readyMs) / 1000);
   const level: ConnectionRiskLevel =
     bufferSeconds < 0 ? "missed" : bufferSeconds < tightThresholdSeconds ? "tight" : "ok";
   return { bufferSeconds, level };
@@ -173,15 +173,31 @@ export function onwardConnection(
   itinerary: LiveItinerary,
   captures: readonly TransitLegCapture[],
   legIndex: number,
+  rideClockMs?: number,
+  reachedAlightAtMs?: number,
 ) {
   const { legs } = itinerary;
   const transfer = liveTransferFor(itinerary, captures, legIndex);
   if (!transfer) return null;
-  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  // A cancellation has its own warning, independent of the clock.
+  if (legs[legIndex]?.cancelled || transfer.nextLeg.cancelled) return null;
+  const expectedMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const arrivalMs = reachedAlightAtMs ?? expectedMs;
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
+  // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
+  const observedMs = reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs);
+  // A position fix during the advertised arrival minute can eat into the
+  // margin, but cannot by itself turn a feasible change into a missed one.
+  const latestArrivalMs = departureMs - transfer.walkSeconds * 1000;
+  const withinArrivalMinute =
+    expectedMs !== null &&
+    expectedMs % 60_000 === 0 &&
+    expectedMs <= latestArrivalMs &&
+    observedMs >= expectedMs &&
+    observedMs < Math.min(expectedMs + 60_000, departureMs);
   const risk = connectionRisk({
-    currentArrivalMs: arrivalMs,
+    currentArrivalMs: withinArrivalMinute ? Math.min(observedMs, latestArrivalMs) : observedMs,
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
   });
