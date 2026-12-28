@@ -124,6 +124,19 @@
       "threeDView": "3D view",
       "settings": "Settings"
     },
+    "shareArrival": {
+      "title": "Share arrival",
+      "sharing": "Your arrival is being shared",
+      "explanation": "Anyone with the link sees your name, where you are, how you travel, where you are going and when you will arrive. Sharing ends when you arrive, end the trip or stop it here. If your device loses its connection, your last position can stay visible for up to an hour.",
+      "linkReady": "This is your link. You can open it here again during the trip.",
+      "stop": "Stop sharing",
+      "stopFailed": "Could not stop sharing. Please try again.",
+      "stopUnconfirmed": "Your device has stopped sharing, but the server has not confirmed it. People with the link may still see your last position for up to an hour.",
+      "lost": "Your arrival is no longer shared.",
+      "outdated": "Your shared arrival is no longer updated. To share it, update the app or the server.",
+      "resumes": "If you resume, your arrival is shared again.",
+      "shareAgain": "Share again"
+    },
     "rerouteFailed": "Couldn't find a new route. Retrying…",
     "offlineRouteContinuation": "Route continuation is available offline.",
     "resumeRouteContinuation": "Continue guidance where you left off.",
@@ -4534,6 +4547,19 @@
   "share": {
     "sharedList": "Shared list",
     "sharedRoute": "Shared route",
+    "sharedTrip": "Shared arrival",
+    "trip": {
+      "waiting": "{name} is sharing their arrival",
+      "noPosition": "The map appears as soon as the position is known.",
+      "active": "{name} is on the way",
+      "arrival": "Arrives at {time}",
+      "arrivalExpected": "Arrival was expected at {time}",
+      "arrivalUnknown": "The arrival time is not known.",
+      "lastSeen": "Last seen at {time}",
+      "arrived": "{name} has arrived",
+      "arrivedAt": "Arrived at {time}",
+      "ended": "This arrival is no longer shared"
+    },
     "openInApp": "Open in OpenMapX",
     "saveCopy": "Save a copy",
     "saveCopySignIn": "Sign in to save a copy of this list to your lists.",
@@ -4975,7 +5001,7 @@
     "title": "OpenMapX needs your location to guide you",
     "purpose": "While navigation is running, OpenMapX uses your precise location to keep guiding you — including when the screen is locked or you switch to another app.",
     "processing": "Guidance is calculated on this device. Your position is not stored as a location history.",
-    "transmission": "Coordinates may be sent to the OpenMapX server this app is configured for, to fetch a new route, recalculate after a wrong turn, or refresh transit departures.",
+    "transmission": "Coordinates may be sent to the OpenMapX server this app is configured for, to fetch a new route, recalculate after a wrong turn, refresh transit departures, or show where you are to people with the link while you share your arrival.",
     "stopping": "Tracking stops as soon as you end navigation. You can also revoke access at any time in system settings.",
     "precise": "Turn-by-turn guidance needs precise location. Approximate location cannot tell which street you are on.",
     "foregroundOnlyNote": "You can allow location only while the app is open. Guidance then pauses whenever OpenMapX leaves the foreground.",

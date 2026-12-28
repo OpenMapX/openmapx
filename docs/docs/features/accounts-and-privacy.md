@@ -7,7 +7,7 @@ description: Manage sign-in, request a copy of your data, and understand account
 
 An OpenMapX account belongs to the instance where you create it. It lets you synchronize saved places and vehicles, connect a personal timeline, and manage a review signing key. You can browse the map without an account.
 
-[Parking pins](./vehicles-and-parking.md#how-the-data-is-protected) stay in the browser where you save them. Clear them before sharing the device. Signing out or changing accounts leaves running guidance in place. After a reload, the browser discards a [saved navigation session](./offline-maps.md#offline-navigation) if the account or sign-in state has changed.
+[Parking pins](./vehicles-and-parking.md#how-the-data-is-protected) stay in the browser where you save them. Clear them before sharing the device. Signing out or changing accounts leaves running guidance in place and ends [sharing your arrival](./directions.md#share-your-arrival). After a reload, the browser discards a [saved navigation session](./offline-maps.md#offline-navigation) if the account or sign-in state has changed.
 
 ## Who can read synchronized data
 

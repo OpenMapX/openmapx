@@ -6,6 +6,7 @@ import {
   type MeasuredSpeed,
 } from "@openmapx/core/navigation";
 import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
+import { shownSharing } from "../tripSharing";
 
 /**
  * What the page is told about a ground session.
@@ -66,6 +67,7 @@ function groundProgressFields(session: GroundMobileSession) {
       lastFailureCode: reroute.lastFailureCode,
       nextAttemptAtMs: reroute.nextAttemptAtMs,
     },
+    ...shownSharing(session),
   };
 }
 

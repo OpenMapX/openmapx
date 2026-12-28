@@ -30,8 +30,10 @@ const ORDER: Record<SessionEffect["kind"], number> = {
   "request-hazards": 9,
   "request-route-check": 10,
   "request-transit-refresh": 11,
-  "reconcile-surface": 12,
-  "publish-snapshot": 13,
+  "request-share-update": 12,
+  "end-share": 13,
+  "reconcile-surface": 14,
+  "publish-snapshot": 15,
 };
 
 export function isEffectKind(value: unknown): value is SessionEffect["kind"] {
@@ -66,6 +68,8 @@ export interface RemoteWorkPort {
   references(routeId: string): Promise<void>;
   hazards(routeId: string): Promise<void>;
   routeCheck(routeId: string): Promise<void>;
+  shareUpdate(): Promise<void>;
+  endShare(publishKey: string): Promise<void>;
 }
 
 /** What the session reports about itself. Never a position, a place or a spoken text. */
@@ -139,6 +143,10 @@ export class EffectRunner {
         return remote.hazards(effect.routeId);
       case "request-route-check":
         return remote.routeCheck(effect.routeId);
+      case "request-share-update":
+        return remote.shareUpdate();
+      case "end-share":
+        return remote.endShare(effect.publishKey);
     }
   }
 }

@@ -34,6 +34,7 @@ describe("private route response cache headers", () => {
       "/mobile-auth",
       "/auth/:path*",
       "/delete-account",
+      "/s/:path*",
     ]) {
       const rule = rules.find((candidate) => candidate.source === source);
       expect({
@@ -41,6 +42,16 @@ describe("private route response cache headers", () => {
         cacheControl: rule?.headers.find((header) => header.key === "Cache-Control")?.value,
       }).toEqual({ source, cacheControl: "private, no-store" });
     }
+  });
+
+  it("never names the address of a share page to a server, and still says where the request comes from", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    // Of two rules that name the same header the last one counts.
+    const policies = rules
+      .filter(({ source }) => source === "/:path*" || source === "/s/:path*")
+      .flatMap(({ headers }) => headers)
+      .filter(({ key }) => key === "Referrer-Policy");
+    expect(policies.at(-1)?.value).toBe("strict-origin");
   });
 
   it("does not apply private no-store to the global static-asset header rule", async () => {

@@ -52,6 +52,8 @@ Your location alone cannot identify the service you boarded. When the signal dro
 
 With voice guidance on, OpenMapX also tells you about a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
 
+You can [share your arrival](./directions.md#share-your-arrival) with people who wait for you.
+
 For a missed connection, choose **Find alternatives**. While riding, this previews onward connections from the planned stop. After getting off, search from your current location. Choose **Use this journey** to switch. This also keeps accessibility requirements when a walking leg needs to change.
 
 ## Live vehicles on the map

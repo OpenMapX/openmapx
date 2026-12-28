@@ -191,6 +191,20 @@ it("asks for an update when the server refused live transit updates", () => {
   s.payload.refresh = { status: "broken", generation: 1, attempts: 0, updateRequired: true };
   expect(projectSurface(s, now)?.detail).toBe("Update the app or server for live times");
 });
+it("asks for an update when the server refused the progress of a shared trip", () => {
+  const s = ground();
+  const { compactText } = requireProjection(s);
+  s.sharing = { publishKey: "key", token: "link", ownerId: "me", updateRequired: true };
+  // The next turn stays, and how far away it is.
+  expect(requireProjection(s).detail).toBe(
+    `${compactText}, Update the app or server to share your arrival`,
+  );
+  s.locale = "de";
+  expect(requireProjection(s).detail).toContain("App oder Server");
+  // Also when only the end is ahead, which is as far away as the whole rest of the way.
+  (s.payload.progress as Record<string, unknown>).distanceToNextManeuver = 1200;
+  expect(requireProjection(s).detail).toMatch(/^1,2 km, .*App oder Server/);
+});
 it("hides outdated remaining-distance and ETA while rerouting or GPS is weak", () => {
   const s = ground();
   s.payload.offRoute = true;

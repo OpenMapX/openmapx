@@ -38,6 +38,7 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 - [ ] Try a different port on the first host. Expect refusal. Postpone an incoming GPX file and try switching. Expect the request to open or discard it first.
 - [ ] During guidance, choose another server. Check the target origin, then tap **Cancel**. Expect guidance and alerts to continue on the original server.
 - [ ] Repeat and tap **End trip and switch**. Check that guidance stops and its alerts are cancelled. The new page should receive `native.hello` with `activeSession: null` and an empty snapshot on request. Check that Android Auto clears the route and uses the new server. Switching back must not resume the ended trip.
+- [ ] Share your arrival during guidance, lock the phone and open the link on another device. Expect the position to move on. Then end the trip and switch servers. Expect the link to say that the arrival is no longer shared.
 - [ ] Simulate a failure to stop tracking or cancel an alarm. Confirm the current server remains selected with a cleanup warning. Restore the device service, choose the new server again and verify the app clears tracking and alarms before switching.
 - [ ] Start another navigation before the first document finishes loading, while a one-shot location prompt or sign-in is pending. Finish the request after the new handshake. Even if the bootstrap nonce was reused, the replacement page must receive no previous result.
 

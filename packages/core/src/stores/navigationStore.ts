@@ -6,6 +6,7 @@ import type { TransitLegCapture } from "../navigation/mobileProtocol";
 import type { ActiveRouteAlert, MeasuredSpeed } from "../navigation/nativeSnapshot";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
 import type { RouteTiming } from "../navigation/routeTiming";
+import type { SharedLink } from "../navigation/sharedLink";
 import type { TransitProgress } from "../navigation/transitProgress";
 import type { CameraMode, NavProgress, NavStatus } from "../navigation/types";
 import { getStorage } from "../platform/storage";
@@ -104,6 +105,8 @@ interface TripPosition {
   liveDataUnavailable: boolean;
   /** Whether the itinerary itself is still refreshed, and not only the stops of its rides. */
   itineraryLive: boolean;
+  /** The link under which others follow the trip, or null while it is not shared. */
+  sharing: SharedLink | null;
 }
 
 /** What a trip follows, and what is known about it. */
@@ -266,6 +269,7 @@ const NO_TRIP: TripState = {
   rerouteFailedNonce: 0,
   liveDataUnavailable: false,
   itineraryLive: false,
+  sharing: null,
   cameraMode: "follow",
 };
 

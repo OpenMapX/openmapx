@@ -44,6 +44,7 @@ const TAP_RADIUS = 18;
 export interface SharedMapPoint {
   lat: number;
   lng: number;
+  color?: string;
   /** Shown beside the point where there is room. */
   name?: string;
   fieldContributors?: SavedPlaceFieldContributors;
@@ -63,6 +64,11 @@ export interface SharedPointSelection {
 interface Props {
   points: readonly SharedMapPoint[];
   route?: SharedMapRoute | null;
+  /**
+   * Where the traveller is going, who is the only point then. The map frames both
+   * again only when the traveller leaves it, and not once the viewer has moved it.
+   */
+  destination?: Pick<SharedMapPoint, "lat" | "lng">;
   selection?: SharedPointSelection | null;
   /** Called with the index of a tapped point. */
   onSelectPoint?: (index: number) => void;
@@ -80,6 +86,7 @@ function pointsData(
           type: "Feature",
           properties: {
             index,
+            color: p.color ?? POINT_COLOR,
             name: p.name ?? "",
             selected: index === selectedIndex,
             _mapLabelAttributions: serializeContributors(
@@ -123,7 +130,7 @@ function addLayers(map: maplibregl.Map, dark: boolean): void {
     layout: { "circle-sort-key": ["case", ["get", "selected"], 1, 0] },
     paint: {
       "circle-radius": ["case", ["get", "selected"], 10, 7],
-      "circle-color": POINT_COLOR,
+      "circle-color": ["get", "color"],
       "circle-stroke-width": 2,
       "circle-stroke-color": "#ffffff",
     },
@@ -206,7 +213,7 @@ function pointAt(
 }
 
 /** Read-only map for the public share page: named points plus an optional polyline. */
-export function SharedMapView({ points, route, selection, onSelectPoint }: Props) {
+export function SharedMapView({ points, route, destination, selection, onSelectPoint }: Props) {
   const [renderedAttributions, setRenderedAttributions] = useState<Attribution[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [bridge] = useState(createGeoJsonSourceDataBridge);
@@ -215,6 +222,10 @@ export function SharedMapView({ points, route, selection, onSelectPoint }: Props
   pointsRef.current = points;
   const geometryRef = useRef(route?.geometry ?? null);
   geometryRef.current = route?.geometry ?? null;
+  const destinationRef = useRef(destination);
+  destinationRef.current = destination;
+  const pinRef = useRef<maplibregl.Marker | null>(null);
+  const movedByViewer = useRef(false);
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const onSelectPointRef = useRef(onSelectPoint);
@@ -223,13 +234,46 @@ export function SharedMapView({ points, route, selection, onSelectPoint }: Props
   const dark = useDarkMap();
   const loadStyle = useStandaloneBasemapStyle();
 
+  /** Shows everything at first and after a change. The pin moves with the traveller, whose points it comes with. */
+  const frame = useCallback(
+    (
+      map: maplibregl.Map,
+      points: readonly SharedMapPoint[],
+      geometry: [number, number][] | null,
+    ) => {
+      const { current: end } = destinationRef;
+      if (end && pinRef.current) {
+        pinRef.current.setLngLat([end.lng, end.lat]);
+        const [traveller] = points;
+        const inView = traveller && map.getBounds().contains([traveller.lng, traveller.lat]);
+        if (inView || movedByViewer.current) return;
+      }
+      fitToContent(map, end ? [...points, end] : points, geometry);
+    },
+    [],
+  );
+
   const mapRef = useStandaloneMap(
     containerRef,
     () => ({
       loadStyle,
-      options: { center: [0, 20], zoom: 2 },
-      setup: (map) => {
-        fitToContent(map, pointsRef.current, geometryRef.current);
+      options: {
+        center: [0, 20],
+        zoom: 2,
+        // The map's worker does not take over the page's policy, and would name the link.
+        transformRequest: (url) => ({ url, referrerPolicy: "strict-origin" }),
+      },
+      setup: (map, { Marker }) => {
+        pinRef.current = null;
+        frame(map, pointsRef.current, geometryRef.current);
+        const { current: end } = destinationRef;
+        pinRef.current = end
+          ? new Marker({ color: POINT_COLOR }).setLngLat([end.lng, end.lat]).addTo(map)
+          : null;
+        movedByViewer.current = false;
+        map.on("movestart", ({ originalEvent }) => {
+          if (originalEvent) movedByViewer.current = true;
+        });
         // Chosen in the list while the map was still loading.
         const chosen = selectionRef.current;
         const chosenPoint = chosen?.from === "list" ? pointsRef.current[chosen.index] : undefined;
@@ -276,7 +320,7 @@ export function SharedMapView({ points, route, selection, onSelectPoint }: Props
         };
       },
     }),
-    [bridge, loadStyle, dark],
+    [bridge, dark, frame, loadStyle],
   );
 
   const geometry = route?.geometry ?? null;
@@ -295,7 +339,7 @@ export function SharedMapView({ points, route, selection, onSelectPoint }: Props
     pointsSourceId: POINTS_SOURCE,
     buildRouteData: routeData,
     buildPointsData,
-    fitToContent,
+    fitToContent: frame,
     selection,
     flyToPoint,
   });

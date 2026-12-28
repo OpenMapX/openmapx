@@ -21,10 +21,11 @@ export async function commitAnswer(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
   apply: (session: MobileNavigationSession, nowMs: number) => SessionMutation | null,
+  statuses: readonly MobileNavigationSession["status"][] = ["active"],
 ): Promise<void> {
   const now = deps.clock();
   const session = await deps.repository.loadActive(now);
-  const mutation = session?.status === "active" && apply(session, now);
+  const mutation = session && statuses.includes(session.status) && apply(session, now);
   if (!mutation) return;
   const committed = await ops.commit(session, mutation, now);
   if (committed.ok) await deps.effects.run(committed.effects);

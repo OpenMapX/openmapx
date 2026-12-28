@@ -71,6 +71,8 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
         references: noop,
         hazards: noop,
         routeCheck: noop,
+        shareUpdate: noop,
+        endShare: noop,
       },
       diagnostics: { record: () => {} },
     }).run(result.effects);

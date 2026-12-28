@@ -5,6 +5,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (k: string) => k,
   useLocale: () => "en",
 }));
+vi.mock("./ShareArrival", () => ({ ArrivalSharedSign: () => <span>shared</span> }));
 vi.mock("@openmapx/core", () => ({
   formatDuration: (s: number) => `${s}s`,
   formatMeasurementDistance: (m: number, sys: string) =>
@@ -33,6 +34,14 @@ describe("NavBottomBar", () => {
     );
     expect(html).toContain("1200 m");
     expect(html).toContain("300s");
+  });
+
+  it("keeps the sign that the trip is shared out of what is read out with each new time", () => {
+    const html = renderToStaticMarkup(
+      <NavBottomBar durationRemaining={300} etaEpochMs={0} onEnd={() => {}} />,
+    );
+    expect(html).toContain("shared");
+    expect(html.slice(html.indexOf('role="status"'))).not.toContain("shared");
   });
 
   it("shows the search button only when onSearch is given", () => {

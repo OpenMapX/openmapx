@@ -14,16 +14,18 @@ import { OVERLAY_REGISTRY, useCapabilities, useNavigationStore } from "@openmapx
 import { useTranslations } from "next-intl";
 import { useSatelliteToggle } from "@/lib/navigation/satelliteToggle";
 import { ActionRow, OverlayToggleRow, ToggleRow } from "./navMenuRows";
+import { ShareArrivalRow } from "./ShareArrival";
 
 export interface NavMenuProps {
   onOpenDirections: () => void;
   onOpenStops: () => void;
   onOverview: () => void;
+  onShareArrival: () => void;
   onOpenSettings: () => void;
 }
 
 /**
- * The navigation menu: actions (directions, stops, overview), map-overlay toggles
+ * The navigation menu: actions (directions, stops, overview, share arrival), map-overlay toggles
  * (traffic, satellite, 3D view), keep-screen-on, and settings.
  * Presentational — the container (sheet on mobile, panel on desktop) owns
  * layout; this owns the rows and their store wiring. Actions contributed by
@@ -34,6 +36,7 @@ export function NavMenu({
   onOpenDirections,
   onOpenStops,
   onOverview,
+  onShareArrival,
   onOpenSettings,
 }: NavMenuProps) {
   const t = useTranslations("navigation");
@@ -59,6 +62,7 @@ export function NavMenu({
         <ActionRow icon={<PlaceOutlinedIcon />} label={t("menu.stops")} onClick={onOpenStops} />
       )}
       <ActionRow icon={<MapIcon />} label={t("overview")} onClick={onOverview} />
+      <ShareArrivalRow onClick={onShareArrival} />
 
       <Divider component="li" />
 

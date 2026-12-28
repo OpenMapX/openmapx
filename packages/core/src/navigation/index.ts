@@ -415,6 +415,7 @@ export {
   routeSearchChunks,
   routeSearchReach,
 } from "./searchAlongRoute";
+export type { SharedLink } from "./sharedLink";
 export {
   cleanSignTexts,
   exitNumberLabel,
@@ -501,6 +502,8 @@ export {
   walkStepInfo,
 } from "./transitWalk";
 export { repairTransitWalk, type WalkRoute, type WalkRouteStep } from "./transitWalkRepair";
+export { tripArrival } from "./tripArrival";
+export { planTripStops, type TripStopArrival, tripStopsAhead } from "./tripStops";
 export type {
   CameraMode,
   CueTier,

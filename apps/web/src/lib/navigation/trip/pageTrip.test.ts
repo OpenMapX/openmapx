@@ -8,10 +8,12 @@ import {
 } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useNavRecordingStore } from "../navRecordingStore";
+import { useNavSimStore } from "../navSimStore";
+import { stopSharingArrival } from "./arrivalShare";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { PageTripChannel } from "./pageTripChannel";
 import { replayTrip } from "./replayTrip";
-import type { SavedTrip } from "./tripCheckpoint";
+import { offerOf, readSavedTrip, type SavedTrip } from "./tripCheckpoint";
 import { TripCommands } from "./tripCommands";
 import { endTrip, showTrip } from "./tripSnapshots";
 
@@ -95,6 +97,7 @@ function tripTo(route: Route): GroundTripInput {
 
 const spoken: string[] = [];
 const asked: URL[] = [];
+const requests: Request[] = [];
 let answers: Record<string, unknown> = {};
 
 /** A page of its own, with nothing but what the browser kept from the one before. */
@@ -134,6 +137,7 @@ beforeEach(() => {
   kept.clear();
   spoken.length = 0;
   asked.length = 0;
+  requests.length = 0;
   answers = {};
   vi.stubGlobal(
     "SpeechSynthesisUtterance",
@@ -154,6 +158,7 @@ beforeEach(() => {
     );
     const url = new URL(request.url);
     asked.push(url);
+    requests.push(request);
     const answer = Object.entries(answers).find(([path]) => url.pathname.endsWith(path))?.[1];
     return answer === undefined ? new Response("{}", { status: 503 }) : Response.json(answer);
   });
@@ -223,6 +228,67 @@ describe("a trip that the page guides itself", () => {
     await page.drive(3, 5);
     expect(shown()).toMatchObject({ status: "navigating" });
     expect(shown().progress?.alongMeters).toBeGreaterThan(150);
+  });
+
+  describe("sharing the arrival", () => {
+    const link = { token: "the-token-that-reads-1", ownerId: "me" };
+    const sharing = { publishKey: "the-key-that-writes-1", ...link };
+    const start = { action: "start", sharing } as const;
+    const told = () => requests.filter(({ url }) => url.endsWith("/api/shares/trips/progress"));
+
+    it("tells the server where the trip is without the account's cookies, and that it has ended", async () => {
+      answers = { "/progress": { ok: true } };
+      const page = openPage();
+      await page.start(road(0, 20, "Main Street"));
+      await page.drive(0, 2);
+      await page.commands.share(start);
+      await page.drive(1, 25);
+      expect(shown().sharing).toEqual(link);
+      expect(JSON.stringify(shown())).not.toContain(sharing.publishKey);
+      await page.commands.stop();
+      await vi.advanceTimersByTimeAsync(0);
+      const updates = await Promise.all(told().map((request) => request.json()));
+      expect(updates.map(({ progress }) => progress.status)).toEqual(["active", "active", "ended"]);
+      expect(told().map(({ credentials }) => credentials)).toEqual(["omit", "omit", "omit"]);
+    });
+
+    it("tells nothing more once it was stopped without the server, also after a reload", async () => {
+      answers = { "/progress": { ok: true } };
+      const before = openPage();
+      await before.start(road(0, 20, "Main Street"));
+      await before.drive(0, 2);
+      await before.commands.share(start);
+      const { tripSessionId } = shown();
+      answers = {};
+      await expect(stopSharingArrival(before.commands, link)).resolves.toBe("unconfirmed");
+      expect(shown().sharing).toBeNull();
+      const updates = await Promise.all(told().map((request) => request.json()));
+      expect(updates.map(({ progress }) => progress.status)).toEqual(["active", "ended"]);
+
+      answers = { "/progress": { ok: true } };
+      const after = openPage();
+      expect(JSON.stringify([...kept.values()])).not.toContain(sharing.publishKey);
+      const saved = await readSavedTrip();
+      if (!saved) throw new Error("no trip");
+      expect(offerOf(saved)).toMatchObject({ sessionId: tripSessionId, shared: false });
+      await after.trip.resume(saved.session, () => true);
+      await after.drive(1, 25);
+      expect(shown()).toMatchObject({ tripSessionId, status: "navigating" });
+      expect(told()).toHaveLength(2);
+    });
+
+    it("shares neither a simulated nor a replayed trip", async () => {
+      const page = openPage();
+      await page.start(road(0, 20, "Main Street"));
+      useNavSimStore.setState({ enabled: true });
+      await expect(page.commands.share(start)).rejects.toThrow();
+      useNavSimStore.setState({ enabled: false });
+      useNavRecordingStore.setState({ replay: new AbortController() });
+      await expect(page.commands.share(start)).rejects.toThrow();
+      useNavRecordingStore.setState({ replay: null });
+      expect(shown().sharing).toBeNull();
+      expect(told()).toEqual([]);
+    });
   });
 
   it("finds another way for a driver who left the route", async () => {
@@ -402,7 +468,6 @@ describe("a trip that the page guides itself", () => {
     const { tripSessionId } = shown();
 
     const after = openPage();
-    const { readSavedTrip } = await import("./tripCheckpoint");
     const saved = await readSavedTrip();
     expect(saved).toMatchObject({ ownerId: "me", session: { sessionId: tripSessionId } });
     if (!saved) return;

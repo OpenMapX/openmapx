@@ -1,8 +1,8 @@
 import { useSettingsStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { act, render, screen } from "@testing-library/react";
-import type { MapGeoJSONFeature } from "maplibre-gl";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type { MapGeoJSONFeature, MapOptions } from "maplibre-gl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { createFakeMap, nth } from "@/test";
 import { SharedMapView } from "./SharedMapView";
@@ -10,6 +10,9 @@ import { SharedMapView } from "./SharedMapView";
 let fake = createFakeMap();
 const env = { styleProvider: "openmapx" };
 const remove = vi.fn();
+const constructed = vi.fn<(options: MapOptions) => void>();
+/** Every pin on the map, as its colour and where it was put. */
+let pins: { color?: string; at: [number, number][] }[] = [];
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => env }));
 vi.mock("@mui/material/styles", async (importOriginal) => ({
@@ -23,8 +26,23 @@ vi.mock("@/lib/map", () => ({
 }));
 vi.mock("@/lib/maplibreRuntime", () => ({
   loadMapLibreRuntime: async () => ({
-    Map: function SharedMapConstructor() {
+    Map: function SharedMapConstructor(options: MapOptions) {
+      constructed(options);
       return Object.assign(fake.map, { remove });
+    },
+    Marker: class {
+      private readonly pin: (typeof pins)[number];
+      constructor({ color }: { color?: string }) {
+        this.pin = { color, at: [] };
+      }
+      setLngLat(at: [number, number]) {
+        this.pin.at.push(at);
+        return this;
+      }
+      addTo() {
+        pins.push(this.pin);
+        return this;
+      }
     },
   }),
 }));
@@ -35,7 +53,9 @@ vi.mock("@/components/map/MapCredits", () => ({
 }));
 beforeEach(() => {
   fake = createFakeMap();
+  pins = [];
   remove.mockClear();
+  constructed.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -236,6 +256,136 @@ it("localizes standalone map labels and updates live when showLocalScript toggle
 
   view.unmount();
   useSettingsStore.setState({ showLocalScript: true });
+});
+
+it.each([
+  {
+    shared: "list",
+    props: {
+      points: [{ lat: 50, lng: 8, name: "Museum" }],
+      selection: { index: 0, from: "map" as const },
+    },
+    dot: { color: "#C62828", name: "Museum", selected: true },
+    canChoose: true,
+    pinned: 0,
+  },
+  {
+    shared: "route",
+    props: {
+      points: [{ lat: 50, lng: 8 }],
+      route: {
+        geometry: [
+          [8, 50],
+          [9, 51],
+        ] as [number, number][],
+      },
+    },
+    dot: { color: "#C62828", name: "", selected: false },
+    canChoose: false,
+    pinned: 0,
+  },
+  {
+    shared: "trip",
+    props: {
+      points: [{ lat: 50, lng: 8, color: "#4285F4" }],
+      destination: { lat: 51, lng: 9 },
+    },
+    dot: { color: "#4285F4", name: "", selected: false },
+    canChoose: false,
+    pinned: 1,
+  },
+])("draws a shared $shared as its page needs it", async ({ props, dot, canChoose, pinned }) => {
+  vi.useFakeTimers();
+  const onSelectPoint = vi.fn();
+  render(<SharedMapView {...props} onSelectPoint={canChoose ? onSelectPoint : undefined} />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  act(() => fake.emit("load"));
+  const drawn = (source: string) =>
+    (fake.state.sources.get(source)?.data as GeoJSON.FeatureCollection).features;
+  expect(drawn("shared-points-source").map(({ properties }) => properties)).toMatchObject([dot]);
+  expect(drawn("shared-route-source")).toHaveLength("route" in props ? 1 : 0);
+  expect(pins).toHaveLength(pinned);
+
+  fake.setRenderedFeatures("shared-points-layer", [
+    { layer: { id: "shared-points-layer" }, properties: { index: 0 } },
+  ] as unknown as MapGeoJSONFeature[]);
+  const tap = { point: { x: 10, y: 10 } };
+  act(() => fake.emit("mousemove", tap));
+  act(() => fake.emit("click", tap));
+  expect(fake.state.canvas.style.cursor).toBe(canChoose ? "pointer" : "");
+  expect(onSelectPoint).toHaveBeenCalledTimes(canChoose ? 1 : 0);
+});
+
+it("never names the address of the page, which is the permission to read it, in a request", async () => {
+  render(<SharedMapView points={[{ lat: 50, lng: 8 }]} />);
+  await waitFor(() => expect(constructed).toHaveBeenCalled());
+  const url = "https://map.example/tiles/1/0/0.pbf";
+  expect(constructed.mock.lastCall?.[0].transformRequest?.(url, "Tile")).toEqual({
+    url,
+    referrerPolicy: "strict-origin",
+  });
+});
+
+describe("following a traveller", () => {
+  const at = (lat: number, lng: number, destination = { lat: 51, lng: 9 }) => (
+    <SharedMapView points={[{ lat, lng, color: "#4285F4" }]} destination={destination} />
+  );
+  const framed = () =>
+    fake.state.cameraTransitions.flatMap(({ method, options }) =>
+      method === "fitBounds" ? [options.bounds] : [],
+    );
+
+  async function open() {
+    vi.useFakeTimers();
+    const page = render(at(50, 8));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => fake.emit("load"));
+    fake.state.bounds = { west: 7, south: 49, east: 10, north: 52 };
+    return page;
+  }
+
+  it("shows the traveller as a dot and the destination as a pin", async () => {
+    const { rerender } = await open();
+    const { features } = fake.state.sources.get("shared-points-source")
+      ?.data as GeoJSON.FeatureCollection;
+    expect(features.map(({ properties, geometry }) => [properties?.color, geometry])).toEqual([
+      ["#4285F4", { type: "Point", coordinates: [8, 50] }],
+    ]);
+    expect(pins).toMatchObject([{ color: "#C62828", at: [[9, 51]] }]);
+    rerender(at(50, 8, { lat: 51.5, lng: 9.5 }));
+    expect(pins).toHaveLength(1);
+    expect(pins[0]?.at.at(-1)).toEqual([9.5, 51.5]);
+  });
+
+  it("frames both at first, and again only when the traveller leaves the map", async () => {
+    const { rerender } = await open();
+    const both = [
+      [8, 50],
+      [9, 51],
+    ];
+    expect(framed()).toEqual([both]);
+    rerender(at(50.5, 8.5));
+    expect(framed()).toHaveLength(1);
+    rerender(at(53, 8.5));
+    expect(framed()).toHaveLength(2);
+  });
+
+  it("leaves the map as it is once the viewer has moved it", async () => {
+    const { rerender } = await open();
+    // The map's own movements carry no event of the viewer.
+    act(() => fake.emit("movestart", {}));
+    rerender(at(53, 8.5));
+    expect(framed()).toHaveLength(2);
+    act(() => fake.emit("movestart", { originalEvent: new MouseEvent("mousedown") }));
+    rerender(at(54, 8.5));
+    expect(framed()).toHaveLength(2);
+  });
 });
 
 it("names the points, credits a drawn name and follows a choice made in the list", async () => {

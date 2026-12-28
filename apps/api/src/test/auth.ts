@@ -47,5 +47,9 @@ export function mockRequireAuth(userId = "test-user-id") {
       (request as FastifyRequest & { userId?: string }).userId = userId;
     }),
     getUserId: vi.fn(() => userId),
+    getAuthSession: vi.fn(() => ({
+      user: { id: userId, name: "Test User" },
+      session: { id: "test-session-id" },
+    })),
   };
 }

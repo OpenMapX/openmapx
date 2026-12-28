@@ -90,6 +90,15 @@ export default function PrivacyContent(props: PolicyProps) {
           letzte gültige Position bis zum Fahrtende vor. Sie verfallen spätestens nach 24 Stunden.
         </p>
         <p>
+          <strong>Ankunft teilen.</strong> Teilen Sie während der Navigation Ihre Ankunft, sendet
+          Ihr Gerät etwa alle 20 Sekunden Standort, Ziel, Verkehrsmittel und Ankunftszeit an diesen
+          Server, bis die Fahrt endet oder Sie das Teilen beenden. Wer den Link hat, kann diese
+          Angaben zusammen mit dem Namen Ihres Kontos sehen und kopieren. Wir halten nur den letzten
+          Stand im Arbeitsspeicher, bis zu einer Stunde nach der letzten Aktualisierung, und
+          schreiben ihn weder in eine Datenbank noch in eine Sicherung. Verliert Ihr Gerät die
+          Verbindung, bleibt Ihr letzter Standort bis zu einer Stunde sichtbar.
+        </p>
+        <p>
           Standort und Mikrofon sind freiwillig (Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO). Sie
           können einen Ort von Hand eingeben, die Navigation beenden und die Berechtigung in den
           Browser- oder Systemeinstellungen widerrufen. Bei Zugriff nur im Vordergrund kann die

@@ -3,7 +3,7 @@ import type { MobileNavigationSession } from "@openmapx/core/navigation";
 import { en } from "@openmapx/i18n";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { offerOf } from "@/lib/navigation/trip/tripCheckpoint";
@@ -85,6 +85,16 @@ describe("NavigationSessionResumeDialog", () => {
     expect(screen.getByTestId("navigation-session-resume-dialog")).toHaveTextContent(
       itinerary.legs.at(-1)?.to.name ?? "a destination",
     );
+  });
+
+  it("says that a shared trip is shared again, and only then", () => {
+    const shared = "If you resume, your arrival is shared again.";
+    renderDialog();
+    expect(screen.queryByText(shared)).toBeNull();
+    cleanup();
+    const sharing = { publishKey: "the-key-that-writes-1", token: "link", ownerId: "me" };
+    renderDialog({ ...savedDrive(), sharing });
+    expect(screen.getByText(shared)).toBeInTheDocument();
   });
 
   it("requires explicit confirmation before resuming", () => {

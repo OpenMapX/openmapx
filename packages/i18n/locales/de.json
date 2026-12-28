@@ -124,6 +124,19 @@
       "threeDView": "3D-Ansicht",
       "settings": "Einstellungen"
     },
+    "shareArrival": {
+      "title": "Ankunft teilen",
+      "sharing": "Deine Ankunft wird geteilt",
+      "explanation": "Alle mit dem Link sehen deinen Namen, wo du bist, wie und wohin du unterwegs bist und wann du ankommst. Das Teilen endet, wenn du ankommst, die Navigation beendest oder es hier stoppst. Verliert dein Gerät die Verbindung, kann dein letzter Standort noch bis zu einer Stunde sichtbar bleiben.",
+      "linkReady": "Das ist dein Link. Solange du unterwegs bist, findest du ihn hier wieder.",
+      "stop": "Teilen beenden",
+      "stopFailed": "Das Teilen konnte nicht beendet werden. Bitte versuche es erneut.",
+      "stopUnconfirmed": "Dein Gerät teilt nichts mehr, aber der Server hat das nicht bestätigt. Alle mit dem Link sehen deinen letzten Standort vielleicht noch bis zu einer Stunde lang.",
+      "lost": "Deine Ankunft wird nicht mehr geteilt.",
+      "outdated": "Deine geteilte Ankunft wird nicht mehr aktualisiert. Um sie zu teilen, aktualisiere die App oder den Server.",
+      "resumes": "Wenn du die Route fortsetzt, wird deine Ankunft wieder geteilt.",
+      "shareAgain": "Erneut teilen"
+    },
     "rerouteFailed": "Keine neue Route gefunden. Wird erneut versucht…",
     "offlineRouteContinuation": "Die Route kann offline fortgesetzt werden.",
     "resumeRouteContinuation": "Setze die Navigation dort fort, wo du aufgehört hast.",
@@ -4534,6 +4547,19 @@
   "share": {
     "sharedList": "Geteilte Liste",
     "sharedRoute": "Geteilte Route",
+    "sharedTrip": "Geteilte Ankunft",
+    "trip": {
+      "waiting": "{name} teilt die Ankunft mit dir",
+      "noPosition": "Die Karte erscheint, sobald der Standort bekannt ist.",
+      "active": "{name} ist unterwegs",
+      "arrival": "Ankunft um {time}",
+      "arrivalExpected": "Die Ankunft wurde um {time} erwartet",
+      "arrivalUnknown": "Die Ankunftszeit ist nicht bekannt.",
+      "lastSeen": "Zuletzt gesehen um {time}",
+      "arrived": "{name} ist angekommen",
+      "arrivedAt": "Angekommen um {time}",
+      "ended": "Diese Ankunft wird nicht mehr geteilt"
+    },
     "openInApp": "In OpenMapX öffnen",
     "saveCopy": "Kopie speichern",
     "saveCopySignIn": "Melde dich an, um eine Kopie dieser Liste in deinen Listen zu speichern.",
@@ -4975,7 +5001,7 @@
     "title": "OpenMapX benötigt deinen Standort zur Navigation",
     "purpose": "Während die Navigation läuft, verwendet OpenMapX deinen genauen Standort, um dich weiter zu führen — auch bei gesperrtem Bildschirm oder wenn du zu einer anderen App wechselst.",
     "processing": "Die Führung wird auf diesem Gerät berechnet. Deine Position wird nicht als Standortverlauf gespeichert.",
-    "transmission": "Koordinaten können an den für diese App konfigurierten OpenMapX-Server gesendet werden, um eine neue Route zu laden, nach einer falschen Abbiegung neu zu berechnen oder Abfahrten zu aktualisieren.",
+    "transmission": "Koordinaten können an den für diese App konfigurierten OpenMapX-Server gesendet werden, um eine neue Route zu laden, nach einer falschen Abbiegung neu zu berechnen, Abfahrten zu aktualisieren oder Personen mit dem Link zu zeigen, wo du bist, während du deine Ankunft teilst.",
     "stopping": "Die Standorterfassung endet, sobald du die Navigation beendest. Du kannst den Zugriff jederzeit in den Systemeinstellungen widerrufen.",
     "precise": "Die Abbiegungsnavigation benötigt den genauen Standort. Ein ungefährer Standort verrät nicht, auf welcher Straße du bist.",
     "foregroundOnlyNote": "Du kannst den Standort auch nur zulassen, während die App geöffnet ist. Die Führung pausiert dann, sobald OpenMapX in den Hintergrund wechselt.",

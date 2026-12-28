@@ -25,6 +25,7 @@ import type { NavigationProcessors } from "./processor";
 import type { SerialExecutor } from "./serialExecutor";
 import type { NavigationSessionStore } from "./sessionStore";
 import { createSnapshotPublisher } from "./snapshots/createSnapshotPublisher";
+import { TripShareService } from "./TripShareService";
 import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
 import { type RefreshOutcome, TransitRefreshService } from "./transit/TransitRefreshService";
 
@@ -81,6 +82,8 @@ export interface TripHostOptions {
   onSessionEnded?(ended: SessionEnded): void;
   /** Whether new routes may be asked for. A recorded trip that is replayed brings its own. */
   plansRoutes?(): boolean;
+  /** Whether the trip's positions are made up. Such a trip is not shared. */
+  simulated?(session: MobileNavigationSession): boolean;
   /** How often the page hears about ordinary progress; by default no more than once a second. */
   progressIntervalMs?: number;
   /**
@@ -234,6 +237,8 @@ export function createTripHost(options: TripHostOptions): TripHost {
     applyHazards: (outcome) => coordinator.applyHazards(outcome),
     routeCheck: new GroundRouteCheckService({ client }),
     applyRouteCheck: (outcome) => coordinator.applyRouteCheck(outcome),
+    share: new TripShareService({ client }),
+    applyShareRefusal: (refusal) => coordinator.applyShareRefusal(refusal),
     offline: () => connectivity.confirmed() === "offline",
     visible,
     plansRoutes: () => options.plansRoutes?.() ?? true,
@@ -274,6 +279,7 @@ export function createTripHost(options: TripHostOptions): TripHost {
       schedule,
       newSessionId: options.newSessionId ?? randomSessionId,
       connectivity,
+      simulated: (session) => options.simulated?.(session) ?? false,
       onSessionEnded: (ended) => {
         // An answer about the trip that is over changes nothing.
         remote.abortRouteWork();

@@ -16,7 +16,11 @@ export {
   isApiClientError,
   isApiRequestAbortedError,
 } from "../api/client";
-export { nativeGeocodeResponseSchema } from "../api/contracts/native-client/schemas";
+export {
+  nativeGeocodeResponseSchema,
+  type TripProgress,
+  type TripProgressUpdate,
+} from "../api/contracts/native-client/schemas";
 export { type FetchDirectionsParams, fetchDirections } from "../api/directions";
 export { fetchCountry } from "../api/geocodeCountry";
 export { fetchGeocode, type GeocodeParams } from "../api/geocoding";
@@ -38,6 +42,7 @@ export {
   transitPlanQueryKey,
   type VehicleJourneyParams,
 } from "../api/transit";
+export { endSharedTrip, sendTripProgress } from "../api/tripProgress";
 export {
   type BikeRoutingOptions,
   bicycleOptions,

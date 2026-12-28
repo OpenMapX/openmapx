@@ -62,6 +62,12 @@ const privateNoStoreRouteSources = [
   // outlived by an HTTP cache.
   "/s/:path*",
 ] as const;
+// The address of a share page is the permission to read it. Requests name only the
+// server they come from, which map services check, and never that address.
+const sharePageReferrerRule = {
+  source: "/s/:path*",
+  headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+};
 const privateNoStoreHeaders = [{ key: "Cache-Control", value: "private, no-store" }];
 // Names the exact version this build ships: a server without these files must
 // not have its 404 remembered for a year.
@@ -138,6 +144,7 @@ const nextConfig: NextConfig = {
         source,
         headers: privateNoStoreHeaders,
       })),
+      sharePageReferrerRule,
       ...privateRootResetCallbackRules,
       mapRuntimeCacheRule,
     ];

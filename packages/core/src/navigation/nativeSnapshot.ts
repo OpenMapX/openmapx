@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
+import { sharedLinkSchema } from "./sharedLink";
 
 /**
  * What a trip session tells the page about itself: a full snapshot that a
@@ -114,6 +115,7 @@ const groundProgressFields = {
   /** Incidents, traffic signals or speed limits are missing or not current. */
   liveDataUnavailable: z.boolean(),
   reroute: groundRerouteSchema,
+  sharing: sharedLinkSchema.strict().optional(),
 };
 
 export const groundProgressSnapshotSchema = z
@@ -174,6 +176,7 @@ const transitProgressFields = {
   transitProgress: recordSchema.nullable(),
   connectivity: connectivitySchema,
   liveStatus: liveStatusSchema,
+  sharing: sharedLinkSchema.strict().optional(),
 };
 
 export const transitProgressSnapshotSchema = z
@@ -210,6 +213,7 @@ const wireCommon = {
   revision: revisionSchema,
   status: openText.optional(),
   connectivity: openText.optional(),
+  sharing: sharedLinkSchema.optional(),
 };
 
 export const groundSnapshotWireSchema = z

@@ -40,7 +40,7 @@ export const IOS_USAGE_DESCRIPTIONS: Record<MobileLocale, IosUsageDescriptions> 
     NSLocationWhenInUseUsageDescription:
       "OpenMapX uses your location to show where you are on the map and to guide you along a route you start.",
     NSLocationAlwaysAndWhenInUseUsageDescription:
-      "OpenMapX uses your location in the background so navigation you have started keeps guiding you while the screen is locked or the app is not in use. Tracking stops when you end navigation.",
+      "OpenMapX uses your location in the background so navigation you have started keeps guiding you, and people you share your arrival with see where you are, while the screen is locked or the app is not in use. Tracking stops when you end navigation.",
   },
   de: {
     NSMicrophoneUsageDescription:
@@ -51,7 +51,7 @@ export const IOS_USAGE_DESCRIPTIONS: Record<MobileLocale, IosUsageDescriptions> 
     NSLocationWhenInUseUsageDescription:
       "OpenMapX verwendet deinen Standort, um deine Position auf der Karte anzuzeigen und dich entlang einer von dir gestarteten Route zu führen.",
     NSLocationAlwaysAndWhenInUseUsageDescription:
-      "OpenMapX verwendet deinen Standort im Hintergrund, damit eine von dir gestartete Navigation dich weiter führt, während der Bildschirm gesperrt ist oder die App nicht verwendet wird. Die Standorterfassung endet, sobald du die Navigation beendest.",
+      "OpenMapX verwendet deinen Standort im Hintergrund, damit eine von dir gestartete Navigation dich weiter führt und Personen, mit denen du deine Ankunft teilst, sehen, wo du bist, während der Bildschirm gesperrt ist oder die App nicht verwendet wird. Die Standorterfassung endet, sobald du die Navigation beendest.",
   },
 };
 

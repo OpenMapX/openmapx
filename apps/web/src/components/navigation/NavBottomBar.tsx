@@ -9,6 +9,7 @@ import { formatDuration, formatMeasurementDistance } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { ArrivalSharedSign } from "./ShareArrival";
 
 interface Props {
   durationRemaining: number;
@@ -69,10 +70,11 @@ export function NavBottomBar({
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1.5 }}>
       {/* Equal-width side groups keep the summary centred whatever sits beside it. */}
-      <Box sx={{ flex: "1 1 0", display: "flex" }}>
+      <Box sx={{ flex: "1 1 0", display: "flex", alignItems: "center", gap: 1 }}>
         <IconButton onClick={onEnd} aria-label={t("end")} sx={ROUND_BUTTON_SX}>
           <CloseIcon />
         </IconButton>
+        <ArrivalSharedSign />
       </Box>
       <Box
         sx={{ flex: "0 1 auto", textAlign: "center", minWidth: 0 }}

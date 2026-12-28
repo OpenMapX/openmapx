@@ -82,6 +82,8 @@ function build(
         references: async () => undefined,
         hazards: async () => undefined,
         routeCheck: async () => undefined,
+        shareUpdate: async () => undefined,
+        endShare: async () => undefined,
       },
       diagnostics: { record: () => undefined },
     }),

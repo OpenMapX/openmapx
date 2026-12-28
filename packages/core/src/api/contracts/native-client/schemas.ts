@@ -180,6 +180,39 @@ export const nativeVehicleJourneyParamsSchema = z.strictObject({
   id: z.string().min(1),
 });
 
+const tripPointSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+/** Exactly what `toISOString` writes. The people who follow the trip get it as it came. */
+const tripTimeSchema = z.iso.datetime({ precision: 3 });
+
+/** What a trip tells the people who follow it. */
+export const nativeTripProgressSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("active"),
+    position: tripPointSchema,
+    positionAt: tripTimeSchema,
+    destination: tripPointSchema,
+    mode: z.enum([...groundModeQuery.options, "transit"]),
+    arrivalAt: tripTimeSchema.nullable(),
+  }),
+  z.strictObject({ status: z.literal("arrived"), arrivedAt: tripTimeSchema }),
+  z.strictObject({ status: z.literal("ended") }),
+  /** An arrival was undone before the trip ever had a position. */
+  z.strictObject({ status: z.literal("waiting") }),
+]);
+
+export const nativeTripProgressBodySchema = z.strictObject({
+  publishKey: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
+  /** The trip's own count of its changes; an update that is not newer changes nothing. */
+  revision: z.number().int().nonnegative(),
+  progress: nativeTripProgressSchema,
+});
+
+export const nativeTripProgressResponseSchema = z.looseObject({ ok: z.literal(true) });
+
 const platformEvidenceSchema = z.looseObject({
   code: z.string(),
   scheduledCode: z.string().optional(),
@@ -213,6 +246,9 @@ export const nativeVehicleJourneyResponseSchema = z.looseObject({
     ),
   }),
 });
+
+export type TripProgress = z.infer<typeof nativeTripProgressSchema>;
+export type TripProgressUpdate = z.infer<typeof nativeTripProgressBodySchema>;
 
 /** The API no longer serves the protocol the app named; only a store update helps. */
 export const mobileProtocolUnsupportedSchema = z.strictObject({

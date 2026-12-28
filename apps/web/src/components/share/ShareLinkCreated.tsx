@@ -10,8 +10,11 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { shareUrl } from "@/lib/deepLink";
 
-/** One-time display of a freshly minted share URL with copy + system share. */
-export function ShareLinkCreated({ token }: { token: string }) {
+/**
+ * A share URL with copy + system share. Most links are shown only once, when they
+ * are made, which `hint` replaces for one that can be looked up again.
+ */
+export function ShareLinkCreated({ token, hint }: { token: string; hint?: string }) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
   const [copied, setCopied] = useState(false);
@@ -29,7 +32,7 @@ export function ShareLinkCreated({ token }: { token: string }) {
   return (
     <Box sx={{ mt: 1.5 }}>
       <Typography variant="body2" sx={{ mb: 1 }}>
-        {t("linkReady")}
+        {hint ?? t("linkReady")}
       </Typography>
       <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
         <TextField

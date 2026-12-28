@@ -7,6 +7,7 @@ import {
   transitProgressFromTick,
 } from "@openmapx/core/navigation";
 import { shownRefreshStatus } from "../transit/refreshState";
+import { shownSharing } from "../tripSharing";
 
 /**
  * What the page is told about a transit session.
@@ -47,6 +48,7 @@ function transitProgressFields(session: TransitMobileSession) {
       // Whether a token exists, never what it is.
       itineraryLive: refreshToken !== null,
     },
+    ...shownSharing(session),
   };
 }
 

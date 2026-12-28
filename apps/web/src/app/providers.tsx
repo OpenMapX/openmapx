@@ -28,6 +28,7 @@ import { createAppQueryClient } from "../lib/appQueryClient";
 import { localizedAppTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
+import { ArrivalShareGuard } from "../lib/navigation/trip/ArrivalShareGuard";
 import { TripSettingsSync } from "../lib/navigation/trip/TripSettingsSync";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
 import { createIdbPersister } from "../lib/queryPersister";
@@ -149,6 +150,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
             <MobileRuntimeProvider webBuildId={WEB_BUILD_ID}>
               <CarDestinationsPublisher />
               <TripSettingsSync />
+              <ArrivalShareGuard />
               <AuthPromptHost />
               <IntegrationProvider>{children}</IntegrationProvider>
             </MobileRuntimeProvider>

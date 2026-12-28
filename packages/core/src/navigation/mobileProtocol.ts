@@ -161,6 +161,7 @@ export const WEB_TO_NATIVE_TYPES = [
   "transit.walk-route",
   "route.offer",
   "settings.update",
+  "sharing.update",
   "snapshot.request",
   "session.stop",
   "session.complete",
@@ -446,6 +447,7 @@ export const nativeCapabilitiesSchema = z.object({
   nativeArchiveStore: z.boolean().optional(),
   fileSave: z.boolean().optional(),
   carDestinations: z.boolean().optional(),
+  tripSharing: z.boolean().optional(),
 });
 
 export type NativeCapabilities = z.infer<typeof nativeCapabilitiesSchema>;
@@ -471,6 +473,13 @@ const envelope = <TType extends string, TPayload extends z.ZodTypeAny>(
     sentAtMs: safeInteger,
     payload,
   });
+
+/** A shared trip: the key it writes its progress with, the link's token, and whose share it is. */
+export const tripSharingSchema = z.object({
+  publishKey: boundedId,
+  token: boundedId,
+  ownerId: boundedId,
+});
 
 export const carDestinationSchema = z.object({
   id: z.string().min(1).max(128),
@@ -710,6 +719,14 @@ const webToNativeMessages = z.discriminatedUnion("type", [
       locale: localeSchema.optional(),
       units: unitsSchema.optional(),
     }),
+  ),
+  /** `end` names the link, so that it never touches a newer one. */
+  envelope(
+    "sharing.update",
+    z.discriminatedUnion("action", [
+      z.object({ action: z.literal("start"), sharing: tripSharingSchema }),
+      z.object({ action: z.literal("end"), token: boundedId }),
+    ]),
   ),
   envelope("snapshot.request", z.object({})),
   envelope("session.stop", z.object({})),

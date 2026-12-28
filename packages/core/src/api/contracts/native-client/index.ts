@@ -108,4 +108,15 @@ export const nativeClientOperations = {
       200: json(s.nativeVehicleJourneyResponseSchema),
     },
   },
+  recordTripProgress: {
+    method: "POST",
+    path: "/api/shares/trips/progress",
+    auth: "public",
+    request: { body: s.nativeTripProgressBodySchema },
+    responses: {
+      ...errors,
+      404: json(s.nativeErrorSchema),
+      200: json(s.nativeTripProgressResponseSchema),
+    },
+  },
 } as const satisfies Record<string, ApiOperation>;

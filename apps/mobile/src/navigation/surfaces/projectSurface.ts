@@ -36,6 +36,7 @@ export function projectSurface(
   let detail = "";
   let eventAtMs: number | null = null;
   let compactText: string = title;
+  const shareUpdate = s.sharing?.updateRequired ? copy.shareUpdate : null;
   if (s.kind === "ground") {
     const progress = record(s.payload.progress);
     const route = record(s.payload.startPackage.route);
@@ -77,6 +78,8 @@ export function projectSurface(
       instruction = copy.gps;
       detail = "";
       compactText = copy.gpsCompact;
+    } else if (shareUpdate) {
+      detail = [compactText === title ? "" : compactText, shareUpdate].filter(Boolean).join(", ");
     }
   } else {
     const tick = s.payload.tickState;
@@ -114,6 +117,7 @@ export function projectSurface(
       detail = `${stops.length - cursor} ${copy.stops}`;
     if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
+    else if (shareUpdate) detail = shareUpdate;
     compactText = line || copy.transit;
   }
   if (status === "stale") {

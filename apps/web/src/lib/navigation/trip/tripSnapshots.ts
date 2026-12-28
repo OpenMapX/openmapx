@@ -67,6 +67,7 @@ function groundPosition(ground: GroundSnapshotWire) {
     status:
       status === "navigating" && reroute?.status === "in-flight" ? ("rerouting" as const) : status,
     connectivity,
+    sharing: ground.sharing ?? null,
     progress: ground.progress as NavProgress | null | undefined,
     offRoute: ground.offRoute,
     weakGps: ground.weakGps,
@@ -87,6 +88,7 @@ function transitPosition(transit: TransitSnapshotWire) {
   return {
     status: statusOf(transit.status),
     connectivity: connectivityOf(transit.connectivity),
+    sharing: transit.sharing ?? null,
     // A replaced itinerary can publish before its first position. The last
     // known one stays rather than resetting the walking banner.
     transitProgress: (transit.transitProgress ?? undefined) as TransitProgress | undefined,

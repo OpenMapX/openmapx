@@ -24,6 +24,7 @@ import {
 import type { BridgePort } from "../bridge/bridgePort";
 import type { ShellDescription } from "../bridge/nativeBridge";
 import { publishCarState } from "../car/publishCarState";
+import { simulatedSessionId } from "../car/testDrive";
 import { NetInfoConnectivityDriver } from "../connectivity/NetInfoConnectivityDriver";
 import { DiagnosticRepository } from "../diagnostics/DiagnosticRepository";
 import {
@@ -313,6 +314,7 @@ export async function createForegroundNavigation(
       },
     },
     isVisible: () => options.isAppActive() && !options.isPageCovered?.(),
+    simulated: (session) => simulatedSessionId() === session.sessionId,
     permissions: {
       state: () => driver.getPermissionState(),
       // The whole flow is one prompt sequence, so no other prompt interleaves.
@@ -478,6 +480,7 @@ export async function createForegroundNavigation(
       backgroundLocation: true,
       localNotifications: notificationsGranted,
       speech: device.speechAvailable(),
+      tripSharing: true,
     }),
     activeSession: async () => {
       const session = await repository.loadActive(now());

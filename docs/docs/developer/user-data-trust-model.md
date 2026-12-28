@@ -19,6 +19,10 @@ Ordinary synchronized content is **not end-to-end encrypted**. The API and opera
 
 Parking pins and notes stay in browser storage across sign-out. Include them in the browser download only.
 
+A [shared arrival](../features/directions.md#share-your-arrival) lives only in the memory of the API process, so it is in no database, backup or privacy export. Whenever the share is updated or read, the API looks up the sign-in that made it in the database, and forgets the share once that sign-in is gone. Anyone with the link sees the account name, the latest position, the destination, the means of transport and the arrival time. The link's token cannot change them.
+
+A separate key can: it updates or ends this one share and does nothing else. The device keeps it with the trip, in IndexedDB in a browser and in SQLite in the installed app, until the share or the trip ends. The key of an interrupted trip is deleted with that trip when it is discarded, or when OpenMapX next opens more than 24 hours after its start. In a browser, anyone who can use the same browser profile and any script of the instance can read the key. In the installed app, only the app can. Keep the key, the token and positions out of logs, diagnostics, stored command replies and persistent caches.
+
 A bearer link gives anyone holding the token access until expiry or revocation. Document that transition when private content becomes shareable. Review both the server projection and the browser's handling after sign-out or an account switch.
 
 ## Maintainer review checklist

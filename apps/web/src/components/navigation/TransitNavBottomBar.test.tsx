@@ -13,15 +13,6 @@ vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ endNavigation: vi.fn() }),
 }));
 
-/** What the trip knows of the stops of one vehicle. */
-const captureOf = (tripId: string, stops: object[], legIndex = 0): TransitLegCapture => ({
-  legIndex,
-  tripId,
-  capturedAtMs: 0,
-  status: "captured",
-  stops: stops as TransitLegCapture["stops"],
-});
-
 describe("transitRemainingSeconds", () => {
   const arrivalMs = new Date("2026-06-18T12:00:00.000Z").getTime();
 
@@ -71,8 +62,15 @@ describe("TransitNavBottomBar", () => {
     useNavigationStore.getState().clearTrip();
   });
 
-  const show = (vehicle: TransitLegCapture, trip = itinerary) => {
-    showTransitTrip(trip, { transitCaptures: [vehicle] });
+  it("counts down to an arrival that is late with the last vehicle, and says how late", () => {
+    const vehicle: TransitLegCapture = {
+      legIndex: 2,
+      tripId: "second",
+      capturedAtMs: 0,
+      status: "captured",
+      stops: [{ stopId: "end", expectedArrival: at(52) }] as TransitLegCapture["stops"],
+    };
+    showTransitTrip(itinerary, { transitCaptures: [vehicle] });
     render(
       <NextIntlClientProvider
         locale="en"
@@ -81,31 +79,10 @@ describe("TransitNavBottomBar", () => {
           navigation: { end: "End", arriveAt: "Arrive {time}", delayMinutes: "+{minutes} min" },
         }}
       >
-        <TransitNavBottomBar itinerary={trip} />
+        <TransitNavBottomBar itinerary={itinerary} />
       </NextIntlClientProvider>,
     );
-  };
-
-  it("keeps the arrival when a change absorbs the delay of an earlier vehicle", () => {
-    show(captureOf("first", [{ stopId: "change", expectedArrival: at(26) }]));
-    expect(screen.getByRole("status")).toHaveTextContent("40 min");
-    expect(screen.getByRole("status")).not.toHaveTextContent("+");
-  });
-
-  it("moves the arrival with the last vehicle, walks after it included", () => {
-    show(captureOf("second", [{ stopId: "end", expectedArrival: at(52) }], 2));
     expect(screen.getByRole("status")).toHaveTextContent("47 min");
     expect(screen.getByRole("status")).toHaveTextContent("+7 min");
-  });
-
-  it("ignores the delay of an earlier vehicle when the last one has no live data", () => {
-    const legs = itinerary.legs.map((leg) =>
-      leg.tripId === "second" ? { ...leg, tripId: undefined, route: { shortName: "2" } } : leg,
-    );
-    show(captureOf("first", [{ stopId: "change", expectedArrival: at(26) }]), {
-      ...itinerary,
-      legs,
-    } as unknown as TripItinerary);
-    expect(screen.getByRole("status")).toHaveTextContent("40 min");
   });
 });

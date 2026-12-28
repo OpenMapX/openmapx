@@ -39,9 +39,9 @@ export class CommandError extends Error {
 export type TripSettingsPatch = WebToNativePayload<"settings.update">;
 
 /**
- * That there is no session is an outcome for a stop or a settings change, not a
- * failure: there is nothing left to end, and the next start reads the stored
- * preference.
+ * That there is no session is an outcome for a stop, the end of a share or a
+ * settings change, not a failure: there is nothing left to end, and the next
+ * start reads the stored preference.
  */
 function unlessNoSession(error: unknown): void {
   if (!(error instanceof CommandError) || error.nativeCode !== "no-session") throw error;
@@ -183,9 +183,14 @@ export class TripCommands {
   }
 
   /** A change to the trip shown now, not to one that follows it before its turn comes. */
-  private change(type: Parameters<TripChannel["request"]>[0], payload: unknown): Promise<void> {
+  private change(
+    type: Parameters<TripChannel["request"]>[0],
+    payload: unknown,
+    wanted: () => boolean = () => true,
+  ): Promise<void> {
     const sessionId = this.shown() ?? undefined;
     return this.serialize(async () => {
+      if (!wanted()) throw new CommandError("aborted");
       await this.send(type, payload, { sessionId });
     });
   }
@@ -212,6 +217,15 @@ export class TripCommands {
    */
   stop(arrived = false): Promise<void> {
     return this.change(arrived ? "session.complete" : "session.stop", {}).catch(unlessNoSession);
+  }
+
+  /**
+   * Shares the trip shown now under a link the server made, or takes the link it
+   * names back, if `wanted` still says so by the time its turn comes.
+   */
+  share(change: WebToNativePayload<"sharing.update">, wanted?: () => boolean): Promise<void> {
+    const changed = this.change("sharing.update", change, wanted);
+    return change.action === "end" ? changed.catch(unlessNoSession) : changed;
   }
 
   /** Applies a settings change to the trip, if there is one by the time its turn comes. */

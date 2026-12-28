@@ -75,6 +75,17 @@ describe("transitFullSnapshot", () => {
     });
   });
 
+  it("shows the link of a shared trip, never the key that writes its progress", () => {
+    const shared = {
+      ...session(),
+      sharing: { publishKey: "publish-key", token: "link-token", ownerId: "me", askedAtMs: 1 },
+    };
+    for (const snapshot of [transitFullSnapshot(shared), transitProgressSnapshot(shared)]) {
+      expect(snapshot.sharing).toEqual({ token: "link-token", ownerId: "me" });
+      expect(JSON.stringify(snapshot)).not.toContain("publish-key");
+    }
+  });
+
   it("warns of old times only while a ride is ahead", () => {
     const current = session();
     current.payload.refresh = { status: "broken", generation: 3, attempts: 1 };

@@ -3,7 +3,6 @@
 import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
 import type {
   LngLat,
@@ -44,6 +43,7 @@ import { buildLocationShareUrl } from "@/lib/deepLink";
 import { resolveListIcon } from "@/lib/listIcon";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { SaveListCopyButton } from "./SaveListCopyButton";
+import { SharedPageFrame } from "./SharedPageFrame";
 
 /**
  * The deep-link builders return absolute URLs, but this component also renders
@@ -118,43 +118,21 @@ export function SharedViewClient({
     router.push("/");
   };
 
-  // The root <body> is h-dvh overflow-hidden; the details own their scroll, so the map stays in view.
+  const title = share && t(share.type === "list" ? "sharedList" : "sharedRoute");
   return (
-    <Box
-      sx={{
-        height: "100dvh",
-        bgcolor: "background.default",
-        pt: "var(--omx-safe-top)",
-        pb: "var(--omx-safe-bottom)",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <Box
-        component="header"
-        sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.25 }}
-      >
-        <Typography
-          component="a"
-          href="/"
-          variant="h6"
-          sx={{ fontWeight: 700, color: "inherit", textDecoration: "none" }}
-        >
-          OpenMapX
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }} noWrap>
-          {share ? (share.type === "list" ? t("sharedList") : t("sharedRoute")) : ""}
-        </Typography>
-        {share?.type === "list" && share.places.length > 0 && (
-          <SaveListCopyButton share={share} token={token} />
-        )}
-        {routeShare && (
+    <SharedPageFrame
+      title={title}
+      action={
+        routeShare ? (
           <Button variant="contained" size="small" onClick={() => openRoute(routeShare)}>
             {t("openInApp")}
           </Button>
-        )}
-      </Box>
-      <Divider />
+        ) : (
+          share?.type === "list" &&
+          share.places.length > 0 && <SaveListCopyButton share={share} token={token} />
+        )
+      }
+    >
       {share === null ? (
         <Box sx={{ p: 4, textAlign: "center" }}>
           <Typography>{t("unavailable")}</Typography>
@@ -265,7 +243,7 @@ export function SharedViewClient({
           </Box>
         </Box>
       )}
-    </Box>
+    </SharedPageFrame>
   );
 }
 
