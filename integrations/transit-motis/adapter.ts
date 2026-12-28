@@ -1028,7 +1028,8 @@ function mapAlternatives(instance: MotisInstance, alternatives: Leg[][]): Transi
     out.push({
       accessSeconds,
       startTime: transit.startTime,
-      endTime: transit.endTime,
+      // Exact trip reconstruction splits through trains where the rider stays on board.
+      endTime: chain.findLast((leg) => leg.interlineWithPreviousLeg)?.endTime ?? transit.endTime,
       tripId: transit.tripId ? `${instance.prefix}${transit.tripId}` : undefined,
       routeShortName:
         transit.displayName || transit.routeShortName ? motisLineName(transit).name : undefined,

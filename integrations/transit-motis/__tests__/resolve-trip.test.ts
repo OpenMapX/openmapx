@@ -140,6 +140,44 @@ describe("provider-native exact trip reconstruction", () => {
     expect(supportsStructuredTripResolution(f.instance)).toBe(true);
   });
 
+  it("reports the arrival after staying on board a through train, before the final walk", async () => {
+    const f = fixture();
+    const ride = nth(f.original.legs, 0);
+    const junction = { ...ride.from, name: "Junction", stopId: "j" };
+    const first = {
+      ...ride,
+      routeShortName: "RE1",
+      displayName: "RE1",
+      tripId: "first",
+      to: junction,
+      duration: 1500,
+      endTime: "2026-11-06T20:48:00Z",
+    };
+    const second = {
+      ...ride,
+      tripId: "second",
+      from: junction,
+      duration: 1980,
+      interlineWithPreviousLeg: true,
+      startTime: "2026-11-06T20:51:00Z",
+      endTime: "2026-11-06T21:24:00Z",
+    };
+    const walk = {
+      mode: "WALK",
+      from: ride.to,
+      to: ride.to,
+      duration: 120,
+      startTime: second.endTime,
+      endTime: "2026-11-06T21:26:00Z",
+    };
+    const reconstructed = { ...ride, alternatives: [[first, second, walk]] };
+    f.response({ ...f.original, legs: [reconstructed] });
+    const result = await resolveMotisTrip(f.instance, f.params);
+    expect(result?.itineraries[0]?.legs[0]?.alternatives).toMatchObject([
+      { tripId: "ms:first", startTime: ride.startTime, endTime: "2026-11-06T21:24:00Z" },
+    ]);
+  });
+
   it.each(["trip", "boarding", "arrival", "dummy"])(
     "rejects native %s substitution before mapping",
     async (kind) => {
