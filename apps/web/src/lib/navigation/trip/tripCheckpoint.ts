@@ -150,7 +150,10 @@ function worthKeeping(session: MobileNavigationSession): boolean {
   return parkingLeg === true && journey !== undefined;
 }
 
-/** Whether the trip follows something else since, or has come to another part of the way. */
+/**
+ * Whether the trip follows something else since, or has come to another part of the
+ * way. The way to set off is said and shown at the start only, so not after a reload.
+ */
 function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession): boolean {
   if (
     before.sessionId !== now.sessionId ||
@@ -158,6 +161,8 @@ function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession
     before.payload.startPackage !== now.payload.startPackage
   )
     return true;
+  if (before.kind === "ground" && now.kind === "ground")
+    return before.payload.tickState.atStart !== now.payload.tickState.atStart;
   if (before.kind !== "transit" || now.kind !== "transit") return false;
   const [was, is] = [before.payload.tickState, now.payload.tickState];
   return (

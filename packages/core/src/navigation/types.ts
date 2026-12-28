@@ -66,6 +66,8 @@ export interface NavProgress extends ProgressResult {
    * dead-reckoning follow camera between fixes.
    */
   speedMps: number;
+  /** True while the first step of the route is shown, which says which way to set off. */
+  atStart?: boolean;
 }
 
 export interface RerouteOpts {
@@ -204,6 +206,8 @@ export interface NavTickState {
   approachMeters?: number;
   /** Timestamp of the previous fix, ms. */
   lastFixMs?: number;
+  /** See {@link NavProgress.atStart}. */
+  atStart?: boolean;
   /** Accuracy-weighted speed trend from real fixes only; synthetic coasts leave it alone. */
   speedEstimate?: NavigationSpeedState;
   /** Previous raw fix position — for deriving the motion bearing when GPS heading is absent. */
@@ -236,6 +240,8 @@ export interface NavTickResult {
   offRoute: boolean;
   needsReroute: boolean;
   arrived: boolean;
+  /** The first step of the route, when it is to be said, ahead of `voiceCue`. */
+  setOff?: VoiceCue;
   voiceCue: VoiceCue | null;
   /** True when the position went back to an earlier pass of the route. */
   restarted: boolean;

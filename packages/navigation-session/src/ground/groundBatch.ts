@@ -9,11 +9,13 @@ import {
   processFix,
   type SpeedLimitRoute,
   VOICE_TIMING_MULTIPLIER,
+  type VoiceCue,
   withheldReroute,
 } from "@openmapx/core/navigation";
 import type { SessionEffect, SessionMutation } from "../sessionStore";
 import {
   arrivalCueId,
+  type GroundCueEffect,
   groundCueEffect,
   MAX_CUE_AGE_MS,
   offRouteEpisodeId,
@@ -41,9 +43,8 @@ export interface GroundBatchOutcome extends SessionMutation<GroundMobileSession>
   moved: boolean;
 }
 
-interface CueCandidate {
-  cueId: string;
-  effect: Extract<SessionEffect, { kind: "speak" }>;
+interface CueCandidate extends GroundCueEffect {
+  tier: VoiceCue["tier"];
   atMs: number;
   /** The prompt at the destination, which says that the trip has arrived. */
   atDestination: boolean;
@@ -99,6 +100,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
 
   const ledger = session.cueLedger.spoken;
   let cueCandidates: CueCandidate[] = [];
+  let setOff: (GroundCueEffect & { atMs: number }) | null = null;
   const spokenCueIds: string[] = [];
   const eventIds: string[] = [];
 
@@ -167,6 +169,11 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
 
     // Back on an earlier pass of the route, a cue for the pass just left would be wrong.
     if (result.restarted) cueCandidates = [];
+    if (result.setOff) {
+      // The way to set off is due again on a new route along the same roads.
+      const built = groundCueEffect(session, startPackage.routeId, result.setOff);
+      if (built) setOff = { ...built, atMs: fix.timestampMs };
+    }
     if (result.voiceCue) {
       const built = groundCueEffect(
         session,
@@ -181,7 +188,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
           tier === "now" &&
           step.maneuver?.type === "arrive" &&
           stepIndex === route.steps.length - 1;
-        cueCandidates.push({ ...built, atMs: fix.timestampMs, atDestination });
+        cueCandidates.push({ ...built, tier, atMs: fix.timestampMs, atDestination });
       }
     }
 
@@ -198,11 +205,26 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   // Speak at most the newest cue, and only while it still describes something
   // ahead. An older cue in the same batch is already recorded as spoken, so it
   // will not be re-announced later either.
+  const isCurrent = ({ atMs }: { atMs: number }) => nowMs - atMs <= MAX_CUE_AGE_MS;
   const newest = cueCandidates.at(-1);
+  const cue = newest && isCurrent(newest) ? newest : null;
   const arrivalId = arrivalCueId(session.sessionId, fingerprint);
-  if (startPackage.settings.voiceEnabled && newest && nowMs - newest.atMs <= MAX_CUE_AGE_MS) {
-    effects.push(newest.effect);
-    if (newest.atDestination) eventIds.push(arrivalId);
+  if (startPackage.settings.voiceEnabled) {
+    // The way to set off comes first while it holds, unless a turn is due.
+    if (
+      setOff &&
+      isCurrent(setOff) &&
+      tickState.atStart &&
+      !progress?.strayed &&
+      cue?.tier !== "now"
+    )
+      effects.push(setOff.effect);
+    if (cue) {
+      // At the start, only the prompt at the turn itself cuts off the first step.
+      const waits = tickState.atStart && cue.tier !== "now";
+      effects.push(waits ? { ...cue.effect, wait: true } : cue.effect);
+      if (cue.atDestination) eventIds.push(arrivalId);
+    }
   }
 
   if (offRouteEpisodeStart !== null) {
