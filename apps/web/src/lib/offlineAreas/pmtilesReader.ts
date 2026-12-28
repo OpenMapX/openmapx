@@ -386,6 +386,18 @@ export class LocalPmtilesReader {
     return header.tileCompression === GZIP ? await gunzip(bytes) : bytes;
   }
 
+  /** Every tile needs the same header and root. Keep leaf and tile failures local. */
+  static async open(file: OfflineArchiveFile): Promise<LocalPmtilesReader> {
+    const reader = new LocalPmtilesReader(file);
+    try {
+      await reader.rootDirectory(await reader.header());
+      return reader;
+    } catch (error) {
+      await reader.close();
+      throw error;
+    }
+  }
+
   /** Traverse every directory and verify its semantic relationship to the header. */
   async validate(): Promise<void> {
     const header = await this.header();

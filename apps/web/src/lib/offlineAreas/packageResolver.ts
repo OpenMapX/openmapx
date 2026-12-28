@@ -399,7 +399,7 @@ export function createOfflinePackageResolver(
       if (existing) return existing;
       const opening = storage
         .openReady(packageId)
-        .then((file) => new LocalPmtilesReader(file))
+        .then(LocalPmtilesReader.open)
         .catch((cause) => {
           if (readers.get(packageId) === opening) readers.delete(packageId);
           throw new OfflinePackageOpenError(
