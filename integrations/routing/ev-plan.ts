@@ -1,6 +1,5 @@
 import {
   type Attribution,
-  bboxAroundPoint,
   type DirectionsResult,
   type EvVehicleSpec,
   matchesAnyOperator,
@@ -453,16 +452,20 @@ export async function runEvPlan(
       return openThroughout(openingHours, from, until, place);
     };
     const estimate = await planCharges(planInput, {
-      async requestCorridorChargers(centre, radiusKm) {
-        const bbox = toBBox(bboxAroundPoint(centre, radiusKm * 1000));
-        const answer = await sites.search(bbox, { maxSites: MAX_SITES_PER_WINDOW });
-        if (answer.partial) partialChargerData = true;
+      async requestCorridorChargers(boxes) {
+        const maxSites = MAX_SITES_PER_WINDOW / boxes.length;
+        const answers = await Promise.all(
+          boxes.map((box) => sites.search(toBBox(box), { maxSites })),
+        );
+        const found = answers.flatMap((answer) => answer.sites);
+        const partial = answers.some((answer) => answer.partial);
+        if (partial) partialChargerData = true;
         // An empty answer that is partial (a source failed, or answered for
         // part of the area only) is no evidence that the window has no chargers.
-        if (answer.partial && answer.sites.length === 0) {
+        if (partial && found.length === 0) {
           throw new ChargerSourcesUnavailableError();
         }
-        return answer.sites;
+        return found;
       },
       async requestMatrix(sources, targets) {
         // An engine that failed once is not asked again for this plan.

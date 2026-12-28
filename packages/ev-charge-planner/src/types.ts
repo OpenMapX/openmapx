@@ -3,7 +3,14 @@ import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 
 export type { EvVehicleSpec } from "@openmapx/core";
 
-import type { ConnectorStandard, EvVehicleSpec, LngLat, Route, TariffPrice } from "@openmapx/core";
+import type {
+  BoundingBox,
+  ConnectorStandard,
+  EvVehicleSpec,
+  LngLat,
+  Route,
+  TariffPrice,
+} from "@openmapx/core";
 import type { ChargingSite, Evse } from "@openmapx/mobility-core/ev-charging";
 
 export interface MatrixCell extends ContributingRecord {
@@ -20,12 +27,12 @@ export class ChargerSourcesUnavailableError extends Error {
 
 export interface PlanCallbacks {
   /**
-   * Charging sites within a bounded window bbox around a point. Rejects with
+   * Charging sites in one window, split into two boxes at the date line. Rejects with
    * `ChargerSourcesUnavailableError` when no charger source answered for the
    * window, which the plan reports apart from a window that has no chargers;
    * any other rejection fails the plan.
    */
-  requestCorridorChargers(centre: LngLat, radiusKm: number): Promise<ChargingSite[]>;
+  requestCorridorChargers(boxes: readonly BoundingBox[]): Promise<ChargingSite[]>;
   /** Time/distance matrix. Returns rows[s][t]; null cell = unreachable. */
   requestMatrix(sources: LngLat[], targets: LngLat[]): Promise<(MatrixCell | null)[][]>;
   /**

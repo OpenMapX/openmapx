@@ -1,4 +1,5 @@
 import type {
+  BoundingBox,
   ConnectorStandard,
   CurrentStandard,
   EvVehicleSpec,
@@ -6,6 +7,7 @@ import type {
   TariffPrice,
 } from "@openmapx/core";
 import {
+  bboxAroundPoint,
   connectorStandardOf,
   cumulativeDistances,
   haversineDistance,
@@ -48,7 +50,7 @@ const REACH_EPS_KWH = 1e-6; // rounding slack so an "exactly enough" charge coun
 const MIN_PROGRESS_KWH = 0.05; // the same stop differs by less than this between two searches
 const TIGHT_MARGIN_FRAC = 0.05; // less than this above empty or the reserve is tight; of the battery, so that a high reserve is not riskier
 const RESERVE_SLACK_FRAC = 0.005; // less than half a percent below the reserve does not show
-const MAX_WINDOW_KM = 30; // keeps the search bbox under the 0.6 deg² budget
+const MAX_WINDOW_KM = 30;
 const AVAILABILITY_HORIZON_SEC = 45 * 60; // beyond this ETA, current occupancy says nothing about arrival
 const OCCUPANCY_PENALTY_SEC = 12 * 60; // max ranking penalty for a full, imminent charger
 const NETWORK_PREFERENCE_BONUS_SEC = 10 * 60; // worth ~10 min detour to use my network
@@ -704,6 +706,21 @@ interface RoutePoint {
   point: LngLat;
 }
 
+/** Providers accept ordered bounds within one copy of the world. */
+function chargerBoxes(centre: LngLat, radiusM: number): BoundingBox[] {
+  const { west, east, south, north } = bboxAroundPoint(centre, radiusM);
+  const box = (left: number, right: number) => ({
+    west: left,
+    east: right,
+    south: Math.max(-90, south),
+    north: Math.min(90, north),
+  });
+  if (east - west >= 360) return [box(-180, 180)];
+  if (west < -180) return [box(-180, east), box(west + 360, 180)];
+  if (east > 180) return [box(west, 180), box(-180, east - 360)];
+  return [box(west, east)];
+}
+
 /** The point closest to a site, compared on a flat map: the points span two search windows at most. */
 function closestTo([lng, lat]: LngLat, points: readonly RoutePoint[]): RoutePoint | undefined {
   const lngScale = Math.cos((lat * Math.PI) / 180);
@@ -711,7 +728,8 @@ function closestTo([lng, lat]: LngLat, points: readonly RoutePoint[]): RoutePoin
   let least = Number.POSITIVE_INFINITY;
   for (const candidate of points) {
     const [pointLng, pointLat] = candidate.point;
-    const apart = ((pointLng - lng) * lngScale) ** 2 + (pointLat - lat) ** 2;
+    const delta = Math.abs(pointLng - lng);
+    const apart = (Math.min(delta, 360 - delta) * lngScale) ** 2 + (pointLat - lat) ** 2;
     if (apart < least) [closest, least] = [candidate, apart];
   }
   return closest;
@@ -1112,15 +1130,19 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     return false;
   };
 
-  for (let searches = 0; destination && searches < MAX_SEARCHES; searches++) {
+  let searches = 0;
+  while (destination && searches < MAX_SEARCHES) {
     if (arrivesWith(input.socArrivalMinKwh) || chosen.length === MAX_STOPS) break;
     if (misses.length === search.ordinaryCount) searchBeyond();
     const centreM = search.points[misses.length];
     if (centreM === undefined) break;
 
+    const boxes = chargerBoxes(routePoint(centreM).point, windowM);
+    if (searches + boxes.length > MAX_SEARCHES) break;
+    searches += boxes.length;
     let sites: ChargingSite[];
     try {
-      sites = await cb.requestCorridorChargers(routePoint(centreM).point, windowKm);
+      sites = await cb.requestCorridorChargers(boxes);
     } catch (err) {
       if (!(err instanceof ChargerSourcesUnavailableError)) throw err;
       misses.push("charger-sources-unavailable");

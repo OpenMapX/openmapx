@@ -1,4 +1,4 @@
-import { bboxAroundPoint, type EvVehicleSpec, type LngLat } from "@openmapx/core";
+import type { BoundingBox, EvVehicleSpec, LngLat } from "@openmapx/core";
 import type {
   ChargingConnector,
   ChargingSite,
@@ -155,13 +155,14 @@ function onRoad(sites: ChargingSite[]) {
   const searchedKm: number[] = [];
   return {
     searchedKm,
-    requestCorridorChargers: async (centre: LngLat, radiusKm: number) => {
-      searchedKm.push(Math.round(kmEast([0, 50], centre)));
-      const { west, south, east, north } = bboxAroundPoint(centre, radiusKm * 1000);
-      return sites.filter(
-        ({ coordinates: [lng, lat] }) => lng >= west && lng <= east && lat >= south && lat <= north,
-      );
-    },
+    requestCorridorChargers: async (boxes: readonly BoundingBox[]) =>
+      boxes.flatMap(({ west, south, east, north }) => {
+        searchedKm.push(Math.round(((west + east) / 2) * KM_PER_DEG));
+        return sites.filter(
+          ({ coordinates: [lng, lat] }) =>
+            lng >= west && lng <= east && lat >= south && lat <= north,
+        );
+      }),
     requestMatrix: async (from: LngLat[], to: LngLat[]) =>
       from.map((a) =>
         to.map((b) => {
@@ -371,9 +372,9 @@ describe("planCharges", () => {
     const chargers = onRoad([atKm(150)]);
     const failsAfterTheStop = {
       ...chargers,
-      requestCorridorChargers: async (centre: LngLat, radiusKm: number) => {
+      requestCorridorChargers: async (boxes: readonly BoundingBox[]) => {
         if (chargers.searchedKm.length > 0) throw new ChargerSourcesUnavailableError();
-        return chargers.requestCorridorChargers(centre, radiusKm);
+        return chargers.requestCorridorChargers(boxes);
       },
     };
     for (const cb of [chargers, failsAfterTheStop]) {
@@ -486,9 +487,14 @@ describe("planCharges", () => {
     expect(cb.searchedKm.length).toBeLessThan(15);
   });
 
-  it("ends the search for a stop after a fixed number of requests", async () => {
+  it.each(["ordinary", "date line"])("limits provider requests for %s windows", async (kind) => {
     const cb = onRoad([]);
     const input = trip(9_000, 80, 10);
+    if (kind === "date line")
+      input.route.geometry = [
+        [179.99, -40],
+        [179.99, 40],
+      ];
     const plan = await planCharges(
       {
         ...input,
