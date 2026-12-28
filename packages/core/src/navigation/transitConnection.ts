@@ -187,16 +187,17 @@ export function onwardConnection(
   if (arrivalMs === null || departureMs === null) return null;
   // Once the rider reaches the stop, time passing alone cannot undo a feasible change.
   const observedMs = reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs);
-  // A walk that fills the entire change is tight by design. A GPS sample a
-  // few seconds into the advertised arrival minute isn't evidence of a miss.
-  const onTime =
+  // A position fix during the advertised arrival minute can eat into the
+  // margin, but cannot by itself turn a feasible change into a missed one.
+  const latestArrivalMs = departureMs - transfer.walkSeconds * 1000;
+  const withinArrivalMinute =
     expectedMs !== null &&
     expectedMs % 60_000 === 0 &&
-    expectedMs + transfer.walkSeconds * 1000 === departureMs &&
+    expectedMs <= latestArrivalMs &&
     observedMs >= expectedMs &&
     observedMs < Math.min(expectedMs + 60_000, departureMs);
   const risk = connectionRisk({
-    currentArrivalMs: onTime ? expectedMs : observedMs,
+    currentArrivalMs: withinArrivalMinute ? Math.min(observedMs, latestArrivalMs) : observedMs,
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
   });

@@ -106,6 +106,22 @@ it("does not turn a zero-margin walk into a miss during the scheduled arrival mi
   expect(riskAt(5)).toEqual({ level: "missed", bufferSeconds: -5 });
 });
 
+it("keeps a short walk at least as achievable as a longer one during the arrival minute", () => {
+  const change = (walk: number, seconds: number) => {
+    const legs = [
+      { ...transitLeg("RE1"), endTime: AT },
+      walkLeg(walk),
+      { ...transitLeg("RE2"), startTime: "2026-10-07T08:23:00Z" },
+    ];
+    return onwardConnection({ legs }, [], 0, Date.parse(AT) + seconds * 1000)?.risk;
+  };
+  expect(change(170, 5)).toEqual({ level: "tight", bufferSeconds: 5 });
+  expect(change(170, 30)).toEqual({ level: "tight", bufferSeconds: 0 });
+  expect(change(180, 30)).toEqual({ level: "tight", bufferSeconds: 0 });
+  expect(change(181, 30)?.level).toBe("missed");
+  expect(change(170, 60)?.level).toBe("missed");
+});
+
 it("still flags a departure that has passed within the scheduled arrival minute", () => {
   const legs = [
     { ...transitLeg("RE1"), endTime: AT },
