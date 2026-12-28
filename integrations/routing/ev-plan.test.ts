@@ -203,7 +203,7 @@ describe("runEvPlan", () => {
     expect(rerouteWps.length).toBe(3); // origin + charger + dest
   });
 
-  it("fails when the route through the charging stops comes back without a route", async () => {
+  function noRouteViaChargers() {
     const ctx = fakeCtx();
     const answerBaseRoute = ctx._valhalla.getRoute.getMockImplementation();
     assert.isDefined(answerBaseRoute, "the fake Valhalla has no base route answer");
@@ -212,25 +212,8 @@ describe("runEvPlan", () => {
         ? { routes: [], activeRouteIndex: 0, waypoints: [] }
         : answerBaseRoute(waypoints),
     );
-    const getProviders = (): ResolvedRoutingProvider[] => [
-      { integrationId: "valhalla", provider: ctx._valhalla },
-    ];
-    await expect(
-      runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
-        waypoints: [
-          [0, 50],
-          [2.7, 50],
-        ],
-        vehicleId: "tesla:model_3:2024:model_3_long_range",
-        socStartPct: 40,
-        socArrivalMinPct: 10,
-        socTargetPct: 80,
-        ambientTempC: 20,
-        avoidClosures: false,
-      }),
-    ).rejects.toThrow("Routing via the charging stops returned no route");
-    expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
-  });
+    return ctx;
+  }
 
   it("threads closure exclusions into both routing calls", async () => {
     // Route runs along lat=50 from lng 0 to lng 2.7 (same fixture geometry as
@@ -783,6 +766,26 @@ describe("runEvPlan", () => {
       expect(stop.departSocPct).toBe(100);
       expect(arrival).toBe(65);
       expect(warnings).toEqual([{ kind: "below-reserve" }]);
+    });
+
+    it("fails when the engine cannot route through an essential charger", async () => {
+      // The direct route takes 42.5 kWh. At 50% the car has only 30 kWh.
+      const ctx = noRouteViaChargers();
+      await expect(plan(ctx, { socStartPct: 50 })).rejects.toThrow(
+        "Routing via the charging stops returned no route",
+      );
+      expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
+    });
+
+    it("uses the direct route when the engine finds no route through an optional charger", async () => {
+      // At 75% the same car has 45 kWh, enough to finish below the requested reserve.
+      const ctx = noRouteViaChargers();
+      const { stops, totals, warnings, routes } = await plan(ctx, { socStartPct: 75 });
+      expect(ctx._valhalla.getRoute).toHaveBeenCalledTimes(2);
+      expect(stops).toEqual([]);
+      expect(warnings).toEqual([{ kind: "below-reserve" }]);
+      expect(totals).toMatchObject({ chargeSeconds: 0, driveSeconds: 12_000, arrivalSocPct: 4 });
+      expect(nth(routes, 0).geometry).toHaveLength(7);
     });
 
     it("goes without a stop for the reserve that takes more than the car has", async () => {
