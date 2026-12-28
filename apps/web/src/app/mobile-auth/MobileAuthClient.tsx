@@ -15,6 +15,7 @@ import { PasskeysSection } from "@/components/auth/accountSettings/PasskeysSecti
 import { type AccountMessage, FreshSignInPrompt } from "@/components/auth/freshSignIn";
 import { useAccountCredentials } from "@/components/auth/useAccountCredentials";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useEmailText } from "@/lib/accountEmail";
 import { ACCOUNT_CHANGE_CODE } from "@/lib/mobile/systemAuth";
 import { OsmPermissions } from "./OsmPermissions";
 
@@ -60,6 +61,7 @@ export function MobileAuthClient({
 }: MobileAuthClientProps) {
   const t = useTranslations("mobileAuth");
   const tAccount = useTranslations("account");
+  const emailText = useEmailText();
   const { apiUrl } = useEnv();
   const { data: session, isPending } = useSession();
   const [phase, setPhase] = useState<Phase>(providerFailed ? "error" : "idle");
@@ -163,7 +165,7 @@ export function MobileAuthClient({
             {session.user.name}
           </Typography>
           <Typography variant="body2" sx={{ mb: 2, color: "text.secondary" }}>
-            {session.user.email}
+            {emailText(session.user.email)}
           </Typography>
           <CredentialChange purpose={purpose} user={session.user} callbackPath={returnPath} />
         </Box>

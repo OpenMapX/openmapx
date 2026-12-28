@@ -1,6 +1,7 @@
 "use client";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useEmailText } from "@/lib/accountEmail";
 import { type AccountAdminError, useAccountAction } from "@/lib/admin/accountAdmin";
 import { AdminReauthenticationDialog } from "./AdminReauthenticationDialog";
 
@@ -13,9 +14,10 @@ export function useRoleChange(
   onError?: (error: AccountAdminError) => void,
 ) {
   const t = useTranslations("adminUsers");
+  const emailText = useEmailText();
   const [requested, setRequested] = useState<string | null>(null);
   const change = useAccountAction(user.id, { onError });
-  const account = { name: user.name, email: user.email };
+  const account = { name: user.name, email: emailText(user.email, user.id) };
   return {
     request: setRequested,
     isPending: change.isPending,

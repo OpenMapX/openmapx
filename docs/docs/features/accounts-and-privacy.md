@@ -23,6 +23,8 @@ Open your account menu and choose **Account settings**. Depending on your accoun
 
 When enabling two-factor authentication, complete the authenticator verification and store the backup codes somewhere safe. Passkeys depend on your browser, device, and credential provider. Keep a working recovery method before removing an existing sign-in method.
 
+An account created with OpenStreetMap or Mapillary has no email address and no password. To sign in without the provider, choose **Add email address** and confirm the address with the code you receive. Then choose **Set a password** and enter the code from the second message. This signs you out on all devices, so sign in again with the new password. You can then set up two-factor authentication too.
+
 Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed. Changing your password signs out your other devices.
 
 ### Sign out another device
