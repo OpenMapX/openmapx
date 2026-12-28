@@ -22,7 +22,7 @@ const engines = [
 it.each([
   ["no engines", [], []],
   ["both unavailable", engines, []],
-  ["local fallback", engines, [{ osmId: "node/2" }]],
+  ["local fallback", engines, ["fuel"]],
 ] as const)("keeps harbour coordinates local with %s", async (scenario, local, facilities) => {
   setOsmQueryEngineState({
     selectionVerified: true,
@@ -35,7 +35,7 @@ it.each([
     if (scenario !== "local fallback" || !url.startsWith("http://overpass:80/"))
       return new Response(null, { status: 503 });
     return Response.json({
-      elements: [{ type: "node", id: 2, lat: 53.55, lon: 9.95, tags: { "seamark:type": "berth" } }],
+      elements: [{ type: "node", id: 2, lat: 53.55, lon: 9.95, tags: { waterway: "fuel" } }],
     });
   });
   const ctx = createMockIntegrationContext();

@@ -57,3 +57,47 @@ export function harborCollection(answer: OverpassResponse): HarborCollection {
     ...(answer.partial ? { partial: true } : {}),
   };
 }
+
+const SMALL_CRAFT = "seamark:small_craft_facility:category";
+
+/** The tags that tell a facility, in the order in which facilities are listed. */
+const FACILITY_TAGS = {
+  guestBerth: { [SMALL_CRAFT]: ["visitor_berth", "visitors_mooring"], mooring: ["guest"] },
+  fuel: {
+    [SMALL_CRAFT]: ["fuel_station"],
+    "seamark:type": ["bunker_station"],
+    waterway: ["fuel"],
+  },
+  water: { [SMALL_CRAFT]: ["water_tap"], drinking_water: ["yes"] },
+  electricity: { [SMALL_CRAFT]: ["electricity"], power_supply: ["yes"] },
+  toilets: { [SMALL_CRAFT]: ["toilets"], toilets: ["yes"] },
+  showers: { [SMALL_CRAFT]: ["showers"], shower: ["yes", "hot"] },
+  laundry: { [SMALL_CRAFT]: ["laundrette", "launderette"] },
+  sewage: {
+    [SMALL_CRAFT]: ["pump-out"],
+    sanitary_dump_station: ["yes", "customers", "public"],
+    waterway: ["sanitary_dump_station"],
+  },
+  slipway: { [SMALL_CRAFT]: ["slipway"], leisure: ["slipway"] },
+  crane: { [SMALL_CRAFT]: ["boat_hoist"] },
+  repair: {
+    [SMALL_CRAFT]: ["boatyard", "mechanics_workshop"],
+    craft: ["boatbuilder"],
+    waterway: ["boatyard"],
+  },
+  sailmaker: { [SMALL_CRAFT]: ["sailmaker"], craft: ["sailmaker"] },
+  supplies: { [SMALL_CRAFT]: ["chandler"], shop: ["boat", "ship_chandler"] },
+} satisfies Record<string, Record<string, readonly string[]>>;
+
+export type HarborFacility = keyof typeof FACILITY_TAGS;
+
+/** What boats find at a harbour, each kind once. */
+export function harborFacilities({ elements }: OverpassResponse): HarborFacility[] {
+  const has = (key: string, values: readonly string[]) =>
+    elements.some(({ tags }) =>
+      tags?.[key]?.split(";").some((value) => values.includes(value.trim())),
+    );
+  return (Object.keys(FACILITY_TAGS) as HarborFacility[]).filter((facility) =>
+    Object.entries(FACILITY_TAGS[facility]).some(([key, values]) => has(key, values)),
+  );
+}

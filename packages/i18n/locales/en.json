@@ -2348,18 +2348,21 @@
     "harborFishing": "Fishing harbour",
     "harborGeneric": "Harbour",
     "harborFacilitiesTitle": "Facilities",
-    "facilityFuel": "Fuel",
-    "facilityWater": "Water",
-    "facilityElectricity": "Electricity",
-    "facilityBerth": "Berths",
-    "facilityMooring": "Moorings",
-    "facilitySmallCraft": "Small craft facility",
-    "facilityBunker": "Bunker station",
-    "facilityCrane": "Crane",
-    "facilityRepair": "Repair",
-    "facilityShower": "Showers",
-    "facilityLaundry": "Laundry",
-    "facilityToilets": "Toilets"
+    "facilities": {
+      "guestBerth": "Guest berths",
+      "fuel": "Fuel",
+      "water": "Water",
+      "electricity": "Electricity",
+      "toilets": "Toilets",
+      "showers": "Showers",
+      "laundry": "Washing machines",
+      "sewage": "Sewage disposal",
+      "slipway": "Slipway",
+      "crane": "Boat crane",
+      "repair": "Repair",
+      "sailmaker": "Sailmaker",
+      "supplies": "Boat supplies"
+    }
   },
   "tides": {
     "section": "Tides",

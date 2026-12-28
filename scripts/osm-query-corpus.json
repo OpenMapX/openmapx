@@ -77,7 +77,7 @@
   {
     "id": "nautical",
     "caller": "integrations/overlay-nautical/index.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"seamark:type\"=\"small_craft_facility\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"berth\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"mooring\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"bunker_station\"](around:500,51.2,6.7);\n  node[\"amenity\"=\"fuel\"][\"seamark:type\"](around:500,51.2,6.7);\n);\nout body;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"leisure\"=\"marina\"](around:500,51.2,6.7);\n  nwr[\"harbour\"=\"yes\"](around:500,51.2,6.7);\n  nwr[\"industrial\"=\"port\"](around:500,51.2,6.7);\n  nwr[\"seamark:type\"~\"^(harbour|anchorage)$\"](around:500,51.2,6.7);\n  nwr[\"seamark:type\"~\"^(small_craft_facility|bunker_station)$\"](around:500,51.2,6.7);\n  nwr[\"leisure\"=\"slipway\"](around:500,51.2,6.7);\n  nwr[\"mooring\"=\"guest\"](around:500,51.2,6.7);\n  nwr[\"waterway\"~\"^(fuel|boatyard|sanitary_dump_station)$\"](around:500,51.2,6.7);\n  nwr[\"shop\"~\"boat|ship_chandler\"](around:500,51.2,6.7);\n  nwr[\"craft\"~\"boatbuilder|sailmaker\"](around:500,51.2,6.7);\n);\nout center tags;"
   },
   {
     "id": "neighborhoods",

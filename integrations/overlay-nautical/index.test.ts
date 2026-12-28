@@ -25,8 +25,9 @@ import {
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
-import { harborType } from "./harbors";
+import { harborFacilities, harborType } from "./harbors";
 import { setup } from "./index.js";
+import { buildHarborFacilitiesQuery, buildHarborsQuery } from "./query";
 
 const noaaCatalog = (stations: unknown[]) => ({ stations, unavailable: [] });
 
@@ -40,6 +41,54 @@ describe("harborType", () => {
     [{ industrial: "port" }, "harbour"],
   ])("tells the kind of %o", (tags, type) => {
     expect(harborType(tags)).toBe(type);
+  });
+});
+
+describe("harborFacilities", () => {
+  const facilities = (...tags: Array<Record<string, string>>) =>
+    harborFacilities({
+      elements: tags.map((t, id) => ({ type: "node", id, lat: 54, lon: 10, tags: t })),
+    });
+
+  it("lists each kind once, the most wanted first", () => {
+    const category = "seamark:small_craft_facility:category";
+    expect(
+      facilities(
+        { leisure: "slipway" },
+        { [category]: "toilets;showers; laundrette" },
+        { [category]: "slipway" },
+        { [category]: "visitor_berth" },
+      ),
+    ).toEqual(["guestBerth", "toilets", "showers", "laundry", "slipway"]);
+  });
+
+  it("reads what the marina itself offers", () => {
+    expect(
+      facilities({
+        leisure: "marina",
+        drinking_water: "yes",
+        power_supply: "yes",
+        sanitary_dump_station: "customers",
+        toilets: "no",
+      }),
+    ).toEqual(["water", "electricity", "sewage"]);
+  });
+
+  it("leaves out what it cannot name", () => {
+    expect(facilities({ "seamark:small_craft_facility:category": "post_box" }, {})).toEqual([]);
+  });
+});
+
+describe("buildHarborFacilitiesQuery", () => {
+  it("asks for the harbour itself, however it is mapped, and what is around it", () => {
+    const query = buildHarborFacilitiesQuery(54.4, 10.2);
+    const area = { south: 54, west: 10, north: 55, east: 11 };
+    const harbours = [...buildHarborsQuery(area).matchAll(/nwr(\[.*\])\(/g)].map(([, tag]) => tag);
+    expect(harbours).toHaveLength(4);
+    for (const tag of harbours) expect(query).toContain(`nwr${tag}(around:500,54.4,10.2);`);
+    expect(query).toContain('["seamark:type"~"^(small_craft_facility|bunker_station)$"]');
+    // These may be one of several values.
+    expect(query).toContain('["craft"~"boatbuilder|sailmaker"]');
   });
 });
 
@@ -706,7 +755,7 @@ describe("/harbor-facilities", () => {
     setOsmQueryEngineState(null);
   });
 
-  const facilitiesKey = "harbor:facilities-v1:53.55,9.95";
+  const facilitiesKey = "harbor:facilities-v2:53.55,9.95";
 
   function harborReader() {
     setOsmQueryEngineState({
@@ -751,9 +800,7 @@ describe("/harbor-facilities", () => {
   it("does not cache facilities after an Overpass failure, and serves recovered facilities next", async () => {
     overpassQuery.mockRejectedValueOnce(new Error("no answer"));
     overpassQuery.mockResolvedValueOnce({
-      elements: [
-        { type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } },
-      ],
+      elements: [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { waterway: "fuel" } }],
     });
     const { cache, read } = harborReader();
 
@@ -764,14 +811,14 @@ describe("/harbor-facilities", () => {
 
     const second = await read();
 
-    expect(second.facilities).toHaveLength(1);
+    expect(second.facilities).toEqual(["fuel"]);
     expect(overpassQuery).toHaveBeenCalledTimes(2);
     expect(cache.ttls.get(facilitiesKey)).toBe(24 * 60 * 60);
   });
 
   it.each([
     [0, []],
-    [1, [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } }]],
+    [1, [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { waterway: "fuel" } }]],
   ])("does not keep an answer for half of the area with %i facilities", async (count, elements) => {
     overpassQuery.mockResolvedValue({ elements, partial: "area" });
     const { cache, read } = harborReader();
@@ -806,15 +853,13 @@ describe("/harbor-facilities", () => {
 
   it("credits OpenStreetMap and shares one lookup between close positions", async () => {
     overpassQuery.mockResolvedValue({
-      elements: [
-        { type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } },
-      ],
+      elements: [{ type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { waterway: "fuel" } }],
     });
     const { read } = harborReader();
 
     const first = await read();
 
-    expect(first.facilities).toMatchObject([{ osmId: "node/7", seamarkType: "berth" }]);
+    expect(first.facilities).toEqual(["fuel"]);
     expect(first.contributors).toMatchObject([{ sourceId: "openstreetmap" }]);
     expect(await read("53.55001")).toEqual(first);
     expect(overpassQuery).toHaveBeenCalledTimes(1);

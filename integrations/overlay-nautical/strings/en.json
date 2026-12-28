@@ -10,7 +10,7 @@
     "openstreetmap": {
       "purpose": "Show harbours in the visible map area and the facilities within 500 m of a harbour, from local OpenStreetMap data. Without a self-hosted OSM query engine neither is shown.",
       "dataSent": "The visible map area, harbour coordinates, search radius and filters go only to a self-hosted engine, even when public fallback is enabled.",
-      "dataReceived": "Names, kinds and coordinates of harbours, marinas and anchorages, and nearby berths, moorings, fuel stations and other facilities for small craft."
+      "dataReceived": "Names, kinds and coordinates of harbours, marinas and anchorages, and what boats find nearby, such as guest berths, fuel, a slipway or repair."
     },
     "gebco": {
       "purpose": "Show shaded seafloor relief from the GEBCO grid.",
