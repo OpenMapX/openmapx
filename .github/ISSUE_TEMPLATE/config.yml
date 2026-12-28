@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 📚 Documentation
+  - name: Documentation
     url: https://docs.openmapx.org
-    about: Setup, self-hosting, CLI, and architecture guides — please check here first.
-  - name: 💬 Question or discussion
+    about: Find setup, self-hosting, CLI and architecture guides.
+  - name: Question or discussion
     url: https://github.com/OpenMapX/openmapx/discussions
-    about: Usage questions and open-ended discussion. Use the forms above for bug reports, feature requests and integration requests.
-  - name: 🔒 Security vulnerability
+    about: Ask about setup or usage and discuss open-ended ideas. Use the integration request form for a specific source.
+  - name: Security vulnerability
     url: https://github.com/OpenMapX/openmapx/security/advisories/new
-    about: Report a vulnerability privately to the maintainers. See SECURITY.md for the reporting process and email fallback.
+    about: Sign in to report a vulnerability privately. See SECURITY.md for the reporting process and email fallback.

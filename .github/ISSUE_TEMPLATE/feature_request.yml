@@ -1,14 +1,12 @@
-name: ✨ Feature request
-description: Suggest a capability or improvement
+name: Feature request
+description: Suggest a capability or improvement.
 type: Feature
 labels: [needs-triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Focus on one idea per request. [Search existing issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue)
-        and link related requests. For a new data source or backend, use the integration/provider form.
-        You do not need to design the implementation. Open-ended ideas and usage questions can go in [Discussions](https://github.com/OpenMapX/openmapx/discussions).
+        Describe one idea and link any [related issues](https://github.com/OpenMapX/openmapx/issues?q=is%3Aissue). You do not need an implementation plan. Use the [integration request form](https://github.com/OpenMapX/openmapx/issues/new?template=integration_request.yml) for a new source. Take usage questions and open-ended ideas to [Discussions](https://github.com/OpenMapX/openmapx/discussions).
   - type: textarea
     id: problem
     attributes:
