@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { restoreSavedPlace, savedPlaceToPlace } from "./openSavedPlace";
 
+vi.mock("@/lib/navigation/trip/tripOwner", () => ({
+  currentAccount: () => ({ data: { user: { id: "a" } } }),
+}));
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("reopens a saved restaurant or label with its original identities and credits", () => {
@@ -44,7 +48,7 @@ it("reopens a place of a list another account shares after a reload", async () =
     placeId: "osm:node/1",
   };
   const headers = { "cache-control": "private, no-store", pragma: "no-cache", vary: "Cookie" };
-  const fetcher = vi.fn(async (url: string) =>
+  const fetcher = vi.fn(async (url: string, _init: RequestInit) =>
     url.includes("/api/shares/received/")
       ? Response.json({ places: [place] }, { headers })
       : Response.json({ error: "List not found" }, { status: 404, headers }),
@@ -55,4 +59,8 @@ it("reopens a place of a list another account shares after a reload", async () =
     name: "Lake",
     savedRow,
   });
+  // Another tab can have changed the account meanwhile; the server then refuses.
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  for (const [, init] of fetcher.mock.calls)
+    expect(new Headers(init.headers).get("x-openmapx-expected-user")).toBe("a");
 });

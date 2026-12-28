@@ -42,7 +42,8 @@ export function useMarkMirrorAvailable() {
   return useContext(SessionAuthorityContext)?.markMirrorAvailable;
 }
 
-const initialLookup = Symbol("initial lookup");
+/** Nobody has said yet who is signed in: the lookup is still under way or got no answer. */
+const unknownAuthority = Symbol("unknown authority");
 
 /** A collision-free identity for one exact authenticated session. */
 function sessionAuthorityKey(session: Session | null | undefined): string | null {
@@ -67,26 +68,30 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
 
   const owner = sessionOwner(state);
   useLayoutEffect(() => scopeRecentHistory(owner), [owner]);
-  const authority = owner === undefined ? undefined : authorityKey;
+  const authority = owner === undefined ? unknownAuthority : authorityKey;
   const [previousAuthority, setPreviousAuthority] = useState<
-    typeof authority | typeof initialLookup | { mirrorOwner: string }
-  >(isPending && !signedIn ? initialLookup : authority);
+    typeof authority | { mirrorOwner: string }
+  >(authority);
   // The offline mirror can be the first authority to expose private data.
   // Keep its owner until the server confirms or replaces it.
   const markMirrorAvailable = useCallback((mirrorOwner: string) => {
     setPreviousAuthority({ mirrorOwner });
   }, []);
   const mirrored = previousAuthority !== null && typeof previousAuthority === "object";
+  // A lookup without an answer, for example on a weak connection, is no reason
+  // to clear the map and the panels. Only a signed-in account goes with it.
   const changing =
-    !isPending && previousAuthority !== authority && !(mirrored && owner === undefined);
+    !isPending &&
+    previousAuthority !== authority &&
+    (owner !== undefined || typeof previousAuthority === "string");
+  const clearing =
+    changing &&
+    previousAuthority !== unknownAuthority &&
+    !(mirrored && previousAuthority.mirrorOwner === owner);
   useLayoutEffect(() => {
     if (!changing) return;
     setPreviousAuthority(authority);
-    if (
-      previousAuthority === initialLookup ||
-      (mirrored && previousAuthority.mirrorOwner === owner)
-    )
-      return;
+    if (!clearing) return;
     closeSettings();
     useSidebarStore.getState().closeAll();
     usePlaceStore.getState().setSelectedPlace(null);
@@ -106,12 +111,12 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     const url = new URL(window.location.href);
     url.search = paramsWithoutDeepLink(url.search).toString();
     window.history.replaceState(window.history.state, "", url);
-  }, [authority, changing, closeSettings, mirrored, owner, previousAuthority]);
+  }, [authority, changing, clearing, closeSettings]);
 
   // A signed-in response without both exact identifiers is not a safe
   // authority, and a pending refresh must not expose a half-resolved session.
   const refreshing = isPending && (signedIn || typeof previousAuthority === "string");
-  if (changing || refreshing || (signedIn && authorityKey === null)) return null;
+  if (clearing || refreshing || (signedIn && authorityKey === null)) return null;
 
   const value: SettledSessionAuthority = signedIn
     ? { authorityKey, data: session ?? null, isPending: false }
