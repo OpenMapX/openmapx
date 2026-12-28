@@ -16,14 +16,15 @@ import { useNow } from "@/lib/useNow";
 /** Earliest alternative the rider can reach, or null. */
 function nextViableAlternative(
   alternatives: TripLeg["alternatives"],
-  arrivalMs: number,
+  walkStartMs: number,
   walkSeconds: number,
+  nowMs: number,
 ): { startTime: string; routeShortName?: string } | null {
   if (!alternatives) return null;
   const viable = alternatives
     .filter((a) => {
       const access = a.accessSeconds ?? walkSeconds;
-      return Date.parse(a.startTime) >= arrivalMs + access * 1000;
+      return Date.parse(a.startTime) >= Math.max(nowMs, walkStartMs + access * 1000);
     })
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
   return viable[0] ?? null;
@@ -42,15 +43,19 @@ export function TransitConnectionRisk({ legIndex }: { legIndex: number }) {
   const now = useNow(5000);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
-  const riding = useNavigationStore((s) => s.transitProgress?.phase === "riding");
+  const progress = useNavigationStore((s) => s.transitProgress);
+  const riding = progress?.phase === "riding";
+  const reachedAlightAtMs = progress?.reachedAlightAtMs;
   const connection =
-    itinerary && onwardConnection(itinerary, captures, legIndex, riding ? now : undefined);
+    itinerary &&
+    !progress?.offPlan &&
+    onwardConnection(itinerary, captures, legIndex, riding ? now : undefined, reachedAlightAtMs);
   if (!connection || connection.risk.level === "ok") return null;
   const { nextLeg, walkSeconds, arrivalMs, risk } = connection;
 
   const missed = risk.level === "missed";
-  // While still on board, the transfer walk cannot start in the past.
-  const alt = nextViableAlternative(nextLeg.alternatives, Math.max(arrivalMs, now), walkSeconds);
+  const walkStartMs = reachedAlightAtMs ?? Math.max(arrivalMs, now);
+  const alt = nextViableAlternative(nextLeg.alternatives, walkStartMs, walkSeconds, now);
 
   return (
     <Box

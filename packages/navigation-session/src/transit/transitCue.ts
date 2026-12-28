@@ -324,19 +324,21 @@ export function transitConnectionCueEffect(
     currentLegIndex: legIndex,
     offPlan,
     phase,
-  }: Pick<TransitTickState, "currentLegIndex" | "offPlan" | "phase">,
+    reachedAlightAtMs,
+  }: Pick<TransitTickState, "currentLegIndex" | "offPlan" | "phase" | "reachedAlightAtMs">,
   nowMs = session.updatedAtMs,
 ): TransitCueEffect | null {
   const { itinerary, captures } = session.payload.startPackage;
   const ride = legsOf(session)[legIndex];
-  if (offPlan || !isTransitRide(ride) || ride?.cancelled) return null;
+  if (offPlan || !isTransitRide(ride)) return null;
   const connection = onwardConnection(
     itinerary as unknown as TripItinerary,
     captures,
     legIndex,
     phase === "riding" ? nowMs : undefined,
+    reachedAlightAtMs,
   );
-  if (connection?.risk.level !== "missed" || connection.nextLeg.cancelled) return null;
+  if (connection?.risk.level !== "missed") return null;
   const { route, tripId, scheduledStartTime } = connection.nextLeg;
   const line = boundedName(route?.shortName || route?.longName);
   if (!line) return null;

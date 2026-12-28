@@ -1,6 +1,11 @@
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
-import { continuingRideFor, itineraryTransferRisk, nextTransferFor } from "./transitConnection";
+import {
+  continuingRideFor,
+  itineraryTransferRisk,
+  nextTransferFor,
+  onwardConnection,
+} from "./transitConnection";
 
 const AT = "2026-10-07T08:20:00Z";
 
@@ -64,4 +69,18 @@ describe("nextTransferFor", () => {
     const legs = [transitLeg("RE1"), walkLeg(120)];
     expect(nextTransferFor(legs, 0)).toBeNull();
   });
+});
+
+it("subtracts only the remaining walk after the train reaches the alighting stop", () => {
+  const arrival = Date.parse("2026-03-10T10:20:00Z");
+  const legs = [
+    { ...transitLeg("RE1"), endTime: "2026-03-10T10:20:00Z" },
+    walkLeg(180),
+    { ...transitLeg("RE2"), startTime: "2026-03-10T10:26:00Z" },
+  ];
+  const riskAt = (seconds: number) =>
+    onwardConnection({ legs }, [], 0, arrival + seconds * 1000, arrival)?.risk;
+  expect(riskAt(60)).toEqual({ level: "ok", bufferSeconds: 180 });
+  expect(riskAt(185)).toEqual({ level: "ok", bufferSeconds: 175 });
+  expect(riskAt(365)).toEqual({ level: "missed", bufferSeconds: -5 });
 });

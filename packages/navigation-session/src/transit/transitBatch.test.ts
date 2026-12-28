@@ -1,6 +1,7 @@
 import {
   DEFAULT_TRANSIT_TICK_OPTIONS,
   type FixInput,
+  parseMobileSession,
   processTransitFix,
   type TransitMobileSession,
 } from "@openmapx/core/navigation";
@@ -349,6 +350,12 @@ describe("processTransitBatch speech", () => {
       });
     };
     return {
+      resume() {
+        const restored = parseMobileSession(JSON.stringify(current));
+        if (!restored.ok || restored.session.kind !== "transit")
+          throw new Error("Cannot resume trip");
+        current = restored.session;
+      },
       /** Chooses the same trip again. */
       chooseAgain() {
         nowMs += 60_000;
@@ -455,6 +462,19 @@ describe("processTransitBatch speech", () => {
     expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]);
     rider.refresh({ startTime: "2026-08-09T08:37:00Z" });
     expect(rider.at(8.65)).toEqual([]);
+  });
+
+  it("does not announce a missed connection as the rider walks to the U4 without tapping", () => {
+    const rider = trip("walk", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.pass(27 * 60_000);
+    rider.at(8.64); // 08:40 at Messe
+    rider.at(8.635);
+    rider.resume();
+    expect(rider.at(8.63)).toEqual([]); // 08:48 at the U4
+    expect(rider.pass(5_000)).toEqual([]);
+    expect(rider.pass(7 * 60_000)).toEqual(["You may miss your connection to U4."]);
   });
 
   it("warns once when time on board eats into the transfer walk without a new fix", () => {

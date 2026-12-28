@@ -146,6 +146,7 @@ export function connectionRisk(input: {
   currentArrivalMs: number;
   nextDepartureMs: number;
   transferWalkSeconds: number;
+  nowMs?: number;
   tightThresholdSeconds?: number;
 }): ConnectionRisk {
   const {
@@ -157,8 +158,10 @@ export function connectionRisk(input: {
   if (!Number.isFinite(currentArrivalMs) || !Number.isFinite(nextDepartureMs)) {
     return { bufferSeconds: 0, level: "ok" };
   }
-  const bufferSeconds =
-    Math.round((nextDepartureMs - currentArrivalMs) / 1000) - Math.max(0, transferWalkSeconds);
+  const readyMs = currentArrivalMs + Math.max(0, transferWalkSeconds) * 1000;
+  const bufferSeconds = Math.round(
+    (nextDepartureMs - Math.max(readyMs, input.nowMs ?? readyMs)) / 1000,
+  );
   const level: ConnectionRiskLevel =
     bufferSeconds < 0 ? "missed" : bufferSeconds < tightThresholdSeconds ? "tight" : "ok";
   return { bufferSeconds, level };
@@ -173,19 +176,23 @@ export function onwardConnection(
   itinerary: LiveItinerary,
   captures: readonly TransitLegCapture[],
   legIndex: number,
-  aboardAtMs?: number,
+  rideClockMs?: number,
+  reachedAlightAtMs?: number,
 ) {
   const { legs } = itinerary;
   const transfer = liveTransferFor(itinerary, captures, legIndex);
   if (!transfer) return null;
-  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  // A cancellation has its own warning, independent of the clock.
+  if (legs[legIndex]?.cancelled || transfer.nextLeg.cancelled) return null;
+  const arrivalMs = reachedAlightAtMs ?? expectedArrivalMs(itinerary, captures, legIndex);
   const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
   if (arrivalMs === null || departureMs === null) return null;
   const risk = connectionRisk({
-    // A rider still on board cannot start the transfer walk in the past.
-    currentArrivalMs: aboardAtMs === undefined ? arrivalMs : Math.max(arrivalMs, aboardAtMs),
+    // Until the train reaches the stop, the whole transfer is still ahead.
+    currentArrivalMs: reachedAlightAtMs ?? Math.max(arrivalMs, rideClockMs ?? arrivalMs),
     nextDepartureMs: departureMs,
     transferWalkSeconds: transfer.walkSeconds,
+    nowMs: rideClockMs,
   });
   return { ...transfer, arrivalMs, risk };
 }

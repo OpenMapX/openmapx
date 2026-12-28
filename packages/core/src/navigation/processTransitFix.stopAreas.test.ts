@@ -179,6 +179,30 @@ describe("processTransitFix with stop areas", () => {
     expect(result.state.currentLegIndex).toBe(1);
   });
 
+  it("remembers the first arrival fix through the walk and an undo, without advancing the ride", () => {
+    const aboard = { ...freshTransitTickState(NOW), currentLegIndex: 1, phase: "riding" as const };
+    const near = tick(aboard, xy(1100, 0), NOW + 24 * 60_000);
+    expect(near.state.approachingAlight).toBe(true);
+    expect(near.state.reachedAlightAtMs).toBeUndefined();
+    const reached = NOW + 25 * 60_000;
+    const platform = tick(near.state, xy(1350, 1), reached);
+    const stillThere = tick(platform.state, xy(1500, 1), reached + 10_000);
+    const walking = tick(stillThere.state, xy(1500, 120), reached + 90_000);
+    expect(transitProgressFromTick(walking.state, prepareTransitProgress(trip()))).toMatchObject({
+      reachedAlightAtMs: reached,
+      currentLegIndex: 1,
+      phase: "riding",
+    });
+    const tapped = tick(walking.state, xy(1500, 122), reached + 92_000, {
+      action: { type: "alight", legIndex: 1 },
+    });
+    expect(tapped.state.reachedAlightAtMs).toBeUndefined();
+    const undone = tick(tapped.state, xy(1500, 124), reached + 94_000, {
+      action: { type: "undo", legIndex: 1 },
+    });
+    expect(undone.state.reachedAlightAtMs).toBe(reached);
+  });
+
   it("alights wherever along the arrival platform the train halts", () => {
     const riding: TransitTickState = {
       ...freshTransitTickState(NOW),

@@ -13,6 +13,8 @@ export interface TransitProgress {
    * the snapshots of apps from before this field.
    */
   approachingAlight?: boolean;
+  /** First trusted fix at this ride's alighting stop, even before confirmation. */
+  reachedAlightAtMs?: number;
   stopCursor?: number;
   currentWalkStepIndex?: number;
   walkRevision?: number;
