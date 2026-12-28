@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
+import { loadEditorIndex, normalizeEditorText, resolveEditorLang } from "../editor-loader";
 import {
   buildEditableFieldModel,
+  CURATED_FIELD_KEYS,
   getEditablePreset,
   inferEditableWayGeometry,
   matchEditablePreset,
   previewCategoryTransition,
   suggestEditablePresets,
 } from "../editor-policy";
-import type { EditableFieldDescriptor } from "../editor-types";
+import type {
+  EditableFieldDescriptor,
+  EditablePresetMatch,
+  EditablePresetSummary,
+  EditorPresetEntry,
+  OsmEditorGeometry,
+} from "../editor-types";
 import { suggestPresets } from "../index";
 
 function field(
@@ -431,6 +439,237 @@ describe("previewCategoryTransition", () => {
       for (const key of transition.ownedKeys) {
         expect(curated).not.toContain(key);
         expect(key.startsWith("addr:")).toBe(false);
+      }
+    }
+  });
+});
+
+describe("indexed editor preset lookup differential parity", () => {
+  const index = loadEditorIndex();
+  const lifecyclePrefixes = [
+    "disused",
+    "abandoned",
+    "razed",
+    "demolished",
+    "removed",
+    "was",
+    "construction",
+    "proposed",
+    "planned",
+  ];
+
+  function naiveSummarize(entry: EditorPresetEntry, lang: "en" | "de"): EditablePresetSummary {
+    return Object.freeze({
+      presetId: entry.presetId,
+      name: index.text.get(lang)?.get(entry.presetId)?.name ?? entry.presetId,
+      iconKey: entry.icon,
+      geometry: entry.geometry,
+    });
+  }
+
+  function naiveConcreteCandidates(tags: Readonly<Record<string, string>>): EditorPresetEntry[] {
+    const out: EditorPresetEntry[] = [];
+    for (const entry of index.presets.values()) {
+      const keys = Object.keys(entry.concreteTags);
+      if (keys.length === 0) continue;
+      if (!keys.every((k) => tags[k] === entry.concreteTags[k])) continue;
+      out.push(entry);
+    }
+    return out;
+  }
+
+  function naiveMatchesWildcard(tags: Readonly<Record<string, string>>): boolean {
+    for (const entry of index.presets.values()) {
+      if (!entry.hasWildcardTags) continue;
+      const concrete = Object.entries(entry.concreteTags);
+      if (!concrete.every(([k, v]) => tags[k] === v)) continue;
+      const wildcardKeys = Object.entries(entry.tags)
+        .filter(([k, v]) => v === "*" || k.endsWith("*"))
+        .map(([k]) => k);
+      const matched = wildcardKeys.every((key) =>
+        key.endsWith("*")
+          ? Object.keys(tags).some((tagKey) => tagKey.startsWith(key.slice(0, -1)))
+          : typeof tags[key] === "string",
+      );
+      if (matched) return true;
+    }
+    return false;
+  }
+
+  function naiveTop(candidates: readonly EditorPresetEntry[]): EditorPresetEntry[] {
+    if (candidates.length === 0) return [];
+    const maxSpec = Math.max(...candidates.map((e) => Object.keys(e.concreteTags).length));
+    const bySpec = candidates.filter((e) => Object.keys(e.concreteTags).length === maxSpec);
+    const maxScore = Math.max(...bySpec.map((e) => e.matchScore));
+    return bySpec
+      .filter((e) => e.matchScore === maxScore)
+      .sort((a, b) => (a.presetId < b.presetId ? -1 : a.presetId > b.presetId ? 1 : 0));
+  }
+
+  function naiveMatch(
+    tags: Readonly<Record<string, string>>,
+    geometry: OsmEditorGeometry,
+    lang?: string,
+  ): EditablePresetMatch {
+    const resolved = resolveEditorLang(lang);
+    if (Object.keys(tags).some((k) => lifecyclePrefixes.includes(k.split(":", 1)[0] ?? ""))) {
+      return { status: "unsupported", reason: "LIFECYCLE" };
+    }
+    const candidates = naiveConcreteCandidates(tags);
+    if (candidates.length === 0) {
+      return {
+        status: "unsupported",
+        reason: naiveMatchesWildcard(tags) ? "WILDCARD_ONLY" : "NO_MATCH",
+      };
+    }
+    const top = naiveTop(candidates);
+    if (top.length > 1) {
+      return {
+        status: "ambiguous",
+        candidates: Object.freeze(top.map((e) => naiveSummarize(e, resolved))),
+      };
+    }
+    const best = top[0];
+    if (!best) return { status: "unsupported", reason: "NO_MATCH" };
+    if (best.lifecycle) return { status: "unsupported", reason: "LIFECYCLE" };
+    if (best.deprecated) return { status: "unsupported", reason: "DEPRECATED" };
+    if (!best.geometry.includes(geometry)) return { status: "unsupported", reason: "GEOMETRY" };
+    return { status: "matched", preset: naiveSummarize(best, resolved) };
+  }
+
+  function naiveInferGeometry(
+    tags: Readonly<Record<string, string>>,
+    isClosed: boolean,
+  ): "line" | "area" | "unknown" {
+    if (!isClosed) return "line";
+    if (tags.area === "yes") return "area";
+    if (tags.area === "no") return "line";
+    const top = naiveTop(naiveConcreteCandidates(tags));
+    if (top.length === 0) return "unknown";
+    const supportsArea = top.every((e) => e.geometry.includes("area"));
+    const supportsLine = top.every((e) => e.geometry.includes("line"));
+    const anyArea = top.some((e) => e.geometry.includes("area"));
+    const anyLine = top.some((e) => e.geometry.includes("line"));
+    if (supportsArea && !anyLine) return "area";
+    if (supportsLine && !anyArea) return "line";
+    return "unknown";
+  }
+
+  function naiveSuggest(input: {
+    query: string;
+    geometry: OsmEditorGeometry;
+    lang?: string;
+    limit?: number;
+  }): EditablePresetSummary[] {
+    const query = normalizeEditorText(input.query);
+    if (query.length === 0 || Array.from(query).length > 100) return [];
+    const requested = input.limit === undefined ? 10 : Math.trunc(input.limit);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 20) : 10;
+    const lang = resolveEditorLang(input.lang);
+    const text = index.text.get(lang);
+    const hits: Array<{ entry: EditorPresetEntry; score: number }> = [];
+    for (const entry of index.presets.values()) {
+      const ok =
+        entry.searchable &&
+        !entry.deprecated &&
+        !entry.lifecycle &&
+        !entry.hasWildcardTags &&
+        Object.keys(entry.concreteTags).length > 0 &&
+        entry.geometry.includes(input.geometry) &&
+        !Object.keys(entry.concreteTags).some((k) => CURATED_FIELD_KEYS.has(k));
+      if (!ok) continue;
+      const localized = text?.get(entry.presetId);
+      if (!localized) continue;
+      let score: number | undefined;
+      if (localized.normalizedName === query) score = 1000 * entry.matchScore;
+      else if (localized.normalizedName.startsWith(query)) score = 500 * entry.matchScore;
+      else if (localized.normalizedName.includes(query)) score = 250 * entry.matchScore;
+      else if (localized.normalizedTerms.includes(query)) score = 100 * entry.matchScore;
+      else if (localized.normalizedTerms.some((t) => t.startsWith(query)))
+        score = 50 * entry.matchScore;
+      if (score === undefined) continue;
+      hits.push({ entry, score });
+    }
+    hits.sort(
+      (a, b) =>
+        b.score - a.score ||
+        (a.entry.presetId < b.entry.presetId ? -1 : a.entry.presetId > b.entry.presetId ? 1 : 0),
+    );
+    return hits.slice(0, limit).map((h) => naiveSummarize(h.entry, lang));
+  }
+
+  it("matches naive linear scan across sampled schema presets, wildcards, edge tags and random mixes", () => {
+    const presets = [...index.presets.values()];
+    const geometries: readonly OsmEditorGeometry[] = ["point", "line", "area", "relation"];
+    const tagCases: Array<Record<string, string>> = [
+      {},
+      { openmapx_unknown: "1" },
+      { shop: "openmapx_custom_value" },
+      { building: "openmapx_custom_value" },
+      { "disused:amenity": "cafe" },
+      { abandoned: "yes", amenity: "restaurant" },
+      { traffic_sign: "maxspeed" },
+      { shop: "boutique" },
+      { "a\0b": "c", a: "b\0c" },
+    ];
+    // Include every 7th schema preset (concrete, wildcard, deprecated, lifecycle)
+    for (let i = 0; i < presets.length; i += 7) {
+      const p = presets[i];
+      if (!p) continue;
+      const sample: Record<string, string> = {};
+      for (const [k, v] of Object.entries(p.tags)) {
+        if (k.endsWith("*")) sample[`${k.slice(0, -1)}sample`] = v === "*" ? "yes" : v;
+        else sample[k] = v === "*" ? "openmapx_wildcard_val" : v;
+      }
+      tagCases.push(sample);
+      tagCases.push({ ...sample, name: "Extra", building: "yes", "addr:street": "Main" });
+    }
+
+    for (let i = 0; i < tagCases.length; i++) {
+      const tags = tagCases[i];
+      const geom = geometries[i % geometries.length];
+      if (!tags || !geom) continue;
+      const lang = i % 2 === 0 ? "en" : "de";
+      const actual = matchEditablePreset(tags, geom, lang);
+      expect(actual).toEqual(naiveMatch(tags, geom, lang));
+      if (actual.status === "matched") expect(Object.isFrozen(actual.preset)).toBe(true);
+      if (actual.status === "ambiguous") expect(Object.isFrozen(actual.candidates)).toBe(true);
+      expect(inferEditableWayGeometry(tags, true)).toBe(naiveInferGeometry(tags, true));
+    }
+  });
+
+  it("matches naive suggestion search across 1-char, 2-char, localized, term-only and edge queries", () => {
+    const queries = [
+      "a",
+      "s",
+      "ö",
+      "ca",
+      "re",
+      "restaurant",
+      "cafe",
+      "bäckerei",
+      "apotheke",
+      "coffee",
+      "park",
+      "parking",
+      "school",
+      "schule",
+      "supermarkt",
+      "hospital",
+      "atm",
+      "zzz_no_match",
+      "   Cafe   ",
+    ];
+    const geometries: readonly OsmEditorGeometry[] = ["point", "line", "area", "relation"];
+    for (const query of queries) {
+      for (const geometry of geometries) {
+        for (const lang of ["en", "de"] as const) {
+          for (const limit of [1, 10, 20]) {
+            expect(suggestEditablePresets({ query, geometry, lang, limit })).toEqual(
+              naiveSuggest({ query, geometry, lang, limit }),
+            );
+          }
+        }
       }
     }
   });

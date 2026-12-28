@@ -10,7 +10,7 @@ import {
   serializeContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
+import type { LiveTransitVehicle, ServiceAlert } from "@openmapx/mobility-core/transit";
 import type { GeoJSONFeatureDiff, GeoJSONSourceDiff } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -295,30 +295,104 @@ function hasPositionChange(previous: ParsedVehicle, next: ParsedVehicle): boolea
   );
 }
 
-function collectVehicleAlerts(
-  vehicle: LiveTransitVehicle,
-  alerts: LiveTransitSnapshot["alerts"],
-): LiveTransitSnapshot["alerts"] {
-  return alerts
-    .filter((alert) => {
-      if (vehicle.routeId && alert.affectedRouteIds.includes(vehicle.routeId)) return true;
-      if (vehicle.currentStopId && alert.affectedStopIds.includes(vehicle.currentStopId))
-        return true;
-      return false;
-    })
-    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+interface IndexedAlert {
+  readonly pos: number;
+  readonly alert: ServiceAlert;
 }
 
-function toParsedVehicles(snapshot: LiveTransitSnapshot | null): ParsedVehicle[] {
-  if (!snapshot) return [];
-  return snapshot.vehicles
-    .filter((vehicle) => isFreshVehicleObservation(vehicle.updatedAt))
-    .map((vehicle) => ({
+interface VehicleAlertIndex {
+  readonly byRouteId: ReadonlyMap<string, readonly IndexedAlert[]>;
+  readonly byStopId: ReadonlyMap<string, readonly IndexedAlert[]>;
+}
+
+function buildVehicleAlertIndex(alerts: LiveTransitSnapshot["alerts"]): VehicleAlertIndex | null {
+  if (alerts.length === 0) return null;
+  const sorted = alerts.slice().sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+  const byRouteId = new Map<string, IndexedAlert[]>();
+  const byStopId = new Map<string, IndexedAlert[]>();
+  for (let pos = 0; pos < sorted.length; pos++) {
+    const alert = sorted[pos];
+    if (!alert) continue;
+    const indexed: IndexedAlert = { pos, alert };
+    for (const routeId of alert.affectedRouteIds) {
+      if (!routeId) continue;
+      const bucket = byRouteId.get(routeId);
+      if (!bucket) {
+        byRouteId.set(routeId, [indexed]);
+      } else if (bucket[bucket.length - 1]?.pos !== pos) {
+        bucket.push(indexed);
+      }
+    }
+    for (const stopId of alert.affectedStopIds) {
+      if (!stopId) continue;
+      const bucket = byStopId.get(stopId);
+      if (!bucket) {
+        byStopId.set(stopId, [indexed]);
+      } else if (bucket[bucket.length - 1]?.pos !== pos) {
+        bucket.push(indexed);
+      }
+    }
+  }
+  return { byRouteId, byStopId };
+}
+
+function collectVehicleAlertsFromIndex(
+  vehicle: LiveTransitVehicle,
+  index: VehicleAlertIndex | null,
+): LiveTransitSnapshot["alerts"] {
+  if (!index) return [];
+  const routeBucket = vehicle.routeId ? index.byRouteId.get(vehicle.routeId) : undefined;
+  const stopBucket = vehicle.currentStopId ? index.byStopId.get(vehicle.currentStopId) : undefined;
+  if (!routeBucket) {
+    return stopBucket ? stopBucket.map((entry) => entry.alert) : [];
+  }
+  if (!stopBucket) {
+    return routeBucket.map((entry) => entry.alert);
+  }
+  const merged: ServiceAlert[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < routeBucket.length && j < stopBucket.length) {
+    const r = routeBucket[i];
+    const s = stopBucket[j];
+    if (!r || !s) break;
+    if (r.pos < s.pos) {
+      merged.push(r.alert);
+      i++;
+    } else if (s.pos < r.pos) {
+      merged.push(s.alert);
+      j++;
+    } else {
+      merged.push(r.alert);
+      i++;
+      j++;
+    }
+  }
+  while (i < routeBucket.length) {
+    const r = routeBucket[i++];
+    if (r) merged.push(r.alert);
+  }
+  while (j < stopBucket.length) {
+    const s = stopBucket[j++];
+    if (s) merged.push(s.alert);
+  }
+  return merged;
+}
+
+export function toParsedVehicles(snapshot: LiveTransitSnapshot | null): ParsedVehicle[] {
+  if (!snapshot || snapshot.vehicles.length === 0) return [];
+  const alertIndex = buildVehicleAlertIndex(snapshot.alerts);
+  const parsed: ParsedVehicle[] = [];
+  for (const vehicle of snapshot.vehicles) {
+    if (!isFreshVehicleObservation(vehicle.updatedAt)) continue;
+    parsed.push({
       ...vehicle,
       speedKmh: vehicle.speed != null ? Math.round(vehicle.speed * 3.6) : null,
       color: modeColor(vehicle.mode),
-      alerts: collectVehicleAlerts(vehicle, snapshot.alerts),
-    }));
+      alerts: collectVehicleAlertsFromIndex(vehicle, alertIndex),
+    });
+  }
+  return parsed;
 }
 
 const VEHICLE_MAP_FIELDS: Readonly<Record<string, readonly string[]>> = {

@@ -28,6 +28,7 @@ import { type AmbientBuildOptions, buildGermanyPlaces } from "./germany.js";
 import { buildPlanetPlaces } from "./planet-build.js";
 import {
   activateAmbientGeneration,
+  freezeOvertureCatalogue,
   fresh,
   insertAmbientFeatures,
   insertAmbientGeneration,
@@ -172,8 +173,9 @@ export async function buildAmbientPlaces(
               throw new Error(
                 "Regional Overture input exceeds 100000 places; choose a smaller region",
               );
+            const sourcesCatalogue = freezeOvertureCatalogue(state.sources_catalogue);
             overture = rows.flatMap((row) => {
-              const enriched = { ...row, sources_catalogue: state.sources_catalogue };
+              const enriched = { ...row, sources_catalogue: sourcesCatalogue };
               identityEvidence.set(row.gers_id, ambientOvertureIdentityEvidence(enriched));
               const p = ambientPlaceFromOverture(enriched);
               if (p)
@@ -220,7 +222,7 @@ export async function buildAmbientPlaces(
                   row.gers_id,
                   ambientOvertureIdentityEvidence({
                     ...row,
-                    sources_catalogue: state.sources_catalogue,
+                    sources_catalogue: sourcesCatalogue,
                   }),
                 );
             }
