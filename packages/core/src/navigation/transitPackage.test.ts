@@ -268,6 +268,7 @@ it("omits alternative replacement geometry from the native bridge while retainin
       endTime: "2026-08-09T09:40:00Z",
       routeShortName: "RE1",
       tripId: "re1",
+      accessSeconds: 240,
       legs: [sourceRide],
       replaces: { fromLegIndex: 0, toLegIndex: 2 },
     },
@@ -282,7 +283,7 @@ it("omits alternative replacement geometry from the native bridge while retainin
   ).legs[1];
   const alternative = ride?.alternatives?.[0];
   assert.isDefined(alternative);
-  expect(alternative).toMatchObject({ routeShortName: "RE1", tripId: "re1" });
+  expect(alternative).toMatchObject({ routeShortName: "RE1", tripId: "re1", accessSeconds: 240 });
   expect(alternative).not.toHaveProperty("legs");
   expect(alternative).not.toHaveProperty("replaces");
 });
