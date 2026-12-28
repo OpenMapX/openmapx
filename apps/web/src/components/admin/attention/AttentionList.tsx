@@ -26,6 +26,7 @@ function actionKey(href: string, code: string) {
   if (href === "/admin/system/backups") return "backups";
   if (href === "/admin/system/updates") return "updates";
   if (href === "/admin/extensions") return "extensions";
+  if (href.startsWith("/admin/privacy?")) return "privacy";
   if (href.startsWith("/admin/system/services/")) return "service";
   if (href === "/admin/system/services") return "services";
   if (href === "/admin/system/health") return "health";

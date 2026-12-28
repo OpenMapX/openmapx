@@ -5213,7 +5213,7 @@
       "templates": {
         "acknowledgement": {
           "subject": "We received your privacy request",
-          "description": "Your request has been received and is being reviewed. Sign in and open your account settings to see its status."
+          "description": "Your request has been received. Sign in and open your account settings to see its status."
         },
         "waiting_on_requester": {
           "subject": "Action needed for your privacy request",
@@ -6848,6 +6848,7 @@
       "updates": "Open updates",
       "backups": "Open backups",
       "extensions": "Open extensions",
+      "privacy": "Open privacy requests",
       "safeMode": "View safe mode details",
       "service": "Open service",
       "services": "Open services",
@@ -6885,6 +6886,7 @@
       "safe-mode": "{mode, select, automatic {Safe mode after repeated crashes} other {Safe mode is on}}",
       "extension-withdrawn": "{name} was withdrawn from the catalogue",
       "extension-advisory": "Security advisory for {name}",
+      "privacy-mail-failed": "An email about a privacy request may not have arrived",
       "integration-schema-ahead": "{name} runs against a newer database schema",
       "account-deletion-blocked": "{name} blocks account deletion",
       "subject-erasure-pending": "Erasure pending in {name}",

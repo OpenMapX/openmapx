@@ -132,6 +132,7 @@ const siblingKeys = [
   SAFE_MODE_ATTENTION_KEY,
   "extension-withdrawn:",
   "extension-advisory:",
+  "privacy-mail-failed:",
   "integration-schema-ahead:",
   "account-deletion-blocked:",
   "subject-erasure-pending:",
