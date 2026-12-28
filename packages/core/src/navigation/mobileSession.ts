@@ -229,6 +229,7 @@ const transitTickStateSchema = z
     currentLegIndex: z.number().int().nonnegative().max(512),
     currentWalkStepIndex: z.number().int().nonnegative().max(10_000),
     walkRevision: safeInteger.optional(),
+    repairedWalkLegIndex: z.number().int().nonnegative().max(512).optional(),
     phase: z.enum(["walking", "waiting-to-board", "riding", "transferring", "arrived"]),
     lastAcceptedFix: fixSchema.optional(),
     lastProgressAtMs: safeInteger.optional(),

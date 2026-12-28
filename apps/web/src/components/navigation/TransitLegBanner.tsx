@@ -152,6 +152,10 @@ export function TransitLegBanner({
     if (document.hidden) void notifyGetOff(alightTitle, t("alightAt", { place: leg.to.name }));
   }, [alightNow, ride]);
 
+  // After getting off away from the destination the last ride is still the
+  // current leg for Undo. Its boarding and alighting instructions are over.
+  if (transitProgress?.phase === "transferring" && transitProgress.offPlan) return null;
+
   const leading =
     leg.mode === "walking" || !leg.route ? (
       <DirectionsWalkIcon sx={{ fontSize: 40 }} />

@@ -34,6 +34,8 @@ export interface TransitTickState {
   currentLegIndex: number;
   currentWalkStepIndex: number;
   walkRevision?: number;
+  /** The walk whose route was repaired locally, if it is still in the itinerary. */
+  repairedWalkLegIndex?: number;
   phase: TransitPhase;
   lastAcceptedFix?: FixInput;
   lastProgressAtMs?: number;
@@ -445,6 +447,7 @@ export function transitProgressFromTick(
     stopCursor: state.stopCursor ?? 1,
     currentWalkStepIndex: state.currentWalkStepIndex,
     walkRevision: state.walkRevision ?? 0,
+    repairedWalkLegIndex: state.repairedWalkLegIndex,
     distanceToNextStepMeters: state.distanceToNextStepMeters,
     offPlan: state.offPlan,
     canUndo: !!state.lastAction,

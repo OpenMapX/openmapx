@@ -137,6 +137,20 @@ describe("TransitLegBanner while waiting at the boarding stop", () => {
     phase: "waiting-to-board",
   });
 
+  it("does not ask the rider to board the final vehicle again after getting off elsewhere", () => {
+    const leg = freshLeg();
+    const { container, rerender } = render(
+      <TransitLegBanner
+        leg={leg}
+        legIndex={0}
+        transitProgress={{ ...progressAt(0), offPlan: true, phase: "transferring" }}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<TransitLegBanner leg={leg} legIndex={0} transitProgress={progressAt(0)} />);
+    expect(screen.getByText("alightAt")).toBeTruthy();
+  });
+
   it("names where to get off rather than the stop the rider stands at", () => {
     render(<TransitLegBanner leg={freshLeg()} legIndex={0} transitProgress={waitingAt(0)} />);
     expect(screen.getByText("alightAtCount")).toBeTruthy();

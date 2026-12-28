@@ -43,27 +43,30 @@ export function TransitNavBottomBar({
   const { endNavigation } = useNavigationMutations();
   const now = useNow(1000);
   const captures = useNavigationStore((s) => s.transitCaptures);
-  const { arrivalMs, delayMs } = tripArrival(itinerary, captures);
-  const durationRemaining = transitRemainingSeconds(arrivalMs, now);
-  const delayMinutes = delayMs >= 60_000 ? Math.round(delayMs / 60_000) : 0;
+  const progress = useNavigationStore((s) => s.transitProgress);
+  const arrival = tripArrival(itinerary, captures, progress);
+  const delayMinutes =
+    arrival && arrival.delayMs >= 60_000 ? Math.round(arrival.delayMs / 60_000) : 0;
 
   return (
     <NavBottomBar
-      durationRemaining={durationRemaining}
-      etaEpochMs={arrivalMs}
+      durationRemaining={arrival && transitRemainingSeconds(arrival.arrivalMs, now)}
+      etaEpochMs={arrival?.arrivalMs ?? null}
       onEnd={() => void endNavigation()}
       menuToggle={menuToggle}
       secondary={
-        <>
-          {t("arriveAt", {
-            time: transitClockText(fmt.time, arrivalMs, itinerary.legs.at(-1)?.to),
-          })}
-          {delayMinutes >= 1 && (
-            <Box component="span" sx={{ ml: 1, color: "error.main", fontWeight: 700 }}>
-              {t("delayMinutes", { minutes: delayMinutes })}
-            </Box>
-          )}
-        </>
+        arrival && (
+          <>
+            {t("arriveAt", {
+              time: transitClockText(fmt.time, arrival.arrivalMs, itinerary.legs.at(-1)?.to),
+            })}
+            {delayMinutes >= 1 && (
+              <Box component="span" sx={{ ml: 1, color: "error.main", fontWeight: 700 }}>
+                {t("delayMinutes", { minutes: delayMinutes })}
+              </Box>
+            )}
+          </>
+        )
       }
     />
   );

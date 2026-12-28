@@ -25,9 +25,9 @@ function arrivalOf(session: Session): { destination: LngLat; arrivalMs: number }
     const { captures, itinerary: stored } = session.payload.startPackage;
     const itinerary = stored as unknown as TripItinerary;
     const to = itinerary.legs.at(-1)?.to;
-    return to
-      ? { destination: [to.lng, to.lat], arrivalMs: tripArrival(itinerary, captures).arrivalMs }
-      : null;
+    if (!to) return null;
+    const arrival = tripArrival(itinerary, captures, session.payload.tickState);
+    return { destination: [to.lng, to.lat], arrivalMs: arrival?.arrivalMs ?? Number.NaN };
   }
   const destination = session.payload.startPackage.destinationWaypoints.at(-1);
   if (!destination) return null;

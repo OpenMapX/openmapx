@@ -18,6 +18,8 @@ export interface TransitProgress {
   stopCursor?: number;
   currentWalkStepIndex?: number;
   walkRevision?: number;
+  /** The walk whose route was repaired locally, if it is still in the itinerary. */
+  repairedWalkLegIndex?: number;
   distanceToNextStepMeters?: number;
   positionTimestampMs?: number;
   offPlan?: boolean;

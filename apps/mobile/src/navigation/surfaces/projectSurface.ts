@@ -6,6 +6,7 @@ import {
   needsTrainSectionCheck,
   REROUTE_UPDATE_REQUIRED,
   skippedRideStop,
+  tripArrival,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
 import { SURFACE_FRESH_MS, type SurfaceModel, surfaceCopy, surfaceText } from "./surfaceModel";
@@ -121,6 +122,12 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
+    if (
+      tick.phase === "walking" &&
+      tick.currentLegIndex === legs.length - 1 &&
+      !tripArrival({ legs, endTime: String(itinerary.endTime ?? "") }, captures, tick)
+    )
+      eventAtMs = null;
     // A canceled ride or skipped boarding stop also invalidates the walk to it.
     const rideIndex = tick.phase === "walking" ? tick.currentLegIndex + 1 : tick.currentLegIndex;
     const ride = legs[rideIndex];

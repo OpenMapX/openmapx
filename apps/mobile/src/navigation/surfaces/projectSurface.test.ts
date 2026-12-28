@@ -131,6 +131,30 @@ it("rejects preparing, expired and absent authority but preserves reversible arr
   expect(projectSurface({ ...ground(), expiresAtMs: now }, now)).toBeNull();
   expect(projectSurface({ ...ground(), status: "arrived" }, now)?.status).toBe("arrived");
 });
+it("withdraws the final walk countdown after getting off elsewhere and repairing the route", () => {
+  const s = transitSessionFixture();
+  const itinerary = transitItineraryFixture();
+  const walk = nth(itinerary.legs, 2);
+  walk.startTime = new Date(now).toISOString();
+  walk.endTime = itinerary.endTime = new Date(now + 300_000).toISOString();
+  s.payload.startPackage.itinerary = itinerary;
+  const tick = s.payload.tickState;
+  tick.phase = "walking";
+  tick.currentLegIndex = 2;
+  s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now };
+  expect(requireProjection(s).eventAtMs).toBe(now + 300_000);
+  tick.offPlan = true;
+  expect(requireProjection(s).eventAtMs).toBeNull();
+  tick.offPlan = false;
+  tick.walkRevision = 1;
+  tick.repairedWalkLegIndex = 0;
+  walk.durationSeconds = 240;
+  expect(requireProjection(s).eventAtMs).toBe(now + 300_000);
+  tick.repairedWalkLegIndex = 2;
+  walk.durationSeconds = 2400;
+  expect(requireProjection(s).eventAtMs).toBeNull();
+});
+
 it("projects transit phases without rotating credentials or coordinates", () => {
   const s = transitSessionFixture();
   s.payload.tickState.currentLegIndex = 1;

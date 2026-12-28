@@ -150,6 +150,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload.tickState,
       currentWalkStepIndex: 0,
       walkRevision: (session.payload.tickState.walkRevision ?? 0) + 1,
+      repairedWalkLegIndex: legIndex,
       reachedStepEnd: false,
       distanceToNextStepMeters: route.steps[0]?.distance,
       offPlan: false,
@@ -381,7 +382,9 @@ function adoptRefresh(
     current,
     storedItinerary(parsed.data.itinerary),
     tickState.currentLegIndex,
-    tickState.walkRevision ?? 0,
+    tickState.repairedWalkLegIndex === tickState.currentLegIndex
+      ? (tickState.walkRevision ?? 0)
+      : 0,
   );
   if (!merged) return null;
 
@@ -436,7 +439,16 @@ function adoptRefresh(
       // An answer that was on its way when the connection was lost ages from then on.
       ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },
-    ...(reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
+    tickState: {
+      ...tickState,
+      ...(reinstated && { legEnteredAtMs: nowMs }),
+      // An itinerary refresh replaces inactive walks, including the final
+      // walk after undoing an early alight. A stops-only poll leaves it intact.
+      ...(!outcome.capturesOnly &&
+        tickState.repairedWalkLegIndex !== currentLegIndex && {
+          repairedWalkLegIndex: undefined,
+        }),
+    },
   };
   if (!merged.resetWalk) return payload;
 
@@ -446,6 +458,7 @@ function adoptRefresh(
     reachedStepEnd: false,
     distanceToNextStepMeters: undefined,
     walkRevision: (tickState.walkRevision ?? 0) + 1,
+    repairedWalkLegIndex: undefined,
   };
   const progress = transitProgressFromTick(
     {
