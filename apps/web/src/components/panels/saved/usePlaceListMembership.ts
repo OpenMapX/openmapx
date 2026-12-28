@@ -25,15 +25,24 @@ interface PendingMembershipOp {
   placeId: string;
   listId: string;
   desired: boolean;
+  /** The dialog session in which the list was last ticked or unticked. */
+  session: number;
   present: boolean;
   /** The saved entry, as it was when this hook wrote or read it. */
   saved: Pick<SavedPlace, "id" | "listId" | "note"> | null;
   running: boolean;
 }
 
+interface NoteQuestion {
+  /** The saved entry whose note would be lost. */
+  entry: SavedPlace;
+  answer: (remove: boolean) => void;
+}
+
 /**
  * Serializes per-list save/remove mutations for a place while reconciling
- * optimistic checkbox state with server membership queries.
+ * optimistic checkbox state with server membership queries. Leaving a list deletes
+ * the note written there, so the caller asks `noteQuestion` first.
  */
 export function usePlaceListMembership(
   open: boolean,
@@ -51,6 +60,9 @@ export function usePlaceListMembership(
   const [checkedLists, setCheckedLists] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
   const operations = useRef(new Map<string, PendingMembershipOp>());
+  const [noteQuestions, setNoteQuestions] = useState<NoteQuestion[]>([]);
+  const openQuestions = useRef<NoteQuestion[]>([]);
+  const dialogSession = useRef(0);
   const displayedPlace = useRef(placeKey);
   displayedPlace.current = placeKey;
   const mounted = useRef(true);
@@ -61,6 +73,32 @@ export function usePlaceListMembership(
       mounted.current = false;
     };
   }, []);
+
+  const mayLoseNote = useCallback(
+    (entry: SavedPlace) =>
+      new Promise<boolean>((resolve) => {
+        const question: NoteQuestion = {
+          entry,
+          answer: (remove) => {
+            openQuestions.current = openQuestions.current.filter((other) => other !== question);
+            if (mounted.current) setNoteQuestions(openQuestions.current);
+            resolve(remove);
+          },
+        };
+        openQuestions.current = [...openQuestions.current, question];
+        setNoteQuestions(openQuestions.current);
+      }),
+    [],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a session ends with the dialog and place it was opened for
+  useEffect(
+    () => () => {
+      dialogSession.current += 1;
+      for (const question of openQuestions.current) question.answer(false);
+    },
+    [open, placeKey],
+  );
 
   useEffect(() => {
     const checked = new Set(savedInListIds ?? []);
@@ -85,6 +123,7 @@ export function usePlaceListMembership(
           placeId: capturedKey,
           listId,
           desired,
+          session: dialogSession.current,
           present: checkedLists.has(listId),
           saved: null,
           running: false,
@@ -92,6 +131,7 @@ export function usePlaceListMembership(
         operations.current.set(key, operation);
       }
       operation.desired = desired;
+      operation.session = dialogSession.current;
       const updateCheckbox = (checked: boolean) => {
         if (!mounted.current || displayedPlace.current !== capturedKey) return;
         setCheckedLists((previous) => {
@@ -131,17 +171,30 @@ export function usePlaceListMembership(
                   const exact = matches.filter((p) => p.placeId === capturedKey);
                   const candidates = exact.length ? exact : matches;
                   if (candidates.length > 1) throw new Error("Ambiguous saved place");
-                  current.saved = candidates[0] ?? null;
-                  if (!current.saved) {
+                  const entry = candidates[0];
+                  if (!entry) {
                     current.present = false;
                     continue;
                   }
                   // A reselect while resolving an existing row needs no deletion.
                   if (current.desired) continue;
+                  // Nobody is left to ask once the dialog has closed, so the note stays.
+                  const canAsk = current.session === dialogSession.current;
+                  if (entry.note && !(canAsk && (await mayLoseNote(entry)))) {
+                    current.desired = true;
+                    updateCheckbox(true);
+                    continue;
+                  }
+                  current.saved = entry;
                 }
-                await removePlaceMutation.mutateAsync(current.saved);
+                try {
+                  await removePlaceMutation.mutateAsync(current.saved);
+                  current.present = false;
+                } catch (error) {
+                  // Moved or given another note meanwhile: read it again, and ask again.
+                  if (savedWriteError(error).key !== "placeChanged") throw error;
+                }
                 current.saved = null;
-                current.present = false;
               }
             }
             // Discard any membership response captured between the serialized writes.
@@ -187,6 +240,7 @@ export function usePlaceListMembership(
       savePlaceMutation,
       removePlaceMutation,
       onWriteError,
+      mayLoseNote,
     ],
   );
 
@@ -201,5 +255,5 @@ export function usePlaceListMembership(
     [placeKey, checkedLists, setMembership, onWriteError],
   );
 
-  return { checkedLists, setMembership, handleToggle };
+  return { checkedLists, setMembership, handleToggle, noteQuestion: noteQuestions[0] ?? null };
 }
