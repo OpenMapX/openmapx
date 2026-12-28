@@ -678,6 +678,212 @@ describe("mapAlertElements — hazards beside the road", () => {
       expect(attachedCount).toBeGreaterThan(200);
       expect(rejectedCount).toBeGreaterThan(100);
     });
+
+    it("matches full linear projection with spatial grid active (>16 roads) across multiple seeds", () => {
+      for (const seed of [1001, 2027, 4099]) {
+        const random = prng(seed);
+        const lat = -70 + random() * 140;
+        const lng = -170 + random() * 340;
+        const elements: AlertOverpassElement[] = [];
+        const trafficRoads: { id: number; coords: LngLat[] }[] = [];
+        const wayCount = 24 + Math.floor(random() * 30);
+        for (let w = 0; w < wayCount; w++) {
+          const id = seed * 1000 + w + 1;
+          const previous = trafficRoads[trafficRoads.length - 1];
+          let positions: { lat: number; lon: number }[];
+          if (previous && random() < 0.15) {
+            // Duplicate geometry: exact tie must keep input way order.
+            positions = previous.coords.map(([lon, plat]) => ({ lat: plat, lon }));
+          } else {
+            const length = 3 + Math.floor(random() * 12);
+            let x = (random() - 0.5) * 800;
+            let y = (random() - 0.5) * 800;
+            // Include long ways spanning >64 grid cells (overflow bucket).
+            const step = random() < 0.12 ? 900 + random() * 600 : 8 + random() * 60;
+            positions = [];
+            for (let i = 0; i < length; i++) {
+              positions.push(near(lat, lng, x, y));
+              // Occasionally insert a duplicate consecutive vertex (zero-length segment).
+              if (random() < 0.1) positions.push(near(lat, lng, x, y));
+              const heading = random() * 2 * Math.PI;
+              x += Math.cos(heading) * step;
+              y += Math.sin(heading) * step;
+            }
+          }
+          const highway = nth(
+            ["residential", "cycleway", "footway", "tertiary"],
+            Math.floor(random() * 4),
+          );
+          elements.push({ ...road(id, positions), tags: { highway } });
+          if (highway !== "footway") {
+            trafficRoads.push({ id, coords: positions.map((p) => [p.lon, p.lat]) });
+          }
+        }
+        // Guarantee >16 traffic roads so the spatial grid is exercised.
+        expect(trafficRoads.length).toBeGreaterThan(16);
+
+        const expected: {
+          id: string;
+          roads: { wayId: number; anchor: LngLat; along: number }[];
+        }[] = [];
+        for (let n = 0; n < 40; n++) {
+          const id = 8_000_000_000 + seed * 100 + n;
+          const targetRoad = nth(trafficRoads, Math.floor(random() * trafficRoads.length));
+          const vertex = nth(targetRoad.coords, Math.floor(random() * targetRoad.coords.length));
+          const kx = Math.cos((vertex[1] * Math.PI) / 180) * 111_320;
+          const offset = random() * 24;
+          const heading = random() * 2 * Math.PI;
+          const position = {
+            lat: vertex[1] + (Math.sin(heading) * offset) / M_PER_DEG_LAT,
+            lon: vertex[0] + (Math.cos(heading) * offset) / kx,
+          };
+          const type = random() < 0.25 ? "stop" : "speed_camera";
+          elements.push({ type: "node", id, ...position, tags: { highway: type } });
+          const roads = referenceOffRoad(type, [position.lon, position.lat], trafficRoads);
+          if (roads.length > 0) expected.push({ id: `${type}:${id}`, roads });
+        }
+
+        const alerts = mapAlertElements(elements);
+        expect(alerts.map((alert) => alert.id)).toEqual(expected.map((e) => e.id));
+        alerts.forEach((alert, i) => {
+          expect(alert.roads.map((r) => r.wayId)).toEqual(
+            nth(expected, i).roads.map((r) => r.wayId),
+          );
+          alert.roads.forEach((r, j) => {
+            const reference = nth(nth(expected, i).roads, j);
+            expect(r.line[r.anchorIndex]).toEqual([
+              round7(reference.anchor[0]),
+              round7(reference.anchor[1]),
+            ]);
+          });
+        });
+      }
+    });
+  });
+
+  describe("spatial index edge cases (>16 roads)", () => {
+    /** 20 filler roads far from test positions so the spatial grid (>16 roads) activates. */
+    function fillerRoads(): AlertOverpassElement[] {
+      return Array.from({ length: 20 }, (_, i) =>
+        road(10_000 + i, [
+          { lat: 10 + i * 0.01, lon: 10 },
+          { lat: 10 + i * 0.01, lon: 10.001 },
+        ]),
+      );
+    }
+
+    it("snaps polar (|lat| > 85°) and antimeridian (|lng| > 179.9°) roads accurately", () => {
+      const northPolarRoad = road(1, [near(86.5, 10, 0, -50), near(86.5, 10, 0, 50)]);
+      const southPolarRoad = road(2, [near(-86.5, -20, 0, -50), near(-86.5, -20, 0, 50)]);
+      const eastAntimeridianRoad = road(3, [near(0, 179.95, 0, -50), near(0, 179.95, 0, 50)]);
+      const westAntimeridianRoad = road(4, [near(0, -179.95, 0, -50), near(0, -179.95, 0, 50)]);
+      const alerts = mapAlertElements([
+        ...fillerRoads(),
+        northPolarRoad,
+        southPolarRoad,
+        eastAntimeridianRoad,
+        westAntimeridianRoad,
+        camera(901, near(86.5, 10, 8, 0)),
+        camera(902, near(-86.5, -20, -8, 0)),
+        camera(903, near(0, 179.95, 8, 0)),
+        camera(904, near(0, -179.95, -8, 0)),
+      ]);
+      expect(byId(alerts, "speed_camera:901")?.roads.map((r) => r.wayId)).toEqual([1]);
+      expect(byId(alerts, "speed_camera:902")?.roads.map((r) => r.wayId)).toEqual([2]);
+      expect(byId(alerts, "speed_camera:903")?.roads.map((r) => r.wayId)).toEqual([3]);
+      expect(byId(alerts, "speed_camera:904")?.roads.map((r) => r.wayId)).toEqual([4]);
+    });
+
+    it("snaps to long overflow roads (>64 grid cells) and preserves exact tie-break order", () => {
+      const longOverflow = road(501, [
+        { lat: 48.0, lon: 9.0 },
+        { lat: 48.05, lon: 9.05 },
+      ]);
+      const tieA = road(601, [at(0, -50), at(0, 50)]);
+      const tieB = road(602, [at(0, -50), at(0, 50)]);
+      const alerts = mapAlertElements([
+        ...fillerRoads(),
+        longOverflow,
+        tieA,
+        tieB,
+        camera(910, { lat: 48.025, lon: 9.02505 }),
+        camera(911, at(5, 0)),
+      ]);
+      expect(byId(alerts, "speed_camera:910")?.roads.map((r) => r.wayId)).toEqual([501]);
+      expect(byId(alerts, "speed_camera:911")?.roads.map((r) => r.wayId)).toEqual([601, 602]);
+    });
+
+    it("handles non-finite coordinates without breaking valid alerts", () => {
+      const nanRoad = road(701, [
+        { lat: Number.NaN, lon: 8 },
+        { lat: 51, lon: 8 },
+      ]);
+      const infRoad = road(702, [
+        { lat: Number.POSITIVE_INFINITY, lon: 8 },
+        { lat: 51, lon: 8 },
+      ]);
+      const validRoad = road(703, [at(-50, 0), at(50, 0)]);
+      const alerts = mapAlertElements([
+        ...fillerRoads(),
+        nanRoad,
+        infRoad,
+        validRoad,
+        camera(920, { lat: Number.NaN, lon: 8 }),
+        camera(921, at(0, 5)),
+      ]);
+      expect(byId(alerts, "speed_camera:920")).toBeUndefined();
+      expect(byId(alerts, "speed_camera:921")?.roads.map((r) => r.wayId)).toEqual([703]);
+    });
+
+    it("reuses cached cumulative/unrolled slices accurately across multiple alerts on the same way", () => {
+      const roundabout = way(
+        801,
+        [
+          [8010, 0, 0],
+          [8011, 25, 0],
+          [8012, 25, 25],
+          [8013, 0, 25],
+          [8010, 0, 0],
+        ],
+        { highway: "tertiary", junction: "roundabout" },
+      );
+      // Duplicate consecutive vertex in the middle exercises binary search with repeated cum values.
+      const dupVertexWay = way(
+        802,
+        [
+          [8020, -100, 100],
+          [8021, -20, 100],
+          [8022, -20, 100],
+          [8023, 0, 100],
+          [8024, 20, 100],
+          [8025, 20, 100],
+          [8026, 100, 100],
+        ],
+        { highway: "residential" },
+      );
+      const alerts = mapAlertElements([
+        roundabout,
+        dupVertexWay,
+        node(8010, 0, 0, { traffic_calming: "table" }),
+        node(8012, 25, 25, { traffic_calming: "bump" }),
+        node(8021, -20, 100, { highway: "speed_camera" }),
+        node(8023, 0, 100, { highway: "speed_camera" }),
+        node(8025, 20, 100, { highway: "speed_camera" }),
+      ]);
+      for (const id of [
+        "traffic_calming:8010",
+        "traffic_calming:8012",
+        "speed_camera:8021",
+        "speed_camera:8023",
+        "speed_camera:8025",
+      ]) {
+        const r = byId(alerts, id)?.roads[0];
+        expect(r).toBeDefined();
+        if (!r) continue;
+        expect(r.anchorIndex).toBeGreaterThan(0);
+        expect(r.anchorIndex).toBeLessThan(r.line.length - 1);
+      }
+    });
   });
 });
 
