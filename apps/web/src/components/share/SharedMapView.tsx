@@ -66,7 +66,7 @@ interface Props {
   route?: SharedMapRoute | null;
   /**
    * Where the traveller is going, who is the only point then. The map frames both
-   * again only when the traveller leaves it, and not once the viewer has moved it.
+   * again when either leaves the view, until the viewer moves the map.
    */
   destination?: Pick<SharedMapPoint, "lat" | "lng">;
   selection?: SharedPointSelection | null;
@@ -164,6 +164,11 @@ function addLayers(map: maplibregl.Map, dark: boolean): void {
   });
 }
 
+/** Longitude in the copy of the map nearest the reference point. */
+function longitudeNear(lng: number, reference: number): number {
+  return lng + 360 * Math.round((reference - lng) / 360);
+}
+
 function fitToContent(
   map: maplibregl.Map,
   points: readonly SharedMapPoint[],
@@ -242,13 +247,20 @@ export function SharedMapView({ points, route, destination, selection, onSelectP
       geometry: [number, number][] | null,
     ) => {
       const { current: end } = destinationRef;
-      if (end && pinRef.current) {
+      if (!end) return fitToContent(map, points, geometry);
+      const [traveller] = points;
+      if (pinRef.current) {
         pinRef.current.setLngLat([end.lng, end.lat]);
-        const [traveller] = points;
-        const inView = traveller && map.getBounds().contains([traveller.lng, traveller.lat]);
-        if (inView || movedByViewer.current) return;
+        if (movedByViewer.current) return;
+        const bounds = map.getBounds();
+        const center = map.getCenter().lng;
+        const visible = ({ lng, lat }: SharedMapPoint) =>
+          bounds.contains([longitudeNear(lng, center), lat]);
+        if (traveller && visible(traveller) && visible(end)) return;
       }
-      fitToContent(map, end ? [...points, end] : points, geometry);
+      // The destination may be just across the date line from the traveller.
+      const target = traveller ? { ...end, lng: longitudeNear(end.lng, traveller.lng) } : end;
+      fitToContent(map, [...points, target], geometry);
     },
     [],
   );

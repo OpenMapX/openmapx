@@ -338,9 +338,9 @@ describe("following a traveller", () => {
       method === "fitBounds" ? [options.bounds] : [],
     );
 
-  async function open() {
+  async function open(initial = at(50, 8)) {
     vi.useFakeTimers();
-    const page = render(at(50, 8));
+    const page = render(initial);
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -363,7 +363,7 @@ describe("following a traveller", () => {
     expect(pins[0]?.at.at(-1)).toEqual([9.5, 51.5]);
   });
 
-  it("frames both at first, and again only when the traveller leaves the map", async () => {
+  it("frames both at first, and again when the traveller leaves the map", async () => {
     const { rerender } = await open();
     const both = [
       [8, 50],
@@ -374,6 +374,38 @@ describe("following a traveller", () => {
     expect(framed()).toHaveLength(1);
     rerender(at(53, 8.5));
     expect(framed()).toHaveLength(2);
+  });
+
+  it("keeps a replacement destination visible even if the traveller has not moved", async () => {
+    const { rerender } = await open();
+    rerender(at(50, 8, { lat: 51.5, lng: 9.5 }));
+    expect(framed()).toHaveLength(1);
+    rerender(at(50, 8, { lat: 53, lng: 12 }));
+    expect(framed().at(-1)).toEqual([
+      [8, 50],
+      [12, 53],
+    ]);
+    act(() => fake.emit("movestart", { originalEvent: new MouseEvent("mousedown") }));
+    rerender(at(50, 8, { lat: 54, lng: 13 }));
+    expect(framed()).toHaveLength(2);
+    expect(pins[0]?.at.at(-1)).toEqual([13, 54]);
+  });
+
+  it.each([1, -1])("keeps both sides of the date line in one view from side %i", async (side) => {
+    const destination = { lat: 51, lng: -179 * side };
+    const { rerender } = await open(at(50, 179 * side, destination));
+    const center = 180 * side;
+    expect(framed()).toEqual([
+      [
+        [center - 1, 50],
+        [center + 1, 51],
+      ],
+    ]);
+    expect(pins[0]?.at).toEqual([[destination.lng, 51]]);
+    fake.state.center = { lng: center, lat: 50.5 };
+    fake.state.bounds = { west: center - 2, east: center + 2, south: 49, north: 52 };
+    rerender(at(50.5, -179.5 * side, destination));
+    expect(framed()).toHaveLength(1);
   });
 
   it("leaves the map as it is once the viewer has moved it", async () => {
