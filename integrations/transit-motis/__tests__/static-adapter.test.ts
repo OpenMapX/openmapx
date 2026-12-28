@@ -1106,6 +1106,44 @@ describe("MOTIS places without coordinates", () => {
     expect(mapItinerary(instance, itinerary(unplaced))).toBeNull();
     expect(mapItinerary(instance, itinerary({ ...placed, stopId: "c" }))?.legs).toHaveLength(1);
   });
+
+  it("offers each other ride once and never the ride itself", () => {
+    const ride = (displayName: string, minute: number, tripId: string) => ({
+      mode: "LONG_DISTANCE",
+      displayName,
+      routeShortName: displayName.replace(/ \(.*/, ""),
+      tripId,
+      from: placed,
+      to: { ...placed, stopId: "c" },
+      startTime: `2026-03-10T10:${minute}:00Z`,
+      endTime: `2026-03-10T11:${minute}:00Z`,
+      duration: 3600,
+    });
+    const offered = (alternatives: unknown[], context?: object) => {
+      const trip = { legs: [{ ...ride("ICE 210", 48, "oebb"), alternatives }] };
+      const itinerary = trip as unknown as Parameters<typeof mapItinerary>[1];
+      const leg = mapItinerary(instance, itinerary, undefined, context)?.legs[0];
+      return leg?.alternatives?.map((other) => `${other.startTime.slice(11, 16)} ${other.tripId}`);
+    };
+    const repeated = [
+      [ride("ICE 210", 48, "delfi")],
+      [ride("ICE 1074", 28, "delfi")],
+      [ride("ICE 1074", 28, "oebb")],
+      [ride("ICE 1074", 58, "delfi")],
+    ];
+    const once = ["10:28 ms:delfi", "10:58 ms:delfi"];
+    // As planned, and as refreshed.
+    expect(offered(repeated, {})).toEqual(once);
+    expect(offered(repeated)).toEqual(once);
+    // A copy without a place neither stands for the train nor counts as one of the two offered.
+    const lost = (minute: number) => ({ ...ride("ICE 1074", minute, "lost"), to: unplaced });
+    const mixed = [[lost(28)], [lost(38)], ...repeated];
+    expect(offered(mixed, {})).toEqual(once);
+    expect(offered(mixed)).toEqual(once);
+    // Two trains of a line may run at the same time.
+    const numbered = [[ride("RE1 (26826)", 28, "one")], [ride("RE1 (26828)", 28, "two")]];
+    expect(offered(numbered)).toEqual(["10:28 ms:one", "10:28 ms:two"]);
+  });
 });
 
 describe("MOTIS stop alerts", () => {
