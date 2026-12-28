@@ -23,6 +23,7 @@ import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
+import { RoadConditionNotice } from "./RoadConditionNotice";
 
 export function EvPlanCard({
   result,
@@ -150,6 +151,7 @@ export function EvPlanCard({
           {t("assumedTemperature", { temperature: temperature(ambientTempC) })}
         </Typography>
       )}
+      <RoadConditionNotice impact={result.roadConditionImpact} sx={{ px: 2, pb: 1 }} />
 
       <AttributionStrip
         attributions={

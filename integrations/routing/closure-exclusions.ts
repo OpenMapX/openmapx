@@ -7,10 +7,11 @@ import { nearbyLines, planLocalAccess } from "./local-access.js";
 
 /**
  * Resolve the travel instant for closure-time evaluation: the chosen
- * departAt/arriveBy — a wall-clock "YYYY-MM-DDTHH:mm" local to the route ORIGIN —
- * turned into an absolute instant via the origin's timezone. Returns undefined
- * for "leave now" (closures are then evaluated at the current instant). Falls
- * back to a naive parse if the origin zone can't be resolved.
+ * departAt/arriveBy, a wall-clock "YYYY-MM-DDTHH:mm" local to the place it
+ * names (the origin for departAt, the destination for arriveBy, as the engine
+ * reads them), turned into an absolute instant via that place's timezone.
+ * Returns undefined for "leave now" (closures are then evaluated at the current
+ * instant). Falls back to a naive parse if the zone can't be resolved.
  */
 export function resolveTravelInstant(
   waypoints: [number, number][],
@@ -19,8 +20,8 @@ export function resolveTravelInstant(
 ): Date | undefined {
   const wall = departAt ?? arriveBy;
   if (!wall) return undefined;
-  const origin = waypoints[0];
-  const tz = origin ? timeZoneAt(origin[1], origin[0]) : null;
+  const place = departAt ? waypoints[0] : waypoints.at(-1);
+  const tz = place ? timeZoneAt(place[1], place[0]) : null;
   return (tz ? zonedWallClockToInstant(tz, wall) : null) ?? new Date(wall);
 }
 
