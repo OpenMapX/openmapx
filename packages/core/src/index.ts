@@ -227,6 +227,7 @@ export {
   type TimelineEvent,
   type TimelineEventType,
   trafficLightReference,
+  travellerHeading,
   travellerPosition,
   unmarkedLaneIconName,
   upcomingManeuverIndex,

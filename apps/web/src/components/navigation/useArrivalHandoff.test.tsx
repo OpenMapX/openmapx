@@ -168,7 +168,7 @@ describe("useArrivalHandoff", () => {
     expect(state.saveHere).not.toHaveBeenCalled();
     expect(fetchDirections).not.toHaveBeenCalled();
     await act(() => result.current.handleSaveParking());
-    expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival" });
+    expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival", mode: "driving" });
     expect(result.current.isParkingSaved).toBe(true);
   });
 

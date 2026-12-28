@@ -1,4 +1,4 @@
-import { haversineMeters, nameSimilarity } from "../utils/geo-server";
+import { haversineMeters, nameSimilarity, normalizeName } from "../utils/geo-server";
 
 export interface ConflationPoint {
   id: string;
@@ -79,28 +79,372 @@ export const DEFAULT_CONFLATION_THRESHOLDS: ConflationThresholds = {
   nameDiceFloor: 0.8,
 };
 
+const EARTH_RADIUS_M = 6_371_000;
+const TO_RADIANS = Math.PI / 180;
+const DEG_PER_RAD = 180 / Math.PI;
 const BUCKET_DEG = 0.002;
 const METERS_PER_DEG_LAT = 111_320;
 const MIN_LAT_COS = 0.01;
+const GRID_OFFSET = 10_000_000;
+const GRID_STRIDE = 20_000_000;
+const MAX_GRID_COORD = 9_000_000;
+const SAFE_GRID_MAX_LAT = 85;
+const SAFE_GRID_MAX_LNG = 179;
+const MAX_GRID_RANGE = 64;
+const MAX_PRE_REJECT_DIST_M = 1_000_000;
+// Strict lower bound of sin(10 deg)^2 = 0.0301536896...
+const SIN_10_DEG_SQ = 0.03015;
+// For |dLng| <= 20 deg, sin(dLng / 2) >= 0.99 * (dLng / 2) in radians.
+const APPROX_SIN_HALF_FACTOR = 0.99 * (Math.PI / 360);
 
-function bucketKey(lat: number, lng: number): string {
-  return `${Math.floor(lng / BUCKET_DEG)},${Math.floor(lat / BUCKET_DEG)}`;
+const EMPTY_TOKENS: readonly string[] = [];
+const EMPTY_BIGRAMS = new Uint32Array(0);
+
+function isSafeGridCoord(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= SAFE_GRID_MAX_LAT &&
+    Math.abs(lng) <= SAFE_GRID_MAX_LNG
+  );
 }
 
-function lngNeighborRange(lat: number, maxDistM: number): number {
-  const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), MIN_LAT_COS);
+function lngNeighborRange(lat: number, maxDistM: number, lngCellDeg: number): number {
+  const cosLat = Math.max(Math.cos(lat * TO_RADIANS), MIN_LAT_COS);
   const maxLngDiffDeg = maxDistM / (METERS_PER_DEG_LAT * cosLat);
-  return Math.ceil(maxLngDiffDeg / BUCKET_DEG) + 1;
+  return Math.ceil(maxLngDiffDeg / lngCellDeg + 1e-9);
 }
 
-function neighborKeys(key: string, lat: number, maxDistM: number): string[] {
-  const [bx = Number.NaN, by = Number.NaN] = key.split(",").map(Number);
-  const lngRange = lngNeighborRange(lat, maxDistM);
-  const out: string[] = [];
-  for (let dx = -lngRange; dx <= lngRange; dx++) {
-    for (let dy = -1; dy <= 1; dy++) out.push(`${bx + dx},${by + dy}`);
+function fastNormalizeName(name: string): string {
+  const len = name.length;
+  if (len === 0) return "";
+  let alreadyNormalized = true;
+  let prevSpace = true;
+  for (let i = 0; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if (c >= 128) return normalizeName(name);
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      prevSpace = false;
+    } else if (c === 32 && !prevSpace && i + 1 < len) {
+      prevSpace = true;
+    } else {
+      alreadyNormalized = false;
+    }
+  }
+  if (alreadyNormalized) return name;
+
+  const codes: number[] = [];
+  let pendingSpace = false;
+  for (let i = 0; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      if (pendingSpace) {
+        codes.push(32);
+        pendingSpace = false;
+      }
+      codes.push(c);
+    } else if (c >= 65 && c <= 90) {
+      if (pendingSpace) {
+        codes.push(32);
+        pendingSpace = false;
+      }
+      codes.push(c + 32);
+    } else if (codes.length > 0) {
+      pendingSpace = true;
+    }
+  }
+  if (codes.length === 0) return "";
+  if (codes.length <= 1024) {
+    return String.fromCharCode(...codes);
+  }
+  let out = "";
+  for (let i = 0; i < codes.length; i += 1024) {
+    out += String.fromCharCode(...codes.slice(i, i + 1024));
   }
   return out;
+}
+
+/** Precomputed coordinate trigonometry and lazily cached normalized name features. */
+export interface PreparedConflationPoint {
+  readonly point: ConflationPoint;
+  readonly cosLat: number;
+  _norm: string | undefined;
+  _bigrams: Uint32Array | undefined;
+  _tokens: readonly string[] | undefined;
+}
+
+/** Prepares a point for repeated distance and name-similarity scoring. */
+export function prepareConflationPoint(point: ConflationPoint): PreparedConflationPoint {
+  return {
+    point,
+    cosLat: Math.cos(point.lat * TO_RADIANS),
+    _norm: undefined,
+    _bigrams: undefined,
+    _tokens: undefined,
+  };
+}
+
+function getNorm(prepared: PreparedConflationPoint): string {
+  let norm = prepared._norm;
+  if (norm === undefined) {
+    norm = fastNormalizeName(prepared.point.name);
+    prepared._norm = norm;
+  }
+  return norm;
+}
+
+function getTokens(prepared: PreparedConflationPoint, norm: string): readonly string[] {
+  let tokens = prepared._tokens;
+  if (tokens !== undefined) return tokens;
+  if (norm.length === 0) {
+    tokens = EMPTY_TOKENS;
+  } else if (norm.indexOf(" ") === -1) {
+    tokens = [norm];
+  } else {
+    const parts = norm.split(" ");
+    if (parts.length === 2) {
+      const p0 = parts[0] ?? "";
+      const p1 = parts[1] ?? "";
+      tokens = p0 === p1 ? [p0] : p0 < p1 ? [p0, p1] : [p1, p0];
+    } else {
+      parts.sort();
+      let write = 1;
+      for (let i = 1; i < parts.length; i++) {
+        if (parts[i] !== parts[write - 1]) {
+          parts[write++] = parts[i] ?? "";
+        }
+      }
+      parts.length = write;
+      tokens = parts;
+    }
+  }
+  prepared._tokens = tokens;
+  return tokens;
+}
+
+function getBigrams(prepared: PreparedConflationPoint, norm: string): Uint32Array {
+  let bigrams = prepared._bigrams;
+  if (bigrams !== undefined) return bigrams;
+  const count = norm.length - 1;
+  if (count <= 0) {
+    bigrams = EMPTY_BIGRAMS;
+  } else {
+    bigrams = new Uint32Array(count);
+    let prev = norm.charCodeAt(0);
+    for (let i = 0; i < count; i++) {
+      const next = norm.charCodeAt(i + 1);
+      bigrams[i] = (prev << 16) | next;
+      prev = next;
+    }
+    if (count <= 32) {
+      for (let i = 1; i < count; i++) {
+        const key = bigrams[i] ?? 0;
+        let j = i - 1;
+        while (j >= 0 && (bigrams[j] ?? 0) > key) {
+          bigrams[j + 1] = bigrams[j] ?? 0;
+          j--;
+        }
+        bigrams[j + 1] = key;
+      }
+    } else {
+      bigrams.sort();
+    }
+  }
+  prepared._bigrams = bigrams;
+  return bigrams;
+}
+
+/**
+ * Name similarity on prepared points.
+ *
+ * When `minFloor <= 0`, or when the true similarity is `>= minFloor`, the result
+ * is bit-for-bit identical to `nameSimilarity(a.point.name, b.point.name)`.
+ * When `minFloor > 0` and the true similarity is strictly below `minFloor`,
+ * exact upper-bound pruning may return a value `< minFloor` early.
+ */
+export function preparedNameSimilarity(
+  a: PreparedConflationPoint,
+  b: PreparedConflationPoint,
+  minFloor = 0,
+): number {
+  const na = getNorm(a);
+  const nb = getNorm(b);
+  if (na.length === 0 || nb.length === 0) return 0;
+  if (na === nb) return 1;
+
+  const ta = getTokens(a, na);
+  const tb = getTokens(b, nb);
+  const lenA = ta.length;
+  const lenB = tb.length;
+  let tok = 0;
+  if (lenA === 1 && lenB === 1) {
+    // na !== nb and each name has one token, so the two tokens cannot match.
+    tok = 0;
+  } else if (lenA === 1) {
+    const needle = ta[0] ?? "";
+    for (let j = 0; j < lenB; j++) {
+      if (tb[j] === needle) {
+        tok = 2 / (1 + lenB);
+        break;
+      }
+    }
+  } else if (lenB === 1) {
+    const needle = tb[0] ?? "";
+    for (let i = 0; i < lenA; i++) {
+      if (ta[i] === needle) {
+        tok = 2 / (lenA + 1);
+        break;
+      }
+    }
+  } else {
+    let i = 0;
+    let j = 0;
+    let inter = 0;
+    while (i < lenA && j < lenB) {
+      const x = ta[i] ?? "";
+      const y = tb[j] ?? "";
+      if (x === y) {
+        inter++;
+        i++;
+        j++;
+      } else if (x < y) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+    tok = (2 * inter) / (lenA + lenB);
+  }
+
+  const nA = na.length - 1;
+  const nB = nb.length - 1;
+  if (nA <= 0 || nB <= 0) return tok;
+  const denom = nA + nB;
+
+  let neededInter: number;
+  if (tok >= minFloor) {
+    // Must strictly exceed `tok` to change Math.max(dice, tok).
+    neededInter = Math.floor((tok * denom) / 2) + 1;
+    while (neededInter > 0 && (2 * (neededInter - 1)) / denom > tok) neededInter--;
+    while ((2 * neededInter) / denom <= tok) neededInter++;
+  } else {
+    // Must reach at least `minFloor` to survive caller rejection.
+    neededInter = Math.ceil((minFloor * denom) / 2);
+    while (neededInter > 0 && (2 * (neededInter - 1)) / denom >= minFloor) neededInter--;
+    while ((2 * neededInter) / denom < minFloor) neededInter++;
+  }
+
+  const maxMissA = nA - neededInter;
+  const maxMissB = nB - neededInter;
+  if (maxMissA < 0 || maxMissB < 0) return tok;
+
+  const bgA = getBigrams(a, na);
+  const bgB = getBigrams(b, nb);
+  let i = 0;
+  let j = 0;
+  let inter = 0;
+  let missA = 0;
+  let missB = 0;
+  while (i < nA && j < nB) {
+    const x = bgA[i] ?? 0;
+    const y = bgB[j] ?? 0;
+    if (x === y) {
+      inter++;
+      i++;
+      j++;
+    } else if (x < y) {
+      if (++missA > maxMissA) return tok;
+      i++;
+    } else {
+      if (++missB > maxMissB) return tok;
+      j++;
+    }
+  }
+  const dice = (2 * inter) / denom;
+  return Math.max(dice, tok);
+}
+
+/**
+ * Fast exact haversine distance when `distance <= maxDistM`, or `null` when
+ * outside `maxDistM`, for safe-range coordinates (`|lat| <= 85`, `|lng| <= 179`)
+ * with caller-precomputed bounds (`maxLatDeg`, `maxLngDeg`, `arcRejectLimit`).
+ */
+export function preparedDistanceWithinSafeBox(
+  pa: PreparedConflationPoint,
+  pb: PreparedConflationPoint,
+  maxDistM: number,
+  maxLatDeg: number,
+  maxLngDeg: number,
+  arcRejectLimit: number,
+): number | null {
+  const aLat = pa.point.lat;
+  const bLat = pb.point.lat;
+  const dLatDeg = bLat - aLat;
+  if (dLatDeg > maxLatDeg || dLatDeg < -maxLatDeg) return null;
+  const aLng = pa.point.lng;
+  const bLng = pb.point.lng;
+  const dLngDeg = bLng - aLng;
+  if (dLngDeg > maxLngDeg || dLngDeg < -maxLngDeg) return null;
+
+  const sinLat = Math.sin((dLatDeg * TO_RADIANS) / 2);
+  const sinLng = Math.sin((dLngDeg * TO_RADIANS) / 2);
+  const arc = sinLat * sinLat + pa.cosLat * pb.cosLat * (sinLng * sinLng);
+  if (arc > arcRejectLimit) return null;
+  const d = 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(arc));
+  return d > maxDistM ? null : d;
+}
+
+/**
+ * Exact haversine distance when `distance <= maxDistM`, or `null` when strictly
+ * outside `maxDistM`, using precomputed `cosLat` and bounding-box pre-rejection.
+ */
+export function preparedDistanceWithin(
+  pa: PreparedConflationPoint,
+  pb: PreparedConflationPoint,
+  maxDistM: number,
+  maxLatDeg?: number,
+  maxArc?: number,
+): number | null {
+  const aLat = pa.point.lat;
+  const aLng = pa.point.lng;
+  const bLat = pb.point.lat;
+  const bLng = pb.point.lng;
+
+  if (
+    maxDistM >= 0 &&
+    maxDistM < MAX_PRE_REJECT_DIST_M &&
+    Math.abs(aLat) <= 90 &&
+    Math.abs(bLat) <= 90 &&
+    Math.abs(aLng) <= 180 &&
+    Math.abs(bLng) <= 180
+  ) {
+    const latLimit = maxLatDeg ?? (maxDistM / EARTH_RADIUS_M) * DEG_PER_RAD + 1e-9;
+    if (Math.abs(bLat - aLat) > latLimit) return null;
+
+    const arcLimit = maxArc ?? Math.sin(maxDistM / (2 * EARTH_RADIUS_M)) ** 2;
+    const arcRejectLimit = arcLimit * (1 + 1e-12) + 1e-18;
+    const cosProd = pa.cosLat * pb.cosLat;
+    let dLngAbs = Math.abs(bLng - aLng);
+    if (dLngAbs > 180) dLngAbs = 360 - dLngAbs;
+    if (dLngAbs <= 20) {
+      const approxSin = dLngAbs * APPROX_SIN_HALF_FACTOR;
+      if (cosProd * (approxSin * approxSin) > arcRejectLimit) return null;
+    } else if (cosProd * SIN_10_DEG_SQ > arcRejectLimit) {
+      return null;
+    }
+
+    const dLat = (bLat - aLat) * TO_RADIANS;
+    const dLng = (bLng - aLng) * TO_RADIANS;
+    const sinLat = Math.sin(dLat / 2);
+    const sinLng = Math.sin(dLng / 2);
+    const arc = sinLat * sinLat + cosProd * (sinLng * sinLng);
+    if (arc > arcRejectLimit) return null;
+    const d = 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(arc));
+    return d > maxDistM ? null : d;
+  }
+
+  const d = haversineMeters(aLat, aLng, bLat, bLng);
+  return d > maxDistM ? null : d;
 }
 
 function categoryCompatible(a: ConflationPoint, b: ConflationPoint): boolean {
@@ -173,34 +517,42 @@ function clampConfidence(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-/** Returns an explainable identity score, or null when the pair is rejected. */
-export function scoreConflationPair(
-  a: ConflationPoint,
-  b: ConflationPoint,
-  t: ConflationThresholds,
-): ConflationPairScore | null {
-  const d = haversineMeters(a.lat, a.lng, b.lat, b.lng);
-  if (d > t.softWindowM) return null;
-  const names = nameSimilarity(a.name, b.name);
-  const categoriesMatch = categoryCompatible(a, b);
-  const makeScore = (
-    method: ConflationMethod,
-    matchConfidence: number,
-    evidence: string[],
-  ): ConflationPairScore => ({
+function buildPairScore(
+  method: ConflationMethod,
+  matchConfidence: number,
+  distanceM: number,
+  names: number,
+  categoriesMatch: boolean,
+  evidence: string[],
+): ConflationPairScore {
+  return {
     method,
     matchConfidence: clampConfidence(matchConfidence),
-    distanceM: d,
+    distanceM,
     nameSimilarity: names,
     categoryCompatible: categoriesMatch,
     evidence,
-  });
+  };
+}
+
+function scoreAfterDistance(
+  a: ConflationPoint,
+  b: ConflationPoint,
+  t: ConflationThresholds,
+  d: number,
+  computeNames: (minFloor: number) => number,
+): ConflationPairScore | null {
+  const categoriesMatch = categoryCompatible(a, b);
 
   // Same specific entity / same brand outlet within the window → same place. An
   // explicit wikidata identity link is honoured over a phone discrepancy (which
   // is often stale or a secondary number).
   if (a.wikidata && b.wikidata && a.wikidata === b.wikidata) {
-    return makeScore("wikidata", 1, [`wikidata:${a.wikidata}`, "within-soft-window"]);
+    const names = computeNames(0);
+    return buildPairScore("wikidata", 1, d, names, categoriesMatch, [
+      `wikidata:${a.wikidata}`,
+      "within-soft-window",
+    ]);
   }
 
   // Phone is the most specific business-identity signal. Sets INTERSECT → same
@@ -210,13 +562,25 @@ export function scoreConflationPair(
   // confirm is category-gated so a shared switchboard — a hotel's reception
   // number listed on its restaurant and bar — does not merge those distinct
   // units; an incompatible category falls through to address/name instead.
-  const aPhones = a.phones ?? [];
-  const bPhones = b.phones ?? [];
-  const phonesBoth = aPhones.length > 0 && bPhones.length > 0;
-  const phonesShare = phonesBoth && aPhones.some((p) => bPhones.includes(p));
-  if (phonesBoth && !phonesShare) return null;
-  if (phonesShare && categoriesMatch) {
-    return makeScore("phone", 0.99, ["shared-phone", "compatible-category"]);
+  const aPhones = a.phones;
+  const bPhones = b.phones;
+  if (aPhones !== undefined && aPhones.length > 0 && bPhones !== undefined && bPhones.length > 0) {
+    let phonesShare = false;
+    for (let i = 0; i < aPhones.length; i++) {
+      const p = aPhones[i];
+      if (p !== undefined && bPhones.includes(p)) {
+        phonesShare = true;
+        break;
+      }
+    }
+    if (!phonesShare) return null;
+    if (categoriesMatch) {
+      const names = computeNames(0);
+      return buildPairScore("phone", 0.99, d, names, categoriesMatch, [
+        "shared-phone",
+        "compatible-category",
+      ]);
+    }
   }
 
   // Address corroboration. A shared address is a strong location signal but does
@@ -227,15 +591,19 @@ export function scoreConflationPair(
   // category that is singular-per-address.
   if (a.addressKey && b.addressKey) {
     if (a.addressKey !== b.addressKey) return null;
-    if (names >= ADDRESS_MATCH_NAME_FLOOR) {
-      return makeScore("address-name", 0.94 + 0.05 * names, ["same-address", "name-corroboration"]);
-    }
     const singularCategory =
       a.category !== undefined && a.category === b.category && SINGULAR_PER_ADDRESS.has(a.category)
         ? a.category
         : undefined;
+    const names = computeNames(singularCategory ? 0 : ADDRESS_MATCH_NAME_FLOOR);
+    if (names >= ADDRESS_MATCH_NAME_FLOOR) {
+      return buildPairScore("address-name", 0.94 + 0.05 * names, d, names, categoriesMatch, [
+        "same-address",
+        "name-corroboration",
+      ]);
+    }
     if (singularCategory) {
-      return makeScore("address-category", 0.94, [
+      return buildPairScore("address-category", 0.94, d, names, categoriesMatch, [
         "same-address",
         `singular-category:${singularCategory}`,
       ]);
@@ -254,22 +622,170 @@ export function scoreConflationPair(
     !GENERIC_WEBSITE_HOSTS.has(a.website) &&
     categoriesMatch
   ) {
-    return makeScore("website", 0.92 + 0.05 * names, [
+    const names = computeNames(0);
+    return buildPairScore("website", 0.92 + 0.05 * names, d, names, categoriesMatch, [
       `shared-website:${a.website}`,
       "compatible-category",
     ]);
   }
 
   // Name fallback (no usable address on at least one side).
+  if (d > t.alwaysMergeM && !categoriesMatch) return null;
   const floor = d <= t.alwaysMergeM ? CLOSE_BAND_NAME_FLOOR : t.nameDiceFloor;
-  if (names < floor || (d > t.alwaysMergeM && !categoriesMatch)) return null;
+  const names = computeNames(floor);
+  if (names < floor) return null;
   const normalizedName = (names - floor) / Math.max(1 - floor, Number.EPSILON);
   const proximity = 1 - d / t.softWindowM;
-  return makeScore("spatial-name", 0.72 + 0.2 * normalizedName + 0.08 * proximity, [
-    d <= t.alwaysMergeM ? "close-band" : "soft-window",
-    "name-match",
-    ...(categoriesMatch ? ["compatible-category"] : []),
-  ]);
+  return buildPairScore(
+    "spatial-name",
+    0.72 + 0.2 * normalizedName + 0.08 * proximity,
+    d,
+    names,
+    categoriesMatch,
+    [
+      d <= t.alwaysMergeM ? "close-band" : "soft-window",
+      "name-match",
+      ...(categoriesMatch ? ["compatible-category"] : []),
+    ],
+  );
+}
+
+/** Returns an explainable identity score, or null when the pair is rejected. */
+export function scoreConflationPair(
+  a: ConflationPoint,
+  b: ConflationPoint,
+  t: ConflationThresholds,
+): ConflationPairScore | null {
+  if (
+    t.softWindowM >= 0 &&
+    t.softWindowM < MAX_PRE_REJECT_DIST_M &&
+    Math.abs(a.lat) <= 90 &&
+    Math.abs(b.lat) <= 90
+  ) {
+    const maxLatDeg = (t.softWindowM / EARTH_RADIUS_M) * DEG_PER_RAD + 1e-9;
+    if (Math.abs(b.lat - a.lat) > maxLatDeg) return null;
+  }
+  const d = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+  if (d > t.softWindowM) return null;
+  return scoreAfterDistance(a, b, t, d, () => nameSimilarity(a.name, b.name));
+}
+
+function scorePreparedAfterDistance(
+  pa: PreparedConflationPoint,
+  pb: PreparedConflationPoint,
+  t: ConflationThresholds,
+  d: number,
+): ConflationPairScore | null {
+  const a = pa.point;
+  const b = pb.point;
+  const categoriesMatch = categoryCompatible(a, b);
+
+  if (a.wikidata && b.wikidata && a.wikidata === b.wikidata) {
+    const names = preparedNameSimilarity(pa, pb, 0);
+    return buildPairScore("wikidata", 1, d, names, categoriesMatch, [
+      `wikidata:${a.wikidata}`,
+      "within-soft-window",
+    ]);
+  }
+
+  const aPhones = a.phones;
+  const bPhones = b.phones;
+  if (aPhones !== undefined && aPhones.length > 0 && bPhones !== undefined && bPhones.length > 0) {
+    let phonesShare = false;
+    for (let i = 0; i < aPhones.length; i++) {
+      const p = aPhones[i];
+      if (p !== undefined && bPhones.includes(p)) {
+        phonesShare = true;
+        break;
+      }
+    }
+    if (!phonesShare) return null;
+    if (categoriesMatch) {
+      const names = preparedNameSimilarity(pa, pb, 0);
+      return buildPairScore("phone", 0.99, d, names, categoriesMatch, [
+        "shared-phone",
+        "compatible-category",
+      ]);
+    }
+  }
+
+  if (a.addressKey && b.addressKey) {
+    if (a.addressKey !== b.addressKey) return null;
+    const singularCategory =
+      a.category !== undefined && a.category === b.category && SINGULAR_PER_ADDRESS.has(a.category)
+        ? a.category
+        : undefined;
+    const names = preparedNameSimilarity(pa, pb, singularCategory ? 0 : ADDRESS_MATCH_NAME_FLOOR);
+    if (names >= ADDRESS_MATCH_NAME_FLOOR) {
+      return buildPairScore("address-name", 0.94 + 0.05 * names, d, names, categoriesMatch, [
+        "same-address",
+        "name-corroboration",
+      ]);
+    }
+    if (singularCategory) {
+      return buildPairScore("address-category", 0.94, d, names, categoriesMatch, [
+        "same-address",
+        `singular-category:${singularCategory}`,
+      ]);
+    }
+    return null;
+  }
+
+  if (
+    a.website &&
+    b.website &&
+    a.website === b.website &&
+    !GENERIC_WEBSITE_HOSTS.has(a.website) &&
+    categoriesMatch
+  ) {
+    const names = preparedNameSimilarity(pa, pb, 0);
+    return buildPairScore("website", 0.92 + 0.05 * names, d, names, categoriesMatch, [
+      `shared-website:${a.website}`,
+      "compatible-category",
+    ]);
+  }
+
+  if (d > t.alwaysMergeM && !categoriesMatch) return null;
+  const floor = d <= t.alwaysMergeM ? CLOSE_BAND_NAME_FLOOR : t.nameDiceFloor;
+  const names = preparedNameSimilarity(pa, pb, floor);
+  if (names < floor) return null;
+  const normalizedName = (names - floor) / Math.max(1 - floor, Number.EPSILON);
+  const proximity = 1 - d / t.softWindowM;
+  return buildPairScore(
+    "spatial-name",
+    0.72 + 0.2 * normalizedName + 0.08 * proximity,
+    d,
+    names,
+    categoriesMatch,
+    [
+      d <= t.alwaysMergeM ? "close-band" : "soft-window",
+      "name-match",
+      ...(categoriesMatch ? ["compatible-category"] : []),
+    ],
+  );
+}
+
+/**
+ * Scores a pair of prepared points, reusing cached trigonometry, normalized
+ * names, tokens, and bigrams. Pass `precomputedDistanceM` when the caller
+ * already computed `haversineMeters(pa.point.lat, pa.point.lng, pb.point.lat, pb.point.lng)`.
+ */
+export function scorePreparedConflationPair(
+  pa: PreparedConflationPoint,
+  pb: PreparedConflationPoint,
+  t: ConflationThresholds,
+  precomputedDistanceM?: number,
+): ConflationPairScore | null {
+  let d: number;
+  if (precomputedDistanceM !== undefined) {
+    if (precomputedDistanceM > t.softWindowM) return null;
+    d = precomputedDistanceM;
+  } else {
+    const dist = preparedDistanceWithin(pa, pb, t.softWindowM);
+    if (dist === null) return null;
+    d = dist;
+  }
+  return scorePreparedAfterDistance(pa, pb, t, d);
 }
 
 interface SparseAdjEdge {
@@ -673,27 +1189,139 @@ export function conflate(
     return { matched: [], unmatchedA: [...a], unmatchedB: [] };
   }
 
-  // Build spatial buckets for b-side points
-  const bBuckets = new Map<string, number[]>();
-  for (const [j, point] of b.entries()) {
-    const key = bucketKey(point.lat, point.lng);
-    const arr = bBuckets.get(key);
-    if (arr) arr.push(j);
-    else bBuckets.set(key, [j]);
+  if (t.softWindowM < 0) {
+    return { matched: [], unmatchedA: [...a], unmatchedB: [...b] };
+  }
+
+  const maxLatRad =
+    t.softWindowM < MAX_PRE_REJECT_DIST_M
+      ? t.softWindowM / EARTH_RADIUS_M
+      : Number.POSITIVE_INFINITY;
+  const maxLatDeg =
+    t.softWindowM < MAX_PRE_REJECT_DIST_M
+      ? maxLatRad * DEG_PER_RAD + 1e-9
+      : Number.POSITIVE_INFINITY;
+  const maxArc =
+    t.softWindowM < MAX_PRE_REJECT_DIST_M
+      ? Math.sin(t.softWindowM / (2 * EARTH_RADIUS_M)) ** 2
+      : Number.POSITIVE_INFINITY;
+  const arcRejectLimit = maxArc * (1 + 1e-12) + 1e-18;
+
+  const preparedB: PreparedConflationPoint[] = [];
+  let sumSafeCosLat = 0;
+  let safeCount = 0;
+  for (let j = 0; j < b.length; j++) {
+    const point = b[j];
+    if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) continue;
+    const prepared = prepareConflationPoint(point);
+    preparedB.push(prepared);
+    if (isSafeGridCoord(point.lat, point.lng)) {
+      sumSafeCosLat += prepared.cosLat;
+      safeCount++;
+    }
+  }
+
+  const useGrid =
+    preparedB.length > 32 &&
+    t.softWindowM <= BUCKET_DEG * METERS_PER_DEG_LAT * MAX_GRID_RANGE &&
+    safeCount > 0;
+  const meanCosLat = safeCount > 0 ? Math.max(sumSafeCosLat / safeCount, MIN_LAT_COS) : 1;
+  // Tight cell size (~softWindowM) keeps normal probes to a 3x3 neighborhood
+  // instead of overscanning 10x the search circle area.
+  const latCellDeg = Math.max(maxLatDeg, 1e-4);
+  const lngCellDeg = Math.max(maxLatDeg / meanCosLat, 1e-4);
+  const invLatCell = 1 / latCellDeg;
+  const invLngCell = 1 / lngCellDeg;
+  const latRange = Math.max(1, Math.ceil(maxLatDeg * invLatCell + 1e-9));
+
+  const bBuckets = new Map<number, PreparedConflationPoint[]>();
+  const bOverflow: PreparedConflationPoint[] = [];
+  if (useGrid) {
+    for (let j = 0; j < preparedB.length; j++) {
+      const prepared = preparedB[j];
+      if (!prepared) continue;
+      const { lat, lng } = prepared.point;
+      if (isSafeGridCoord(lat, lng)) {
+        const bx = Math.floor(lng * invLngCell);
+        const by = Math.floor(lat * invLatCell);
+        if (Math.abs(bx) < MAX_GRID_COORD && Math.abs(by) < MAX_GRID_COORD) {
+          const key = (by + GRID_OFFSET) * GRID_STRIDE + (bx + GRID_OFFSET);
+          const arr = bBuckets.get(key);
+          if (arr) arr.push(prepared);
+          else bBuckets.set(key, [prepared]);
+          continue;
+        }
+      }
+      bOverflow.push(prepared);
+    }
   }
 
   const candidateEdges: ScoredConflationPair[] = [];
-  for (const aPoint of a) {
-    const selfKey = bucketKey(aPoint.lat, aPoint.lng);
-    for (const nKey of neighborKeys(selfKey, aPoint.lat, t.softWindowM)) {
-      const candidates = bBuckets.get(nKey);
-      if (!candidates) continue;
-      for (const jRel of candidates) {
-        const bPoint = b[jRel];
-        if (!bPoint) continue;
-        const score = scoreConflationPair(aPoint, bPoint, t);
-        if (score) candidateEdges.push({ a: aPoint, b: bPoint, score });
+  const scoreListGeneral = (
+    pa: PreparedConflationPoint,
+    list: readonly PreparedConflationPoint[],
+  ) => {
+    for (let k = 0; k < list.length; k++) {
+      const pb = list[k];
+      if (!pb) continue;
+      const dist = preparedDistanceWithin(pa, pb, t.softWindowM, maxLatDeg, maxArc);
+      if (dist === null) continue;
+      const score = scorePreparedAfterDistance(pa, pb, t, dist);
+      if (score) candidateEdges.push({ a: pa.point, b: pb.point, score });
+    }
+  };
+
+  for (let i = 0; i < a.length; i++) {
+    const aPoint = a[i];
+    if (!aPoint || !Number.isFinite(aPoint.lat) || !Number.isFinite(aPoint.lng)) continue;
+    const pa = prepareConflationPoint(aPoint);
+    if (!useGrid || !isSafeGridCoord(aPoint.lat, aPoint.lng)) {
+      scoreListGeneral(pa, preparedB);
+      continue;
+    }
+    const lngRange = lngNeighborRange(aPoint.lat, t.softWindowM, lngCellDeg);
+    const bx = Math.floor(aPoint.lng * invLngCell);
+    const by = Math.floor(aPoint.lat * invLatCell);
+    if (
+      lngRange > MAX_GRID_RANGE ||
+      latRange > MAX_GRID_RANGE ||
+      Math.abs(bx) + lngRange >= MAX_GRID_COORD ||
+      Math.abs(by) + latRange >= MAX_GRID_COORD
+    ) {
+      scoreListGeneral(pa, preparedB);
+      continue;
+    }
+    const minCosLat = Math.max(pa.cosLat - maxLatRad, MIN_LAT_COS);
+    const maxLngDegForA =
+      t.softWindowM < MAX_PRE_REJECT_DIST_M
+        ? (t.softWindowM / (EARTH_RADIUS_M * minCosLat)) * DEG_PER_RAD + 1e-6
+        : Number.POSITIVE_INFINITY;
+
+    const baseKey = (by + GRID_OFFSET) * GRID_STRIDE + (bx + GRID_OFFSET);
+    for (let dy = -latRange; dy <= latRange; dy++) {
+      const rowKey = baseKey + dy * GRID_STRIDE;
+      for (let dx = -lngRange; dx <= lngRange; dx++) {
+        const candidates = bBuckets.get(rowKey + dx);
+        if (!candidates) continue;
+        for (let k = 0; k < candidates.length; k++) {
+          const pb = candidates[k];
+          if (!pb) continue;
+          const dist = preparedDistanceWithinSafeBox(
+            pa,
+            pb,
+            t.softWindowM,
+            maxLatDeg,
+            maxLngDegForA,
+            arcRejectLimit,
+          );
+          if (dist === null) continue;
+          const score = scorePreparedAfterDistance(pa, pb, t, dist);
+          if (score) candidateEdges.push({ a: pa.point, b: pb.point, score });
+        }
       }
+    }
+    if (bOverflow.length > 0) {
+      scoreListGeneral(pa, bOverflow);
     }
   }
   const matched = assignConflationPairs(candidateEdges);

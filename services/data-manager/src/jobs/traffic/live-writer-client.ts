@@ -17,6 +17,14 @@ export function createLiveTrafficWriter(
   let closed = false;
   let closing: Promise<void> | undefined;
   let nextId = 0;
+  let sentGraphDataKey: string | undefined;
+  let sentWaysRef: WriteLiveTrafficDeps["waysToEdges"] | undefined;
+  let sentShortcutsRef: WriteLiveTrafficDeps["shortcuts"] | undefined;
+  const clearCachedGraphData = () => {
+    sentGraphDataKey = undefined;
+    sentWaysRef = undefined;
+    sentShortcutsRef = undefined;
+  };
   let pending:
     | {
         id: number;
@@ -28,6 +36,7 @@ export function createLiveTrafficWriter(
     | undefined;
   const fail = (error: Error) => {
     failed ??= error;
+    clearCachedGraphData();
     const current = pending;
     pending = undefined;
     current?.reject(error);
@@ -56,14 +65,17 @@ export function createLiveTrafficWriter(
       }
       pending = undefined;
       worker?.unref();
-      if (message.type === "result") current.resolve(message.result);
-      else
+      if (message.type === "result") {
+        current.resolve(message.result);
+      } else {
+        clearCachedGraphData();
         current.reject(
           Object.assign(new Error(message.error.message), {
             name: message.error.name,
             code: message.error.code,
           }),
         );
+      }
     });
     return worker;
   };
@@ -72,7 +84,7 @@ export function createLiveTrafficWriter(
       if (closed) return Promise.reject(new Error("Live traffic writer closed"));
       if (failed) return Promise.reject(failed);
       if (pending) return Promise.reject(new Error("Live traffic writer busy"));
-      const { logger, ...payload } = deps;
+      const { logger, graphDataKey, ...payload } = deps;
       const id = ++nextId;
       let resolve!: (result: WriteLiveTrafficResult) => void;
       let reject!: (error: Error) => void;
@@ -91,9 +103,35 @@ export function createLiveTrafficWriter(
         ),
       };
       try {
+        const hasGraphKey = typeof graphDataKey === "string" && graphDataKey.length > 0;
+        const canReuse =
+          hasGraphKey &&
+          worker !== undefined &&
+          sentGraphDataKey === graphDataKey &&
+          sentWaysRef === payload.waysToEdges &&
+          sentShortcutsRef === payload.shortcuts;
         const owner = start();
         owner.ref();
-        owner.postMessage({ id, deps: payload } satisfies LiveWriterRequest);
+        if (canReuse) {
+          const { waysToEdges: _ways, shortcuts: _shortcuts, ...lightPayload } = payload;
+          owner.postMessage({
+            id,
+            deps: lightPayload,
+            reuseGraphDataKey: graphDataKey,
+          } satisfies LiveWriterRequest);
+        } else if (hasGraphKey) {
+          owner.postMessage({
+            id,
+            deps: payload,
+            cacheGraphDataKey: graphDataKey,
+          } satisfies LiveWriterRequest);
+          sentGraphDataKey = graphDataKey;
+          sentWaysRef = payload.waysToEdges;
+          sentShortcutsRef = payload.shortcuts;
+        } else {
+          owner.postMessage({ id, deps: payload } satisfies LiveWriterRequest);
+          clearCachedGraphData();
+        }
       } catch (error) {
         const failure = error instanceof Error ? error : new Error(String(error));
         fail(failure);
@@ -105,6 +143,7 @@ export function createLiveTrafficWriter(
     close(): Promise<void> {
       if (closing) return closing;
       closed = true;
+      clearCachedGraphData();
       closing = (async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
