@@ -242,11 +242,15 @@ export function houseKey(raw: string): string {
  */
 function includesNumber(tagged: unknown, number: string): boolean {
   if (typeof tagged !== "string" && typeof tagged !== "number") return false;
-  if (houseKey(`${tagged}`) === number) return true;
-  // The tiles join the first and the last of a list with an en dash.
-  return `${tagged}`.split(/[;,–]/u).some((part) => {
-    const [from = "", to, more] = houseKey(part).split("-");
-    if (to === undefined) return from === number;
+  const text = `${tagged}`;
+  // An en dash can spell a range or join the first and last numbers of a list.
+  if (text.includes("–") && text.split(/[;,]/u).some((entry) => houseKey(entry) === number))
+    return true;
+  return text.split(/[;,–]/u).some((part) => {
+    const key = houseKey(part);
+    if (key === number) return true;
+    const [from = "", to, more] = key.split("-");
+    if (to === undefined) return false;
     const spans = more === undefined && !(Number.parseInt(from, 10) > Number.parseInt(to, 10));
     return spans && (from === number || to === number);
   });

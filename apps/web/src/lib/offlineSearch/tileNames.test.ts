@@ -205,6 +205,10 @@ describe("findTileHouse", () => {
     ["7–12", "12"],
     ["12/3", "12/3"],
     ["12 - 14", "12-14"],
+    ["7;12 - 14", "12-14"],
+    ["12a-c, 16", "12a-c"],
+    ["41-12–14", "41-12"],
+    ["7;12–14", "12-14"],
   ])("reads the tagged number %s as %s", (housenumber, number) => {
     const houses = [{ tags: { housenumber }, at: at(-200, 15) }];
     expect(find(houses, "Torstraße", number)).toBeDefined();
@@ -214,6 +218,8 @@ describe("findTileHouse", () => {
     ["12/3", "3"],
     ["12/3", "12"],
     ["41-12", "12"],
+    ["41-12;14", "12"],
+    ["7;12-14", "13"],
     ["3", "12/3"],
     ["12", "12-14"],
   ])("does not read the tagged number %s as %s", (housenumber, number) => {
