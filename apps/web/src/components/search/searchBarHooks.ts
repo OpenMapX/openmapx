@@ -129,6 +129,8 @@ interface SuggestionKeyboardInput {
   onEscape: () => void;
   onReopen: () => void;
   onChoose: (row: AutocompleteResult) => void;
+  /** Enter without a highlighted row, for a field that is not in a form. */
+  onEnter?: () => void;
 }
 
 /**
@@ -144,6 +146,7 @@ export function useSuggestionKeyboard({
   onEscape,
   onReopen,
   onChoose,
+  onEnter,
 }: SuggestionKeyboardInput) {
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   const highlightedIndex =
@@ -155,8 +158,18 @@ export function useSuggestionKeyboard({
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229 || isComposing()) return;
     if (e.key === "Escape") {
+      // Closes the list alone, not the panel around the field as well.
+      if (open) e.preventDefault();
       onEscape();
       setHighlightedKey(null);
+      return;
+    }
+    if (e.key === "Enter") {
+      const row = open ? rows[highlightedIndex] : undefined;
+      if (row) {
+        e.preventDefault();
+        onChoose(row);
+      } else onEnter?.();
       return;
     }
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
@@ -175,10 +188,6 @@ export function useSuggestionKeyboard({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       highlightAt(highlightedIndex > 0 ? highlightedIndex - 1 : last);
-    } else if (e.key === "Enter" && highlightedIndex >= 0) {
-      e.preventDefault();
-      const row = rows[highlightedIndex];
-      if (row) onChoose(row);
     }
   };
 

@@ -1,6 +1,6 @@
 {
   "name": "Flugsuche",
-  "description": "Öffnet eine vorausgefüllte Flugsuche bei externen Flugsuchmaschinen (Skyscanner, Google Flights, KAYAK, Kiwi.com, momondo, Skiplagged). OpenMapX ruft keine Live-Flugpläne oder -preise ab: Jedes Ergebnis ist ein lokal erzeugter Deep-Link, der aus den von Ihnen gewählten Start- und Zielflughäfen, Reisedaten, Passagieren und der Beförderungsklasse gebildet und erst beim Anklicken in Ihrem Browser geöffnet wird.",
+  "description": "Öffnet eine vorausgefüllte Flugsuche bei externen Flugsuchmaschinen (Skyscanner, Google Flights, KAYAK, Kiwi.com, momondo, Skiplagged). OpenMapX ruft keine Live-Flugpläne oder -preise ab: Jedes Ergebnis ist ein lokal erzeugter Deep-Link, der aus den von dir gewählten Start- und Zielflughäfen, Reisedaten, Passagieren und der Beförderungsklasse gebildet und erst beim Anklicken in deinem Browser geöffnet wird.",
   "dataSources": {
     "skyscanner": {
       "purpose": "Deep-Link zur Flugsuche bei Skyscanner für die gewählten Start- und Zielflughäfen, Reisedaten, Passagiere und Beförderungsklasse",

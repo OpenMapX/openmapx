@@ -163,6 +163,31 @@ it("reopens the saved provider on a failed test without saving the draft", async
   expect(screen.queryByText("Check settings")).toBeNull();
 });
 
+it.each([
+  [
+    500,
+    {
+      error: "Failed to send test email",
+      details: "Invalid login: 535 5.7.8 Error: authentication failed",
+    },
+    "Invalid login: 535 5.7.8 Error: authentication failed",
+  ],
+  [400, { error: "SMTP host is not configured" }, "SMTP host is not configured"],
+])("shows why the test email was not sent (%s)", async (status, body, reason) => {
+  const groups = [{ id: "email", label: "Email", settings: fields }];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: unknown, init?: RequestInit) =>
+      init?.method === "POST" ? Response.json(body, { status }) : Response.json({ groups }),
+    ),
+  );
+  render(<SystemSettings showHeader={false} showTransfer={false} flatSections />, {
+    wrapper: createQueryWrapper(),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Test saved settings" }));
+  expect(await screen.findByText(reason)).toBeVisible();
+});
+
 it("forgets the SMTP test and ignores its late failure after saving EmailLabs credentials", async () => {
   const cache = createTestQueryClient();
   let resolveLate!: (response: Response) => void;

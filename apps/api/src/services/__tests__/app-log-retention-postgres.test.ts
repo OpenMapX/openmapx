@@ -112,6 +112,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         level: "error",
         source: jobs,
         message: `job_1 failed ${run}`,
+        metadata: { region: "Bavaria" },
       });
       await insertStoredLog({ level: "warn", source: old, message: "old", daysAgo: 40 });
       await insertStoredLog({ level: "info", source: mail, message: "not stored by the logger" });
@@ -150,6 +151,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(
         (await listStoredAppLogs({ source: jobs, search: "b%1", limit: 50, offset: 0 }, db)).total,
       ).toBe(0);
+      expect(
+        (await listStoredAppLogs({ source: jobs, search: "bavaria", limit: 50, offset: 0 }, db))
+          .total,
+      ).toBe(1);
       expect((await listStoredAppLogs({ source: old, limit: 50, offset: 0 }, db)).total).toBe(1);
       expect(
         (
@@ -206,6 +211,7 @@ async function insertStoredLog(row: {
   level: string;
   source: string;
   message: string;
+  metadata?: Record<string, unknown>;
   daysAgo?: number;
 }): Promise<number> {
   const createdAt = new Date(Date.now() - (row.daysAgo ?? 0) * DAY).toISOString();
@@ -215,6 +221,7 @@ async function insertStoredLog(row: {
       level: row.level,
       source: row.source,
       message: row.message,
+      metadata: row.metadata ?? null,
       createdAt: sql`${createdAt}::timestamptz`,
     })
     .returning({ id: appLog.id });

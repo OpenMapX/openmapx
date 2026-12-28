@@ -16,10 +16,14 @@ import type { GofsAuth, GofsFeedConfig } from "./types.js";
  */
 const UPSTREAM_URL = "https://raw.githubusercontent.com/MobilityData/GOFS/main/systems.json";
 const CATALOG_CACHE_KEY = "gofs:catalog:upstream";
+const probeCacheKey = ({ id, auth }: CatalogEntry) =>
+  `gofs:probe:v2:${id}:${auth ? "keyed" : "anon"}`;
 const CATALOG_TTL_SECONDS = 6 * 3600;
 const PROBE_TTL_SECONDS = 3600;
 const UPSTREAM_FETCH_TIMEOUT_MS = 10_000;
-export const FEED_PROBE_TIMEOUT_MS = 3_000;
+export const FEED_PROBE_TIMEOUT_MS = 10_000;
+/** How long a feed that did not answer in time is left alone before it is asked again. */
+export const FEED_RETRY_DELAY_MS = 60_000;
 /** Ceiling on a warm-cache lookup during boot so a slow Redis never stalls startup. */
 export const CACHE_BOOT_READ_TIMEOUT_MS = 50;
 
@@ -27,7 +31,11 @@ export interface ResolveFeedsOptions {
   signal?: AbortSignal;
   probeTimeoutMs?: number;
   upstreamTimeoutMs?: number;
-  /** Invoked as soon as each usable feed resolves so healthy feeds do not wait behind slow siblings. */
+  /**
+   * Invoked as soon as each usable feed resolves so healthy feeds do not wait behind slow siblings.
+   * A feed that runs into its timeout is asked again until it answers, so it can arrive here after
+   * `resolveFeeds` has settled.
+   */
   onFeedResolved?: (entry: CatalogEntry) => void;
 }
 
@@ -334,7 +342,7 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
     onFeedResolved?: (entry: CatalogEntry) => void,
   ): Promise<CatalogEntry> {
     if (signal?.aborted) return { ...entry, status: "unavailable" };
-    const key = `gofs:probe:${entry.id}:${entry.auth ? "keyed" : "anon"}`;
+    const key = probeCacheKey(entry);
     const cached = await cacheGet<CatalogStatus>(key);
     if (signal?.aborted) return { ...entry, status: "unavailable" };
     if (cached) {
@@ -356,6 +364,24 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
       status = parseGofsDiscovery(doc).length > 0 ? "live" : "unavailable";
     } catch (err) {
       if (signal?.aborted) return { ...entry, status: "unavailable" };
+      if (timed.signal.aborted) {
+        // Slow is not dead, so there is no verdict to remember.
+        if (onFeedResolved) {
+          const cancelRetry = () => clearTimeout(retry);
+          const retry = setTimeout(() => {
+            signal?.removeEventListener("abort", cancelRetry);
+            probe(entry, signal, timeoutMs, onFeedResolved).catch((error) =>
+              ctx.log.warn(
+                `GOFS feed ${entry.id} could not be added`,
+                error instanceof Error ? error.message : String(error),
+              ),
+            );
+          }, FEED_RETRY_DELAY_MS);
+          retry.unref?.();
+          signal?.addEventListener("abort", cancelRetry, { once: true });
+        }
+        return { ...entry, status: "unavailable" };
+      }
       status = statusFromError(err);
     } finally {
       timed.dispose();
@@ -367,7 +393,7 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
     return resolved;
   }
 
-  function mergeEntries(upstream: CatalogEntry[]): Map<string, CatalogEntry> {
+  function mergeEntries(upstream: CatalogEntry[]): CatalogEntry[] {
     const byId = new Map<string, CatalogEntry>();
     for (const entry of [...upstream, ...loadSupplement()]) {
       // Registry and supplement entries pick up a credential when we ship
@@ -375,7 +401,7 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
       byId.set(entry.id, { ...entry, auth: namedAuth(ctx, entry.id) });
     }
     for (const entry of readOperatorFeeds(ctx)) byId.set(entry.id, entry);
-    return byId;
+    return [...byId.values()].map((entry, priority) => ({ ...entry, priority }));
   }
 
   /**
@@ -419,14 +445,11 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
       upstream = upstreamRes.value.flatMap((s) => toEntry(s, "upstream") ?? []);
     }
 
-    const byId = mergeEntries(upstream);
-    if (byId.size === 0) return { feeds: [], complete: true };
+    const candidates = mergeEntries(upstream);
+    if (candidates.length === 0) return { feeds: [], complete: true };
 
-    const candidates = [...byId.values()];
     const verdicts = await Promise.all(
-      candidates.map((entry) =>
-        boundedCacheGet<CatalogStatus>(`gofs:probe:${entry.id}:${entry.auth ? "keyed" : "anon"}`),
-      ),
+      candidates.map((entry) => boundedCacheGet<CatalogStatus>(probeCacheKey(entry))),
     );
     if (signal?.aborted) return { feeds: [], complete: false };
 
@@ -455,11 +478,11 @@ export function createGofsCatalog(ctx: IntegrationContext, fetchJson?: GofsFetch
   async function resolveFeeds(options?: ResolveFeedsOptions): Promise<CatalogEntry[]> {
     const signal = options?.signal;
     if (signal?.aborted) return [];
-    const byId = mergeEntries(await loadUpstream(signal, options?.upstreamTimeoutMs));
+    const candidates = mergeEntries(await loadUpstream(signal, options?.upstreamTimeoutMs));
     if (signal?.aborted) return [];
 
     const results = await Promise.allSettled(
-      [...byId.values()].map((entry) =>
+      candidates.map((entry) =>
         probe(entry, signal, options?.probeTimeoutMs, options?.onFeedResolved),
       ),
     );

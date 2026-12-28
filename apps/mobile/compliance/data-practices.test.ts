@@ -83,6 +83,7 @@ const REQUIRED_PRACTICES = [
   "system-auth-handoff",
   "webview-storage",
   "native-offline-maps",
+  "saved-files",
   "map-and-media-providers",
   "store-operational-data",
 ];

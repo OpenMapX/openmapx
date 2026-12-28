@@ -12,7 +12,9 @@ For journeys with several stops or route preferences, [save a trip in Directions
 
 ## Lists and labels
 
-In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. In a note, **Enter** saves and **Shift+Enter** starts a new line. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
+In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to see all its places on the map, add or remove places and write notes. In a note, **Enter** saves and **Shift+Enter** starts a new line. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
+
+In an open list, the overflow (⋮) menu of a place moves the place to another list, with its note, or removes it from this one.
 
 Choose **Add label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
@@ -38,7 +40,7 @@ Supported formats are:
 - **GeoJSON Point features**, with names, descriptions, and addresses.
 - **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. Coordinates are decimal degrees with a decimal point or a decimal comma. Rows without usable coordinates are left out, and the review shows how many. Save a table from a spreadsheet as **CSV UTF-8** where it is offered: a plain CSV can lose letters that Western European languages do not use. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
 
-In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
+In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Your Google account can use any language. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
 
 Files are read in your browser. To locate missing or approximate points, OpenMapX can send place names, addresses and nearby locations to the instance's geocoder. The importer does not contact Google directly. Review the saved source credits and location quality before confirming.
 

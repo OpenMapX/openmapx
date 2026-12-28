@@ -113,3 +113,21 @@ it("says how far a radar frame is from now", () => {
   act(() => useWeatherStore.setState({ radarFrameIndex: 2 }));
   expect(container).toHaveTextContent("+2h");
 });
+
+it("explains the colours of the layer that is on", () => {
+  useWeatherStore.setState({
+    activeSubLayer: "radar",
+    owmAvailable: true,
+    radarPastFrames: [{ time: 1, path: "/1" }],
+    radarFrameIndex: 0,
+  });
+  const { container } = renderWith(BASE);
+  const labels = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+  expect(labels()).toEqual(["light", "heavy", "light", "heavy"]);
+  expect(container).toHaveTextContent("rain");
+  expect(container).toHaveTextContent("snow");
+  act(() => useWeatherStore.setState({ activeSubLayer: "wind" }));
+  expect(labels()).toEqual(["18 km/h", "54 km/h", "90 km/h", "180 km/h"]);
+  act(() => useWeatherStore.setState({ activeSubLayer: "clouds" }));
+  expect(screen.queryByRole("list")).toBeNull();
+});

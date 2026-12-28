@@ -28,6 +28,12 @@ export interface PlanCallbacks {
   requestCorridorChargers(centre: LngLat, radiusKm: number): Promise<ChargingSite[]>;
   /** Time/distance matrix. Returns rows[s][t]; null cell = unreachable. */
   requestMatrix(sources: LngLat[], targets: LngLat[]): Promise<(MatrixCell | null)[][]>;
+  /**
+   * Whether a site's `openingHours` have it open all the time between two
+   * instants, in the site's local time; undefined when they do not say.
+   * Without it the plan goes by the site's stated exceptions only.
+   */
+  isOpenThroughout?(site: ChargingSite, from: Date, until: Date): Promise<boolean | undefined>;
 }
 export interface PlanInput {
   route: Route;
@@ -36,7 +42,6 @@ export interface PlanInput {
   socArrivalMinKwh: number;
   socTargetKwh: number; // user preference (may exceed taper)
   ambientTempC: number;
-  hasElevation: boolean;
   /** Request time: live occupancy only says something about stops reached soon after it. */
   nowMs: number;
   /** When the trip starts (the requested departure, else now): stop arrival times, and so tariffs, count from it. */
@@ -49,6 +54,7 @@ export interface PlanInput {
 export type PlanWarning =
   | { kind: "unreachable"; afterStopIndex: number }
   | { kind: "tight-margin"; legIndex: number }
+  | { kind: "below-reserve" }
   | { kind: "no-charger-data" }
   | { kind: "charger-sources-unavailable" }
   | { kind: "no-allowed-network"; afterStopIndex: number }; // the exclusive filter left nothing
@@ -73,6 +79,8 @@ export interface PlannedStop {
   connector: ConnectorStandard;
   /** Exact raw connector retained by selection, for provenance projection. */
   connectorKey?: string;
+  /** Whether only customers of the place may use the charge point. */
+  customersOnly: boolean;
   powerKw: number;
   coordinates: LngLat;
   arriveSocKwh: number;
@@ -80,10 +88,14 @@ export interface PlannedStop {
   chargeSeconds: number;
   addedKwh: number;
   estimatedCost?: SessionCost;
+  /** Whether the charger is closed at some time of the session, which the final route can move. */
+  mayBeClosed?: boolean;
 }
 export interface ChargePlan {
   stops: PlannedStop[];
   warnings: PlanWarning[];
   totalChargeSeconds: number;
   totalEnergyKwh: number;
+  /** The charge left at the destination on the final route; absent when the plan ends before it. */
+  arrivalSocKwh?: number;
 }

@@ -40,6 +40,14 @@ describe("groundFullSnapshot", () => {
     expect(groundProgressSnapshot(s)).not.toHaveProperty("journey");
   });
 
+  it("misses no live data on a track, for which none is asked", () => {
+    const offline = session({ connectivity: "offline" });
+    expect(groundProgressSnapshot(offline).liveDataUnavailable).toBe(true);
+    offline.payload.startPackage.followsTrack = true;
+    const snapshot = groundFullSnapshotSchema.parse(groundFullSnapshot(offline));
+    expect(snapshot).toMatchObject({ followsTrack: true, liveDataUnavailable: false });
+  });
+
   it("carries the identity and route a page needs to start rendering", () => {
     const snapshot = groundFullSnapshot(session());
 
@@ -78,6 +86,24 @@ describe("groundFullSnapshot", () => {
       lastFailureCode: "network",
       nextAttemptAtMs: 1_700_000_110_000,
     });
+  });
+
+  it.each([
+    [13.4, { mps: 13.4, atMs: 1_700_000_100_000 }],
+    [0, { mps: 0, atMs: 1_700_000_100_000 }],
+    [-1, null],
+    [null, null],
+    [undefined, null],
+  ])("says what the receiver measured when it reports the speed %s", (speed, measuredSpeed) => {
+    const lastAcceptedFix = {
+      coords: [8.68, 50.11] as [number, number],
+      accuracy: 4,
+      timestampMs: 1_700_000_100_000,
+      speed,
+    };
+    expect(groundProgressSnapshot(session({ lastAcceptedFix })).measuredSpeed).toEqual(
+      measuredSpeed,
+    );
   });
 
   it("never carries the raw last fix", () => {
@@ -233,6 +259,7 @@ describe("groundProgressSnapshot", () => {
       "currentSpeedLimit",
       "kind",
       "liveDataUnavailable",
+      "measuredSpeed",
       "offRoute",
       "progress",
       "reroute",
@@ -267,6 +294,7 @@ describe("the shared snapshot contract", () => {
     const moving = session();
     moving.payload.progress = { alongMeters: 120, speedMps: 12 } as never;
     moving.payload.currentSpeedLimit = 50;
+    if (moving.lastAcceptedFix) moving.lastAcceptedFix.speed = 12;
 
     expect(groundFullSnapshotSchema.safeParse(groundFullSnapshot(moving)).success).toBe(true);
     expect(groundProgressSnapshotSchema.safeParse(groundProgressSnapshot(moving)).success).toBe(

@@ -30,7 +30,8 @@ hospital     → amenity=hospital
 library      → amenity=library
 museum       → tourism=museum (also tourism=gallery)
 bank         → amenity=bank
-cinema       → amenity=cinema (also amenity=theatre)
+cinema       → amenity=cinema
+theatre      → amenity=theatre
 fuel/gas     → amenity=fuel
 school       → amenity=school (also amenity=university, amenity=college)
 swimming     → leisure=swimming_pool (also leisure=water_park)

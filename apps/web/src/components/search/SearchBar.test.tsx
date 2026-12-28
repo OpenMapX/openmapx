@@ -1217,7 +1217,8 @@ describe("SearchBar", () => {
     fireEvent.change(input, { target: { value: "pizza" } });
     await screen.findByRole("listbox");
 
-    fireEvent.keyDown(input, { key: "Escape" });
+    // False: the event is used up, so what lies behind the list stays open.
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("listbox")).toBeInTheDocument();
@@ -1455,13 +1456,13 @@ describe("SearchBar", () => {
     await waitFor(() => expect(useCategorySearchStore.getState().activeCategory).toBe("cafes"));
   });
 
-  it("does not open Coffee County for a current coffee query without category data", () => {
-    useSearchStore.getState().setQuery("coffee");
+  it("does not open a distant county for a word that only starts its name", () => {
+    useSearchStore.getState().setQuery("clay");
     useGeocodingMock.mockReturnValue({
       data: [
         {
-          id: "geo:coffee-county",
-          label: "Coffee County, Georgia",
+          id: "geo:clay-county",
+          label: "Clay County, Georgia",
           coordinates: [-82.8, 31.55],
           type: "region",
           confidence: 1,

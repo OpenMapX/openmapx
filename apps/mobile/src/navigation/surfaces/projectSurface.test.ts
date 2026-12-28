@@ -32,6 +32,11 @@ it("projects a bounded maneuver, distance and ETA without location or route data
   expect(p.staleAtMs).toBe(now + 60_000);
   expect(JSON.stringify(p)).not.toMatch(/geometry|coords|accuracy|destinationWaypoints/);
 });
+it("names the distance once when only the end is ahead", () => {
+  const s = ground();
+  (s.payload.progress as Record<string, unknown>).distanceToNextManeuver = 1200;
+  expect(projectSurface(s, now)?.detail).toBe("1.2 km, 5 min");
+});
 it("honors imperial units and German copy", () => {
   const s = ground();
   s.locale = "de";
@@ -167,6 +172,16 @@ it("asks for an update when the server refused a reroute for this build", () => 
   expect(p.detail).toBe("");
   s.locale = "de";
   expect(requireProjection(s).instruction).toContain("App oder Server");
+});
+it("plans no new route for whoever leaves a track", () => {
+  const s = ground();
+  s.payload.offRoute = true;
+  expect(projectSurface(s, now)?.instruction).toBe("Rerouting");
+  s.payload.startPackage.followsTrack = true;
+  expect(projectSurface(s, now)).toMatchObject({
+    instruction: "Off the track",
+    compactText: "Off the track",
+  });
 });
 it("asks for an update when the server refused live transit updates", () => {
   const s = transitSessionFixture();

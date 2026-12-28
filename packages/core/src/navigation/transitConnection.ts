@@ -1,9 +1,13 @@
+import { platformChanged } from "@openmapx/mobility-core/platform";
 import type {
   AlertSeverity,
   ServiceAlert,
   TransitPlace,
+  TripItinerary,
   TripLeg,
 } from "@openmapx/mobility-core/transit";
+import type { TransitLegCapture } from "./mobileProtocol";
+import { expectedArrivalMs, expectedDepartureMs, type ItineraryDates } from "./transitArrival";
 
 /**
  * Transfer, connection-risk, platform and service-alert logic, shared by the
@@ -99,6 +103,30 @@ export function connectionRisk(input: {
 }
 
 /**
+ * The change after the ride `legIndex`, and whether the rider still makes it by
+ * the times known now. Null when the rider changes nowhere, or when nothing
+ * tells the times.
+ */
+export function onwardConnection(
+  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+) {
+  const { legs } = itinerary;
+  const transfer = nextTransferFor(legs, legIndex);
+  if (!transfer) return null;
+  const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
+  const departureMs = expectedDepartureMs(itinerary, captures, legs.indexOf(transfer.nextLeg));
+  if (arrivalMs === null || departureMs === null) return null;
+  const risk = connectionRisk({
+    currentArrivalMs: arrivalMs,
+    nextDepartureMs: departureMs,
+    transferWalkSeconds: transfer.walkSeconds,
+  });
+  return { ...transfer, arrivalMs, risk };
+}
+
+/**
  * The tightest transfer in a planned itinerary, using SCHEDULED times (so it's a
  * plan-time robustness signal, not a live one): for each transit leg with an
  * onward change, the scheduled buffer minus the transfer walk. Returns the worst
@@ -139,10 +167,7 @@ export function changedFromPlatform(
   place: Pick<TransitPlace, "platformCode" | "scheduledPlatformCode">,
 ): string | undefined {
   const { platformCode, scheduledPlatformCode } = place;
-  if (platformCode && scheduledPlatformCode && platformCode !== scheduledPlatformCode) {
-    return scheduledPlatformCode;
-  }
-  return undefined;
+  return platformChanged(scheduledPlatformCode, platformCode) ? scheduledPlatformCode : undefined;
 }
 
 /** An alert for the rest of the trip, and the leg it is about. */

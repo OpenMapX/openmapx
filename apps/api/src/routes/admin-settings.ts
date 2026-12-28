@@ -29,9 +29,11 @@ import { writeAuditLog } from "../utils/audit-log";
 import {
   loadEmailConfig,
   mailConfigured,
+  mailFailureReason,
   sendViaEmailLabs,
   sendViaLettermint,
   sendViaSmtp,
+  smtpFailure,
 } from "../utils/email";
 import { invalidateMapSettings } from "../utils/map-settings";
 import { emailTestLimit } from "../utils/rate-limit";
@@ -243,22 +245,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
             await sendViaSmtp({ to: recipientEmail, subject, text, html }, config);
             break;
         }
-
-        await writeAuditLog({
-          actorId: adminSession.user.id,
-          targetId: "email",
-          action: "setting.test_email.send",
-          details: { recipient: recipientEmail, provider: config.provider, status: "sent" },
-          request,
-        });
-
-        return {
-          ok: true,
-          message: `Test email sent to ${recipientEmail} via ${config.provider}`,
-        };
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-
         await writeAuditLog({
           actorId: adminSession.user.id,
           targetId: "email",
@@ -267,16 +254,30 @@ export async function adminSettingsRoute(app: FastifyInstance) {
             recipient: recipientEmail,
             provider: config.provider,
             status: "failed",
-            error: errorMessage,
+            // The record is kept, so a refusal goes in without the mail server's own words.
+            error: mailFailureReason(smtpFailure(err), config),
           },
           request,
         });
 
         return reply.status(500).send({
           error: "Failed to send test email",
-          details: errorMessage,
+          details: mailFailureReason(err, config),
         });
       }
+
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        targetId: "email",
+        action: "setting.test_email.send",
+        details: { recipient: recipientEmail, provider: config.provider, status: "sent" },
+        request,
+      });
+
+      return {
+        ok: true,
+        message: `Test email sent to ${recipientEmail} via ${config.provider}`,
+      };
     },
     { preHandler: [emailTestLimit.preHandler()] },
   );

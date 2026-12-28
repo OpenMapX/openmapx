@@ -524,6 +524,7 @@ export function MeasurementLayer() {
       const target = e.target as HTMLElement;
       if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
         return;
+      if (e.defaultPrevented) return;
 
       const state = useMeasurementStore.getState();
       const isMod = e.metaKey || e.ctrlKey;

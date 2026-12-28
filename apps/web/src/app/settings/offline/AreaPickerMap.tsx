@@ -1,7 +1,7 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import type { AreaGeometry } from "@openmapx/core";
+import { type AreaGeometry, readLastMapView, useMapStore } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { MapCredits } from "@/components/map/MapCredits";
@@ -14,6 +14,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { baseMapVectorCredits } from "@/lib/map";
 import type { OfflinePackageBbox } from "@/lib/offlineAreas";
 import { fitPackageBbox } from "./fitPackageBbox";
+import { pickerStart } from "./pickedArea";
 
 const BOUNDARY_SOURCE = "picker-boundary-source";
 const BOUNDARY_FILL = "picker-boundary-fill";
@@ -22,9 +23,9 @@ const BOUNDARY_LINE = "picker-boundary-line";
 const BOUNDARY_COLOR = "#A52714";
 
 interface Props {
-  initialCenter: [number, number];
-  initialZoom: number;
-  onChange: (bbox: OfflinePackageBbox, zoom: number) => void;
+  /** What the server's map covers. */
+  coverage?: OfflinePackageBbox;
+  onChange: (bbox: OfflinePackageBbox) => void;
   /** When set/changed, the map animates to fit this bbox (e.g. a searched admin area). */
   fitBbox?: OfflinePackageBbox | null;
   /** Admin-boundary outline to highlight inside the picker (drawn in muted red). */
@@ -72,7 +73,7 @@ const FIT_OPTIONS = { padding: 24, duration: 600 };
  * search result frame the map automatically, and `boundary` highlights the
  * selected admin area's outline so it's clear what's being captured.
  */
-export function AreaPickerMap({ initialCenter, initialZoom, onChange, fitBbox, boundary }: Props) {
+export function AreaPickerMap({ coverage, onChange, fitBbox, boundary }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [boundaryBridge] = useState(createGeoJsonSourceDataBridge);
   // The parent updates its bbox state from this callback. Keep the callback
@@ -85,16 +86,17 @@ export function AreaPickerMap({ initialCenter, initialZoom, onChange, fitBbox, b
   fitBboxRef.current = fitBbox;
   const env = useEnv();
   const loadStyle = useStandaloneBasemapStyle();
+  // Read at construction only: recreating the map when it changes would lose
+  // the user's pan/zoom mid-selection.
+  const coverageRef = useRef(coverage);
+  coverageRef.current = coverage;
 
-  // initialCenter / initialZoom are captured at construction only: recreating
-  // the map on every prop change would lose the user's pan/zoom mid-selection.
   const mapRef = useStandaloneMap(
     containerRef,
     () => ({
       loadStyle,
       options: {
-        center: initialCenter,
-        zoom: initialZoom,
+        ...pickerStart(readLastMapView() ?? useMapStore.getState(), coverageRef.current),
         // Keep the picker north-up: a rotated/pitched viewport makes the
         // downloaded bounding box (always axis-aligned) confusing to reason about.
         dragRotate: false,
@@ -110,10 +112,12 @@ export function AreaPickerMap({ initialCenter, initialZoom, onChange, fitBbox, b
 
         const emit = () => {
           const b = map.getBounds();
-          onChangeRef.current(
-            { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() },
-            map.getZoom(),
-          );
+          onChangeRef.current({
+            west: b.getWest(),
+            south: b.getSouth(),
+            east: b.getEast(),
+            north: b.getNorth(),
+          });
         };
         const unsubscribeStyle = subscribeStyleLoaded(map, () => {
           addBoundaryLayers(map);

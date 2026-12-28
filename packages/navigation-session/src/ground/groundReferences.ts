@@ -30,7 +30,7 @@ export function coveredMeters({ signalSpans }: GuidedRoute): number {
 export function referenceRequestEffects(session: MobileNavigationSession): SessionEffect[] {
   if (session.kind !== "ground") return [];
   const { startPackage } = session.payload;
-  if (startPackage.signalsAlong !== undefined) return [];
+  if (startPackage.signalsAlong !== undefined || startPackage.followsTrack) return [];
   return [{ kind: "request-references", routeId: startPackage.routeId }];
 }
 

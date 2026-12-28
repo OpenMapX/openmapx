@@ -6,7 +6,7 @@ import type { TideProvider, TidesPayload, TidesResponse } from "../types/tides";
  * Knowledge integrations that publish a `/tides?lat=&lng=` endpoint returning
  * a `TidesResponse` (or HTTP 204 for "no station in range"). Probed in this
  * order on the client — the first to return data wins, then the lookup short-
- * circuits. National prediction networks first, then EMODnet/IOC observations
+ * circuits. National prediction networks first, then IOC observations
  * for global coastal coverage.
  */
 const TIDE_PROVIDERS: ReadonlyArray<{ endpoint: string; provider: TideProvider }> = [

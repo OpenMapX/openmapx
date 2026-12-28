@@ -10,6 +10,7 @@ import {
   ordinaryDataExecutionInputSchema,
 } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
+import { dataJobMessage, dataRefusalMessage } from "@openmapx/core/diagnostics";
 import {
   canonicalJson,
   createControlRootOperationKey,
@@ -31,7 +32,6 @@ import {
   staleUpdate,
   UpdateConflict,
 } from "./admin-update-plan";
-import { dataJobMessage } from "./data-job-failure";
 import { dataManagerOptions } from "./data-manager-options";
 import type { JobContext } from "./job-runner";
 
@@ -320,12 +320,15 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       ) {
         children.pop();
         await save();
-        const reason = ("message" in response.data && response.data.message) || response.data.error;
+        const reason = dataRefusalMessage(
+          ("message" in response.data && response.data.message) || response.data.error,
+          "code" in response.data ? response.data.code : undefined,
+        );
         const id =
           "jobId" in response.data
             ? dataExecutionStatusSchema.shape.id.safeParse(response.data.jobId).data
             : undefined;
-        const message = `Data Manager refused ${input.kind} (HTTP ${response.status})${id ? ` (${id})` : ""}: ${dataJobMessage(reason)}`;
+        const message = `Data Manager refused ${input.kind} (HTTP ${response.status})${id ? ` (${id})` : ""}: ${reason}`;
         await ctx.log(message, "stderr");
         throw new AdminJobFailure(message, {});
       }

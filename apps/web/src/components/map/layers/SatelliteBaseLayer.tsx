@@ -8,6 +8,7 @@ import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { MAPTILER_ATTRIBUTION } from "@/lib/baseMapAttributions";
 import { layerAvailable } from "@/lib/layerAvailable";
 import { useOfflinePackageActive } from "@/lib/offlineAreas";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { RasterBaseLayer } from "./RasterBaseLayer";
 
 export function SatelliteBaseLayer() {
@@ -15,6 +16,7 @@ export function SatelliteBaseLayer() {
   const { imagery, apiUrl } = env;
   const active = useLayerStore((s) => s.activeLayer);
   const offline = useOfflinePackageActive();
+  const { online } = useNetworkStatus();
   const denied = !layerAvailable(env, active) || (offline && active !== "default");
   const [notice, setNotice] = useState(false);
   const t = useTranslations("layers");
@@ -46,13 +48,21 @@ export function SatelliteBaseLayer() {
       />
     );
   }, [imagery, apiUrl, offline]);
+  // The notice about the device being offline already explains a missing map.
+  const missing =
+    offline || active !== "default"
+      ? null
+      : env.basemapUnavailable === "unconfigured"
+        ? "setupMap"
+        : env.basemapUnavailable && online
+          ? "serverUnreachable"
+          : null;
   const message = notice
     ? "baseUnavailable"
-    : !offline && env.basemapUnavailable && active === "default"
-      ? "setupMap"
-      : active === "satellite" && imagery?.available && zoom > imagery.maxZoom
+    : (missing ??
+      (active === "satellite" && imagery?.available && zoom > imagery.maxZoom
         ? "imageryOverzoom"
-        : null;
+        : null));
   return (
     <>
       {layer}

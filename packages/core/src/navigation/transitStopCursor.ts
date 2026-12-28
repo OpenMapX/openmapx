@@ -101,12 +101,11 @@ export function advanceTransitStopCursor(
       tracking: candidate,
     };
   }
-  const projected = orderedAlong(stops, leg);
   let next = current;
   // At most three occurrences per fix; the destination stays the next stop until explicit alighting.
   while (
     next < Math.min(current + 3, stops.length - 1) &&
-    snap.alongMeters > (projected[next] ?? Number.POSITIVE_INFINITY) + 25
+    snap.alongMeters > (orderedAlong(stops, leg)[next] ?? Number.POSITIVE_INFINITY) + 25
   )
     next++;
   return {

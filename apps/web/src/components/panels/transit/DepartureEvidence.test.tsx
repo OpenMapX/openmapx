@@ -9,6 +9,8 @@ import { PlaceDeparturesView } from "./PlaceDeparturesView";
 import { PlaceTransitSection } from "./PlaceTransitSection";
 import { StopBoardView } from "./StopBoardView";
 
+const board = { tab: "departures", onTab: () => {}, onBack: () => {} } as const;
+
 const state = vi.hoisted(() => ({
   routesAvailable: true,
   routesLoading: false,
@@ -108,9 +110,9 @@ describe("departure uncertainty and identity", () => {
     const select = vi.fn();
     render(
       <StopBoardView
+        {...board}
         stopId="ms:stop-parent"
         title="Parent station"
-        onBack={() => {}}
         onDepartureClick={select}
       />,
     );
@@ -135,12 +137,7 @@ describe("departure uncertainty and identity", () => {
       state.query.isError = status === "failed";
       state.query.freshness.isPartial = status === "partial";
       render(
-        <StopBoardView
-          stopId="ms:stop"
-          title="Station"
-          onBack={() => {}}
-          onDepartureClick={() => {}}
-        />,
+        <StopBoardView {...board} stopId="ms:stop" title="Station" onDepartureClick={() => {}} />,
       );
       expect(screen.getByRole("status")).toHaveTextContent(
         status === "failed" ? "refreshFailed" : "partial",
@@ -161,7 +158,7 @@ it.each(["linked board", "place preview", "boarding board"])(
     state.query.isError = true;
     const component =
       view === "linked board" ? (
-        <PlaceDeparturesView place={place} onBack={() => {}} onDepartureClick={() => {}} />
+        <PlaceDeparturesView {...board} place={place} onDepartureClick={() => {}} />
       ) : view === "place preview" ? (
         <PlaceTransitSection place={place} onOpenDepartures={() => {}} />
       ) : (
@@ -177,7 +174,7 @@ it.each(["linked board", "place preview", "boarding board"])(
     state.query.isError = false;
     rerender(
       component.type === PlaceDeparturesView ? (
-        <PlaceDeparturesView place={place} onBack={() => {}} onDepartureClick={() => {}} />
+        <PlaceDeparturesView {...board} place={place} onDepartureClick={() => {}} />
       ) : component.type === PlaceTransitSection ? (
         <PlaceTransitSection place={place} onOpenDepartures={() => {}} />
       ) : (

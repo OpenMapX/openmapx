@@ -1,5 +1,6 @@
 import type { AutocompleteResult, LngLat } from "@openmapx/core";
 import {
+  sharesPrefix,
   useAutocomplete,
   useDebounce,
   useDirectionsStore,
@@ -7,10 +8,13 @@ import {
   waypointPlace,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useWaypointDrafts } from "@/components/panels/directions/useWaypointDrafts";
 import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
+import { STOP_SUGGESTIONS_ID } from "@/components/panels/directions/WaypointSuggestions";
+import { suggestionListboxId, suggestionOptionId } from "@/components/search/AutocompleteDropdown";
+import { useSuggestionKeyboard } from "@/components/search/searchBarHooks";
 import { searchTextOf, useTypedPoint } from "@/components/search/useTypedPoint";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
@@ -36,6 +40,10 @@ export function useWaypointFields() {
   const userLocation = useMapStore((s) => s.userLocation);
   const mapContext = useMapOptional();
   const [focusedField, setFocusedField] = useState<number | null>(null);
+  // A choice or Escape closes the suggestions while the field keeps the focus.
+  const [listClosed, setListClosed] = useState(false);
+  // Enter was pressed and waits for the suggestions for the typed text.
+  const [entered, setEntered] = useState(false);
   const [scheduleEditIndex, setScheduleEditIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -84,7 +92,8 @@ export function useWaypointFields() {
   }, [isOpen, myLocationLabel, setWaypoint, requestFix, hasDraft]);
 
   // Autocomplete for the currently focused waypoint input
-  const activeQuery = focusedField !== null ? (inputValues[focusedField] ?? "") : "";
+  const suggesting = focusedField !== null && !listClosed;
+  const activeQuery = suggesting ? (inputValues[focusedField] ?? "") : "";
   const debouncedActiveQuery = useDebounce(activeQuery, 300);
   // Rank suggestions near the visible map. A cheap ref read each render; the
   // hook rounds the point, so small pans keep the same query key.
@@ -100,15 +109,22 @@ export function useWaypointFields() {
   const typedPoint = useTypedPoint({
     text: activeQuery.trim(),
     locale,
-    enabled: focusedField !== null,
+    enabled: suggesting,
     mapCenter: suggestionBias?.proximity ?? null,
   });
-  const { data: found = [] } = useAutocomplete(
-    focusedField === null || typedPoint.isPoint ? "" : debouncedActiveQuery,
-    locale,
-    suggestionBias,
-  );
+  // The delayed text can still be that of the field left just now, or of text since emptied.
+  const searched =
+    !typedPoint.isPoint && activeQuery.trim() && sharesPrefix(debouncedActiveQuery, activeQuery)
+      ? debouncedActiveQuery.trim()
+      : "";
+  const search = useAutocomplete(searched, locale, suggestionBias);
+  const found = searched ? (search.data ?? []) : [];
   const suggestions = typedPoint.isPoint ? (typedPoint.row ? [typedPoint.row] : []) : found;
+  const showSuggestions = suggesting && suggestions.length > 0;
+  /** Whether the suggestions are those for the text as typed. */
+  const settled = typedPoint.isPoint
+    ? typedPoint.ready
+    : debouncedActiveQuery === activeQuery && !search.isFetching && !search.isPlaceholderData;
 
   const fillMyLocation = useCallback(() => {
     if (!userLocation) return;
@@ -120,6 +136,7 @@ export function useWaypointFields() {
   // The dropdown must outlive the blur long enough for a click on a suggestion,
   // but a pending blur belongs to the field that fired it, not the next one.
   const onBlur = useCallback(() => {
+    setEntered(false);
     blurTimer.schedule(() => {
       setFocusedField(null);
     }, 150);
@@ -131,6 +148,7 @@ export function useWaypointFields() {
     (index: number) => {
       blurTimer.cancel();
       setFocusedField(index);
+      setListClosed(false);
     },
     [blurTimer],
   );
@@ -139,6 +157,8 @@ export function useWaypointFields() {
     (index: number, value: string) => {
       const waypoint = waypoints[index];
       if (!waypoint) return;
+      setListClosed(false);
+      setEntered(false);
       const withheld = withheldFix.current;
       if (value.trim() === "" && withheld?.originId === waypoint.id && waypoint.coords === null) {
         withheldFix.current = null;
@@ -162,8 +182,50 @@ export function useWaypointFields() {
     const waypoint = waypoints[focusedField];
     if (waypoint) clearDraft(waypoint.id);
     setWaypoint(focusedField, coordinates, label, waypointPlace(result));
-    blurTimer.cancel();
-    setFocusedField(null);
+    setListClosed(true);
+  };
+
+  const keyboard = useSuggestionKeyboard({
+    rows: suggestions,
+    open: showSuggestions,
+    canReopen: focusedField !== null && Boolean(inputValues[focusedField]?.trim()),
+    isComposing: () => false,
+    onEscape: () => {
+      setListClosed(true);
+      setEntered(false);
+    },
+    onReopen: () => setListClosed(false),
+    onChoose: selectSuggestion,
+    onEnter: () => setEntered(true),
+  });
+
+  // Enter alone takes the first suggestion, as the phone's stop search does,
+  // but only for typed text: a chosen stop stays as it is.
+  const chooseFirst = useEffectEvent(() => {
+    const waypoint = focusedField === null ? undefined : waypoints[focusedField];
+    if (waypoint && hasDraft(waypoint.id) && suggestions[0]) selectSuggestion(suggestions[0]);
+  });
+  useEffect(() => {
+    if (!entered || !settled) return;
+    setEntered(false);
+    chooseFirst();
+  }, [entered, settled]);
+
+  /** What makes a field a combobox with the suggestions as its list. */
+  const inputProps = (index: number) => {
+    const open = showSuggestions && index === focusedField;
+    return {
+      role: "combobox",
+      autoComplete: "off",
+      "aria-autocomplete": "list",
+      "aria-expanded": open,
+      "aria-controls": open ? suggestionListboxId(STOP_SUGGESTIONS_ID) : undefined,
+      "aria-activedescendant":
+        open && keyboard.highlightedIndex >= 0
+          ? suggestionOptionId(STOP_SUGGESTIONS_ID, keyboard.highlightedIndex)
+          : undefined,
+      onKeyDown: keyboard.handleKeyDown,
+    } as const;
   };
 
   const onRemove = useCallback(
@@ -197,8 +259,14 @@ export function useWaypointFields() {
   return {
     listRef,
     inputValues,
-    onInputChange,
-    onFocus,
+    onInputChange: (index: number, value: string) => {
+      keyboard.highlightRow(null);
+      onInputChange(index, value);
+    },
+    onFocus: (index: number) => {
+      keyboard.highlightRow(null);
+      onFocus(index);
+    },
     onBlur,
     onRemove,
     onUseMyLocation: userLocation ? fillMyLocation : undefined,
@@ -206,7 +274,10 @@ export function useWaypointFields() {
     openStopSearch,
     suggestions,
     suggestionQuery: activeQuery,
-    showSuggestions: focusedField !== null && suggestions.length > 0,
+    showSuggestions,
+    highlightedIndex: keyboard.highlightedIndex,
+    highlightAt: keyboard.highlightAt,
+    inputProps,
     selectSuggestion,
     userLocation,
     scheduleEditIndex,

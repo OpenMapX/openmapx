@@ -124,6 +124,8 @@ const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMess
   "archive.glyph-read": "archive.glyph-chunk",
   "archive.glyph-write": "archive.ok",
   "archive.glyph-delete": "archive.ok",
+  "export.append": "export.appended",
+  "export.save": "export.saved",
   "web.hello": "native.hello",
   "voice.probe": "voice.availability",
   "session.prepare": "session.prepared",

@@ -7,6 +7,7 @@ import {
   parseMangroveGeoUri,
   REVIEW_MATCH_MAX_DISTANCE_METERS,
   REVIEW_NAMELESS_MATCH_MAX_DISTANCE_METERS,
+  ratingToStars,
   verifyMangroveReview,
 } from "@openmapx/mangrove-client";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -136,7 +137,7 @@ function toReview(subject: ReviewSubject, wire: MangroveWireReview): Review {
     }
   }
 
-  const stars = payload.rating !== undefined ? payload.rating / 20 : undefined;
+  const stars = payload.rating !== undefined ? ratingToStars(payload.rating) : undefined;
 
   const license =
     metadata.license === "CC-BY-SA-4.0"
@@ -219,19 +220,6 @@ function isWireReviewWithinSubject(wire: MangroveWireReview, subject: ReviewSubj
   return dist <= REVIEW_NAMELESS_MATCH_MAX_DISTANCE_METERS;
 }
 
-function mergeMetadata(
-  original: Review["metadata"],
-  update: Review["metadata"],
-): Review["metadata"] {
-  const merged: Review["metadata"] = { ...(original ?? {}) };
-  for (const [key, value] of Object.entries(update ?? {})) {
-    if (value !== undefined) {
-      (merged as Record<string, unknown>)[key] = value;
-    }
-  }
-  return merged;
-}
-
 function normalizeReviewAuthorNickname(nickname: string | undefined): string | undefined {
   const normalized = nickname?.normalize("NFKC").trim().toLowerCase();
   return normalized ? normalized : undefined;
@@ -277,18 +265,24 @@ function collapseDuplicateEffectiveReviews(reviews: Review[]): Review[] {
  * Collapse a Mangrove review chain (originals + action records) to one effective
  * record per original-id. Per Mangrove spec:
  *  - `edit` replaces the original's displayable fields (rating, opinion, images, …).
+ *    It is the complete new version, so a field it leaves out was removed.
  *  - `delete` removes the target from display entirely.
  *  - edit/delete MUST be signed by the same verified keypair as the original.
  *
  * Mangrove's geo-sub response with `latest_edits_only` (default true) returns
  * the latest edit record instead of the original. We fetch original records
- * as a companion read when actions are present so partial edits can preserve
- * original fields such as images. If that companion read fails, an edit whose
- * `original_sub` matched the place is still shown as a best-effort effective
- * review under the original review id.
+ * as a companion read when actions are present, to check who signed them and to
+ * keep the facts an author cannot remove: the author, the OSM id and the stated
+ * license. If that companion read fails, an edit whose `original_sub` matched
+ * the place is still shown as a best-effort effective review under the original
+ * review id.
  */
 function applyMutations(reviews: Review[]): Review[] {
   const effective = new Map<string, Review>();
+  // Final whatever the order, so that no edit brings a deleted review back.
+  const deleted = new Set(
+    reviews.filter((r) => r.action === "delete").map((r) => `${r.targetId}\n${r.author.kid}`),
+  );
 
   for (const r of reviews) {
     if (!r.action) effective.set(r.id, r);
@@ -296,7 +290,7 @@ function applyMutations(reviews: Review[]): Review[] {
 
   const mutations = reviews
     .filter((r) => r.action && r.targetId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    .sort((a, b) => (isNewerReview(a, b) ? 1 : -1));
 
   for (const m of mutations) {
     if (!m.targetId) continue;
@@ -314,23 +308,25 @@ function applyMutations(reviews: Review[]): Review[] {
     }
     if (original.author.kid !== m.author.kid) continue;
 
-    if (m.action === "delete") {
-      effective.delete(m.targetId);
-    } else if (m.action === "edit") {
+    if (m.action === "edit") {
       effective.set(m.targetId, {
         ...original,
-        rating: m.rating ?? original.rating,
-        stars: m.stars ?? original.stars,
-        opinion: m.opinion ?? original.opinion,
-        images: m.images ?? original.images,
+        rating: m.rating,
+        stars: m.stars,
+        opinion: m.opinion,
+        images: m.images,
         createdAt: m.createdAt,
-        metadata: mergeMetadata(original.metadata, m.metadata),
+        metadata: {
+          ...m.metadata,
+          osmId: original.metadata?.osmId ?? m.metadata?.osmId,
+          license: m.metadata?.license ?? original.metadata?.license,
+        },
       });
     }
     // "report_abuse" and "equivalence" don't change display here.
   }
 
-  return Array.from(effective.values());
+  return Array.from(effective.values()).filter((r) => !deleted.has(`${r.id}\n${r.author.kid}`));
 }
 
 /**
@@ -346,6 +342,7 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
   let opinionCount = 0;
   let positiveCount = 0;
   let ratingSum = 0;
+  let starsSum = 0;
   let ratingCount = 0;
 
   for (const r of reviews) {
@@ -353,11 +350,11 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
     if (typeof r.rating === "number") {
       ratingCount += 1;
       ratingSum += r.rating;
+      starsSum += ratingToStars(r.rating);
       if (r.rating >= 50) positiveCount += 1;
     }
   }
 
-  const quality = ratingCount > 0 ? ratingSum / ratingCount : 0;
   return {
     count: reviews.length,
     ratedCount: ratingCount,
@@ -366,8 +363,8 @@ function aggregateFromReviews(reviews: Review[]): ReviewAggregate {
     // Confirmation count needs maresi-subject join we don't fetch here; the
     // UI doesn't surface it for individual places, so 0 is acceptable.
     confirmedCount: 0,
-    quality,
-    stars: quality / 20,
+    quality: ratingCount > 0 ? ratingSum / ratingCount : 0,
+    stars: ratingCount > 0 ? starsSum / ratingCount : 0,
   };
 }
 
@@ -404,9 +401,17 @@ async function readEffectiveReviews(
     return true;
   });
   const verified = await verifyWireReviews(reviews);
-  const mapped = verified
-    .filter((r) => isWireReviewWithinSubject(r, subject))
-    .map((r) => toReview(subject, r));
+  const records = new Map(verified.map((r) => [MARESI_PREFIX + r.signature, r]));
+  // An edit or delete belongs to the place of its original, whose OSM id it may
+  // leave out or change. It speaks for itself only where that says nothing.
+  const belongs = (r: MangroveWireReview): boolean => {
+    const original = records.get(r.payload.sub ?? "");
+    if (!original) return isWireReviewWithinSubject(r, subject);
+    if (original.kid !== r.kid) return false;
+    if (belongs(original)) return true;
+    return !original.payload.metadata?.osm_id && isWireReviewWithinSubject(r, subject);
+  };
+  const mapped = verified.filter(belongs).map((r) => toReview(subject, r));
   return collapseDuplicateEffectiveReviews(applyMutations(mapped));
 }
 

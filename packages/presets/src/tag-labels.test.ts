@@ -34,8 +34,11 @@ describe("getExactTagLabel", () => {
     [{ amenity: "parking", parking: "underground" }, "Tiefgarage"],
     [{ amenity: "place_of_worship", religion: "muslim" }, "Moschee"],
     [{ amenity: "place_of_worship", religion: "hindu" }, "Hindutempel"],
+    [{ amenity: "recycling", recycling_type: "centre" }, "Wertstoffhof"],
+    [{ amenity: "recycling", recycling_type: "container" }, "Recyclingcontainer"],
     // Nothing more exact is known, or it would be wrong.
     [{ leisure: "pitch" }, "Sportplatz"],
+    [{ amenity: "recycling" }, "Recycling"],
     [{ leisure: "pitch", sport: "soccer;basketball" }, "Sportplatz"],
     [{ amenity: "restaurant", sport: "swimming" }, "Restaurant"],
     [{ amenity: "place_of_worship", religion: "bahai" }, "Andachtsstätte"],
@@ -67,6 +70,7 @@ describe("getCategoryLabel", () => {
   it("takes the main tag of our own categories", () => {
     expect(getCategoryLabel("supermarkets", undefined, "de")).toBe("Supermarkt");
     expect(getCategoryLabel("mosques", undefined, "en")).toBe("Mosque");
+    expect(getCategoryLabel("recycling", undefined, "de")).toBe("Wertstoffhof");
     expect(getCategoryLabel("restaurants", { brand: "Acme" }, "de")).toBe("Restaurant");
   });
 

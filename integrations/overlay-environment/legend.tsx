@@ -35,7 +35,7 @@ const GRADIENTS: Record<EnvironmentSensorType, GradientDef> = {
   },
   uv: {
     colors: ["#66BB6A", "#FDD835", "#FF9800", "#E53935", "#7B1FA2"],
-    labels: ["0", "3", "6", "8", "11+"],
+    labels: ["0", "250", "500", "1000", "2000+ µW/cm²"],
   },
   noise: {
     colors: ["#66BB6A", "#FDD835", "#FF9800", "#E53935"],

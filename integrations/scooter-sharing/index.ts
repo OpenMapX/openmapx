@@ -3,7 +3,6 @@ import { createBuiltInSharingRuntime } from "@openmapx/integration-data-source/s
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { createDeNwMobidromScooterClient } from "./providers/de-nw-mobidrom-scooter-client.js";
-import { searchFelyx } from "./providers/felyx-client.js";
 import { createScooterSharingProvider } from "./providers/provider.js";
 
 export function setup(ctx: HostIntegrationContext): void {
@@ -19,7 +18,6 @@ export function setup(ctx: HostIntegrationContext): void {
       transport: runtime.transport,
       contributors: resolveContributors(["de-nw-mobidrom-scooter"]),
     }),
-    searchFelyx,
   });
   ctx.registerMobilityDataSource(scooterSharingProvider);
   registerPlaceResolver(

@@ -78,11 +78,8 @@ export type {
   HikingTrailDetail,
   HikingTrailSummary,
   MountainShelter,
-  SacGrade,
-  SacScale,
   ShelterFeatureCollection,
 } from "./hiking";
-export { SAC_GRADES } from "./hiking";
 export type {
   HotelConfig,
   HotelOffer,

@@ -3,7 +3,7 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { create } from "zustand";
 import type { IncidentAlert } from "../navigation/incidentProjection";
 import type { TransitLegCapture } from "../navigation/mobileProtocol";
-import type { ActiveRouteAlert } from "../navigation/nativeSnapshot";
+import type { ActiveRouteAlert, MeasuredSpeed } from "../navigation/nativeSnapshot";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
 import type { RouteTiming } from "../navigation/routeTiming";
 import type { SharedLink } from "../navigation/sharedLink";
@@ -91,6 +91,8 @@ interface TripPosition {
    */
   coasting: boolean;
   currentSpeedLimit: number | null;
+  /** The speed the receiver reported last. It says nothing about now once it is old. */
+  measuredSpeed: MeasuredSpeed | null;
   /** The approach alert to show now. */
   activeAlert: ActiveRouteAlert | null;
   transitProgress: TransitProgress | null;
@@ -113,6 +115,8 @@ interface TripDescription {
   /** Frozen user inputs. The last stop is the destination even on another leg. */
   journey: JourneyIntent | null;
   parkingLeg: boolean;
+  /** The route is a track from the user's own file, which stays as it is. */
+  followsTrack: boolean;
   mode: TravelMode;
   route: Route | null;
   /** How many stops the route still visits, the destination included. */
@@ -233,6 +237,7 @@ const NO_TRIP: TripState = {
   kind: "ground",
   journey: null,
   parkingLeg: false,
+  followsTrack: false,
   mode: "driving",
   route: null,
   stopCount: 1,
@@ -256,6 +261,7 @@ const NO_TRIP: TripState = {
   weakGps: false,
   coasting: false,
   currentSpeedLimit: null,
+  measuredSpeed: null,
   activeAlert: null,
   transitProgress: null,
   connectivity: "online",

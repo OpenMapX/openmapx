@@ -49,7 +49,7 @@ import type { StorageDialog as StorageDialogComponent } from "@/components/setti
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { shareCurrentUrl } from "@/lib/deepLink";
-import { IMPORT_ACCEPT, importGeoFromFile } from "@/lib/importGeoFile";
+import { IMPORT_ACCEPT, type ImportFailure, importGeoFromFile } from "@/lib/importGeoFile";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useFinePointer } from "@/lib/useFinePointer";
 import { useOpenedOnce } from "@/lib/useOpenedOnce";
@@ -111,7 +111,7 @@ export function HamburgerMenu() {
   const [authOpen, setAuthOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
   const [iosHintOpen, setIosHintOpen] = useState(false);
-  const [importFailed, setImportFailed] = useState(false);
+  const [importFailure, setImportFailure] = useState<ImportFailure | null>(null);
   const settingsLoaded = useOpenedOnce(settingsOpen);
   const storageLoaded = useOpenedOnce(storageOpen);
   // An offline session must still be able to open these (sw.ts precaches no chunks).
@@ -124,9 +124,10 @@ export function HamburgerMenu() {
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-importing the same file later
     if (!file) return;
-    const ok = await importGeoFromFile(file);
-    if (ok) close();
-    else setImportFailed(true);
+    setImportFailure(null);
+    const failure = await importGeoFromFile(file);
+    setImportFailure(failure);
+    if (!failure) close();
   };
 
   const handleSaved = () => {
@@ -332,10 +333,10 @@ export function HamburgerMenu() {
         message={shareMessage}
       />
       <BottomNotice
-        open={importFailed}
-        autoHideDuration={3500}
-        onClose={() => setImportFailed(false)}
-        message={t("importFailed")}
+        open={importFailure !== null}
+        autoHideDuration={6000}
+        onClose={() => setImportFailure(null)}
+        message={importFailure && t(importFailure)}
       />
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       {settingsLoaded && (

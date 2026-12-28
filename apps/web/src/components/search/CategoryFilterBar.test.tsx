@@ -8,6 +8,7 @@ const localeRef = vi.hoisted(() => ({ current: "mock" }));
 const resultsRef = vi.hoisted(() => ({
   current: [] as CategoryPlace[],
   dominantCategory: null as string | null,
+  device: undefined as "ready" | undefined,
 }));
 vi.mock("@mui/material/useMediaQuery", () => ({ default: () => isMobileRef.current }));
 vi.mock("next-intl", async () => {
@@ -39,11 +40,11 @@ vi.mock("next-intl", async () => {
     },
   });
 });
-vi.mock("@openmapx/core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@openmapx/core")>()),
-  useExploreResults: () => ({
+vi.mock("@/lib/useExploreResultsAnywhere", () => ({
+  useExploreResultsAnywhere: () => ({
     rawResults: resultsRef.current,
     dominantCategory: resultsRef.dominantCategory,
+    device: resultsRef.device,
   }),
 }));
 
@@ -175,6 +176,13 @@ describe("CategoryFilterBar facet discovery", () => {
     await user.click(screen.getByText("common.done"));
     await user.click(screen.getByRole("button", { name: /category.brand.*Q8/i }));
     expect(useCategoryFacetStore.getState().selections.brand).toBeUndefined();
+  });
+
+  it("offers no filters for results of the downloaded maps, which could not answer them", () => {
+    resultsRef.device = "ready";
+    renderBar();
+    resultsRef.device = undefined;
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("opens cuisine directly and removes a selected cuisine from the row", async () => {

@@ -37,6 +37,8 @@ If a pre-existing Dawarich account has the same email, Dawarich requires its exp
 
 A calendar date is interpreted in the time zone reported by Dawarich. OpenMapX computes that local day's exact UTC interval, including 23- and 25-hour daylight saving transitions, and requests only that interval. Dates and timeline payloads are not placed in shared or persistent caches.
 
+A visit or journey that crosses midnight appears on each day it touches, with only the time that falls on that day and the date on which it began or ends. The distance of a journey on a later day comes from Dawarich. Dawarich gives none for the day a journey begins, so OpenMapX splits the distance in proportion to the time. Its ascent and descent are left out because Dawarich gives them only for the whole journey.
+
 The timeline summary and entries are required. Track geometry is optional and fetched under bounded page and feature limits. If later track pages fail or the limit is reached, OpenMapX keeps already validated geometry, marks the result as partial, and shows a warning. It never invents missing geometry. An invalid core timeline response fails the whole day.
 
 Privacy zones set in Dawarich 1.18 or later apply here as they do on Dawarich's own map. A visit inside a zone has no marker and a track stops at its edge. The list still shows those visits and journeys. After changing a zone, close the timeline and open it again. Closing it discards the days OpenMapX has read, so they are read again with the new zone.

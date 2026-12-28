@@ -5,12 +5,15 @@ import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import Link from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { PrivacyAdminDetail } from "@openmapx/core/api-contracts";
+import { shortRequestId } from "@openmapx/core/privacy";
+import NextLink from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -120,7 +123,7 @@ export function PrivacyCaseView({
       <Stack sx={{ gap: 2 }}>
         <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: "wrap", alignItems: "center" }}>
           <Typography component="h2" variant="subtitle1">
-            {t("case", { id: detail.request.id.slice(0, 8) })}
+            {t("case", { id: shortRequestId(request.id) })}
           </Typography>
           <Typography variant="body2">{t("requestState", { state: request.status })}</Typography>
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -136,6 +139,16 @@ export function PrivacyCaseView({
           })}{" "}
           ({request.timeZone})
         </Typography>
+        {request.userId && (
+          <Link
+            component={NextLink}
+            href={`/admin/users/${encodeURIComponent(request.userId)}`}
+            variant="body2"
+            sx={{ alignSelf: "start" }}
+          >
+            {t("account", { id: request.userId })}
+          </Link>
+        )}
         {next && (
           <Button
             size="small"

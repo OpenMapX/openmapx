@@ -63,10 +63,11 @@ prepare_generation() {
   mkdir -p "$root"
   # Keep the trap path in process scope: Bash 3 unwinds locals before EXIT.
   stage=$(mktemp -d "$root/.staging-XXXXXX")
-  transfer_pid=
-  trap '[[ -z "$transfer_pid" ]] || kill "$transfer_pid" 2>/dev/null; rm -rf "$stage"' EXIT
-  trap 'exit 143' TERM
-  trap 'exit 130' INT
+  # A signal can arrive before a transfer has its pid recorded, and a second one
+  # during the cleanup. Neither may leave the transfer or the stage behind.
+  trap 'for job in $(jobs -p); do kill "$job" 2>/dev/null || true; done; rm -rf "$stage"' EXIT
+  trap 'trap "" TERM INT; exit 143' TERM
+  trap 'trap "" TERM INT; exit 130' INT
   bounds=planet
   if [[ "$region" != planet ]]; then
     fetch_file "$(region_poly_url "$region")" "$stage/region.poly" 10000000

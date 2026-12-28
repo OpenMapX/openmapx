@@ -4,6 +4,7 @@ import type {
   PersonalTimelineVisitV1,
 } from "@openmapx/core";
 import type { DawarichTimelineDay, DawarichTrackFeatureCollection } from "./contracts";
+import { computeDawarichDayRange } from "./day-range";
 import { DAWARICH_LIMITS } from "./limits";
 
 export interface NormalizeDawarichDayInput {
@@ -20,20 +21,37 @@ function toIsoString(value: string): string {
   return new Date(value).toISOString();
 }
 
+// Dawarich numbers visits and tracks separately, so the same number can be one of each.
+const visitId = (id: string | number) => `visit-${id}`;
+const journeyId = (trackId: string | number) => `journey-${trackId}`;
+
+/** How much of an entry lies in the day. It goes by time, as in Dawarich. */
+function dayShare(
+  entry: DawarichTimelineDay["entries"][number],
+  day: { start: number; end: number },
+): number {
+  const start = Date.parse(entry.started_at);
+  const end = Date.parse(entry.ended_at);
+  if (end <= start) return 1;
+  return Math.max(0, Math.min(end, day.end) - Math.max(start, day.start)) / (end - start);
+}
+
 function normalizeVisit(
   visit: Extract<DawarichTimelineDay["entries"][number], { type: "visit" }>,
+  share: number,
 ): PersonalTimelineVisitV1 {
   // In Dawarich's own order. A hidden place stays hidden instead of falling back to its area.
   const { lat, lng } = visit.place ?? visit.area ?? visit.center ?? { lat: null, lng: null };
   const location = lat === null || lng === null ? null : { longitude: lng, latitude: lat };
   return {
     type: "visit",
-    id: String(visit.visit_id),
+    id: visitId(visit.visit_id),
     name: visit.name,
     status: visit.status,
     startedAt: toIsoString(visit.started_at),
     endedAt: toIsoString(visit.ended_at),
     durationMinutes: visit.duration,
+    ...(share < 1 ? { dayDurationMinutes: Math.round(visit.duration * share) } : {}),
     ...(visit.point_count == null ? {} : { pointCount: visit.point_count }),
     ...(visit.place_id == null ? {} : { placeId: String(visit.place_id) }),
     tags: visit.tags.map((tag) => tag.name),
@@ -41,12 +59,30 @@ function normalizeVisit(
   };
 }
 
+/**
+ * Dawarich states the part of a journey for each later day, but not for the day
+ * it starts. Its own value is the exact one, as the whole journey is rounded.
+ */
+function journeyDayPart(
+  journey: Extract<DawarichTimelineDay["entries"][number], { type: "journey" }>,
+  share: number,
+): Pick<PersonalTimelineJourneyV1, "dayDurationSeconds" | "dayDistance"> {
+  const { distance, day_distance: dayDistance } = journey;
+  return {
+    dayDurationSeconds: journey.day_duration ?? Math.round(journey.duration * share),
+    ...(dayDistance != null && dayDistance >= 0
+      ? { dayDistance }
+      : distance != null && { dayDistance: Math.round(distance * share * 10) / 10 }),
+  };
+}
+
 function normalizeJourney(
   journey: Extract<DawarichTimelineDay["entries"][number], { type: "journey" }>,
+  share: number,
 ): PersonalTimelineJourneyV1 {
   return {
     type: "journey",
-    id: String(journey.track_id),
+    id: journeyId(journey.track_id),
     startedAt: toIsoString(journey.started_at),
     endedAt: toIsoString(journey.ended_at),
     durationSeconds: journey.duration,
@@ -57,11 +93,7 @@ function normalizeJourney(
     ...(journey.speed_unit == null ? {} : { speedUnit: journey.speed_unit }),
     ...(journey.elevation_gain == null ? {} : { elevationGain: journey.elevation_gain }),
     ...(journey.elevation_loss == null ? {} : { elevationLoss: journey.elevation_loss }),
-    ...(journey.continuation_of_date == null
-      ? {}
-      : { continuationOfDate: journey.continuation_of_date }),
-    ...(journey.day_distance == null ? {} : { dayDistance: journey.day_distance }),
-    ...(journey.day_duration == null ? {} : { dayDurationSeconds: journey.day_duration }),
+    ...(share < 1 ? journeyDayPart(journey, share) : {}),
   };
 }
 
@@ -114,8 +146,15 @@ function dayBounds({
 }
 
 export function normalizeDawarichDay(input: NormalizeDawarichDayInput): PersonalTimelineDayV1 {
+  const { startAt, durationSeconds } = computeDawarichDayRange(input.selectedDate, input.timeZone);
+  const start = Date.parse(startAt);
+  const day = { start, end: start + durationSeconds * 1000 };
   const entries = input.day.entries
-    .map((entry) => (entry.type === "visit" ? normalizeVisit(entry) : normalizeJourney(entry)))
+    .map((entry) =>
+      entry.type === "visit"
+        ? normalizeVisit(entry, dayShare(entry, day))
+        : normalizeJourney(entry, dayShare(entry, day)),
+    )
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const journeyTrackIds = new Set(
     entries.filter((entry) => entry.type === "journey").map((entry) => entry.id),
@@ -124,7 +163,7 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
     ? {
         type: "FeatureCollection" as const,
         features: input.tracks.features.flatMap((feature) => {
-          const id = String(feature.properties.id);
+          const id = journeyId(feature.properties.id);
           if (!journeyTrackIds.has(id)) return [];
           const { type, coordinates } = feature.geometry;
           return (type === "LineString" ? [coordinates] : coordinates).map((line) => ({

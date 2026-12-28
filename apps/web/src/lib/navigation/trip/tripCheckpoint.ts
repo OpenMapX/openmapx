@@ -3,6 +3,7 @@ import {
   isMobileSessionExpired,
   type MobileNavigationSession,
   parseMobileSession,
+  travellerPosition,
 } from "@openmapx/core/navigation";
 import { apiClient, endSharedTrip } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
@@ -106,7 +107,8 @@ export function offerOf({ ownerId, session }: SavedTrip): TripOffer {
   }
   const { journey } = payload.startPackage;
   const { distance, geometry, summary } = payload.startPackage.route as unknown as Route;
-  const position = (payload.progress as unknown as NavProgress | null)?.snapped;
+  const progress = payload.progress as unknown as NavProgress | null;
+  const position = progress ? travellerPosition(progress) : undefined;
   return {
     ...offer,
     title: arrivedAtParking ? journey?.waypoints.at(-1)?.label : summary,
@@ -186,7 +188,10 @@ function worthKeeping(session: MobileNavigationSession): boolean {
   return parkingLeg === true && journey !== undefined;
 }
 
-/** Whether the trip follows something else since, or has come to another part of the way. */
+/**
+ * Whether the trip follows something else since, or has come to another part of the
+ * way. The way to set off is said and shown at the start only, so not after a reload.
+ */
 function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession): boolean {
   // A kept trip that is behind what the people who follow it were told, or whose
   // share has ended since, could tell them nothing more.
@@ -197,6 +202,8 @@ function hasTurned(before: MobileNavigationSession, now: MobileNavigationSession
     before.payload.startPackage !== now.payload.startPackage
   )
     return true;
+  if (before.kind === "ground" && now.kind === "ground")
+    return before.payload.tickState.atStart !== now.payload.tickState.atStart;
   if (before.kind !== "transit" || now.kind !== "transit") return false;
   const [was, is] = [before.payload.tickState, now.payload.tickState];
   return (

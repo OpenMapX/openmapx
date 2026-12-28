@@ -97,13 +97,6 @@ export function useVehicles() {
   });
 }
 
-/** The flagged default, or the sole vehicle when nothing is flagged. */
-export function useDefaultVehicle(): PersonalVehicle | null {
-  const { data } = useVehicles();
-  if (!data) return null;
-  return data.find((v) => v.isDefault) ?? (data.length === 1 ? (data[0] ?? null) : null);
-}
-
 export function useParkedLocations() {
   return useQuery({
     queryKey: [GARAGE_QUERY_KEY, "parked"],
@@ -218,7 +211,18 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
   return useMutation({
     ...options,
     networkMode: "always",
-    mutationFn: async (draft: ParkedDraft) => {
+    /** The saved pin, or null when it had no place left without deleting another one. */
+    mutationFn: async ({
+      replacing,
+      ...draft
+    }: ParkedDraft & {
+      /**
+       * The only pin this one may replace, as it was when the person chose
+       * that, or null for none. A vehicle with another pin is left out then.
+       * Without it, the vehicle's pin is replaced.
+       */
+      replacing?: ParkedLocation | null;
+    }) => {
       const at = nowIso();
       const saved: ParkedLocation = {
         id: crypto.randomUUID(),
@@ -226,7 +230,20 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
         savedAt: at,
         updatedAt: at,
       };
-      writeLocalParked([...readLocalParked(), saved]);
+      // Read, decided and written in one step, so two saves cannot both find the vehicle free.
+      const parked = readLocalParked();
+      const pinOf = (vehicleId: string | null) =>
+        parked.find((record) => record.vehicleId === vehicleId) ?? null;
+      const replaced = pinOf(saved.vehicleId);
+      if (
+        replacing !== undefined &&
+        replaced &&
+        JSON.stringify(replaced) !== JSON.stringify(replacing)
+      ) {
+        if (pinOf(null)) return null;
+        saved.vehicleId = null;
+      }
+      writeLocalParked([...parked, saved]);
       return saved;
     },
     onSuccess: invalidate,
@@ -240,20 +257,37 @@ export function useUpdateParkedLocation(options: MutationHookOptions = {}) {
     networkMode: "always",
     mutationFn: async ({
       id,
+      agreed,
       ...patch
-    }: { id: string } & Partial<
-      Pick<ParkedLocation, "lat" | "lng" | "address" | "note" | "expiresAt">
+    }: {
+      id: string;
+      /** This pin and the new vehicle's own one, as they were when the person agreed to lose the latter. */
+      agreed?: ParkedLocation[];
+    } & Partial<
+      Pick<ParkedLocation, "vehicleId" | "lat" | "lng" | "address" | "note" | "expiresAt">
     >) => {
+      const parked = readLocalParked();
+      const edited = parked.find((record) => record.id === id);
+      if (!edited) throw new Error("No such parking pin");
+      const taken =
+        patch.vehicleId &&
+        parked.find((record) => record.id !== id && record.vehicleId === patch.vehicleId);
+      // Also when another tab changed one of the two since the person was asked.
+      if (taken && JSON.stringify(agreed) !== JSON.stringify([edited, taken]))
+        return { ok: false as const, asked: [edited, taken] };
       writeLocalParked(
-        readLocalParked().map((record) =>
-          record.id === id
-            ? { ...record, ...validParked({ ...record, ...patch }), updatedAt: nowIso() }
-            : record,
-        ),
+        parked
+          .filter((record) => record !== taken)
+          .map((record) =>
+            record === edited
+              ? { ...record, ...validParked({ ...record, ...patch }), updatedAt: nowIso() }
+              : record,
+          ),
       );
       return { ok: true } as const;
     },
-    onSuccess: invalidate,
+    // Also after a refused edit: the pin may be gone.
+    onSettled: invalidate,
   });
 }
 

@@ -1,4 +1,5 @@
 import type { RoutingOptions } from "@openmapx/core";
+import { RouteTooFarError } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import borderFixture from "./__fixtures__/nong-khai-vientiane-border.json";
@@ -28,8 +29,8 @@ describe("valhallaManeuverType", () => {
     [2, { type: "depart" }], // kStartRight
     [3, { type: "depart" }], // kStartLeft
     [4, { type: "arrive" }], // kDestination
-    [5, { type: "arrive" }], // kDestinationRight
-    [6, { type: "arrive" }], // kDestinationLeft
+    [5, { type: "arrive", modifier: "right" }], // kDestinationRight
+    [6, { type: "arrive", modifier: "left" }], // kDestinationLeft
     [7, { type: "turn", modifier: "straight" }], // kBecomes
     [8, { type: "turn", modifier: "straight" }], // kContinue
     [9, { type: "turn", modifier: "slight right" }], // kSlightRight
@@ -244,7 +245,7 @@ describe("valhallaSign", () => {
   });
 });
 
-describe("transformTrip motorway flag and bearings", () => {
+describe("transformTrip motorway and ferry flags and bearings", () => {
   // Minimal two-maneuver trip shaped like the live A57 approach: a motorway
   // start maneuver flagged `highway`, then an unflagged exit maneuver (the
   // serializer writes `highway` only when true and omits it on ramps).
@@ -292,6 +293,14 @@ describe("transformTrip motorway flag and bearings", () => {
     expect(step.motorway).toBeUndefined();
     expect(step.bearingBefore).toBe(283);
     expect(step.bearingAfter).toBe(300);
+  });
+
+  it("marks a crossing by ferry, also as the start of a route planned aboard", () => {
+    const [leg] = trip.legs;
+    const [start, exit] = leg?.maneuvers ?? [];
+    const aboard = { ...trip, legs: [{ ...leg, maneuvers: [{ ...start, ferry: true }, exit] }] };
+    const { steps } = transformTrip(aboard as never, "driving");
+    expect(steps.map((step) => step.ferry)).toEqual([true, undefined]);
   });
 });
 
@@ -1018,7 +1027,7 @@ describe("getRoute near a road closed to all but local access", () => {
     expect(answer).toHaveBeenCalledTimes(1);
   });
 
-  it("reads disconnected regions as no route but passes on other engine errors", async () => {
+  it("reads disconnected regions as no route but declines a trip that is too far", async () => {
     valhalla.answer = vi.fn(
       async () => new Response('{"error_code":170,"error":"disconnected"}', { status: 400 }),
     );
@@ -1027,7 +1036,7 @@ describe("getRoute near a road closed to all but local access", () => {
       async () =>
         new Response('{"error_code":154,"error":"Path distance exceeds"}', { status: 400 }),
     );
-    await expect(valhalla.service.getRoute(WPS, "driving", {})).rejects.toThrow();
+    await expect(valhalla.service.getRoute(WPS, "driving", {})).rejects.toThrow(RouteTooFarError);
   });
 
   it("answers no routes when no attempt finds a path, instead of failing", async () => {

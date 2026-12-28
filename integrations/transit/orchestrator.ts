@@ -475,12 +475,14 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     return ids;
   }
 
-  async function ensureDynamicRegistryReady(signal?: AbortSignal): Promise<void> {
-    if (!hasPendingDynamicRegistryHydration()) return;
+  /** Whether the regional providers are in place, after a bounded wait for their first load. */
+  async function ensureDynamicRegistryReady(signal?: AbortSignal): Promise<boolean> {
+    if (!hasPendingDynamicRegistryHydration()) return true;
     if (!ctx.getIntegrationsByDomain("transit").some((i) => i.id === "transit-dynamic-registry")) {
-      return;
+      return true;
     }
     await waitForDynamicRegistryHydration({ signal });
+    return !hasPendingDynamicRegistryHydration();
   }
 
   /**
@@ -814,17 +816,20 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * A provider that fails or is in health cooldown makes the answer partial.
    * With `place`, only one whose home area holds the place does: ÖBB failing
    * doesn't leave gaps in Köln, where it only adds trains other sources list.
+   * Regional providers that are still loading make it partial everywhere, as
+   * their areas aren't known yet.
    * When providers should have answered and none did, the lookup rejects, so an
    * outage is never reported as "no such stop".
    */
   async function rawStops(
     method: "searchStopsByName" | "getStopsNearby",
-    candidates: TransitProvider[],
+    candidates: () => TransitProvider[],
     ask: (provider: TransitProvider) => Promise<MobilityResult<TransitStop[]>> | undefined,
     place?: { lat: number; lng: number },
     signal?: AbortSignal,
   ): Promise<MobilityResult<TransitStop[]>> {
-    const { healthy, coolingDown } = await partitionByHealth(candidates);
+    const registryReady = await ensureDynamicRegistryReady(signal);
+    const { healthy, coolingDown } = await partitionByHealth(candidates());
 
     const results = await pMapSettled(
       healthy,
@@ -850,9 +855,9 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     const unavailable = [...coolingDown, ...healthy.filter((_, i) => answers[i] == null)];
     if (unavailable.length > 0 && ok.length === 0)
       throw new Error("Transit stop sources unavailable");
-    const gaps = place
-      ? unavailable.some((p) => providerHomeContains(p, place))
-      : unavailable.length > 0;
+    const gaps =
+      !registryReady ||
+      (place ? unavailable.some((p) => providerHomeContains(p, place)) : unavailable.length > 0);
 
     const freshness = mergeFreshness(...ok.map((r) => r.freshness));
     return {
@@ -870,10 +875,10 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     context?: ProviderCallContext,
     place?: { lat: number; lng: number },
   ): Promise<MobilityResult<TransitStop[]>> {
-    await ensureDynamicRegistryReady(context?.signal);
     return rawStops(
       "searchStopsByName",
-      (bbox ? providersOverlapping(bbox) : collectProviders()).filter((p) => p.searchStopsByName),
+      () =>
+        (bbox ? providersOverlapping(bbox) : collectProviders()).filter((p) => p.searchStopsByName),
       (p) => p.searchStopsByName?.(query, limit, context),
       place,
       context?.signal,
@@ -886,14 +891,14 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     radiusMeters: number,
     signal?: AbortSignal,
   ): Promise<MobilityResult<TransitStop[]>> {
-    await ensureDynamicRegistryReady(signal);
     const { lat, lng } = place;
     const { west, south, east, north } = bboxAroundPoint([lng, lat], radiusMeters);
     return rawStops(
       "getStopsNearby",
-      providersOverlapping([west, south, east, north]).filter(
-        (p) => p.getStopsNearby && p.getDepartures,
-      ),
+      () =>
+        providersOverlapping([west, south, east, north]).filter(
+          (p) => p.getStopsNearby && p.getDepartures,
+        ),
       (p) => p.getStopsNearby?.(lat, lng, radiusMeters),
       place,
       signal,

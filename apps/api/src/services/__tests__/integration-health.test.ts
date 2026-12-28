@@ -1352,6 +1352,32 @@ describe("integration health cache snapshots", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("keeps the result of a check run for one integration, with its combined entry", async () => {
+    const integration = makeIntegration([
+      { name: "Primary", type: "http", url: "https://primary.example.com/health" },
+      { name: "Fallback", type: "http", url: "https://fallback.example.com/health" },
+    ]);
+    integration.id = "single-check";
+    fetchSpy.mockResolvedValue(new Response(null, { status: 503 }));
+    await executeAllIntegrationHealthChecks([integration]);
+    expect(getCachedHealthStatus("single-check")?.status).toBe("down");
+
+    fetchSpy.mockResolvedValue(new Response(null, { status: 200 }));
+    vi.mocked(recordHealthResult).mockClear();
+    const results = await executeIntegrationHealthCheck(integration);
+
+    expect(results.map(({ id, status }) => [id, status])).toEqual([
+      ["single-check:Primary", "up"],
+      ["single-check:Fallback", "up"],
+    ]);
+    expect(getCachedHealthStatus("single-check")?.status).toBe("up");
+    expect(vi.mocked(recordHealthResult).mock.calls.map(([id, status]) => [id, status])).toEqual([
+      ["single-check:Primary", "healthy"],
+      ["single-check:Fallback", "healthy"],
+      ["single-check", "healthy"],
+    ]);
+  });
+
   it("does not expose cached results for integrations outside the requested set", async () => {
     const cachedIntegration = makeIntegration({
       type: "http",
@@ -1789,7 +1815,25 @@ describe("scheduled integration health checks", () => {
     await executeAllIntegrationHealthChecks([integration], { scheduled: true });
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     const snap = getCachedIntegrationHealthSnapshot([integration]);
-    expect(snap.results.find((r) => r.id === "throw-isolation:Healthy")?.status).toBe("up");
+    expect(snap.results.map(({ id, status }) => [id, status])).toEqual([
+      ["throw-isolation:Broken", "down"],
+      ["throw-isolation:Healthy", "up"],
+      ["throw-isolation", "down"],
+    ]);
+  });
+
+  it("replaces an earlier success when a check throws", async () => {
+    const engine = { type: "tcp", url: "tcp://engine.example.org:5432" };
+    const integration = makeIntegration(engine);
+    integration.id = "throws-later";
+    await executeAllIntegrationHealthChecks([integration], { scheduled: true });
+    expect(getCachedHealthStatus("throws-later")?.status).toBe("up");
+
+    engine.url = "not a valid url :::";
+    const results = await executeIntegrationHealthCheck(integration);
+
+    expect(results).toMatchObject([{ id: "throws-later", status: "down" }]);
+    expect(getCachedHealthStatus("throws-later")).toEqual(results[0]);
   });
 
   it("does not overlap slow scheduled probes and seeds replacement generations", async () => {
@@ -1811,6 +1855,115 @@ describe("scheduled integration health checks", () => {
     await executeAllIntegrationHealthChecks([replacement], { scheduled: true });
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     expect(getCachedIntegrationHealthSnapshot([replacement]).results[0]?.status).toBe("up");
+  });
+
+  it.each([
+    ["last", [1, 0]],
+    ["first", [0, 1]],
+  ])("keeps the newer results when the older run finishes %s", async (order, finishing) => {
+    const integration = makeIntegration([
+      { name: "Primary", type: "http", url: "https://primary.example.com/health" },
+      { name: "Fallback", type: "http", url: "https://fallback.example.com/health" },
+    ]);
+    integration.id = `overtaken-${order}`;
+    const runs = [503, 200].map((status, i) => {
+      const answer = Promise.withResolvers<Response>();
+      vi.mocked(globalThis.fetch).mockImplementation(() => answer.promise);
+      const done =
+        i === 0
+          ? executeAllIntegrationHealthChecks([integration], { scheduled: true })
+          : executeIntegrationHealthCheck(integration);
+      return { done, finish: () => answer.resolve(new Response(null, { status })) };
+    });
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(4));
+
+    for (const i of finishing) {
+      runs[i]?.finish();
+      await runs[i]?.done;
+    }
+
+    expect(
+      getCachedIntegrationHealthSnapshot([integration]).results.map(({ status }) => status),
+    ).toEqual(["up", "up", "up"]);
+  });
+
+  it.each([
+    ["two checks became one", ["Primary", "Fallback"], ["Primary"]],
+    ["one check became two", ["Primary"], ["Primary", "Fallback"]],
+  ])(
+    "keeps the state after a reload when %s and an older run ends late",
+    async (_, before, after) => {
+      const checksOf = (names: string[]) => {
+        const checks = names.map((name) => ({
+          name,
+          type: "http",
+          url: `https://${name.toLowerCase()}.example.com/health`,
+        }));
+        const integration = makeIntegration(checks.length > 1 ? checks : checks[0]);
+        return Object.assign(integration, { id: `reshaped-${names.length}` });
+      };
+      const id = `reshaped-to-${after.length}`;
+      const older = Object.assign(checksOf(before), { id });
+      const newer = Object.assign(checksOf(after), { id });
+      const late = Promise.withResolvers<Response>();
+      vi.mocked(globalThis.fetch).mockImplementation(() => late.promise);
+      const slow = executeAllIntegrationHealthChecks([older], { scheduled: true });
+      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(before.length));
+      vi.mocked(globalThis.fetch).mockImplementation(
+        async () => new Response(null, { status: 200 }),
+      );
+      await executeAllIntegrationHealthChecks([newer], { scheduled: true });
+      const kept = getCachedIntegrationHealthSnapshot([newer]);
+
+      late.resolve(new Response(null, { status: 503 }));
+      await slow;
+
+      expect(getCachedHealthStatus(id)?.status).toBe("up");
+      expect(getCachedIntegrationHealthSnapshot([newer])).toEqual(kept);
+    },
+  );
+
+  it("counts a slow check in the combined state after a newer run of another check", async () => {
+    const integration = makeIntegration([
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder literal
+      { name: "Local", type: "http", urlTemplate: "${service:valhalla}/status" },
+      { name: "Remote", type: "http", url: "https://remote.example.com/health" },
+    ]);
+    integration.id = "overlapping-checks";
+    integration.isBuiltIn = true;
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(null, { status: 200 }));
+    await executeAllIntegrationHealthChecks([integration], { scheduled: true });
+    const combined = () => getCachedHealthStatus("overlapping-checks")?.status;
+    expect(combined()).toBe("up");
+
+    const late = Promise.withResolvers<Response>();
+    vi.mocked(globalThis.fetch).mockClear();
+    vi.mocked(globalThis.fetch).mockImplementation(() => late.promise);
+    vi.setSystemTime(Date.now() + 14 * 60_000 + 30_000);
+    const slow = executeAllIntegrationHealthChecks([integration], { scheduled: true });
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(null, { status: 200 }));
+    vi.setSystemTime(Date.now() + 60_000);
+    await executeAllIntegrationHealthChecks([integration], { scheduled: true });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+
+    late.resolve(new Response(null, { status: 503 }));
+    await slow;
+    expect(getCachedHealthStatus("overlapping-checks:Local")?.status).toBe("down");
+    expect(combined()).toBe("down");
+  });
+
+  it("leaves the time of other integrations alone when one is checked", async () => {
+    const checked = { ...mangrove(), id: "checked" };
+    const other = { ...mangrove(), id: "other" };
+    await executeAllIntegrationHealthChecks([checked, other]);
+    const before = Date.now();
+    vi.setSystemTime(before + 60_000);
+
+    await executeIntegrationHealthCheck(checked);
+
+    expect(getCachedIntegrationHealthSnapshot([other]).updatedAt).toBe(before);
+    expect(getCachedIntegrationHealthSnapshot([other, checked]).updatedAt).toBe(before + 60_000);
   });
 });
 
@@ -1896,6 +2049,22 @@ describe("health checks under the provider policy", () => {
 
     expect(getCachedHealthStatus(id)).toBeUndefined();
     expect(getCachedIntegrationHealthSnapshot([hosted.integration]).results).toEqual([]);
+  });
+
+  it("does not bring back the result of a replaced local engine that answers late", async () => {
+    const id = "late-engine";
+    const local = custom(id, ["brouter"]);
+    const answer = Promise.withResolvers<{ status: "down" }>();
+    local.check.mockReturnValue(answer.promise);
+    const older = executeAllIntegrationHealthChecks([local.integration]);
+    const hosted = custom(id, ["hosted-engine"]);
+    await executeAllIntegrationHealthChecks([hosted.integration]);
+
+    answer.resolve({ status: "down" });
+    await older;
+
+    expect(getCachedHealthStatus(id)).toBeUndefined();
+    expect(isIntegrationProbed(hosted.integration)).toBe(false);
   });
 
   it("reports an integration by the checks that ran when another one is hosted", async () => {
@@ -1999,13 +2168,6 @@ describe("built-in integration manifest health-check hygiene", () => {
     [
       (_, parsed) => parsed?.hostname === "api.opensensemap.org" && parsed.pathname === "/stats",
       "use https://api.opensensemap.org/",
-    ],
-    [
-      (_, parsed) =>
-        parsed?.hostname === "harbour.openseamap.org" &&
-        parsed.pathname === "/getHarbours.php" &&
-        parsed.search.length > 0,
-      "use queryless probe on getHarbours.php",
     ],
     [
       (target) => target.includes("tide_request=stationlist"),

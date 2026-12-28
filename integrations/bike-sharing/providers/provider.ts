@@ -1,6 +1,6 @@
 /**
  * Bike Sharing data source provider.
- * Combines CityBikes API + GBFS bicycle feeds + Nextbike + Donkey Republic.
+ * Combines CityBikes API + GBFS bicycle feeds + Nextbike.
  */
 
 import type { BoundingBox, DataSourceMeta } from "@openmapx/core";
@@ -15,7 +15,6 @@ import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility"
 import type { SharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
 import type { searchCityBikes } from "./citybikes-client.js";
 import type { createDbBikeClient } from "./db-bike-client.js";
-import type { searchDonkey } from "./donkey-client.js";
 import type { searchNextbike } from "./nextbike-client.js";
 
 const BIKE_FORM_FACTORS = new Set<VehicleFormFactor>(["bicycle", "cargo_bicycle"]);
@@ -47,7 +46,6 @@ export interface BikeSharingProviderOptions {
   dataSources: IntegrationDataSource[];
   searchCityBikes: typeof searchCityBikes;
   searchDbBikes: ReturnType<typeof createDbBikeClient>;
-  searchDonkey: typeof searchDonkey;
   searchNextbike: typeof searchNextbike;
 }
 
@@ -76,13 +74,6 @@ export function createBikeSharingProvider(options: BikeSharingProviderOptions) {
               options.runtime.cache,
               resolveContributors(["citybikes"]),
             ),
-            vehicles: [],
-          }),
-        },
-        {
-          id: "donkey",
-          fetch: async (bounds) => ({
-            stations: await options.searchDonkey(bounds, resolveContributors(["donkey"])),
             vehicles: [],
           }),
         },

@@ -198,9 +198,9 @@ describe("GOFS non-blocking boot and resilience", () => {
           { Name: "Cached Dead", URL: "https://dead.example/gofs.json" },
         ],
       ],
-      ["gofs:probe:cached-one:anon", "live"],
-      ["gofs:probe:cached-dead:anon", "unavailable"],
-      ["gofs:probe:example:anon", "live"],
+      ["gofs:probe:v2:cached-one:anon", "live"],
+      ["gofs:probe:v2:cached-dead:anon", "unavailable"],
+      ["gofs:probe:v2:example:anon", "live"],
     ]);
     const cache: CacheClient = {
       get: async <T>(k: string) => (store.get(k) ?? null) as T | null,
@@ -273,6 +273,48 @@ describe("GOFS non-blocking boot and resilience", () => {
     expect(resolvedProvider?.id).toBe("gofs-example");
 
     for (const fn of shutdowns) await fn();
+  });
+
+  it("offers feeds as they answer and defaults to the first configured one", async () => {
+    const gofsCtx = ctxWith({
+      feeds: [
+        { id: "first", name: "First", url: "https://first.example/gofs.json" },
+        { id: "second", name: "Second", url: "https://second.example/gofs.json" },
+      ],
+    });
+    const discovery = FEED_DOCUMENTS["https://feed.example/gofs.json"];
+    let answerFirst!: (value: unknown) => void;
+    const firstAnswer = new Promise((resolve) => {
+      answerFirst = resolve;
+    });
+    await setup(gofsCtx, async (url) => {
+      if (url === "https://first.example/gofs.json") return firstAnswer;
+      if (url === "https://second.example/gofs.json") return discovery;
+      const document = FEED_DOCUMENTS[url.replace(/\?.*/, "")];
+      if (!document) throw new Error(`404 ${url}`);
+      return document;
+    });
+
+    const orchestratorCtx = createMockIntegrationContext({ id: "ride-hailing", config: {} });
+    orchestratorCtx.getIntegrationsByDomain = ((domain: string) =>
+      domain === "ride-hailing"
+        ? [{ id: "ride-gofs", providers: new Map([["ride-hailing", gofsCtx.registered.ride]]) }]
+        : []) as typeof orchestratorCtx.getIntegrationsByDomain;
+    const orchestrator = createRideOrchestrator(orchestratorCtx);
+    const list = async () => {
+      const listing = await orchestrator.listProviders(
+        { pickup: [-73.57, 45.5] },
+        { hydrationWaitMs: 0 },
+      );
+      return { ids: listing.providers.map((p) => p.id), default: listing.defaultProvider };
+    };
+
+    await vi.waitFor(() => expect(gofsCtx.registered.ride).toHaveLength(1));
+    expect(await list()).toEqual({ ids: ["gofs-second"], default: "gofs-second" });
+
+    answerFirst(discovery);
+    await vi.waitFor(() => expect(gofsCtx.registered.ride).toHaveLength(2));
+    expect(await list()).toEqual({ ids: ["gofs-first", "gofs-second"], default: "gofs-first" });
   });
 
   it("respects caller abort and bounded timeout when cold-start hydration hangs", async () => {

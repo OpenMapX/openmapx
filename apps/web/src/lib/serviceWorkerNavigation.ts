@@ -1,11 +1,12 @@
 import { NetworkOnly, type RouteHandlerCallback } from "serwist";
+import { matchOfflineApp, OFFLINE_APP_DOCUMENT_URL } from "./offlineApp";
 import {
   handleNetworkOnlyNavigation,
   navigationCachePolicy,
   type STATIC_OFFLINE_FALLBACK_URL,
 } from "./swCaches";
 
-type NavigationCacheStorage = Pick<CacheStorage, "open">;
+type NavigationCacheStorage = Pick<CacheStorage, "keys" | "open">;
 
 export type NavigationRuntimeRoute = {
   matcher(options: { request: Request }): boolean;
@@ -32,6 +33,7 @@ export function createNavigationRuntimeRoute({
       handleNetworkOnlyNavigation({
         request: options.request,
         networkOnly: () => strategy.handle(options),
+        matchOfflineApp: () => matchOfflineApp(OFFLINE_APP_DOCUMENT_URL, cacheStorage),
         matchOffline: async (url: typeof STATIC_OFFLINE_FALLBACK_URL, matchOptions) =>
           (await cacheStorage.open(appShellCacheName)).match(url, matchOptions),
       }),

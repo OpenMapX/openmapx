@@ -24,7 +24,7 @@ export function readServiceSecretFile(path: string, label: string): string {
       .subarray(0, read)
       .toString("utf8")
       .replace(/\r?\n$/, "");
-    if (value.trim() === "" || value !== value.trim())
+    if (value.trim() === "" || value !== value.trim() || /\p{Cc}/u.test(value))
       throw new Error(`${label} file must hold the secret alone`);
     return value;
   } finally {

@@ -1,5 +1,5 @@
 import { Writable } from "node:stream";
-import { and, asc, count, desc, eq, gte, ilike, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
 import { db } from "../db/index";
 import { appLog } from "../db/schema";
 import { sanitizeLogMetadata, sanitizeLogString } from "../utils/safe-log-fields.js";
@@ -59,7 +59,8 @@ export async function persistAppLogBatch(
       level: entry.level,
       source: entry.source,
       message: entry.message,
-      metadata: entry.metadata ?? null,
+      // Drizzle cannot take the sanitizer's objects, which have no prototype.
+      metadata: entry.metadata ? { ...entry.metadata } : null,
     })),
   );
 }
@@ -73,6 +74,16 @@ function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
     time: Number.isFinite(entry.time) ? entry.time : Date.now(),
     ...(entry.metadata === undefined ? {} : { metadata: sanitizeLogMetadata(entry.metadata) }),
   };
+}
+
+/**
+ * Whether the server refused a value (SQLSTATE class 22 or 23), so it stored
+ * none of the statement's rows. After other failures, such as a lost
+ * connection, it may have stored them.
+ */
+function isRefusedValue(error: unknown): boolean {
+  const { code } = ((error as Error | null)?.cause ?? error ?? {}) as { code?: unknown };
+  return typeof code === "string" && /^2[23][0-9A-Z]{3}$/.test(code);
 }
 
 export class AppLogger {
@@ -179,14 +190,18 @@ export class AppLogger {
     }
   }
 
-  private async persistBatch(entries: AppLogEntry[]) {
+  private async persistBatch(entries: AppLogEntry[]): Promise<void> {
     if (!this.persistBatchAdapter || entries.length === 0) return;
     try {
       // Re-sanitize at the adapter boundary so later buffer readers cannot
       // mutate a retained entry into a persistence bypass.
       await this.persistBatchAdapter(entries.map(sanitizeEntry));
-    } catch {
-      // silently fail — DB may not be available during startup
+    } catch (error) {
+      // Other failures are ignored — DB may not be available during startup
+      if (entries.length === 1 || !isRefusedValue(error)) return;
+      const middle = entries.length >> 1;
+      await this.persistBatch(entries.slice(0, middle));
+      await this.persistBatch(entries.slice(middle));
     }
   }
 
@@ -221,7 +236,10 @@ export class AppLogger {
     if (opts.search) {
       const q = opts.search.toLowerCase();
       filtered = filtered.filter(
-        (e) => e.message.toLowerCase().includes(q) || e.source.toLowerCase().includes(q),
+        (e) =>
+          e.message.toLowerCase().includes(q) ||
+          e.source.toLowerCase().includes(q) ||
+          (e.metadata !== undefined && JSON.stringify(e.metadata).toLowerCase().includes(q)),
       );
     }
 
@@ -313,9 +331,14 @@ export async function listStoredAppLogs(
     query.level?.toLowerCase() as (typeof STORED_LEVELS)[number],
   );
   const levels = STORED_LEVELS.slice(Math.max(0, minimum));
-  const conditions: SQL[] = [inArray(appLog.level, [...levels])];
+  const conditions: (SQL | undefined)[] = [inArray(appLog.level, [...levels])];
   if (query.source && query.source !== "all") conditions.push(eq(appLog.source, query.source));
-  if (query.search) conditions.push(ilike(appLog.message, literalLikePattern(query.search)));
+  if (query.search) {
+    const pattern = literalLikePattern(query.search);
+    conditions.push(
+      or(ilike(appLog.message, pattern), ilike(sql`${appLog.metadata}::text`, pattern)),
+    );
+  }
   if (query.since !== undefined && Number.isFinite(query.since)) {
     // PostgreSQL parses a leading plus on an extended ISO year as a time zone.
     const since = new Date(query.since).toISOString().replace(/^\+/, "");

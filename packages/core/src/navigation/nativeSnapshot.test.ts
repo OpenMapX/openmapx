@@ -24,6 +24,7 @@ const groundFull = {
   offRoute: false,
   coasting: false,
   currentSpeedLimit: 50,
+  measuredSpeed: { mps: 13.4, atMs: 1 },
   activeAlert: null,
   liveDataUnavailable: false,
   namesLandmarks: false,
@@ -107,7 +108,7 @@ describe("what a page accepts", () => {
   });
 
   it("accepts what an older app leaves out, as long as the snapshot can be placed", () => {
-    const { reroute: _reroute, coasting: _coasting, stopCount: _stops, ...older } = groundFull;
+    const { reroute: _reroute, measuredSpeed: _speed, stopCount: _stops, ...older } = groundFull;
     expect(snapshotUpdate(older).success).toBe(true);
     expect(
       snapshotUpdate({

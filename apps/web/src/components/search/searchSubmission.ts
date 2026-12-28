@@ -74,7 +74,7 @@ export function decideSearchSubmission({
   const first = action.weak && geocodeQuery === query ? geocodeResults?.[0] : undefined;
   if (first) {
     const isTransit = Boolean(first.rawCategory && isTransitRawCategory(first.rawCategory));
-    const address = typedAddressIn(query, first.label);
+    const address = typedAddressIn(query, first);
     const isPreciseType = first.type !== "poi" || isTransit || address !== undefined;
     const asRow = {
       id: first.id,

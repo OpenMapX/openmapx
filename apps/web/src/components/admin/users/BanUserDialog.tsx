@@ -10,18 +10,20 @@ import TextField from "@mui/material/TextField";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useEmailText } from "@/lib/accountEmail";
 import { useAccountAction } from "@/lib/admin/accountAdmin";
 import { useAccountErrorText } from "@/lib/admin/useAccountErrorText";
 import { useAdminToast } from "../shared/AdminToast";
 
 interface BanUserDialogProps {
-  user: { id: string; name: string };
+  user: { id: string; name: string; email: string };
   onClose: () => void;
 }
 
 export function BanUserDialog({ user, onClose }: BanUserDialogProps) {
   const t = useTranslations("adminUsers");
   const tCommon = useTranslations("common");
+  const emailText = useEmailText();
   const showToast = useAdminToast();
   const errorText = useAccountErrorText();
   const [reason, setReason] = useState("");
@@ -41,6 +43,9 @@ export function BanUserDialog({ user, onClose }: BanUserDialogProps) {
     <Dialog open onClose={close} busy={ban.isPending} maxWidth="xs" fullWidth>
       <DialogTitle>{t("banName", { name: user.name })}</DialogTitle>
       <DialogContent>
+        <DialogContentText sx={{ mb: 1, overflowWrap: "anywhere" }}>
+          {emailText(user.email, user.id)}
+        </DialogContentText>
         <DialogContentText
           sx={{
             mb: 2,

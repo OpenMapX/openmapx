@@ -35,6 +35,7 @@ export {
   type CompassPoint,
   compassPoint,
   routeBearingAt,
+  turnBetween,
 } from "./bearing";
 export {
   type CarCamera,
@@ -259,6 +260,7 @@ export {
   type TransitMobileSession,
 } from "./mobileSession";
 export * from "./nativeArchive";
+export * from "./nativeFile";
 export * from "./nativeIntake";
 export {
   type ActiveRouteAlert,
@@ -268,6 +270,7 @@ export {
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
   groundSnapshotWireSchema,
+  type MeasuredSpeed,
   type NativeSnapshot,
   type NativeSnapshotWire,
   nativeSnapshotWireSchema,
@@ -306,7 +309,12 @@ export {
   type TransitTickState,
   transitProgressFromTick,
 } from "./processTransitFix";
-export { computeProgress, upcomingManeuverIndex } from "./progress";
+export {
+  computeProgress,
+  travellerHeading,
+  travellerPosition,
+  upcomingManeuverIndex,
+} from "./progress";
 export {
   extractTimeline,
   freshNavTickState,
@@ -437,6 +445,7 @@ export {
   continuingRideFor,
   itineraryTransferRisk,
   nextTransferFor,
+  onwardConnection,
   SEVERITY_PRIORITY,
   type TransitTransfer,
 } from "./transitConnection";

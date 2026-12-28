@@ -1,6 +1,6 @@
 import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
-import { bearingBetween } from "./bearing";
+import { bearingBetween, turnBetween } from "./bearing";
 
 /**
  * Which way traffic circles a roundabout, seen from above: counter-clockwise
@@ -60,12 +60,6 @@ const MIN_BEND_DEG = 15;
 
 const finite = (value: number | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value);
-
-/** Signed difference b − a in (−180, 180]: positive turns right. */
-function turnBetween(a: number, b: number): number {
-  const d = ((((b - a) % 360) + 540) % 360) - 180;
-  return d === -180 ? 180 : d;
-}
 
 /** Bearings of the path's segments, skipping points that repeat. */
 function segmentBearings(points: readonly LngLat[]): number[] {

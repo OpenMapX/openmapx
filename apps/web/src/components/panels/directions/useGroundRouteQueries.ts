@@ -37,6 +37,7 @@ export function useGroundRouteQueries(enabled = true) {
       isEvMode: s.isEvMode,
       evSocStartPct: s.evSocStartPct,
       evSocArrivalMinPct: s.evSocArrivalMinPct,
+      evAmbientTempC: s.evAmbientTempC,
       evForceNonExclusive: s.evForceNonExclusive,
       avoidHighways: s.avoidHighways,
       avoidTolls: s.avoidTolls,
@@ -80,8 +81,9 @@ export function useGroundRouteQueries(enabled = true) {
   const origin = waypoints[0]?.coords ?? null;
   const destination = waypoints.at(-1)?.coords ?? null;
 
-  // Debounced so dragging the time picker does not plan per change.
+  // Debounced so dragging the time picker or typing a temperature does not plan per change.
   const tripTime = useDebounce(directions.tripTime, 500);
+  const evAmbientTempC = useDebounce(directions.evAmbientTempC, 500);
   const tripClocks = tripWallClocks(directions.timeMode, tripTime);
   const { departAt, arriveBy } = drivingWallClocks(mode, timeMode, tripTime);
   const options = useMemo(
@@ -155,6 +157,7 @@ export function useGroundRouteQueries(enabled = true) {
         socStartPct: directions.evSocStartPct,
         socArrivalMinPct: directions.evSocArrivalMinPct,
         socTargetPct: settings.evSocTargetPct,
+        ambientTempC: evAmbientTempC,
         departAt,
         avoidHighways: directions.avoidHighways,
         avoidTolls: directions.avoidTolls,
@@ -178,6 +181,7 @@ export function useGroundRouteQueries(enabled = true) {
       garageVehicle,
       directions.evSocStartPct,
       directions.evSocArrivalMinPct,
+      evAmbientTempC,
       settings.evSocTargetPct,
       departAt,
       directions.avoidHighways,
@@ -195,7 +199,9 @@ export function useGroundRouteQueries(enabled = true) {
       locale,
     ],
   );
-  const evQuery = useEvDirections(enabled ? evRequest : null);
+  // No plan while a temperature is typed: the one at hand is for the temperature before.
+  const isTyping = directions.evAmbientTempC !== evAmbientTempC;
+  const evQuery = useEvDirections(enabled && !isTyping ? evRequest : null);
 
   return {
     isEvMode,

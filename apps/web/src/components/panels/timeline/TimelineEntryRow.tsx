@@ -22,6 +22,7 @@ import { type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { getOneDecimalNumberFormat, getShortMinutesFormat } from "@/lib/numberFormatCache";
+import { calendarDateInTimeZone } from "./TimelineDayHeader";
 
 export type TimelineEntry = PersonalTimelineDayV1["entries"][number];
 
@@ -53,6 +54,8 @@ interface TimelineEntryRowProps {
   before?: TimelineEntry;
   after?: TimelineEntry;
   divider: boolean;
+  /** The day shown, which an entry across midnight is only partly in. */
+  date: string;
   timeZone: string;
   selected: boolean;
   elementRef: Ref<HTMLButtonElement>;
@@ -69,6 +72,7 @@ export const TimelineEntryRow = memo(function TimelineEntryRow({
   before,
   after,
   divider,
+  date,
   timeZone,
   selected,
   elementRef,
@@ -76,11 +80,23 @@ export const TimelineEntryRow = memo(function TimelineEntryRow({
 }: TimelineEntryRowProps) {
   const t = useTranslations("timeline");
   const locale = useLocale();
-  const { time } = useDateTimeFormat();
+  const { time, dateTime } = useDateTimeFormat();
   const start = time(entry.startedAt, { timeZone });
   const end = time(entry.endedAt, { timeZone });
   const minutes = getShortMinutesFormat(locale);
   const number = getOneDecimalNumberFormat(locale);
+
+  const dayDuration = entry.type === "visit" ? entry.dayDurationMinutes : entry.dayDurationSeconds;
+  // The entry also covers another day, so a time on that day needs its date.
+  const acrossMidnight = dayDuration !== undefined;
+  const startsEarlier =
+    acrossMidnight && calendarDateInTimeZone(new Date(entry.startedAt), timeZone) < date;
+  const endsLater =
+    acrossMidnight && calendarDateInTimeZone(new Date(entry.endedAt), timeZone) > date;
+  const since = t("since", {
+    moment: startsEarlier ? dateTime(entry.startedAt, { timeZone }) : start,
+  });
+  const until = t("until", { moment: endsLater ? dateTime(entry.endedAt, { timeZone }) : end });
 
   let row: React.ReactNode;
   if (entry.type === "visit") {
@@ -109,7 +125,9 @@ export const TimelineEntryRow = memo(function TimelineEntryRow({
           {entry.name ?? t("visitFallback")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {`${start}–${end} (${minutes.format(entry.durationMinutes)})`}
+          {entry.dayDurationMinutes === undefined
+            ? `${start}–${end} (${minutes.format(entry.durationMinutes)})`
+            : [minutes.format(entry.dayDurationMinutes), since, until].join(", ")}
         </Typography>
         {entry.tags.length > 0 && (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -122,13 +140,23 @@ export const TimelineEntryRow = memo(function TimelineEntryRow({
     const mode = MODES[entry.dominantMode ?? ""];
     const Icon = mode?.Icon ?? RouteIcon;
     const label = mode ? t(`modes.${entry.dominantMode}`) : t("journeyFallback");
-    const parts = [label, minutes.format(Math.round(entry.durationSeconds / 60))];
-    if (entry.distance !== undefined)
-      parts.push(`${number.format(entry.distance)} ${entry.distanceUnit}`);
-    const climb = [
-      entry.elevationGain ? `${t("elevationGain")} ${number.format(entry.elevationGain)} m` : null,
-      entry.elevationLoss ? `${t("elevationLoss")} ${number.format(entry.elevationLoss)} m` : null,
-    ].filter(Boolean);
+    const seconds = entry.dayDurationSeconds ?? entry.durationSeconds;
+    const distance = entry.dayDistance ?? entry.distance;
+    const parts = [label, minutes.format(Math.round(seconds / 60))];
+    if (distance !== undefined) parts.push(`${number.format(distance)} ${entry.distanceUnit}`);
+    if (startsEarlier) parts.push(since);
+    if (endsLater) parts.push(until);
+    // Known for the whole journey only, which is more than this day's part.
+    const climb = acrossMidnight
+      ? []
+      : [
+          entry.elevationGain
+            ? `${t("elevationGain")} ${number.format(entry.elevationGain)} m`
+            : null,
+          entry.elevationLoss
+            ? `${t("elevationLoss")} ${number.format(entry.elevationLoss)} m`
+            : null,
+        ].filter(Boolean);
     row = (
       <TimelineRow
         through={journeySegment(entry)}

@@ -397,6 +397,17 @@ describe("a trip that the page guides itself", () => {
       expect(during).toEqual([null]);
     });
 
+    it("keeps a recorded track from the server", async () => {
+      const page = openPage();
+      const recording = { ...recordingTo([0, 1, 2]), followsTrack: true };
+      const replay = replayTrip(recording, page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(shown()).toMatchObject({ status: "navigating", followsTrack: true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await replay;
+      expect(asked).toEqual([]);
+    });
+
     it("is over as soon as the traveller ends its trip", async () => {
       const page = openPage();
       const replay = replayTrip(recordingTo([0, 1, 2], 9_000), page.commands, page.trip);
@@ -476,6 +487,35 @@ describe("a trip that the page guides itself", () => {
     await after.drive(9, 60);
     expect(spoken).toEqual([]);
     await expect(readSavedTrip()).resolves.toMatchObject({ ownerId: "me" });
+  });
+
+  it("neither says nor shows the way to set off again after a reload", async () => {
+    // An answer about the road ahead would keep the trip at once too.
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    const drive = async (page: ReturnType<typeof openPage>, meters: number, speed: number) => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      const fix = { coords: at(meters / METERS), accuracy: 5, heading: null, speed };
+      await page.trip.locate({ ...fix, timestampMs: Date.now() });
+    };
+    const reload = async () => {
+      const page = openPage();
+      const saved = kept.get(STORAGE_KEYS.navigationSession.key) as SavedTrip;
+      await page.trip.resume(saved.session, () => true);
+      return page;
+    };
+    const before = openPage();
+    await before.start(road(0, 20, "Main Street"));
+    await drive(before, 0, 0);
+    expect(spoken).toEqual(["Head north"]);
+
+    const standing = await reload();
+    await drive(standing, 0, 0);
+    expect(shown().progress).toMatchObject({ atStart: true });
+    await drive(standing, 6, 3);
+    await drive(standing, 6, 0);
+    await drive(await reload(), 6, 0);
+    expect(shown().progress).toMatchObject({ atStart: false });
+    expect(spoken).toEqual(["Head north"]);
   });
 
   it.each([

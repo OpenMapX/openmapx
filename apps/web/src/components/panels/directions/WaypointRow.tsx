@@ -11,6 +11,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { Waypoint } from "@openmapx/core";
+import type { ComponentProps } from "react";
 import { WaypointInput } from "@/components/panels/directions/WaypointInput";
 import { describeSchedule } from "@/components/panels/directions/WaypointScheduleDialog";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
@@ -33,6 +34,7 @@ interface WaypointRowProps {
   scheduleLabel?: string;
   scheduleEditLabel?: string;
   placeholder: string;
+  inputProps?: ComponentProps<"input">;
   /** The field opens the stop search instead of taking typing. */
   onFieldPress?: () => void;
 }
@@ -54,6 +56,7 @@ export function WaypointRow({
   scheduleLabel,
   scheduleEditLabel,
   placeholder,
+  inputProps,
   onFieldPress,
 }: WaypointRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -228,6 +231,7 @@ export function WaypointRow({
           onFocus={onFocus}
           onBlur={onBlur}
           useMyLocationLabel={useMyLocationLabel}
+          inputProps={inputProps}
           onPress={onFieldPress}
           trailing={scheduleButton}
         />

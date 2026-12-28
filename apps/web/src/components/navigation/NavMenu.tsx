@@ -44,6 +44,7 @@ export function NavMenu({
   const hasStops = useNavigationStore(
     (s) => !s.parkingLeg && (s.journey?.waypoints.length ?? 0) > 2,
   );
+  const followsTrack = useNavigationStore((s) => s.followsTrack);
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
   const toggleKeepScreenOn = useNavigationStore((s) => s.toggleKeepScreenOn);
   const satellite = useSatelliteToggle();
@@ -54,7 +55,9 @@ export function NavMenu({
 
   return (
     <List disablePadding>
-      <ActionRow icon={<ListAltIcon />} label={t("menu.directions")} onClick={onOpenDirections} />
+      {!followsTrack && (
+        <ActionRow icon={<ListAltIcon />} label={t("menu.directions")} onClick={onOpenDirections} />
+      )}
       {hasStops && (
         <ActionRow icon={<PlaceOutlinedIcon />} label={t("menu.stops")} onClick={onOpenStops} />
       )}

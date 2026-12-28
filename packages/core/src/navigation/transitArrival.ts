@@ -2,9 +2,9 @@ import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 
 /**
- * When a vehicle reaches the stop where the rider gets off: one answer for the
- * alarm, the countdown and the warning about a change, which would otherwise
- * contradict each other.
+ * When a vehicle reaches the stop where the rider gets off, or leaves the one
+ * where the rider gets on: one answer for the alarm, the countdown and the
+ * warning about a change, which would otherwise contradict each other.
  */
 
 /** When an itinerary was planned and last refreshed, as the server says. */
@@ -44,32 +44,59 @@ export function stopsAreCurrent(
   return capture.capturedAtMs >= itineraryTimeMs(itinerary);
 }
 
-/** When the vehicle is expected at a stop: as its source says, or by the delay it gives instead. */
-function stopArrivalMs({
-  expectedArrival,
-  scheduledArrival,
-  delaySeconds,
-}: TransitLegCapture["stops"][number]): number | null {
-  const scheduledMs = parseTimeMs(scheduledArrival);
+type Ride = Pick<TripItinerary, "legs"> & ItineraryDates;
+
+/**
+ * When a ride ends or starts for the rider: as its stop's source says, or by the
+ * delay it gives instead, then by the itinerary, then by the timetable.
+ */
+function expectedMs(
+  itinerary: Ride,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+  end: "arrival" | "departure",
+): number | null {
+  const leg = itinerary.legs[legIndex];
+  const capture = captures.find((c) => c.legIndex === legIndex && c.status === "captured");
+  const stop = capture?.stops.at(end === "arrival" ? -1 : 0);
+  const [expected, scheduled, legTime, legScheduled] =
+    end === "arrival"
+      ? [stop?.expectedArrival, stop?.scheduledArrival, leg?.endTime, leg?.scheduledEndTime]
+      : [
+          stop?.expectedDeparture,
+          stop?.scheduledDeparture,
+          leg?.startTime,
+          leg?.scheduledStartTime,
+        ];
+  const scheduledMs = parseTimeMs(scheduled);
+  const delayedMs =
+    scheduledMs === null || stop?.delaySeconds === undefined
+      ? null
+      : scheduledMs + stop.delaySeconds * 1_000;
   return (
-    parseTimeMs(expectedArrival) ??
-    (scheduledMs === null || delaySeconds === undefined ? null : scheduledMs + delaySeconds * 1_000)
+    (capture && stopsAreCurrent(capture, itinerary)
+      ? (parseTimeMs(expected) ?? delayedMs)
+      : null) ??
+    parseTimeMs(legTime) ??
+    scheduledMs ??
+    parseTimeMs(legScheduled)
   );
 }
 
 /** The expected end of the ride `legIndex`, or null when nothing tells it. */
 export function expectedArrivalMs(
-  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
+  itinerary: Ride,
   captures: readonly TransitLegCapture[],
   legIndex: number,
 ): number | null {
-  const leg = itinerary.legs[legIndex];
-  const capture = captures.find((c) => c.legIndex === legIndex && c.status === "captured");
-  const alight = capture?.stops.at(-1);
-  return (
-    (capture && alight && stopsAreCurrent(capture, itinerary) ? stopArrivalMs(alight) : null) ??
-    parseTimeMs(leg?.endTime) ??
-    parseTimeMs(alight?.scheduledArrival) ??
-    parseTimeMs(leg?.scheduledEndTime)
-  );
+  return expectedMs(itinerary, captures, legIndex, "arrival");
+}
+
+/** The expected start of the ride `legIndex`, or null when nothing tells it. */
+export function expectedDepartureMs(
+  itinerary: Ride,
+  captures: readonly TransitLegCapture[],
+  legIndex: number,
+): number | null {
+  return expectedMs(itinerary, captures, legIndex, "departure");
 }

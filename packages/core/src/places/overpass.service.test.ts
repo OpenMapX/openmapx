@@ -123,6 +123,16 @@ describe("searchByOsmTags", () => {
     });
   });
 
+  it("carries whether recycling is a centre or a container", async () => {
+    const tags = { amenity: "recycling", recycling_type: "container" };
+    mockOverpassQuery.mockResolvedValue({
+      elements: [{ type: "node", id: 10, lat: 52.5, lon: 13.4, tags }],
+    });
+
+    const result = await searchByOsmTags({ amenity: "recycling" }, bbox);
+    expect(result.results[0]?.osmTags).toEqual(tags);
+  });
+
   it("carries the plugs of a charging station and no other tag of them", async () => {
     mockOverpassQuery.mockResolvedValue({
       elements: [

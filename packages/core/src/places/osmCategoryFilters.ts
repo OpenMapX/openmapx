@@ -92,10 +92,7 @@ export const CATEGORY_FILTERS: Record<string, CategoryFilter[]> = {
     { key: "leisure", value: "sports_centre" },
   ],
   libraries: [{ key: "amenity", value: "library" }],
-  cinemas: [
-    { key: "amenity", value: "cinema" },
-    { key: "amenity", value: "theatre" },
-  ],
+  cinemas: [{ key: "amenity", value: "cinema" }],
   banks: [{ key: "amenity", value: "bank" }],
   car_repair: [
     { key: "shop", value: "car_repair" },
@@ -162,7 +159,8 @@ export const CATEGORY_FILTERS: Record<string, CategoryFilter[]> = {
     { key: "shop", value: "optician" },
     { key: "healthcare", value: "optometrist" },
   ],
-  recycling: [{ key: "amenity", value: "recycling" }],
+  // Not the bottle banks at every other corner, which are tagged as containers.
+  recycling: [{ key: "amenity", value: "recycling", tags: { recycling_type: "centre" } }],
   car_rental: [{ key: "amenity", value: "car_rental" }],
   car_sharing: [{ key: "amenity", value: "car_sharing" }],
   bicycle_rental: [{ key: "amenity", value: "bicycle_rental" }],

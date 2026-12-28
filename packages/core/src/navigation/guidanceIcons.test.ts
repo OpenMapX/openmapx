@@ -14,6 +14,8 @@ describe("guidance glyphs", () => {
     expect(maneuverIconName({ type: "fork", modifier: "right" })).toBe("TurnSlightRight");
     expect(maneuverIconName({ type: "roundabout", modifier: "left" })).toBe("RoundaboutLeft");
     expect(maneuverIconName({ type: "arrive" })).toBe("Flag");
+    // OSRM: the way starts on the left side of the road.
+    expect(maneuverIconName({ type: "depart", modifier: "left" })).toBe("Straight");
     expect(maneuverIconName(undefined)).toBe("Straight");
   });
 

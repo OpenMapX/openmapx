@@ -15,6 +15,7 @@ import { getInitials, proxyImageUrl } from "@openmapx/core";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Menu from "@/components/ui/Menu";
+import { useEmailText } from "@/lib/accountEmail";
 
 import { useSignOut } from "./useSignOut";
 
@@ -28,6 +29,7 @@ interface AccountMenuProps {
 export function AccountMenu({ anchorEl, onClose, user, onOpenSettings }: AccountMenuProps) {
   const open = Boolean(anchorEl);
   const t = useTranslations("account");
+  const emailText = useEmailText();
   const router = useRouter();
   const isAdmin = user.role === "admin";
 
@@ -90,7 +92,7 @@ export function AccountMenu({ anchorEl, onClose, user, onOpenSettings }: Account
               color: "text.secondary",
             }}
           >
-            {user.email}
+            {emailText(user.email)}
           </Typography>
         </Box>
       </Box>

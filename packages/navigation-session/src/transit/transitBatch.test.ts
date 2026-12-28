@@ -317,6 +317,8 @@ describe("processTransitBatch speech", () => {
         tripId: "trip-2",
         route: { shortName: "U4", longName: "" },
         headsign: "Bockenheim",
+        startTime: "2026-08-09T08:55:00Z",
+        endTime: "2026-08-09T09:05:00Z",
         from: changeAt,
         to: { ...ride.to, stopId: "stop-z", name: "Zoo", lng: 8.6 },
         geometry: line(changeAt.lng, 8.6),
@@ -441,6 +443,17 @@ describe("processTransitBatch speech", () => {
     rider.tap("board");
     rider.at(8.64);
     expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it("tells once that a delay costs the change, whatever is refreshed after it", () => {
+    const rider = trip("nothing", true);
+    rider.at(8.68);
+    rider.tap("board");
+    expect(rider.at(8.67)).toEqual([]);
+    rider.refresh({ startTime: "2026-08-09T08:38:00Z" });
+    expect(rider.at(8.66)).toEqual(["You may miss your connection to U4."]);
+    rider.refresh({ startTime: "2026-08-09T08:37:00Z" });
+    expect(rider.at(8.65)).toEqual([]);
   });
 
   it("prompts for a ride that has no trip id", () => {

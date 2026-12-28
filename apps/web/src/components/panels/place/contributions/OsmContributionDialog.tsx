@@ -93,6 +93,7 @@ interface Props {
  */
 export function OsmContributionDialog({ open, ref_, onClose }: Props) {
   const t = useTranslations("osmContributions");
+  const tCommon = useTranslations("common");
   const locale = useLocale() as OsmContributionLocale;
   const fullScreen = useFullScreenOnMobile();
   const [state, dispatch] = useReducer(osmContributionReducer, initialOsmContributionState);
@@ -112,6 +113,9 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     !account.activeBlock;
   const canEdit = accountReady && account.canWriteApi && account.directEditingEnabled;
   const canNote = accountReady && account.canWriteNotes;
+  const canContribute = canEdit || canNote;
+  // While this reads the element, `data` may still be the copy of an earlier visit.
+  const contextSettled = context.fetchStatus === "idle";
 
   /**
    * When direct editing is switched off or unauthorized but notes are still
@@ -129,7 +133,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     } else if (state.step === "gate") {
       if (state.intent !== gateIntent) {
         dispatch({ type: "open", intent: gateIntent });
-      } else if (context.data && (canEdit || canNote)) {
+      } else if (context.isSuccess && contextSettled && canContribute) {
         dispatch({ type: "contextLoaded", context: context.data });
       }
     }
@@ -142,11 +146,24 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
   }, [invalidate, onClose, ref_]);
 
   const requestClose = () => {
-    if (state.step === "edit" && isDraftDirty(state.draft)) {
+    if ((state.step === "edit" || state.step === "conflict") && isDraftDirty(state.draft)) {
       dispatch({ type: "requestClose" });
       return;
     }
     close();
+  };
+
+  /** The record changed upstream: show the differences instead of a plain error. */
+  const showConflict = (error: unknown): boolean => {
+    if (
+      !(error instanceof OsmContributionRequestError) ||
+      error.code !== "VERSION_CONFLICT" ||
+      !error.context
+    ) {
+      return false;
+    }
+    dispatch({ type: "conflict", latest: error.context });
+    return true;
   };
 
   /**
@@ -159,6 +176,8 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     draft: OsmDraft,
     submissionId: string,
   ) => {
+    // The failure of an earlier publish says nothing about the new review.
+    publish.reset();
     try {
       const result = await preview.mutateAsync({
         ref: forContext.ref,
@@ -168,8 +187,8 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
         idempotencyKey: submissionId,
       });
       dispatch({ type: "previewLoaded", preview: result });
-    } catch {
-      dispatch({ type: "previewFailed" });
+    } catch (error) {
+      if (!showConflict(error)) dispatch({ type: "previewFailed" });
     }
   };
 
@@ -203,26 +222,21 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
       });
       dispatch({ type: "published", result });
     } catch (error) {
-      if (
-        error instanceof OsmContributionRequestError &&
-        error.code === "VERSION_CONFLICT" &&
-        error.context
-      ) {
-        dispatch({ type: "conflict", latest: error.context });
-        return;
-      }
-      dispatch({ type: "publishFailed" });
+      if (!showConflict(error)) dispatch({ type: "publishFailed" });
     }
   };
 
   const runNote = async () => {
     if (state.step !== "note") return;
-    const submissionId = crypto.randomUUID();
+    const text = state.note.text.trim();
+    // An earlier attempt may have posted this text without its answer arriving.
+    // Under the same id the server recognises it and does not post it again.
+    const submissionId = state.note.attempts.get(text) ?? crypto.randomUUID();
     dispatch({ type: "submitNote", submissionId });
     try {
       const result = await createNote.mutateAsync({
         ref: state.context.ref,
-        text: state.note.text.trim(),
+        text,
         idempotencyKey: submissionId,
       });
       dispatch({ type: "noteCreated", result });
@@ -235,10 +249,15 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     if (state.step !== "conflict") return;
     // Adopting is always followed by a fresh preview and an explicit publish;
     // a conflict can never reach OpenStreetMap on its own.
-    const submissionId = crypto.randomUUID();
-    const { latest, draft } = state;
-    dispatch({ type: "adoptLatest", submissionId });
-    await requestPreview(latest, draft, submissionId);
+    const adopt = { type: "adoptLatest", submissionId: crypto.randomUUID() } as const;
+    dispatch(adopt);
+    // The preview that found the conflict says nothing about the latest data.
+    preview.reset();
+    // The draft goes back to the form when the latest data no longer allows one of its fields.
+    const next = osmContributionReducer(state, adopt);
+    if (next.step === "reviewing") {
+      await requestPreview(next.context, next.draft, next.submissionId);
+    }
   };
 
   /**
@@ -253,7 +272,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
         ? (preview.error ?? null)
         : state.step === "note"
           ? (createNote.error ?? null)
-          : state.step === "gate"
+          : state.step === "gate" && contextSettled
             ? (context.error ?? null)
             : null;
 
@@ -264,6 +283,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     state.context.displayName
       ? t("dialogTitleNamed", { name: state.context.displayName })
       : t("dialogTitle");
+  const confirmingDiscard = "confirmingDiscard" in state && state.confirmingDiscard;
   const hasActions =
     state.step === "edit" ||
     state.step === "review" ||
@@ -275,7 +295,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     <Dialog
       open={open}
       onClose={requestClose}
-      asking={state.step === "edit" && state.confirmingDiscard}
+      asking={confirmingDiscard}
       fullWidth
       maxWidth="sm"
       fullScreen={fullScreen}
@@ -284,17 +304,25 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
       <DialogHeader title={title} onClose={requestClose} />
 
       <DialogContent dividers sx={hasActions ? undefined : { borderBottom: "none" }}>
-        {activeError && <ErrorNotice error={activeError} />}
+        {activeError && <ErrorNotice error={activeError} note={state.step === "note"} />}
 
         {state.step === "gate" && (
           <OsmContributionGate
             intent={state.intent}
             capabilities={capabilities.data}
-            isLoading={capabilities.isPending || context.isPending}
+            isLoading={
+              capabilities.isPending || context.isPending || (canContribute && !contextSettled)
+            }
             isError={capabilities.isError}
             hasUnsentInput={false}
             onRetry={() => capabilities.refetch()}
           />
+        )}
+
+        {state.step === "gate" && canContribute && activeError && (
+          <Button variant="outlined" fullWidth onClick={() => void context.refetch()}>
+            {tCommon("retry")}
+          </Button>
         )}
 
         {state.step === "edit" && (
@@ -402,7 +430,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
       )}
 
       <ConfirmDialog
-        open={state.step === "edit" && state.confirmingDiscard}
+        open={confirmingDiscard}
         title={t("discardTitle")}
         message={t("discardBody")}
         cancelLabel={t("discardKeep")}
@@ -416,9 +444,12 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
 }
 
 /** Renders only a translated code — never the payload's own text. */
-function ErrorNotice({ error }: { error: OsmContributionRequestError }) {
+function ErrorNotice({ error, note }: { error: OsmContributionRequestError; note: boolean }) {
   const t = useTranslations("osmContributions");
-  const key = ERROR_KEY[error.code] ?? "errorGeneric";
+  const key =
+    note && error.code === "AMBIGUOUS_RESULT"
+      ? "errorNoteUnconfirmed"
+      : (ERROR_KEY[error.code] ?? "errorGeneric");
   return (
     <Alert severity="error" sx={{ mb: 2 }}>
       {error.code === "RATE_LIMITED"

@@ -11,6 +11,7 @@ import {
 } from "@/test";
 import { captureConsoleErrors } from "@/test/consoleErrors";
 import { enterDateTime } from "@/test/dateTimeField";
+import { settleHistory } from "@/test/history";
 import { providerPlanSelection } from "../../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
 
 vi.mock("next-intl", async () =>
@@ -2345,7 +2346,7 @@ describe("directions input behaviour", () => {
     });
   }
   const inputValues = () =>
-    screen.getAllByRole("textbox").map((input) => (input as HTMLInputElement).value);
+    screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value);
 
   describe("Optimize", () => {
     it("asks for the best order of the filled stops with the active mode", () => {
@@ -2387,12 +2388,15 @@ describe("directions input behaviour", () => {
       seedThreeStops();
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
-      const [, callbacks] = optimizeMutate.mock.calls[0] as [unknown, { onError: () => void }];
+      const [, callbacks] = optimizeMutate.mock.calls[0] as [
+        unknown,
+        { onError: (error: Error) => void },
+      ];
 
-      act(() => callbacks.onError());
+      act(() => callbacks.onError(new Error("offline")));
 
       expect(inputValues()).toEqual(["Berlin", "Leipzig", "Munich"]);
-      await screen.findByText("directions.noRoutesFound");
+      await screen.findByText("directions.routeRequestFailed");
     });
   });
 
@@ -2449,6 +2453,114 @@ describe("directions input behaviour", () => {
       const labels = useDirectionsStore.getState().waypoints.map((wp) => wp.label);
       expect(labels).toEqual(["Berlin", "Munich"]);
       expect(inputValues()).toEqual(["Berlin", "Mun"]);
+    });
+
+    describe("choosing a suggestion with the keyboard", () => {
+      const rows = ["Leipzig", "Leipheim"].map((label, i) => ({
+        id: label,
+        label,
+        type: "poi",
+        coordinates: [12 + i, 51],
+      }));
+      const searchDelay = () => act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+      async function typeDestination(value: string) {
+        const input = screen.getByPlaceholderText("directions.chooseDestination");
+        act(() => input.focus());
+        fireEvent.change(input, { target: { value } });
+        await searchDelay();
+        return input;
+      }
+      const destination = () => nth(useDirectionsStore.getState().waypoints, 1).label;
+
+      it("marks a row with the arrow keys and takes it with Enter", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = await typeDestination("Leip");
+
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+
+        const option = screen.getByRole("option", { name: /Leipheim/, selected: true });
+        expect(input).toHaveAttribute("aria-activedescendant", option.id);
+        expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(destination()).toBe("Leipheim");
+        expect(input).toHaveValue("Leipheim");
+        expect(input).toHaveAttribute("aria-expanded", "false");
+        expect(screen.queryByRole("listbox")).toBeNull();
+      });
+
+      it("takes the first suggestion on Enter once the typed text was searched for", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows, isFetching: true });
+        seedOriginDestination();
+        const { rerender } = renderPanel();
+        const input = await typeDestination("Leip");
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(destination()).toBe("Munich");
+
+        useAutocompleteMock.mockReturnValue({ data: rows, isFetching: false });
+        rerender(<DirectionsPanelContent />);
+
+        expect(destination()).toBe("Leipzig");
+      });
+
+      it("leaves a chosen stop as it is on Enter", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = screen.getByPlaceholderText("directions.chooseDestination");
+        act(() => input.focus());
+        await searchDelay();
+        fireEvent.keyDown(input, { key: "Enter" });
+
+        expect(destination()).toBe("Munich");
+      });
+
+      it("closes only the list on Escape and reopens it with an arrow key", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = await typeDestination("Leip");
+
+        // False: the event is used up, so the panel stays open.
+        expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+        expect(screen.queryByRole("listbox")).toBeNull();
+        expect(input).toHaveValue("Leip");
+        expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(true);
+
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+        expect(screen.getByRole("listbox")).toBeInTheDocument();
+      });
+
+      it("offers a field nothing that was found for the field before it", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        fireEvent.keyDown(await typeDestination("Leip"), { key: "ArrowDown" });
+
+        const origin = screen.getByPlaceholderText("directions.chooseOrigin");
+        act(() => origin.focus());
+        expect(screen.queryByRole("listbox")).toBeNull();
+        fireEvent.keyDown(origin, { key: "Enter" });
+        await searchDelay();
+
+        expect(nth(useDirectionsStore.getState().waypoints, 0).label).toBe("Berlin");
+        expect(screen.queryByRole("option", { selected: true })).toBeNull();
+      });
+
+      it("offers nothing once the text is emptied", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = await typeDestination("Leip");
+        expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+        fireEvent.change(input, { target: { value: "" } });
+        expect(screen.queryByRole("listbox")).toBeNull();
+        await searchDelay();
+        expect(screen.queryByRole("listbox")).toBeNull();
+      });
     });
 
     describe("typed text and focus", () => {
@@ -2777,6 +2889,30 @@ describe("directions input behaviour", () => {
       } finally {
         view.unmount();
       }
+    });
+
+    it("returns from the Details to the routes with the system Back", async () => {
+      seedOriginDestination();
+      const geometry: [number, number][] = [
+        [13.3, 52.5],
+        [11.5, 48.1],
+      ];
+      const route = { mode: "driving", duration: 1800, distance: 10000, geometry, steps: [] };
+      const legs = [{ duration: 1800, distance: 10000, geometry, steps: [] }];
+      useDirectionsMock.mockReturnValue({
+        data: { provider: "routing-valhalla", routes: [{ ...route, legs }] },
+        isLoading: false,
+        isError: false,
+      });
+      renderPanel();
+
+      fireEvent.click(screen.getByRole("button", { name: "common.details" }));
+      expect(screen.getByRole("button", { name: "common.back" })).toBeVisible();
+      window.history.back();
+      await act(settleHistory);
+
+      expect(screen.getByRole("button", { name: "common.details" })).toBeVisible();
+      expect(inputValues()).toEqual(["Berlin", "Munich"]);
     });
 
     it("starts an alternative route from Details preserving alternatives and userSelected intent", async () => {

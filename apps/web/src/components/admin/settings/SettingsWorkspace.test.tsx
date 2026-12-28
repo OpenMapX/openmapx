@@ -20,7 +20,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({
     apiUrl: "http://api.test",
     basemapProvider: "selfhosted",
-    basemapUnavailable: true,
+    basemapUnavailable: "unconfigured",
   }),
 }));
 vi.mock("./AuthPolicySettings", () => ({

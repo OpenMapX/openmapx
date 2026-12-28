@@ -203,7 +203,7 @@ it.skipIf(
       expect(absent.json()).toMatchObject({ code: "DATA_EXECUTION_NOT_FOUND" });
       await expect(run("clean", { target: "unsupported" })).rejects.toThrow("Invalid input");
       await expect(run("update", { region: "europe/germany", countries: "fr" })).rejects.toThrow(
-        "allow-list",
+        "does not allow FR",
       );
       expect(admissions).toBe(0);
       const update = run("update", { region: "europe/germany", countries: "DE" });

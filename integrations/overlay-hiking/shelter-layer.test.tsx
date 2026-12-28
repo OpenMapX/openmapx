@@ -18,6 +18,20 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+const popup = vi.hoisted(() => ({ html: "" }));
+vi.mock("maplibre-gl", () => ({
+  Popup: class {
+    setLngLat = () => this;
+    setHTML = (html: string) => {
+      popup.html = html;
+      return this;
+    };
+    addTo = () => this;
+    on = () => this;
+    remove = () => this;
+  },
+}));
+
 import { MountainShelterLayer } from "./shelter-layer";
 import { useHikingStore } from "./store";
 
@@ -91,4 +105,36 @@ describe("MountainShelterLayer", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(fake.state.sources.get(SOURCE_ID)?.data).toEqual(SHELTERS));
   });
+
+  it.each([
+    { status: undefined, beds: true },
+    { status: "collectKey", beds: true },
+    { status: "closed", beds: false },
+  ])(
+    "tells a hut's condition ($status) and offers no beds in a closed one",
+    async ({ status, beds }) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, json: async () => SHELTERS })),
+      );
+      render(<MountainShelterLayer />);
+      await act(async () => {});
+      const properties = {
+        name: "Refuge du Lac",
+        type: "refuge",
+        status,
+        capacity: 24,
+        url: "https://www.refuges.info/point/1/",
+      };
+      const geometry = { type: "Point", coordinates: [6.5, 45.5] };
+      fake.setRenderedFeatures(CIRCLE_LAYER_ID, [{ properties, geometry }] as never);
+      act(() => fake.emit("click", { point: { x: 0, y: 0 } }));
+
+      const shown = document.createElement("div");
+      shown.innerHTML = popup.html;
+      expect(shown.querySelector(".omx-overlay-popup__tag")?.textContent).toBe(status);
+      expect(popup.html.includes("beds")).toBe(beds);
+      expect(shown.querySelector("a")?.href).toBe("https://www.refuges.info/point/1/");
+    },
+  );
 });

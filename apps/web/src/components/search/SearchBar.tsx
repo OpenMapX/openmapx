@@ -289,6 +289,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
     if (isComposingRef.current || !q) return;
+    if (nearbyMode && suggestions.offline) return enter.chooseRow(rows[0]);
     if (!stopSearch) return submitSearch(enter);
     if (!settled && !suggestions.syntheticResult) {
       pendingStop.current = { request: stopSearch, query };

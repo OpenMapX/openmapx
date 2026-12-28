@@ -158,6 +158,7 @@ const CONFLICT_ERRORS: Record<SavedConflictCode, string> = {
   SAVED_PLACE_LIMIT: `Accounts can save at most ${MAX_SAVED_PLACES_PER_USER} places`,
   SAVED_PLACE_DUPLICATE: "This place is already in the list",
   SAVED_LIST_NAME_TAKEN: "A list with this name already exists",
+  SAVED_PLACE_CHANGED: "This place has moved to another list or has another note",
 };
 
 /** Thrown inside a transaction so nothing it already wrote is kept. */
@@ -800,20 +801,65 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (body.note !== undefined) updates.note = body.note;
     if (body.sortOrder !== undefined) updates.sortOrder = body.sortOrder;
 
-    if (Object.keys(updates).length === 0) {
-      return reply.status(400).send({ error: "No fields to update" });
+    const write = (connection: typeof db | SavedTransaction) =>
+      connection
+        .update(savedPlace)
+        .set(updates)
+        .where(
+          and(
+            eq(savedPlace.id, id),
+            sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
+          ),
+        );
+
+    const { listId } = body;
+    if (listId === undefined) {
+      if (Object.keys(updates).length === 0) {
+        return reply.status(400).send({ error: "No fields to update" });
+      }
+      await write(db);
+      return { ok: true };
     }
 
-    await db
-      .update(savedPlace)
-      .set(updates)
-      .where(
-        and(
-          eq(savedPlace.id, id),
-          sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${userId})`,
-        ),
-      );
-
+    const outcome = await db.transaction(async (tx) => {
+      await lockSavedQuota(tx, userId);
+      const [list] = await tx
+        .select({ id: savedList.id })
+        .from(savedList)
+        .where(and(eq(savedList.id, listId), eq(savedList.userId, userId)))
+        .limit(1);
+      if (!list) return "missing" as const;
+      const [place] = await tx
+        .select({
+          listId: savedPlace.listId,
+          placeId: savedPlace.placeId,
+          ids: savedPlace.ids,
+          lat: savedPlace.lat,
+          lng: savedPlace.lng,
+        })
+        .from(savedPlace)
+        .where(eq(savedPlace.id, id))
+        .limit(1)
+        // Neither an edit nor a removal of the place may come between the check and the move.
+        .for("update");
+      if (!place) return "missing" as const;
+      if (place.listId !== listId) {
+        const key = savedRowKey({
+          placeId: place.placeId,
+          lat: body.lat ?? place.lat,
+          lng: body.lng ?? place.lng,
+        });
+        const matches = await savedMembership(tx, userId, key, place.ids ?? undefined, listId);
+        if (matches.length) return "duplicate" as const;
+        updates.listId = listId;
+        updates.sortOrder ??= nextPlacePosition(listId);
+      }
+      if (Object.keys(updates).length > 0) await write(tx);
+      return "saved" as const;
+    });
+    if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
+    if (outcome === "duplicate")
+      return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     return { ok: true };
   });
 
@@ -843,6 +889,33 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       );
 
     return { ok: true };
+  });
+
+  registerSavedRoute(fastify, "removeSavedPlace", async (req, reply) => {
+    const { id } = req.params;
+    const { listId, note } = req.body;
+    const owned = and(
+      eq(savedPlace.id, id),
+      sql`${savedPlace.listId} IN (SELECT id FROM saved_list WHERE user_id = ${getUserId(req)})`,
+    );
+
+    // One statement, so neither a move nor a new note can come between check and removal.
+    const [removed] = await db
+      .delete(savedPlace)
+      .where(
+        and(
+          owned,
+          eq(savedPlace.listId, listId),
+          note === null ? isNull(savedPlace.note) : eq(savedPlace.note, note),
+        ),
+      )
+      .returning({ id: savedPlace.id });
+    if (removed) return { ok: true };
+
+    const [changed] = await db.select({ id: savedPlace.id }).from(savedPlace).where(owned).limit(1);
+    return changed
+      ? reply.status(409).send(conflictBody("SAVED_PLACE_CHANGED"))
+      : reply.status(404).send({ error: "Place not found" });
   });
 
   registerSavedRoute(fastify, "listSavedLabels", async (req, _reply) => {

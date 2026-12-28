@@ -11,8 +11,9 @@ export class DataExecutionObservationPending extends Error {
   constructor(
     readonly identity: DataExecutionIdentity,
     readonly reason: "transport" | "observer_deadline" | "interrupted",
+    options?: ErrorOptions,
   ) {
-    super(`Data execution observation pending (${reason})`);
+    super(`Data Manager has not reported how job ${identity.id} ended (${reason})`, options);
     this.name = "DataExecutionObservationPending";
   }
 }
@@ -84,6 +85,7 @@ export async function observeDataExecution(
         : deadline.signal.aborted || Date.now() >= options.observerDeadlineAt
           ? "observer_deadline"
           : "transport",
+      { cause: error },
     );
   } finally {
     clearTimeout(timer);

@@ -5,7 +5,12 @@ import { act, fireEvent, nth, render, screen, userEvent, within } from "@/test";
 
 const renderCounter = vi.hoisted(() => ({ rows: 0 }));
 
-vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+vi.mock("next-intl", async () =>
+  (await import("@/test/intl")).mockNextIntl({
+    useTranslations: (namespace: string) => (key: string, values?: { moment: string }) =>
+      [`${namespace}.${key}`, values?.moment].filter(Boolean).join(" "),
+  }),
+);
 vi.mock("@/components/ui/TimelineRail", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/ui/TimelineRail")>();
   return {
@@ -104,6 +109,50 @@ describe("TimelineEntryList", () => {
     const minimal = screen.getByRole("button", { name: /timeline.journeyFallback/ });
     expect(minimal).not.toHaveTextContent("0 km");
     expect(minimal).not.toHaveTextContent("0 km/h");
+  });
+
+  it("shows only this day's part of entries that cross midnight and dates the other end", () => {
+    render(
+      <TimelineEntryList
+        day={{
+          ...day,
+          entries: [
+            {
+              type: "visit",
+              id: "visit-1",
+              name: "Hotel",
+              status: "confirmed",
+              startedAt: "2026-08-08T20:00:00.000Z",
+              endedAt: "2026-08-09T05:30:00.000Z",
+              durationMinutes: 570,
+              dayDurationMinutes: 450,
+              tags: [],
+              location: null,
+            },
+            {
+              type: "journey",
+              id: "journey-1",
+              startedAt: "2026-08-09T21:00:00.000Z",
+              endedAt: "2026-08-10T01:00:00.000Z",
+              durationSeconds: 14_400,
+              dayDurationSeconds: 3600,
+              distance: 400,
+              dayDistance: 100,
+              distanceUnit: "km",
+              dominantMode: "train",
+              elevationGain: 42,
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Hotel/ })).toHaveTextContent(
+      "Hotel450 min, timeline.since 08/08/2026, 10:00 PM, timeline.until 7:30 AM",
+    );
+    expect(screen.getByRole("button", { name: /timeline.modes.train/ })).toHaveTextContent(
+      /^timeline.modes.train, 60 min, 100 km, timeline.until 08\/10\/2026, 3:00 AM$/,
+    );
   });
 
   it.each(["{Enter}", " "])(

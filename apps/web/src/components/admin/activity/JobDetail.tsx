@@ -28,6 +28,7 @@ import {
   useActivityClient,
 } from "@/lib/admin/activityQueries";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
+import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { jobOriginPage } from "@/lib/admin/jobOriginPages";
 import { UpdateHostActions } from "../operations/UpdatePreview";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
@@ -237,6 +238,9 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {cancel.isError && (
+        <Alert severity="error">{adminErrorText(cancel.error, tServices("operationFailed"))}</Alert>
+      )}
       {data.error && (
         <Alert severity="error" sx={{ whiteSpace: "pre-wrap" }}>
           {data.error}

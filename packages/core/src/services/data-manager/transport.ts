@@ -50,6 +50,8 @@ export class DataManagerHttpError extends Error {
     readonly status: number,
     /** The refusal's machine reason, when its envelope names one. */
     readonly code?: string,
+    /** The server's own message, when the envelope has one beside its `error`. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "DataManagerHttpError";
@@ -140,6 +142,9 @@ export function createDataManagerTransport(
   options: DataManagerTransportOptions,
 ): DataManagerTransport {
   const baseUrl = validateDataManagerBaseUrl(options.baseUrl, options);
+  // `Headers` quotes a value that it refuses in its error.
+  if (options.authToken && /[^\x20-\x7e\xa0-\xff]/.test(options.authToken))
+    throw new Error("Invalid data-manager token");
   const acquire = options.fetch ?? globalThis.fetch;
   const timeoutMs = positive(options.requestTimeoutMs, 15_000);
   const maxJsonBytes = positive(options.maxJsonBytes, 8 * 1024 * 1024);
@@ -158,7 +163,7 @@ export function createDataManagerTransport(
         throw new Error("Data-manager request does not match its bound operation");
       const timeout = new AbortController();
       const timer = setTimeout(
-        () => timeout.abort(new Error("Data-manager request timeout")),
+        () => timeout.abort(new DOMException("Data-manager request timeout", "TimeoutError")),
         timeoutMs,
       );
       const callerSignals = [options.signal, init.signal].filter((value): value is AbortSignal =>
@@ -320,7 +325,11 @@ export function unwrapDataManagerResponse<T extends { status: number; data?: unk
       body && typeof body === "object" && "code" in body && typeof body.code === "string"
         ? body.code
         : undefined;
-    throw new DataManagerHttpError(message, response.status, code);
+    const detail =
+      body && typeof body === "object" && "message" in body && typeof body.message === "string"
+        ? body.message
+        : undefined;
+    throw new DataManagerHttpError(message, response.status, code, detail);
   }
   return response.data as Successful<T> extends { data: infer D } ? D : T["data"];
 }

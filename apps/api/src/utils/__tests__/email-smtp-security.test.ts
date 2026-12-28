@@ -14,7 +14,9 @@ vi.mock("../../services/secrets", async (original) => ({
 }));
 vi.mock("../../redis", () => ({ redis: {} }));
 
-const { sendMail, sendViaSmtp, smtpTransportSecurity } = await import("../email");
+const { mailFailureReason, sendMail, sendViaSmtp, smtpTransportSecurity } = await import(
+  "../email"
+);
 const { resolveSetting } = await import("../../services/settings");
 
 const config: Parameters<typeof sendViaSmtp>[1] = {
@@ -78,7 +80,7 @@ describe("SMTP connection security", () => {
 
 describe("SMTP login", () => {
   /** A relay that offers AUTH, accepts mail without it and records each command. */
-  async function startRelay() {
+  async function startRelay(answerLogin = (_line: string) => "235 Authenticated") {
     const commands: string[] = [];
     const server = createServer((socket) => {
       let inMessage = false;
@@ -97,7 +99,7 @@ describe("SMTP login", () => {
           const command = line.split(/[ :]/, 1)[0] ?? "";
           commands.push(command);
           if (command === "EHLO") socket.write("250-relay.example.test\r\n250 AUTH PLAIN\r\n");
-          else if (command === "AUTH") socket.write("235 Authenticated\r\n");
+          else if (command === "AUTH") socket.write(`${answerLogin(line)}\r\n`);
           else if (command === "DATA") {
             inMessage = true;
             socket.write("354 Go ahead\r\n");
@@ -131,6 +133,24 @@ describe("SMTP login", () => {
     }
     expect(relay.commands).toContain("DATA");
     expect(relay.commands.includes("AUTH")).toBe(login);
+  });
+
+  it("gives the answer of a server that refuses the login, without the password it repeats", async () => {
+    const nodemailer = await vi.importActual<typeof import("nodemailer")>("nodemailer");
+    transport.createTransport.mockImplementationOnce(nodemailer.createTransport as never);
+    const pass = "synthetic-password";
+    const relay = await startRelay((line) => `535 5.7.8 Refused: ${line} ${btoa(pass)} ${pass}`);
+    const smtp = { ...config.smtp, host: "127.0.0.1", port: relay.port, pass };
+    const refused = { ...config, smtp: { ...smtp, security: "none" as const } };
+    const error = await sendViaSmtp(
+      { to: "person@example.test", subject: "s", text: "t" },
+      refused,
+    ).catch((caught: unknown) => caught);
+    relay.server.close();
+
+    expect(mailFailureReason(error, refused)).toBe(
+      "Invalid login: 535 5.7.8 Refused: AUTH PLAIN *** *** ***",
+    );
   });
 });
 

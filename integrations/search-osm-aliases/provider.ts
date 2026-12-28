@@ -117,54 +117,34 @@ function mapRow(row: SearchRow): SearchSuggestion {
   };
 }
 
-const INDEX_STATE_TTL_MS = 5_000;
+const INDEX_STATE_TTL_SECONDS = 5;
 
-type CachedIndexState = { ready: true; epoch: string } | { ready: false };
-
-function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
+type IndexState = { ready: true; epoch: string } | { ready: false };
 
 export function createOsmAliasSuggestionProvider(
   ctx: IntegrationContext,
 ): SearchSuggestionProvider {
-  let cachedState: { value: CachedIndexState; expiresAt: number } | undefined;
-  let inFlightState: Promise<CachedIndexState> | undefined;
-
-  async function readIndexState(
+  /** The host's cache shares one read between searches and cancels it once none waits for it. */
+  function readIndexState(
     db: NonNullable<IntegrationContext["db"]>,
-    signal: AbortSignal,
-  ): Promise<CachedIndexState> {
-    const now = Date.now();
-    if (cachedState && now < cachedState.expiresAt) {
-      return cachedState.value;
-    }
-    if (!inFlightState) {
-      inFlightState = (async (): Promise<CachedIndexState> => {
+    callerSignal: AbortSignal,
+  ): Promise<IndexState> {
+    return ctx.cache.withCache(
+      `index-state:${OSM_SEARCH_SCHEMA_VERSION}`,
+      INDEX_STATE_TTL_SECONDS,
+      async (signal): Promise<IndexState> => {
         // Until the data-manager builds a first index there is no schema to
         // read, which is not a fault of the provider.
         const published = await db.execute<{ exists: boolean }[]>(
           "SELECT to_regclass('osm_search.index_state') IS NOT NULL AS exists",
+          undefined,
+          { signal },
         );
         if (!published[0]?.exists) return { ready: false };
         const states = await db.execute<IndexStateRow[]>(
           "SELECT epoch, status, schema_version FROM osm_search.index_state WHERE singleton = 1",
+          undefined,
+          { signal },
         );
         const state = states[0];
         // A snapshot of another layout version waits for data-manager's rebuild.
@@ -172,28 +152,21 @@ export function createOsmAliasSuggestionProvider(
           return { ready: false };
         }
         return { ready: true, epoch: state.epoch };
-      })()
-        .then((value) => {
-          cachedState = { value, expiresAt: Date.now() + INDEX_STATE_TTL_MS };
-          return value;
-        })
-        .finally(() => {
-          inFlightState = undefined;
-        });
-    }
-    return awaitWithSignal(inFlightState, signal);
+      },
+      callerSignal,
+    );
   }
 
   return {
     id: "search-osm-aliases",
     async searchSuggestions(
       query: SearchSuggestionQuery,
-      { signal },
+      { signal: callerSignal },
     ): Promise<SearchSuggestionProviderResult> {
-      signal.throwIfAborted();
+      callerSignal.throwIfAborted();
       const empty = { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
       if (!ctx.db) return empty;
-      const state = await readIndexState(ctx.db, signal);
+      const state = await readIndexState(ctx.db, callerSignal);
       if (!state.ready) return empty;
       const normalized = normalizeSearchTerm(query.query);
       const proximity = query.proximity;
@@ -206,8 +179,7 @@ export function createOsmAliasSuggestionProvider(
         isUppercaseAcronymIntent(query.query) ? "upper" : "lower",
         query.limit,
       ].join(":");
-      return ctx.cache.withCache(key, 86_400, async () => {
-        signal.throwIfAborted();
+      const load = async (signal: AbortSignal): Promise<SearchSuggestionProviderResult> => {
         const rows = await ctx.db?.execute<SearchRow[]>(
           SEARCH_SQL,
           [
@@ -226,7 +198,8 @@ export function createOsmAliasSuggestionProvider(
           attributions: suggestions.length > 0 ? [OSM_ATTRIBUTION] : [],
           freshnessSeconds: 86_400,
         };
-      });
+      };
+      return ctx.cache.withCache(key, 86_400, load, callerSignal);
     },
   };
 }

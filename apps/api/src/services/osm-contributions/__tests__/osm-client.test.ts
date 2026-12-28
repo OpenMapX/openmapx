@@ -364,6 +364,28 @@ describe("upstream failures", () => {
   });
 });
 
+describe("a change answered with a server error", () => {
+  it.each([500, 502, 503, 504])(
+    "may have been applied to a note for %i, not to an edit",
+    async (status) => {
+      fetchMock.mockImplementation(async () => new Response("", { status }));
+      await expect(
+        client().createNote({ lat: 1, lon: 1, text: "note" }, TOKEN),
+      ).rejects.toMatchObject({ status, requestMayHaveBeenApplied: true });
+      await expect(client().createChangeset({}, TOKEN)).rejects.toMatchObject({
+        requestMayHaveBeenApplied: false,
+      });
+    },
+  );
+
+  it("was not applied when a note is refused", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 429 }));
+    await expect(
+      client().createNote({ lat: 1, lon: 1, text: "note" }, TOKEN),
+    ).rejects.toMatchObject({ requestMayHaveBeenApplied: false });
+  });
+});
+
 describe("an accepted change whose answer is unusable", () => {
   const element: OsmWritableElement = {
     type: "node",

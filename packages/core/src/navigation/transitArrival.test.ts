@@ -1,7 +1,7 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
-import { expectedArrivalMs } from "./transitArrival";
+import { expectedArrivalMs, expectedDepartureMs } from "./transitArrival";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 5, 18, 12, minutes)).toISOString();
 const NOON = Date.parse(at(0));
@@ -61,4 +61,21 @@ describe("expectedArrivalMs", () => {
     expect(minutes(itineraryWith(), later)).toBe(20);
     expect(minutes(itineraryWith(), later, stopsFrom(6, { expectedArrival: at(23) }))).toBe(23);
   });
+});
+
+it("reads the departure from the stop where the rider gets on, by the same rules", () => {
+  const itinerary = itineraryWith({ startTime: at(3), endTime: at(20) });
+  const departure = (capture: TransitLegCapture) => {
+    const ms = expectedDepartureMs(itinerary, [capture], 0);
+    return ms === null ? null : (ms - NOON) / 60_000;
+  };
+  const board = (minutes: number, stop: object) => {
+    const capture = stopsFrom(minutes, { expectedArrival: at(23), expectedDeparture: at(24) });
+    Object.assign(capture.stops[0] ?? {}, stop);
+    return capture;
+  };
+  expect(departure(board(6, { expectedDeparture: at(9) }))).toBe(9);
+  expect(departure(board(6, { scheduledDeparture: at(2), delaySeconds: 240 }))).toBe(6);
+  expect(departure(board(6, {}))).toBe(3);
+  expect(departure(board(4, { expectedDeparture: at(9) }))).toBe(3);
 });

@@ -1,6 +1,11 @@
 "use client";
 
-import { journeyWithoutStop, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import {
+  journeyWithoutStop,
+  travellerPosition,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { planTripStops, type TripStopArrival, tripStopsAhead } from "@openmapx/core/navigation";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -48,7 +53,7 @@ export function tripWithoutStop(
 ): TripStopsChange | null {
   const { journey, progress, route } = useNavigationStore.getState();
   const rest = stops.filter((stop) => stop.index !== index);
-  const from = progress?.snapped ?? route?.geometry[0];
+  const from = progress ? travellerPosition(progress) : route?.geometry[0];
   if (!journey || !from || rest.length === 0 || rest.length === stops.length) return null;
   return {
     waypoints: [from, ...rest.map((stop) => stop.coordinates)],

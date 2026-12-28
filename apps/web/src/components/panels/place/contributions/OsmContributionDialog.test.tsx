@@ -4,7 +4,9 @@ import type {
   OsmContributionPreview,
   OsmContributionPreviewRequest,
   OsmContributionPublishRequest,
+  OsmNoteRequest,
 } from "@openmapx/core";
+import { useMutation } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,6 +85,18 @@ const PREVIEW: OsmContributionPreview = {
   requiresReview: false,
 };
 
+const contextQuery = (
+  data: OsmContributionContext | undefined,
+  { error = null, fetchStatus = "idle" }: { error?: unknown; fetchStatus?: string } = {},
+) => ({
+  data,
+  isPending: false,
+  isSuccess: error === null,
+  fetchStatus,
+  error,
+  refetch: vi.fn(),
+});
+
 const state = {
   capabilities: {
     data: CAPABILITIES as OsmContributionCapabilities | undefined,
@@ -90,11 +104,7 @@ const state = {
     isError: false,
     refetch: vi.fn(),
   },
-  context: {
-    data: CONTEXT as OsmContributionContext | undefined,
-    isPending: false,
-    error: null as unknown,
-  },
+  context: contextQuery(CONTEXT),
   previewMutate: vi.fn(async (_request: OsmContributionPreviewRequest) => PREVIEW),
   /** Set to make the next publish attempt fail with a specific error. */
   nextPublishError: null as unknown,
@@ -113,7 +123,7 @@ const state = {
       publishedAt: "2026-08-10T09:00:00.000Z",
     };
   }),
-  noteMutate: vi.fn(async () => ({
+  noteMutate: vi.fn(async (_request: OsmNoteRequest) => ({
     noteId: 9,
     noteUrl: "https://www.openstreetmap.org/note/9",
     status: "open" as const,
@@ -128,9 +138,16 @@ vi.mock("@openmapx/core", async () => {
     useOsmContributionCapabilities: () => state.capabilities,
     useOsmContributionContext: () => state.context,
     useOsmContributionCategories: () => ({ data: [], isFetching: false }),
-    usePreviewOsmContribution: () => ({ mutateAsync: state.previewMutate, error: null }),
-    usePublishOsmContribution: () => ({ mutateAsync: state.publishMutate, error: null }),
-    useCreateOsmNote: () => ({ mutateAsync: state.noteMutate, error: null }),
+    usePreviewOsmContribution: () =>
+      useMutation({
+        mutationFn: (request: OsmContributionPreviewRequest) => state.previewMutate(request),
+      }),
+    usePublishOsmContribution: () =>
+      useMutation({
+        mutationFn: (request: OsmContributionPublishRequest) => state.publishMutate(request),
+      }),
+    useCreateOsmNote: () =>
+      useMutation({ mutationFn: (request: OsmNoteRequest) => state.noteMutate(request) }),
     useInvalidateAfterContribution: () => state.invalidate,
   };
 });
@@ -155,7 +172,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fullScreen.mockReturnValue(false);
   state.capabilities = { data: CAPABILITIES, isPending: false, isError: false, refetch: vi.fn() };
-  state.context = { data: CONTEXT, isPending: false, error: null };
+  state.context = contextQuery(CONTEXT);
   state.nextPublishError = null;
 });
 
@@ -171,6 +188,43 @@ describe("shell", () => {
     expect(paper.margin).toBe("0px");
     await userEvent.click(screen.getByRole("button", { name: "common.close" }));
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("start", () => {
+  it("waits for the live read instead of editing an earlier copy", async () => {
+    state.context = contextQuery(CONTEXT, { fetchStatus: "fetching" });
+    const { rerender } = render(<OsmContributionDialog open ref_={REF} onClose={vi.fn()} />, {
+      wrapper: createQueryWrapper(),
+    });
+    expect(await screen.findByText("osmContributions.loading")).toBeInTheDocument();
+    expect(screen.queryByText("Name")).toBeNull();
+
+    state.context = contextQuery({ ...CONTEXT, version: 5 });
+    rerender(<OsmContributionDialog open ref_={REF} onClose={vi.fn()} />);
+    await editName();
+    await userEvent.click(screen.getByText("osmContributions.reviewAction"));
+    await waitFor(() => expect(state.previewMutate).toHaveBeenCalledTimes(1));
+    expect(state.previewMutate.mock.calls[0]?.[0].baseVersion).toBe(5);
+  });
+
+  it("offers another live read after one failed", async () => {
+    const { OsmContributionRequestError } = await import("@openmapx/core");
+    const error = new OsmContributionRequestError(502, {
+      code: "OSM_UNAVAILABLE",
+      error: "Unavailable.",
+    });
+    state.context = contextQuery(CONTEXT, { error });
+    const { rerender } = render(<OsmContributionDialog open ref_={REF} onClose={vi.fn()} />, {
+      wrapper: createQueryWrapper(),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "common.retry" }));
+    expect(state.context.refetch).toHaveBeenCalledOnce();
+
+    state.context = contextQuery(CONTEXT, { error, fetchStatus: "fetching" });
+    rerender(<OsmContributionDialog open ref_={REF} onClose={vi.fn()} />);
+    expect(screen.getByText("osmContributions.loading")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -343,21 +397,69 @@ describe("retry after a failed publish", () => {
 });
 
 describe("conflict", () => {
-  it("keeps the draft and requires an explicit review against the latest data", async () => {
+  const latest: OsmContributionContext = {
+    ...CONTEXT,
+    version: 6,
+    fields: [
+      { ...nth(CONTEXT.fields, 0), currentValue: "Café Nord" } as never,
+      nth(CONTEXT.fields, 1),
+    ],
+  };
+  async function versionConflict(context = latest) {
     const { OsmContributionRequestError } = await import("@openmapx/core");
-    const latest: OsmContributionContext = {
-      ...CONTEXT,
-      version: 6,
-      fields: [
-        { ...nth(CONTEXT.fields, 0), currentValue: "Café Nord" } as never,
-        nth(CONTEXT.fields, 1),
-      ],
-    };
-    state.nextPublishError = new OsmContributionRequestError(409, {
+    return new OsmContributionRequestError(409, {
       code: "VERSION_CONFLICT",
       error: "Changed upstream.",
-      context: latest,
+      context,
     });
+  }
+
+  it("shows the newer values when the preview already finds them", async () => {
+    state.previewMutate.mockRejectedValueOnce(await versionConflict());
+    renderDialog();
+    await editName();
+    await userEvent.click(screen.getByText("osmContributions.reviewAction"));
+
+    expect(await screen.findByText("osmContributions.conflictTitle")).toBeInTheDocument();
+    expect(screen.getByText(/Café Nord/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("osmContributions.conflictAdopt"));
+    expect(await screen.findByText("osmContributions.reviewChanges")).toBeInTheDocument();
+    expect(state.previewMutate.mock.calls[1]?.[0].baseVersion).toBe(6);
+  });
+
+  it("returns to the form without a preview when a field can no longer be edited", async () => {
+    const name = { ...nth(CONTEXT.fields, 0), enabled: false } as never;
+    state.previewMutate.mockRejectedValueOnce(await versionConflict({ ...latest, fields: [name] }));
+    renderDialog();
+    await editName();
+    await userEvent.click(screen.getByText("osmContributions.reviewAction"));
+    await userEvent.click(await screen.findByText("osmContributions.conflictAdopt"));
+
+    expect(await screen.findByText("osmContributions.fieldDisabledError")).toBeInTheDocument();
+    expect(screen.queryByText("osmContributions.errorVersionConflict")).toBeNull();
+    expect(state.previewMutate).toHaveBeenCalledOnce();
+  });
+
+  it("asks before closing drops the draft", async () => {
+    state.previewMutate.mockRejectedValueOnce(await versionConflict());
+    const close = renderDialog();
+    await editName();
+    await userEvent.click(screen.getByText("osmContributions.reviewAction"));
+    await screen.findByText("osmContributions.conflictTitle");
+
+    await userEvent.click(screen.getByRole("button", { name: "common.close" }));
+    await userEvent.click(await screen.findByText("osmContributions.discardKeep"));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByText("osmContributions.conflictTitle")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByText("osmContributions.discardConfirm"));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the draft and requires an explicit review against the latest data", async () => {
+    state.nextPublishError = await versionConflict();
 
     renderDialog();
     await editName();
@@ -380,6 +482,8 @@ describe("conflict", () => {
     expect(second?.changes).toEqual([{ field: "name", action: "set", value: "Café Zentral" }]);
     const first = state.previewMutate.mock.calls[0]?.[0];
     expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+    expect(await screen.findByText("osmContributions.reviewChanges")).toBeInTheDocument();
+    expect(screen.queryByText("osmContributions.errorVersionConflict")).toBeNull();
   });
 });
 
@@ -392,6 +496,45 @@ describe("notes", () => {
     expect((screen.getByLabelText("osmContributions.noteLabel") as HTMLTextAreaElement).value).toBe(
       "",
     );
+  });
+
+  it("sends the same text again under the same id, and a changed text under a new one", async () => {
+    const { OsmContributionRequestError } = await import("@openmapx/core");
+    state.noteMutate
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "AMBIGUOUS_RESULT", error: "Unknown." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(0, { code: "OSM_UNAVAILABLE", error: "No answer." }),
+      )
+      .mockRejectedValueOnce(
+        new OsmContributionRequestError(502, { code: "UPSTREAM_INVALID", error: "Rejected." }),
+      );
+    renderDialog();
+    await userEvent.click(await screen.findByText("osmContributions.actionClosed"));
+    const text = screen.getByLabelText("osmContributions.noteLabel");
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorNoteUnconfirmed")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorOsmUnavailable")).toBeInTheDocument();
+
+    await userEvent.type(text, " It is empty now.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.errorUpstreamInvalid")).toBeInTheDocument();
+
+    await userEvent.clear(text);
+    await userEvent.type(text, "The café closed last week.");
+    await userEvent.click(screen.getByText("osmContributions.noteSubmit"));
+    expect(await screen.findByText("osmContributions.successNoteTitle")).toBeInTheDocument();
+
+    const [first, second, changed, again] = state.noteMutate.mock.calls.map(
+      ([request]) => request.idempotencyKey,
+    );
+    expect(second).toBe(first);
+    expect(changed).not.toBe(first);
+    expect(again).toBe(first);
   });
 
   it("requires enough text and submits exactly once", async () => {
@@ -414,7 +557,7 @@ describe("notes", () => {
   });
 
   it("disables note submission when the server found no reliable centre", async () => {
-    state.context = { data: { ...CONTEXT, center: null }, isPending: false, error: null };
+    state.context = contextQuery({ ...CONTEXT, center: null });
     renderDialog();
     await userEvent.click(await screen.findByText("osmContributions.actionSomethingElse"));
     expect(await screen.findByText("osmContributions.noteNoLocation")).not.toBeNull();
@@ -500,14 +643,12 @@ describe("errors", () => {
   it("renders a translated code and never the payload text", async () => {
     const { OsmContributionRequestError } = await import("@openmapx/core");
     const leaked = "upstream-detail-should-not-render";
-    state.context = {
-      data: undefined,
-      isPending: false,
+    state.context = contextQuery(undefined, {
       error: new OsmContributionRequestError(502, {
         code: "OSM_UNAVAILABLE",
         error: leaked,
       }),
-    };
+    });
     renderDialog();
     expect(await screen.findByText("osmContributions.errorOsmUnavailable")).not.toBeNull();
     expect(screen.queryByText(leaked)).toBeNull();
@@ -515,9 +656,7 @@ describe("errors", () => {
 
   it("keeps a safe inspection link and refuses an executable element URL", async () => {
     const { OsmContributionRequestError } = await import("@openmapx/core");
-    state.context = {
-      data: undefined,
-      isPending: false,
+    state.context = contextQuery(undefined, {
       error: new OsmContributionRequestError(502, {
         code: "AMBIGUOUS_RESULT",
         error: "Unknown.",
@@ -526,7 +665,7 @@ describe("errors", () => {
           elementUrl: "javascript:alert(1)",
         },
       }),
-    };
+    });
     renderDialog();
     const alert = await screen.findByRole("alert");
     expect(

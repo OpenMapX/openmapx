@@ -93,6 +93,7 @@ describe("Photon geocoding provider", () => {
       {
         id: "osm:node/240095639",
         label: "Köln Hauptbahnhof, Köln, Germany",
+        localities: ["Köln"],
         coordinates: [6.9582814, 50.9430759],
         type: "poi",
         confidence: 1,
@@ -102,6 +103,7 @@ describe("Photon geocoding provider", () => {
       {
         id: "osm:way/999",
         label: "Kinderhauser Straße, Münster, Germany",
+        localities: ["Münster"],
         coordinates: [7.62, 51.96],
         type: "street",
         confidence: 1,
@@ -433,6 +435,80 @@ describe("Photon geocoding provider", () => {
     mockFetch.mockImplementation(async () => mockOk({ features: [photonFeature(1, "Café Köln")] }));
     await photonService.autocomplete("café", "en", { proximity: [13.4, 52.52] });
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  describe("postcodes", () => {
+    const proximity = { proximity: [13.4, 52.52] as [number, number] };
+    const berlin = { city: "Berlin", country: "Deutschland", countrycode: "DE" };
+    // Photon derives most postcodes from addresses, without an OSM object.
+    const area = {
+      geometry: { coordinates: [13.38735, 52.51691] },
+      properties: { osm_key: "place", osm_value: "postcode", name: "10117", ...berlin },
+    };
+    const theatre = {
+      geometry: { coordinates: [13.38853, 52.52141] },
+      properties: {
+        osm_type: "W",
+        osm_id: 5,
+        osm_key: "amenity",
+        osm_value: "theatre",
+        name: "Berliner Ensemble",
+        street: "Bertolt-Brecht-Platz",
+        housenumber: "1",
+        postcode: "10117",
+        ...berlin,
+      },
+    };
+
+    it("lists a postcode that is no OSM object beside other places", async () => {
+      mockFetch.mockImplementation(async () => mockOk({ features: [area, theatre] }));
+      expect(await photonService.autocomplete("10117", "de", proximity)).toMatchObject([
+        { id: "coordinate:52.516910,13.387350", label: "10117", type: "region" },
+        { id: "osm:way/5" },
+      ]);
+      expect(await photonService.geocode("10117", "de")).toMatchObject([
+        { label: "10117, Berlin, Deutschland", localities: ["Berlin"] },
+        { id: "osm:way/5" },
+      ]);
+    });
+
+    it("asks for the area of a postcode typed with its town when places there hide it", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        mockOk({ features: new URL(url).searchParams.has("osm_tag") ? [area] : [theatre] }),
+      );
+      const search = async (query: string) => {
+        mockFetch.mockClear();
+        const rows = await photonService.autocomplete(query, "default", proximity);
+        return [rows.map((row) => row.label), mockFetch.mock.calls.length];
+      };
+      expect(await search("10117 berlin")).toEqual([["Berliner Ensemble", "10117"], 3]);
+      expect(params(2).get("osm_tag")).toBe("place:postcode");
+      // Neither the address of a house nor a town alone means the area.
+      expect(await search("Bertolt-Brecht-Platz 1 10117")).toEqual([["Berliner Ensemble"], 2]);
+      expect(await search("berlin")).toEqual([["Berliner Ensemble"], 2]);
+    });
+
+    it.each([null, 10117])("keeps the places when one has the postcode %s", async (postcode) => {
+      const odd = {
+        ...theatre,
+        properties: { ...theatre.properties, osm_id: 6, name: "Volksbühne", postcode },
+      };
+      mockFetch.mockImplementation(async (url: string) =>
+        mockOk({ features: new URL(url).searchParams.has("osm_tag") ? [area] : [odd, theatre] }),
+      );
+      const rows = await photonService.autocomplete("10117 berlin", "default", proximity);
+      expect(rows.map((row) => row.label)).toEqual(["Volksbühne", "Berliner Ensemble", "10117"]);
+    });
+
+    it("keeps the places when the area cannot be had", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        new URL(url).searchParams.has("osm_tag")
+          ? new Response("", { status: 500 })
+          : mockOk({ features: [{ geometry: theatre.geometry }, theatre] }),
+      );
+      const rows = await photonService.autocomplete("10117 berlin", "default", proximity);
+      expect(rows.map((row) => row.label)).toEqual(["Berliner Ensemble"]);
+    });
   });
 
   it("answers from one lookup when the other fails, and fails only when both do", async () => {

@@ -4,7 +4,6 @@ import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { searchCityBikes } from "./providers/citybikes-client.js";
 import { createDbBikeClient } from "./providers/db-bike-client.js";
-import { searchDonkey } from "./providers/donkey-client.js";
 import { searchNextbike } from "./providers/nextbike-client.js";
 import { createBikeSharingProvider } from "./providers/provider.js";
 
@@ -21,7 +20,6 @@ export function setup(ctx: HostIntegrationContext): void {
       http: ctx.http,
       contributors: resolveContributors(["db-bike"]),
     }),
-    searchDonkey,
     searchNextbike,
   });
   ctx.registerMobilityDataSource(bikeSharingProvider);

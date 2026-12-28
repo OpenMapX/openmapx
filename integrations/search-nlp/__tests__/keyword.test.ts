@@ -34,6 +34,8 @@ describe("keywordProvider", () => {
     ["Ich suche einen Zahnarzt", "amenity=dentist"],
     ["something to eat", "amenity=restaurant"],
     ["internet cafe", "amenity=internet_cafe"],
+    ["donuts", "cuisine=donut"],
+    ["fish and chips", "cuisine=fish_and_chips"],
   ])("finds the kind of place in %j", async (query, tag) => {
     const intent = await parse(query);
     expect(tagsOf(intent.filter.selectors)).toContain(tag);
@@ -122,6 +124,28 @@ describe("keywordProvider", () => {
       type: "near_place",
       place_name: place,
     });
+  });
+
+  it("reads several dishes as several kinds", async () => {
+    const { filter } = await parse("pizza or burgers");
+    expect(tagsOf(filter.selectors)).toEqual(["cuisine=pizza", "cuisine=burger"]);
+    expect(filter.require).toBeUndefined();
+  });
+
+  it.each([
+    ["cafés near Sandwich Station", "amenity=cafe", "Sandwich Station", undefined],
+    ["restaurants near Burger King", "amenity=restaurant", "Burger King", undefined],
+    ["near Burger King restaurants", "amenity=restaurant", "Burger King", undefined],
+    ["cheap restaurants near Burger King", "amenity=restaurant", "Burger King", undefined],
+    ["Restaurants in der Nähe von Pizza Hut", "amenity=restaurant", "Pizza Hut", undefined],
+    ["Italian restaurants near Burger King", "amenity=restaurant", "Burger King", "italian"],
+    ["cheap Italian restaurants near Burger King", "amenity=restaurant", "Burger King", "italian"],
+    ["pizza near Burger King", "amenity=restaurant", "Burger King", "pizza"],
+  ])("does not take a dish out of the name of the place in %j", async (query, tag, name, dish) => {
+    const { filter, spatial_constraint } = await parse(query);
+    expect(tagsOf(filter.selectors)).toContain(tag);
+    expect(filter.require?.map(({ value }) => value)).toEqual(dish ? [dish] : undefined);
+    expect(spatial_constraint).toEqual({ type: "near_place", place_name: name });
   });
 
   it("lists every kind asked for, once", async () => {

@@ -8,7 +8,10 @@ vi.mock("next-intl", () => ({
 }));
 vi.mock("maplibre-gl", () => ({ Popup: class {} }));
 
-const { buildAlertPopupHtml } = await import("./map-layer");
+const { alertPopupContent, clickedAlerts } = await import("./map-layer");
+const { buildPopup } = await import("@/integration-api/map/popup");
+const buildAlertPopupHtml = (...args: Parameters<typeof alertPopupContent>) =>
+  buildPopup(alertPopupContent(...args));
 
 const LABELS = {
   untitled: "Weather alert",
@@ -37,7 +40,22 @@ const PROPERTIES = {
   sourceUrl: "https://www.aemet.es/en/eltiempo/prediccion/avisos",
 };
 
-describe("buildAlertPopupHtml", () => {
+it("lists the clicked alerts once each, the strongest first, then the earliest", () => {
+  const alert = (id: string, severity: string, hour: number) => ({
+    properties: { id, severity, onset: `2026-10-09T${String(hour).padStart(2, "0")}:00:00Z` },
+  });
+  const later = alert("later", "Moderate", 12);
+  const alerts = clickedAlerts([
+    alert("unknown", "Unknown", 1),
+    later,
+    alert("earlier", "Moderate", 8),
+    alert("extreme", "Extreme", 20),
+    later,
+  ]);
+  expect(alerts.map(({ id }) => id)).toEqual(["extreme", "earlier", "later", "unknown"]);
+});
+
+describe("alertPopupContent", () => {
   it("shows the issuer, the issue time, the notice and the source name", () => {
     const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
     expect(html).toContain(

@@ -42,6 +42,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SAVE_PARKING_NOTICE } from "@/components/panels/parking/saveParkingNotice";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BottomNotice } from "@/components/ui/BottomNotice";
@@ -317,7 +318,8 @@ export function MapContextMenu(): React.ReactNode {
     if (!target) return;
     const outcome = await saveAt(target.coordinates, { address: reverseGeo?.address ?? null });
     closeMenu();
-    setFeedback(outcome === "saved" ? tParking("savedToast") : tParking("locationUnavailable"));
+    const notice = SAVE_PARKING_NOTICE[outcome];
+    setFeedback(notice && tParking(notice));
   };
 
   const copyRows = useMemo(

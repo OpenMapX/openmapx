@@ -24,6 +24,17 @@ export interface TileName {
   fame: number;
 }
 
+/** What kind of place a tile says a point is: `fast_food/food_court`, `place_of_worship/christian`. */
+export interface TileKind {
+  class: string;
+  subclass: string;
+}
+
+/** A place of the `poi` layer, whose `names` can be empty. */
+export interface TilePoi extends Pick<TileName, "id" | "coordinates" | "names"> {
+  kind: TileKind;
+}
+
 export interface TileHouse {
   id: string;
   coordinates: LngLat;
@@ -170,6 +181,33 @@ export function readTileNames(bytes: Uint8Array, tile: TileAddress): TileName[] 
       rawCategory: `highway/${feature.properties.class}`,
       coordinates,
       ...named,
+    });
+  }
+  return found;
+}
+
+/** The places of one tile whose kind is `wanted`, also those without a name. */
+export function readTilePois(
+  bytes: Uint8Array,
+  tile: TileAddress,
+  wanted: (kind: TileKind) => boolean,
+): TilePoi[] {
+  const { poi } = new VectorTile(new PbfReader(bytes)).layers;
+  const found: TilePoi[] = [];
+  for (let i = 0; poi && i < poi.length; i++) {
+    const feature = poi.feature(i);
+    const kind = {
+      class: `${feature.properties.class}`,
+      subclass: `${feature.properties.subclass}`,
+    };
+    const point = wanted(kind) && pointInside(feature);
+    if (!point) continue;
+    const coordinates = toLngLat(tile, poi.extent, point);
+    found.push({
+      id: osmId(feature) ?? `coordinate:${coordinateId(coordinates)}`,
+      kind,
+      coordinates,
+      names: namesOf(feature.properties)?.names ?? {},
     });
   }
   return found;

@@ -571,6 +571,30 @@
       "legalSection": "account"
     },
     {
+      "id": "saved-files",
+      "dataType": "Files the user saves, such as exported routes, lists, account data, review keys and backup codes",
+      "source": "derived",
+      "leavesDevice": false,
+      "purpose": "Save a file that the page created or loaded where the user wants it. Android opens the system save dialog, and iOS the share sheet.",
+      "linkedToAccount": false,
+      "retention": {
+        "kind": "ephemeral",
+        "note": "On Android the app holds one file in its private cache until it is saved, cancelled or fails, or the page sends nothing for a minute before the save dialog opens. The file has no name there, so the system frees it when the app is ended. On iOS WebKit holds it in the app's temporary directory while the share sheet is open. If the app is ended meanwhile, iOS removes the file when it clears that directory."
+      },
+      "shared": "none",
+      "userControl": "Nothing reaches the chosen place before the user confirms the system dialog. A chosen app or cloud folder may transmit or keep the file.",
+      "appleLabel": {
+        "collected": false,
+        "category": "Other Data",
+        "usedForTracking": false
+      },
+      "googleDataSafety": {
+        "collected": false,
+        "shared": false
+      },
+      "legalSection": "account"
+    },
+    {
       "id": "native-offline-maps",
       "dataType": "Downloaded maps, area names and fonts",
       "source": "derived",

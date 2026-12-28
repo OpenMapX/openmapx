@@ -330,7 +330,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(response.headers["content-type"]).toBe("application/zip");
         expect(response.headers["cache-control"]).toBe("private, no-store");
         expect(response.headers["content-disposition"]).toMatch(
-          /^attachment; filename="openmapx-data-export-[0-9a-f]{8}\.zip"$/,
+          /^attachment; filename="openmapx-data-export-[0-9a-f-]{36}\.zip"$/,
         );
         const members = zipMembers(response.rawPayload);
         const manifest = JSON.parse(

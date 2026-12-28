@@ -1,4 +1,9 @@
-import type { QuotaDecision, UpstreamRuntime } from "@openmapx/integration-framework";
+import {
+  ProviderDeclinedError,
+  type QuotaDecision,
+  RouteTooFarError,
+  type UpstreamRuntime,
+} from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
 import {
   createDirectionsResult,
@@ -114,6 +119,69 @@ describe("routing provider admission", () => {
     expect(reply.code).toBe(502);
     expect(preferred.getRoute).toHaveBeenCalledOnce();
     expect(fallback.getRoute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the next engine's route", new RouteTooFarError(), undefined, 200, undefined],
+    [
+      "a trip too far for every engine",
+      new RouteTooFarError(),
+      new RouteTooFarError(),
+      422,
+      "ROUTE_TOO_FAR",
+    ],
+    [
+      "options no engine supports",
+      new RouteTooFarError(),
+      new ProviderDeclinedError("unsupported"),
+      422,
+      "ROUTE_OPTIONS_UNSUPPORTED",
+    ],
+    [
+      "options one engine turns down before one without coverage",
+      new ProviderDeclinedError("unsupported"),
+      new ProviderDeclinedError("no-coverage"),
+      422,
+      "ROUTE_OPTIONS_UNSUPPORTED",
+    ],
+    [
+      "options one engine turns down after one without data",
+      new ProviderDeclinedError("no-data"),
+      new ProviderDeclinedError("unsupported"),
+      422,
+      "ROUTE_OPTIONS_UNSUPPORTED",
+    ],
+    [
+      "a place without coverage or data",
+      new ProviderDeclinedError("no-coverage"),
+      new ProviderDeclinedError("no-data"),
+      502,
+      "ROUTING_UNAVAILABLE",
+    ],
+    [
+      "an outage before the refusal",
+      new Error("upstream 500"),
+      new ProviderDeclinedError("unsupported"),
+      502,
+      "ROUTING_UNAVAILABLE",
+    ],
+  ])("answers %s when an engine turns the trip down", async (_, first, second, status, code) => {
+    const preferred = provider("routing-valhalla", 1);
+    preferred.getRoute.mockRejectedValue(first);
+    const fallback = provider("routing-osrm", 2);
+    if (second) fallback.getRoute.mockRejectedValue(second);
+    const environment = createRoutingHandlerEnvironment({
+      routingProviders: [preferred.fixture, fallback.fixture],
+    });
+    const reply = createRoutingTestReply();
+
+    await environment.getHandler("/directions")(
+      { query: { waypoints: WAYPOINTS, mode: "driving" } },
+      reply,
+    );
+
+    expect(reply.code).toBe(status);
+    expect((reply.body as { code?: string }).code).toBe(code);
   });
 
   it("never evades an exhausted budget by switching engines", async () => {

@@ -15,12 +15,14 @@ import { RouteTrafficLayer } from "@/components/map/layers/RouteTrafficLayer";
 import { routeGeometryFeatures } from "@/components/map/layers/routeGeometryFeatures";
 import { type RoutePillAnchor, routePillAnchors } from "@/components/map/layers/routePillAnchors";
 import { MapCanvas } from "@/components/map/MapCanvas";
+import { CurrentSpeedBadge } from "@/components/navigation/CurrentSpeedBadge";
 import { SpeedLimitBadge } from "@/components/navigation/SpeedLimitBadge";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { renderedMapAttributionTracker } from "@/integration-api/overlay/renderedMapAttributionTracker";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { useMeasuredSpeed } from "@/lib/navigation/useMeasuredSpeed";
 import { useNavCamera } from "@/lib/navigation/useNavCamera";
 import { useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import {
@@ -51,6 +53,20 @@ function useBandHeight(band: object, reporter: ReturnType<typeof createCreditRep
   return [reading?.band === band ? reading.height : undefined, measure] as const;
 }
 
+/** The limit and the speed of the trip under way, by the same reading as on the phone. */
+function TripSpeed({ limit, units }: { limit: number | null; units: "metric" | "imperial" }) {
+  const speedMps = useMeasuredSpeed();
+  const over = isOverSpeed(speedMps ?? 0, limit);
+  return (
+    <>
+      <SpeedLimitBadge size={72} speedLimit={limit} units={units} over={over} />
+      {speedMps !== null && (
+        <CurrentSpeedBadge size={84} speedMps={speedMps} units={units} over={over} />
+      )}
+    </>
+  );
+}
+
 export function CarMap({
   viewport,
   preview: requested,
@@ -72,7 +88,6 @@ export function CarMap({
 }) {
   const { setMode } = useColorScheme();
   const { mapRef, mapReady, styleVersion } = useMap();
-  const speed = useNavigationStore((s) => s.progress?.speedMps);
   const currentLimit = useNavigationStore((s) => s.currentSpeedLimit);
   const active = useNavigationStore((s) => s.status !== "idle");
   const panned = useNavigationStore((s) => s.cameraMode === "free");
@@ -164,7 +179,6 @@ export function CarMap({
     frame.current = s;
   }, [s, frame]);
   useCarPositionMarker({ position: active || previewing ? null : position, stable: s });
-  const shownSpeed = previewing ? undefined : active ? speed : position?.speedMps;
   const surface = useRef<HTMLDivElement>(null);
   const [painted, setPainted] = useState<object | null>(null);
   const [labelAnchors, setLabelAnchors] = useState<RoutePillAnchor[]>([]);
@@ -427,32 +441,12 @@ export function CarMap({
           pointerEvents: "none",
         }}
       >
-        <SpeedLimitBadge
-          size={72}
-          speedLimit={active && !previewing ? limit : null}
-          units={units}
-          over={isOverSpeed(speed ?? 0, limit)}
-        />
-        {shownSpeed !== undefined && (
-          <Box
-            sx={{
-              bgcolor: "background.paper",
-              color: active && isOverSpeed(speed ?? 0, limit) ? "error.main" : "text.primary",
-              borderRadius: "50%",
-              width: 84,
-              height: 84,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: 2,
-            }}
-          >
-            <Box sx={{ fontSize: 36, lineHeight: 1, fontWeight: 700 }}>
-              {Math.round(shownSpeed * (units === "imperial" ? 2.23694 : 3.6))}
-            </Box>
-            <Box sx={{ fontSize: 15 }}>{units === "imperial" ? "mph" : "km/h"}</Box>
-          </Box>
+        {previewing ? null : active ? (
+          <TripSpeed limit={limit} units={units} />
+        ) : (
+          position?.speedMps !== undefined && (
+            <CurrentSpeedBadge size={84} speedMps={position.speedMps} units={units} over={false} />
+          )
         )}
       </Box>
       <CarCreditBand

@@ -136,9 +136,13 @@ Import `ROUTE_MANEUVER_TYPES`, `ROUTE_MANEUVER_MODIFIERS` and `RouteStep` from `
 | `roundabout`, `rotary`, `roundabout turn`, `exit roundabout`, `exit rotary` | Enter, turn at or leave a roundabout; entry geometry supplies the roundabout glyph |
 | `stairs`, `elevator`                                                        | Pedestrian or indoor guidance                                                      |
 
-Modifiers are `uturn`, `sharp right`, `right`, `slight right`, `straight`, `slight left`, `left` and `sharp left`. For a U-turn, send `{ type: "turn", modifier: "uturn" }`. Unknown types/modifiers retain the host's generic directional/straight fallback. The web and mobile car projection use the same guidance glyph vocabulary.
+Modifiers are `uturn`, `sharp right`, `right`, `slight right`, `straight`, `slight left`, `left` and `sharp left`. For a U-turn, send `{ type: "turn", modifier: "uturn" }`. On `arrive`, `left` and `right` give the side of the road. Unknown types/modifiers retain the host's generic directional/straight fallback. The web and mobile car projection use the same guidance glyph vocabulary.
+
+End every leg with an `arrive` step. In English and German, the host replaces the texts of the `arrive` step in every leg but the last, so a stop is not announced as the destination. In other languages your texts stay as they are.
 
 Set `roundaboutExitCount` to the positive, 1-based exit ordinal on the entry step (`roundabout` or `rotary`), for example `3` for the third exit. Omit it when the engine does not know the count. Use `exit roundabout` or `exit rotary` for a separate leaving step and omit its count: repeating it can misidentify another entry. Preserve `coordinates`, `bearingBefore`, `bearingAfter` and `drivingSide` when supplied so the host can draw the circulation and exit angle. A `roundabout turn` is a small roundabout represented as an ordinary directional turn.
+
+Set `ferry: true` on every step that crosses by ferry, also when a route starts aboard. Ships sail beside the line on the map, and without the flag the host takes that for leaving the route and asks for new ones.
 
 ### Routing contributors from several sources
 

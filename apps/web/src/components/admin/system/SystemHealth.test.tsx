@@ -1,6 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { downloadFile } from "@/lib/downloadFile";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
+import {
+  createNativeShellScope,
+  NATIVE_SHELL_HELLO_PAYLOAD,
+  waitForNativeShellNegotiated,
+} from "@/test/nativeShell";
 import { job } from "../activity/__tests__/fixtures";
 import { SystemHealth } from "./SystemHealth";
 
@@ -8,10 +16,15 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithC
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "http://api.test" }),
 }));
+vi.mock("@/lib/downloadFile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/downloadFile")>()),
+  downloadFile: vi.fn(async () => true),
+}));
 
 const clients: QueryClient[] = [];
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -52,11 +65,13 @@ function installFetch({
   active = false,
   unavailable = false,
   conflict = false,
+  reportResponse = () => new Response(),
 }: {
   completed?: ReturnType<typeof job>[];
   active?: boolean;
   unavailable?: boolean;
   conflict?: boolean;
+  reportResponse?: () => Response;
 } = {}) {
   const posts: unknown[] = [];
   const reads: string[] = [];
@@ -74,6 +89,7 @@ function installFetch({
       return Response.json({ ok: true, jobId: runningId });
     }
     reads.push(`${url.pathname}${url.search}`);
+    if (url.pathname.endsWith("/report")) return reportResponse();
     if (url.pathname === "/api/admin/system/storage")
       return unavailable
         ? Response.json({ unavailable: "agent_unavailable" }, { status: 503 })
@@ -128,16 +144,23 @@ function installFetch({
   return { posts, reads, state };
 }
 
-function mount() {
+function mount(page: ReactNode = <SystemHealth />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
-  return render(
-    <QueryClientProvider client={client}>
+  return render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
+}
+
+async function mountInApp(platform: string) {
+  const shell = createNativeShellScope(() => ({ ...NATIVE_SHELL_HELLO_PAYLOAD, platform }));
+  mount(
+    <MobileRuntimeProvider webBuildId="web-build-1" scope={shell.scope}>
       <SystemHealth />
-    </QueryClientProvider>,
+    </MobileRuntimeProvider>,
   );
+  await waitForNativeShellNegotiated(shell.sent);
+  return screen.findByRole("link", { name: "Download" });
 }
 
 describe("SystemHealth", () => {
@@ -187,6 +210,44 @@ describe("SystemHealth", () => {
     expect(screen.getByText("--offline").closest("code")).toHaveTextContent(
       "openmapx system diagnostics --offline",
     );
+  });
+
+  it("loads the report in the iPhone app, which would take the link for a new page", async () => {
+    installFetch({
+      reportResponse: () =>
+        new Response("{}", {
+          headers: {
+            "content-type": "application/json",
+            "content-disposition":
+              'attachment; filename="openmapx-diagnostics-20261210T090000Z.json"',
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          },
+        }),
+    });
+    const followed = fireEvent.click(await mountInApp("ios"));
+    expect(followed).toBe(false);
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce());
+    const [file, name] = vi.mocked(downloadFile).mock.calls[0] ?? [];
+    expect(await file?.text()).toBe("{}");
+    expect(name).toBe("openmapx-diagnostics-20261210T090000Z.json");
+  });
+
+  it("says why the iPhone app could not load the report", async () => {
+    installFetch({
+      reportResponse: () =>
+        Response.json({ error: "Diagnostics report not found" }, { status: 404 }),
+    });
+    fireEvent.click(await mountInApp("ios"));
+    expect(await screen.findByText("Diagnostics report not found")).toBeVisible();
+    expect(downloadFile).not.toHaveBeenCalled();
+  });
+
+  it("leaves the report to the link in the Android app", async () => {
+    installFetch();
+    const link = await mountInApp("android");
+    expect(fireEvent.click(link)).toBe(true);
+    expect(downloadFile).not.toHaveBeenCalled();
   });
 
   it("sets the report's lists in the card's body type", async () => {

@@ -24,10 +24,11 @@ const NO_OPTIONS: NavigationRouteOptions = {
 };
 
 /** The trip along a recorded route; where it leads matters only for a reroute, and none is asked for. */
-function recordedTrip(route: Route, { mode }: NavRecording) {
+function recordedTrip(route: Route, { mode, followsTrack }: NavRecording) {
   const built = groundPackage({
     route,
     mode,
+    followsTrack,
     destinationWaypoints: [
       itemAt(route.geometry, 0, "recorded route start"),
       itemAt(route.geometry, route.geometry.length - 1, "recorded route end"),

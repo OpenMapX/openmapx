@@ -22,6 +22,7 @@ import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { MAX_DIRECTIONS_WAYPOINTS, type Waypoint } from "@openmapx/core";
 import type { useTranslations } from "next-intl";
+import type { ComponentProps } from "react";
 import { WaypointRow } from "@/components/panels/directions/WaypointRow";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { BRAND } from "@/integration-api/runtime/theme";
@@ -52,6 +53,8 @@ interface WaypointListProps {
   onEditSchedule?: (index: number) => void;
   /** EV mode only supports origin + destination (see ev-plan.ts re-route assumption) — hides the add-stop affordance. */
   isEvMode?: boolean;
+  /** What ties each field to its suggestions. */
+  inputProps?: (index: number) => ComponentProps<"input">;
   /**
    * On a phone the fields don't take typing: pressing one opens the main
    * search to choose that stop.
@@ -73,6 +76,7 @@ export function WaypointList({
   onUseMyLocation,
   onEditSchedule,
   isEvMode = false,
+  inputProps,
   onFieldPress,
   t,
 }: WaypointListProps) {
@@ -140,6 +144,7 @@ export function WaypointList({
                   waypoint={wp}
                   index={i}
                   total={waypoints.length}
+                  inputProps={inputProps?.(i)}
                   onFieldPress={onFieldPress ? () => onFieldPress(i) : undefined}
                   inputValue={inputValues[i] ?? ""}
                   onInputChange={(v) => onInputChange(i, v)}

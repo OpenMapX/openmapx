@@ -17,17 +17,21 @@ Check the instance's privacy page for recipients, retention and operator contact
 
 ## Manage sign-in and recovery
 
-Choose **Sign in** or **Create account**. An external sign-in method takes you to the provider's site. If a verification or password reset message does not arrive, check your spam folder and request a new message. Contact the operator if you still cannot sign in.
+Choose **Sign in** or **Create account**. An external sign-in method takes you to the provider's site. If you cancel there, OpenMapX brings you back to the page you came from.
+
+A new account may need a confirmed email address first. The link in the confirmation message is valid for one hour. If the message does not arrive, check your spam folder. For a new one, sign in with your email address and password and choose **Send a new message**. The notice for an expired link offers the same. If a password reset code does not arrive, request another one with **Forgot password?**. Contact the operator if you still cannot sign in.
 
 Open your account menu and choose **Account settings**. Depending on your account's sign-in methods, you can change your name, email, and password, manage linked providers, add passkeys, and set up two-factor authentication.
 
 When enabling two-factor authentication, complete the authenticator verification and store the backup codes somewhere safe. Passkeys depend on your browser, device, and credential provider. Keep a working recovery method before removing an existing sign-in method.
 
+An account created with OpenStreetMap or Mapillary has no email address and no password. To sign in without the provider, choose **Add email address** and confirm the address with the code you receive. Then choose **Set a password** and enter the code from the second message. This signs you out on all devices, so sign in again with the new password. You can then set up two-factor authentication too.
+
 Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed. Changing your password signs out your other devices.
 
 ### Sign out another device
 
-If you lost a phone or used a shared computer, open **Account settings** and find **Signed-in devices**. It lists where your account is signed in, newest first, and marks the device you are using. Choose **Sign out** next to a device, or **Sign out all other devices** to keep only this one. To end the sign-in you are using, choose **Sign out** in the account menu.
+If you lost a phone or used a shared computer, open **Account settings** and find **Signed-in devices**. It lists where your account is signed in, newest first, and marks the device you are using. Choose **Sign out** next to a device, or **Sign out all other devices** to keep only this one. To end the sign-in you are using, choose **Sign out** in the account menu. If that fails, OpenMapX says that you are still signed in. Your review key is locked by then, but try again before you leave a shared computer.
 
 - The names come from what each browser reports. A tablet can appear as a computer, and OpenMapX shows **Unknown device** when it does not recognize the browser or system. Compare the sign-in time if you are unsure.
 - If you signed in to the mobile app through a browser, the app and that browser share one entry under the browser's name. Signing it out ends both.
@@ -48,7 +52,7 @@ Account authentication and review-key protection are separate. Resetting your Op
 3. Open the archive's README. Check which sources responded and look under `extensions/` for data held by installed extensions. The operator must follow up on missing responses and sources that require manual checks. An unavailable source may still hold data.
 4. Check the request status and response deadline in **Account settings**. The request stays open until the operator completes any outstanding checks.
 
-The server creates a new archive for each download. It retains the request record without a reusable copy of the archive. Wait for one download to finish before starting another. If a download times out, try again.
+The server creates a new archive for each download. It retains the request record without a reusable copy of the archive. Wait for one download to finish before starting another. If a download times out, try again. The phone app [saves archives of up to 50 MB](../overview/using-openmapx.md#save-files-from-the-phone-app).
 
 The archive includes your timeline connection details if you connected [Dawarich](./personal-timeline.md). The operator handles managed location history separately. For a timeline on another instance, contact that service directly.
 

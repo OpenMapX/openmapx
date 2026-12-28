@@ -51,7 +51,7 @@ Users can enroll passkeys, link configured OpenStreetMap or Mapillary accounts a
 
 ### Two-factor authentication
 
-Enrollment is optional. Once enrolled, an administrator must use a passkey or a password with an authenticator or backup code to access administration. An OAuth sign-in, a session without a recorded sign-in method or a password session from before enrollment gives only ordinary access. The mobile app retains the browser session’s sign-in method. Individual sensitive operations can require a new password sign-in with the configured second factor. Keep an alternative sign-in method and the backup codes accessible.
+Enrollment is optional. Once enrolled, an administrator must use a passkey or a password with an authenticator or backup code to access administration. An OAuth sign-in, a session without a recorded sign-in method or a password session from before enrollment gives only ordinary access. The administration then shows **Second factor required** instead of its pages. Choose **Sign in again** to continue. The mobile app retains the browser session’s sign-in method. Individual sensitive operations can require a new password sign-in with the configured second factor. Keep an alternative sign-in method and the backup codes accessible.
 
 Password reset and email verification cannot bypass the second factor. Users with an enrolled factor must still sign in after verifying their address.
 

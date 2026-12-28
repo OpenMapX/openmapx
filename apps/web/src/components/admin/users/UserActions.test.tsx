@@ -146,6 +146,27 @@ it("keeps creation input and dialog open when Better Auth resolves an error", as
   expect(screen.getByLabelText("Password")).toHaveValue("synthetic-password");
   expect(mocks.toast).not.toHaveBeenCalled();
 });
+it("says that the address of a new account is already in use", async () => {
+  mocks.create.mockResolvedValue({
+    status: 400,
+    data: { error: "Account action failed", code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" },
+  });
+  mount(<CreateUserDialog open onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "taken@example.test" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+  expect(await screen.findByText("An account with this email already exists.")).toBeVisible();
+});
+it("says that an address is invalid before asking the server", async () => {
+  mount(<CreateUserDialog open onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "person@example" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+  expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(
+    "This email address is not valid.",
+  );
+  expect(mocks.create).not.toHaveBeenCalled();
+});
 it("asks for the password length this instance requires", async () => {
   mount(<CreateUserDialog open onClose={vi.fn()} />);
   expect(await screen.findByText(/Optional, 12–128 characters/)).toBeVisible();
@@ -158,11 +179,21 @@ it("asks for the password length this instance requires", async () => {
 });
 it("does not close or celebrate a rejected ban", async () => {
   const close = vi.fn();
-  mount(<BanUserDialog user={{ id: "subject-a", name: "Synthetic account" }} onClose={close} />);
+  mount(<BanUserDialog user={subject} onClose={close} />);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(close).not.toHaveBeenCalled();
   expect(mocks.toast).not.toHaveBeenCalled();
+});
+
+it("asks for a sign-in with the second factor when the server requires one", async () => {
+  mocks.ban.mockResolvedValue({
+    data: null,
+    error: { status: 403, code: "TWO_FACTOR_REQUIRED", message: "synthetic provider diagnostic" },
+  });
+  mount(<BanUserDialog user={subject} onClose={vi.fn()} />);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
+  expect(await screen.findByText(/password and second factor, or with a passkey/)).toBeVisible();
 });
 
 it("shows a read failure instead of a successful empty account list", async () => {
@@ -222,6 +253,36 @@ it("leaves the selected deletion open and row intact after a resolved deletion e
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText(subject.email)).toBeInTheDocument();
   expect(mocks.push).not.toHaveBeenCalled();
+});
+it("names the user ID of accounts without an address, also before a deletion", async () => {
+  const users = ["11", "12"].map((id) => ({
+    ...subject,
+    id: `mapper-${id}`,
+    email: `${id}@osm.invalid`,
+  }));
+  mocks.list.mockResolvedValue({ data: { users, total: 2 }, error: null });
+  mount(<UserList />);
+  expect(await screen.findByText("No email address, user ID mapper-11")).toBeVisible();
+  expect(screen.getByText("No email address, user ID mapper-12")).toBeVisible();
+  fireEvent.click(screen.getAllByLabelText("User actions")[1] as HTMLElement);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Permanently delete Synthetic account (No email address, user ID mapper-12)?",
+  );
+});
+it("names the user ID of an account without an address before it is banned or deleted from its page", async () => {
+  const mapper = { ...subject, id: "mapper-11", email: "11@osm.invalid" };
+  mocks.list.mockResolvedValue({ data: { users: [mapper], total: 1 }, error: null });
+  mount(<UserDetail userId={mapper.id} />);
+  const identity = "No email address, user ID mapper-11";
+  fireEvent.click(await screen.findByRole("button", { name: "Ban" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(identity);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    `Permanently delete Synthetic account (${identity})?`,
+  );
 });
 it("says that an installed extension keeps the account from being deleted", async () => {
   goodList();

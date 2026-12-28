@@ -130,9 +130,12 @@ export async function fetchGbfsData(
   const catalog = await catalogClient.loadCatalog();
   const candidates = filterCatalogByBbox(catalog, bbox);
 
-  // Exclude operators that are defunct
+  // Exclude operators that are defunct, and systems known to be elsewhere. The latter
+  // would otherwise use up the capped fan-out of every search in a large country.
   const filtered = candidates.filter(
-    (e) => !EXCLUDED_GBFS_PREFIXES.some((p) => e.systemId.startsWith(p)),
+    (e) =>
+      !EXCLUDED_GBFS_PREFIXES.some((p) => e.systemId.startsWith(p)) &&
+      catalogClient.mayOperateIn(e, bbox),
   );
 
   if (filtered.length === 0) {

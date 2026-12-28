@@ -172,6 +172,8 @@ export interface RouteStep extends ContributingRecord {
    * this step and the previous one.
    */
   motorway?: boolean;
+  /** True on a crossing by ferry, whose ship keeps to its own course. */
+  ferry?: boolean;
 }
 
 export interface RouteLeg extends ContributingRecord {
@@ -464,7 +466,7 @@ export interface MatchResult {
 
 /** Request body for `POST /directions/ev` — a route with EV charge stops inserted. */
 export interface EvDirectionsRequest {
-  /** Origin…destination, in order. At least 2 required. */
+  /** Origin and destination. Stops on the way are refused, because the planner adds only charging stops. */
   waypoints: LngLat[];
   /** Vehicle preset key. One of `vehicleId` or `vehicle` is required. */
   vehicleId?: string;
@@ -523,6 +525,10 @@ export interface EvChargeStop extends ContributingRecord {
   powerKw: number;
   /** Network/operator display name, for badge + display. */
   operator?: string;
+  /** True when the charger is for customers of the place it belongs to, such as a shop or a hotel. */
+  customersOnly?: true;
+  /** True when the stated opening hours close the charger at some time of the session. */
+  mayBeClosed?: true;
   /** True when `operator` matches one of the request's `preferredNetworks`. */
   isPreferredNetwork?: boolean;
   arriveSocPct: number;
@@ -550,9 +556,12 @@ export interface EvChargeStop extends ContributingRecord {
 }
 
 /**
- * Why a plan fell short of a complete route. `tight-margin` is emitted by the
- * post-reroute whole-trip re-validation pass, when the final route arrives
- * within a thin band of the reserve. `no-charger-data` means a stop was needed
+ * Why a plan fell short of a complete route. `unreachable` means that no stop
+ * was found to go on from there, or that the way to the next one takes more
+ * charge than the vehicle has. `tight-margin` means that a leg of the final
+ * route ends within a thin band of the reserve, or of an empty battery at a
+ * charging stop, whose index is `legIndex`. `below-reserve` means that the plan
+ * arrives with less than the reserve. `no-charger-data` means a stop was needed
  * and no charging site was found (or none is configured);
  * `charger-sources-unavailable` that a stop was needed and no charger source
  * answered for it; `partial-charger-data` that a charger source did not answer
@@ -563,6 +572,7 @@ export interface EvChargeStop extends ContributingRecord {
 export type EvPlanWarning =
   | { kind: "unreachable"; afterStopIndex: number }
   | { kind: "tight-margin"; legIndex: number }
+  | { kind: "below-reserve" }
   | { kind: "no-charger-data" }
   | { kind: "charger-sources-unavailable" }
   | { kind: "partial-charger-data" }
@@ -583,6 +593,10 @@ export interface EvDirectionsResult extends DirectionsResult {
     driveSeconds: number;
     chargeSeconds: number;
     energyKwh: number;
+    /** Expected charge at the destination, 0–100; absent when the plan ends before it. */
+    arrivalSocPct?: number;
+    /** Outside temperature (°C) the consumption was worked out for. */
+    ambientTempC?: number;
     /** Present when a home price was given. */
     estimatedCost?: {
       amount: number;
@@ -706,7 +720,7 @@ export type SchedulePlanWarning =
   | { kind: "approximate-travel-times"; providerId: string }
   /** One leg fell through from one provider to another mid-chain. */
   | { kind: "provider-fallback"; from: string; to: string }
-  /** Dwell was requested at the origin or destination, where it has no meaning. */
+  /** Dwell was requested at the destination, or at an origin without an appointment, and has no meaning there. */
   | { kind: "dwell-ignored-at-endpoint"; waypointIndex: number };
 
 /** Request body for `POST /directions/schedule`. */

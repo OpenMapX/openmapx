@@ -28,6 +28,7 @@ import {
 import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useVisualViewport } from "@/lib/useVisualViewport";
+import { PanelScrollContext, usePanelScroll } from "../panelScroll";
 import { useSidebarFocus } from "../useSidebarFocus";
 import { SHEET_PART_STYLES, sheetChromeVars } from "./chrome";
 import { type Detent, type DetentConfig, detentIndex, snapSlots } from "./detents";
@@ -146,12 +147,7 @@ export function MobileBottomSheet({
   const [host, setHost] = useState<BottomSheetElement | null>(null);
   const sidebar = id === "sidebar";
   const titleId = useId();
-  const onSidebarKeyDown = useSidebarFocus(
-    sidebar || id === "detail" ? host : null,
-    onDismiss,
-    obscured,
-    id === "detail",
-  );
+  useSidebarFocus(sidebar || id === "detail" ? host : null, obscured, id === "detail");
   const [footerOutlet, setFooterOutlet] = useState<HTMLDivElement | null>(null);
   const [peekEl, setPeekEl] = useState<HTMLElement | null>(null);
   const [peekPx, setPeekPx] = useState<number | null>(null);
@@ -247,6 +243,9 @@ export function MobileBottomSheet({
   }, [host]);
 
   useMobilePanelFollowCap(id, obscured ? null : midPx);
+  const scroll = usePanelScroll(
+    (defined && host?.shadowRoot?.querySelector<HTMLElement>(".sheet-content")) || null,
+  );
 
   const snapTo = useCallback(
     (target: Detent, options?: { animate?: boolean }) => {
@@ -607,7 +606,6 @@ export function MobileBottomSheet({
             ]}
             {...(floating ? { "floating-handle": "" } : {})}
             onKeyDown={(event: ReactKeyboardEvent) => {
-              onSidebarKeyDown(event);
               if (!isHostKeyDown(event)) return;
               const next = keyboardDetent(event.key, state.detent, detents);
               if (!next) return;
@@ -635,7 +633,7 @@ export function MobileBottomSheet({
               </span>
             )}
             <Box ref={setPeekEl} sx={contentSx}>
-              {children}
+              <PanelScrollContext.Provider value={scroll}>{children}</PanelScrollContext.Provider>
             </Box>
             <div slot="footer">
               {chromeFooter}

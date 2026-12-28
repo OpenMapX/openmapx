@@ -16,3 +16,17 @@ export function settledOwner(account = currentAccount()): string | null | undefi
   if (!account || account.isPending || account.isRefetching || account.error) return undefined;
   return sessionOwner(account);
 }
+
+/** Who is signed in, as soon as it is known: an account, or null for nobody. */
+export function knownOwner(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const tell = () => {
+      const owner = sessionOwner(currentAccount() ?? { isPending: true });
+      if (owner === undefined) return;
+      stop?.();
+      resolve(owner);
+    };
+    const stop = authClient.$store.atoms.session?.listen(tell);
+    tell();
+  });
+}

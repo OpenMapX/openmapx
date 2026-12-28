@@ -5,6 +5,7 @@ import {
   extractICUVariables,
   flattenKeys,
   hasFactSeparator,
+  hasFormalAddress,
   translationHints,
   translatorNamespaces,
 } from "./check-translations";
@@ -191,4 +192,24 @@ describe("dots between facts", () => {
       expect(hasFactSeparator(text)).toBe(false);
     },
   );
+});
+
+describe("hasFormalAddress (German texts say du)", () => {
+  it.each([
+    "Wählen Sie einen Ort.",
+    "Prüfen Sie Ihre Verbindung.",
+    "Bitte warten, bis Sie angemeldet sind.",
+    "{count} Ihrer Orte",
+  ])("finds %s", (text) => {
+    expect(hasFormalAddress(text)).toBe(true);
+  });
+
+  it.each([
+    "Wähle einen Ort, um deine Listen zu sehen.",
+    "Zeiten konnten nicht aktualisiert werden. Sie können sich geändert haben.",
+    "Diese Integration läuft nicht: Ihr Code konnte nicht geladen werden.",
+    "Die Erweiterung hat ihre Daten gelöscht.",
+  ])("accepts %s", (text) => {
+    expect(hasFormalAddress(text)).toBe(false);
+  });
 });

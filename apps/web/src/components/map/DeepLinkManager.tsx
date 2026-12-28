@@ -16,7 +16,7 @@ import {
   useNaturalEventStore,
 } from "@integrations/overlay-natural-events/store";
 import type { GibsLayerId } from "@integrations/overlay-satellite/store";
-import { GIBS_LAYERS, useSatelliteStore } from "@integrations/overlay-satellite/store";
+import { GIBS_LAYERS, shownDate, useSatelliteStore } from "@integrations/overlay-satellite/store";
 import type { MeasurementMode } from "@integrations/overlay-tool-measurement/store";
 import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store";
@@ -515,7 +515,8 @@ function applySaved(parsed: ParsedDeepLink["saved"]): void {
   const store = useSavedPlacesStore.getState();
   if (parsed.tab === "lists" || parsed.tab === "labeled" || parsed.tab === "trips")
     store.setActiveTab(parsed.tab);
-  if (parsed.listId) store.selectList(parsed.listId);
+  // A link brings its own view of the map, and Back leaves the map where it is.
+  if (parsed.listId) store.selectList(parsed.listId, { keepView: true });
   useSidebarStore.getState().openSidebar(PANEL.SAVED);
 }
 
@@ -783,7 +784,10 @@ function encodeOverlaySettings(params: URLSearchParams): void {
   if (overlays.has("satellite")) {
     const satellite = useSatelliteStore.getState();
     params.set(P.satelliteLayer, satellite.activeLayer);
-    params.set(P.satelliteDate, satellite.date);
+    params.set(
+      P.satelliteDate,
+      shownDate(satellite.date, satellite.capabilities?.[satellite.activeLayer]),
+    );
     params.set(P.satelliteOpacity, String(satellite.opacity));
   }
 

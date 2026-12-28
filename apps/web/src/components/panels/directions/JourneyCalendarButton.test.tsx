@@ -150,13 +150,13 @@ describe("adding a journey to the calendar", () => {
     expect(button()).toBeNull();
   });
 
-  it("is left out of the phone app, whose web view cannot save files", () => {
+  it("is offered in the phone app too", () => {
     const { scope } = createNativeShellScope(() => undefined, "nonce-calendar");
     renderButton(itinerary, (view) => (
       <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
         {view}
       </MobileRuntimeProvider>
     ));
-    expect(button()).toBeNull();
+    expect(button()).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import {
   type GroundFullSnapshot,
   type GroundMobileSession,
   type GroundProgressSnapshot,
+  type MeasuredSpeed,
 } from "@openmapx/core/navigation";
 import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
 import { shownSharing } from "../tripSharing";
@@ -20,8 +21,10 @@ import { shownSharing } from "../tripSharing";
  * Neither carries the raw last fix. The page needs the *snapped* position to
  * draw a puck on a route, and it is already inside `progress`; the raw
  * coordinate adds nothing it can use and is the most sensitive value the session
- * holds. The original journey returns to the page for the arrival handoff.
- * Live reroute points and engine options stay with the session.
+ * holds. Only beside the route does `progress` tell where the traveller really
+ * is, as the puck then belongs there. The original journey returns to the page for
+ * the arrival handoff. Live reroute points and engine options stay with the
+ * session.
  *
  * Values are shared with the session rather than copied: a committed session
  * never changes, and a route that is the same object is the same route. The
@@ -30,6 +33,12 @@ import { shownSharing } from "../tripSharing";
  * Both shapes are the shared snapshot contract (`nativeSnapshot` in core), which
  * the page parses with its own, more tolerant schema.
  */
+
+/** Receivers leave the speed out, or report a negative one, when they do not know it. */
+function measuredSpeedOf({ lastAcceptedFix }: GroundMobileSession): MeasuredSpeed | null {
+  const { speed, timestampMs: atMs } = lastAcceptedFix ?? {};
+  return speed != null && speed >= 0 && atMs !== undefined ? { mps: speed, atMs } : null;
+}
 
 /** What moves with every fix, in both shapes. */
 function groundProgressFields(session: GroundMobileSession) {
@@ -47,9 +56,12 @@ function groundProgressFields(session: GroundMobileSession) {
     offRoute: payload.offRoute,
     coasting: payload.coasting,
     currentSpeedLimit: payload.currentSpeedLimit,
+    measuredSpeed: measuredSpeedOf(session),
     activeAlert: activeAlertOf(session),
     connectivity,
-    liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
+    // Nothing is ever asked about a track.
+    liveDataUnavailable:
+      !startPackage.followsTrack && (connectivity === "offline" || unknownAhead === true),
     reroute: {
       status: reroute.status,
       lastFailureCode: reroute.lastFailureCode,
@@ -74,6 +86,7 @@ export function groundFullSnapshot(
     units: session.units,
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
+    ...(startPackage.followsTrack && { followsTrack: true }),
     route: startPackage.route,
     // The offered route goes first where one message cannot carry them all.
     alternatives: offer

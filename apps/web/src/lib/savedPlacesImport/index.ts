@@ -1,6 +1,6 @@
 import { Unzip, UnzipInflate } from "fflate";
 import { decodeImportedText } from "../decodeImportedText";
-import { parseCsv } from "./csv";
+import { parseCsv, startsTakeoutList } from "./csv";
 import { isSavedPlacesJson, parseGeojson } from "./geojson";
 import { parseGpx } from "./gpx";
 import { parseKml } from "./kml";
@@ -20,6 +20,10 @@ const INFLATE_CHUNK_BYTES = 1024;
 const YIELD_INTERVAL_MS = 16;
 
 const SAVED_CSV_PATH = /(?:^|\/)(?:saved|gespeichert)\/.*\.csv$/i;
+// The folder of the saved lists is named in the language of the Google account, so its lists
+// are told from the tables of other products by the header at their start.
+const TAKEOUT_CSV_PATH = /^Takeout\/[^/]+\/[^/]+\.csv$/i;
+const CSV_START_BYTES = 16 * 1024;
 const EXCLUDED_JSON_NAME =
   /(?:^|\/)(?:Labelled places|Labeled places|Reviews|Records|Settings)\.json$/i;
 const MEDIA_METADATA_JSON =
@@ -35,17 +39,15 @@ const NON_MAPS_TAKEOUT_PRODUCT =
 function isRelevantArchiveEntry(path: string, kmz: boolean): boolean {
   if (kmz) return /\.kml$/i.test(path);
   if (SAVED_CSV_PATH.test(path)) return true;
-  if (!/\.json$/i.test(path)) return false;
-  if (
-    EXCLUDED_JSON_NAME.test(path) ||
-    MEDIA_METADATA_JSON.test(path) ||
-    EXCLUDED_TAKEOUT_SUBPATH.test(path)
-  ) {
-    return false;
-  }
   const takeoutMatch = /^Takeout\/([^/]+)\//i.exec(path);
   if (takeoutMatch?.[1] && NON_MAPS_TAKEOUT_PRODUCT.test(takeoutMatch[1])) return false;
-  return true;
+  if (TAKEOUT_CSV_PATH.test(path)) return true;
+  return (
+    /\.json$/i.test(path) &&
+    !EXCLUDED_JSON_NAME.test(path) &&
+    !MEDIA_METADATA_JSON.test(path) &&
+    !EXCLUDED_TAKEOUT_SUBPATH.test(path)
+  );
 }
 
 function concatChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
@@ -109,21 +111,15 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
           })),
         );
       } catch (error) {
-        if (
-          !kmz &&
-          SAVED_CSV_PATH.test(path) &&
-          error instanceof ImportFileError &&
-          error.code === "empty"
-        ) {
+        const code = error instanceof ImportFileError ? error.code : "malformed";
+        const csv = /\.csv$/i.test(path);
+        if (csv && code === "empty") {
           result.skippedLists.push(fileList(path, [], path).name);
           continue;
         }
         // Other Takeout products also contain JSON; only recognized saved content is relevant.
-        if (kmz || /saved places|saved\/|gespeichert\//i.test(path))
-          result.errors.push({
-            file: source,
-            code: error instanceof ImportFileError ? error.code : "malformed",
-          });
+        if (kmz || csv || /saved places|saved\/|gespeichert\//i.test(path))
+          result.errors.push({ file: source, code });
       }
     }
     ready.length = 0;
@@ -136,6 +132,9 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
       SAVED_CSV_PATH.test(entry.name) || /(?:^|\/)Saved Places\.json$/i.test(entry.name);
     if (failure || !isRelevantArchiveEntry(entry.name, kmz)) return;
     const extracted = { path: entry.name, chunks: [] as Uint8Array[], size: 0 };
+    // Undefined until the start of a table has been read.
+    let relevant =
+      TAKEOUT_CSV_PATH.test(entry.name) && !SAVED_CSV_PATH.test(entry.name) ? undefined : true;
     activeInflate = true;
     entry.ondata = (error, chunk, final) => {
       if (failure) return;
@@ -144,6 +143,8 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
         failure = error;
         return;
       }
+      if (final) activeInflate = false;
+      if (relevant === false) return;
       total += chunk.byteLength;
       if (total > MAX_BYTES) {
         activeInflate = false;
@@ -155,10 +156,12 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
         extracted.chunks.push(chunk);
         extracted.size += chunk.byteLength;
       }
-      if (final) {
-        activeInflate = false;
-        ready.push(extracted);
+      if (relevant === undefined && (final || extracted.size >= CSV_START_BYTES)) {
+        const start = concatChunks(extracted.chunks, extracted.size);
+        relevant = startsTakeoutList(decodeImportedText(start));
+        if (!relevant) extracted.chunks = [];
       }
+      if (final && relevant) ready.push(extracted);
     };
     entry.start();
   });

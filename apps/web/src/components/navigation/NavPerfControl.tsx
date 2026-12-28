@@ -121,7 +121,7 @@ export function NavPerfControl() {
     const current = monitorRef.current?.snapshot();
     if (!current) return;
     const blob = new Blob([JSON.stringify(current, null, 2)], { type: "application/json" });
-    downloadFile(blob, "navperf-run.json");
+    void downloadFile(blob, "navperf-run.json");
   }, []);
 
   const lines = useMemo(() => {

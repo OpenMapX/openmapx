@@ -1,6 +1,7 @@
 import DeleteIcon from "@mui/icons-material/Delete";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import type { User } from "@openmapx/core";
 import { authClient } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
+import { reachableEmail } from "@/lib/accountEmail";
 import {
   type AccountMessage,
   FreshSignInPrompt,
@@ -17,11 +19,11 @@ import { AccountSectionTitle } from "./shared";
 
 export function DeletionSection({
   onDeleted,
-  email,
+  user,
 }: {
   /** The account is gone; `cleanupIncomplete` when this device still holds some of its data. */
   onDeleted: (cleanupIncomplete: boolean) => void;
-  email: string;
+  user: User;
 }) {
   const t = useTranslations("account");
   const [message, setMessage] = useState<AccountMessage | null>(null);
@@ -86,7 +88,7 @@ export function DeletionSection({
       </Button>
       <ConfirmDialog
         open={confirming}
-        title={t("deleteAccountTitle", { email })}
+        title={t("deleteAccountTitle", { email: reachableEmail(user.email) ?? user.name })}
         message={t("deleteAccountWarning")}
         confirmColor="error"
         confirmLabel={t("deleteAccount")}

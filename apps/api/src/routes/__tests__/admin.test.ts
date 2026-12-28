@@ -328,7 +328,7 @@ describe("GET /admin/overview", () => {
     const body = res.json();
     expect(body.systemHealth).toBeDefined();
     expect(body.systemHealth.status).toBe("pass");
-    expect(body.users).toMatchObject({ total: 0, active24h: 0, banned: 0 });
+    expect(body.users).toMatchObject({ total: 0, activeSessions: 0, banned: 0 });
     expect(body.integrations).toMatchObject({ total: 1, enabled: 1 });
   });
 

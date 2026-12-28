@@ -55,6 +55,8 @@ import { getDatabase } from "./storage/database";
 import { HAS_TRIP } from "./storage/sql";
 
 const MAX_RENDERER_RESTARTS = 2;
+/** How long a stored copy of the web app may take to connect. The page itself allows 15 seconds. */
+const STORED_COPY_CONNECT_TIMEOUT_MS = 20_000;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -240,7 +242,7 @@ function ProductShell({
   // Shell states follow the composition, which reports each guidance change
   // once and every end once, whoever caused it. A recomposed runtime reloads
   // the page so that it handshakes with the fresh bridge.
-  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort } =
+  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort, files } =
     useShellRuntime(
       {
         config,
@@ -313,6 +315,7 @@ function ProductShell({
       if (loadAttempt !== currentAttempt.current) return;
       documentInFlight.current = false;
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.invalidate();
       shell.bridge.discardQueue();
@@ -327,7 +330,7 @@ function ProductShell({
           : { type: "document-load-started" },
       );
     },
-    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice],
+    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice, files],
   );
 
   const handleLoadFailure = useCallback(() => {
@@ -342,6 +345,27 @@ function ProductShell({
     shell.bridge.discardQueue();
     setOfflineReady(false);
   }, [bundled, loadAttempt, replaceDocument, shell]);
+
+  // A stored copy can lack scripts or not fit this version of the app, and then
+  // never connects. The app has its built-in map, which "/offline" opens, and the
+  // server a page that fits, once the network is back. Only the document knows
+  // that it is a copy: the phone can have a network that does not reach the
+  // server, and a sign-in page of the server does not connect either.
+  const { page, hostedReady, online, wasOffline } = shellState.context;
+  const waitsForBridge = page === "loaded" && !hostedReady;
+  const networkReturned = online && wasOffline;
+  useEffect(() => {
+    if (!waitsForBridge) return;
+    const leave = networkReturned ? "location.reload()" : 'location.replace("/offline")';
+    const timer = setTimeout(
+      () =>
+        webViewRef.current?.injectJavaScript(
+          `if(document.documentElement.hasAttribute("data-openmapx-stored-copy")) ${leave};true;`,
+        ),
+      STORED_COPY_CONNECT_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [waitsForBridge, networkReturned]);
 
   // Only an explicit retry or a change of mode starts a new recovery budget.
   // A crash can happen even after a successful load and handshake.
@@ -390,9 +414,10 @@ function ProductShell({
       documentInFlight.current = true;
       // A real top-level navigation or reload.
       //
-      // Navigation and its location driver survive a reload. Voice input is
-      // owned by this document and must be cancelled before channel replacement.
+      // Navigation and its location driver survive a reload. Voice input and a
+      // file being handed over belong to this document and end with it.
       voice.cancel();
+      files.discard();
       incomingLinks.documentStarted();
       shell.registry.adoptDocument(publishedNonce, Date.now(), bundled);
       shell.bridge.discardQueue();
@@ -404,6 +429,7 @@ function ProductShell({
       shell,
       incomingLinks,
       voice,
+      files,
       bundled,
       loadAttempt,
       handleLoadFailure,
@@ -475,6 +501,7 @@ function ProductShell({
             outcome.type === "web.hello" &&
             shell.registry.handshake()
           ) {
+            files.discard();
             if (bundled) {
               setOfflineReady(true);
               return;
@@ -486,7 +513,7 @@ function ProductShell({
         })
         .catch(() => undefined);
     },
-    [shell, incomingLinks, announceIntake, bundled, loadAttempt],
+    [shell, incomingLinks, announceIntake, bundled, loadAttempt, files],
   );
 
   const openExternally = useCallback((url: string) => {

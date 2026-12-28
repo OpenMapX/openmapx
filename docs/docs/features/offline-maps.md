@@ -5,18 +5,18 @@ description: Download map areas to this device, search them without a connection
 
 # Offline maps and navigation
 
-Download an area while online to keep its map available on this device. Without a connection you can [search the area](#search-downloaded-areas) by name and address and continue a ground route that was planned online. Offline mode does not provide new route planning, arbitrary rerouting, live traffic, live transit, category searches such as `restaurants`, or network-backed overlays.
+Download an area while online to keep its map available on this device. Without a connection you can [search the area](#search-downloaded-areas) by name, address and category and continue a ground route that was planned online. Offline mode does not provide new route planning, arbitrary rerouting, live traffic, live transit, or network-backed overlays.
 
 Your instance must provide compatible self-hosted map data and use the OpenMapX style. A deployment using MapTiler's complete hosted style cannot prepare these packages. If downloading is unavailable, ask the operator to check [the map-tile setup](../guides/map-tiles.md).
 
 ## Download an area {/* #what-a-package-contains */}
 
 1. Sign in and open **Offline maps** in the main menu.
-2. Choose **Download a new area**, find or move the map to the area, and select the zoom range. Give the area a name you will recognize.
+2. Choose **Download a new area**, find or move the map to the area, and select the zoom range. You download what the map shows. If your server's map covers only a part of that, only this part is downloaded. Give the area a name you will recognize.
 3. Choose **Start download**. Preparation and download need a network connection; wait until the area is ready before depending on it.
 4. Review the area and its coverage. Downloading a nearby region does not cover an entire journey or every zoom level.
 
-Preparation has per-account and IP limits. If a request is rate-limited, wait for the indicated retry delay. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
+Preparation has per-account and IP limits. If OpenMapX says that there were too many requests, wait ten minutes. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
 
 ## Manage local storage {/* #download-and-storage-guarantees */}
 
@@ -28,13 +28,21 @@ If the app cannot read a download’s details, **Offline maps** lists the area b
 
 ### Open the phone app offline
 
-If the selected server cannot load, the app opens its built-in map. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+Once you have downloaded an area, the Android app also opens the full map without a connection. Like [a browser](#browser-storage), it saves a copy of OpenMapX for this, about 15 MB for each server with a downloaded area. Before you lose reception, check that **Offline maps** says that you can also search your areas then.
 
-During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+On an iPhone, or if there is no copy that works, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+
+You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+
+During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again.
 
 ### Browser storage
 
-A browser needs a connection to open OpenMapX, also when you installed it as an app. Open it before you lose reception and keep the tab open: downloaded areas and the route you planned stay available there.
+Once you have downloaded an area, the browser also opens OpenMapX without a connection, whether you installed it as an app or not. Right after the download it saves a copy of the app, about 15 MB, and renews it when you open OpenMapX with a connection. Before you lose reception, check that **Offline maps** says **OpenMapX opens in this browser without a connection**. If the copy could not be saved, free some space and choose **Try again**. An instance that asks for a sign-in before it shows the map cannot be saved. Removing the last area removes the copy.
+
+Without a connection the map opens on a downloaded area, and you can search your areas. You appear signed out until you are back online, and settings and shared links do not open. A route you planned stays only in the tab where you planned it, so keep that tab open.
+
+Without a downloaded area, a browser cannot open OpenMapX offline. Open it before you lose reception and keep the tab open.
 
 If you cannot remove an area, check whether another tab is downloading it. Wait for the download to finish or choose **Pause** in that tab, then try removing the area again.
 
@@ -56,12 +64,13 @@ Compatible ready areas appear together on the same map, including adjacent and o
 
 When the connection is gone, type in the search bar as usual. Results come from the names on your downloaded maps: towns and districts, streets, addresses, stops, shops, sights and other places. Towns are found in all your areas, everything else only around the visible map. To search farther away, add the town, as in `Hauptstraße 5 Potsdam`, or move the map there.
 
-- **What is missing:** a house number appears only if the map has it as you typed it, for example `12a` or `12/3`. Otherwise you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found, and there are no category searches or opening hours.
+- **What is missing:** a house number appears only if the map has it as you typed it, for example `12a` or `12/3`. Otherwise you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found by name, and there are no opening hours.
+- **Categories:** choose one above the map or in the search bar, as in `restaurants`. The list covers the visible map, up to 8 km around its middle. Without a connection you are only offered categories that the downloaded maps show, including gas stations and EV charging. The maps do not know opening hours, prices, plug types or whether a place is open to everyone, so allow for a second choice before you drive to one.
 - **First search:** the app reads the names from a new area once, right after the download or at the first search without a connection. The search bar shows the progress. The part closest to the map comes first, so you can choose a result before it finishes. The names stay on this device and are deleted with the area.
 - **Enter:** opens a clear match when all your areas have been searched. For an address, type the whole street name and the number, with the town if you like, as in `Torstraße 3 Berlin`. In other cases Enter highlights the first result: while an area is still being read or cannot be read, and when an address contains something the map does not have, such as a postcode. Press Enter again or tap the result to open it. When you choose a trip stop on a phone, Enter waits until all areas have been read and then does the same.
 - **Privacy:** the search itself runs on this device. While the device has no connection, nothing you type is sent. If the device is connected but the server does not answer, the app keeps asking the server, so the text you type is still sent. Text that is in the search bar when the connection returns goes to the server as usual.
 
-The phone app's built-in map, which opens when the server cannot be loaded, has no search.
+The phone app's [built-in map](#open-the-phone-app-offline) has no search.
 
 ## Continue a route offline {/* #offline-navigation */}
 

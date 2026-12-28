@@ -55,7 +55,8 @@ export type NavigationCueIntent =
     }
   | { kind: "walk"; action: string; street?: string; level?: number }
   | { kind: "board"; line: string; destination: string; platform?: string }
-  | { kind: "alight"; stop: string }
+  /** `next` when the stop is known to be the next one. */
+  | { kind: "alight"; stop: string; next?: boolean }
   | { kind: "transfer"; stop: string; line: string }
   | { kind: "stay"; stop: string; line: string }
   | { kind: "platform-change"; platform: string }
@@ -91,6 +92,7 @@ export const NAVIGATION_CUE_KEYS = [
   "voiceBoardPlatform",
   "voiceBoard",
   "voiceAlight",
+  "voiceAlightNext",
   "voiceTransfer",
   "voiceStayAboard",
   "voicePlatformChange",
@@ -106,6 +108,7 @@ export const TRIP_MESSAGE_KEYS = [
   "walkDir",
   "legCancelled",
   "lineDisrupted",
+  "connectionMissedAnnounce",
   "fasterRouteAnnounce",
   "alertSpeedCamera",
   "alertRailwayCrossing",
@@ -325,7 +328,9 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         return format(locale, "voiceBoard", { line, destination });
       }
       case "alight":
-        return format(locale, "voiceAlight", { stop: assertText(intent.stop, "stop") });
+        return format(locale, intent.next ? "voiceAlightNext" : "voiceAlight", {
+          stop: assertText(intent.stop, "stop"),
+        });
       case "transfer":
         return format(locale, "voiceTransfer", {
           stop: assertText(intent.stop, "stop"),

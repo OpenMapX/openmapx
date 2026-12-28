@@ -19,6 +19,7 @@ export interface GibsLayerDef {
 }
 
 export interface LayerCapability {
+  /** The newest day the product has. */
   defaultDate: string;
   startDate: string;
   legend?: string;
@@ -26,7 +27,19 @@ export interface LayerCapability {
 
 export type Capabilities = Record<string, LayerCapability>;
 
+/**
+ * Daily products of NOAA-20, whose instrument replaces those of Terra and Suomi NPP.
+ * Terra delivered until December 2026 and stays for the years before 2018.
+ */
 export const GIBS_LAYERS: readonly [GibsLayerDef, ...GibsLayerDef[]] = [
+  {
+    id: "trueColorViirs",
+    identifier: "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
+    tileMatrixSet: "GoogleMapsCompatible_Level9",
+    format: "jpg",
+    maxZoom: 9,
+    labelKey: "trueColorViirs",
+  },
   {
     id: "trueColor",
     identifier: "MODIS_Terra_CorrectedReflectance_TrueColor",
@@ -36,16 +49,8 @@ export const GIBS_LAYERS: readonly [GibsLayerDef, ...GibsLayerDef[]] = [
     labelKey: "trueColor",
   },
   {
-    id: "trueColorViirs",
-    identifier: "VIIRS_SNPP_CorrectedReflectance_TrueColor",
-    tileMatrixSet: "GoogleMapsCompatible_Level9",
-    format: "jpg",
-    maxZoom: 9,
-    labelKey: "trueColorViirs",
-  },
-  {
     id: "nightLights",
-    identifier: "VIIRS_SNPP_DayNightBand_AtSensor_M15",
+    identifier: "VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance",
     tileMatrixSet: "GoogleMapsCompatible_Level8",
     format: "png",
     maxZoom: 8,
@@ -53,15 +58,15 @@ export const GIBS_LAYERS: readonly [GibsLayerDef, ...GibsLayerDef[]] = [
   },
   {
     id: "vegetation",
-    identifier: "MODIS_Terra_NDVI_8Day",
-    tileMatrixSet: "GoogleMapsCompatible_Level9",
+    identifier: "VIIRS_NOAA20_NDVI_8Day",
+    tileMatrixSet: "GoogleMapsCompatible_Level8",
     format: "png",
-    maxZoom: 9,
+    maxZoom: 8,
     labelKey: "vegetation",
   },
   {
     id: "snowCover",
-    identifier: "MODIS_Terra_NDSI_Snow_Cover",
+    identifier: "VIIRS_NOAA20_NDSI_Snow_Cover",
     tileMatrixSet: "GoogleMapsCompatible_Level8",
     format: "png",
     maxZoom: 8,
@@ -77,7 +82,7 @@ export const GIBS_LAYERS: readonly [GibsLayerDef, ...GibsLayerDef[]] = [
   },
   {
     id: "aerosol",
-    identifier: "MODIS_Terra_Aerosol_Optical_Depth_3km",
+    identifier: "VIIRS_NOAA20_AOD_Deep_Blue_Land_Ocean",
     tileMatrixSet: "GoogleMapsCompatible_Level6",
     format: "png",
     maxZoom: 6,
@@ -89,15 +94,30 @@ export function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function yesterday(): string {
-  return new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+export function dayBefore(date: string): string {
+  return new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The day to show: the picked one if the product has it. Without a pick, the day
+ * before the newest one, which is still being filled as the satellite passes.
+ */
+export function shownDate(picked: string | null, capability: LayerCapability | undefined): string {
+  const newest = capability?.defaultDate ?? today();
+  // A product with a single day has none before its newest one.
+  const latest = newest === capability?.startDate ? newest : dayBefore(newest);
+  if (!picked) return latest;
+  if (!capability) return picked;
+  if (picked > capability.defaultDate) return latest;
+  return picked < capability.startDate ? capability.startDate : picked;
 }
 
 export const useSatelliteStore = createOverlayStore({
   overlayId: "satellite",
   extra: {
-    activeLayer: "trueColor" as GibsLayerId,
-    date: today(),
+    activeLayer: GIBS_LAYERS[0].id,
+    /** The day someone picked. */
+    date: null as string | null,
     opacity: 0.85,
     loading: false,
     capabilities: null as Capabilities | null,
@@ -110,8 +130,8 @@ export const useSatelliteStore = createOverlayStore({
     setCapabilities: (capabilities: Capabilities | null) => set({ capabilities }),
   }),
   onClose: () => ({
-    activeLayer: "trueColor" as GibsLayerId,
-    date: today(),
+    activeLayer: GIBS_LAYERS[0].id,
+    date: null as string | null,
     opacity: 0.85,
     loading: false,
     capabilities: null as Capabilities | null,

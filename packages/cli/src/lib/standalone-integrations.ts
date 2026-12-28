@@ -1,4 +1,12 @@
-import { constants, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isComponentId } from "@openmapx/core/component-id";
@@ -9,7 +17,7 @@ import { extensionStores } from "./extension-host";
 import { withHostTargets } from "./host-effect";
 import { withInstalledCommandSignals } from "./installed-command-container";
 import { log } from "./output";
-import { repoPaths, resolveInvocationPath } from "./paths";
+import { launcherReach, repoPaths, resolveInvocationPath } from "./paths";
 import { sha256File } from "./sha256-file";
 
 type Change = { source: coreServices.IntegrationSource } | { integrationId: string };
@@ -23,12 +31,11 @@ async function apply(input: Change, signal: AbortSignal) {
   const { integrations } = extensionStores();
   // No extension decision is pending. Recover an interrupted standalone replacement.
   await integrations.recover();
-  const id =
+  const checked =
     "source" in input ? await integrations.inspect({ source: input.source }, signal) : null;
-  const integrationId =
-    "integrationId" in input ? input.integrationId : id?.valid && id.integrationId;
-  if (!integrationId || !isComponentId(integrationId))
-    throw Error("Check the integration id, archive, SHA-256 and manifest.");
+  if (checked && !checked.valid) throw Error(checked.problems.join("; "));
+  const integrationId = "integrationId" in input ? input.integrationId : checked?.integrationId;
+  if (!integrationId || !isComponentId(integrationId)) throw Error("Expected an integration ID.");
   if (
     owners.some(
       (owner) =>
@@ -89,11 +96,37 @@ export interface HostInstallOptions {
   ref?: string;
 }
 
+/** Anything that looks like an address, so that a wrong one is refused as an address and never as a missing file. */
+const REMOTE_SOURCE = /^(github:|git@|[a-z][a-z\d+.-]*:\/\/)/i;
+
+/** The local source at `path`. A mistyped address with a password ends here too, so no message repeats a path that does not exist. */
+function localSource(path: string): string {
+  let source: string;
+  try {
+    source = resolveInvocationPath(path);
+  } catch {
+    throw new Error(`The launcher cannot reach this source. ${launcherReach()}.`);
+  }
+  if (!existsSync(source))
+    throw new Error(
+      "There is no file or directory at this path. An address must start with https://.",
+    );
+  return source;
+}
+
 export function installStandaloneIntegration(options: HostInstallOptions) {
   return underLease(async (signal) => {
-    if (options.artifact && !/^[a-f0-9]{64}$/i.test(options.sha256 ?? ""))
+    if (
+      (options.artifact || options.sha256 !== undefined) &&
+      !/^[a-f0-9]{64}$/i.test(options.sha256 ?? "")
+    )
       throw new Error("Check the archive and supply its SHA-256 with --sha256.");
-    if (/^https:\/\//.test(options.source) && options.artifact && options.sha256) {
+    const remote = REMOTE_SOURCE.test(options.source);
+    if (remote && options.artifact && options.sha256) {
+      if (!coreServices.extensionLocatorSchema.safeParse(options.source).success)
+        throw new Error(
+          "The archive's address must start with https:// and hold no credentials, query string or fragment.",
+        );
       return apply(
         {
           source: {
@@ -109,10 +142,10 @@ export function installStandaloneIntegration(options: HostInstallOptions) {
     try {
       let archive: string;
       if (options.artifact) {
-        archive = resolveInvocationPath(options.source);
-        if (!statSync(archive).isFile()) throw new Error(`${options.source} is not a file`);
+        archive = localSource(options.source);
+        if (!statSync(archive).isFile()) throw new Error(`${archive} is not a file`);
       } else {
-        const directory = /^(github:|https:\/\/|git@)/.test(options.source)
+        const directory = remote
           ? await gitShallowClone({
               url: options.source.startsWith("github:")
                 ? `https://github.com/${options.source.slice("github:".length)}.git`
@@ -120,7 +153,7 @@ export function installStandaloneIntegration(options: HostInstallOptions) {
               ref: options.ref,
               targetDir: join(work, "clone"),
             })
-          : resolveInvocationPath(options.source);
+          : localSource(options.source);
         archive = join(work, "integration.tar.gz");
         await packageIntegration({
           rootDir: repoPaths().root,

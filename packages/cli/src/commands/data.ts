@@ -22,6 +22,7 @@ import {
   planDataCleanup,
   pruneDataManagerStateForCleanup,
 } from "../lib/data-local";
+import { connectionFailed } from "../lib/data-manager-failure";
 import { cliDataManagerToken } from "../lib/data-manager-token";
 import { dataManagerUrl } from "../lib/data-manager-url";
 import { previewCliDataUpdate, runCliDataUpdate } from "../lib/data-update-command";
@@ -39,7 +40,7 @@ import { HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "../lib/openfreemap";
 import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
-import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
+import { failureMessage, formatBytes, log, routeLogsToStderr, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { changeTachyon, tachyonStatus, withTachyonWriter } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
@@ -186,14 +187,10 @@ async function runFontDownload(transport: ReturnType<typeof createCliTransport>)
   log.ok("Downloaded map glyphs");
 }
 
-function dataManagerHint(): void {
-  log.dim(`(is data-manager running? expected at ${dataManagerUrl()})`);
-}
-
-function failDataStep(command: string, error: unknown): void {
-  const { message } = error as Error;
-  log.err(`${command} failed: ${message}`);
-  if (!message.startsWith("region required")) dataManagerHint();
+function failDataCommand(command: string, error: unknown): void {
+  log.err(`${command} failed: ${failureMessage(error)}`);
+  if (connectionFailed(error))
+    log.dim(`(is data-manager running? expected at ${dataManagerUrl()})`);
   completeCliCommand(1);
 }
 
@@ -308,16 +305,19 @@ export function registerDataCommands(program: Command): void {
     .description("Check for new releases of CLI-managed Tachyon indexes from a host timer")
     .action(async () => {
       try {
-        await withHostTargets(
-          { kind: "data.tachyon.refresh", targets: ["tachyon"], budgetMs: 24 * 3600_000 },
-          () => changeTachyon(repoPaths().infraDir, "refresh", []),
+        const { infraDir } = repoPaths();
+        await withTachyonWriter(infraDir, "refresh", (cancel) =>
+          changeTachyon(infraDir, "refresh", [], false, undefined, cancel),
         );
       } catch (error) {
-        if (error instanceof HostTargetsBusyError) {
+        const holder = error instanceof HostTargetsBusyError ? error.holder : undefined;
+        if (holder && holder.owner.deadlineAt > Date.now()) {
           log.info("Tachyon refresh deferred during host maintenance.");
           return;
         }
         log.err((error as Error).message);
+        if (holder)
+          log.err("Its deadline has passed. Tachyon stays without updates until you resolve it.");
         completeCliCommand(1);
       }
     });
@@ -335,9 +335,11 @@ export function registerDataCommands(program: Command): void {
             .description("Restore previous files for the given codes");
     command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
       try {
-        const run = () => changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+        const { infraDir } = repoPaths();
+        const run = (cancel?: AbortSignal) =>
+          changeTachyon(infraDir, action, indexes, options.dryRun, undefined, cancel);
         if (options.dryRun) await run();
-        else await withTachyonWriter(repoPaths().infraDir, action, run);
+        else await withTachyonWriter(infraDir, action, run);
       } catch (error) {
         log.err((error as Error).message);
         completeCliCommand(1);
@@ -366,7 +368,7 @@ export function registerDataCommands(program: Command): void {
           completeCliCommand(1);
         }
       } catch (err) {
-        failDataStep("download", err);
+        failDataCommand("download", err);
       }
     });
 
@@ -537,8 +539,7 @@ export function registerDataCommands(program: Command): void {
             );
           else log.info("Source data complete; preparing graph builds");
         } catch (error) {
-          log.err(`update failed: ${(error as Error).message}`);
-          completeCliCommand(1);
+          failDataCommand("update", error);
         }
       },
     );
@@ -572,9 +573,7 @@ export function registerDataCommands(program: Command): void {
           completeCliCommand(1);
         }
       } catch (err) {
-        log.err(`convert failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("convert", err);
       }
     });
 
@@ -608,9 +607,7 @@ export function registerDataCommands(program: Command): void {
       try {
         await runTransitSync(createCliTransport(), options);
       } catch (err) {
-        log.err(`sync failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("sync", err);
       }
     });
 
@@ -640,9 +637,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Search index published for ${resolvedRegion.value}; execution ${status.id}`);
       } catch (err) {
-        log.err(`search-index build failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("search-index build", err);
       }
     });
 
@@ -676,9 +671,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`search-index status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("search-index status", err);
       }
     });
 
@@ -694,9 +687,7 @@ export function registerDataCommands(program: Command): void {
         const status = await runCliDataStep({ kind: "notable-places-build" }, createCliTransport());
         log.ok(`Notable places published; execution ${status.id}`);
       } catch (err) {
-        log.err(`notable-places build failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("notable-places build", err);
       }
     });
 
@@ -728,9 +719,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`notable-places status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("notable-places status", err);
       }
     });
 
@@ -766,9 +755,7 @@ export function registerDataCommands(program: Command): void {
           ),
         );
       } catch (err) {
-        log.err(`source list failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source list", err);
       }
     });
 
@@ -816,9 +803,7 @@ export function registerDataCommands(program: Command): void {
           );
           log.ok(`Source ${result.sourceId} queued: jobId=${result.jobId}`);
         } catch (err) {
-          log.err(`source add failed: ${(err as Error).message}`);
-          dataManagerHint();
-          completeCliCommand(1);
+          failDataCommand("source add", err);
         }
       },
     );
@@ -849,9 +834,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} removal queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source remove failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source remove", err);
       }
     });
 
@@ -872,9 +855,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} disable queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source disable failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source disable", err);
       }
     });
 
@@ -896,9 +877,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Source ${result.sourceId} enable queued: jobId=${result.jobId}`);
       } catch (err) {
-        log.err(`source enable failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("source enable", err);
       }
     });
 
@@ -982,7 +961,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Overture active for ${resolvedRegion}; execution ${status.id}`);
       } catch (err) {
-        failDataStep("overture-sync", err);
+        failDataCommand("overture-sync", err);
       }
     });
 
@@ -997,7 +976,7 @@ export function registerDataCommands(program: Command): void {
         await runCliDataStep({ kind: "overture-pull", region: resolvedRegion }, transport);
         log.ok(`Overture pull complete for "${resolvedRegion}"`);
       } catch (err) {
-        failDataStep("overture-pull", err);
+        failDataCommand("overture-pull", err);
       }
     });
 
@@ -1012,7 +991,7 @@ export function registerDataCommands(program: Command): void {
         await runCliDataStep({ kind: "overture-ingest", region: resolvedRegion }, transport);
         log.ok(`Overture ingest complete for "${resolvedRegion}"`);
       } catch (err) {
-        failDataStep("overture-ingest", err);
+        failDataCommand("overture-ingest", err);
       }
     });
 
@@ -1031,7 +1010,7 @@ export function registerDataCommands(program: Command): void {
         );
         log.ok(`Overture conflation complete for ${resolvedRegion}; execution ${status.id}`);
       } catch (err) {
-        failDataStep("overture-conflate", err);
+        failDataCommand("overture-conflate", err);
       }
     });
 
@@ -1044,9 +1023,7 @@ export function registerDataCommands(program: Command): void {
         const result = dm.unwrapDataManagerResponse(await dm.getOvertureStatus({ transport }));
         console.log(JSON.stringify(result, null, 2));
       } catch (err) {
-        log.err(`overture-status failed: ${(err as Error).message}`);
-        dataManagerHint();
-        completeCliCommand(1);
+        failDataCommand("overture-status", err);
       }
     });
 
@@ -1061,7 +1038,7 @@ export function registerDataCommands(program: Command): void {
         await runCliDataStep({ kind: "overture-extract", region: resolvedRegion }, transport);
         log.ok(`OSM POI extraction complete for "${resolvedRegion}"`);
       } catch (err) {
-        failDataStep("overture-extract", err);
+        failDataCommand("overture-extract", err);
       }
     });
 
@@ -1117,7 +1094,7 @@ export function registerDataCommands(program: Command): void {
         printDataManagerStatusTable(datasets);
       } catch (err) {
         log.warn(
-          `status API unavailable (${(err as Error).message}); falling back to filesystem scan`,
+          `status API unavailable (${failureMessage(err)}); falling back to filesystem scan`,
         );
         printOfflineStatus();
       }

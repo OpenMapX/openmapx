@@ -23,12 +23,15 @@ describe("service secret files", () => {
     expect(readServiceSecretFile(secretFile("value\n"), "Test")).toBe("value");
   });
 
-  it("refuses missing, empty, padded, linked and oversized files", () => {
+  it("refuses missing, empty, padded, multi-line, linked and oversized files", () => {
     expect(() => readServiceSecretFile("/nonexistent/secret", "Test")).toThrow(
       "Test file is missing or unreadable",
     );
     expect(() => readServiceSecretFile(secretFile(""), "Test")).toThrow("alone");
     expect(() => readServiceSecretFile(secretFile(" value"), "Test")).toThrow("alone");
+    expect(() => readServiceSecretFile(secretFile("value\nother"), "Test")).toThrow(
+      /^Test file must hold the secret alone$/,
+    );
     const link = join(directories[0] ?? tmpdir(), "link");
     symlinkSync(secretFile("value"), link);
     expect(() => readServiceSecretFile(link, "Test")).toThrow("missing or unreadable");

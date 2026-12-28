@@ -54,6 +54,9 @@ const credentials = vi.hoisted(() => ({
   unlink: vi.fn(),
   requestEmail: vi.fn(),
   changeEmail: vi.fn(),
+  requestPasswordReset: vi.fn(),
+  resetPassword: vi.fn(),
+  refreshSession: vi.fn(),
   deleteUser: vi.fn(),
   clearDeviceData: vi.fn(),
   generateBackupCodes: vi.fn(),
@@ -78,10 +81,13 @@ vi.mock("@openmapx/core", async (importOriginal) => {
       emailOtp: {
         requestEmailChange: credentials.requestEmail,
         changeEmail: credentials.changeEmail,
+        requestPasswordReset: credentials.requestPasswordReset,
+        resetPassword: credentials.resetPassword,
       },
       deleteUser: credentials.deleteUser,
       twoFactor: { generateBackupCodes: credentials.generateBackupCodes },
     },
+    refreshSession: credentials.refreshSession,
     getInitials: () => "AT",
     oauthProviders: [{ providerId: "openstreetmap", name: "OpenStreetMap", icon: "/osm-logo.svg" }],
     useCapabilities: () => ({ signInProviders: credentials.signInProviders() }),
@@ -106,6 +112,7 @@ beforeEach(() => {
   credentials.clearDeviceData.mockResolvedValue({ failures: 0 });
 });
 
+import { useAuthPromptStore } from "@/stores/authPromptStore";
 import { AccountSettingsDialog } from "./AccountSettingsDialog";
 
 const user = {
@@ -114,7 +121,7 @@ const user = {
   email: "alice@example.test",
   emailVerified: true,
   image: null,
-  twoFactorEnabled: null,
+  twoFactorEnabled: null as boolean | null,
   banned: false,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -128,6 +135,9 @@ afterEach(() => {
 
 describe("AccountSettingsDialog backup codes and reopening", () => {
   async function showNewBackupCodes() {
+    credentials.listAccounts.mockResolvedValue({
+      data: [{ id: "account-c", providerId: "credential" }],
+    });
     credentials.generateBackupCodes.mockResolvedValue({
       data: { backupCodes: ["code-one", "code-two"] },
       error: null,
@@ -143,6 +153,7 @@ describe("AccountSettingsDialog backup codes and reopening", () => {
       />,
       { wrapper: createQueryWrapper() },
     );
+    await screen.findByRole("button", { name: "account.changePassword" });
     await userEvent.click(screen.getByRole("button", { name: "account.backupCodes" }));
     await userEvent.type(screen.getByLabelText("account.password"), "secret");
     await userEvent.click(screen.getByRole("button", { name: "account.regenerateCodes" }));
@@ -552,6 +563,7 @@ describe("AccountSettingsDialog credential actions", () => {
     expect(credentials.link).toHaveBeenCalledWith({
       provider: "openstreetmap",
       callbackURL: window.location.origin,
+      errorCallbackURL: `${window.location.origin}/?auth-step=connect%3Aopenstreetmap`,
       disableRedirect: true,
     });
   });
@@ -802,6 +814,7 @@ describe("AccountSettingsDialog email change", () => {
     ]);
     expect(addressField()).not.toBeInTheDocument();
     expect(screen.getByText(user.email)).toBeInTheDocument();
+    expect(credentials.refreshSession).toHaveBeenCalledOnce();
   });
 
   it.each(["returned", "thrown"])(
@@ -1205,6 +1218,112 @@ describe("AccountSettingsDialog email change", () => {
       expect(await screen.findByText("account.emailUpdated")).toBeInTheDocument();
       expect(addressField()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("AccountSettingsDialog without a password", () => {
+  const settingsOf = (owner: typeof user) => (
+    <AccountSettingsDialog
+      open
+      onClose={vi.fn()}
+      onAccountDeleted={vi.fn()}
+      user={owner}
+      initialSection={null}
+    />
+  );
+
+  function renderProviderAccount(email: string) {
+    credentials.listAccounts.mockResolvedValue({
+      data: [{ id: "account-o", providerId: "openstreetmap" }],
+    });
+    return render(settingsOf({ ...user, email }), { wrapper: createQueryWrapper() });
+  }
+
+  it("asks for an address first when the provider gave none", async () => {
+    renderProviderAccount("12345@osm.invalid");
+
+    expect(await screen.findByText("account.passwordNeedsEmail")).toBeInTheDocument();
+    expect(screen.getByText("account.noEmailAddress")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "account.addEmailAddress" })).toBeInTheDocument();
+    expect(screen.getByText("account.twoFANeedsPassword")).toBeInTheDocument();
+    for (const name of ["account.changePassword", "account.setPassword", "account.setUp2FA"])
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("osm.invalid");
+  });
+
+  it("sets the first password with an emailed code and asks to sign in with it", async () => {
+    credentials.requestPasswordReset.mockResolvedValue(emailOk);
+    credentials.resetPassword
+      .mockResolvedValueOnce({ data: null, error: { message: "wrong code" } })
+      .mockResolvedValue(emailOk);
+    renderProviderAccount("alice@example.test");
+
+    await userEvent.click(await screen.findByRole("button", { name: "account.setPassword" }));
+    expect(credentials.requestPasswordReset).toHaveBeenCalledWith({ email: "alice@example.test" });
+    await userEvent.type(await screen.findByLabelText("account.verificationCode"), "1234 5678");
+    await userEvent.type(screen.getByLabelText("account.newPassword"), "correct horse");
+    await userEvent.click(screen.getByRole("button", { name: "account.setPassword" }));
+    expect(await screen.findByText("wrong code")).toBeInTheDocument();
+    expect(useAuthPromptStore.getState().open).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "account.setPassword" }));
+    await waitFor(() =>
+      expect(useAuthPromptStore.getState()).toMatchObject({
+        open: true,
+        notice: "account.passwordSet",
+      }),
+    );
+    expect(credentials.resetPassword).toHaveBeenLastCalledWith({
+      email: "alice@example.test",
+      otp: "12345678",
+      password: "correct horse",
+    });
+    expect(credentials.refreshSession).toHaveBeenCalledOnce();
+    useAuthPromptStore.getState().close();
+  });
+
+  it.each([
+    [false, ["account.setUp2FA"]],
+    [true, ["account.backupCodes", "account.disable2FA"]],
+  ])(
+    "offers no change while the sign-in methods could not be read, and reads them again (two-factor on: %s)",
+    async (twoFactorEnabled, twoFactorActions) => {
+      credentials.listAccounts.mockResolvedValue({ data: null, error: { status: 503 } });
+      render(settingsOf({ ...user, twoFactorEnabled }), { wrapper: createQueryWrapper() });
+
+      expect(await screen.findByText("common.loadFailed")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "account.changePassword" })).toBeNull();
+      for (const name of twoFactorActions)
+        expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.queryAllByText("account.twoFAEnabled")).toHaveLength(twoFactorEnabled ? 1 : 0);
+
+      credentials.listAccounts.mockResolvedValue({
+        data: [{ id: "account-c", providerId: "credential" }],
+      });
+      await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+
+      expect(await screen.findByRole("button", { name: "account.changePassword" })).toBeEnabled();
+      for (const name of twoFactorActions)
+        expect(screen.getByRole("button", { name })).toBeEnabled();
+    },
+  );
+
+  it("does not ask another account to sign in after a password was saved for the last one", async () => {
+    credentials.requestPasswordReset.mockResolvedValue(emailOk);
+    const saving = Promise.withResolvers<typeof emailOk>();
+    credentials.resetPassword.mockReturnValue(saving.promise);
+    const view = renderProviderAccount("alice@example.test");
+    await userEvent.click(await screen.findByRole("button", { name: "account.setPassword" }));
+    await userEvent.type(await screen.findByLabelText("account.verificationCode"), "12345678");
+    await userEvent.type(screen.getByLabelText("account.newPassword"), "correct horse");
+    await userEvent.click(screen.getByRole("button", { name: "account.setPassword" }));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
+
+    view.rerender(settingsOf({ ...user, id: "user-b" }));
+    await act(async () => saving.resolve(emailOk));
+
+    expect(credentials.refreshSession).toHaveBeenCalled();
+    expect(useAuthPromptStore.getState().open).toBe(false);
   });
 });
 

@@ -146,7 +146,9 @@ describe("ArrivalCard", () => {
     render(<ArrivalCard onClose={() => {}} />);
     expect(state.saveHere).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /parking.saveParking/ }));
-    await waitFor(() => expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival" }));
+    await waitFor(() =>
+      expect(state.saveHere).toHaveBeenCalledWith({ source: "arrival", mode: "driving" }),
+    );
   });
 
   it("keeps Done as the primary action", async () => {

@@ -67,11 +67,17 @@ import {
   type ResolvedProvider,
   routingChainFor,
 } from "./orchestrator.js";
-import { avoidPlannedClosures, plannedClosureImpact } from "./planned-closures.js";
+import {
+  avoidPlannedClosures,
+  type PlannedClosureOutcome,
+  plannedClosureImpact,
+  tripClosures,
+} from "./planned-closures.js";
 import {
   endsRoutingChain,
   isRoutingOutage,
   routingChainError,
+  sendRouteDeclined,
   sendRoutingAdmissionDenied,
 } from "./provider-admission.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
@@ -79,6 +85,7 @@ import { NoScheduleProviderError, runSchedulePlan } from "./schedule-plan.js";
 import {
   createScheduleCacheIdentity,
   parseScheduleRequest,
+  resolveRequestedSchedule,
   ScheduleRequestValidationError,
 } from "./schedule-request.js";
 import { verifyRouteTraffic } from "./traffic-application.js";
@@ -571,7 +578,7 @@ export function setup(ctx: HostIntegrationContext): void {
             ? await avoidPlannedClosures(ctx, {
                 first: result,
                 waypoints,
-                travelAt: closureRefTime,
+                parts: ({ routes }) => [{ paths: routes, at: closureRefTime }],
                 options: routingOptions,
                 plan: (options) =>
                   planWith(
@@ -618,6 +625,7 @@ export function setup(ctx: HostIntegrationContext): void {
           startedAt: requestStartedAt,
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
+        if (sendRouteDeclined(reply, err)) return;
         ctx.log.error("All routing providers failed");
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
           code: "ROUTING_UNAVAILABLE",
@@ -774,6 +782,7 @@ export function setup(ctx: HostIntegrationContext): void {
           startedAt: requestStartedAt,
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
+        if (sendRouteDeclined(reply, err)) return;
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
           code: "ROUTING_UNAVAILABLE",
           error: isUnsupportedExclusionsError(err)
@@ -1124,6 +1133,20 @@ export function setup(ctx: HostIntegrationContext): void {
           .send({ error: error.message, ...(error.reason ? { reason: error.reason } : {}) });
         return;
       }
+      // Malformed constraints are a client error. Well-formed times that no
+      // trip can meet are an answer, like a stop reached late: the route and
+      // the violations that explain it.
+      const { violations } = resolveRequestedSchedule(request);
+      const malformed = violations.some(
+        (violation) =>
+          violation.kind === "conflicting-fields" ||
+          violation.kind === "invalid-time" ||
+          violation.kind === "invalid-dwell",
+      );
+      if (malformed) {
+        reply.status(422).send({ error: "The requested schedule is not valid", violations });
+        return;
+      }
 
       const closureRefTime = resolveTravelInstant(
         request.waypoints,
@@ -1131,7 +1154,7 @@ export function setup(ctx: HostIntegrationContext): void {
         request.anchor.kind === "arriveBy" ? request.anchor.wallClock : undefined,
       );
       const requestedLiveTraffic = Boolean(request.routingOptions.useLiveTraffic);
-      const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact } =
+      const { exclusions, hasExclusions, exclusionsHash, roadConditionImpact, localAccess } =
         await applyClosureExclusions(
           ctx,
           request.waypoints,
@@ -1144,6 +1167,9 @@ export function setup(ctx: HostIntegrationContext): void {
         request.routingOptions.excludePolygons = exclusions.polygons;
       }
       if (closureRefTime) request.routingOptions.useLiveTraffic = false;
+      // Live closures hold for the leg that starts now, so only the trip's origin is relaxed.
+      const origin = closureRefTime ? undefined : localAccess?.plan.origin;
+      if (origin) request.routingOptions.localAccess = { origin };
 
       let candidates = getRoutingProviders(request.travelMode);
       if (hasExclusions) {
@@ -1169,6 +1195,11 @@ export function setup(ctx: HostIntegrationContext): void {
         conditionResponse,
         closureRefTime,
       );
+      const closures = tripClosures();
+      const closureOutcomes: PlannedClosureOutcome[] = [];
+      const weighsPlannedClosures =
+        request.avoidClosures &&
+        (request.travelMode === "driving" || request.travelMode === "motorcycle");
       try {
         const result = await withOptionalCache(
           ctx,
@@ -1189,8 +1220,25 @@ export function setup(ctx: HostIntegrationContext): void {
                   durationMs,
                 );
               },
+              ...(weighsPlannedClosures && {
+                avoidClosures: async (input) => {
+                  const { result, outcome } = await avoidPlannedClosures(ctx, input, closures);
+                  closureOutcomes.push(outcome);
+                  return result;
+                },
+              }),
             }),
         );
+        const [route] = result.routes;
+        const [firstLeg] = result.schedule.legs;
+        if (
+          origin &&
+          route &&
+          firstLeg &&
+          Date.parse(firstLeg.departure) <= Date.now() &&
+          routeUsesLocalAccessRoad(route.legs[0]?.geometry ?? [], localAccess?.lines ?? [])
+        )
+          route.usesLocalAccessRoad = true;
         if (responseRoadConditionImpact)
           result.roadConditionImpact = await verifyRouteTraffic(
             ctx,
@@ -1198,25 +1246,11 @@ export function setup(ctx: HostIntegrationContext): void {
             responseRoadConditionImpact,
             result.provider,
           );
-
-        // A contradictory trip is a client error, but the planner still produced
-        // the best-effort schedule that explains why — send both.
-        const contradictory = result.schedule.violations.some(
-          (violation) =>
-            violation.kind === "inverted-order" ||
-            violation.kind === "anchor-conflict" ||
-            violation.kind === "conflicting-fields" ||
-            violation.kind === "invalid-time" ||
-            violation.kind === "invalid-dwell",
-        );
-        if (contradictory) {
-          reply.status(422).send({
-            error: "The requested schedule cannot be satisfied",
-            violations: result.schedule.violations,
-            schedule: result.schedule,
-          });
-          return;
-        }
+        if (closureOutcomes.length > 0)
+          result.roadConditionImpact = plannedClosureImpact(
+            result.roadConditionImpact,
+            ...closureOutcomes,
+          );
 
         reply.header("Cache-Control", "no-store");
         reply.send(result);
@@ -1226,6 +1260,7 @@ export function setup(ctx: HostIntegrationContext): void {
           return;
         }
         if (sendRoutingAdmissionDenied(reply, error)) return;
+        if (sendRouteDeclined(reply, error)) return;
         ctx.log.error("Scheduled routing failed", error as Error);
         reply.status(502).send({ error: "Routing unavailable" });
       }
@@ -1242,7 +1277,7 @@ export function setup(ctx: HostIntegrationContext): void {
    *
    * Body shape:
    *   {
-   *     waypoints?: [lng, lat][],                 // or originLng/originLat/destLng/destLat
+   *     waypoints?: [[lng, lat], [lng, lat]],     // or originLng/originLat/destLng/destLat; no stops between
    *     vehicleId?: string, vehicle?: EvVehicleSpec,
    *     socStartPct: number,                      // required, 0-100
    *     socArrivalMinPct?, socTargetPct?, ambientTempC?, departAt?,
@@ -1260,6 +1295,11 @@ export function setup(ctx: HostIntegrationContext): void {
       let planArgs: Parameters<typeof runEvPlan>[2];
       try {
         const waypoints = parseBodyWaypoints(body);
+        if (waypoints.length !== 2) {
+          throw new Error(
+            "An EV route needs one start and one destination; stops on the way are not supported",
+          );
+        }
         const socStartPct = Number(body?.socStartPct);
         if (!Number.isFinite(socStartPct) || socStartPct < 0 || socStartPct > 100) {
           throw Object.assign(new Error("socStartPct is required and must be between 0 and 100"), {
@@ -1315,6 +1355,7 @@ export function setup(ctx: HostIntegrationContext): void {
         let partial = false;
         let noRoute: EvNoRouteError | undefined;
         let lastError: unknown;
+        const closures = tripClosures();
         for (const resolved of chain) {
           if (resolved.partial && noRoute) break;
           partial = Boolean(resolved.partial);
@@ -1322,7 +1363,7 @@ export function setup(ctx: HostIntegrationContext): void {
             // Re-run the entire plan for the next provider. This makes the base
             // route, charger matrix, and final route use one provider and one
             // freshly evaluated road-condition request contract.
-            result = await runEvPlan(ctx, () => [resolved], planArgs);
+            result = await runEvPlan(ctx, () => [resolved], planArgs, closures);
             break;
           } catch (error) {
             if (error instanceof EvNoRouteError) {
@@ -1366,6 +1407,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(partial ? { ...result, partial: "area" } : result);
       } catch (e) {
         if (sendRoutingAdmissionDenied(reply, e)) return;
+        if (sendRouteDeclined(reply, e)) return;
         const status = (e as { status?: number }).status ?? 502;
         reply.status(status).send({ error: (e as Error).message });
       }

@@ -18,14 +18,16 @@ vi.mock("next-intl", () => ({
   useLocale: () => "en",
   useTranslations: () => (key: string) => key,
 }));
-const popups = vi.hoisted(() => ({ open: 0 }));
+const popups = vi.hoisted(() => ({ open: 0, html: "", at: [] as unknown }));
 vi.mock("maplibre-gl", () => ({
   Popup: class {
     private shown = false;
-    setLngLat() {
+    setLngLat(at: unknown) {
+      popups.at = at;
       return this;
     }
-    setHTML() {
+    setHTML(html: string) {
+      popups.html = html;
       return this;
     }
     addTo() {
@@ -220,6 +222,67 @@ describe("WeatherAlertLayer freshness", () => {
       useWeatherAlertStore.setState({ activeSeverities: new Set(["Minor"]) });
     });
     expect(popups.open).toBe(0);
+  });
+
+  it("opens every alert of a spot in one popup, which closes once one of them is gone", async () => {
+    popups.open = 0;
+    const alert = (id: string, severity: string, expires: string | null) => {
+      const { properties, ...rest } = feature(id, expires);
+      return { ...rest, properties: { ...properties, title: `${id} alert`, severity } };
+    };
+    const wind = alert("wind", "Minor", new Date(T + 60_000).toISOString());
+    const storm = alert("storm", "Severe", null);
+    answer = () => new Response(JSON.stringify({ ...ALERTS, features: [wind, storm] }));
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["wind", "storm"]));
+    act(() => {
+      fake.setRenderedFeatures("openmapx-weather-alerts-fill", [wind, storm] as never);
+      fake.setRenderedFeatures("openmapx-weather-alerts-outline", [wind] as never);
+      fake.emit("click", {
+        point: { x: 0, y: 0 },
+        lngLat: { lng: 8, lat: 50 },
+        originalEvent: new MouseEvent("click"),
+      });
+    });
+    const popup = document.createElement("div");
+    popup.innerHTML = popups.html;
+    const titles = popup.querySelectorAll(".omx-overlay-popup__title");
+    expect([...titles].map((title) => title.textContent)).toEqual(["storm alert", "wind alert"]);
+    expect(popups.open).toBe(1);
+
+    now = T + 61_000;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(drawn()).toEqual(["storm"]);
+    expect(popups.open).toBe(0);
+  });
+
+  it("opens at a point alert, and where the user clicked for one with several points", async () => {
+    popups.at = null;
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["current", "open-ended"]));
+    const click = (geometry: object) =>
+      act(() => {
+        fake.setRenderedFeatures("openmapx-weather-alerts-points", [
+          { ...feature("current", null), geometry },
+        ] as never);
+        fake.emit("click", {
+          point: { x: 0, y: 0 },
+          lngLat: { lng: 8.1, lat: 50.1 },
+          originalEvent: new MouseEvent("click"),
+        });
+      });
+    click({ type: "Point", coordinates: [8, 50] });
+    expect(popups.at).toEqual([8, 50]);
+    click({
+      type: "MultiPoint",
+      coordinates: [
+        [8, 50],
+        [9, 51],
+      ],
+    });
+    expect(popups.at).toEqual([8.1, 50.1]);
   });
 
   it("shows the service as unavailable when the route answers 503 from the start", async () => {

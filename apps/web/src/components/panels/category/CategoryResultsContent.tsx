@@ -58,6 +58,17 @@ import { useCategoryMapSync } from "./useCategoryMapSync";
 
 const SLOW_SEARCH_NOTICE_MS = 8_000;
 
+/** What the list covers while the downloaded areas stand in for the server. */
+const DEVICE_NOTES = {
+  ready: "offlineAreasSearched",
+  around: "offlineAreasAroundMiddle",
+  incomplete: "offlineAreasIncomplete",
+  unreadable: "offlineAreasIncomplete",
+  "no-areas": "offlineNoAreas",
+  "not-covered": "offlineViewNotDownloaded",
+  "not-on-maps": "offlineKindNotOnMaps",
+} as const;
+
 function SearchLoading({ waitingForResponse }: { waitingForResponse: boolean }) {
   const ts = useTranslations("search");
   const [slow, setSlow] = useState(false);
@@ -206,6 +217,7 @@ export function CategoryResultsContent() {
     isTransitCategory,
     refetch,
     distanceReference,
+    device,
   } = useExploreReachResults();
   const transitStopsQuery = useTransitStops(isTransitCategory ? searchBbox : null);
   const { data: transitStops } = transitStopsQuery;
@@ -232,6 +244,7 @@ export function CategoryResultsContent() {
     (adHocFilter?.require?.length ?? 0) > 0 || (adHocFilter?.exclude?.length ?? 0) > 0;
   const hasAppliedFilters =
     !isTransitCategory &&
+    !device &&
     (openingHoursFilter !== "any" ||
       (activeCategory !== AD_HOC_CATEGORY_ID &&
         Object.values(facetSelections).some((values) => values.length > 0)) ||
@@ -360,6 +373,11 @@ export function CategoryResultsContent() {
             onZoomIn={zoomIn}
             onRetry={() => void (isTransitCategory ? transitStopsQuery.refetch() : refetch())}
           />
+        )}
+        {device && device !== "searching" && (
+          <Box sx={{ px: 2, pt: 1.5 }}>
+            <ResultNotice tone="info">{ts(DEVICE_NOTES[device])}</ResultNotice>
+          </Box>
         )}
         {!isTransitCategory && !isError && partial && (
           <Box sx={{ px: 2, pt: 1.5 }}>

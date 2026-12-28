@@ -182,10 +182,12 @@ const CODE_OUTCOMES: Readonly<Record<string, ProviderHealthFailureOutcome>> = {
 
 /**
  * Adapter clients that convert an aborted signal into their own error carry
- * `kind: "cancelled"` or `kind: "timeout"` (the OTP and MBTA clients do).
+ * `kind: "cancelled"` or `kind: "timeout"` (the OTP and MBTA clients do), and
+ * `kind: "policy"` where a source was denied during the call (OTP and Entur).
  */
 const KIND_OUTCOMES: Readonly<Record<string, ProviderHealthFailureOutcome>> = {
   cancelled: "caller_cancelled",
+  policy: "policy",
   timeout: "timeout",
 };
 

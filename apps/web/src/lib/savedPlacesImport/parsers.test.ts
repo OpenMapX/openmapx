@@ -244,6 +244,67 @@ describe("saved place file parsers", () => {
     ]);
     expect(result.skippedLists).toEqual(["Empty"]);
   });
+  it.each([
+    ["Gespeichert", "Titel,Notiz,URL,Tags"],
+    ["Enregistré", "Titre,Note,URL,Tags,Commentaire"],
+    ["保存済み", "タイトル,メモ,URL,タグ,コメント"],
+  ])("reads the lists of a Takeout in another language: %s", async (folder, header) => {
+    const data = zipSync({
+      // The names of the files are decomposed.
+      [`Takeout/${folder}/Mo\u0308chte ich hin.csv`]: strToU8(
+        `\uFEFFFür den Sommer\n\n${header}\n,,,\nCafe,Terrasse,https://google.com/?q=52.5%2C13.4,ruhig`,
+      ),
+      [`Takeout/${folder}/Filme.csv`]: strToU8(`${header}\nFilm,,https://www.google.com,`),
+      "Takeout/Autre produit/Table.csv": strToU8("a,b,c\n1,2,3"),
+    });
+    const result = await parseImportFiles([new File([data], "takeout.zip")], { tagsLabel: "Tags" });
+    expect(result.lists).toMatchObject([
+      {
+        name: "Möchte ich hin",
+        systemList: "$wantToGo",
+        places: [{ name: "Cafe", lat: 52.5, lng: 13.4, note: "Terrasse\n\nTags: ruhig" }],
+      },
+    ]);
+    expect(result.skippedLists).toEqual(["Filme"]);
+    expect(result.errors).toEqual([]);
+  });
+  it("tells the lists of a Takeout from other tables by their start", async () => {
+    const rows = (row: string) => Array.from({ length: 1_000 }, () => row).join("\n");
+    const unrelated = {
+      "Takeout/Autre produit/Vide.csv": strToU8(""),
+      "Takeout/Autre produit/Table.csv": strToU8(`Date,Service,IP\n${rows("2026-12-27,Maps,::1")}`),
+    };
+    const list = `Titre,Note,URL,Tags\n${rows("Café,,https://google.com/?q=52.5%2C13.4,")}`;
+    const parsed = await parseImportFiles([
+      new File(
+        [zipSync({ ...unrelated, "Takeout/Enregistré/Cafés.csv": strToU8(list) })],
+        "takeout.zip",
+      ),
+    ]);
+    expect(parsed.lists.map((l) => [l.name, l.places.length])).toEqual([["Cafés", 1_000]]);
+    expect([parsed.errors, parsed.skippedLists]).toEqual([[], []]);
+    const nothing = await parseImportFiles([new File([zipSync(unrelated)], "takeout.zip")]);
+    expect(nothing.errors).toEqual([{ file: "takeout.zip", code: "takeoutNoSaved" }]);
+    expect(nothing.skippedLists).toEqual([]);
+  });
+  it("does not take the groups of a file for the built-in list it is named after", () => {
+    const point = (group: string) =>
+      `<wpt lat="52" lon="13"><name>A</name><type>${group}</type></wpt>`;
+    const gpx = (...groups: string[]) => `<gpx>${groups.map(point).join("")}</gpx>`;
+    expect(
+      parse("Favoriten.gpx", gpx("Hotels", "Bars")).map((l) => [l.name, l.systemList]),
+    ).toEqual([
+      ["Hotels", undefined],
+      ["Bars", undefined],
+    ]);
+    expect(parse("Favoriten.gpx", gpx("Hotels"))[0]?.systemList).toBe("$favorites");
+  });
+  it("reads a single list of a German Takeout", () => {
+    expect(
+      parse("Trip.csv", "Titel,Notiz,URL,Tags\nCafe,,https://google.com/maps/place/Cafe,")[0]
+        ?.places,
+    ).toMatchObject([{ name: "Cafe" }]);
+  });
   it("never inflates unrelated CSV entries", async () => {
     const data = zipSync({
       "Other/product.csv": strToU8("broken"),

@@ -8,7 +8,10 @@ import {
 } from "../apps/api/src/services/winter-sports/query.ts";
 import { buildOsmFilterLookupQuery } from "../integrations/geocoding/place-lookup-query.ts";
 import { buildRouteGeometryQuery } from "../integrations/overlay-hiking/query.ts";
-import { buildHarborFacilitiesQuery } from "../integrations/overlay-nautical/query.ts";
+import {
+  buildHarborFacilitiesQuery,
+  buildHarborsQuery,
+} from "../integrations/overlay-nautical/query.ts";
 import { buildJunctionsQuery } from "../integrations/routing/junctions-query.ts";
 import { buildLandmarksQuery } from "../integrations/routing/landmarks-query.ts";
 import { buildNavigationAlertsQuery } from "../integrations/routing/navigation-alerts.ts";
@@ -131,6 +134,11 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
       id: "hiking",
       caller: "integrations/overlay-hiking/overpass-geometry.ts",
       ql: buildRouteGeometryQuery(899188),
+    },
+    {
+      id: "nautical-harbours",
+      caller: "integrations/overlay-nautical/index.ts",
+      ql: buildHarborsQuery(bbox),
     },
     {
       id: "nautical",

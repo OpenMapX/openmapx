@@ -2,7 +2,7 @@
 
 import type { AdminSafeModeState } from "@openmapx/core/api-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, render, screen, userEvent } from "@/test";
+import { createQueryWrapper, render, screen, userEvent, waitFor } from "@/test";
 import type { IntegrationSummary } from "../IntegrationList";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -157,6 +157,24 @@ describe("IntegrationList load state", () => {
     await user.click(await screen.findByRole("option", { name: "Unhealthy" }));
     expect(await screen.findByText("Acme transit")).toBeInTheDocument();
     expect(screen.queryByText("Provider 000")).toBeNull();
+  });
+
+  it("says why a switch was refused and reads the list again", async () => {
+    let saved = false;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        saved = true;
+        return Response.json({ error: "Saved, but not reloaded" }, { status: 409 });
+      }
+      const [first] = makeIntegrations(1);
+      return input === "http://test.local/api/admin/safe-mode"
+        ? Response.json(inactiveSafeMode)
+        : Response.json([saved ? { ...first, enabled: false, status: "disabled" } : first]);
+    });
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    await userEvent.click(await screen.findByRole("switch"));
+    expect(await screen.findByText(/provider-000.*Saved, but not reloaded/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
   });
 
   function serveList(

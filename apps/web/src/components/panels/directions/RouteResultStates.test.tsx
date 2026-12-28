@@ -80,6 +80,17 @@ describe("RouteResultStates", () => {
     expect(failed.retry).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["ROUTE_TOO_FAR", "directions.routeTooFar"],
+    ["ROUTE_OPTIONS_UNSUPPORTED", "directions.routeOptionsUnsupported"],
+  ])("offers other ways instead of a retry for %s", (code, text) => {
+    const declined = state("error", new ApiClientError(422, { error: "declined", code }, null));
+    render(<RouteResultStates state={declined} recovery={recovery} />);
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "common.retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: /directions\.tryMode/ })).toBeTruthy();
+  });
+
   it("does not ask to try again where the server plans no such trips", () => {
     const failed = state("error", new ApiClientError(503, null, null));
     render(<RouteResultStates state={failed} recovery={{ ...recovery, offered: false }} />);

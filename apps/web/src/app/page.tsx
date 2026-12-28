@@ -59,8 +59,10 @@ import { NavigationEndFailureNotice } from "@/components/navigation/NavigationEn
 import { NavigationView } from "@/components/navigation/NavigationView";
 import { NavigationViewLoadersProvider } from "@/components/navigation/navigationViews";
 import { TransitNavigationView } from "@/components/navigation/TransitNavigationView";
+import { WalkOfferCard } from "@/components/navigation/WalkOfferCard";
 import { MapClickFloatingCard } from "@/components/panels/MapClickFloatingCard";
 import { PanelHost } from "@/components/panels/PanelHost";
+import { ParkedVehicleChoice } from "@/components/panels/parking/ParkedVehicleChoice";
 import { ShareIntentHandler } from "@/components/pwa/ShareIntentHandler";
 import { CategoryChips } from "@/components/search/CategoryChips";
 import { CategoryFilterBar } from "@/components/search/CategoryFilterBar";
@@ -95,6 +97,7 @@ export default function HomePage() {
           <TransitNavigationView />
           <NavigationBackHandler />
           <NavigationEndFailureNotice />
+          <WalkOfferCard />
           <FlightArcLayer />
           <TimelineMapLayer />
           <TransitRouteLayer />
@@ -116,6 +119,7 @@ export default function HomePage() {
           <UserLocationMarker />
           <SelectedPlaceMarker />
           <ParkedVehicleMarkers />
+          <ParkedVehicleChoice />
           <ExploreAnchorMarker />
           <SelectedStopInfrastructureLayer />
           <WaypointMarkers />

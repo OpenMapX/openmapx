@@ -10,7 +10,7 @@ import { LegendChoice, LegendSection } from "@/integration-api/overlay/legendKit
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { RADIUS } from "@/integration-api/runtime/theme";
-import { GIBS_LAYERS, today, useSatelliteStore, yesterday } from "./store";
+import { dayBefore, GIBS_LAYERS, shownDate, today, useSatelliteStore } from "./store";
 
 export function SatelliteLegend() {
   const t = useTranslations("satelliteImagery");
@@ -20,17 +20,19 @@ export function SatelliteLegend() {
   const setLayerVisible = useOverlayVisibilitySetter("satellite");
   const activeLayer = useSatelliteStore((s) => s.activeLayer);
   const setActiveLayer = useSatelliteStore((s) => s.setActiveLayer);
-  const date = useSatelliteStore((s) => s.date);
+  const pickedDate = useSatelliteStore((s) => s.date);
   const setDate = useSatelliteStore((s) => s.setDate);
   const opacity = useSatelliteStore((s) => s.opacity);
   const setOpacity = useSatelliteStore((s) => s.setOpacity);
   const capabilities = useSatelliteStore((s) => s.capabilities);
 
   const layerCap = capabilities?.[activeLayer];
+  const date = shownDate(pickedDate, layerCap);
   const maxDate = layerCap?.defaultDate ?? today();
   const minDate = layerCap?.startDate ?? "2000-01-01";
   const todayAvailable = maxDate === today();
-  const yesterdayInRange = yesterday() >= minDate && yesterday() <= maxDate;
+  const yesterday = dayBefore(today());
+  const yesterdayInRange = yesterday >= minDate && yesterday <= maxDate;
 
   return (
     <OverlayLegend
@@ -61,8 +63,8 @@ export function SatelliteLegend() {
             <FilterChip
               label={t("yesterday")}
               size="small"
-              selected={date === yesterday()}
-              onClick={() => setDate(yesterday())}
+              selected={date === yesterday}
+              onClick={() => setDate(yesterday)}
             />
           )}
           <TextField
@@ -75,7 +77,7 @@ export function SatelliteLegend() {
             slotProps={{
               htmlInput: { max: maxDate, min: minDate, "aria-label": t("date") },
             }}
-            sx={{ flex: 1, minWidth: 120 }}
+            sx={{ flex: 1, minWidth: 150 }}
           />
         </Box>
       </LegendSection>

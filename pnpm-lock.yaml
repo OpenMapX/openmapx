@@ -2397,6 +2397,9 @@ importers:
       '@openmapx/ev-charge-planner':
         specifier: workspace:^
         version: link:../../packages/ev-charge-planner
+      '@openmapx/i18n':
+        specifier: workspace:^
+        version: link:../../packages/i18n
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework

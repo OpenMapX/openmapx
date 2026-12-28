@@ -47,6 +47,20 @@ describe("canonical data-manager acquisition", () => {
     expect(() => unwrapDataManagerResponse(result)).toThrowError(
       expect.objectContaining({ name: "DataManagerHttpError", status: 404 }),
     );
+    expect(() =>
+      unwrapDataManagerResponse({
+        status: 409,
+        data: { statusCode: 409, error: "Conflict", message: "Another job runs", code: "BUSY" },
+      }),
+    ).toThrowError(
+      expect.objectContaining({ message: "Conflict", code: "BUSY", detail: "Another job runs" }),
+    );
+  });
+  it("refuses a token that no header can carry without quoting it", () => {
+    for (const authToken of ["first\nsecond", "first\0second", "first\u2026second"])
+      expect(() =>
+        createDataManagerTransport({ baseUrl: "http://openmapx-data-manager", authToken }),
+      ).toThrow(/^Invalid data-manager token$/);
   });
   it("uses bearer auth with redirect rejection and preserves configured budgets", async () => {
     const acquire = vi.fn().mockResolvedValue(json({ datasets: [] }));

@@ -49,16 +49,16 @@ function normalize(s: string): string {
 }
 
 function significantTokens(s: string): string[] {
-  return normalize(s)
-    .split(/\s+/)
-    .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+  return wordsOf(s).filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+}
+
+function wordsOf(s: string): string[] {
+  return normalize(s).split(/\s+/).filter(Boolean);
 }
 
 /** The numbers in a text. House numbers are often one digit, which `significantTokens` drops. */
 function numberTokens(s: string): string[] {
-  return normalize(s)
-    .split(/\s+/)
-    .filter((token) => /\d/u.test(token));
+  return wordsOf(s).filter((token) => /\d/u.test(token));
 }
 
 /**
@@ -116,20 +116,30 @@ export function isConfidentPlaceMatch(query: string, result: SearchResult): bool
  * a house number and that number stands in the label beside the street:
  * "unter den linden 77" in "Adlon Kempinski, Unter den Linden 77, Berlin" is
  * "Unter den Linden 77". Undefined when the query has no number, or the label
- * shows it in no part that carries the query's words.
+ * shows it in no part that carries the query's words. The number beside the
+ * town is the postcode of everything there.
  */
-export function typedAddressIn(query: string, label: string): string | undefined {
+export function typedAddressIn(
+  query: string,
+  { label, localities = [] }: Pick<SearchResult, "label" | "localities">,
+): string | undefined {
   const numbers = numberTokens(query);
   if (numbers.length === 0) return undefined;
   const words = significantTokens(query).filter((token) => !/\d/u.test(token));
-  return label
-    .split(",")
-    .map((part) => part.trim())
-    .find((part) => {
-      const tokens = normalize(part).split(/\s+/);
-      return (
-        numbers.every((number) => tokens.includes(number)) &&
-        words.some((word) => tokens.some((token) => token.includes(word)))
-      );
-    });
+  const parts = label.split(",").map((part) => part.trim());
+  const townLine = parts.findLast((part) => {
+    const tokens = wordsOf(part);
+    return (
+      numberTokens(part).length > 0 &&
+      localities.some((town) => wordsOf(town).every((word) => tokens.includes(word)))
+    );
+  });
+  return parts.find((part) => {
+    const tokens = wordsOf(part);
+    return (
+      part !== townLine &&
+      numbers.every((number) => tokens.includes(number)) &&
+      words.some((word) => tokens.some((token) => token.includes(word)))
+    );
+  });
 }

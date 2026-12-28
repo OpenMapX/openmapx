@@ -135,7 +135,7 @@ it("asks the rider to get off rather than to change to a cancelled ride", () => 
       transitProgress={{
         currentLegIndex: 0,
         snapped: [13.3798, 52.5298],
-        position: [13.3798, 52.5298],
+        approachingAlight: true,
         fractionAlongLeg: 0.98,
         phase: "riding",
         confidence: "gps",
@@ -150,6 +150,6 @@ it("asks the rider to get off rather than to change to a cancelled ride", () => 
     />,
   );
   expect(screen.getByText(/transit.nextServiceCanceled/)).toBeInTheDocument();
-  expect(screen.getByText("navigation.alightSoon")).toBeInTheDocument();
+  expect(screen.getByText("navigation.alightNext")).toBeInTheDocument();
   expect(screen.queryByText("navigation.changeAt")).not.toBeInTheDocument();
 });

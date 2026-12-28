@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { AdminActionReauthentication } from "../account/admin-reauthentication";
 import {
   adminActionReauthentication,
+  attentionItem,
   dataSubjectRequest,
   dataSubjectRequestEvent,
   dataSubjectRequestTask,
@@ -755,6 +756,39 @@ suite("privacy case administration on PostgreSQL", () => {
           { eventType: "export_failed", payload: { reasonCode: "export-preparation-failed" } },
         ]),
       );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("tells administrators what the privacy setup lacks for an assisted export", async () => {
+    const row = await caseIn("in_progress");
+    await fixture.db
+      .update(dataSubjectRequest)
+      .set({ userId: ACTOR })
+      .where(eq(dataSubjectRequest.id, row.id));
+    const headers = await exportProof(row.id);
+    const server = await app();
+    vi.stubEnv("LEGAL_CONTROLLER_NAME", "");
+    try {
+      const response = await server.inject({
+        method: "POST",
+        url: `/api/privacy/admin/requests/${row.id}/export`,
+        headers,
+        payload: {},
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ code: "PRIVACY_CONFIGURATION_INCOMPLETE" });
+      const events = await fixture.db
+        .select({ payload: dataSubjectRequestEvent.payload })
+        .from(dataSubjectRequestEvent)
+        .where(eq(dataSubjectRequestEvent.requestId, row.id));
+      expect(events).toContainEqual({ payload: { reasonCode: "privacy-setup-incomplete" } });
+      const [notice] = await fixture.db
+        .select()
+        .from(attentionItem)
+        .where(eq(attentionItem.key, "privacy-setup-incomplete"));
+      expect(notice?.detail).toContain("“Controller name” is missing.");
     } finally {
       await server.close();
     }

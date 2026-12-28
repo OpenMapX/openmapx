@@ -65,6 +65,30 @@ describe("EvPlanCard", () => {
     expect(screen.getAllByText(/25 min/).length).toBeGreaterThan(0); // 1500s charge
   });
 
+  it("says when a closure stays on the way or could not be checked", () => {
+    const withImpact = (availability: "limited" | "current" | "unsupported", reason: string) => (
+      <EvPlanCard
+        result={{
+          ...baseResult,
+          roadConditionImpact: {
+            availability,
+            evaluatedAt: "2026-09-30T07:00:00Z",
+            validUntil: null,
+            reasons: [reason],
+          },
+        }}
+      />
+    );
+    const { rerender } = render(withImpact("limited", "planned_closure_on_route"), {
+      wrapper: createQueryWrapper(),
+    });
+    screen.getByText("directions.roadConditionNotice.notApplied");
+    rerender(withImpact("current", "planned_closures_unavailable"));
+    screen.getByText("directions.roadConditionNotice.checkFailed");
+    rerender(withImpact("unsupported", "planned_closures_avoided"));
+    expect(screen.queryByTestId("road-condition-route-status")).toBeNull();
+  });
+
   it("opens the charger in the floating place card when a stop is clicked", () => {
     usePlaceStore.getState().setSelectedPlace(null);
     render(<EvPlanCard result={baseResult} />, { wrapper: createQueryWrapper() });
@@ -127,6 +151,23 @@ describe("EvPlanCard", () => {
     screen.getByText(/directions\.ev\.contractTariff/);
   });
 
+  it("says that a charger is for customers only", () => {
+    const stop = nth(baseResult.stops, 0);
+    const { rerender } = render(<EvPlanCard result={baseResult} />, {
+      wrapper: createQueryWrapper(),
+    });
+    expect(screen.queryByText("directions.ev.customersOnly")).toBeNull();
+
+    rerender(<EvPlanCard result={{ ...baseResult, stops: [{ ...stop, customersOnly: true }] }} />);
+    screen.getByText("directions.ev.customersOnly");
+    expect(
+      screen.getByRole("button", {
+        name: "Ionity Aachen",
+        description: "directions.ev.customersOnly",
+      }),
+    ).toBeDefined();
+  });
+
   it("notes when the plan fell back to straight-line distances", () => {
     render(
       <EvPlanCard result={{ ...baseResult, warnings: [{ kind: "straight-line-distances" }] }} />,
@@ -148,6 +189,34 @@ describe("EvPlanCard", () => {
     );
     screen.getByText("directions.ev.noChargers");
     expect(screen.queryByText("directions.ev.unreachable")).toBeNull();
+  });
+
+  it("says when the reserve cannot be kept, and when a stop may be closed", () => {
+    const result: EvDirectionsResult = {
+      ...baseResult,
+      stops: [{ ...nth(baseResult.stops, 0), customersOnly: true, mayBeClosed: true }],
+      warnings: [{ kind: "below-reserve" }],
+    };
+    const { rerender } = render(<EvPlanCard result={result} />, { wrapper: createQueryWrapper() });
+    expect(screen.getByRole("button", { name: "Ionity Aachen" })).toHaveAccessibleDescription(
+      /customersOnly.*mayBeClosed/,
+    );
+    // No advice to charge longer where the car may not get to charge at all.
+    expect(screen.getByRole("alert")).toHaveTextContent(/^directions\.ev\.belowReserve$/);
+    const open = { ...nth(result.stops, 0), mayBeClosed: undefined };
+    rerender(<EvPlanCard result={{ ...result, stops: [open] }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/belowReserve.*chargeLongerAt/);
+  });
+
+  it("warns of a low charge on arrival also when there is no charger data", () => {
+    const low: EvDirectionsResult = {
+      ...baseResult,
+      stops: [],
+      warnings: [{ kind: "no-charger-data" }, { kind: "tight-margin", legIndex: 0 }],
+    };
+    render(<EvPlanCard result={low} />, { wrapper: createQueryWrapper() });
+    screen.getByText("directions.ev.noChargers");
+    screen.getByText(/^directions\.ev\.tightMargin/);
   });
 
   it("says the rest of the route has no charger data when earlier stops were planned", () => {

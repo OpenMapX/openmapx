@@ -13,6 +13,7 @@ import {
 
 const state = vi.hoisted(() => ({
   vehicles: [] as unknown[],
+  identity: "local",
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const { useMutation } = await import("@tanstack/react-query");
   return {
     ...(await importOriginal<typeof import("@openmapx/core")>()),
+    useGarageIdentity: () => state.identity,
     useVehicles: () => ({ data: state.vehicles }),
     useCreateVehicle: () =>
       useMutation({ mutationFn: async (draft: unknown) => state.create(draft) }),
@@ -99,12 +101,25 @@ const nameInput = () => screen.getByLabelText("vehicles.name") as HTMLInputEleme
 
 beforeEach(() => {
   state.vehicles = [CAR];
+  state.identity = "local";
   state.create.mockReset();
   state.update.mockReset();
   state.remove.mockReset();
 });
 
 describe("VehiclesDialog", () => {
+  it("closes the editor of a local vehicle when the garage of an account takes over", async () => {
+    renderDialog();
+    await userEvent.click(screen.getByRole("button", { name: "vehicles.edit" }));
+    expect(nameInput()).toHaveValue("Blue Golf");
+
+    state.identity = "user-a";
+    state.vehicles = [{ ...CAR, id: "account-car" }];
+    reopen.current?.(true);
+    expect(screen.queryByLabelText("vehicles.name")).toBeNull();
+    expect(screen.getByText("Blue Golf")).toBeVisible();
+  });
+
   it("creates a combustion vehicle", async () => {
     state.vehicles = [];
     renderDialog();

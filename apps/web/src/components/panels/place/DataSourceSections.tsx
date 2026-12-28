@@ -49,14 +49,11 @@ const SOURCE_HEADERS: Record<string, { icon: ReactNode; titleKey: string }> = {
   "bike-sharing": { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   nextbike: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   citybikes: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
-  donkey: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   // Scooter Sharing
   "scooter-sharing": {
     icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",
   },
-  felyx: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
-  link: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
   "de-nw-mobidrom-scooter": {
     icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",

@@ -16,7 +16,7 @@ export interface ResolvedStopConstraint {
   /** Epoch ms; the stop must be reached at or before this. */
   latestArrivalMs: number | null;
   dwellSeconds: number;
-  /** Dwell was requested at an endpoint, where it has no meaning, and was dropped. */
+  /** Dwell was requested at an end of the trip where it has no meaning, and was dropped. */
   dwellIgnored: boolean;
 }
 
@@ -93,7 +93,9 @@ export function resolveScheduleConstraints(input: ResolveScheduleInput): Resolve
         dwellSeconds = rawDwell;
       }
     }
-    const dwellIgnored = isEndpoint && dwellSeconds > 0;
+    // An appointment at the origin gives its dwell a meaning: the trip starts once it is over.
+    const dwellIgnored =
+      isEndpoint && dwellSeconds > 0 && !(index === 0 && schedule?.fixedAt !== undefined);
     if (dwellIgnored) dwellSeconds = 0;
 
     const read = (field: "departAfter" | "arriveBy" | "fixedAt"): number | null => {

@@ -1,3 +1,4 @@
+import { captureTransitLegStops, itineraryTransferRisk } from "@openmapx/core/navigation";
 import { integrationManifestSchema } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
@@ -40,7 +41,11 @@ function payload() {
                   to: place("B", 48.2, 11.6),
                   route: { shortName: "42", longName: null, color: "ff0000" },
                   trip: { gtfsId: "feed:trip" },
-                  tripOnServiceDate: { realTimeTripState: { canceled: true, updated: true } },
+                  // A night bus: its service day is the day before.
+                  tripOnServiceDate: {
+                    serviceDate: "2026-10-24",
+                    realTimeTripState: { canceled: true, updated: true },
+                  },
                   legGeometry: { points: "_p~iF~ps|U_ulLnnqC_mqNvxq`@" },
                   stopCalls: [
                     { __typename: "StopCall" },
@@ -83,11 +88,13 @@ function fixture(
     },
   });
   const provider = ctx.registered.transit[0];
-  if (!provider?.planTrip) throw new Error("OTP planner not registered");
+  if (!provider?.planTrip || !provider.getVehicleJourney)
+    throw new Error("OTP planner not registered");
   return {
     ctx,
     http,
     plan: provider.planTrip.bind(provider),
+    journey: provider.getVehicleJourney.bind(provider),
     shutdown: () => Promise.all(shutdown.map((fn) => fn())),
     deny: () => {
       denied = new Set(["otp"]);
@@ -136,7 +143,7 @@ describe("self-hosted generated OTP planning", () => {
       legs: [
         {
           mode: "bus",
-          tripId: "otp:feed:trip",
+          tripId: "otp:2026-10-24|feed:trip",
           from: { stopId: "otp:feed:A" },
           cancelled: true,
           realtime: true,
@@ -245,6 +252,23 @@ describe("OTP routing diagnostics", () => {
   });
 });
 
+describe("OTP walks between two rides", () => {
+  it("counts a walk of five minutes against a change of four", async () => {
+    const response = payload();
+    const { node } = nth(response.data.planConnection.edges, 0);
+    const ride = nth(node.legs, 0);
+    const planned = (minute: string) => ({ scheduledTime: at(minute), estimated: null });
+    node.legs = [
+      ride,
+      { ...ride, mode: "WALK", start: planned("30"), end: planned("35") },
+      { ...ride, start: planned("34"), end: planned("50") },
+    ];
+    const result = await fixture("http://otp.one:8080", () => response).plan(request);
+    const { legs } = nth(nth(result.data, 0).itineraries, 0);
+    expect(legs.map((leg) => leg.durationSeconds)).toEqual([undefined, 300, undefined]);
+    expect(itineraryTransferRisk(legs)).toEqual({ bufferSeconds: -60, level: "missed" });
+  });
+});
 describe("OTP result realtime evidence", () => {
   it("marks empty and excluded plans as having no realtime data", async () => {
     const excluded = await fixture().plan({ ...request, deutschlandticketOnly: true });
@@ -261,6 +285,7 @@ describe("OTP result realtime evidence", () => {
       const leg = nth(nth(data.data.planConnection.edges, 0).node.legs, 0);
       Object.assign(leg, {
         tripOnServiceDate: {
+          serviceDate: "2026-10-24",
           realTimeTripState: { canceled: kind === "cancelled", updated: kind === "updated" },
         },
       });
@@ -281,21 +306,180 @@ describe("OTP result realtime evidence", () => {
   );
 });
 
+const rideId = "otp:2026-10-24|feed:trip";
+const at = (minute: string) => `2026-10-25T02:${minute}:00+02:00`;
+function call(id: string, minute: string, estimate: string | null = null) {
+  const time = estimate && { time: at(estimate) };
+  return {
+    schedule: {
+      time: { __typename: "ArrivalDepartureTime", arrival: at(minute), departure: at(minute) },
+    },
+    realTime: time && { arrival: time, departure: time },
+    stopLocation: {
+      __typename: "Stop",
+      gtfsId: `feed:${id}`,
+      name: id,
+      lat: 48.1 as number | null,
+      lon: 11.5,
+      platformCode: null as string | null,
+    } as Record<string, unknown>,
+  };
+}
+function journeyPayload() {
+  const stopCalls = [
+    call("0", "05"),
+    call("A", "15", "17"),
+    call("M", "20", "20"),
+    call("B", "30"),
+  ];
+  return {
+    data: {
+      trip: {
+        route: { shortName: "N42", longName: "Night bus" },
+        onServiceDate: { stopCalls },
+        stoptimesForDate: stopCalls.map((_, i) => ({
+          realtimeState: i === 2 ? "CANCELED" : "UPDATED",
+        })),
+      },
+    },
+  };
+}
+
+describe("OTP stops of a ride", () => {
+  it("lists the stops of the planned ride on its service day", async () => {
+    const f = fixture(undefined, journeyPayload);
+    const { data, attributions, freshness } = await f.journey(rideId);
+    expect(nth(f.http.calls, 0).body).toMatchObject({
+      variables: { id: "feed:trip", date: "2026-10-24", day: "20261024" },
+    });
+    expect(data).toMatchObject({ id: rideId, name: "N42", provider: "otp" });
+    expect(data?.stops).toMatchObject([
+      { stopId: "otp:feed:0", canceled: false },
+      {
+        stopId: "otp:feed:A",
+        name: "A",
+        lat: 48.1,
+        lng: 11.5,
+        scheduledDeparture: "2026-10-25T00:15:00.000Z",
+        expectedDeparture: "2026-10-25T00:17:00.000Z",
+        delaySeconds: 120,
+        canceled: false,
+      },
+      { stopId: "otp:feed:M", scheduledArrival: "2026-10-25T00:20:00.000Z", canceled: true },
+      { stopId: "otp:feed:B", canceled: false },
+    ]);
+    // OTP calls the stop that is left out punctual, and knows nothing live about the last one.
+    for (const i of [2, 3]) {
+      expect(data?.stops[i]?.expectedArrival).toBeUndefined();
+      expect(data?.stops[i]?.delaySeconds).toBeUndefined();
+    }
+    expect(freshness.hasRealtimeData).toBe(true);
+    expect(attributions.length).toBeGreaterThan(0);
+
+    const plan = nth((await fixture().plan(request)).data, 0);
+    const { legs } = nth(plan.itineraries, 0);
+    const captures = captureTransitLegStops(legs, { [rideId]: data?.stops }, 0);
+    expect(captures).toMatchObject([{ tripId: rideId, status: "captured" }]);
+    expect(nth(captures, 0).stops.map((stop) => stop.name)).toEqual(["A", "M", "B"]);
+  });
+  it("keeps a stop without a usable position or fixed times in the list", async () => {
+    const response = journeyPayload();
+    const calls = response.data.trip.onServiceDate.stopCalls;
+    nth(calls, 0).stopLocation.lat = null;
+    nth(calls, 1).stopLocation.lat = 100;
+    Object.assign(nth(calls, 2), {
+      schedule: { time: { __typename: "TimeWindow" } },
+      realTime: null,
+      stopLocation: { __typename: "Location", gtfsId: "feed:zone", areaName: "Zone" },
+    });
+    Object.assign(nth(calls, 3), {
+      schedule: null,
+      stopLocation: { __typename: "LocationGroup", gtfsId: "feed:group", areaName: null },
+    });
+    // A list of another length says nothing about these stops.
+    response.data.trip.stoptimesForDate.pop();
+    const { data } = await fixture(undefined, () => response).journey(rideId);
+    expect(data?.stops.map(({ name, lat, canceled }) => [name, lat, canceled])).toEqual([
+      ["0", undefined, false],
+      ["A", undefined, false],
+      ["Zone", undefined, false],
+      ["", undefined, false],
+    ]);
+    expect(data?.stops[2]?.scheduledArrival).toBeUndefined();
+  });
+  it.each([
+    ["an unknown trip", { trip: null }],
+    ["a day without the trip", { trip: { ...journeyPayload().data.trip, onServiceDate: null } }],
+    [
+      "a trip without stops",
+      { trip: { ...journeyPayload().data.trip, onServiceDate: { stopCalls: [] } } },
+    ],
+  ])("has no stops for %s", async (_, data) => {
+    const result = await fixture(undefined, () => ({ data })).journey(rideId);
+    expect(result.data).toBeNull();
+    expect(result.freshness.hasRealtimeData).toBe(false);
+  });
+  it.each([
+    ["OTP invalid response", { data: { trip: { route: null } } }],
+    ["OTP GraphQL request failed", { data: null, errors: [{ message: "private detail" }] }],
+  ])("reports %s", async (message, response) => {
+    await expect(fixture(undefined, () => response).journey(rideId)).rejects.toThrow(message);
+  });
+  it.each([
+    "otp:feed:trip",
+    "otp:2026-02-30|feed:trip",
+    "otp:20261024|feed:trip",
+    "otp:2026-10-24|trip",
+    "other:2026-10-24|feed:trip",
+    `otp:2026-10-24|feed:${"x".repeat(200)}`,
+  ])("refuses %s without a request and without blaming the server", async (id) => {
+    const f = fixture();
+    await expect(f.journey(id)).rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.http.calls).toHaveLength(0);
+  });
+  it.each([
+    ["feed:a|b/ü 1:2", "2026-10-24", "otp:2026-10-24|feed:a|b/ü 1:2"],
+    ["feed:trip", "24 October", "otp:feed:trip"],
+    ["feed:trip", null, "otp:feed:trip"],
+    // The day would make the id too long for navigation, which then could not start.
+    [`feed:${"x".repeat(115)}`, "2026-10-24", `otp:feed:${"x".repeat(115)}`],
+  ])("gives trip %s on %s the id %s", async (gtfsId, serviceDate, id) => {
+    const response = payload();
+    Object.assign(nth(nth(response.data.planConnection.edges, 0).node.legs, 0), {
+      trip: { gtfsId },
+      tripOnServiceDate: serviceDate && { serviceDate, realTimeTripState: null },
+    });
+    const plan = nth((await fixture(undefined, () => response).plan(request)).data, 0);
+    expect(nth(nth(plan.itineraries, 0).legs, 0).tripId).toBe(id);
+    if (!id.includes("|")) return;
+    const f = fixture(undefined, journeyPayload);
+    await f.journey(id);
+    expect(nth(f.http.calls, 0).body).toMatchObject({ variables: { id: gtfsId } });
+  });
+});
+
 describe("OTP publication fences at every policy await", () => {
   it.each(
-    [1, 2, 3, 4, 5].flatMap((boundary) =>
-      ["retire", "deny"].map((action) => ({ boundary, action })),
+    [
+      { load: "plan" as const, awaits: 5 },
+      { load: "journey" as const, awaits: 4 },
+    ].flatMap(({ load, awaits }) =>
+      Array.from({ length: awaits }, (_, i) => i + 1).flatMap((boundary) =>
+        ["retire", "deny"].map((action) => ({ load, boundary, action })),
+      ),
     ),
-  )("prevents publication after $action at boundary $boundary", async ({ boundary, action }) => {
+  )("prevents $load publication after $action at boundary $boundary", async (fence) => {
+    const { load, boundary, action } = fence;
     let checks = 0;
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const f = fixture(undefined, payload, async () => {
+    const f = fixture(undefined, load === "plan" ? payload : journeyPayload, async () => {
       if (++checks === boundary) await held;
     });
-    const assertion = expect(f.plan(request)).rejects.toThrow(
+    const result = load === "plan" ? f.plan(request) : f.journey(rideId);
+    const assertion = expect(result).rejects.toThrow(
       action === "retire" ? "OTP request cancelled" : "OTP source denied",
     );
     try {

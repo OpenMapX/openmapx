@@ -1,30 +1,24 @@
 "use client";
 
-import AddIcon from "@mui/icons-material/Add";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import DialogContent from "@mui/material/DialogContent";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
-import {
-  CALLER_SHOWS_ERRORS,
-  MAX_SAVED_NAME_LENGTH,
-  useCreateList,
-  useSavedLists,
-} from "@openmapx/core";
+import { CALLER_SHOWS_ERRORS, useCreateList, useSavedLists } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryState } from "@/components/ui/QueryState";
-import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { resolveListIcon } from "@/lib/listIcon";
-import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
+import { savedPlaceName } from "@/lib/openSavedPlace";
+import type { SavedWriteError } from "@/lib/savedWriteError";
+import { NewListField } from "./NewListField";
 import { usePlaceListMembership } from "./usePlaceListMembership";
 import { useSavedListName } from "./useSavedListName";
 
@@ -39,134 +33,90 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const resolveListName = useSavedListName();
 
   const listsQuery = useSavedLists();
-  const createListMutation = useCreateList(CALLER_SHOWS_ERRORS);
-
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
+  const createList = useCreateList(CALLER_SHOWS_ERRORS);
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
-  const createInputRef = useRef<HTMLInputElement>(null);
-  const createButtonRef = useRef<HTMLButtonElement>(null);
-  const focusTimer = useManagedTimeout();
 
-  const { checkedLists, setMembership, handleToggle } = usePlaceListMembership(
+  const { checkedLists, setMembership, handleToggle, noteQuestion } = usePlaceListMembership(
     open,
     place,
     setWriteError,
   );
-
-  const handleCreateStart = () => {
-    setCreating(true);
-    setNewName("");
-    focusTimer.schedule(() => createInputRef.current?.focus(), 50);
-  };
-
-  const handleCreateSubmit = () => {
-    const trimmed = newName.trim();
-    if (!trimmed) {
-      setCreating(false);
-      return;
-    }
-    setWriteError(null);
-    createListMutation.mutate(
-      { name: trimmed },
-      {
-        onSuccess: (newList) => {
-          setCreating(false);
-          setMembership(newList.id, true);
-        },
-        onError: (error) => setWriteError(savedWriteError(error)),
-      },
-    );
-  };
-
-  const handleCreateKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleCreateSubmit();
-    } else if (e.key === "Escape") {
-      // Leaves the name field only; the dialog stays open.
-      e.stopPropagation();
-      setCreating(false);
-      focusTimer.schedule(() => createButtonRef.current?.focus(), 50);
-    }
-  };
+  const listOfNote = listsQuery.data?.find((list) => list.id === noteQuestion?.entry.listId);
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogHeader title={t("saveTo")} onClose={onClose} />
-      <DialogContent>
-        <QueryState query={listsQuery}>
-          {(lists) => (
-            <>
-              {!lists.length && <EmptyState title={t("emptyLists")} />}
-              {lists.map((list) => (
-                <Box
-                  key={list.id}
-                  component="label"
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1,
-                    py: 0.75,
-                    cursor: "pointer",
-                    borderRadius: RADIUS.field,
-                    "&:hover": { bgcolor: "action.hover" },
-                  }}
-                >
-                  <Checkbox
-                    checked={checkedLists.has(list.id)}
-                    onChange={() => handleToggle(list.id)}
+    <>
+      <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+        <DialogHeader title={t("saveTo")} onClose={onClose} />
+        <DialogContent>
+          <QueryState query={listsQuery}>
+            {(lists) => (
+              <>
+                {!lists.length && <EmptyState title={t("emptyLists")} />}
+                {lists.map((list) => (
+                  <Box
+                    key={list.id}
+                    component="label"
                     sx={{
-                      color: "text.secondary",
-                      "&.Mui-checked": { color: BRAND },
-                    }}
-                    size="small"
-                  />
-                  {resolveListIcon(list.icon, 20)}
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      fontWeight: 500,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                      py: 0.75,
+                      cursor: "pointer",
+                      borderRadius: RADIUS.field,
+                      "&:hover": { bgcolor: "action.hover" },
                     }}
                   >
-                    {resolveListName(list.name)}
-                  </Typography>
-                </Box>
-              ))}
+                    <Checkbox
+                      checked={checkedLists.has(list.id)}
+                      onChange={() => handleToggle(list.id)}
+                      sx={{
+                        color: "text.secondary",
+                        "&.Mui-checked": { color: BRAND },
+                      }}
+                      size="small"
+                    />
+                    {resolveListIcon(list.icon, 20)}
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontWeight: 500,
+                      }}
+                    >
+                      {resolveListName(list.name)}
+                    </Typography>
+                  </Box>
+                ))}
 
-              {creating ? (
-                <TextField
-                  inputRef={createInputRef}
-                  fullWidth
-                  size="small"
-                  placeholder={t("enterListName")}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  onBlur={handleCreateSubmit}
-                  onKeyDown={handleCreateKeyDown}
-                  slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
-                  sx={{ mt: 1.5 }}
+                <NewListField
+                  createList={createList}
+                  onCreated={(listId) => setMembership(listId, true)}
+                  onError={setWriteError}
                 />
-              ) : (
-                <Button
-                  ref={createButtonRef}
-                  fullWidth
-                  startIcon={<AddIcon />}
-                  onClick={handleCreateStart}
-                  variant="tonal"
-                  sx={{ mt: 1.5 }}
-                >
-                  {t("createNewList")}
-                </Button>
-              )}
-              {writeError && (
-                <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setWriteError(null)}>
-                  {t(writeError.key, writeError.values)}
-                </Alert>
-              )}
-            </>
-          )}
-        </QueryState>
-      </DialogContent>
-    </Dialog>
+                {writeError && (
+                  <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setWriteError(null)}>
+                    {t(writeError.key, writeError.values)}
+                  </Alert>
+                )}
+              </>
+            )}
+          </QueryState>
+        </DialogContent>
+      </Dialog>
+      {noteQuestion && (
+        <ConfirmDialog
+          key={noteQuestion.entry.id}
+          open
+          title={t("removePlaceTitle", {
+            name: savedPlaceName(noteQuestion.entry),
+            list: listOfNote ? resolveListName(listOfNote.name) : "",
+          })}
+          message={t("removePlaceNoteConfirm")}
+          confirmLabel={t("removePlaceAction")}
+          confirmColor="error"
+          onCancel={() => noteQuestion.answer(false)}
+          onConfirm={() => noteQuestion.answer(true)}
+        />
+      )}
+    </>
   );
 }

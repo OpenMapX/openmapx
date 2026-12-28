@@ -16,11 +16,13 @@ When timetable data is at least two minutes old, look for its age on the journey
 
 A timetable can be available without live departures, prices or accessible routes. Your instance may send the trip to a [hosted planner](../guides/transit-engines.md). Confirm important connections with the transport operator.
 
-To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. The phone app cannot save files yet. Use OpenMapX in the phone's browser for this.
+To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. In the phone app, [choose where to save the file](../overview/using-openmapx.md#save-files-from-the-phone-app) first.
 
 ### Route options
 
 Select vehicle categories to restrict modes or leave the selection empty to allow all. **Fewer transfers** and **Less walking** reorder the available journeys. Wheelchair routing requests accessible paths where the planner supports them. Confirm any missing accessibility information before traveling.
+
+With **Own bicycle**, select **Take bicycle aboard transit** to look for rides that allow bicycles. Most timetables do not say whether they do. If no ride allows them for certain, the journeys found are marked **Bicycle transport not confirmed**. Ask the operator before you travel.
 
 **Regional/local** and the **Deutschlandticket** filter use service categories. Check ticket validity with the operator. Switching to an alternative connection can change the walk, transfers and fare information.
 
@@ -48,7 +50,7 @@ Follow the walking directions to your stop. Choose **I'm on board** when you boa
 
 Your location alone cannot identify the service you boarded. When the signal drops, check the next stop yourself. The installed app also schedules a get-off reminder for about three minutes before arrival, or for the departure from the stop before yours if that is later. It is a time estimate. In a browser, keep the page open to hear the prompts. After a reload you can [resume the trip](./offline-maps.md#offline-navigation).
 
-With voice guidance on, OpenMapX also tells you about a cancelled ride and serious service alerts on your trip.
+With voice guidance on, OpenMapX also tells you about a cancelled ride, a delay that may cost you a connection and serious service alerts on your trip.
 
 You can [share your arrival](./directions.md#share-your-arrival) with people who wait for you.
 

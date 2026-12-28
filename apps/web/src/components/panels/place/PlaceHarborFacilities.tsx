@@ -1,227 +1,103 @@
 "use client";
 
+import type { HarborFacility } from "@integrations/overlay-nautical/harbors";
 import AnchorIcon from "@mui/icons-material/Anchor";
 import BoltIcon from "@mui/icons-material/Bolt";
 import BuildIcon from "@mui/icons-material/Build";
+import DirectionsBoatIcon from "@mui/icons-material/DirectionsBoat";
 import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
 import LocalLaundryServiceIcon from "@mui/icons-material/LocalLaundryService";
+import PlumbingIcon from "@mui/icons-material/Plumbing";
+import PrecisionManufacturingIcon from "@mui/icons-material/PrecisionManufacturing";
+import SailingIcon from "@mui/icons-material/Sailing";
 import ShowerIcon from "@mui/icons-material/Shower";
+import StorefrontIcon from "@mui/icons-material/Storefront";
 import WaterDropIcon from "@mui/icons-material/WaterDrop";
 import WcIcon from "@mui/icons-material/Wc";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
+import type { SvgIconProps } from "@mui/material/SvgIcon";
 import Typography from "@mui/material/Typography";
 import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { ReactElement } from "react";
+import type { ComponentType } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 
-interface HarborFacility {
-  osmId: string;
-  seamarkType: string;
-  name?: string;
-  lat: number;
-  lng: number;
-  tags: Record<string, string>;
-}
-
-interface HarborDetail extends ContributingRecord {
-  harbor: {
-    id: number;
-    name: string;
-    lng: number;
-    lat: number;
-    category: number;
-    type: string;
-    wikiUrl?: string;
-  };
+interface HarborSurroundings extends ContributingRecord {
   facilities: HarborFacility[];
-  /**
-   * NOAA tide-prediction station within ~5 km, if any. The PlaceTides row
-   * (driven by `useTides`) already covers stations within 2 km; this field
-   * lets harbors slightly outside that radius surface a soft hint.
-   */
-  nearestTideStation?: {
-    id: string;
-    name: string;
-    distanceKm: number;
-  };
 }
 
-interface Props {
-  harbourId: string;
-  lat: number;
-  lng: number;
-  name: string;
-  /** OpenSeaMap category number for display + cache key parity. */
-  category?: number;
-}
-
-/**
- * Map facility types — `seamark:type` for OSM nodes, plus a few generic
- * amenity facets the Overpass query pulls in.
- */
-const FACILITY_PRESENTATION: Record<
-  string,
-  { icon: ReactElement; labelKey: string; rank: number }
-> = {
-  bunker_station: {
-    icon: <LocalGasStationIcon fontSize="small" />,
-    labelKey: "facilityBunker",
-    rank: 0,
-  },
-  small_craft_facility: {
-    icon: <AnchorIcon fontSize="small" />,
-    labelKey: "facilitySmallCraft",
-    rank: 1,
-  },
-  berth: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityBerth", rank: 2 },
-  mooring: { icon: <AnchorIcon fontSize="small" />, labelKey: "facilityMooring", rank: 3 },
+const FACILITY_ICONS: Record<HarborFacility, ComponentType<SvgIconProps>> = {
+  guestBerth: AnchorIcon,
+  fuel: LocalGasStationIcon,
+  water: WaterDropIcon,
+  electricity: BoltIcon,
+  toilets: WcIcon,
+  showers: ShowerIcon,
+  laundry: LocalLaundryServiceIcon,
+  sewage: PlumbingIcon,
+  slipway: DirectionsBoatIcon,
+  crane: PrecisionManufacturingIcon,
+  repair: BuildIcon,
+  sailmaker: SailingIcon,
+  supplies: StorefrontIcon,
 };
 
-function summarizeFacilityTags(
-  tags: Record<string, string>,
-  t: ReturnType<typeof useTranslations>,
-): { icon: ReactElement; label: string } | null {
-  if (tags.amenity === "fuel" || tags["seamark:type"] === "bunker_station") {
-    return { icon: <LocalGasStationIcon fontSize="small" />, label: t("facilityFuel") };
-  }
-  if (tags["service:water"] === "yes" || tags.drinking_water === "yes") {
-    return { icon: <WaterDropIcon fontSize="small" />, label: t("facilityWater") };
-  }
-  if (tags["service:electricity"] === "yes") {
-    return { icon: <BoltIcon fontSize="small" />, label: t("facilityElectricity") };
-  }
-  if (tags.amenity === "shower") {
-    return { icon: <ShowerIcon fontSize="small" />, label: t("facilityShower") };
-  }
-  if (tags.amenity === "laundry") {
-    return { icon: <LocalLaundryServiceIcon fontSize="small" />, label: t("facilityLaundry") };
-  }
-  if (tags.amenity === "toilets") {
-    return { icon: <WcIcon fontSize="small" />, label: t("facilityToilets") };
-  }
-  if (tags.craft === "boatbuilder" || tags.shop === "boat") {
-    return { icon: <BuildIcon fontSize="small" />, label: t("facilityRepair") };
-  }
-  return null;
-}
-
-export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: Props) {
+/** What boats find around a harbour. Shows nothing where nothing is mapped. */
+export function PlaceHarborFacilities({ lat, lng }: { lat: number; lng: number }) {
   const t = useTranslations("nautical");
   const env = useEnv();
-  const { data = null, isPending: loading } = useQuery<HarborDetail>({
-    queryKey: ["harbor-facilities", env.apiUrl, harbourId, lat, lng, name, category],
+  const { data } = useQuery<HarborSurroundings>({
+    queryKey: ["harbor-facilities", env.apiUrl, lat, lng],
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({
-        lat: String(lat),
-        lng: String(lng),
-        name,
-      });
-      if (typeof category === "number") {
-        params.set("category", String(category));
-      }
-      const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor/${encodeURIComponent(harbourId)}?${params.toString()}`;
+      const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor-facilities?lat=${lat}&lng=${lng}`;
       const r = await fetch(url, { signal });
       if (!r.ok) throw new Error("harbor fetch failed");
-      return (await r.json()) as HarborDetail;
+      return (await r.json()) as HarborSurroundings;
     },
     retry: false,
   });
 
-  const typeLabel = (() => {
-    const type = data?.harbor.type ?? "harbour";
-    switch (type) {
-      case "marina":
-        return t("harborMarina");
-      case "yacht_harbour":
-        return t("harborYachtHarbour");
-      case "port":
-        return t("harborPort");
-      case "anchorage":
-        return t("harborAnchorage");
-      case "fishing":
-        return t("harborFishing");
-      default:
-        return t("harborGeneric");
-    }
-  })();
-
-  const facilityRows = (() => {
-    if (!data) return [] as Array<{ key: string; icon: ReactElement; label: string }>;
-    const map = new Map<string, { icon: ReactElement; label: string }>();
-    for (const f of data.facilities) {
-      const presentation = FACILITY_PRESENTATION[f.seamarkType];
-      if (presentation) {
-        map.set(presentation.labelKey, {
-          icon: presentation.icon,
-          label: t(presentation.labelKey),
-        });
-      }
-      const tagSummary = summarizeFacilityTags(f.tags, t);
-      if (tagSummary) {
-        map.set(tagSummary.label, tagSummary);
-      }
-    }
-    return Array.from(map.entries()).map(([key, value]) => ({
-      key,
-      icon: value.icon,
-      label: value.label,
-    }));
-  })();
+  // An answer kept from another version may name something this one does not know.
+  const facilities = data?.facilities.filter((facility) => facility in FACILITY_ICONS) ?? [];
+  if (facilities.length === 0) return null;
 
   return (
     <Box>
       <Divider sx={{ mx: 2, my: 1 }} />
       <Box sx={{ px: 2, py: 1 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
-          <AnchorIcon fontSize="small" sx={{ color: "primary.main" }} />
-          <Typography component="p" variant="subtitle2">
-            {typeLabel}
-          </Typography>
-        </Box>
-
-        <Typography component="p" variant="caption" sx={{ color: "text.secondary", mb: 1 }}>
-          {t("harborFacilitiesTitle")}
-        </Typography>
-
-        {loading && (
-          <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-            {/* Loading state — facilities lookup runs against Overpass and may take a moment. */}…
-          </Typography>
-        )}
-
-        {!loading && facilityRows.length === 0 && (
-          <Typography
-            component="p"
-            variant="caption"
-            sx={{ color: "text.secondary", fontStyle: "italic" }}
-          >
-            {t("facilityNone")}
-          </Typography>
-        )}
-
-        {!loading && facilityRows.length > 0 && (
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
-              rowGap: 0.75,
-              columnGap: 1,
-            }}
-          >
-            {facilityRows.map((row) => (
-              <Box key={row.key} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                <Box sx={{ color: "text.secondary", display: "flex" }}>{row.icon}</Box>
-                <Typography component="p" variant="caption" sx={{ color: "text.primary" }}>
-                  {row.label}
+        <PanelSectionTitle icon={<AnchorIcon />}>{t("harborFacilitiesTitle")}</PanelSectionTitle>
+        <Box
+          component="ul"
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
+            rowGap: 0.75,
+            columnGap: 1,
+            listStyle: "none",
+            m: 0,
+            p: 0,
+          }}
+        >
+          {facilities.map((facility) => {
+            const Icon = FACILITY_ICONS[facility];
+            return (
+              <Box
+                component="li"
+                key={facility}
+                sx={{ display: "flex", alignItems: "center", gap: 0.75 }}
+              >
+                <Icon fontSize="small" sx={{ color: "text.secondary" }} />
+                <Typography component="span" variant="body2">
+                  {t(`facilities.${facility}`)}
                 </Typography>
               </Box>
-            ))}
-          </Box>
-        )}
+            );
+          })}
+        </Box>
 
         <SectionAttribution attributions={data?.contributors ?? []} />
       </Box>

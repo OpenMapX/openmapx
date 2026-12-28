@@ -438,7 +438,10 @@ export function createPostgresDataExecutionStore(
         if (!short) {
           const active =
             await tx`SELECT id FROM data_manager.job WHERE finished_at IS NULL AND kind <> ALL(${[...SHORT_DATA_EXECUTION_KINDS]}) LIMIT 1`;
-          if (active.length) throw new DataConfigurationMaintenanceBusy();
+          if (active.length)
+            throw Object.assign(new DataConfigurationMaintenanceBusy(), {
+              code: "DATA_JOB_RUNNING",
+            });
         }
         const normalized = normalizeExecutionAdmission({
           kind: input.kind,

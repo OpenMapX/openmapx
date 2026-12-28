@@ -129,6 +129,34 @@ describe("overlay-satellite capabilities", () => {
     expect(expired.result.status).toBe(502);
   });
 
+  it.each([
+    ["no dates", /<Dimension>.*<\/Dimension>/, ""],
+    ["no calendar date as default", "<Default>2026-11-19", "<Default>current"],
+    ["a default date that does not exist", "<Default>2026-11-19", "<Default>2026-02-30"],
+    ["no calendar date as start", "<Value>2000-02-24", "<Value>PT10M"],
+    ["a start date after the default date", "<Value>2000-02-24", "<Value>2026-11-20"],
+  ])("keeps the cached layer dates when a refresh lists %s", async (_, valid, unusable) => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2026-11-19T12:00:00.000Z");
+    let body = CAPABILITIES_XML;
+    const { http, call } = satellite((req) =>
+      req.method === "getText" ? { status: 200, headers: {}, body } : null,
+    );
+    const warm = await call("/capabilities", {});
+
+    body = CAPABILITIES_XML.replace(valid, unusable);
+    expect(body).not.toBe(CAPABILITIES_XML);
+    vi.advanceTimersByTime(16 * 60_000);
+    const kept = await call("/capabilities", {});
+    expect(kept.result.status).toBe(200);
+    expect(kept.result.body).toEqual(warm.result.body);
+
+    body = CAPABILITIES_XML.replaceAll("2026-11-19", "2026-11-20");
+    const refreshed = await call("/capabilities", {});
+    expect(refreshed.result.body).toMatchObject({ trueColor: { defaultDate: "2026-11-20" } });
+    expect(http.calls).toHaveLength(3);
+  });
+
   it("does not poison cache when a cold upstream fetch fails", async () => {
     let fail = true;
     const { http, call } = satellite((req) => {

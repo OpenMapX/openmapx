@@ -1,9 +1,10 @@
 import { ATTENTION_KEY_PATTERN } from "@openmapx/core/api-contracts";
+import { dataJobMessage } from "@openmapx/core/diagnostics";
 import { JOB_TYPES_WITH_OWN_ATTENTION, RESTORED_JOB_FAILURE_REASON } from "@openmapx/core/jobs";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import type { KeyRule, Reading } from "../attention-observations";
-import { dataJobFailureReason, dataJobMessage } from "../data-job-failure";
+import { dataJobFailureReason } from "../data-job-failure";
 import type { Probe, ProbeOutput } from "../operations-sweep";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./item-text";
 

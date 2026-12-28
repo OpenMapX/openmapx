@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -184,6 +185,27 @@ describe("offline package source catalog", () => {
     const dataDir = createDataDir();
     const source = createOpenMapxPackageSourceFactory(dataDir);
     expect(source()).toBe(source());
+  });
+
+  it("keeps the dataset version when the tiles are linked and changes it when they are replaced", async () => {
+    const dataDir = createDataDir();
+    const version = () => getOpenMapxPackageSource(dataDir).descriptor.datasetVersion;
+    const path = join(dataDir, "tile-mbtiles", "tiles.mbtiles");
+    const built = version();
+
+    // File times advance only every few milliseconds.
+    await delay(5);
+    linkSync(path, join(dataDir, "consumer-link"));
+    expect(version()).toBe(built);
+
+    const other = Buffer.from(
+      readFileSync(path).toString("latin1").replace("-tile", "-road"),
+      "latin1",
+    );
+    expect(other.equals(readFileSync(path))).toBe(false);
+    writeFileSync(`${path}.replacement`, other);
+    renameSync(`${path}.replacement`, path);
+    expect(version()).not.toBe(built);
   });
 });
 

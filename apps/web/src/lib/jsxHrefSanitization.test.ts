@@ -26,6 +26,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/admin/AdminTopBar.tsx": ["crumb.href"],
   // The sign-in page path with a return target that safeReturnPath reduces to a same-site path.
   "components/auth/freshSignIn.tsx": ["freshSignInHref(returnPath)"],
+  "components/admin/AdminSignInRequired.tsx": ["freshSignInHref(returnPath)"],
   // Paths of files this build ships, named by a literal scheme and the installed MapLibre version.
   "components/map/MapResourceHints.tsx": [
     'openMapXStyleUrl("light")',

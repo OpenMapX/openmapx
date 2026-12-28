@@ -59,6 +59,7 @@ import {
   type OfflinePackageRecord,
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
+import { offlineErrorCode } from "@/lib/offlineAreas/packageDownload";
 import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
 import { deleteStoredNames, prepareOfflineNames } from "@/lib/offlineSearch";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
@@ -72,8 +73,11 @@ import { waitMs } from "@/lib/timers";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { AreaPickerMap } from "./AreaPickerMap";
+import { OfflineAppStatus } from "./OfflineAppStatus";
 import { OfflineMapView } from "./OfflineMapView";
 import { OfflinePackageStatus } from "./OfflinePackageStatus";
+import { offlineFailureText } from "./offlineFailure";
+import { type PickedArea, pickArea } from "./pickedArea";
 
 const MIN_ZOOM_LIMIT = 0;
 const MAX_ZOOM_LIMIT = 18;
@@ -116,7 +120,11 @@ async function waitForManifest(
       return job.manifest ?? (await api.getManifest(job.packageId, signal));
     }
     if (job.status === "failed" || job.status === "expired") {
-      throw new Error(job.errorMessage ?? "Offline package preparation failed");
+      throw new OfflinePackageApiError(
+        job.errorCode ?? "GENERATION_FAILED",
+        200,
+        job.errorMessage ?? "Offline package preparation failed",
+      );
     }
     await waitMs(delay, signal);
     delay = Math.min(5_000, Math.round(delay * 1.5));
@@ -227,8 +235,7 @@ export function OfflineSettingsClient() {
             </Button>
           }
         >
-          Sign in to prepare a new offline map package. Downloaded areas stay available on this
-          device.
+          {t("offlineSignInToDownload")}
         </Alert>
       ) : null}
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
@@ -277,6 +284,7 @@ export function OfflineSettingsClient() {
           onDelete={deletePackage}
         />
       )}
+      <OfflineAppStatus />
       {adding && signedIn ? (
         <DownloadAreaDialog
           key={downloadRecord?.id ?? "new"}
@@ -556,9 +564,7 @@ function DownloadAreaDialog({
   const t = useTranslations("settings");
   const env = useEnv();
   const [name, setName] = useState(initialRecord?.name ?? "");
-  const [bbox, setBbox] = useState<OfflinePackageBbox | null>(
-    initialRecord?.manifest.coverage.bbox ?? null,
-  );
+  const [picked, setPicked] = useState<PickedArea | null>(null);
   const [zoomRange, setZoomRange] = useState<[number, number]>([
     initialRecord?.manifest.coverage.minZoom ?? DEFAULT_MIN_ZOOM,
     initialRecord?.manifest.coverage.maxZoom ?? DEFAULT_MAX_ZOOM,
@@ -569,7 +575,7 @@ function DownloadAreaDialog({
   const [submitted, setSubmitted] = useState<SubmittedDownload | null>(() =>
     initialRecord ? submittedDownloadFromRecord(initialRecord) : null,
   );
-  const [error, setError] = useState<string | null>(initialRecord?.lastError?.message ?? null);
+  const [failure, setFailure] = useState<string | null>(initialRecord?.lastError?.code ?? null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   /** The partial package to delete once its replacement is ready, also after a pause. */
@@ -694,7 +700,7 @@ function DownloadAreaDialog({
   const runTransfer = async (operation: (signal: AbortSignal) => Promise<OfflinePackageRecord>) => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setFailure(null);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -709,7 +715,7 @@ function DownloadAreaDialog({
         });
         return;
       }
-      if (result.status !== "ready") throw new Error(t("offlinePackageNotReady"));
+      if (result.status !== "ready") throw new Error("offline package is not ready");
       void prepareOfflineNames();
       haptics.success();
       onSaved();
@@ -724,14 +730,15 @@ function DownloadAreaDialog({
         }));
       } else {
         const message = reason instanceof Error ? reason.message : String(reason);
-        setError(message);
+        const code = offlineErrorCode(reason);
+        setFailure(code);
         setProgress((current) => ({
           packageId: current?.packageId ?? "pending",
           status: "error",
           bytesReceived: current?.bytesReceived ?? 0,
           bytesTotal: current?.bytesTotal ?? 0,
           speedBytesPerSecond: 0,
-          error: { code: "DOWNLOAD_FAILED", message },
+          error: { code, message },
         }));
       }
     } finally {
@@ -741,10 +748,10 @@ function DownloadAreaDialog({
   };
 
   const start = async () => {
-    if (!bbox || !capability?.available || busy) return;
+    if (!picked?.bbox || picked.tooLarge || !capability?.available || busy) return;
     const submission: SubmittedDownload = {
       name: name.trim() || t("offlineDefaultName"),
-      bbox,
+      bbox: picked.bbox,
       minZoom: zoomRange[0],
       maxZoom: zoomRange[1],
     };
@@ -798,7 +805,7 @@ function DownloadAreaDialog({
       <DialogTitle>{t("downloadNewArea")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          {error ? <Alert severity="error">{error}</Alert> : null}
+          {failure ? <Alert severity="error">{offlineFailureText(failure, t)}</Alert> : null}
           {submitted ? (
             <>
               <Paper variant="outlined" sx={{ p: 2, borderRadius: RADIUS.card }}>
@@ -847,15 +854,23 @@ function DownloadAreaDialog({
                 )}
               />
               <AreaPickerMap
-                initialCenter={[10.45, 51.16]}
-                initialZoom={4}
-                onChange={(nextBbox) => setBbox(nextBbox)}
+                coverage={capability?.sourceBounds}
+                onChange={(view) => setPicked(pickArea(view, capability?.sourceBounds))}
                 fitBbox={fitBbox}
                 boundary={regionBoundary}
               />
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("moveToSelect")}
               </Typography>
+              {picked && (!picked.bbox || picked.tooLarge || picked.partial) ? (
+                <Alert severity={picked.bbox && !picked.tooLarge ? "info" : "warning"}>
+                  {picked.bbox
+                    ? picked.tooLarge
+                      ? t("offlineAreaTooLarge")
+                      : t("offlineAreaPartial")
+                    : t("offlineAreaNotCovered")}
+                </Alert>
+              ) : null}
               <Typography variant="body2">
                 {t("minZoom")}: {zoomRange[0]}, {t("maxZoom")}: {zoomRange[1]}
                 {capability?.sourceMaxZoom !== undefined
@@ -927,7 +942,8 @@ function DownloadAreaDialog({
               variant="contained"
               onClick={() => void start()}
               disabled={
-                !bbox ||
+                !picked?.bbox ||
+                picked.tooLarge ||
                 !capability?.available ||
                 !network.online ||
                 (network.metered && !meteredConfirmed)

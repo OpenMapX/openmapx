@@ -340,10 +340,14 @@ main {
     font-size: 0.75rem;
     color: var(--omx-overlay-text);
   }
-  /* Stacked popup: several conditions at one spot, listed in a single card. */
+  /* Stacked popup (buildPopupStack): several entries at one spot in one card.
+   * The popup scrolls as a whole, so its texts do not. */
   .omx-overlay-popup--stack {
-    max-height: 60vh;
-    overflow-y: auto;
+    /* The list has the focus: keep the popup's padding in view above it. */
+    scroll-margin-top: 14px;
+  }
+  .omx-overlay-popup--stack .omx-overlay-popup__text {
+    max-height: none;
   }
   .omx-overlay-popup__count {
     /* Reserve room on the right for the absolute close button. */
@@ -356,49 +360,12 @@ main {
     padding-top: 12px;
     border-top: 1px solid var(--omx-border-light);
   }
-  /* Grouped condition details stay closed until the user asks for source-level
-   * records. The disclosure inherits the popup theme and remains compact so
-   * opening it does not make every child look like a separate condition. */
-  .omx-overlay-popup__details {
-    margin-top: 12px;
-    border-top: 1px solid var(--omx-border-light);
-  }
-  .omx-overlay-popup__details-summary {
-    display: block;
-    padding-top: 8px;
-    color: var(--omx-overlay-text);
-    cursor: pointer;
-    font-weight: 600;
-    list-style: none;
-  }
-  .omx-overlay-popup__details-summary::-webkit-details-marker {
-    display: none;
-  }
-  .omx-overlay-popup__details-summary::before {
-    display: inline-block;
-    width: 14px;
-    color: var(--omx-overlay-text);
-    content: "›";
-    font-size: 16px;
-    line-height: 10px;
-    vertical-align: -1px;
-  }
-  .omx-overlay-popup__details[open] > .omx-overlay-popup__details-summary::before {
-    content: "⌄";
-  }
-  .omx-overlay-popup__details-body {
-    padding-top: 2px;
-  }
-  .omx-overlay-popup__details-entry + .omx-overlay-popup__details-entry {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--omx-border-light);
-  }
 
   /* Popup credits (buildPopupCreditsHtml): links read like AttributionText's
    * in panels, in the surrounding colour and underlined on hover. */
-  .omx-popup .maplibregl-popup-content:has(.omx-credits) {
-    max-height: min(60dvh, 500px);
+  .omx-popup .maplibregl-popup-content:has(.omx-credits, .omx-overlay-popup--stack) {
+    /* At most half the map without the tip, so it fits above or below any point. */
+    max-height: min(50dvh - 10px, 500px);
     overflow-y: auto;
   }
   .omx-credits {

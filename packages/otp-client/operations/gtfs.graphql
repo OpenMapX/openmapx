@@ -67,6 +67,7 @@ query OtpPlan(
             gtfsId
           }
           tripOnServiceDate {
+            serviceDate
             realTimeTripState {
               canceled
               updated
@@ -80,6 +81,59 @@ query OtpPlan(
           }
         }
       }
+    }
+  }
+}
+
+# A stop call of OTP 2.10 does not say that the vehicle leaves the stop out. Only
+# the deprecated `stoptimesForDate`, the same list in the same order, does.
+query OtpTripStops($id: String!, $date: LocalDate!, $day: String!) {
+  trip(id: $id) {
+    route {
+      shortName
+      longName
+    }
+    onServiceDate(date: $date) {
+      stopCalls {
+        schedule {
+          time {
+            __typename
+            ... on ArrivalDepartureTime {
+              arrival
+              departure
+            }
+          }
+        }
+        realTime {
+          arrival {
+            time
+          }
+          departure {
+            time
+          }
+        }
+        stopLocation {
+          __typename
+          ... on Stop {
+            gtfsId
+            name
+            lat
+            lon
+            platformCode
+          }
+          ... on Location {
+            gtfsId
+            areaName: name
+          }
+          ... on LocationGroup {
+            gtfsId
+            areaName: name
+          }
+        }
+      }
+    }
+    stoptimesForDate(serviceDate: $day) {
+      realtimeState
     }
   }
 }

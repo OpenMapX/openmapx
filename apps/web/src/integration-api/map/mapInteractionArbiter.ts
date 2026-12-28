@@ -28,7 +28,6 @@ interface MapInteractionState {
   onClick: (event: MapMouseEvent) => void;
   onMouseMove: (event: MapMouseEvent) => void;
   onMouseLeave: (event?: MapMouseEvent) => void;
-  onMoveStart: () => void;
 }
 
 const mapStates = new WeakMap<MaplibreMap, MapInteractionState>();
@@ -157,14 +156,10 @@ function createMapState(map: MaplibreMap): MapInteractionState {
     state.hoverActive = false;
     reportHover(state, null);
   };
-  state.onMoveStart = () => {
-    state.moveCoalescer.cancel();
-  };
 
   map.on("click", state.onClick);
   map.on("mousemove", state.onMouseMove);
   map.on("mouseout", state.onMouseLeave);
-  map.on("movestart", state.onMoveStart);
   mapStates.set(map, state);
   return state;
 }
@@ -199,7 +194,6 @@ export function registerMapOverlayInteraction(
     map.off("click", state.onClick);
     map.off("mousemove", state.onMouseMove);
     map.off("mouseout", state.onMouseLeave);
-    map.off("movestart", state.onMoveStart);
     showPointer(map, state, false);
     state.hoverActive = false;
     mapStates.delete(map);

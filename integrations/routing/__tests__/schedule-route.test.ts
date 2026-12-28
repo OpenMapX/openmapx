@@ -134,6 +134,16 @@ describe("POST /directions/schedule", () => {
     },
   );
 
+  it.each([
+    { anchor: { departAt: "" }, status: 422 },
+    { anchor: { arriveBy: "" }, status: 422 },
+    { anchor: { departAt: 42 }, status: 400 },
+    { anchor: { arriveBy: 42 }, status: 400 },
+  ])("refuses the trip time $anchor instead of leaving now", async ({ anchor, status }) => {
+    const sent = await post(newContext(), { waypoints: [COLOGNE, BONN], ...anchor });
+    expect(sent.status).toBe(status);
+  });
+
   it("rejects a malformed body with 400 and the reason", async () => {
     const sent = await post(newContext(), { waypoints: [COLOGNE] });
     expect(sent.status).toBe(400);
@@ -203,6 +213,75 @@ describe("POST /directions/schedule", () => {
     expect(result.schedule.violations.map((violation) => violation.kind)).not.toContain(
       "unreachable",
     );
+  });
+
+  /** A context with one engine and a cache that keeps values, as the host's does. */
+  function plannedContext(): MockContext {
+    const provider: RoutingProvider = {
+      id: "valhalla",
+      supportedModes: ["driving", "walking"],
+      supportsTimeAware: true,
+      getRoute: async (waypoints, mode): Promise<DirectionsResult> => ({
+        waypoints,
+        activeRouteIndex: 0,
+        routes: [{ distance: 1_000, duration: 60, geometry: waypoints, legs: [], steps: [], mode }],
+      }),
+    };
+    const ctx = createMockIntegrationContext({ cache: createFencedMemoryCache() });
+    ctx.getIntegrationsByDomain = (domain) =>
+      domain === "routing" ? [routingIntegration("routing-valhalla", provider)] : [];
+    setup(ctx);
+    return ctx;
+  }
+
+  it("answers times no trip can meet with the route and the reason, and malformed ones with 422", async () => {
+    const ctx = plannedContext();
+    const trip = (fixedAt: string) => ({
+      waypoints: [COLOGNE, BONN],
+      schedules: [null, { fixedAt }],
+      departAt: "2026-09-01T14:00",
+    });
+
+    const contradictory = await post(ctx, trip("2026-09-01T13:00"));
+    expect(contradictory.status).toBe(200);
+    expect(contradictory.payload).toMatchObject({
+      routes: [{ duration: 60 }],
+      schedule: { violations: [{ kind: "anchor-conflict" }, { kind: "late-arrival" }] },
+    });
+
+    const malformed = await post(ctx, trip("2026-02-30T13:00"));
+    expect(malformed.status).toBe(422);
+    expect(malformed.payload).toMatchObject({ violations: [{ kind: "invalid-time" }] });
+  });
+
+  it.each([
+    [["plain", "conflicting", "visit"] as const],
+    [["conflicting", "visit", "plain"] as const],
+    [["visit", "plain", "conflicting"] as const],
+  ])("answers trips whose times come to the same instants on their own: %s", async (order) => {
+    const appointment = { fixedAt: "2026-09-01T13:00" };
+    const schedules = {
+      plain: appointment,
+      conflicting: { ...appointment, departAfter: "2026-09-01T12:00" },
+      visit: { ...appointment, dwellSeconds: 1_800 },
+    };
+    const ctx = plannedContext();
+    const answers: Record<string, unknown> = {};
+    for (const name of order) {
+      const { status, payload } = await post(ctx, {
+        waypoints: [COLOGNE, BONN],
+        schedules: [null, schedules[name]],
+        departAt: "2026-09-01T09:00",
+        mode: "walking",
+      });
+      const { warnings } = payload as { warnings?: { kind: string }[] };
+      answers[name] = [status, warnings?.map((warning) => warning.kind)];
+    }
+    expect(answers).toEqual({
+      plain: [200, []],
+      conflicting: [422, undefined],
+      visit: [200, ["dwell-ignored-at-endpoint"]],
+    });
   });
 
   it("returns an explicit unsupported assessment and disables HTTP caching", async () => {

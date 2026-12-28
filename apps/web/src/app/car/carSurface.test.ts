@@ -66,6 +66,22 @@ describe("car surface", () => {
     if (fixture.type !== "car-snapshot") throw Error();
     receive(fixture.message);
     expect(useNavigationStore.getState().status).toBe("navigating");
+    const measuredSpeed = { mps: 13.4, atMs: 5 };
+    receive({
+      ...fixture.message,
+      type: "snapshot.update",
+      payload: {
+        snapshot: {
+          type: "progress",
+          kind: "ground",
+          sessionId: "car-fixture",
+          revision: 2,
+          routeId: "fixture-route",
+          measuredSpeed,
+        },
+      },
+    });
+    expect(useNavigationStore.getState()).toMatchObject({ tripRevision: 2, measuredSpeed });
     receive({
       ...fixture.message,
       type: "snapshot.update",
@@ -80,7 +96,7 @@ describe("car surface", () => {
       },
     });
     expect(error).toHaveBeenCalledWith("snapshot-gap");
-    expect(useNavigationStore.getState().tripRevision).toBe(1);
+    expect(useNavigationStore.getState().tripRevision).toBe(2);
   });
   it("pan leaves follow and recenter returns to it", () => {
     const { map } = createFakeMap();

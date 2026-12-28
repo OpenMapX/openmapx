@@ -22,7 +22,7 @@ export const adminOverviewSchema = z.strictObject({
   }),
   users: z.strictObject({
     total: adminCountSchema,
-    active24h: adminCountSchema,
+    activeSessions: adminCountSchema,
     banned: adminCountSchema,
   }),
   integrations: z.strictObject({

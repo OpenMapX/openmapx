@@ -20,6 +20,7 @@ import {
   type TransitCueEffect,
   transitAlertCueEffect,
   transitBoardCueEffect,
+  transitConnectionCueEffect,
   transitCueEffect,
   transitWalkCueEffect,
 } from "./transitCue";
@@ -134,7 +135,10 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   }
 
   speakOnce(transitBoardCueEffect(session, tickState));
-  if (!arrived) speakOnce(transitAlertCueEffect(session, tickState.currentLegIndex));
+  if (!arrived) {
+    speakOnce(transitAlertCueEffect(session, tickState.currentLegIndex));
+    speakOnce(transitConnectionCueEffect(session, tickState));
+  }
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {
     const leg = (startPackage.itinerary as unknown as TripItinerary).legs[

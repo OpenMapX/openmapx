@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminLayout } from "@/components/admin/AdminLayout";
+import { AdminSignInRequired } from "@/components/admin/AdminSignInRequired";
 import AdminRootLayout from "./layout";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -18,6 +20,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/components/admin/AdminLayout", () => ({ AdminLayout: () => null }));
+vi.mock("@/components/admin/AdminSignInRequired", () => ({ AdminSignInRequired: () => null }));
 vi.mock("@openmapx/core/server-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core/server-api")>()),
   serverApiUrl: () => "http://server.test",
@@ -38,6 +41,22 @@ describe("admin layout deployment boundary", () => {
     // The admin layout sends only admin copy; the public catalogue is already on the page.
     expect(rendered.props.messages).toEqual({ adminShared: {} });
     expect(rendered.props.children.props.selfHosted).toBeNull();
+  });
+  it.each([
+    ["the sign-in page while the second factor is missing", { code: "TWO_FACTOR_REQUIRED" }],
+    ["the pages after any other refusal", {}],
+  ])("shows an administrator %s", async (_shown, refusal) => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      new URL(url).pathname === "/api/me"
+        ? Response.json({ user: { name: "Admin", email: "admin@example.test", role: "admin" } })
+        : Response.json({ error: "Refused", ...refusal }, { status: 403 }),
+    );
+    const rendered = await request.run("session=oauth", () =>
+      AdminRootLayout({ children: "child" }),
+    );
+    expect(rendered.props.children.type).toBe(
+      "code" in refusal ? AdminSignInRequired : AdminLayout,
+    );
   });
   it.each(["user", "anonymous"])("retains redirect for %s before deployment", async (role) => {
     const paths: string[] = [];

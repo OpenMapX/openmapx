@@ -73,6 +73,7 @@ function groundPosition(ground: GroundSnapshotWire) {
     weakGps: ground.weakGps,
     coasting: ground.coasting,
     currentSpeedLimit: ground.currentSpeedLimit,
+    measuredSpeed: ground.measuredSpeed,
     activeAlert: alertOf(ground.activeAlert),
     liveDataUnavailable: ground.liveDataUnavailable,
     // Online again, the session retries by itself.
@@ -105,6 +106,7 @@ function groundTrip(ground: GroundSnapshotWire) {
   return {
     journey: ground.journey,
     parkingLeg: ground.parkingLeg,
+    followsTrack: ground.followsTrack,
     mode: mode !== undefined && TRAVEL_MODES.includes(mode) ? (mode as TravelMode) : undefined,
     route,
     stopCount,

@@ -482,19 +482,14 @@ export function RouteLayer() {
         moveCoalescer.cancel();
         clearCursor();
       };
-      const onMoveStart = () => {
-        moveCoalescer.cancel();
-      };
       map.on("click", LAYER_ALT_LINE, onClick);
       map.on("mousemove", onMouseMove);
       map.on("mouseout", onMouseOut);
-      map.on("movestart", onMoveStart);
       return () => {
         moveCoalescer.cancel();
         map.off("click", LAYER_ALT_LINE, onClick);
         map.off("mousemove", onMouseMove);
         map.off("mouseout", onMouseOut);
-        map.off("movestart", onMoveStart);
         clearCursor();
       };
     },
