@@ -1,7 +1,10 @@
+import { Blob } from "node:buffer";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { OfflineMapPackageManifest, OfflinePackageCompatibility } from "@openmapx/core";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPlatformOpfs } from "../../test/platformOpfs";
 import { NativeCommandError } from "../mobile/bridgeClient";
 import type { OfflinePackageApi } from "./packageApi";
 import { createOfflinePackageApi, OfflinePackageApiError } from "./packageApi";
@@ -13,7 +16,11 @@ import {
 } from "./packageDownload";
 import type { OfflinePackageResolver } from "./packageResolver";
 import { createOfflinePackageResolver } from "./packageResolver";
-import { MemoryOfflinePackageStorage } from "./packageStorage";
+import {
+  IndexedDbOfflinePackageStorage,
+  MemoryOfflinePackageStorage,
+  resetOfflinePackageStorageForTests,
+} from "./packageStorage";
 import type { OfflinePackageStorage } from "./types";
 
 vi.mock("./pmtilesReader", () => ({
@@ -25,6 +32,7 @@ const originalDateNow = Date.now;
 
 afterEach(() => {
   Date.now = originalDateNow;
+  resetOfflinePackageStorageForTests();
   vi.unstubAllGlobals();
 });
 
@@ -684,6 +692,62 @@ describe("downloadOfflinePackage", () => {
         bytesReceived: bytes.byteLength,
         downloadedAt: expect.any(Number),
       });
+    },
+  );
+
+  it.each(["blob", "opfs-copy", "opfs-move"])(
+    "cleans up the original partial after verifying an interrupted %s finalization",
+    async (backend) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const opfs = createPlatformOpfs(backend === "opfs-move");
+      vi.stubGlobal("navigator", { storage: backend === "blob" ? {} : opfs.storage });
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.stubGlobal("Blob", Blob);
+      resetOfflinePackageStorageForTests();
+      const storage = new IndexedDbOfflinePackageStorage();
+      await storeCompleteRecord(storage, current, "verifying");
+      const partial = await storage.openPartial(packageId);
+      await partial.append(bytes);
+      await partial.close();
+
+      if (backend === "opfs-move") {
+        await storage.finalize(packageId);
+      } else {
+        // Interrupt finalize after the copy commits, before the partial disappears.
+        const remove =
+          backend === "blob"
+            ? vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementationOnce(() => {
+                throw new Error("interrupted");
+              })
+            : vi
+                .spyOn(await opfs.storage.getDirectory(), "removeEntry")
+                .mockRejectedValueOnce(new Error("interrupted"));
+        try {
+          await expect(storage.finalize(packageId)).rejects.toThrow("interrupted");
+        } finally {
+          remove.mockRestore();
+        }
+      }
+
+      resetOfflinePackageStorageForTests();
+      const retry = new IndexedDbOfflinePackageStorage();
+      const api = apiFor(response(bytes, 503));
+      const controller = new AbortController();
+      await expect(
+        downloadOfflinePackage(api, retry, current, {
+          signal: controller.signal,
+          onProgress: ({ status }) => {
+            if (status === "verifying") controller.abort();
+          },
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      if (backend !== "opfs-move")
+        expect(await (await retry.openPartial(packageId)).size()).toBe(bytes.length);
+      expect((await downloadOfflinePackage(api, retry, current)).status).toBe("ready");
+      expect(await (await retry.openReady(packageId)).read(0, bytes.length)).toEqual(bytes);
+      expect(await (await retry.openPartial(packageId)).size()).toBe(0);
+      expect(api.openArchive).not.toHaveBeenCalled();
     },
   );
 

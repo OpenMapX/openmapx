@@ -6,6 +6,7 @@ import { ARCHIVE_CORRUPT_MESSAGE, NativeOfflinePackageStorage } from "./nativeAr
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
+import { IndexedDbOfflinePackageStorage } from "./packageStorage";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
@@ -195,21 +196,28 @@ async function downloadOfflinePackageImpl(
   const now = Date.now();
   const recheckReady =
     record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? "");
-  // The browser can close after finalize moves the archive but before the ready
-  // record commits. Native storage already recovers this case during get().
+  // Native get() recovers an interrupted rename. On either platform the
+  // subsequent ready write can fail and leave an error with downloadedAt.
+  const native = storage instanceof NativeOfflinePackageStorage;
   const recoverFinalized =
     !recheckReady &&
-    !(storage instanceof NativeOfflinePackageStorage) &&
-    (record.status === "verifying" ||
+    ((!native && record.status === "verifying") ||
       (record.status === "error" && record.downloadedAt !== undefined));
   if (record.bytesReceived === record.bytesTotal && (recheckReady || recoverFinalized)) {
+    if (recoverFinalized) {
+      attemptStartBytes = record.bytesReceived;
+      report("verifying", now);
+      throwIfPaused(options.signal);
+    }
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
     let archiveValid = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
       if ((await readyFile.size()) !== manifest.archive.byteLength)
         throw new Error(ARCHIVE_CORRUPT_MESSAGE);
-      if (recoverFinalized) {
+      throwIfPaused(options.signal);
+      // Native openReady already checks the digest without streaming bytes over the bridge.
+      if (recoverFinalized && !native) {
         const hash = await hashPrefix(readyFile, record.bytesTotal, options.signal);
         if (bytesToHex(hash.digest()) !== manifest.archive.sha256)
           throw new Error(ARCHIVE_CORRUPT_MESSAGE);
@@ -219,11 +227,20 @@ async function downloadOfflinePackageImpl(
         minZoom: manifest.coverage.minZoom,
         maxZoom: manifest.coverage.maxZoom,
       });
-      if (recoverFinalized) record.downloadedAt ??= Date.now();
       await readyFile.close();
+      readyFile = undefined;
+      if (recoverFinalized) {
+        throwIfPaused(options.signal);
+        // A copy can commit before the original partial is removed.
+        if (storage instanceof IndexedDbOfflinePackageStorage)
+          await storage.discardPartial(manifest.packageId);
+        record.downloadedAt ??= Date.now();
+        throwIfPaused(options.signal);
+      }
       archiveValid = true;
       if (options.validateStyles) await options.validateStyles();
       const becameReady = record.status !== "ready";
+      throwIfPaused(options.signal);
       record.status = "ready";
       record.lastError = undefined;
       record.updatedAt = Date.now();
@@ -236,10 +253,12 @@ async function downloadOfflinePackageImpl(
         byteLength: manifest.archive.byteLength,
         durationMs: 0,
       });
+      if (recoverFinalized) report("ready", now);
       return record;
     } catch (error) {
       await readyFile?.close().catch(() => {});
-      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
+      if (isAbort(error) || error instanceof BridgeError || error instanceof NativeCommandError)
+        throw error;
       if (archiveValid) {
         const failure = {
           code:
@@ -257,7 +276,7 @@ async function downloadOfflinePackageImpl(
       // Opening the store can fail temporarily. Only confirmed absence or
       // invalid archive contents justify discarding the ready copy.
       if (
-        !(storage instanceof NativeOfflinePackageStorage) &&
+        !native &&
         (!readyFile || error instanceof DOMException) &&
         !(error instanceof DOMException && error.name === "NotFoundError")
       )
