@@ -614,11 +614,10 @@ export function mapMotisRentalSnapshot(
   };
 
   const providerMetaById = new Map<string, ProviderMappingContext>();
-  const mappedTypesByProvider = new Map<string, VehicleTypeDetail[]>();
   const buildProviderMeta = (
     providerId: string,
     provider: RentalProvider | undefined,
-  ): ProviderMappingContext => {
+  ): { meta: ProviderMappingContext; mappedTypes: VehicleTypeDetail[] } => {
     const encodedProviderId = encodeURIComponent(providerId);
     const idPrefix = `${origin}/${encodedProviderId}`;
     const idPrefixType = `${idPrefix}/type/`;
@@ -626,41 +625,49 @@ export function mapMotisRentalSnapshot(
     const sources: readonly string[] =
       origin === "transitous" && sourceId !== "transitous" ? [sourceId, "transitous"] : [sourceId];
     let types: ProviderVehicleTypes | undefined;
+    const mappedTypes: VehicleTypeDetail[] = [];
     if (provider) {
       const typeMap = new Map<string, VehicleTypeDetail>();
-      const mappedList: VehicleTypeDetail[] = [];
       for (const vt of provider.vehicleTypes) {
         const mapped = mapVehicleType(providerId, origin, vt, idPrefixType);
         typeMap.set(vt.id, mapped);
-        mappedList.push(mapped);
+        mappedTypes.push(mapped);
       }
       types = typeMap;
-      mappedTypesByProvider.set(providerId, mappedList);
     }
     return {
-      provider,
-      scopedProviderId: `${idPrefix}/provider/${encodedProviderId}`,
-      idPrefixStation: `${idPrefix}/station/`,
-      idPrefixVehicle: `${idPrefix}/vehicle/`,
-      idPrefixType,
-      idPrefixZone: `${idPrefix}/zone/`,
-      providerName: provider?.name || provider?.operator || providerId,
-      providerUrl: provider?.url,
-      purchaseUrl: provider?.purchaseUrl,
-      brandingColor: provider ? cssHexColor(provider.color) : undefined,
-      sourceId,
-      sources,
-      types,
+      meta: {
+        provider,
+        scopedProviderId: `${idPrefix}/provider/${encodedProviderId}`,
+        idPrefixStation: `${idPrefix}/station/`,
+        idPrefixVehicle: `${idPrefix}/vehicle/`,
+        idPrefixType,
+        idPrefixZone: `${idPrefix}/zone/`,
+        providerName: provider?.name || provider?.operator || providerId,
+        providerUrl: provider?.url,
+        purchaseUrl: provider?.purchaseUrl,
+        brandingColor: provider ? cssHexColor(provider.color) : undefined,
+        sourceId,
+        sources,
+        types,
+      },
+      mappedTypes,
     };
   };
 
+  const preparedProviderRows: Array<{
+    meta: ProviderMappingContext;
+    mappedTypes: VehicleTypeDetail[];
+  }> = [];
   for (const provider of rawProviders) {
-    providerMetaById.set(provider.id, buildProviderMeta(provider.id, provider));
+    const prepared = buildProviderMeta(provider.id, provider);
+    preparedProviderRows.push(prepared);
+    providerMetaById.set(provider.id, prepared.meta);
   }
   const getProviderMeta = (providerId: string): ProviderMappingContext => {
     let meta = providerMetaById.get(providerId);
     if (!meta) {
-      meta = buildProviderMeta(providerId, undefined);
+      meta = buildProviderMeta(providerId, undefined).meta;
       providerMetaById.set(providerId, meta);
     }
     return meta;
@@ -668,18 +675,20 @@ export function mapMotisRentalSnapshot(
 
   const providers: SharedMobilityProvider[] = [];
   const includedProviderNativeIds = new Set<string>();
-  for (const provider of rawProviders) {
+  for (let i = 0; i < rawProviders.length; i++) {
+    const provider = rawProviders[i];
+    const prepared = preparedProviderRows[i];
+    if (!provider || !prepared) continue;
     if (filters && !provider.formFactors.some((factor) => filters.has(mapFormFactor(factor)))) {
       continue;
     }
-    const meta = getProviderMeta(provider.id);
     providers.push(
       mapProvider(
         provider,
         origin,
-        meta,
+        prepared.meta,
         getGroupMeta(provider.groupId),
-        mappedTypesByProvider.get(provider.id) ?? [],
+        prepared.mappedTypes,
         getContributors,
       ),
     );

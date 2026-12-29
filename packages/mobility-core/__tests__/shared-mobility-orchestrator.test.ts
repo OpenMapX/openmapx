@@ -528,4 +528,37 @@ describe("orchestrator cloning isolation and contributor memoization", () => {
     });
     expect(secondSt.contributors).toEqual([{ sourceId: "motis-a", name: "Source motis-a" }]);
   });
+
+  it("preserves repeated references and handles cyclic graphs safely during inventory cloning", () => {
+    const sharedAccessories = ["basket", "lock"];
+    const cyclicExtra: Record<string, unknown> = { label: "cycle" };
+    cyclicExtra.self = cyclicExtra;
+
+    const motisStation = station({
+      id: "st-cycle",
+      nativeId: "st-cycle",
+      vehicleTypeDetails: [
+        { id: "vt-1", name: "Bike 1", available: 1, accessories: sharedAccessories },
+        { id: "vt-2", name: "Bike 2", available: 2, accessories: sharedAccessories },
+      ],
+    }) as SharedMobilityStation & { extra?: Record<string, unknown> };
+    motisStation.extra = cyclicExtra;
+
+    const merged = mergeMotisFirstInventory({ stations: [motisStation], vehicles: [] }, []);
+    const cloned = merged.stations[0] as
+      | (SharedMobilityStation & { extra?: Record<string, unknown> })
+      | undefined;
+    expect(cloned).toBeDefined();
+    if (!cloned) return;
+
+    // Repeated references stay aliased inside the clone while detached from the input.
+    const clonedAcc0 = cloned.vehicleTypeDetails?.[0]?.accessories;
+    const clonedAcc1 = cloned.vehicleTypeDetails?.[1]?.accessories;
+    expect(clonedAcc0).toBe(clonedAcc1);
+    expect(clonedAcc0).not.toBe(sharedAccessories);
+
+    // Cyclic reference is preserved without stack overflow and detached from the input.
+    expect(cloned.extra).not.toBe(cyclicExtra);
+    expect(cloned.extra?.self).toBe(cloned.extra);
+  });
 });

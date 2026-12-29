@@ -318,40 +318,66 @@ async function fetchSystemData(
   const defaultFormFactorIsTarget = targetFormFactors.has(defaultFormFactor);
 
   interface PreparedVehicleType {
+    readonly vt: NonNullable<ReturnType<typeof vehicleTypes.get>>;
     readonly formFactor: VehicleFormFactor;
     readonly isTarget: boolean;
-    readonly typeNameOrUndefined: string | undefined;
-    readonly propulsion: SharedMobilityVehicle["propulsion"];
-    readonly detailBase: Omit<VehicleTypeDetail, "available">;
-    readonly defaultPricingPlanId?: string;
-    readonly pricingPlanIds?: readonly string[];
+    typeNameOrUndefined?: string | null;
+    propulsion?: SharedMobilityVehicle["propulsion"];
+    detailBase?: Omit<VehicleTypeDetail, "available">;
   }
 
   const preparedVehicleTypes = new Map<string, PreparedVehicleType>();
-  for (const [vtId, vt] of vehicleTypes) {
+  const getPreparedVehicleType = (vtId: string): PreparedVehicleType | undefined => {
+    let prepared = preparedVehicleTypes.get(vtId);
+    if (prepared !== undefined) return prepared;
+    const vt = vehicleTypes.get(vtId);
+    if (!vt) return undefined;
     const formFactor = normalizeFormFactor(vt.formFactor);
-    const typeName = vehicleTypeName(vt, formFactor);
-    preparedVehicleTypes.set(vtId, {
+    prepared = {
+      vt,
       formFactor,
       isTarget: targetFormFactors.has(formFactor),
-      typeNameOrUndefined: typeName || undefined,
-      propulsion: normalizeGbfsPropulsion(vt.propulsionType) as SharedMobilityVehicle["propulsion"],
-      detailBase: {
-        id: vt.vehicleTypeId,
-        name: typeName,
-        formFactor,
-        make: vt.make,
-        model: vt.model,
-        propulsion: vt.propulsionType,
-        accessories: vt.vehicleAccessories,
-        co2PerKm: vt.co2PerKm,
-        riderCapacity: vt.riderCapacity,
-        returnConstraint: normalizeRentalReturnConstraint(vt.returnConstraint),
-      },
-      defaultPricingPlanId: vt.defaultPricingPlanId,
-      pricingPlanIds: vt.pricingPlanIds,
-    });
-  }
+    };
+    preparedVehicleTypes.set(vtId, prepared);
+    return prepared;
+  };
+  const getVehicleTypeDetailBase = (
+    prepared: PreparedVehicleType,
+  ): Omit<VehicleTypeDetail, "available"> => {
+    if (prepared.detailBase !== undefined) return prepared.detailBase;
+    const { vt, formFactor } = prepared;
+    const typeName = vehicleTypeName(vt, formFactor);
+    prepared.typeNameOrUndefined = typeName || null;
+    prepared.detailBase = {
+      id: vt.vehicleTypeId,
+      name: typeName,
+      formFactor,
+      make: vt.make,
+      model: vt.model,
+      propulsion: vt.propulsionType,
+      accessories: vt.vehicleAccessories,
+      co2PerKm: vt.co2PerKm,
+      riderCapacity: vt.riderCapacity,
+      returnConstraint: normalizeRentalReturnConstraint(vt.returnConstraint),
+    };
+    return prepared.detailBase;
+  };
+  const getVehicleTypeName = (prepared: PreparedVehicleType): string | undefined => {
+    if (prepared.typeNameOrUndefined === undefined) {
+      prepared.typeNameOrUndefined = vehicleTypeName(prepared.vt, prepared.formFactor) || null;
+    }
+    return prepared.typeNameOrUndefined ?? undefined;
+  };
+  const getVehicleTypePropulsion = (
+    prepared: PreparedVehicleType,
+  ): SharedMobilityVehicle["propulsion"] => {
+    if (prepared.propulsion === undefined) {
+      prepared.propulsion = normalizeGbfsPropulsion(
+        prepared.vt.propulsionType,
+      ) as SharedMobilityVehicle["propulsion"];
+    }
+    return prepared.propulsion;
+  };
 
   const preparedPricingPlans = new Map<string, PricingDetail>();
   for (const [planId, plan] of pricingPlans) {
@@ -386,7 +412,7 @@ async function fetchSystemData(
     const infoVta = stInfo.vehicleTypesAvailable;
     if (statusVta) {
       for (const vta of statusVta) {
-        const prepared = preparedVehicleTypes.get(vta.vehicleTypeId);
+        const prepared = getPreparedVehicleType(vta.vehicleTypeId);
         const ff = prepared ? prepared.formFactor : defaultFormFactor;
         if (!stationVehicleTypes.includes(ff)) stationVehicleTypes.push(ff);
         if (prepared ? prepared.isTarget : defaultFormFactorIsTarget) {
@@ -397,7 +423,7 @@ async function fetchSystemData(
       }
     } else if (infoVta) {
       for (const vtId of infoVta) {
-        const prepared = preparedVehicleTypes.get(vtId);
+        const prepared = getPreparedVehicleType(vtId);
         const ff = prepared ? prepared.formFactor : defaultFormFactor;
         if (!stationVehicleTypes.includes(ff)) stationVehicleTypes.push(ff);
         if (prepared ? prepared.isTarget : defaultFormFactorIsTarget) {
@@ -429,36 +455,36 @@ async function fetchSystemData(
           if (seen !== undefined) available = seen;
           else firstCountByVtId.set(vta.vehicleTypeId, available);
         }
-        const prepared = preparedVehicleTypes.get(vta.vehicleTypeId);
+        const prepared = getPreparedVehicleType(vta.vehicleTypeId);
         if (!prepared?.isTarget) continue;
         vtDetails.push({
-          ...prepared.detailBase,
+          ...getVehicleTypeDetailBase(prepared),
           available,
         });
-        if (prepared.defaultPricingPlanId) {
-          pricingPlanIds.add(prepared.defaultPricingPlanId);
-          defaultPricingPlanIds.add(prepared.defaultPricingPlanId);
+        if (prepared.vt.defaultPricingPlanId) {
+          pricingPlanIds.add(prepared.vt.defaultPricingPlanId);
+          defaultPricingPlanIds.add(prepared.vt.defaultPricingPlanId);
         }
-        if (prepared.pricingPlanIds) {
-          for (const pid of prepared.pricingPlanIds) {
+        if (prepared.vt.pricingPlanIds) {
+          for (const pid of prepared.vt.pricingPlanIds) {
             pricingPlanIds.add(pid);
           }
         }
       }
     } else if (infoVta) {
       for (const vtId of infoVta) {
-        const prepared = preparedVehicleTypes.get(vtId);
+        const prepared = getPreparedVehicleType(vtId);
         if (!prepared?.isTarget) continue;
         vtDetails.push({
-          ...prepared.detailBase,
+          ...getVehicleTypeDetailBase(prepared),
           available: undefined,
         });
-        if (prepared.defaultPricingPlanId) {
-          pricingPlanIds.add(prepared.defaultPricingPlanId);
-          defaultPricingPlanIds.add(prepared.defaultPricingPlanId);
+        if (prepared.vt.defaultPricingPlanId) {
+          pricingPlanIds.add(prepared.vt.defaultPricingPlanId);
+          defaultPricingPlanIds.add(prepared.vt.defaultPricingPlanId);
         }
-        if (prepared.pricingPlanIds) {
-          for (const pid of prepared.pricingPlanIds) {
+        if (prepared.vt.pricingPlanIds) {
+          for (const pid of prepared.vt.pricingPlanIds) {
             pricingPlanIds.add(pid);
           }
         }
@@ -511,15 +537,15 @@ async function fetchSystemData(
     if (!v.lat || !v.lon) continue;
     if (v.stationId) continue; // Skip vehicles at stations (already counted)
 
-    const prepared = v.vehicleTypeId ? preparedVehicleTypes.get(v.vehicleTypeId) : undefined;
+    const prepared = v.vehicleTypeId ? getPreparedVehicleType(v.vehicleTypeId) : undefined;
     const formFactor = prepared ? prepared.formFactor : defaultFormFactor;
 
     vehicles.push({
       id: `${source}/${v.bikeId}`,
       coordinates: [v.lon, v.lat] as LngLat,
-      typeName: prepared ? prepared.typeNameOrUndefined : undefined,
+      typeName: prepared ? getVehicleTypeName(prepared) : undefined,
       formFactor,
-      propulsion: prepared ? prepared.propulsion : undefined,
+      propulsion: prepared ? getVehicleTypePropulsion(prepared) : undefined,
       batteryLevel:
         v.currentFuelPercent != null ? Math.round(v.currentFuelPercent * 100) : undefined,
       rangeMeters: v.currentRangeMeters,

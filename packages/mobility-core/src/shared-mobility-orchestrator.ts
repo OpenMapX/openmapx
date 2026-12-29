@@ -15,23 +15,28 @@ import type {
  * preserve full deep-mutation isolation without structuredClone overhead.
  * Falls back to structuredClone for exotic non-plain object prototypes.
  */
-function cloneValue<T>(value: T): T {
+function cloneValue<T>(value: T, seen?: WeakMap<object, unknown>): T {
   if (value === null || typeof value !== "object") return value;
+  const memo = seen ?? new WeakMap<object, unknown>();
+  const existing = memo.get(value);
+  if (existing !== undefined) return existing as T;
   if (Array.isArray(value)) {
     const len = value.length;
     const out = new Array(len);
+    memo.set(value, out);
     for (let i = 0; i < len; i++) {
-      out[i] = cloneValue(value[i]);
+      out[i] = cloneValue(value[i], memo);
     }
     return out as unknown as T;
   }
   const proto = Object.getPrototypeOf(value);
   if (proto === Object.prototype || proto === null) {
     const out: Record<string, unknown> = proto === null ? Object.create(null) : {};
+    memo.set(value, out);
     const record = value as Record<string, unknown>;
     for (const key in record) {
       if (!Object.hasOwn(record, key)) continue;
-      const cloned = cloneValue(record[key]);
+      const cloned = cloneValue(record[key], memo);
       if (key === "__proto__") {
         Object.defineProperty(out, key, {
           value: cloned,
@@ -46,9 +51,13 @@ function cloneValue<T>(value: T): T {
     return out as T;
   }
   if (value instanceof Date) {
-    return new Date(value.getTime()) as unknown as T;
+    const copy = new Date(value.getTime());
+    memo.set(value, copy);
+    return copy as unknown as T;
   }
-  return structuredClone(value);
+  const copy = structuredClone(value);
+  memo.set(value, copy);
+  return copy;
 }
 
 export interface SharedMobilityInventory {

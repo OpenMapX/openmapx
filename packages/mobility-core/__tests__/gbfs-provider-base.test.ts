@@ -729,4 +729,81 @@ describe("GBFS system mapping contributor hoisting and parity", () => {
       { sourceId: "gbfs", name: "GBFS", attributionText: "GBFS feed" },
     ]);
   });
+
+  it("ignores malformed unused vehicle types when preparing matching bicycle stations", async () => {
+    const bbox = { south: 50.0, west: 10.0, north: 51.0, east: 11.0 };
+    const entry = {
+      countryCode: "DE",
+      name: "Mixed Fleet",
+      location: "Example",
+      systemId: "mixed-fleet",
+      url: "https://mixed.example",
+      autoDiscoveryUrl: "https://mixed.example/gbfs.json",
+    };
+
+    vi.mocked(catalog.loadCatalog).mockResolvedValue([entry]);
+    vi.spyOn(catalog, "probeSystem").mockResolvedValue({
+      bbox,
+      vehicleTypes: new Set(["bicycle", "car"]),
+      systemData: {
+        systemInfo: { systemId: "mixed-fleet", name: "Mixed Fleet", timezone: "Europe/Berlin" },
+        stations: [
+          { stationId: "bike-st", name: "Bike Station", lat: 50.5, lon: 10.5, capacity: 10 },
+        ],
+        stationStatuses: new Map([
+          [
+            "bike-st",
+            {
+              stationId: "bike-st",
+              isInstalled: true,
+              isRenting: true,
+              isReturning: true,
+              numBikesAvailable: 4,
+              numDocksAvailable: 6,
+              vehicleTypesAvailable: [{ vehicleTypeId: "bike-1", count: 4 }],
+            },
+          ],
+        ]),
+        vehicles: [],
+        vehicleTypes: new Map([
+          [
+            "bike-1",
+            {
+              vehicleTypeId: "bike-1",
+              formFactor: "bicycle",
+              propulsionType: "human",
+              name: "City Bike",
+              returnConstraint: "any_station",
+            },
+          ],
+          [
+            "malformed-car",
+            {
+              vehicleTypeId: "malformed-car",
+              formFactor: "car",
+              propulsionType: "electric",
+              name: "Broken Car",
+              returnConstraint: 123 as unknown as string,
+            },
+          ],
+        ]),
+        pricingPlans: new Map(),
+      },
+    });
+
+    const result = await fetchGbfsData(bbox, new Set(["bicycle"]), dependencies());
+
+    expect(result.stations).toHaveLength(1);
+    expect(result.stations[0]).toMatchObject({
+      id: "gbfs/mixed-fleet/bike-st",
+      availableVehicles: 4,
+      vehicleTypeDetails: [
+        expect.objectContaining({
+          id: "bike-1",
+          name: "City Bike",
+          returnConstraint: "any_station",
+        }),
+      ],
+    });
+  });
 });

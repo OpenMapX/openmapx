@@ -135,21 +135,17 @@ async function loadCatalog(
       ENTUR_CATALOG_CACHE_KEY,
       TTL.sharedMobility.catalog,
       async () => {
-        try {
-          const manifest = await transport.fetchJson<GbfsV30Manifest>(ENTUR_GBFS_MANIFEST_URL, {
-            headers: {
-              "User-Agent": transport.userAgent,
-              "ET-Client-Name": ENTUR_CLIENT_NAME,
-            },
-            timeoutMs: 15_000,
-            maxBytes: 8 * 1024 * 1024,
-          });
-          return parseEnturManifest(manifest);
-        } catch {
-          return [];
-        }
+        const manifest = await transport.fetchJson<GbfsV30Manifest>(ENTUR_GBFS_MANIFEST_URL, {
+          headers: {
+            "User-Agent": transport.userAgent,
+            "ET-Client-Name": ENTUR_CLIENT_NAME,
+          },
+          timeoutMs: 15_000,
+          maxBytes: 8 * 1024 * 1024,
+        });
+        return parseEnturManifest(manifest);
       },
-    ),
+    ).catch((): GbfsCatalogEntry[] => []),
   ]);
 
   const entries = dedupeCatalogEntries([
