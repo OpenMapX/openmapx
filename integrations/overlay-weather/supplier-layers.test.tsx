@@ -275,6 +275,8 @@ it.each(["reopen", "refresh"])(
       expect(radar).toHaveBeenCalledTimes(2);
       expect(useWeatherStore.getState().radarUnavailable).toBe(true);
       expect(fake.map.getLayer("weather-radar-layer-0")).toBeUndefined();
+      await act(async () => vi.advanceTimersByTimeAsync(299_999));
+      expect(radar).toHaveBeenCalledTimes(2);
     } finally {
       view.unmount();
     }
@@ -282,7 +284,7 @@ it.each(["reopen", "refresh"])(
 );
 
 it.each(["upstream", "offline"])(
-  "retires playing radar frames after an %s failure and recovers on refresh",
+  "retires playing radar frames after an %s failure and retries early until recovery",
   async (failure) => {
     const store = useWeatherStore.getState();
     useWeatherStore.setState({
@@ -299,7 +301,8 @@ it.each(["upstream", "offline"])(
         if (failure === "offline") throw new TypeError("offline");
         return new Response(null, { status: 502 });
       })
-      .mockResolvedValueOnce(Response.json({ host, past: [{ time: 3, path: "/3" }], nowcast: [] }));
+      .mockResolvedValueOnce(Response.json({ host, past: [{ time: 3, path: "/3" }], nowcast: [] }))
+      .mockImplementation(() => new Promise(() => {}));
     vi.stubGlobal("fetch", (url: string) =>
       url.endsWith("/radar/meta") ? radar() : new Promise(() => {}),
     );
@@ -315,12 +318,19 @@ it.each(["upstream", "offline"])(
       });
       expect(fake.map.getLayer("weather-radar-layer-0")).toBeUndefined();
       expect(fake.map.getSource("weather-radar-1")).toBeUndefined();
-      await act(async () => vi.advanceTimersByTimeAsync(300_000));
+      await act(async () => vi.advanceTimersByTimeAsync(59_999));
+      expect(radar).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(radar).toHaveBeenCalledTimes(2);
       expect(useWeatherStore.getState()).toMatchObject({
         radarUnavailable: false,
         radarPastFrames: [{ time: 3, path: "/3" }],
       });
       expect(fake.map.getLayer("weather-radar-layer-0")).toBeDefined();
+      await act(async () => vi.advanceTimersByTimeAsync(299_999));
+      expect(radar).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(radar).toHaveBeenCalledTimes(3);
     } finally {
       view.unmount();
       useWeatherStore.setState({ radarPlaying: false });
