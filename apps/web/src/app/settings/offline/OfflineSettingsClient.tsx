@@ -150,26 +150,32 @@ export function OfflineSettingsClient() {
     null,
   );
   const refreshGeneration = useRef(0);
-  const refresh = useCallback(() => {
+  const reload = useCallback(() => {
     const generation = ++refreshGeneration.current;
-    void createOfflinePackageStorage()
+    return createOfflinePackageStorage()
       .list()
       .then(
         (items) => {
-          if (generation !== refreshGeneration.current) return;
+          if (generation !== refreshGeneration.current) return undefined;
           setListError(null);
           setRecords(items);
+          return items;
         },
         (error: unknown) => {
-          if (generation !== refreshGeneration.current) return;
+          if (generation !== refreshGeneration.current) return undefined;
           setListError(
             error instanceof Error && "code" in error && error.code === "archive-limit"
               ? "offlineArchiveLimit"
               : "offlineListFailed",
           );
+          return undefined;
         },
       );
   }, []);
+
+  const refresh = useCallback(() => {
+    void reload();
+  }, [reload]);
 
   useEffect(() => {
     refresh();
@@ -204,9 +210,16 @@ export function OfflineSettingsClient() {
     const storage = createOfflinePackageStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
       await deleteStoredNames(record.id);
-      if (record.status === "unsupported" && record.unavailable)
-        await storage.delete(record.id, record.unavailable);
-      else await storage.delete(record.id);
+      let remaining: OfflinePackageEntry[] | undefined;
+      try {
+        if (record.status === "unsupported" && record.unavailable)
+          await storage.delete(record.id, record.unavailable);
+        else await storage.delete(record.id);
+      } catch (error) {
+        // A native delete can finish even if its reply times out.
+        remaining = await reload();
+        if (!remaining || remaining.some((area) => area.id === record.id)) throw error;
+      }
 
       // The archive is gone even if listing the remaining areas or clearing fonts fails.
       getDefaultOfflinePackageResolver()?.exclude(record.id);
@@ -214,7 +227,7 @@ export function OfflineSettingsClient() {
       notifyOfflinePackageChanged(record.id);
       if (record.status !== "unsupported") {
         try {
-          const remaining = await storage.list();
+          remaining ??= await storage.list();
           if (remaining.every((r) => r.status !== "unsupported"))
             await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
         } catch {
@@ -378,10 +391,14 @@ function PackageList({
 }) {
   const t = useTranslations("settings");
   const locale = useLocale();
-  const [deleteFailed, setDeleteFailed] = useState(false);
-  const [removing, setRemoving] = useState<OfflinePackageEntry | null>(null);
+  const [removal, setRemoval] = useState<{
+    record: OfflinePackageEntry;
+    status: "confirm" | "busy" | "failed";
+  } | null>(null);
+  const removing = removal?.record;
+  const deleting = removal?.status === "busy";
   const [viewing, setViewing] = useState<OfflinePackageRecord | null>(null);
-  if (records.length === 0)
+  if (records.length === 0 && !deleting)
     return (
       <Paper variant="outlined" sx={{ p: 3, textAlign: "center", borderRadius: RADIUS.card }}>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -402,10 +419,8 @@ function PackageList({
                 <IconButton
                   edge="end"
                   aria-label={t("remove")}
-                  onClick={() => {
-                    setDeleteFailed(false);
-                    setRemoving(record);
-                  }}
+                  disabled={deleting}
+                  onClick={() => setRemoval({ record, status: "confirm" })}
                   size="small"
                 >
                   <DeleteOutlineIcon />
@@ -486,10 +501,12 @@ function PackageList({
           <Button onClick={() => setViewing(null)}>{t("close")}</Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={Boolean(removing)} onClose={() => setRemoving(null)}>
+      <Dialog open={Boolean(removing)} busy={deleting} onClose={() => setRemoval(null)}>
         <DialogTitle>{t("removeArea")}</DialogTitle>
         <DialogContent>
-          {deleteFailed && <Alert severity="error">{t("offlineDeleteFailed")}</Alert>}
+          {removal?.status === "failed" && (
+            <Alert severity="error">{t("offlineDeleteFailed")}</Alert>
+          )}
           <Typography variant="body2">
             {removing?.status === "unsupported"
               ? removing.unavailable
@@ -505,16 +522,23 @@ function PackageList({
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRemoving(null)}>{t("cancel")}</Button>
+          <Button disabled={deleting} onClick={() => setRemoval(null)}>
+            {t("cancel")}
+          </Button>
           <Button
             color="error"
+            disabled={deleting}
             onClick={async () => {
-              if (!removing) return;
+              if (!removing || deleting) return;
+              const pending = { record: removing, status: "busy" } as const;
+              setRemoval(pending);
               try {
                 await onDelete(removing);
-                setRemoving(null);
+                setRemoval((current) => (current === pending ? null : current));
               } catch {
-                setDeleteFailed(true);
+                setRemoval((current) =>
+                  current === pending ? { record: removing, status: "failed" } : current,
+                );
               }
             }}
           >
