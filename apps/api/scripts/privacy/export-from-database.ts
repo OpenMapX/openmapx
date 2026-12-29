@@ -2,7 +2,7 @@
  * Export one subject's data from a restored scratch database into a ZIP file.
  *
  * This is the manual backup step of the restore runbook in
- * docs/docs/administration/backup-and-restore.md. It runs the same streaming
+ * docs/docs/administration/data-subject-requests.md. It runs the same streaming
  * export as the self-service download against the scratch database only, and
  * writes the archive to --out. The managed
  * Dawarich timeline is left out, and any source the scratch database cannot

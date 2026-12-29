@@ -12,4 +12,4 @@ All pre-beta installations need the new database baseline. Anonymous public read
 
 ## Required action
 
-Install with an empty database and new storage. Do not reuse a pre-beta database or restore a backup from an earlier baseline. For authenticated endpoints, [configure proxy authentication](../docs/docs/administration/community-extensions.md#authenticate-a-remote-endpoint). Keep the vault key with the backup. Keep each backup with its matching release.
+Install with an empty database and new storage. Do not reuse a pre-beta database or restore a backup from an earlier baseline. For authenticated endpoints, [configure proxy authentication](../docs/docs/guides/openconditions.md#authenticate-a-remote-endpoint). Keep the vault key with the backup. Keep each backup with its matching release.

@@ -52,6 +52,7 @@ const sidebars: SidebarsConfig = {
         'features/overture-places',
         'guides/dawarich',
         'administration/community-extensions',
+        'guides/openconditions',
       ],
     },
     {
@@ -62,6 +63,7 @@ const sidebars: SidebarsConfig = {
         'administration/monitoring',
         'install/managing-services',
         'administration/backup-and-restore',
+        'administration/rebuild-instance',
         'install/upgrading',
         'administration/safe-mode',
         'administration/users-and-access',

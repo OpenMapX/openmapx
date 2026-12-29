@@ -36,6 +36,7 @@ import {
 } from "./services/data-use-policy";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
 import * as vault from "./services/remote-binding-credentials";
+import { remoteBindingsSchema } from "./services/remote-service-binding";
 import { authenticatedRemote, remoteFailure } from "./services/remote-sessions";
 import { getSecret } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
@@ -55,16 +56,18 @@ const managed = "http://openconditions-ingest:3001";
 const remote = "https://conditions.example.org:8443/v1";
 const token = "synthetic-local-secret";
 
-function declaration() {
-  const guide = readFileSync(
-    join(repo, "docs/docs/administration/community-extensions.md"),
-    "utf8",
-  );
-  const block = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)].find(
+function declaration(access: "anonymous" | "proxy" = "anonymous") {
+  const guide = readFileSync(join(repo, "docs/docs/guides/openconditions.md"), "utf8");
+  const examples = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)];
+  const block = examples.find(
     (match) => match[1]?.includes('"remoteEndpoint"') && match[1].includes('"extensionId"'),
   );
   if (!block?.[1]) throw new Error("Missing documented binding");
-  return JSON.parse(block[1]);
+  const bindings = JSON.parse(block[1]);
+  if (access === "anonymous") return bindings;
+  const proxy = examples.find((match) => match[1]?.includes('"proxy-bearer"'));
+  if (!proxy?.[1]) throw new Error("Missing documented proxy settings");
+  return [{ ...bindings[0], ...JSON.parse(proxy[1]) }];
 }
 
 // jsonb stores short object keys before long ones. Exercise that round trip
@@ -169,6 +172,23 @@ function makeNetwork() {
   return { requests, fetch, paths: () => requests.map((r) => r.url.pathname) };
 }
 
+it.each(["anonymous", "proxy"] as const)(
+  "documents a valid %s declaration for the pinned extension",
+  (access) => {
+    const pin = JSON.parse(readFileSync(join(repo, "scripts/ci/extension-acceptance.json"), "utf8"))
+      .extensions[id];
+    const bindings = remoteBindingsSchema.parse(declaration(access));
+    expect(bindings).toEqual([
+      expect.objectContaining({
+        extensionId: id,
+        integrationId: id,
+        version: pin.version,
+        schemaVersion: access === "proxy" ? 2 : 1,
+      }),
+    ]);
+  },
+);
+
 describe.skipIf(!fixture)("pinned installed service through the host", () => {
   let root: string;
   let network: ReturnType<typeof makeNetwork>;
@@ -247,16 +267,7 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     rmSync(root, { recursive: true, force: true });
   });
   it("keeps a private proxy separate from local operator access through rotation", async () => {
-    const [spec] = declaration();
-    settings.values["dataUse.remoteBindings"] = [
-      {
-        ...spec,
-        schemaVersion: 2,
-        auth: "proxy-bearer",
-        network: "private",
-        privateAddresses: ["10.2.3.4"],
-      },
-    ];
+    settings.values["dataUse.remoteBindings"] = declaration("proxy");
     let key = "";
     vi.spyOn(vault, "credentialStates").mockImplementation(async (bindings) => {
       for (const binding of bindings) key = binding.bindingKey;

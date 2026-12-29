@@ -26,7 +26,7 @@ OpenMapX is a self-hosted map for finding places, getting directions and plannin
   <dt>Choose providers</dt>
   <dd>
 
-[Search](../guides/geocoders.md) [Routing](../guides/routing-engines.md) [Transit](../guides/transit-engines.md) [Map tiles](../guides/map-tiles.md) [All integrations](../guides/integration-directory.mdx)
+[Configure providers](../administration/integrations-administration.md) [Search](../guides/geocoders.md) [Routing](../guides/routing-engines.md) [Transit](../guides/transit-engines.md) [Map tiles](../guides/map-tiles.md) [Built-in integrations](../guides/integration-directory.mdx) [Install extensions](../administration/community-extensions.md)
 
   </dd>
   <dt>Run an instance</dt>
