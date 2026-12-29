@@ -5,7 +5,7 @@ import type { IntegrationContext, ProviderCallContext } from "@openmapx/integrat
 import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { OPENAQ_METADATA_TTL, OPENAQ_SERIES_TTL } from "./cache-policy.js";
-import type { OpenAQClient } from "./openaq-client.js";
+import { type OpenAQClient, OpenAQClientError } from "./openaq-client.js";
 import { buildOpenAQEvidence, createOpenAQProvider } from "./provider.js";
 import {
   type OpenAQHour,
@@ -351,6 +351,187 @@ describe("OpenAQ provider normalization", () => {
     );
     expect(result).toHaveLength(1);
     expect(result?.[0]?.spatial.id).toBe("openaq-location-3001");
+  });
+
+  it("completes higher-ranked station acquisition before lower-ranked stations spend quota", async () => {
+    const first = structuredClone(location);
+    first.id = 4000;
+    first.distance = 200;
+    const second = structuredClone(location);
+    second.id = 4001;
+    second.distance = 600;
+
+    // Only 2 requests remain after discovery + license catalog: station 1 must finish
+    // both getLatest and getSensorHours before station 2 can consume quota.
+    let remainingQuota = 2;
+    const consumeQuota = (label: string) => {
+      if (remainingQuota <= 0) {
+        throw new OpenAQClientError("quota_exhausted", `quota exhausted at ${label}`);
+      }
+      remainingQuota -= 1;
+    };
+
+    const callOrder: string[] = [];
+    const client = {
+      listLocations: vi.fn(async () => ({ items: [first, second], truncated: false, pages: 1 })),
+      listLicenses: vi.fn(async () => ({ items: [us], truncated: false, pages: 1 })),
+      getLatest: vi.fn(async (id: number) => {
+        callOrder.push(`latest:${id}`);
+        consumeQuota(`latest:${id}`);
+        await new Promise((resolve) => setTimeout(resolve, id === 4000 ? 30 : 5));
+        return {
+          items: [
+            {
+              sensorsId: 3920,
+              locationsId: id,
+              value: 9.75,
+              datetime: { utc: "2026-08-30T11:00:00Z", local: "2026-08-30T05:00:00-06:00" },
+              coordinates: location.coordinates,
+            },
+          ],
+          truncated: false,
+          pages: 1,
+        };
+      }),
+      getSensorHours: vi.fn(async (sensorId: number) => {
+        callOrder.push(`hours:${sensorId}`);
+        consumeQuota(`hours:${sensorId}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return { items: hours, truncated: false, pages: 1 };
+      }),
+    } as unknown as OpenAQClient;
+    const provider = createOpenAQProvider(createMockIntegrationContext(), client);
+    const result = await provider.getCurrent?.(
+      {
+        latitude: 35.13,
+        longitude: -106.58,
+        evaluatedAt: "2026-08-30T12:00:00Z",
+        countryCode: "US",
+      },
+      call,
+    );
+    expect(callOrder).toEqual(["latest:4000", "hours:3920", "latest:4001"]);
+    expect(result?.map((item) => item.spatial.id)).toEqual(["openaq-location-4000"]);
+  });
+
+  it("rethrows unexpected evidence processing errors instead of swallowing them when another station succeeds", async () => {
+    const broken = structuredClone(location);
+    broken.id = 4100;
+    broken.distance = 200;
+    Object.defineProperty(broken, "owner", {
+      enumerable: true,
+      configurable: true,
+      get() {
+        throw new Error("unexpected evidence processing bug");
+      },
+    });
+    const healthy = structuredClone(location);
+    healthy.id = 4101;
+    healthy.distance = 600;
+
+    const client = {
+      listLocations: vi.fn(async () => ({ items: [broken, healthy], truncated: false, pages: 1 })),
+      listLicenses: vi.fn(async () => ({ items: [us], truncated: false, pages: 1 })),
+      getLatest: vi.fn(async (id: number) => ({
+        items: [
+          {
+            sensorsId: 3920,
+            locationsId: id,
+            value: 9.75,
+            datetime: { utc: "2026-08-30T11:00:00Z", local: "2026-08-30T05:00:00-06:00" },
+            coordinates: location.coordinates,
+          },
+        ],
+        truncated: false,
+        pages: 1,
+      })),
+      getSensorHours: vi.fn(async () => ({ items: hours, truncated: false, pages: 1 })),
+    } as unknown as OpenAQClient;
+    const provider = createOpenAQProvider(createMockIntegrationContext(), client);
+    await expect(
+      provider.getCurrent?.(
+        {
+          latitude: 35.13,
+          longitude: -106.58,
+          evaluatedAt: "2026-08-30T12:00:00Z",
+          countryCode: "US",
+        },
+        call,
+      ),
+    ).rejects.toThrow("unexpected evidence processing bug");
+  });
+
+  it("preserves deterministic failure and quota error priority across ranked locations", async () => {
+    const first = structuredClone(location);
+    first.id = 5001;
+    first.distance = 200;
+    const second = structuredClone(location);
+    second.id = 5002;
+    second.distance = 600;
+    const third = structuredClone(location);
+    third.id = 5003;
+    third.distance = 1000;
+
+    // Even when station 3 rejects fastest with a non-quota error and station 1 rejects slowest
+    // with a quota error, station 2's non-quota error precedes station 3's in ranked order.
+    const client = {
+      listLocations: vi.fn(async () => ({
+        items: [first, second, third],
+        truncated: false,
+        pages: 1,
+      })),
+      listLicenses: vi.fn(async () => ({ items: [us], truncated: false, pages: 1 })),
+      getLatest: vi.fn(async (id: number) => {
+        if (id === 5001) {
+          await new Promise((resolve) => setTimeout(resolve, 35));
+          throw new OpenAQClientError("quota_exhausted", "quota station 1");
+        }
+        if (id === 5002) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error("station 2 failed");
+        }
+        throw new Error("station 3 failed");
+      }),
+      getSensorHours: vi.fn(),
+    } as unknown as OpenAQClient;
+    const provider = createOpenAQProvider(createMockIntegrationContext(), client);
+    await expect(
+      provider.getCurrent?.(
+        {
+          latitude: 35.13,
+          longitude: -106.58,
+          evaluatedAt: "2026-08-30T12:00:00Z",
+          countryCode: "US",
+        },
+        call,
+      ),
+    ).rejects.toThrow("station 2 failed");
+
+    // When all stations fail with quota errors, the earliest ranked station's error wins.
+    const quotaOnlyClient = {
+      listLocations: vi.fn(async () => ({ items: [first, second], truncated: false, pages: 1 })),
+      listLicenses: vi.fn(async () => ({ items: [us], truncated: false, pages: 1 })),
+      getLatest: vi.fn(async (id: number) => {
+        if (id === 5001) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          throw new OpenAQClientError("quota_exhausted", "quota station 1");
+        }
+        throw new OpenAQClientError("quota_exhausted", "quota station 2");
+      }),
+      getSensorHours: vi.fn(),
+    } as unknown as OpenAQClient;
+    const quotaProvider = createOpenAQProvider(createMockIntegrationContext(), quotaOnlyClient);
+    await expect(
+      quotaProvider.getCurrent?.(
+        {
+          latitude: 35.13,
+          longitude: -106.58,
+          evaluatedAt: "2026-08-30T12:00:00Z",
+          countryCode: "US",
+        },
+        call,
+      ),
+    ).rejects.toThrow("quota station 1");
   });
 
   it("returns explicit station demand and quota diagnostics", async () => {

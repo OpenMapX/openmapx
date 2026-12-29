@@ -32,12 +32,7 @@ export function createDataSourceOrchestrator(ctx: HostIntegrationContext) {
 
   async function listWithFilters() {
     const integrations = ctx.getIntegrationsByDomain("data-source");
-    const results: {
-      id: string;
-      name: string;
-      categoryChipLabel: string;
-      filters: unknown;
-    }[] = [];
+    const entries: { id: string; name: string; provider: MobilityDataSourceProvider }[] = [];
 
     for (const integration of integrations) {
       const domainProviders = (integration.providers.get("data-source") ??
@@ -45,21 +40,33 @@ export function createDataSourceOrchestrator(ctx: HostIntegrationContext) {
       const id = integration.manifest.id;
       const name = integration.manifest.frontend?.searchCategory?.label ?? id;
 
-      for (const p of domainProviders) {
-        // An unavailable source would answer every search empty; no chip offers it.
-        // One source that cannot tell must not take the others with it.
-        await p
-          .refreshAvailability?.()
-          .catch((error: unknown) => ctx.log.warn(`${id}: availability unknown`, error));
-        if (p.isAvailable?.() === false) continue;
-        // Read on every list, never from the shared cache: a cached set would
-        // outlive an upgrade that changed the filters.
-        const filters = await p.getFilters();
-        results.push({ ...p.meta, id, name, categoryChipLabel: name, filters });
+      for (const provider of domainProviders) {
+        entries.push({ id, name, provider });
       }
     }
 
-    return results;
+    const settled = await Promise.allSettled(
+      entries.map(async ({ id, name, provider }) => {
+        // An unavailable source would answer every search empty; no chip offers it.
+        // One source that cannot tell must not take the others with it.
+        await provider
+          .refreshAvailability?.()
+          .catch((error: unknown) => ctx.log.warn(`${id}: availability unknown`, error));
+        if (provider.isAvailable?.() === false) return null;
+        // Read on every list, never from the shared cache: a cached set would
+        // outlive an upgrade that changed the filters.
+        const filters = await provider.getFilters();
+        return { ...provider.meta, id, name, categoryChipLabel: name, filters };
+      }),
+    );
+
+    for (const outcome of settled) {
+      if (outcome.status === "rejected") throw outcome.reason;
+    }
+
+    return settled.flatMap((outcome) =>
+      outcome.status === "fulfilled" && outcome.value !== null ? [outcome.value] : [],
+    );
   }
 
   function getSearchTtl(provider: MobilityDataSourceProvider): number {
