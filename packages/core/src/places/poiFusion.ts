@@ -217,7 +217,7 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
   const tagReceiptLists: (readonly Attribution[] | undefined)[] = [];
   for (let i = 0; i < tagKeys.length; i++) {
     const key = tagKeys[i];
-    if (!key) continue;
+    if (key === undefined) continue;
     const isOvertTag =
       (key === "brand" && Boolean(overtBrand)) ||
       (key === "brand:wikidata" && Boolean(overtBrandWikidata));
@@ -231,13 +231,8 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
   return result;
 }
 
-function sameProvenance(a: PlaceProvenance, b: PlaceProvenance): boolean {
-  return (
-    a.sourceId === b.sourceId &&
-    a.dataset === b.dataset &&
-    (a.property ?? "") === (b.property ?? "") &&
-    (a.recordId ?? "") === (b.recordId ?? "")
-  );
+function provenanceKey(value: PlaceProvenance): string {
+  return `${value.sourceId}|${value.dataset}|${value.property ?? ""}|${value.recordId ?? ""}`;
 }
 
 function mergeProvenance(
@@ -257,7 +252,7 @@ function mergeProvenance(
     const b = len1 === 2 ? first?.[1] : len1 === 1 ? second?.[0] : second?.[1];
     if (!a) return b ? [b] : undefined;
     if (!b) return [a];
-    return sameProvenance(a, b) ? [a] : [a, b];
+    return provenanceKey(a) === provenanceKey(b) ? [a] : [a, b];
   }
   const seen = new Set<string>();
   const out: PlaceProvenance[] = [];
@@ -266,7 +261,7 @@ function mergeProvenance(
     for (let i = 0; i < list.length; i++) {
       const value = list[i];
       if (!value) continue;
-      const key = `${value.sourceId}|${value.dataset}|${value.property ?? ""}|${value.recordId ?? ""}`;
+      const key = provenanceKey(value);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(value);

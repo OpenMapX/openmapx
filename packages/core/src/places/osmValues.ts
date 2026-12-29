@@ -48,6 +48,10 @@ const PLACEHOLDERS: ReadonlySet<string> = new Set([
   "yes",
 ]);
 
+function synonymsFor(kind: string): ReadonlyMap<string, string> | undefined {
+  return Object.hasOwn(SYNONYMS, kind) ? SYNONYMS[kind] : undefined;
+}
+
 function normalizeOsmListToken(
   token: string,
   synonyms: ReadonlyMap<string, string> | undefined,
@@ -63,7 +67,7 @@ function normalizeOsmListToken(
  */
 export function osmListValues(kind: string, raw: string | undefined): string[] {
   if (!raw) return [];
-  const synonyms = SYNONYMS[kind];
+  const synonyms = synonymsFor(kind);
   if (!raw.includes(";")) {
     const normalized = normalizeOsmListToken(raw, synonyms);
     return normalized === undefined ? [] : [normalized];
@@ -100,7 +104,7 @@ export function hasMatchingOsmListValue(
   raw: string,
   allowed: ReadonlySet<string>,
 ): boolean {
-  const synonyms = SYNONYMS[kind];
+  const synonyms = synonymsFor(kind);
   if (!raw.includes(";")) {
     const normalized = normalizeOsmListToken(raw, synonyms);
     return normalized !== undefined && allowed.has(normalized);
@@ -119,7 +123,7 @@ export function hasMatchingOsmListValue(
 
 /** Internal fast path: add all normalized tokens from `raw` directly into `target`. */
 export function collectOsmListValues(kind: string, raw: string, target: Set<string>): void {
-  const synonyms = SYNONYMS[kind];
+  const synonyms = synonymsFor(kind);
   if (!raw.includes(";")) {
     const normalized = normalizeOsmListToken(raw, synonyms);
     if (normalized !== undefined) target.add(normalized);

@@ -1334,3 +1334,36 @@ describe("prepared conflation & spatial index parity", () => {
     }
   });
 });
+
+it("uses the same delimited provenance key for two and three entries", () => {
+  const first = { sourceId: "osm", dataset: "OSM", property: "a|b", recordId: "c" };
+  const collision = { ...first, property: "a", recordId: "b|c" };
+  const osm = makePoi("osm:node/1", "Cafe", 52, 13, { provenance: [first] });
+  for (const provenance of [[collision], [collision, first]]) {
+    const other = makePoi("overture:1", "Cafe", 52, 13, { gersId: "1", provenance });
+    const [fused] = fusePoiResults(
+      [osm],
+      [other],
+      DEFAULT_CONFLATION_THRESHOLDS,
+      new Map([["node/1", "1"]]),
+    );
+    expect(fused?.provenance).toEqual([first]);
+  }
+});
+
+it("credits an empty tag key individually and in the tag union", () => {
+  const credit = { sourceId: "osm", name: "OpenStreetMap" };
+  const osm = makePoi("osm:node/1", "Cafe", 52, 13, {
+    contributors: [credit],
+    osmTags: { "": "value" },
+  });
+  const other = makePoi("overture:1", "Cafe", 52, 13, { gersId: "1" });
+  const [fused] = fusePoiResults(
+    [osm],
+    [other],
+    DEFAULT_CONFLATION_THRESHOLDS,
+    new Map([["node/1", "1"]]),
+  );
+  expect(fused?.fieldContributors?.["osmTags."]).toEqual([credit]);
+  expect(fused?.fieldContributors?.osmTags).toEqual([credit]);
+});

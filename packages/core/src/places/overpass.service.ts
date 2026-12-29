@@ -316,7 +316,10 @@ const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
 
 /** What a place without `name` is called when people know it by who runs it. */
 export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
-  const keys = (tags.amenity ? OPERATOR_KEYS[tags.amenity] : undefined) ?? DEFAULT_OPERATOR_KEYS;
+  const keys =
+    (tags.amenity && Object.hasOwn(OPERATOR_KEYS, tags.amenity)
+      ? OPERATOR_KEYS[tags.amenity]
+      : undefined) ?? DEFAULT_OPERATOR_KEYS;
   for (const candidate of keys) {
     const value = tags[candidate];
     if (value) return value;
