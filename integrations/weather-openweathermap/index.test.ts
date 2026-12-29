@@ -94,25 +94,44 @@ beforeEach(() => {
 
 describe("owmIdToWmo condition mapping", () => {
   it.each([
-    [210, 96], // thunderstorm without rain
-    [230, 95], // thunderstorm with drizzle (id >= 230)
-    [300, 51], // light drizzle (id <= 311)
-    [321, 55], // heavier drizzle
+    [200, 95], // thunderstorm with light rain
+    [210, 95], // light thunderstorm
+    [212, 97], // heavy thunderstorm
+    [230, 95], // thunderstorm with drizzle
+    [300, 51], // light drizzle
+    [301, 53], // drizzle
+    [302, 55], // heavy drizzle
+    [311, 53], // drizzle rain
+    [314, 55], // heavy shower rain and drizzle
+    [321, 53], // shower drizzle
     [500, 61], // light rain
     [501, 63], // moderate rain
     [502, 65], // heavy rain
     [503, 65],
+    [504, 65], // extreme rain
     [511, 66], // freezing rain
-    [520, 80], // shower rain
-    [504, 61], // extreme rain falls through to 61
+    [520, 80], // light shower rain
+    [521, 81], // shower rain
+    [522, 82], // heavy shower rain
     [600, 71], // light snow
     [601, 73], // snow
     [602, 75], // heavy snow
-    [611, 85], // sleet
-    [615, 85], // light rain and snow (id >= 611)
-    [603, 71], // unlisted snow id falls through to 71
-    [701, 45], // mist/atmosphere
-    [762, 45], // ash
+    [611, 69], // sleet
+    [612, 83], // light sleet showers
+    [613, 84], // sleet showers
+    [615, 68], // light rain and snow
+    [616, 69], // rain and snow
+    [620, 85], // light snow showers
+    [622, 86], // heavy snow showers
+    [701, 10], // mist
+    [711, 4], // smoke
+    [721, 5], // haze
+    [731, 6], // dust whirls
+    [741, 45], // fog
+    [761, 6], // dust
+    [762, 762], // preserve unsupported ash, squall and tornado codes as unknown
+    [771, 771],
+    [781, 781],
     [800, 0], // clear
     [801, 1], // few clouds
     [802, 2], // scattered clouds
@@ -124,6 +143,18 @@ describe("owmIdToWmo condition mapping", () => {
 });
 
 describe("OpenWeatherMap weather provider", () => {
+  it("preserves severe precipitation across current, hourly and daily reports", async () => {
+    const forecast = forecastResponse();
+    for (const point of forecast.list) point.weather = [{ id: 504 }];
+    mockFetch
+      .mockResolvedValueOnce(mockOk({ ...currentResponse(), weather: [{ id: 504 }] }))
+      .mockImplementation(() => mockOk(forecast));
+    const provider = getProvider();
+    expect((await provider.getCurrentWeather(COORDS)).current.weatherCode).toBe(65);
+    expect((await provider.getHourlyForecast(COORDS, 12)).points[0]?.weatherCode).toBe(65);
+    expect((await provider.getDailyForecast(COORDS, 2)).points[0]?.weatherCode).toBe(65);
+  });
+
   it("omits unpublished OWM measurements in current and forecasts", async () => {
     const data = forecastResponse();
     for (const entry of data.list) {
@@ -176,6 +207,7 @@ describe("OpenWeatherMap weather provider", () => {
 
   it("declines missing required temperatures and conditions instead of inventing clear weather", async () => {
     expect(() => owmIdToWmo(999)).toThrow();
+    expect(() => owmIdToWmo(603)).toThrow();
     const current = currentResponse();
     current.weather = [];
     mockFetch.mockResolvedValueOnce(mockOk(current));
@@ -290,6 +322,53 @@ describe("OpenWeatherMap weather provider", () => {
     expect(hourly.points[2]?.precipitation).toBe(2);
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/forecast?");
   });
+
+  it.each([
+    [520, 502, 0.8, 0.8, 65], // heavy rain beats a light shower despite the lower WMO code
+    [502, 520, 0.8, 0.8, 65],
+    [504, 212, 1, 1, 97], // heavy thunderstorm
+    [800, 701, 0, 0, 10], // mist
+    [800, 781, 0, 0, 781], // keep the unsupported tornado code
+    [800, 741, null, null, 45], // both probabilities missing
+    [500, 212, 0.8, 0.5, 61], // higher probability still wins
+  ] as const)(
+    "chooses the daily condition for OWM %i and %i at probabilities %s and %s",
+    async (first, second, firstPop, secondPop, expected) => {
+      const step = (hour: number, id: number, pop: number | null) => ({
+        dt: 1_741_600_800 + hour * 3600,
+        main: { temp: 8 },
+        weather: [{ id }],
+        pop,
+      });
+      mockFetch.mockResolvedValueOnce(
+        mockOk({ list: [step(0, first, firstPop), step(3, second, secondPop)] }),
+      );
+      const daily = await getProvider().getDailyForecast(COORDS, 1);
+      expect(daily.points[0]?.weatherCode).toBe(expected);
+    },
+  );
+
+  it.each([
+    { codes: [701, 800, 800], pops: [0, 0, 0], expected: 0 },
+    { codes: [800, 800, 804], pops: [0, 0, 0], expected: 0 },
+    { codes: [800, 800, 800, 800, 800, 800, 800, 804], pops: Array(8).fill(0.1), expected: 0 },
+    { codes: [800, 800, 804], pops: [0, 0.1, 0.1], expected: 3 },
+    { codes: [800, 800, 804], pops: [0.1, 0, 0.1], expected: 3 },
+  ])(
+    "uses the prevailing sky for $codes tied at highest probability in $pops",
+    async ({ codes, pops, expected }) => {
+      const list = codes.map((id, i) => ({
+        dt: Date.parse("2025-03-10T00:00:00Z") / 1000 + i * 3 * 3600,
+        main: { temp: 8 },
+        weather: [{ id }],
+        pop: pops[i],
+      }));
+      mockFetch.mockResolvedValueOnce(mockOk({ list }));
+      expect((await getProvider().getDailyForecast(COORDS, 1)).points[0]?.weatherCode).toBe(
+        expected,
+      );
+    },
+  );
 
   it("aggregates daily summaries using the highest-pop dominant code", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(forecastResponse()));

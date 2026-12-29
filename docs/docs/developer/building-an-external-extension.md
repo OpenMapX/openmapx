@@ -124,7 +124,7 @@ Import `WeatherProvider` and the [reading types](https://github.com/OpenMapX/ope
 
 Forecast methods return `{ points, source, contributors }`. Preserve the source receipts on each point. Omit missing optional readings, preserve measured zeros and skip points that lack required values.
 
-Keep the provider's WMO code. The host supplies descriptions and Meteocons icons for `0` to `6`, `45`, `48`, `51`, `53`, `55` to `57`, `61`, `63`, `65` to `69`, `71`, `73`, `75`, `77`, `80` to `86`, `89`, `90`, `95` to `97` and `99`. WMO 4677 codes `4`, `5` and `6` mean smoke, haze and dust. Other numbers show **Unknown** with an overcast icon. Omit `isDay` when the source has no day or night flag. The host uses the Sun's position.
+Keep the provider's WMO code. The host supplies descriptions and Meteocons icons for `0` to `6`, `10`, `45`, `48`, `51`, `53`, `55` to `57`, `61`, `63`, `65` to `69`, `71`, `73`, `75`, `77`, `80` to `86`, `89`, `90`, `95` to `97` and `99`. WMO 4677 codes `4`, `5`, `6` and `10` mean smoke, haze, dust and mist. Keep mist distinct from fog (`45`). Other numbers show **Unknown** with an overcast icon. Omit `isDay` when the source has no day or night flag. The host uses the Sun's position.
 
 ### Choosing the HTTP path
 

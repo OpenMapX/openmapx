@@ -22,32 +22,74 @@ import {
 
 const BASE = "https://api.openweathermap.org/data/2.5";
 
-/** Map OWM weather condition IDs to WMO codes (approximation). */
+// https://openweathermap.org/weather-conditions
+// The ID ranges group phenomena, not their intensity. Thunderstorm IDs do
+// not indicate hail. Keep ash, squalls and tornadoes as unrecognised source
+// codes so the host shows Unknown without discarding the other readings.
+const CONDITION_CODES: Readonly<Record<number, number>> = {
+  200: 95,
+  201: 95,
+  202: 95,
+  210: 95,
+  211: 95,
+  212: 97,
+  221: 95,
+  230: 95,
+  231: 95,
+  232: 95,
+  300: 51,
+  301: 53,
+  302: 55,
+  310: 51,
+  311: 53,
+  312: 55,
+  313: 53,
+  314: 55,
+  321: 53,
+  500: 61,
+  501: 63,
+  502: 65,
+  503: 65,
+  504: 65,
+  511: 66,
+  520: 80,
+  521: 81,
+  522: 82,
+  531: 81,
+  600: 71,
+  601: 73,
+  602: 75,
+  611: 69,
+  612: 83,
+  613: 84,
+  615: 68,
+  616: 69,
+  620: 85,
+  621: 85,
+  622: 86,
+  701: 10,
+  711: 4,
+  721: 5,
+  731: 6,
+  741: 45,
+  751: 6,
+  761: 6,
+  762: 762,
+  771: 771,
+  781: 781,
+  800: 0,
+  801: 1,
+  802: 2,
+  803: 3,
+  804: 3,
+};
+
 export function owmIdToWmo(id: number | null | undefined): number {
   if (id == null) throw new Error("No OpenWeatherMap condition");
-  if (id >= 200 && id < 300) return id >= 230 ? 95 : 96;
-  if (id >= 300 && id < 400) return id <= 311 ? 51 : 55;
-  if (id >= 500 && id < 600) {
-    if (id === 500) return 61;
-    if (id === 501) return 63;
-    if (id === 502 || id === 503) return 65;
-    if (id === 511) return 66;
-    if (id >= 520) return 80;
-    return 61;
-  }
-  if (id >= 600 && id < 700) {
-    if (id === 600) return 71;
-    if (id === 601) return 73;
-    if (id === 602) return 75;
-    if (id >= 611) return 85;
-    return 71;
-  }
-  if (id >= 700 && id < 800) return 45;
-  if (id === 800) return 0;
-  if (id === 801) return 1;
-  if (id === 802) return 2;
-  if (id === 803 || id === 804) return 3;
-  throw new Error("Unknown OpenWeatherMap condition");
+  const code = CONDITION_CODES[id];
+  if (!Number.isInteger(id) || code === undefined)
+    throw new Error("Unknown OpenWeatherMap condition");
+  return code;
 }
 
 // 2.5 Current Weather response
@@ -116,6 +158,54 @@ function forecastCondition(entry: OWM25ForecastEntry): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+// Break probability ties by severity, keeping the first of equally severe steps.
+// WMO numbers group phenomena, so a light shower (80) can rank below heavy rain (65).
+const DAILY_SEVERITY = [
+  [0],
+  [1],
+  [2],
+  [3],
+  [5, 10], // haze and mist
+  [4, 6, 45], // smoke, dust and fog
+  [51],
+  [53],
+  [55],
+  [61, 68, 71, 80, 83, 85], // light precipitation
+  [63, 69, 73, 81, 84], // moderate
+  [65, 75, 82, 86], // heavy
+  [66], // freezing rain
+  [762, 771, 781], // retain unknown ash, squalls and tornadoes over fair weather
+  [95],
+  [97],
+];
+
+function dailyCondition(entries: readonly OWM25ForecastEntry[]): number | undefined {
+  let best: { code: number; probability: number; severity: number; count: number } | undefined;
+  const dryCounts = new Map<number, number>();
+  for (const entry of entries) {
+    const code = forecastCondition(entry);
+    if (code === undefined) return undefined;
+    const probability = entry.pop ?? Number.NEGATIVE_INFINITY;
+    if (best && probability < best.probability) continue;
+    if (best && probability > best.probability) dryCounts.clear();
+    const severity = DAILY_SEVERITY.findIndex((group) => group.includes(code));
+    // Among intervals tied for highest probability, describe the prevailing
+    // sky. Keep hazards and precipitation ahead of sky conditions.
+    const dry = code <= 45;
+    const count = dry ? (dryCounts.get(code) ?? 0) + 1 : Infinity;
+    if (dry) dryCounts.set(code, count);
+    if (
+      !best ||
+      probability > best.probability ||
+      count > best.count ||
+      (count === best.count && severity > best.severity)
+    ) {
+      best = { code, probability, severity, count };
+    }
+  }
+  return best?.code;
 }
 
 /** The key travels as the `appid` query parameter, as OpenWeatherMap requires. */
@@ -258,13 +348,10 @@ export function setup(ctx: IntegrationContext): void {
         timeZone,
       )) {
         if (result.length >= days) break;
+        const weatherCode = dailyCondition(entries);
         if (
-          entries.some(
-            (e) =>
-              e.main.temp == null ||
-              !Number.isFinite(e.main.temp) ||
-              forecastCondition(e) === undefined,
-          )
+          weatherCode === undefined ||
+          entries.some((e) => e.main.temp == null || !Number.isFinite(e.main.temp))
         )
           continue;
         let tMin = Infinity;
@@ -272,8 +359,6 @@ export function setup(ctx: IntegrationContext): void {
         let precipSum = 0;
         let windMax = Number.NEGATIVE_INFINITY;
         let hasWind = true;
-        let dominantCode = entries[0]?.weather[0]?.id;
-        let maxPop = Number.NEGATIVE_INFINITY;
 
         for (const e of entries) {
           if (e.main.temp == null) continue;
@@ -282,16 +367,12 @@ export function setup(ctx: IntegrationContext): void {
           precipSum += forecastPrecipitation(e);
           if (e.wind?.speed == null) hasWind = false;
           else if (e.wind.speed * windMul > windMax) windMax = e.wind.speed * windMul;
-          if (e.pop != null && e.pop > maxPop) {
-            maxPop = e.pop;
-            dominantCode = e.weather[0]?.id;
-          }
         }
 
         result.push({
           date,
           timeZone,
-          weatherCode: owmIdToWmo(dominantCode),
+          weatherCode,
           temperatureMax: tMax,
           temperatureMin: tMin,
           precipitationSum: precipSum,

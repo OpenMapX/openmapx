@@ -54,6 +54,7 @@ describe("WMO 4677 obscuration codes", () => {
     [4, "Smoke", "smoke-fill", "smoke-fill"],
     [5, "Haze", "haze-day-fill", "haze-night-fill"],
     [6, "Dust", "dust-fill", "dust-fill"],
+    [10, "Mist", "mist-fill", "mist-fill"],
   ])("describes code %i as %s", (code, description, dayIcon, nightIcon) => {
     expect(weatherCodeToDescription(code)).toBe(description);
     expect(weatherCodeToIcon(code, true)).toBe(dayIcon);
