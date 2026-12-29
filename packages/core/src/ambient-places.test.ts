@@ -973,4 +973,46 @@ describe("ambient ingestion caching, isolation and differential parity", () => {
     const merged = mergeAmbientPlaces(osmPlaces, otPlaces, links);
     expect(merged.filter((p) => p.sources === "osm,overture")).toHaveLength(links.size);
   });
+
+  it("ignores inherited enumerable properties on Object.prototype when aggregating Overture fieldContributors", () => {
+    const protoKey = "__test_ambient_inherited_field__";
+    let place: AmbientPlace | null = null;
+    Object.defineProperty(Object.prototype, protoKey, {
+      value: [{ sourceId: "polluted", name: "Polluted Source" }],
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    try {
+      place = ambientPlaceFromOverture(overture);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>)[protoKey];
+    }
+    expect(accepted(place).contributors?.map((c) => c.sourceId)).not.toContain("polluted");
+  });
+
+  it("does not cache an Overture catalogue with a non-enumerable mutable publisher", () => {
+    const mutablePublisher = { name: "Initial Publisher" };
+    const receipt: Record<string, unknown> = {
+      sourceId: "overture",
+      name: "Overture Maps",
+    };
+    Object.defineProperty(receipt, "publisher", {
+      value: mutablePublisher,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    });
+    Object.freeze(receipt);
+    const catalogue = Object.freeze([receipt]) as unknown as Attribution[];
+
+    const first = accepted(ambientPlaceFromOverture({ ...overture, sources_catalogue: catalogue }));
+    expect(first.contributors?.[0]?.publisher?.name).toBe("Initial Publisher");
+
+    mutablePublisher.name = "Updated Publisher";
+    const second = accepted(
+      ambientPlaceFromOverture({ ...overture, sources_catalogue: catalogue }),
+    );
+    expect(second.contributors?.[0]?.publisher?.name).toBe("Updated Publisher");
+  });
 });

@@ -66,20 +66,38 @@ const germanCatalogTokenCache = new WeakMap<
   CachedGermanCatalogTokens
 >();
 
+function isOwnDataDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
+  const desc = Object.getOwnPropertyDescriptor(target, key);
+  if (!desc || "get" in desc || "set" in desc) return undefined;
+  return desc;
+}
+
 function isCatalogImmutable(catalog: readonly SemanticCategoryDocument[]): boolean {
-  if (!Object.isFrozen(catalog)) return false;
-  for (const category of catalog) {
-    if (
-      !category ||
-      !Object.isFrozen(category) ||
-      !category.labels ||
-      !Object.isFrozen(category.labels)
-    ) {
+  if (
+    !Array.isArray(catalog) ||
+    Object.getPrototypeOf(catalog) !== Array.prototype ||
+    !Object.isFrozen(catalog)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < catalog.length; i++) {
+    const elemDesc = isOwnDataDescriptor(catalog, i);
+    if (!elemDesc) return false;
+    const category = elemDesc.value as unknown;
+    if (!category || typeof category !== "object" || !Object.isFrozen(category)) {
       return false;
     }
-    const docDesc = Object.getOwnPropertyDescriptor(category, "document");
-    const labelDesc = Object.getOwnPropertyDescriptor(category.labels, "de");
-    if (!docDesc || docDesc.get !== undefined || !labelDesc || labelDesc.get !== undefined) {
+    const docDesc = isOwnDataDescriptor(category, "document");
+    const labelsDesc = isOwnDataDescriptor(category, "labels");
+    if (!docDesc || typeof docDesc.value !== "string" || !labelsDesc) {
+      return false;
+    }
+    const labels = labelsDesc.value as unknown;
+    if (!labels || typeof labels !== "object" || !Object.isFrozen(labels)) {
+      return false;
+    }
+    const deDesc = isOwnDataDescriptor(labels, "de");
+    if (!deDesc || typeof deDesc.value !== "string") {
       return false;
     }
   }

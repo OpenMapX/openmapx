@@ -192,14 +192,16 @@ function isDeeplyFrozenPlain(value: unknown, seen = new Set<object>()): boolean 
   if (value === null || typeof value !== "object") return true;
   if (seen.has(value)) return true;
   if (!Object.isFrozen(value)) return false;
-  if (!Array.isArray(value)) {
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return false;
+  } else {
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return false;
   }
   seen.add(value);
-  for (const key of Object.keys(value)) {
+  for (const key of Reflect.ownKeys(value)) {
     const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (!desc || desc.get !== undefined || desc.set !== undefined) return false;
+    if (!desc || "get" in desc || "set" in desc) return false;
     if (!isDeeplyFrozenPlain(desc.value, seen)) return false;
   }
   return true;
@@ -502,6 +504,7 @@ export function ambientPlaceFromOverture(row: AmbientOvertureRow): AmbientPlace 
   const contributors: Attribution[] = [];
   const seen = resolved.dedupedCatalogue.length > 16 ? new Set<Attribution>() : null;
   for (const field in fieldContributors) {
+    if (!Object.hasOwn(fieldContributors, field)) continue;
     const group = fieldContributors[field];
     if (!group) continue;
     for (const receipt of group) {

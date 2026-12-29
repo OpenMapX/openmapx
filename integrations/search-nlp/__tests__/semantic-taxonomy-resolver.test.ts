@@ -338,4 +338,52 @@ describe("looksLikeGermanProperName caching and parity", () => {
     mutable.pop();
     expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
   });
+
+  it("does not take the immutable shortcut for a frozen category with a labels getter", () => {
+    let currentLabels = Object.freeze({ en: "Libraries", de: "Bibliotheken" });
+    const dynamicCategory: SemanticCategoryDocument = Object.freeze(
+      Object.defineProperties(
+        {
+          categoryId: "dynamic",
+          document: "German terms: bibliothek.",
+          filter: Object.freeze({ selectors: Object.freeze([]) }),
+        },
+        {
+          labels: {
+            enumerable: true,
+            configurable: false,
+            get: () => currentLabels,
+          },
+        },
+      ) as SemanticCategoryDocument,
+    );
+    const frozenWithGetter = Object.freeze([dynamicCategory]);
+
+    expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(true);
+    currentLabels = Object.freeze({ en: "Bakeries", de: "Bäckerei" });
+    expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(false);
+
+    let activeCategory = Object.freeze({
+      categoryId: "initial",
+      labels: Object.freeze({ en: "Libraries", de: "Bibliotheken" }),
+      document: "German terms: bibliothek.",
+      filter: Object.freeze({ selectors: Object.freeze([]) }),
+    }) as SemanticCategoryDocument;
+    const arrayWithIndexGetter: SemanticCategoryDocument[] = [];
+    Object.defineProperty(arrayWithIndexGetter, 0, {
+      enumerable: true,
+      configurable: false,
+      get: () => activeCategory,
+    });
+    Object.freeze(arrayWithIndexGetter);
+
+    expect(looksLikeGermanProperName("gute Bäckerei", arrayWithIndexGetter)).toBe(true);
+    activeCategory = Object.freeze({
+      categoryId: "updated",
+      labels: Object.freeze({ en: "Bakeries", de: "Bäckerei" }),
+      document: "German terms: bäckerei.",
+      filter: Object.freeze({ selectors: Object.freeze([]) }),
+    }) as SemanticCategoryDocument;
+    expect(looksLikeGermanProperName("gute Bäckerei", arrayWithIndexGetter)).toBe(false);
+  });
 });
