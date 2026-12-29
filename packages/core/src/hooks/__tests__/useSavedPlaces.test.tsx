@@ -340,6 +340,8 @@ describe("saved query acquisition", () => {
   it("treats a known offline rejection as unsent and can discard the failed note", async () => {
     const client = createTestQueryClient();
     const key = ["savedListPlaces", "u1", place.listId];
+    // This test seeds the list without mounting a list observer.
+    client.setQueryDefaults(key, { gcTime: Infinity });
     client.setQueryData(key, [place]);
     const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
       wrapper: createQueryWrapper(client),
