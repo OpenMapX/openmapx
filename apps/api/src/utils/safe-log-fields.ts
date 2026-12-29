@@ -6,6 +6,7 @@ import type { LogFn, Logger, LoggerOptions } from "pino";
 const MAX_DEPTH = 4;
 const MAX_CONTAINER_ITEMS = 50;
 const MAX_STRING_CHARACTERS = 2_048;
+const MAX_SAFE_THREE_BYTE_LENGTH = Math.floor(MAX_STRING_CHARACTERS / 3);
 const MAX_SERIALIZED_BYTES = 16 * 1_024;
 const MAX_VISITED_VALUES = 4_096;
 const MAX_PINO_RECORD_INPUT_BYTES = 64 * 1_024;
@@ -21,7 +22,10 @@ const INVALID_OR_OVERSIZED_RECORD = "[invalid-or-oversized-record]";
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/giu;
 const ORIGIN_FORM_QUERY_PATTERN = /(^|[\s("'])\/[^\s"'<>]*[?#][^\s"'<>]*/gu;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/giu;
+const BEARER_HINT = /bearer\s/i;
 const EMAIL_PATTERN = /\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
+const UNSTORABLE_HINT = /[\0\ud800-\udfff]/;
+const UNSTORABLE_PATTERN = /[\0\p{Surrogate}]/gu;
 const SENSITIVE_KEY_PATTERN =
   /(authorization|cookie|token|password|secret|api.?key|credential|session|url|user.?id|email|challenge|nonce)/iu;
 const URL_KEY_PATTERN = /url/iu;
@@ -61,28 +65,58 @@ function ownedObject(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 function truncateCharacters(value: string): string {
+  const len = value.length;
+  if (len <= MAX_STRING_CHARACTERS) return value;
   let count = 0;
-  let output = "";
-  for (const character of value) {
-    if (count >= MAX_STRING_CHARACTERS) break;
-    output += character;
+  let i = 0;
+  while (i < len && count < MAX_STRING_CHARACTERS) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 2;
+        count += 1;
+        continue;
+      }
+    }
+    i += 1;
     count += 1;
   }
-  return output;
+  return i === len ? value : value.slice(0, i);
 }
 
 function truncateMessage(value: string): string {
+  const len = value.length;
+  // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (paired surrogates
+  // use 2 code units and 4 bytes), so strings up to 682 code units always fit.
+  if (len <= MAX_SAFE_THREE_BYTE_LENGTH) return value;
+  if (Buffer.byteLength(value, "utf8") <= MAX_STRING_CHARACTERS) return value;
   let bytes = 0;
-  let count = 0;
-  let output = "";
-  for (const character of value) {
-    const characterBytes = Buffer.byteLength(character, "utf8");
-    if (count >= MAX_STRING_CHARACTERS || bytes + characterBytes > MAX_STRING_CHARACTERS) break;
-    output += character;
-    bytes += characterBytes;
-    count += 1;
+  let i = 0;
+  while (i < len) {
+    const code = value.charCodeAt(i);
+    let step = 1;
+    let charBytes: number;
+    if (code < 0x80) {
+      charBytes = 1;
+    } else if (code < 0x800) {
+      charBytes = 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        step = 2;
+        charBytes = 4;
+      } else {
+        charBytes = 3;
+      }
+    } else {
+      charBytes = 3;
+    }
+    if (bytes + charBytes > MAX_STRING_CHARACTERS) break;
+    bytes += charBytes;
+    i += step;
   }
-  return output;
+  return value.slice(0, i);
 }
 
 /**
@@ -92,16 +126,18 @@ function truncateMessage(value: string): string {
  * no `toWellFormed`.
  */
 function storableText(value: string): string {
-  return value.replace(/[\0\p{Surrogate}]/gu, "\ufffd");
+  return UNSTORABLE_HINT.test(value) ? value.replace(UNSTORABLE_PATTERN, "\ufffd") : value;
 }
 
 export function sanitizeLogString(value: string): string {
-  const withoutUrls = storableText(value)
-    .replace(URL_PATTERN, "[redacted-url]")
-    .replace(ORIGIN_FORM_QUERY_PATTERN, "$1[redacted-url]")
-    .replace(BEARER_PATTERN, "Bearer [redacted]")
-    .replace(EMAIL_PATTERN, "[redacted-email]");
-  return truncateMessage(withoutUrls);
+  let out = storableText(value);
+  if (out.includes("://")) out = out.replace(URL_PATTERN, "[redacted-url]");
+  if (out.includes("/") && (out.includes("?") || out.includes("#"))) {
+    out = out.replace(ORIGIN_FORM_QUERY_PATTERN, "$1[redacted-url]");
+  }
+  if (BEARER_HINT.test(out)) out = out.replace(BEARER_PATTERN, "Bearer [redacted]");
+  if (out.includes("@")) out = out.replace(EMAIL_PATTERN, "[redacted-email]");
+  return truncateMessage(out);
 }
 
 export function summarizeExternalUrl(raw: string): ExternalUrlSummary {

@@ -93,63 +93,180 @@ export interface JunctionFitInput {
 
 /** MapLibre's vertical field of view. */
 const FOV_RAD = 0.6435011087932844;
+const TAN_HALF_FOV = Math.tan(FOV_RAD / 2);
 const FIT_STEP = 0.05;
+const FOUR_PI = 4 * Math.PI;
 
-function mercator([lng, lat]: LngLat): [number, number] {
+let scratchDx = new Float64Array(256);
+let scratchDy = new Float64Array(256);
+
+function ensureScratchCapacity(count: number): void {
+  if (count <= scratchDx.length) return;
+  let next = scratchDx.length;
+  while (next < count) next *= 2;
+  scratchDx = new Float64Array(next);
+  scratchDy = new Float64Array(next);
+}
+
+function mercatorY(lat: number): number {
   const clamped = Math.max(Math.min(lat, 85.0511), -85.0511);
   const s = Math.sin((clamped * Math.PI) / 180);
-  return [(lng + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
+  return 0.5 - Math.log((1 + s) / (1 - s)) / FOUR_PI;
 }
 
 /**
- * Whether every point projects inside the padded viewport at `zoom`, with a
- * pinhole camera like MapLibre's: the centre sits at the padded viewport's
- * centre, the camera is `height / 2 / tan(fov / 2)` pixels from it and tilted
- * by `pitch` about the screen's horizontal axis.
+ * The largest zoom <= `maxZoom` at which every leg point lies inside the padded
+ * viewport. The answer is at most 0.05 below the exact fit and never above it.
  */
-function fitsAt(input: JunctionFitInput, points: [number, number][], zoom: number): boolean {
-  const { viewport, padding } = input;
-  const worldSize = (input.tileSize ?? 512) * 2 ** zoom;
-  const [cx, cy] = mercator(input.center);
+export function junctionFitZoom(input: JunctionFitInput): number {
+  const { legs, viewport, padding } = input;
+  const count = legs.length;
+  const maxSteps = Math.ceil(input.maxZoom / FIT_STEP);
+  if (count === 0) return input.maxZoom;
+
+  ensureScratchCapacity(count);
+  const cx = (input.center[0] + 180) / 360;
+  const cy = mercatorY(input.center[1]);
   const bearing = (input.bearing * Math.PI) / 180;
   const pitch = (input.pitch * Math.PI) / 180;
-  const distance = viewport.height / 2 / Math.tan(FOV_RAD / 2);
+  const distance = viewport.height / 2 / TAN_HALF_FOV;
   const screenCx = padding.left + (viewport.width - padding.left - padding.right) / 2;
   const screenCy = padding.top + (viewport.height - padding.top - padding.bottom) / 2;
+  const minX = padding.left - 1e-6;
+  const maxX = viewport.width - padding.right + 1e-6;
+  const minY = padding.top - 1e-6;
+  const maxY = viewport.height - padding.bottom + 1e-6;
   const cosB = Math.cos(bearing);
   const sinB = Math.sin(bearing);
-  for (const [mx, my] of points) {
-    const dx = (mx - cx) * worldSize;
-    const dy = (my - cy) * worldSize;
+  const sinP = Math.sin(pitch);
+  const cosP = Math.cos(pitch);
+  const tileSize = input.tileSize ?? 512;
+
+  const hxMax = maxX - screenCx;
+  const hxMin = screenCx - minX;
+  const hyMin = screenCy - minY;
+  const hyMax = maxY - screenCy;
+  const monotoneSafe =
+    maxSteps > 0 &&
+    distance > 1e-6 &&
+    hxMax >= 0 &&
+    hxMin >= 0 &&
+    hyMin >= 0 &&
+    hyMax >= 0 &&
+    Number.isFinite(cx) &&
+    Number.isFinite(cy) &&
+    Number.isFinite(cosB) &&
+    Number.isFinite(sinB) &&
+    Number.isFinite(sinP) &&
+    Number.isFinite(cosP) &&
+    tileSize > 0 &&
+    Number.isFinite(tileSize);
+
+  let maxW = Number.POSITIVE_INFINITY;
+  let bindingIndex = 0;
+  const topSlope = cosP * distance - hyMin * sinP;
+  const botSlope = -cosP * distance - hyMax * sinP;
+
+  for (let i = 0; i < count; i++) {
+    const leg = legs[i] as LngLat;
+    const dx0 = (leg[0] + 180) / 360 - cx;
+    const dy0 = mercatorY(leg[1]) - cy;
+    scratchDx[i] = dx0;
+    scratchDy[i] = dy0;
+    if (monotoneSafe) {
+      const u = dx0 * cosB + dy0 * sinB;
+      const v = dx0 * sinB - dy0 * cosB;
+      let bound = Number.POSITIVE_INFINITY;
+      const vSinP = v * sinP;
+      if (vSinP < 0) {
+        const w = (distance - 1e-6) / -vSinP;
+        if (w < bound) bound = w;
+      }
+      const cRight = u * distance - hxMax * vSinP;
+      if (cRight > 0) {
+        const w = (hxMax * distance) / cRight;
+        if (w < bound) bound = w;
+      }
+      const cLeft = -u * distance - hxMin * vSinP;
+      if (cLeft > 0) {
+        const w = (hxMin * distance) / cLeft;
+        if (w < bound) bound = w;
+      }
+      const cTop = v * topSlope;
+      if (cTop > 0) {
+        const w = (hyMin * distance) / cTop;
+        if (w < bound) bound = w;
+      }
+      const cBot = v * botSlope;
+      if (cBot > 0) {
+        const w = (hyMax * distance) / cBot;
+        if (w < bound) bound = w;
+      }
+      if (bound < maxW) {
+        maxW = bound;
+        bindingIndex = i;
+      }
+    }
+  }
+
+  const pointFits = (idx: number, worldSize: number): boolean => {
+    const dx = (scratchDx[idx] as number) * worldSize;
+    const dy = (scratchDy[idx] as number) * worldSize;
     // Rotate so the camera bearing points up the screen.
     const x = dx * cosB + dy * sinB;
     const y = -dx * sinB + dy * cosB;
     const ahead = -y;
-    const depth = distance + ahead * Math.sin(pitch);
+    const depth = distance + ahead * sinP;
     if (depth <= 1e-6) return false;
     const scale = distance / depth;
     const sx = screenCx + x * scale;
-    const sy = screenCy - ahead * Math.cos(pitch) * scale;
-    if (sx < padding.left - 1e-6 || sx > viewport.width - padding.right + 1e-6) return false;
-    if (sy < padding.top - 1e-6 || sy > viewport.height - padding.bottom + 1e-6) return false;
-  }
-  return true;
-}
+    const sy = screenCy - ahead * cosP * scale;
+    if (sx < minX || sx > maxX) return false;
+    if (sy < minY || sy > maxY) return false;
+    return true;
+  };
 
-/**
- * The largest zoom ≤ `maxZoom` at which every leg point lies inside the padded
- * viewport. The answer is at most 0.05 below the exact fit and never above it.
- */
-export function junctionFitZoom(input: JunctionFitInput): number {
-  const points = input.legs.map(mercator);
-  const zoomAt = (steps: number) => input.maxZoom - steps * FIT_STEP;
-  // Zooming out only brings the points closer to the centre, so halving finds
-  // the first step at which they fit.
+  const fitsAtStep = (step: number): boolean => {
+    const worldSize = tileSize * 2 ** (input.maxZoom - step * FIT_STEP);
+    if (!pointFits(bindingIndex, worldSize)) return false;
+    for (let i = 0; i < count; i++) {
+      if (i !== bindingIndex && !pointFits(i, worldSize)) return false;
+    }
+    return true;
+  };
+
+  const zoomAt = (step: number) => input.maxZoom - step * FIT_STEP;
+
+  if (monotoneSafe) {
+    let candidate: number;
+    if (maxW === Number.POSITIVE_INFINITY) {
+      candidate = 0;
+    } else if (maxW <= 0) {
+      candidate = maxSteps;
+    } else {
+      const approxZoom = Math.log2(maxW / tileSize);
+      const rawStep = Math.ceil((input.maxZoom - approxZoom) / FIT_STEP);
+      candidate = rawStep <= 0 ? 0 : rawStep >= maxSteps ? maxSteps : rawStep;
+    }
+
+    if (candidate === 0) {
+      if (fitsAtStep(0)) return zoomAt(0);
+    } else if (candidate === maxSteps) {
+      if (!fitsAtStep(maxSteps - 1)) return zoomAt(maxSteps);
+    } else if (fitsAtStep(candidate)) {
+      if (!fitsAtStep(candidate - 1)) return zoomAt(candidate);
+      if (candidate - 1 === 0 || !fitsAtStep(candidate - 2)) return zoomAt(candidate - 1);
+    } else if (candidate + 1 === maxSteps || fitsAtStep(candidate + 1)) {
+      return zoomAt(candidate + 1);
+    }
+  }
+
+  // Exact binary search fallback for degenerate viewports or boundary rounding.
   let steps = 0;
-  let fits = Math.ceil(input.maxZoom / FIT_STEP);
+  let fits = maxSteps;
   while (steps < fits) {
     const middle = Math.floor((steps + fits) / 2);
-    if (fitsAt(input, points, zoomAt(middle))) fits = middle;
+    if (fitsAtStep(middle)) fits = middle;
     else steps = middle + 1;
   }
   return zoomAt(steps);

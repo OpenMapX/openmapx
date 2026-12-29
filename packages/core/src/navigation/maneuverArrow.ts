@@ -37,13 +37,22 @@ function sliceBetween(
 ): LngLat[] {
   const start = positionAt(geometry, cum, fromMeters).point;
   const points: LngLat[] = [start];
-  for (const [i, vertex] of geometry.entries()) {
-    if (i === 0) continue;
-    if (i === geometry.length - 1) break;
-    const along = distanceAtVertex(cum, i);
-    if (along <= fromMeters) continue;
-    if (along >= toMeters) break;
-    points.push(vertex);
+  const maxInterior = geometry.length - 2;
+  if (maxInterior >= 1 && fromMeters < toMeters) {
+    let lo = 1;
+    let hi = maxInterior + 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (distanceAtVertex(cum, mid) <= fromMeters) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i <= maxInterior; i++) {
+      const along = distanceAtVertex(cum, i);
+      if (along <= fromMeters) continue;
+      if (along >= toMeters) break;
+      const vertex = geometry[i];
+      if (vertex) points.push(vertex);
+    }
   }
   const end = positionAt(geometry, cum, toMeters).point;
   const last = points.at(-1) ?? start;
@@ -219,6 +228,16 @@ function withoutReversals<T extends { p: XY }>(source: readonly XY[], moved: rea
 
 /** Where segments ab and cd cross, or undefined when they do not. */
 function crossing(a: XY, b: XY, c: XY, d: XY): XY | undefined {
+  const aMinX = a[0] < b[0] ? a[0] : b[0];
+  const aMaxX = a[0] > b[0] ? a[0] : b[0];
+  const cMinX = c[0] < d[0] ? c[0] : d[0];
+  const cMaxX = c[0] > d[0] ? c[0] : d[0];
+  if (aMaxX < cMinX || cMaxX < aMinX) return undefined;
+  const aMinY = a[1] < b[1] ? a[1] : b[1];
+  const aMaxY = a[1] > b[1] ? a[1] : b[1];
+  const cMinY = c[1] < d[1] ? c[1] : d[1];
+  const cMaxY = c[1] > d[1] ? c[1] : d[1];
+  if (aMaxY < cMinY || cMaxY < aMinY) return undefined;
   const rx = b[0] - a[0];
   const ry = b[1] - a[1];
   const sx = d[0] - c[0];
@@ -310,31 +329,95 @@ function lengthsAlong(points: readonly XY[]): number[] {
 
 /** The fold gap is sampled this often along the line, so it may read up to half this too wide. */
 const FOLD_SAMPLE_M = 0.25;
+/** Upper bound on step length per sample accounting for floating-point rounding. */
+const FOLD_STEP_UPPER = FOLD_SAMPLE_M * (1 + 1e-12);
 
 /**
  * How close the line comes to itself between points at least `minAlong`
  * metres apart along it: on a U-turn, how far apart its legs run.
  */
-function foldGap(points: readonly XY[], minAlong: number): number {
+function foldGap(
+  points: readonly XY[],
+  minAlong: number,
+  maxRelevant = Number.POSITIVE_INFINITY,
+): number {
   const cum = lengthsAlong(points);
   const total = cum.at(-1) ?? 0;
-  const samples: { p: XY; along: number }[] = [];
-  let i = 1;
-  for (let along = 0; along <= total; along += FOLD_SAMPLE_M) {
-    while (i < points.length - 1 && (cum[i] as number) < along) i++;
-    const a = points[i - 1] as XY;
-    const b = points[i] as XY;
-    const span = (cum[i] as number) - (cum[i - 1] as number);
-    const t = span > 0 ? Math.min(Math.max((along - (cum[i - 1] as number)) / span, 0), 1) : 0;
-    samples.push({ p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along });
+  if (total < minAlong || points.length < 2) return Number.POSITIVE_INFINITY;
+  const sampleCount = Math.floor(total / FOLD_SAMPLE_M) + 1;
+  // Because FOLD_SAMPLE_M = 0.25 is an exact power of 2, sample m sits at
+  // along = m * FOLD_SAMPLE_M, matching `along += FOLD_SAMPLE_M` bit-for-bit.
+  let minStep = Math.max(1, Math.ceil(minAlong / FOLD_SAMPLE_M));
+  while (minStep > 1 && (minStep - 1) * FOLD_SAMPLE_M >= minAlong) minStep--;
+  while (minStep * FOLD_SAMPLE_M < minAlong) minStep++;
+  if (minStep >= sampleCount) return Number.POSITIVE_INFINITY;
+
+  const xs = new Float64Array(sampleCount);
+  const ys = new Float64Array(sampleCount);
+  let seg = 1;
+  for (let s = 0; s < sampleCount; s++) {
+    const along = s * FOLD_SAMPLE_M;
+    while (seg < points.length - 1 && (cum[seg] as number) < along) seg++;
+    const a = points[seg - 1] as XY;
+    const b = points[seg] as XY;
+    const segStart = cum[seg - 1] as number;
+    const span = (cum[seg] as number) - segStart;
+    const t = span > 0 ? Math.min(Math.max((along - segStart) / span, 0), 1) : 0;
+    xs[s] = a[0] + (b[0] - a[0]) * t;
+    ys[s] = a[1] + (b[1] - a[1]) * t;
   }
+
   let closest = Number.POSITIVE_INFINITY;
-  for (let m = 0; m < samples.length; m++) {
-    const sm = samples[m] as { p: XY; along: number };
-    for (let n = m + 1; n < samples.length; n++) {
-      const sn = samples[n] as { p: XY; along: number };
-      if (sn.along - sm.along < minAlong) continue;
-      closest = Math.min(closest, Math.hypot(sn.p[0] - sm.p[0], sn.p[1] - sm.p[1]));
+  let limit = maxRelevant;
+  let limitSq = Number.isFinite(limit)
+    ? limit * limit * (1 + 1e-12) + 1e-18
+    : Number.POSITIVE_INFINITY;
+
+  let m = 0;
+  const maxM = sampleCount - minStep;
+  while (m < maxM) {
+    const mx = xs[m] as number;
+    const my = ys[m] as number;
+    let minDistForM = Number.POSITIVE_INFINITY;
+    let n = m + minStep;
+    while (n < sampleCount) {
+      const dx = (xs[n] as number) - mx;
+      const dy = (ys[n] as number) - my;
+      const ax = dx < 0 ? -dx : dx;
+      const ay = dy < 0 ? -dy : dy;
+      const cheb = ax > ay ? ax : ay;
+      if (cheb > limit) {
+        const excess = cheb - limit;
+        if (excess > 4 * FOLD_STEP_UPPER) {
+          const innerStep = Math.floor((excess * 0.5) / FOLD_STEP_UPPER);
+          const blockMin = cheb - (innerStep - 1) * FOLD_STEP_UPPER;
+          if (blockMin < minDistForM) minDistForM = blockMin;
+          n += innerStep;
+        } else {
+          if (cheb < minDistForM) minDistForM = cheb;
+          n += 1;
+        }
+        continue;
+      }
+      minDistForM = 0;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= limitSq) {
+        const d = Math.hypot(dx, dy);
+        if (d < closest) {
+          closest = d;
+          if (closest < limit) {
+            limit = closest;
+            limitSq = limit * limit * (1 + 1e-12) + 1e-18;
+          }
+        }
+      }
+      n += 1;
+    }
+    if (minDistForM > limit + FOLD_SAMPLE_M) {
+      const outerStep = Math.floor((minDistForM - limit - 1e-9) / FOLD_STEP_UPPER);
+      m += outerStep > 1 ? outerStep : 1;
+    } else {
+      m += 1;
     }
   }
   return closest;
@@ -366,15 +449,81 @@ function turning(points: readonly XY[]): { total: number; reverses: boolean } {
 
 /** Whether any two segments of the closed ring cross. */
 function ringCrossesItself(ring: readonly XY[]): boolean {
-  const turn = (p: XY, q: XY, r: XY) =>
-    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
   const last = ring.length - 1;
+  if (last < 3) return false;
+  const segAx = new Float64Array(last);
+  const segAy = new Float64Array(last);
+  const segBx = new Float64Array(last);
+  const segBy = new Float64Array(last);
+  const minX = new Float64Array(last);
+  const maxX = new Float64Array(last);
+  const minY = new Float64Array(last);
+  const maxY = new Float64Array(last);
+  const order = new Int32Array(last);
+  let validCount = 0;
+
   for (let i = 0; i < last; i++) {
-    for (let j = i + 2; j < last; j++) {
-      if (i === 0 && j === last - 1) continue;
-      const [a, b, c, d] = [ring[i], ring[i + 1], ring[j], ring[j + 1]] as XY[];
-      if (!a || !b || !c || !d) continue;
-      if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) return true;
+    const a = ring[i];
+    const b = ring[i + 1];
+    if (!a || !b) continue;
+    const ax = a[0];
+    const ay = a[1];
+    const bx = b[0];
+    const by = b[1];
+    if (Number.isNaN(ax) || Number.isNaN(ay) || Number.isNaN(bx) || Number.isNaN(by)) continue;
+    segAx[i] = ax;
+    segAy[i] = ay;
+    segBx[i] = bx;
+    segBy[i] = by;
+    minX[i] = ax < bx ? ax : bx;
+    maxX[i] = ax > bx ? ax : bx;
+    minY[i] = ay < by ? ay : by;
+    maxY[i] = ay > by ? ay : by;
+    order[validCount++] = i;
+  }
+  if (validCount < 2) return false;
+
+  for (let p = 1; p < validCount; p++) {
+    const idx = order[p] as number;
+    const key = minX[idx] as number;
+    let q = p - 1;
+    while (q >= 0 && (minX[order[q] as number] as number) > key) {
+      order[q + 1] = order[q] as number;
+      q--;
+    }
+    order[q + 1] = idx;
+  }
+
+  for (let p = 0; p < validCount; p++) {
+    const i = order[p] as number;
+    const iMaxX = maxX[i] as number;
+    const iMinY = minY[i] as number;
+    const iMaxY = maxY[i] as number;
+    const ax = segAx[i] as number;
+    const ay = segAy[i] as number;
+    const bx = segBx[i] as number;
+    const by = segBy[i] as number;
+    const abx = bx - ax;
+    const aby = by - ay;
+    for (let q = p + 1; q < validCount; q++) {
+      const j = order[q] as number;
+      if ((minX[j] as number) > iMaxX) break;
+      if ((maxY[j] as number) < iMinY || (minY[j] as number) > iMaxY) continue;
+      const diff = i > j ? i - j : j - i;
+      if (diff <= 1 || diff === last - 1) continue;
+      const cx = segAx[j] as number;
+      const cy = segAy[j] as number;
+      const dx = segBx[j] as number;
+      const dy = segBy[j] as number;
+      const t1 = abx * (cy - ay) - aby * (cx - ax);
+      const t2 = abx * (dy - ay) - aby * (dx - ax);
+      if (t1 * t2 < 0) {
+        const cdx = dx - cx;
+        const cdy = dy - cy;
+        const t3 = cdx * (ay - cy) - cdy * (ax - cx);
+        const t4 = cdx * (by - cy) - cdy * (bx - cx);
+        if (t3 * t4 < 0) return true;
+      }
     }
   }
   return false;
@@ -421,9 +570,14 @@ export function raisedArrowPolygon(
   // their centre lines. Corners up to about 150° never bring points this far
   // apart along the line that close; sharper ones and U-turns do.
   const needed = (width: number) => 1.5 * width + FOLD_CLEARANCE_M;
-  const fold = Math.max(foldGap(local, FOLD_WINDOW_WIDTHS * widthMeters) - FOLD_SAMPLE_M / 2, 0);
+  const neededWidth = needed(widthMeters);
+  const fold = Math.max(
+    foldGap(local, FOLD_WINDOW_WIDTHS * widthMeters, neededWidth + FOLD_SAMPLE_M / 2 + 1e-9) -
+      FOLD_SAMPLE_M / 2,
+    0,
+  );
   let width = widthMeters;
-  if (fold < needed(widthMeters)) {
+  if (fold < neededWidth) {
     const fitting = (fold - FOLD_CLEARANCE_M) / 1.5;
     if (fitting >= MIN_RAISED_WIDTH_M) width = fitting;
     else {
@@ -432,7 +586,7 @@ export function raisedArrowPolygon(
       // does, and the legs lie on top of each other.
       const { total, reverses } = turning(local);
       const turnsLeft = reverses ? options.drivingSide !== "left" : total < 0;
-      const half = (needed(widthMeters) - (reverses ? 0 : fold)) / 2;
+      const half = (neededWidth - (reverses ? 0 : fold)) / 2;
       local = withoutCrowding(
         offsetPoints(local, () => (turnsLeft ? half : -half)),
         crowding,
