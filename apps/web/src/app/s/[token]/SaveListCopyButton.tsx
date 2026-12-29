@@ -3,15 +3,18 @@
 import Button from "@mui/material/Button";
 import {
   coordinateId,
+  type ImportPlacesInput,
+  isApiClientError,
   type PublicListShare,
   useImportPlaces,
   useSavedLists,
   useSession,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
+import { nextImportChunk } from "@/lib/savedPlacesImport/nextImportChunk";
 import { useOpenSavedList } from "./useOpenSavedList";
 
 /** Saves the shared places as a new list of the reader's own and opens it. */
@@ -25,9 +28,45 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
   const openList = useOpenSavedList();
   const [signingIn, setSigningIn] = useState(false);
 
-  const saveCopy = () =>
+  const [remaining, setRemaining] = useState<ImportPlacesInput | null>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  function saveBatch({ target, places }: ImportPlacesInput) {
+    const chunk = nextImportChunk(target, places, 0);
     importPlaces.mutate(
+      { target, places: chunk },
       {
+        onSuccess: async ({ listId }) => {
+          if (!mounted.current) return;
+          if (chunk.length < places.length) {
+            saveBatch({ target: { listId }, places: places.slice(chunk.length) });
+            return;
+          }
+          // The app takes a list missing here for one that somebody else shares.
+          await lists.refetch({ cancelRefetch: false });
+          if (mounted.current) openList(listId);
+        },
+        onError: (error) => {
+          // Resume in the same list unless it has since been deleted.
+          if ("listId" in target) {
+            setRemaining(
+              isApiClientError(error) && error.status === 404 ? null : { target, places },
+            );
+          }
+        },
+      },
+    );
+  }
+
+  const saveCopy = () =>
+    saveBatch(
+      remaining ?? {
         // Own lists cannot start with "$", which marks the built-in ones.
         target: { name: resolveListName(share.name).replace(/^[$\s]+/, "") || t("sharedList") },
         places: share.places.map(({ name, address, placeId, lat, lng, ...place }) => ({
@@ -38,13 +77,6 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
           address: address ?? undefined,
           placeId: placeId ?? undefined,
         })),
-      },
-      {
-        onSuccess: async ({ listId }) => {
-          // The app takes a list missing here for one that somebody else shares.
-          await lists.refetch({ cancelRefetch: false });
-          openList(listId);
-        },
       },
     );
 
@@ -57,7 +89,7 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
         disabled={isPending || lists.isLoading || importPlaces.isPending || importPlaces.isSuccess}
         onClick={session?.user ? saveCopy : () => setSigningIn(true)}
       >
-        {t("saveCopy")}
+        {remaining ? t("resumeCopy") : t("saveCopy")}
       </Button>
       <AuthDialog
         open={signingIn}

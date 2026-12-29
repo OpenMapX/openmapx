@@ -1,4 +1,10 @@
-import { PANEL, type PublicListShare, useSavedPlacesStore, useSidebarStore } from "@openmapx/core";
+import {
+  ApiClientError,
+  PANEL,
+  type PublicListShare,
+  useSavedPlacesStore,
+  useSidebarStore,
+} from "@openmapx/core";
 import { savedImportSchema } from "@openmapx/core/saved-places-sdk";
 import { en } from "@openmapx/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -52,12 +58,13 @@ const press = (name: string) => {
       { name: "", address: null, lat: 38.71, lng: -9.13, placeId: null },
     ],
   };
-  render(
+  const view = render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
       <SaveListCopyButton share={share} token={TOKEN} />
     </NextIntlClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: en.share.saveCopy }));
+  return view;
 };
 
 beforeEach(() => {
@@ -93,6 +100,85 @@ it("saves the places with their identities and credits, then opens the new list"
   expect(useSavedPlacesStore.getState().selectedListId).toBe("copy");
   expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.SAVED);
   expect(router.push).toHaveBeenCalledWith("/");
+});
+
+const listId = "0193e4a0-0000-7000-8000-000000000001";
+
+function startLargeCopy() {
+  const credit = { ...receipt, attributionText: "è".repeat(30000) };
+  const places = Array.from({ length: 150 }, (_, i) => ({
+    name: `Place ${i}`,
+    lat: 52,
+    lng: 13,
+    fieldContributors: { name: [credit] },
+  }));
+  const share: PublicListShare = {
+    type: "list",
+    mode: "snapshot",
+    name: "Trip",
+    icon: null,
+    places,
+  };
+  render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
+      <SaveListCopyButton share={share} token={TOKEN} />
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: en.share.saveCopy }));
+  return places;
+}
+
+it("copies a large list in bounded requests and retries a failed remainder in the same list", async () => {
+  const places = startLargeCopy();
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  const [first, saved] = nth(state.save.mock.calls, 0);
+  expect(first.target).toEqual({ name: "Trip" });
+  expect(bytes(first)).toBeLessThanOrEqual(8 * 1024 * 1024);
+  expect(first.places.length).toBeGreaterThan(0);
+  expect(first.places.length).toBeLessThan(places.length);
+  await act(async () => saved.onSuccess({ listId }));
+  expect(state.refetchLists).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+
+  const [second, next] = nth(state.save.mock.calls, 1);
+  expect(second.target).toEqual({ listId });
+  expect(bytes(second)).toBeLessThanOrEqual(8 * 1024 * 1024);
+  expect([...first.places, ...second.places]).toEqual(places);
+  act(() => next.onError(new Error("offline")));
+  fireEvent.click(screen.getByRole("button", { name: en.share.resumeCopy }));
+  const [retried, retry] = nth(state.save.mock.calls, 2);
+  expect(retried).toEqual(second);
+  await act(async () => retry.onSuccess({ listId }));
+  expect(state.refetchLists).toHaveBeenCalledTimes(1);
+  expect(useSavedPlacesStore.getState().selectedListId).toBe(listId);
+  expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+});
+
+it("offers a fresh copy if the partial list was deleted before resuming", async () => {
+  startLargeCopy();
+  await act(async () => nth(state.save.mock.calls, 0)[1].onSuccess({ listId }));
+  act(() => nth(state.save.mock.calls, 1)[1].onError(new Error("offline")));
+  fireEvent.click(screen.getByRole("button", { name: en.share.resumeCopy }));
+  act(() =>
+    nth(state.save.mock.calls, 2)[1].onError(
+      new ApiClientError(404, { error: "List not found" }, null),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: en.share.saveCopy }));
+  expect(nth(state.save.mock.calls, 3)[0]).toEqual(nth(state.save.mock.calls, 0)[0]);
+});
+
+it("does not navigate away from another page if the lists finish refreshing after unmount", async () => {
+  const refreshed = Promise.withResolvers<void>();
+  state.refetchLists.mockReturnValue(refreshed.promise);
+  const view = press("Lisbon");
+  const [, callbacks] = nth(state.save.mock.calls, 0);
+  const opening = callbacks.onSuccess({ listId: "copy" });
+  view.unmount();
+  refreshed.resolve();
+  await opening;
+  expect(router.push).not.toHaveBeenCalled();
+  expect(useSavedPlacesStore.getState().selectedListId).toBeNull();
 });
 
 it.each([
