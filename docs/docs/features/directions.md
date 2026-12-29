@@ -124,7 +124,7 @@ On transit, the estimated arrival can disappear if a service is cancelled, skips
 
 Sign in and choose **Share → Create share link** for a ground or transit route. Check coordinates, appointment times, visits and accessibility settings first. Anyone with the link can read the stops, mode, times and preferences, plus permitted place IDs, names and entrances. Your trip name and notes stay private.
 
-**Open in OpenMapX** replans the trip. Connections, path and travel time can change. Route links count towards your 100 stored links and have no automatic expiry. Rotate or delete one in **Account settings → Shared links** to revoke the old URL.
+**Open in OpenMapX** replans the trip. Connections, path and travel time can change. Route links count towards your 100 stored links and have no automatic expiry. Rotate or delete one in **Account settings → Shared links** to revoke the old URL. If the operator restores the database, all route links stop working. Check the route before creating a new link.
 
 ## Save a route as a file
 

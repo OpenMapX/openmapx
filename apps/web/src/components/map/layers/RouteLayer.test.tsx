@@ -157,6 +157,7 @@ it("connects a place to a route that ends away from it, credits that and frames 
         [8, 50],
       ],
       80,
+      { markerClearance: { top: 38, bottom: 18 } },
     );
     short.unmount();
     drawn.mode = "ride";
@@ -204,6 +205,7 @@ it("keeps the road, charge stop and last gap together across the date line", () 
         [181.5, 50],
       ],
       80,
+      { markerClearance: { top: 38, bottom: 18 } },
     );
     expect(line).toEqual([
       [179, 50],
