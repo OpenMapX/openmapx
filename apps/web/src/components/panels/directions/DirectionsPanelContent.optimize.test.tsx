@@ -130,6 +130,22 @@ describe("Optimize with trip options", () => {
     },
   );
 
+  it.each([{ optimizationModes: ["cycling"] }, { optimizationModes: undefined }])(
+    "keeps optimization available for a capable or older engine ($optimizationModes)",
+    ({ optimizationModes }) => {
+      useDirectionsStore.getState().setMode("cycling");
+      queryClient.setQueryData(["capabilities"], {
+        services: {
+          "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] },
+          "routing-other": { available: true, modes: ["cycling"], optimizationModes },
+        },
+        features: { osmContributions: false },
+      });
+      render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+      expect(screen.getByRole("button", { name: /directions.optimizeStopOrder/ })).toBeEnabled();
+    },
+  );
+
   it.each([
     { mode: "driving", timeMode: "depart", key: "departAt" },
     { mode: "motorcycle", timeMode: "arrive", key: "arriveBy" },

@@ -9,6 +9,8 @@ const runtime = vi.hoisted(() => ({
 }));
 vi.mock("../../integration-host.js", () => ({
   getAllIntegrations: () => runtime.integrations,
+  getProviderOrder: () =>
+    runtime.integrations.find((item) => item.id === "routing")?.config?.providerOrder ?? [],
   getIntegration: (id: string) => runtime.integrations.find((item) => item.id === id),
 }));
 vi.mock("../../services/integration-health.js", () => ({
@@ -157,6 +159,13 @@ describe("GET /api/capabilities", () => {
       available: true,
       domains: ["routing"],
     });
+    await app.close();
+    runtime.integrations = runtime.integrations.map((integration) =>
+      integration.id === "routing"
+        ? { ...integration, config: { providerOrder: ["routing-acme"] } }
+        : integration,
+    );
+    expect((await capabilities({})).json().services["routing-plain"].optimizationModes).toEqual([]);
   });
 
   it("preserves the services map and its cache header", async () => {
