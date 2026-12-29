@@ -9,7 +9,12 @@ import { type AnimationFrameCoalescer, createAnimationFrameCoalescer } from "@/l
 
 export type { MapOverlayInteractionEvent, MapOverlayInteractionRegistration };
 
-interface RegistrationRecord extends MapOverlayInteractionRegistration {
+/** A built-in layer may know that a worker still reports a superseded feature. */
+export interface RenderedHitFilter {
+  acceptFeature?: (feature: MapGeoJSONFeature) => boolean;
+}
+
+interface RegistrationRecord extends MapOverlayInteractionRegistration, RenderedHitFilter {
   order: number;
   releaseLayers?: () => void;
 }
@@ -64,7 +69,10 @@ function hitForRegistration(
   if (layers.length === 0) return null;
   try {
     const features = map.queryRenderedFeatures(event.point, { layers }) as MapGeoJSONFeature[];
-    return features.length > 0 ? features : null;
+    const hits = registration.acceptFeature
+      ? features.filter(registration.acceptFeature)
+      : features;
+    return hits.length > 0 ? hits : null;
   } catch {
     // The style may have been torn down during a style swap. A missed hover or
     // click is safer than breaking the map event pipeline in that frame.
@@ -171,7 +179,7 @@ function createMapState(map: MaplibreMap): MapInteractionState {
  */
 export function registerMapOverlayInteraction(
   map: MaplibreMap,
-  registration: MapOverlayInteractionRegistration,
+  registration: MapOverlayInteractionRegistration & RenderedHitFilter,
 ): () => void {
   const state = mapStates.get(map) ?? createMapState(map);
   const record: RegistrationRecord = { ...registration, order: state.nextOrder++ };

@@ -1,6 +1,7 @@
 import { ALERT_DISPLAY_MAX_AGE_MS } from "@openmapx/core";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerMapOverlayInteraction } from "@/integration-api/map/mapInteractionArbiter";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { act, createFakeMap, type FakeMap, render, waitFor } from "@/test";
 import { ALL_SEVERITIES, useWeatherAlertStore } from "./store";
@@ -275,18 +276,28 @@ describe("WeatherAlertLayer freshness", () => {
     ["individual alert", 60_000],
     ["whole feed", ALERT_DISPLAY_MAX_AGE_MS + 1],
   ] as const)(
-    "ignores a stale click after the %s expires but before its timer runs",
+    "passes clicks through after the %s expires but before its timer runs",
     async (_, delay) => {
       const alert = feature("current", delay === 60_000 ? new Date(T + delay).toISOString() : null);
       answer = () => Response.json({ ...ALERTS, features: [alert] });
       render(<WeatherAlertLayer />);
       await waitFor(() => expect(drawn()).toEqual(["current"]));
+      const underneath = vi.fn();
+      const unregister = registerMapOverlayInteraction(fake.map, {
+        id: "underneath",
+        layerIds: ["underneath"],
+        priority: 10,
+        hitTest: () => true,
+        onClick: underneath,
+      });
       now = T + delay;
       act(() => {
         fake.setRenderedFeatures("openmapx-weather-alerts-points", [alert] as never);
         clickMap();
       });
+      unregister();
       expect(popups.open).toBe(0);
+      expect(underneath).toHaveBeenCalledOnce();
     },
   );
 

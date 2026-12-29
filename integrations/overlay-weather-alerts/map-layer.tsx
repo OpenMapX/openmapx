@@ -429,25 +429,24 @@ export function WeatherAlertLayer() {
     layerIds: [...ALL_LAYER_IDS],
     priority: 20,
     enabled: layerVisible,
-    onClick: ({ event, features }) => {
-      // The worker can still return a previous tile, and a sleeping tab
-      // can deliver a click before the timer. Check both clocks at the click.
+    // A worker can still return an old tile before the expiry timer runs.
+    // Reject it before choosing the overlay so the one underneath can open.
+    acceptFeature: ({ properties }) => {
       const last = lastLoadRef.current;
       const now = Date.now();
-      if (!last || now - last.at > ALERT_DISPLAY_MAX_AGE_MS) return;
+      if (!last || now - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
+      const alert = drawnRef.current.get(properties.id);
+      if (!alert || alert.sent !== properties.sent || !activeSeverities.has(String(alert.severity)))
+        return false;
+      const expires = alertExpiry(alert);
+      return !Number.isFinite(expires) || expires > now;
+    },
+    onClick: ({ event, features }) => {
       const hits = features.flatMap((feature) => {
-        const { properties } = feature;
-        const alert = drawnRef.current.get(properties.id);
-        if (
-          !alert ||
-          alert.sent !== properties.sent ||
-          !activeSeverities.has(String(alert.severity)) ||
-          alertExpiry(alert) <= now
-        )
-          return [];
-        return [{ properties: alert, feature }];
+        const alert = drawnRef.current.get(feature.properties.id);
+        return alert ? [{ properties: alert }] : [];
       });
-      const top = hits[0]?.feature.geometry;
+      const top = features[0]?.geometry;
       if (!top) return;
       const alerts = clickedAlerts(hits);
 
