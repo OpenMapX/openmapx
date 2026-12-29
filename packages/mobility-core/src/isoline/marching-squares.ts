@@ -22,6 +22,64 @@ function crossingFraction(a: number | null, b: number | null, threshold: number)
   return Math.min(1, Math.max(0, (threshold - a) / span));
 }
 
+function edgeBottom(
+  x0: number,
+  y0: number,
+  spacing: number,
+  sw: number | null,
+  se: number | null,
+  thresholdSeconds: number,
+): Point {
+  return [x0 + crossingFraction(sw, se, thresholdSeconds) * spacing, y0];
+}
+
+function edgeRight(
+  x1: number,
+  y0: number,
+  spacing: number,
+  se: number | null,
+  ne: number | null,
+  thresholdSeconds: number,
+): Point {
+  return [x1, y0 + crossingFraction(se, ne, thresholdSeconds) * spacing];
+}
+
+function edgeTop(
+  x0: number,
+  y1: number,
+  spacing: number,
+  nw: number | null,
+  ne: number | null,
+  thresholdSeconds: number,
+): Point {
+  return [x0 + crossingFraction(nw, ne, thresholdSeconds) * spacing, y1];
+}
+
+function edgeLeft(
+  x0: number,
+  y0: number,
+  spacing: number,
+  sw: number | null,
+  nw: number | null,
+  thresholdSeconds: number,
+): Point {
+  return [x0, y0 + crossingFraction(sw, nw, thresholdSeconds) * spacing];
+}
+
+// Saddles (5 and 10) are ambiguous. Disambiguate on the mean of the corners;
+// if any corner is unreachable, resolve as separated so the contour never
+// bridges what is probably a barrier.
+function isSaddleJoined(
+  sw: number | null,
+  se: number | null,
+  ne: number | null,
+  nw: number | null,
+  thresholdSeconds: number,
+): boolean {
+  if (sw === null || se === null || ne === null || nw === null) return false;
+  return (sw + se + ne + nw) / 4 <= thresholdSeconds;
+}
+
 /**
  * Trace closed contour rings of `{ value <= thresholdSeconds }`.
  *
@@ -44,109 +102,174 @@ export function traceContourRings(
   // instead of running off as an open chain the stitcher would have to discard,
   // which would silently drop the entire polygon whenever the reachable area
   // extends past the requested bbox, the common case for a wide time budget.
-  const valueAt = (column: number, row: number): number | null =>
-    column < 0 || column >= nx || row < 0 || row >= ny ? null : (field[row * nx + column] ?? null);
-  const pointX = (column: number) => originX + column * spacing;
-  const pointY = (row: number) => originY + row * spacing;
   const segments: Array<[Point, Point]> = [];
 
   for (let row = -1; row < ny; row += 1) {
+    const rowValid = row >= 0 && row < ny;
+    const nextRow = row + 1;
+    const nextRowValid = nextRow >= 0 && nextRow < ny;
+    const rowOffset = row * nx;
+    const nextRowOffset = nextRow * nx;
+    const y0 = originY + row * spacing;
+    const y1 = originY + nextRow * spacing;
+
+    let sw: number | null = null;
+    let nw: number | null = null;
+    let swInside = 0;
+    let nwInside = 0;
+
     for (let column = -1; column < nx; column += 1) {
-      const sw = valueAt(column, row);
-      const se = valueAt(column + 1, row);
-      const ne = valueAt(column + 1, row + 1);
-      const nw = valueAt(column, row + 1);
+      const nextCol = column + 1;
+      const se = rowValid && nextCol < nx ? (field[rowOffset + nextCol] ?? null) : null;
+      const ne = nextRowValid && nextCol < nx ? (field[nextRowOffset + nextCol] ?? null) : null;
+      const seInside = inside(se, thresholdSeconds) ? 1 : 0;
+      const neInside = inside(ne, thresholdSeconds) ? 1 : 0;
 
-      const code =
-        (inside(sw, thresholdSeconds) ? 1 : 0) |
-        (inside(se, thresholdSeconds) ? 2 : 0) |
-        (inside(ne, thresholdSeconds) ? 4 : 0) |
-        (inside(nw, thresholdSeconds) ? 8 : 0);
-      if (code === 0 || code === 15) continue;
+      const code = swInside | (seInside << 1) | (neInside << 2) | (nwInside << 3);
+      if (code !== 0 && code !== 15) {
+        const x0 = originX + column * spacing;
+        const x1 = originX + nextCol * spacing;
 
-      const bottom = (): Point => [
-        pointX(column) + crossingFraction(sw, se, thresholdSeconds) * spacing,
-        pointY(row),
-      ];
-      const right = (): Point => [
-        pointX(column + 1),
-        pointY(row) + crossingFraction(se, ne, thresholdSeconds) * spacing,
-      ];
-      const top = (): Point => [
-        pointX(column) + crossingFraction(nw, ne, thresholdSeconds) * spacing,
-        pointY(row + 1),
-      ];
-      const left = (): Point => [
-        pointX(column),
-        pointY(row) + crossingFraction(sw, nw, thresholdSeconds) * spacing,
-      ];
-
-      // Saddles (5 and 10) are ambiguous. Disambiguate on the mean of the
-      // corners; if any corner is unreachable, resolve as separated so the
-      // contour never bridges what is probably a barrier.
-      const saddleJoined = (): boolean => {
-        const corners = [sw, se, ne, nw];
-        if (corners.some((corner) => corner === null)) return false;
-        const mean = (corners as number[]).reduce((sum, value) => sum + value, 0) / 4;
-        return mean <= thresholdSeconds;
-      };
-
-      // Directions matter: a case and its complement (code and 15-code) trace
-      // the same cut but must run opposite ways, so that adjacent cells meet
-      // head-to-tail and the stitcher can chain them into a ring. Emitting both
-      // members of a pair in the same direction produces segments that never
-      // join and therefore no rings at all.
-      switch (code) {
-        case 1:
-          segments.push([left(), bottom()]);
-          break;
-        case 14:
-          segments.push([bottom(), left()]);
-          break;
-        case 2:
-          segments.push([bottom(), right()]);
-          break;
-        case 13:
-          segments.push([right(), bottom()]);
-          break;
-        case 3:
-          segments.push([left(), right()]);
-          break;
-        case 12:
-          segments.push([right(), left()]);
-          break;
-        case 4:
-          segments.push([right(), top()]);
-          break;
-        case 11:
-          segments.push([top(), right()]);
-          break;
-        case 6:
-          segments.push([bottom(), top()]);
-          break;
-        case 9:
-          segments.push([top(), bottom()]);
-          break;
-        case 7:
-          segments.push([left(), top()]);
-          break;
-        case 8:
-          segments.push([top(), left()]);
-          break;
-        case 5:
-          // SW and NE inside. Separated bounds each inside corner on its own;
-          // joined instead bounds the two outside corners, SE and NW.
-          if (saddleJoined()) segments.push([right(), bottom()], [left(), top()]);
-          else segments.push([left(), bottom()], [right(), top()]);
-          break;
-        case 10:
-          // SE and NW inside; the mirror of case 5.
-          if (saddleJoined()) segments.push([bottom(), left()], [top(), right()]);
-          else segments.push([bottom(), right()], [top(), left()]);
-          break;
-        default:
-          break;
+        // Directions matter: a case and its complement (code and 15-code) trace
+        // the same cut but must run opposite ways, so that adjacent cells meet
+        // head-to-tail and the stitcher can chain them into a ring. Emitting both
+        // members of a pair in the same direction produces segments that never
+        // join and therefore no rings at all.
+        switch (code) {
+          case 1:
+            segments.push([
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+            ]);
+            break;
+          case 14:
+            segments.push([
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+            ]);
+            break;
+          case 2:
+            segments.push([
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+            ]);
+            break;
+          case 13:
+            segments.push([
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+            ]);
+            break;
+          case 3:
+            segments.push([
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+            ]);
+            break;
+          case 12:
+            segments.push([
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+            ]);
+            break;
+          case 4:
+            segments.push([
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+            ]);
+            break;
+          case 11:
+            segments.push([
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+              edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+            ]);
+            break;
+          case 6:
+            segments.push([
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+            ]);
+            break;
+          case 9:
+            segments.push([
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+              edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+            ]);
+            break;
+          case 7:
+            segments.push([
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+            ]);
+            break;
+          case 8:
+            segments.push([
+              edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+              edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+            ]);
+            break;
+          case 5:
+            // SW and NE inside. Separated bounds each inside corner on its own;
+            // joined instead bounds the two outside corners, SE and NW.
+            if (isSaddleJoined(sw, se, ne, nw, thresholdSeconds)) {
+              segments.push(
+                [
+                  edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+                  edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+                ],
+                [
+                  edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+                  edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+                ],
+              );
+            } else {
+              segments.push(
+                [
+                  edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+                  edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+                ],
+                [
+                  edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+                  edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+                ],
+              );
+            }
+            break;
+          case 10:
+            // SE and NW inside; the mirror of case 5.
+            if (isSaddleJoined(sw, se, ne, nw, thresholdSeconds)) {
+              segments.push(
+                [
+                  edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+                  edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+                ],
+                [
+                  edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+                  edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+                ],
+              );
+            } else {
+              segments.push(
+                [
+                  edgeBottom(x0, y0, spacing, sw, se, thresholdSeconds),
+                  edgeRight(x1, y0, spacing, se, ne, thresholdSeconds),
+                ],
+                [
+                  edgeTop(x0, y1, spacing, nw, ne, thresholdSeconds),
+                  edgeLeft(x0, y0, spacing, sw, nw, thresholdSeconds),
+                ],
+              );
+            }
+            break;
+          default:
+            break;
+        }
       }
+
+      sw = se;
+      nw = ne;
+      swInside = seInside;
+      nwInside = neInside;
     }
   }
 
@@ -161,38 +284,65 @@ function key(point: Point): string {
 
 /** Join shared endpoints into closed rings; open chains are closed explicitly. */
 function stitchRings(segments: Array<[Point, Point]>, spacing: number): Point[][] {
-  const starts = new Map<string, Array<[Point, Point]>>();
-  for (const segment of segments) {
-    const bucket = starts.get(key(segment[0]));
-    if (bucket) bucket.push(segment);
-    else starts.set(key(segment[0]), [segment]);
+  const n = segments.length;
+  if (n === 0) return [];
+
+  const startKeys = new Array<string>(n);
+  const endKeys = new Array<string>(n);
+  const starts = new Map<string, number[]>();
+
+  for (let i = 0; i < n; i += 1) {
+    const segment = segments[i];
+    if (!segment) continue;
+    const startKey = key(segment[0]);
+    const endKey = key(segment[1]);
+    startKeys[i] = startKey;
+    endKeys[i] = endKey;
+    const bucket = starts.get(startKey);
+    if (bucket) bucket.push(i);
+    else starts.set(startKey, [i]);
   }
 
-  const used = new Set<[Point, Point]>();
+  const used = new Uint8Array(n);
   const rings: Point[][] = [];
 
-  for (const segment of segments) {
-    if (used.has(segment)) continue;
-    used.add(segment);
-    const [head] = segment;
+  for (let i = 0; i < n; i += 1) {
+    if (used[i] === 1) continue;
+    const segment = segments[i];
+    if (!segment) continue;
+    used[i] = 1;
+    const head = segment[0];
+    const headKey = startKeys[i];
     let tail = segment[1];
+    let tailKey = endKeys[i];
     const ring: Point[] = [head, tail];
 
     // Follow shared endpoints until the chain closes or runs out. The guard
     // bounds the walk at the total segment count so a malformed field cannot
     // spin here.
-    for (let guard = 0; guard <= segments.length; guard += 1) {
-      if (key(tail) === key(head) && ring.length > 2) break;
-      const candidates = starts.get(key(tail)) ?? [];
-      const next = candidates.find((candidate) => !used.has(candidate));
-      if (!next) break;
-      used.add(next);
-      tail = next[1];
+    for (let guard = 0; guard <= n; guard += 1) {
+      if (tailKey === headKey && ring.length > 2) break;
+      const candidates = tailKey !== undefined ? starts.get(tailKey) : undefined;
+      if (!candidates) break;
+      let nextIndex = -1;
+      for (let c = 0; c < candidates.length; c += 1) {
+        const candidate = candidates[c];
+        if (candidate !== undefined && used[candidate] === 0) {
+          nextIndex = candidate;
+          break;
+        }
+      }
+      if (nextIndex === -1) break;
+      used[nextIndex] = 1;
+      const nextSegment = segments[nextIndex];
+      if (!nextSegment) break;
+      tail = nextSegment[1];
+      tailKey = endKeys[nextIndex];
       ring.push(tail);
     }
 
     if (ring.length < 4) continue;
-    if (key(head) !== key(tail)) {
+    if (headKey !== tailKey) {
       // An open chain means the contour left the sampled bbox. Close it so the
       // ring is a valid polygon boundary; the clip is reported in metadata.
       const gap = Math.hypot(head[0] - tail[0], head[1] - tail[1]);

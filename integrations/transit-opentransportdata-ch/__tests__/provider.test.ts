@@ -1941,3 +1941,297 @@ describe("OJP without a GTFS-RT update", () => {
     },
   );
 });
+
+describe("Swiss stop board coalescing, bounded concurrency, and observed-route expiry", () => {
+  function buildMultiEventStopXml(
+    events: Array<{
+      journeyRef: string;
+      lineRef: string;
+      shortName: string;
+      destination: string;
+      scheduledAt: string;
+      occupancy?: string;
+      onwardStopName?: string;
+    }>,
+    kind: "departure" | "arrival" = "departure",
+  ): string {
+    const timeTag = kind === "departure" ? "ServiceDeparture" : "ServiceArrival";
+    const items = events
+      .map(
+        (event) => `
+        <StopEventResult>
+          <StopEvent>
+            <ThisCall>
+              <CallAtStop>
+                <siri:StopPointRef>ch:1:sloid:7000:5:10</siri:StopPointRef>
+                <StopPointName><Text>Bern</Text></StopPointName>
+                <PlannedQuay>10</PlannedQuay>
+                <Order>1</Order>
+                <${timeTag}>
+                  <TimetabledTime>${event.scheduledAt}</TimetabledTime>
+                  ${event.occupancy ? `<Occupancy>${event.occupancy}</Occupancy>` : ""}
+                </${timeTag}>
+              </CallAtStop>
+            </ThisCall>
+            ${
+              event.onwardStopName
+                ? `<OnwardCall>
+              <CallAtStop>
+                <siri:StopPointRef>ch:1:sloid:7050:0:1</siri:StopPointRef>
+                <StopPointName><Text>${event.onwardStopName}</Text></StopPointName>
+                <Order>2</Order>
+                <ServiceArrival><TimetabledTime>${event.scheduledAt}</TimetabledTime></ServiceArrival>
+              </CallAtStop>
+            </OnwardCall>`
+                : ""
+            }
+            <Service>
+              <OperatingDayRef>2025-02-03</OperatingDayRef>
+              <JourneyRef>${event.journeyRef}</JourneyRef>
+              <siri:LineRef>${event.lineRef}</siri:LineRef>
+              <OperatorRef>SBB</OperatorRef>
+              <Mode><PtMode>rail</PtMode></Mode>
+              <PublishedServiceName><Text>${event.shortName}</Text></PublishedServiceName>
+              <OriginText><Text>Basel</Text></OriginText>
+              <DestinationText><Text>${event.destination}</Text></DestinationText>
+              ${event.occupancy ? `<Occupancy>${event.occupancy}</Occupancy>` : ""}
+              <DatedTrainNumberRefGroup>
+                <DatedTrainNumberRef>IC6-419</DatedTrainNumberRef>
+                <OperatorRef>SBB</OperatorRef>
+                <OperatingDayRef>2025-02-03</OperatingDayRef>
+              </DatedTrainNumberRefGroup>
+            </Service>
+          </StopEvent>
+        </StopEventResult>`,
+      )
+      .join("");
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0">
+  <OJPResponse><siri:ServiceDelivery><OJPStopEventDelivery>${items}</OJPStopEventDelivery></siri:ServiceDelivery></OJPResponse>
+</OJP>`;
+  }
+
+  it("coalesces duplicate routes per board into one shared write, skips past-cutoff occupancy, and preserves OJP order", async () => {
+    const baseNow = Date.parse("2025-02-03T14:40:00Z");
+    vi.spyOn(Date, "now").mockReturnValue(baseNow);
+
+    const shared = memoryCache();
+    let observedWrites = 0;
+    const origCaptureWriter = shared.cache.captureWriter?.bind(shared.cache);
+    vi.spyOn(shared.cache, "captureWriter").mockImplementation(async () => {
+      const writer = await origCaptureWriter?.();
+      return {
+        async set(key, value, ttl) {
+          if (key.includes(":observed:")) observedWrites += 1;
+          await writer?.set(key, value, ttl);
+        },
+      };
+    });
+
+    const xml = buildMultiEventStopXml([
+      {
+        journeyRef: "j-1",
+        lineRef: "ojp:91006:H",
+        shortName: "IC6",
+        destination: "Thun",
+        scheduledAt: "2025-02-03T14:47:00Z",
+      },
+      {
+        journeyRef: "j-2",
+        lineRef: "ojp:91006:H",
+        shortName: "IC6",
+        destination: "Brig",
+        scheduledAt: "2025-02-03T14:52:00Z",
+        occupancy: "standingAvailable",
+      },
+      {
+        journeyRef: "j-3",
+        lineRef: "ojp:91008:H",
+        shortName: "IC8",
+        destination: "Zürich",
+        scheduledAt: "2025-02-03T14:55:00Z",
+      },
+      {
+        // Past the 30-minute cutoff: must be excluded without resolving occupancy or observing route.
+        journeyRef: "j-past",
+        lineRef: "ojp:91999:H",
+        shortName: "IC99",
+        destination: "Geneva",
+        scheduledAt: "2025-02-03T16:30:00Z",
+      },
+    ]);
+
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (
+        String(input) === OJP_ENDPOINT &&
+        String(init?.body ?? "").includes("OJPStopEventRequest")
+      ) {
+        return new Response(xml, { status: 200 });
+      }
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+
+    const provider = await loadProvider({}, { cache: shared });
+    const departures = await provider.getDepartures("otdch:8507000", 30);
+
+    expect(departures.map((d) => d.tripId)).toEqual([
+      "otdch:2025-02-03|j-1",
+      "otdch:2025-02-03|j-2",
+      "otdch:2025-02-03|j-3",
+    ]);
+    // j-1 and j-3 received occupancy forecast; j-2 kept OJP occupancy.
+    expect(departures.map((d) => d.occupancy)).toEqual(["high", "medium", "high"]);
+    // 3 in-cutoff events share 2 distinct routes, so only 2 shared cache writes occur.
+    expect(observedWrites).toBe(2);
+    // Past-cutoff route was not observed.
+    expect(await provider.getRoute("otdch:ojp:91999:H")).toBeNull();
+    // Duplicate route coalesced both tripIds in exact OJP order.
+    const ic6Entry = [...shared.store.entries()].find(([key]) => key.endsWith(":ojp:91006:H"));
+    expect((ic6Entry?.[1].value as { tripIds: string[] }).tripIds).toEqual([
+      "otdch:2025-02-03|j-1",
+      "otdch:2025-02-03|j-2",
+    ]);
+  });
+
+  it("coalesces getRoutesForStop keeping the last non-empty stop sequence and lazily expires observed routes", async () => {
+    let now = Date.parse("2025-02-03T14:40:00Z");
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    const shared = memoryCache();
+    const xml = buildMultiEventStopXml([
+      {
+        journeyRef: "j-a",
+        lineRef: "ojp:91006:H",
+        shortName: "IC6",
+        destination: "Thun",
+        scheduledAt: "2025-02-03T14:47:00Z",
+        onwardStopName: "Münsingen",
+      },
+      {
+        journeyRef: "j-b",
+        lineRef: "ojp:91006:H",
+        shortName: "IC6",
+        destination: "Spiez",
+        scheduledAt: "2025-02-03T14:57:00Z",
+        onwardStopName: "Thun",
+      },
+    ]);
+
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (
+        String(input) === OJP_ENDPOINT &&
+        String(init?.body ?? "").includes("OJPStopEventRequest")
+      ) {
+        return new Response(xml, { status: 200 });
+      }
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+
+    const provider = await loadProvider({}, { cache: shared });
+    const routes = await provider.getRoutesForStop("otdch:8507000");
+    expect(routes).toHaveLength(1);
+    expect(routes[0]?.longName).toBe("Spiez");
+
+    const stops = await provider.getRouteStops("otdch:ojp:91006:H");
+    expect(stops.map((s) => s.name)).toEqual(["Bern", "Thun"]);
+
+    // Advance past 24h TTL: lazy lookup must never return expired entry even without a full sweep.
+    now += 24 * 60 * 60 * 1000 + 1;
+    expect(await provider.getRoute("otdch:ojp:91006:H")).toBeNull();
+  });
+
+  it("handles arrivals concurrently while preserving order and cutoff filtering", async () => {
+    const baseNow = Date.parse("2025-02-03T14:40:00Z");
+    vi.spyOn(Date, "now").mockReturnValue(baseNow);
+
+    const xml = buildMultiEventStopXml(
+      [
+        {
+          journeyRef: "arr-1",
+          lineRef: "ojp:91006:H",
+          shortName: "IC6",
+          destination: "Thun",
+          scheduledAt: "2025-02-03T14:46:00Z",
+        },
+        {
+          journeyRef: "arr-2",
+          lineRef: "ojp:91006:H",
+          shortName: "IC6",
+          destination: "Thun",
+          scheduledAt: "2025-02-03T15:46:00Z",
+        },
+      ],
+      "arrival",
+    );
+
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (
+        String(input) === OJP_ENDPOINT &&
+        String(init?.body ?? "").includes("OJPStopEventRequest")
+      ) {
+        return new Response(xml, { status: 200 });
+      }
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+
+    const provider = await loadProvider();
+    const arrivals = await provider.getArrivals("otdch:8507000", 30);
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]?.tripId).toBe("otdch:2025-02-03|arr-1");
+    expect(arrivals[0]?.headsign).toBe("Basel");
+  });
+
+  it("coalesces repeated timed-leg routes in planTrip into one shared cache write per distinct route", async () => {
+    const shared = memoryCache();
+    let observedWrites = 0;
+    const origCaptureWriter = shared.cache.captureWriter?.bind(shared.cache);
+    vi.spyOn(shared.cache, "captureWriter").mockImplementation(async () => {
+      const writer = await origCaptureWriter?.();
+      return {
+        async set(key, value, ttl) {
+          if (key.includes(":observed:")) observedWrites += 1;
+          await writer?.set(key, value, ttl);
+        },
+      };
+    });
+
+    const twoTripsSameRoute = TRIP_RESPONSE_XML.replace(
+      "</OJPTripDelivery>",
+      `${
+        TRIP_RESPONSE_XML.match(/<TripResult>[\s\S]*?<\/TripResult>/)?.[0]?.replace(
+          "ojp-92-12-_-j25-1-419-TA",
+          "ojp-92-12-_-j25-1-420-TA",
+        ) ?? ""
+      }</OJPTripDelivery>`,
+    );
+
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === OJP_ENDPOINT && String(init?.body ?? "").includes("OJPTripRequest")) {
+        return new Response(twoTripsSameRoute, { status: 200 });
+      }
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+
+    const provider = await loadProvider({}, { cache: shared });
+    const plan = await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      departureTime: "2025-02-03T14:45:00Z",
+    });
+    expect(plan?.itineraries).toHaveLength(2);
+    expect(observedWrites).toBe(1);
+    const entry = [...shared.store.entries()].find(([key]) => key.endsWith(":ojp:91006:H"));
+    expect((entry?.[1].value as { tripIds: string[] }).tripIds).toEqual([
+      "otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA",
+      "otdch:2025-02-03|ojp-92-12-_-j25-1-420-TA",
+    ]);
+  });
+});

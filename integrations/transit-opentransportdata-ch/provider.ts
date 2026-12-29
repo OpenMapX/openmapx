@@ -145,6 +145,25 @@ interface SwissGtfsTripUpdate {
 type SwissTripUpdateIndex = ReadonlyMap<string, readonly SwissGtfsTripUpdate[]>;
 
 const SWISS_OBSERVED_ROUTE_TTL_MS = 24 * 60 * 60 * 1000;
+const SWISS_OBSERVED_ROUTE_MAX_ENTRIES = 5_000;
+const SWISS_OBSERVED_ROUTE_SWEEP_THRESHOLD = 4_500;
+const SWISS_OBSERVED_ROUTE_SWEEP_INTERVAL_MS = 30_000;
+const SWISS_BOARD_CONCURRENCY = 8;
+
+interface ObservedRouteSweepState {
+  lastSweepAt: number;
+  sweptAtHighWatermark: boolean;
+}
+
+interface ObservedRouteBatchInput {
+  routes: TransitRoute[];
+  hintStopIds: string[];
+  operatorRefs: string[];
+  stops?: SwissRouteStop[];
+  tripIds: string[];
+}
+
+const observedRoutesSweepState = new WeakMap<SwissProviderState, ObservedRouteSweepState>();
 
 function bboxContains(bbox: BBox, lng: number, lat: number): boolean {
   return lng >= bbox[0] && lng <= bbox[2] && lat >= bbox[1] && lat <= bbox[3];
@@ -202,16 +221,31 @@ function mergeTransitRoute(existing: TransitRoute | undefined, next: TransitRout
   };
 }
 
-function pruneObservedRoutes(runtime: SwissProviderRuntime): void {
-  const now = Date.now();
-  for (const [routeId, entry] of runtime.state.observedRoutes.entries()) {
+function pruneObservedRoutes(runtime: SwissProviderRuntime, now = Date.now()): void {
+  const map = runtime.state.observedRoutes;
+  if (map.size === 0) return;
+  const sweepState = observedRoutesSweepState.get(runtime.state);
+  if (
+    sweepState !== undefined &&
+    now >= sweepState.lastSweepAt &&
+    now - sweepState.lastSweepAt < SWISS_OBSERVED_ROUTE_SWEEP_INTERVAL_MS &&
+    (map.size < SWISS_OBSERVED_ROUTE_SWEEP_THRESHOLD || sweepState.sweptAtHighWatermark)
+  ) {
+    return;
+  }
+  for (const [routeId, entry] of map.entries()) {
     if (entry.expiresAt <= now) {
-      runtime.state.observedRoutes.delete(routeId);
+      map.delete(routeId);
     }
   }
+  observedRoutesSweepState.set(runtime.state, {
+    lastSweepAt: now,
+    sweptAtHighWatermark: map.size >= SWISS_OBSERVED_ROUTE_SWEEP_THRESHOLD,
+  });
 }
 
-function buildObservedRouteEntry(
+function collectObservedRoute(
+  observations: Map<string, ObservedRouteBatchInput>,
   route: TransitRoute,
   input: {
     hintStopId?: string;
@@ -219,15 +253,41 @@ function buildObservedRouteEntry(
     stops?: SwissRouteStop[];
     tripId?: string;
   },
+): void {
+  let batch = observations.get(route.id);
+  if (!batch) {
+    batch = {
+      routes: [route],
+      hintStopIds: [],
+      operatorRefs: [],
+      tripIds: [],
+    };
+    observations.set(route.id, batch);
+  } else {
+    batch.routes.push(route);
+  }
+  if (input.hintStopId) batch.hintStopIds.push(input.hintStopId);
+  if (input.operatorRefs?.length) batch.operatorRefs.push(...input.operatorRefs);
+  if (input.stops && input.stops.length > 0) batch.stops = input.stops;
+  if (input.tripId) batch.tripIds.push(input.tripId);
+}
+
+function buildObservedRouteEntryFromBatch(
+  batch: ObservedRouteBatchInput,
   existing?: SwissObservedRouteEntry,
 ): SwissObservedRouteEntry {
+  let route = existing?.route;
+  for (const next of batch.routes) {
+    route = mergeTransitRoute(route, next);
+  }
+  const mergedRoute = route ?? itemAt(batch.routes, 0, "observed route batch");
   return {
     expiresAt: Date.now() + SWISS_OBSERVED_ROUTE_TTL_MS,
-    hintStopIds: uniqueStrings([...(existing?.hintStopIds ?? []), input.hintStopId]),
-    operatorRefs: uniqueStrings([...(existing?.operatorRefs ?? []), ...(input.operatorRefs ?? [])]),
-    route: mergeTransitRoute(existing?.route, route),
-    stops: input.stops && input.stops.length > 0 ? input.stops : existing?.stops,
-    tripIds: uniqueStrings([...(existing?.tripIds ?? []), input.tripId]),
+    hintStopIds: uniqueStrings([...(existing?.hintStopIds ?? []), ...batch.hintStopIds]),
+    operatorRefs: uniqueStrings([...(existing?.operatorRefs ?? []), ...batch.operatorRefs]),
+    route: mergedRoute,
+    stops: batch.stops && batch.stops.length > 0 ? batch.stops : existing?.stops,
+    tripIds: uniqueStrings([...(existing?.tripIds ?? []), ...batch.tripIds]),
   };
 }
 
@@ -241,13 +301,55 @@ function observationCacheKey(runtime: SwissProviderRuntime, routeId: string): st
   return `swiss-otdch:v2:observed:${runtime.cacheIdentity}:${stripProviderPrefix(routeId)}`;
 }
 
-function retainObservedRoute(runtime: SwissProviderRuntime, entry: SwissObservedRouteEntry): void {
-  runtime.state.observedRoutes.delete(entry.route.id);
-  runtime.state.observedRoutes.set(entry.route.id, entry);
-  if (runtime.state.observedRoutes.size > 5_000) {
-    const oldest = runtime.state.observedRoutes.keys().next();
-    if (!oldest.done) runtime.state.observedRoutes.delete(oldest.value);
+function retainObservedRoute(
+  runtime: SwissProviderRuntime,
+  entry: SwissObservedRouteEntry,
+  now = Date.now(),
+): void {
+  const map = runtime.state.observedRoutes;
+  map.delete(entry.route.id);
+  map.set(entry.route.id, entry);
+  if (map.size > SWISS_OBSERVED_ROUTE_MAX_ENTRIES) {
+    // Evict expired oldest entries first before falling back to LRU eviction.
+    for (const [routeId, candidate] of map.entries()) {
+      if (candidate.expiresAt <= now) {
+        map.delete(routeId);
+      } else {
+        break;
+      }
+    }
+    while (map.size > SWISS_OBSERVED_ROUTE_MAX_ENTRIES) {
+      const oldest = map.keys().next();
+      if (oldest.done) break;
+      map.delete(oldest.value);
+    }
   }
+}
+
+async function rememberObservedRouteBatch(
+  runtime: SwissProviderRuntime,
+  routeId: string,
+  batch: ObservedRouteBatchInput,
+): Promise<void> {
+  if (!observationIsCurrent(runtime)) return;
+  const existing = await getObservedRoute(runtime, routeId);
+  if (!observationIsCurrent(runtime)) return;
+  // Another observation may have completed while the shared read was pending.
+  // Re-read and merge synchronously with publication to avoid losing its hints.
+  const now = Date.now();
+  const local = runtime.state.observedRoutes.get(routeId);
+  const current = local && local.expiresAt > now ? local : undefined;
+  const entry = buildObservedRouteEntryFromBatch(batch, current ?? existing ?? undefined);
+  retainObservedRoute(runtime, entry, now);
+  // The writer was captured before this operation's upstream acquisition.
+  // A direct cache.set here would capture the epoch too late.
+  await runtime.writer
+    ?.set(
+      observationCacheKey(runtime, routeId),
+      entry,
+      Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000)),
+    )
+    .catch(() => {});
 }
 
 async function rememberObservedRoute(
@@ -260,23 +362,45 @@ async function rememberObservedRoute(
     tripId?: string;
   } = {},
 ): Promise<void> {
-  if (!observationIsCurrent(runtime)) return;
-  const existing = await getObservedRoute(runtime, route.id);
-  if (!observationIsCurrent(runtime)) return;
-  // Another observation may have completed while the shared read was pending.
-  // Re-read and merge synchronously with publication to avoid losing its hints.
-  const current = runtime.state.observedRoutes.get(route.id);
-  const entry = buildObservedRouteEntry(route, input, current ?? existing ?? undefined);
-  retainObservedRoute(runtime, entry);
-  // The writer was captured before this operation's upstream acquisition.
-  // A direct cache.set here would capture the epoch too late.
-  await runtime.writer
-    ?.set(
-      observationCacheKey(runtime, route.id),
-      entry,
-      Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000)),
-    )
-    .catch(() => {});
+  await rememberObservedRouteBatch(runtime, route.id, {
+    routes: [route],
+    hintStopIds: input.hintStopId ? [input.hintStopId] : [],
+    operatorRefs: input.operatorRefs ?? [],
+    stops: input.stops,
+    tripIds: input.tripId ? [input.tripId] : [],
+  });
+}
+
+async function runBounded<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const limit = Math.min(concurrency, items.length);
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const item = items[index];
+        if (item !== undefined) {
+          await worker(item);
+        }
+      }
+    }),
+  );
+}
+
+async function persistObservedRoutes(
+  runtime: SwissProviderRuntime,
+  observations: ReadonlyMap<string, ObservedRouteBatchInput>,
+): Promise<void> {
+  if (observations.size === 0 || !observationIsCurrent(runtime)) return;
+  await runBounded([...observations.entries()], SWISS_BOARD_CONCURRENCY, ([routeId, batch]) =>
+    rememberObservedRouteBatch(runtime, routeId, batch),
+  );
 }
 
 async function getObservedRoute(
@@ -284,21 +408,29 @@ async function getObservedRoute(
   routeId: string,
 ): Promise<SwissObservedRouteEntry | null> {
   if (!observationIsCurrent(runtime)) return null;
-  pruneObservedRoutes(runtime);
-  const local = runtime.state.observedRoutes.get(routeId);
-  if (local) return local;
+  const now = Date.now();
+  pruneObservedRoutes(runtime, now);
+  let local = runtime.state.observedRoutes.get(routeId);
+  if (local) {
+    if (local.expiresAt > now) return local;
+    runtime.state.observedRoutes.delete(routeId);
+    local = undefined;
+  }
   if (!runtime.cache) return null;
   try {
     const cached = await runtime.cache?.get<SwissObservedRouteEntry>(
       observationCacheKey(runtime, routeId),
     );
     if (!observationIsCurrent(runtime)) return null;
-    pruneObservedRoutes(runtime);
+    const afterNow = Date.now();
     const current = runtime.state.observedRoutes.get(routeId);
-    if (current) return current;
-    if (!cached?.route || !Number.isFinite(cached.expiresAt) || cached.expiresAt <= Date.now())
+    if (current) {
+      if (current.expiresAt > afterNow) return current;
+      runtime.state.observedRoutes.delete(routeId);
+    }
+    if (!cached?.route || !Number.isFinite(cached.expiresAt) || cached.expiresAt <= afterNow)
       return null;
-    retainObservedRoute(runtime, cached);
+    retainObservedRoute(runtime, cached, afterNow);
     return cached;
   } catch {
     return null;
@@ -944,65 +1076,75 @@ async function getStop(runtime: SwissProviderRuntime, stopId: string): Promise<T
   return null;
 }
 
+async function getStopBoard(
+  runtime: SwissProviderRuntime,
+  stopId: string,
+  minutes: number,
+  kind: "departure" | "arrival",
+): Promise<Departure[]> {
+  const rawRef = stripProviderPrefix(stopId);
+  const cutoff = Date.now() + minutes * 60_000;
+  const [response, datasets, businessDatasets, tripUpdates] = await Promise.all([
+    requestStopEvents(runtime, rawRef, minutes, kind),
+    runtime.datasets.loadSwissStopDatasets(),
+    runtime.datasets.loadSwissBusinessOrganisationDatasets(),
+    loadSwissTripUpdates(runtime),
+  ]);
+  const entries: Departure[] = [];
+  const occupancyTasks: Array<{ index: number; stopName?: string }> = [];
+  const observations = new Map<string, ObservedRouteBatchInput>();
+  for (const stopEvent of response.stopEvents) {
+    const operatorMetadata = mapSwissOperatorMetadata(stopEvent.service, businessDatasets);
+    const route = buildRouteFromStopEvent(runtime, stopEvent, operatorMetadata);
+    let entry = buildDepartureFromStopEvent(runtime, stopEvent, kind, route, operatorMetadata);
+    if (!entry) continue;
+    entry = applyGtfsTripUpdateOverlay(
+      runtime,
+      entry,
+      stopEvent,
+      rawRef,
+      kind,
+      tripUpdates,
+      datasets,
+    );
+    if (new Date(entry.scheduledAt).getTime() > cutoff) continue;
+    const index = entries.length;
+    entries.push(entry);
+    if (!entry.occupancy && !entry.serviceInfo?.occupancy) {
+      occupancyTasks.push({ index, stopName: stopEvent.thisCall?.name });
+    }
+    if (route) {
+      collectObservedRoute(observations, route, {
+        hintStopId: stopId,
+        operatorRefs: collectServiceOperatorRefs(stopEvent.service),
+        tripId: entry.tripId,
+      });
+    }
+  }
+  await Promise.all([
+    runBounded(occupancyTasks, SWISS_BOARD_CONCURRENCY, async ({ index, stopName }) => {
+      const current = entries[index];
+      if (!current) return;
+      const occupancyForecast = await resolveSwissOccupancyForecast(runtime, current.serviceInfo, {
+        scheduledAt: current.scheduledAt,
+        stopId,
+        stopName,
+      });
+      if (occupancyForecast) {
+        entries[index] = applySwissOccupancyForecast(current, occupancyForecast);
+      }
+    }),
+    persistObservedRoutes(runtime, observations),
+  ]);
+  return entries;
+}
+
 async function getDepartures(
   runtime: SwissProviderRuntime,
   stopId: string,
   minutes: number,
 ): Promise<Departure[]> {
-  const rawRef = stripProviderPrefix(stopId);
-  const cutoff = Date.now() + minutes * 60_000;
-  const [response, datasets, businessDatasets, tripUpdates] = await Promise.all([
-    requestStopEvents(runtime, rawRef, minutes, "departure"),
-    runtime.datasets.loadSwissStopDatasets(),
-    runtime.datasets.loadSwissBusinessOrganisationDatasets(),
-    loadSwissTripUpdates(runtime),
-  ]);
-  const departures: Departure[] = [];
-  for (const stopEvent of response.stopEvents) {
-    const operatorMetadata = mapSwissOperatorMetadata(stopEvent.service, businessDatasets);
-    const route = buildRouteFromStopEvent(runtime, stopEvent, operatorMetadata);
-    let departure = buildDepartureFromStopEvent(
-      runtime,
-      stopEvent,
-      "departure",
-      route,
-      operatorMetadata,
-    );
-    if (!departure) continue;
-    departure = applyGtfsTripUpdateOverlay(
-      runtime,
-      departure,
-      stopEvent,
-      rawRef,
-      "departure",
-      tripUpdates,
-      datasets,
-    );
-    if (!departure.occupancy && !departure.serviceInfo?.occupancy) {
-      const occupancyForecast = await resolveSwissOccupancyForecast(
-        runtime,
-        departure.serviceInfo,
-        {
-          scheduledAt: departure.scheduledAt,
-          stopId,
-          stopName: stopEvent.thisCall?.name,
-        },
-      );
-      if (occupancyForecast) {
-        departure = applySwissOccupancyForecast(departure, occupancyForecast);
-      }
-    }
-    if (new Date(departure.scheduledAt).getTime() > cutoff) continue;
-    departures.push(departure);
-    if (route) {
-      await rememberObservedRoute(runtime, route, {
-        hintStopId: stopId,
-        operatorRefs: collectServiceOperatorRefs(stopEvent.service),
-        tripId: departure.tripId,
-      });
-    }
-  }
-  return departures;
+  return getStopBoard(runtime, stopId, minutes, "departure");
 }
 
 async function getArrivals(
@@ -1010,56 +1152,7 @@ async function getArrivals(
   stopId: string,
   minutes: number,
 ): Promise<Departure[]> {
-  const rawRef = stripProviderPrefix(stopId);
-  const cutoff = Date.now() + minutes * 60_000;
-  const [response, datasets, businessDatasets, tripUpdates] = await Promise.all([
-    requestStopEvents(runtime, rawRef, minutes, "arrival"),
-    runtime.datasets.loadSwissStopDatasets(),
-    runtime.datasets.loadSwissBusinessOrganisationDatasets(),
-    loadSwissTripUpdates(runtime),
-  ]);
-  const arrivals: Departure[] = [];
-  for (const stopEvent of response.stopEvents) {
-    const operatorMetadata = mapSwissOperatorMetadata(stopEvent.service, businessDatasets);
-    const route = buildRouteFromStopEvent(runtime, stopEvent, operatorMetadata);
-    let arrival = buildDepartureFromStopEvent(
-      runtime,
-      stopEvent,
-      "arrival",
-      route,
-      operatorMetadata,
-    );
-    if (!arrival) continue;
-    arrival = applyGtfsTripUpdateOverlay(
-      runtime,
-      arrival,
-      stopEvent,
-      rawRef,
-      "arrival",
-      tripUpdates,
-      datasets,
-    );
-    if (!arrival.occupancy && !arrival.serviceInfo?.occupancy) {
-      const occupancyForecast = await resolveSwissOccupancyForecast(runtime, arrival.serviceInfo, {
-        scheduledAt: arrival.scheduledAt,
-        stopId,
-        stopName: stopEvent.thisCall?.name,
-      });
-      if (occupancyForecast) {
-        arrival = applySwissOccupancyForecast(arrival, occupancyForecast);
-      }
-    }
-    if (new Date(arrival.scheduledAt).getTime() > cutoff) continue;
-    arrivals.push(arrival);
-    if (route) {
-      await rememberObservedRoute(runtime, route, {
-        hintStopId: stopId,
-        operatorRefs: collectServiceOperatorRefs(stopEvent.service),
-        tripId: arrival.tripId,
-      });
-    }
-  }
-  return arrivals;
+  return getStopBoard(runtime, stopId, minutes, "arrival");
 }
 
 async function getRoutesForStop(
@@ -1073,6 +1166,7 @@ async function getRoutesForStop(
   const rawRef = stripProviderPrefix(stopId);
   const response = await requestStopEvents(runtime, rawRef, 120, "departure");
   const routes = new Map<string, TransitRoute>();
+  const observations = new Map<string, ObservedRouteBatchInput>();
   for (const stopEvent of response.stopEvents) {
     const operatorMetadata = mapSwissOperatorMetadata(stopEvent.service, businessDatasets);
     const route = buildRouteFromStopEvent(runtime, stopEvent, operatorMetadata);
@@ -1088,13 +1182,14 @@ async function getRoutesForStop(
     const stops = stopEventCalls(stopEvent).map((call, index) =>
       mapRouteStopFromCall(runtime, call, datasets, route.mode, index + 1),
     );
-    await rememberObservedRoute(runtime, route, {
+    collectObservedRoute(observations, route, {
       hintStopId: stopId,
       operatorRefs: collectServiceOperatorRefs(stopEvent.service),
       ...(stops.length > 0 ? { stops } : {}),
       tripId: departure?.tripId,
     });
   }
+  await persistObservedRoutes(runtime, observations);
   return [...routes.values()];
 }
 
@@ -1219,6 +1314,7 @@ async function planTrip(
     tripResponse,
     extractOjpTripRequestTrips(tripXml),
   );
+  const observations = new Map<string, ObservedRouteBatchInput>();
   for (const trip of tripResponse.trips) {
     for (const leg of trip.legs) {
       if (leg.kind !== "timed") continue;
@@ -1229,7 +1325,7 @@ async function planTrip(
           ? providerId(`${leg.service.operatingDayRef}|${leg.service.journeyRef}`)
           : undefined;
       if (!route) continue;
-      await rememberObservedRoute(runtime, route, {
+      collectObservedRoute(observations, route, {
         hintStopId: leg.boardCall?.stopPointRef
           ? providerId(leg.boardCall.stopPointRef)
           : undefined,
@@ -1238,10 +1334,14 @@ async function planTrip(
       });
     }
   }
-  return enrichSwissTripPlanOccupancy(
-    runtime,
-    mapTripResponseToPlan(runtime, tripResponse, params, businessDatasets, fareResults),
-  );
+  const [plan] = await Promise.all([
+    enrichSwissTripPlanOccupancy(
+      runtime,
+      mapTripResponseToPlan(runtime, tripResponse, params, businessDatasets, fareResults),
+    ),
+    persistObservedRoutes(runtime, observations),
+  ]);
+  return plan;
 }
 
 async function getLegGeometry(
