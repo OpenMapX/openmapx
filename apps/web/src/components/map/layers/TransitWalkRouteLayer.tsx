@@ -11,6 +11,7 @@ import { useMemo, useRef } from "react";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { lineOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { buildNavRouteLine, navRouteProgressFraction } from "./navRouteSplit";
 import { useMapDynamicLineState } from "./useMapDynamicLineState";
@@ -33,8 +34,9 @@ export function TransitWalkRouteLayer({
 }) {
   const progress = useNavigationStore((s) => s.transitProgress);
   const geometry = leg?.geometry;
+  // Measure progress on the same short segments that MapLibre draws.
   const line = useMemo(
-    () => (geometry ? buildNavRouteLine(geometry.coordinates) : null),
+    () => (geometry ? buildNavRouteLine(lineOnMap(geometry.coordinates)) : null),
     [geometry],
   );
   // Full native snapshots clone geometry even when the walking path is unchanged.
@@ -72,7 +74,7 @@ export function TransitWalkRouteLayer({
                     ),
                   ),
                 },
-                geometry: leg.geometry,
+                geometry: { ...leg.geometry, coordinates: line.line.geometry.coordinates },
               },
             ],
           },

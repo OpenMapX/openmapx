@@ -153,6 +153,76 @@ describe("TransitItineraryLayer", () => {
     );
   });
 
+  it("frames both legs across the date line and keeps a refined crossing local", async () => {
+    const trip = nth(state.directions.transitItineraries, 0);
+    const walk = nth(trip.legs, 0);
+    walk.geometry.coordinates = [
+      [179, 50],
+      [179.5, 50],
+    ];
+    const bus = nth(trip.legs, 1);
+    Object.assign(bus, { tripId: "crossing" });
+    bus.geometry.coordinates = [
+      [179.5, 50],
+      [-179, 51],
+    ];
+    const refined = [
+      [179.5, 50],
+      [-179.5, 50.5],
+      [-179, 51],
+    ];
+    state.get.mockResolvedValueOnce({ data: { type: "LineString", coordinates: refined } });
+    render(<TransitItineraryLayer />);
+    expect(state.fitBounds).toHaveBeenCalledWith(
+      [
+        [179, 50],
+        [181, 51],
+      ],
+      80,
+    );
+    await waitFor(() =>
+      expect(nth(features("transit-itinerary-source"), 1)).toMatchObject({
+        geometry: {
+          coordinates: [
+            [179.5, 50],
+            [180.5, 50.5],
+            [181, 51],
+          ],
+        },
+      }),
+    );
+    expect(state.fitBounds).toHaveBeenCalledOnce();
+    expect(bus.geometry.coordinates[1]).toEqual([-179, 51]);
+    expect(refined[1]).toEqual([-179.5, 50.5]);
+  });
+
+  it("places the active walk and its preview on the same short path", () => {
+    const itinerary = nth(state.directions.transitItineraries, 0);
+    const walk = nth(itinerary.legs, 0);
+    walk.geometry.coordinates = [
+      [-179, 50],
+      [179, 50],
+    ];
+    state.navigation = {
+      status: "navigating",
+      kind: "transit",
+      itinerary,
+      transitProgress: { currentLegIndex: 0 },
+    };
+    render(<TransitItineraryLayer />);
+    for (const id of ["transit-itinerary-source", "transit-nav-walk-source"]) {
+      expect(nth(features(id), 0)).toMatchObject({
+        geometry: {
+          coordinates: [
+            [-179, 50],
+            [-181, 50],
+          ],
+        },
+      });
+    }
+    expect(walk.geometry.coordinates[1]).toEqual([179, 50]);
+  });
+
   it("fits a detailed chain without passing its vertices as call arguments", () => {
     const bus = nth(nth(state.directions.transitItineraries, 0).legs, 1);
     bus.geometry.coordinates = Array.from({ length: 150_000 }, () => [9, 51]);

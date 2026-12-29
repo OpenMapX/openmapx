@@ -28,6 +28,7 @@ import { selectTransitMapPreview } from "@/integration-api/map/useTransitItinera
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
 import { positionBounds } from "@/lib/positionBounds";
+import { lineOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { shouldRefineLegGeometry } from "./legGeometryRefine";
 import { TransitWalkRouteLayer } from "./TransitWalkRouteLayer";
@@ -73,7 +74,7 @@ function legLineFeatures(
           color,
           index: i,
         },
-        geometry,
+        geometry: { ...geometry, coordinates: lineOnMap(geometry.coordinates) },
       };
     }),
   };
@@ -293,7 +294,7 @@ export function TransitItineraryLayer() {
     fittedRef.current = itinerary;
     if (!itinerary) return;
     const coords = itinerary.legs.flatMap((leg) => leg.geometry.coordinates);
-    const bounds = coords.length > 1 ? positionBounds(coords) : null;
+    const bounds = coords.length > 1 ? positionBounds(lineOnMap(coords)) : null;
     if (bounds)
       fitBounds(
         [

@@ -23,6 +23,7 @@ import { useTripHaptics } from "@/lib/navigation/trip/useTripHaptics";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
 import { useTransitFollowCamera } from "@/lib/navigation/useTransitFollowCamera";
 import { useTransitWalkRepair } from "@/lib/navigation/useTransitWalkRepair";
+import { lineOnMap } from "@/lib/routeOnMap";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { PageTripRuntime } from "./PageTripRuntime";
@@ -95,7 +96,7 @@ export function TransitNavigation() {
     setCameraMode("overview");
     const coords = legs.flatMap((l) => l.geometry?.coordinates ?? []);
     if (!mapCtx || coords.length < 2) return;
-    const box = geoJsonBBox({ type: "LineString", coordinates: coords } as GeoJSON.LineString);
+    const box = geoJsonBBox({ type: "LineString", coordinates: lineOnMap(coords) });
     if (!box) return;
     // North-up and level: an overview is read like a map, not like the view the
     // follow camera was holding. Both asked for through the framing, which
