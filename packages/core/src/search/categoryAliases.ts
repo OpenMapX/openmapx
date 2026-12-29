@@ -44,3 +44,8 @@ export function exactCategoryAlias(
 ): string | undefined {
   return aliases.get(categoryId)?.get(normalizedQuery);
 }
+
+/** Normalized alias keys for a category, used when building lookup indexes. */
+export function categoryAliasKeys(categoryId: string): Iterable<string> | undefined {
+  return aliases.get(categoryId)?.keys();
+}

@@ -1,17 +1,24 @@
 import { assert, describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
-import type { PresetMatch } from "../../types/presetMatch";
+import type { ChipTranslation, PresetMatch } from "../../types/presetMatch";
+import { exactCategoryAlias } from "../categoryAliases";
+import { categoryWords } from "../categoryNames";
 import {
   CONFIDENT_TEXT_SCORE,
   mergeAutocompleteSuggestions,
+  nameInFull,
+  normalizeSearchTerm,
+  prepareQuery,
   type SuggestionScoreContext,
   textMatchScore,
+  textMatchScoreForLabel,
 } from "../searchSuggestion";
 import {
   type AutocompleteCandidates,
   type AutocompleteRowLimits,
   brandSuggestionRows,
+  type CategoryMatchInput,
   enterAction,
   matchCategorySuggestions,
   matchRecentSearches,
@@ -886,5 +893,374 @@ describe("exact category aliases", () => {
     const rows = rankAutocompleteRows({ categories, places: [narrow] }, { query });
     expect(rows).toEqual([narrow]);
     expect(enterAction(rows, { query })).toEqual({ kind: "open", row: narrow });
+  });
+});
+
+function referenceMatchCategorySuggestions({
+  query,
+  categories,
+  integrationCategories = [],
+  chipTranslations = {},
+  sublabel,
+}: CategoryMatchInput): AutocompleteResult[] {
+  const pq = prepareQuery(query);
+  const normalizedQuery = pq.normalized;
+  if (!normalizedQuery) return [];
+  const rows = new Map<string, AutocompleteResult>();
+  const queryLength = pq.normalized.length;
+
+  for (const category of [...integrationCategories, ...categories]) {
+    const rowId = `category-${category.id}`;
+    if (rows.has(rowId)) continue;
+    const translation =
+      chipTranslations[category.id] ?? chipTranslations[category.id.replaceAll("-", "_")];
+    const names = [translation?.name, category.name, category.label];
+    const terms = translation?.terms ?? [];
+    const words = categoryWords(category.id);
+    const named =
+      nameInFull(normalizedQuery, [...names, ...terms]) ??
+      exactCategoryAlias(category.id, normalizedQuery);
+    const inFull = named ?? nameInFull(normalizedQuery, words);
+    const startedWords = words.filter((word) =>
+      normalizeSearchTerm(word).startsWith(normalizedQuery),
+    );
+    let best: { value: string; score: number; normalized?: string } | undefined;
+    if (!inFull) {
+      const consider = (value: string, isTerm: boolean) => {
+        let normalized: string | undefined;
+        if (isTerm) {
+          normalized = normalizeSearchTerm(value);
+          if (queryLength < normalized.length * 0.5) return;
+        }
+        const score = textMatchScoreForLabel("category", value, undefined, pq);
+        if (score >= 0.7 && (!best || score > best.score)) {
+          best = { value, score, normalized };
+        }
+      };
+      for (const value of names) if (value) consider(value, false);
+      for (const value of [...terms, ...startedWords]) consider(value, true);
+    }
+    const value = inFull ?? best?.value;
+    if (!value) continue;
+    rows.set(rowId, {
+      id: rowId,
+      label: translation?.name || category.name || category.label,
+      sublabel,
+      type: "category",
+      iconPath: category.iconPath,
+      searchMatch: {
+        kind: named ? "explicit_alias" : "name",
+        value,
+        normalized: inFull ? normalizedQuery : (best?.normalized ?? normalizeSearchTerm(value)),
+      },
+    });
+  }
+  return [...rows.values()];
+}
+
+describe("matchCategorySuggestions differential parity and mutation safety", () => {
+  const integrationCategories = [
+    { id: "fuel", label: "Gas Stations", name: "Tankstellen" },
+    { id: "ev-charging", label: "EV Charging", name: "Ladestationen" },
+    { id: "parking", label: "Parking", name: "Parken", iconPath: "M0" },
+  ];
+
+  const chipTranslations: Record<string, ChipTranslation> = {
+    restaurants: { name: "Restaurants", terms: ["gaststatte", "essen", "lokal", "bistro"] },
+    hotels: { name: "Hotels", terms: ["unterkunft", "pension", "motel", "lodging"] },
+    cafes: { name: "Cafés", terms: ["coffee", "espresso", "kaffee", "bistro"] },
+    pharmacies: { name: "Apotheken", terms: ["apotheke", "pharmacy", "chemist"] },
+    bars: { name: "Bars & Kneipen", terms: ["kneipe", "pub", "cocktail", "drinks"] },
+    supermarkets: { name: "Supermärkte", terms: ["supermarkt", "grocery", "lebensmittel"] },
+    bakeries: { name: "Bäckereien", terms: ["backerei", "brot", "bakery", "pastry"] },
+    hospitals: { name: "Krankenhäuser", terms: ["krankenhaus", "klinik", "notaufnahme"] },
+    doctors: { name: "Ärzte & Kliniken", terms: ["arzt", "praxis", "hausarzt", "clinic"] },
+    dentists: { name: "Zahnärzte", terms: ["zahnarzt", "dental"] },
+    museums: { name: "Museen", terms: ["museum", "galerie", "exhibition"] },
+    cinemas: { name: "Kinos", terms: ["kino", "movie", "theater"] },
+    parking: { name: "Parken", terms: ["parkplatz", "parkhaus", "car park"] },
+    fuel: { name: "Tankstellen", terms: ["tankstelle", "tanke", "gas station", "petrol"] },
+    ev_charging: { name: "Ladestationen", terms: ["ladestation", "ladesaule", "ev charger"] },
+    beaches: { name: "Strände", terms: ["strand", "beach"] },
+  };
+
+  const queries = [
+    "",
+    " ",
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "k",
+    "m",
+    "p",
+    "r",
+    "s",
+    "t",
+    "w",
+    "z",
+    "ca",
+    "caf",
+    "cafe",
+    "café",
+    "cafes",
+    "coff",
+    "coffee",
+    "coffee shop",
+    "esp",
+    "espresso",
+    "ap",
+    "apo",
+    "apoth",
+    "apotheke",
+    "apotheken",
+    "pharm",
+    "pharmacy",
+    "pharmacie",
+    "park",
+    "parks",
+    "parken",
+    "parkplatz",
+    "parking",
+    "parking lot",
+    "tank",
+    "tanke",
+    "tankstelle",
+    "tankstellen",
+    "gas",
+    "gas station",
+    "petrol",
+    "petrol stations",
+    "lade",
+    "ladestation",
+    "ev",
+    "ev charg",
+    "ev charger",
+    "charging",
+    "bar",
+    "bars",
+    "pub",
+    "pubs",
+    "kneip",
+    "kneipe",
+    "kneipen",
+    "bars & kneipen",
+    "rest",
+    "restaurant",
+    "restaurants",
+    "gast",
+    "gaststätte",
+    "essen",
+    "places to eat",
+    "hot",
+    "hotel",
+    "hotels",
+    "unterkunft",
+    "accomm",
+    "places to stay",
+    "mus",
+    "museum",
+    "museums",
+    "museen",
+    "galer",
+    "galerie",
+    "kino",
+    "kinos",
+    "cinema",
+    "cinemas",
+    "movie",
+    "theater",
+    "theaters",
+    "bäck",
+    "bäcker",
+    "bäckerei",
+    "bäckereien",
+    "bak",
+    "bakery",
+    "bakeries",
+    "brot",
+    "arzt",
+    "ärzte",
+    "doctor",
+    "doctors",
+    "clinic",
+    "clinics",
+    "praxis",
+    "hausarzt",
+    "zahn",
+    "zahnarzt",
+    "zahnärzte",
+    "dent",
+    "dentist",
+    "dentists",
+    "krank",
+    "krankenhaus",
+    "krankenhäuser",
+    "klinik",
+    "hospital",
+    "hospitals",
+    "notaufnahme",
+    "bank",
+    "banks",
+    "banken",
+    "sparkasse",
+    "atm",
+    "atms",
+    "geldautomat",
+    "cash",
+    "super",
+    "supermarkt",
+    "supermärkte",
+    "supermarket",
+    "supermarkets",
+    "grocery",
+    "supermarché",
+    "werk",
+    "werkst",
+    "werkstatt",
+    "auto",
+    "car repair",
+    "mechanic",
+    "kita",
+    "kitas",
+    "kinder",
+    "kindergarten",
+    "schule",
+    "schulen",
+    "school",
+    "schwimm",
+    "schwimmbad",
+    "pool",
+    "freibad",
+    "hallenbad",
+    "fris",
+    "friseur",
+    "frisör",
+    "barber",
+    "hair",
+    "hairdresser",
+    "strand",
+    "strände",
+    "beach",
+    "beaches",
+    "buch",
+    "buchhandlung",
+    "book",
+    "bookstore",
+    "wc",
+    "klo",
+    "toilet",
+    "toilets",
+    "restroom",
+    "aed",
+    "aeds",
+    "defib",
+    "defibrillator",
+    "caffe",
+    "caffè",
+    "カフェ",
+    "喫茶店",
+    "apteka",
+    "farmacia",
+    "supermercado",
+    "bio",
+    "tea",
+    "steak",
+    "stand",
+    "hölle",
+    "berlin",
+    "alexanderplatz",
+    "xyzzy",
+    "restaurnt",
+    "pharmcy",
+    "bäckerie",
+    "xafe",
+  ];
+
+  it("matches reference implementation across 190+ queries with and without chipTranslations", () => {
+    for (const query of queries) {
+      const baseInput: CategoryMatchInput = {
+        query,
+        categories: CATEGORY_DEFINITIONS,
+        integrationCategories,
+        sublabel: "Category",
+      };
+      expect(matchCategorySuggestions(baseInput), `no-translations: ${query}`).toEqual(
+        referenceMatchCategorySuggestions(baseInput),
+      );
+
+      const translatedInput: CategoryMatchInput = { ...baseInput, chipTranslations };
+      expect(matchCategorySuggestions(translatedInput), `with-translations: ${query}`).toEqual(
+        referenceMatchCategorySuggestions(translatedInput),
+      );
+    }
+  });
+
+  it("handles 4-letter first-char fuzzy edge case and in-place mutation of translations", () => {
+    const customCategories = [{ id: "c1", label: "Cafe Safe", showInChipBar: false, iconPath: "" }];
+    expect(
+      matchCategorySuggestions({
+        query: "xafe",
+        categories: customCategories,
+        sublabel: "Category",
+      }),
+    ).toEqual(
+      referenceMatchCategorySuggestions({
+        query: "xafe",
+        categories: customCategories,
+        sublabel: "Category",
+      }),
+    );
+
+    const mutableTranslation: ChipTranslation = { name: "Kaffee", terms: ["espresso"] };
+    const translations = { cafes: mutableTranslation };
+    const cats = CATEGORY_DEFINITIONS.filter((c) => c.id === "cafes");
+
+    expect(
+      matchCategorySuggestions({
+        query: "latte",
+        categories: cats,
+        chipTranslations: translations,
+        sublabel: "Category",
+      }),
+    ).toEqual([]);
+
+    mutableTranslation.terms.push("latte");
+    expect(
+      matchCategorySuggestions({
+        query: "latte",
+        categories: cats,
+        chipTranslations: translations,
+        sublabel: "Category",
+      }),
+    ).toEqual(
+      referenceMatchCategorySuggestions({
+        query: "latte",
+        categories: cats,
+        chipTranslations: translations,
+        sublabel: "Category",
+      }),
+    );
+
+    mutableTranslation.name = "Kaffeehaus";
+    expect(
+      matchCategorySuggestions({
+        query: "kaffeehaus",
+        categories: cats,
+        chipTranslations: translations,
+        sublabel: "Category",
+      }),
+    ).toEqual(
+      referenceMatchCategorySuggestions({
+        query: "kaffeehaus",
+        categories: cats,
+        chipTranslations: translations,
+        sublabel: "Category",
+      }),
+    );
   });
 });

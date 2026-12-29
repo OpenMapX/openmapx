@@ -72,10 +72,38 @@ const ARTICLES = new Set(["the", "der", "die", "das", "den", "dem"]);
 const phrases = (list: readonly string[]) =>
   list.map((phrase) => phrase.split(" ")).sort((a, b) => b.length - a.length);
 const HERE_PHRASES = phrases(HERE);
-const PREPOSITION_PHRASES = [
+const HERE_FIRST_WORDS = new Set(HERE_PHRASES.map((phrase) => phrase[0] ?? ""));
+const HERE_LAST_WORDS = new Set(HERE_PHRASES.map((phrase) => phrase[phrase.length - 1] ?? ""));
+
+interface PrepositionPhrase {
+  readonly words: readonly string[];
+  readonly explicit: boolean;
+}
+
+const PREPOSITION_PHRASES: readonly PrepositionPhrase[] = [
   ...phrases(PLACE_PREPOSITIONS).map((words) => ({ words, explicit: true })),
   ...phrases(NAME_PREPOSITIONS).map((words) => ({ words, explicit: false })),
 ];
+
+let prepositionsByFirstWord: Map<string, PrepositionPhrase[]> | undefined;
+
+function getPrepositionsByFirstWord(): Map<string, PrepositionPhrase[]> {
+  if (prepositionsByFirstWord === undefined) {
+    const map = new Map<string, PrepositionPhrase[]>();
+    for (const entry of PREPOSITION_PHRASES) {
+      const first = entry.words[0];
+      if (!first) continue;
+      let list = map.get(first);
+      if (!list) {
+        list = [];
+        map.set(first, list);
+      }
+      list.push(entry);
+    }
+    prepositionsByFirstWord = map;
+  }
+  return prepositionsByFirstWord;
+}
 
 /** Words no place's name ends in. */
 const LINKING_WORDS = new Set([
@@ -85,22 +113,78 @@ const LINKING_WORDS = new Set([
 
 /** "Tankstelle an der Route" asks for stops on the way, not for a place called Route. */
 const ON_THE_WAY = /(^| )(route|strecke|way|itineraire)$/u;
+const WORD_SPLIT_RE = /[\s,;]+/u;
 
-const startsWith = (words: readonly string[], phrase: readonly string[]) =>
-  phrase.length <= words.length && phrase.every((word, i) => words[i] === word);
+function startsWithAt(
+  words: readonly string[],
+  offset: number,
+  end: number,
+  phrase: readonly string[],
+): boolean {
+  const len = phrase.length;
+  if (offset + len > end) return false;
+  for (let i = 0; i < len; i++) {
+    if (words[offset + i] !== phrase[i]) return false;
+  }
+  return true;
+}
+
+function joinRange(parts: readonly string[], start: number, end: number): string {
+  if (start >= end) return "";
+  let out = parts[start] ?? "";
+  for (let i = start + 1; i < end; i++) {
+    out += ` ${parts[i]}`;
+  }
+  return out;
+}
 
 /** What is left of the words around the category once the preposition is taken off. */
-function placeAfterPreposition(words: readonly string[], normalized: readonly string[]) {
-  const preposition = PREPOSITION_PHRASES.find((phrase) => startsWith(normalized, phrase.words));
-  const from = preposition?.words.length ?? 0;
-  const article = preposition && ARTICLES.has(normalized[from] ?? "") ? words[from] : undefined;
+function placeAfterPreposition(
+  words: readonly string[],
+  normalized: readonly string[],
+  restStart: number,
+  restEnd: number,
+) {
+  let preposition: PrepositionPhrase | undefined;
+  const firstWord = restStart < restEnd ? normalized[restStart] : undefined;
+  const candidates = firstWord ? getPrepositionsByFirstWord().get(firstWord) : undefined;
+  if (candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      if (candidate && startsWithAt(normalized, restStart, restEnd, candidate.words)) {
+        preposition = candidate;
+        break;
+      }
+    }
+  }
+  const from = restStart + (preposition?.words.length ?? 0);
+  const article =
+    preposition && from < restEnd && ARTICLES.has(normalized[from] ?? "") ? words[from] : undefined;
   const start = article ? from + 1 : from;
   return {
-    where: words.slice(start).join(" "),
+    where: joinRange(words, start, restEnd),
     ...(article ? { article } : {}),
-    key: normalized.slice(start).join(" "),
+    key: joinRange(normalized, start, restEnd),
     explicit: preposition?.explicit ?? false,
   };
+}
+
+function trySplitAt(
+  words: readonly string[],
+  normalized: readonly string[],
+  named: (phrase: string) => string | undefined,
+  whatStart: number,
+  whatEnd: number,
+  restStart: number,
+  restEnd: number,
+): WhatAndWhere | null {
+  const categoryId = named(joinRange(normalized, whatStart, whatEnd));
+  if (!categoryId) return null;
+  const { key, ...place } = placeAfterPreposition(words, normalized, restStart, restEnd);
+  if (key.length < MIN_PLACE_LENGTH || named(key)) return null;
+  // "Hotel am Park" is a name, not parks around "Hotel am".
+  if (LINKING_WORDS.has(key.slice(key.lastIndexOf(" ") + 1)) || ON_THE_WAY.test(key)) return null;
+  return { categoryId, ...place };
 }
 
 /**
@@ -114,40 +198,57 @@ export function splitWhatAndWhere(
   query: string,
   named: (phrase: string) => string | undefined,
 ): WhatAndWhere | null {
-  const words = query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word));
-  const normalized = words.map(normalizeSearchTerm);
+  const rawWords = query.split(WORD_SPLIT_RE);
+  const words: string[] = [];
+  const normalized: string[] = [];
+  for (let i = 0; i < rawWords.length; i++) {
+    const raw = rawWords[i];
+    if (!raw) continue;
+    const norm = normalizeSearchTerm(raw);
+    if (!norm) continue;
+    words.push(raw);
+    normalized.push(norm);
+  }
+  const wordCount = words.length;
   // "Coffee shop" is a kind of place, not coffee in a place called Shop.
-  if (words.length < 2 || named(normalized.join(" "))) return null;
+  if (wordCount < 2 || named(normalized.join(" "))) return null;
 
-  for (const here of HERE_PHRASES) {
-    const last = normalized.length - here.length;
-    const what = startsWith(normalized, here)
-      ? normalized.slice(here.length)
-      : last >= 0 && startsWith(normalized.slice(last), here)
-        ? normalized.slice(0, last)
-        : undefined;
-    if (!what) continue;
-    const categoryId = named(what.join(" "));
-    return categoryId ? { categoryId, where: null, explicit: true } : null;
+  const firstWord = normalized[0] ?? "";
+  const lastWord = normalized[wordCount - 1] ?? "";
+  if (HERE_FIRST_WORDS.has(firstWord) || HERE_LAST_WORDS.has(lastWord)) {
+    for (let i = 0; i < HERE_PHRASES.length; i++) {
+      const here = HERE_PHRASES[i];
+      if (!here) continue;
+      const hereLen = here.length;
+      if (hereLen > wordCount) continue;
+      let whatStart = -1;
+      let whatEnd = -1;
+      if (startsWithAt(normalized, 0, wordCount, here)) {
+        whatStart = hereLen;
+        whatEnd = wordCount;
+      } else if (startsWithAt(normalized, wordCount - hereLen, wordCount, here)) {
+        whatStart = 0;
+        whatEnd = wordCount - hereLen;
+      }
+      if (whatStart < 0) continue;
+      const categoryId = named(joinRange(normalized, whatStart, whatEnd));
+      return categoryId ? { categoryId, where: null, explicit: true } : null;
+    }
   }
 
-  for (let size = Math.min(MAX_CATEGORY_WORDS, words.length - 1); size > 0; size--) {
-    const splits = [
-      { what: [0, size], rest: [size, words.length] },
-      { what: [words.length - size, words.length], rest: [0, words.length - size] },
-    ] as const;
-    for (const { what, rest } of splits) {
-      const categoryId = named(normalized.slice(...what).join(" "));
-      if (!categoryId) continue;
-      const { key, ...place } = placeAfterPreposition(
-        words.slice(...rest),
-        normalized.slice(...rest),
-      );
-      if (key.length < MIN_PLACE_LENGTH || named(key)) continue;
-      // "Hotel am Park" is a name, not parks around "Hotel am".
-      if (LINKING_WORDS.has(key.slice(key.lastIndexOf(" ") + 1)) || ON_THE_WAY.test(key)) continue;
-      return { categoryId, ...place };
-    }
+  for (let size = Math.min(MAX_CATEGORY_WORDS, wordCount - 1); size > 0; size--) {
+    const head = trySplitAt(words, normalized, named, 0, size, size, wordCount);
+    if (head) return head;
+    const tail = trySplitAt(
+      words,
+      normalized,
+      named,
+      wordCount - size,
+      wordCount,
+      0,
+      wordCount - size,
+    );
+    if (tail) return tail;
   }
   return null;
 }
