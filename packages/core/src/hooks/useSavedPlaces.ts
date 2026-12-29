@@ -172,26 +172,54 @@ export function useCreateList(options: MutationHookOptions = {}) {
   });
 }
 
+type ImportRequest = ImportPlacesInput & { signal?: AbortSignal };
+type ImportTargets = Set<string | undefined>;
+
 export function useImportPlaces(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
-  return useMutation({
-    ...options,
-    ...personalWrite,
-    mutationFn: ({ signal, ...data }: ImportPlacesInput & { signal?: AbortSignal }) =>
-      sdk
-        .importSavedPlaces(data, { ...expectedOwner(owner), signal })
-        .then(sdk.unwrapSavedResponse),
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+  const refresh = (targets: ImportTargets) => {
+    if (!targets.size) return;
+    void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+    for (const listId of targets) {
+      if (!listId) continue;
       // Also while the list is closed: it opens next and shows what was imported.
       void queryClient.invalidateQueries({
-        queryKey: ["savedListPlaces", owner, result.listId],
+        queryKey: ["savedListPlaces", owner, listId],
         refetchType: "all",
       });
-      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
+    }
+    void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
+  };
+  const mutation = useMutation({
+    ...options,
+    ...personalWrite,
+    mutationFn: ({ signal, target, places }: ImportRequest & { batch?: ImportTargets }) =>
+      sdk
+        .importSavedPlaces({ target, places }, { ...expectedOwner(owner), signal })
+        .then(sdk.unwrapSavedResponse),
+    onSettled: (result, error, { batch, target }) => {
+      if (isApiClientError(error) && error.status >= 400 && error.status < 500) return;
+      // A lost response can leave a newly created list with no known ID.
+      const id = result?.listId ?? ("listId" in target ? target.listId : undefined);
+      if (batch) batch.add(id);
+      else refresh(new Set([id]));
     },
   });
+
+  // Keep the affected lists local to this run, including retries, partial
+  // failures and a dialog closing before the final response.
+  const runBatches = async <T>(
+    run: (send: (input: ImportRequest) => Promise<sdk.ImportPlacesResult>) => Promise<T>,
+  ) => {
+    const batch: ImportTargets = new Set();
+    try {
+      return await run((input) => mutation.mutateAsync({ ...input, batch }));
+    } finally {
+      refresh(batch);
+    }
+  };
+  return { ...mutation, runBatches };
 }
 
 export function useUpdateList(options: MutationHookOptions = {}) {

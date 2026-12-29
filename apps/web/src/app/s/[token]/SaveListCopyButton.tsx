@@ -37,35 +37,37 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
     };
   }, []);
 
-  function saveBatch({ target, places }: ImportPlacesInput) {
-    const chunk = nextImportChunk(target, places, 0);
-    importPlaces.mutate(
-      { target, places: chunk },
-      {
-        onSuccess: async ({ listId }) => {
-          if (!mounted.current) return;
-          if (chunk.length < places.length) {
-            saveBatch({ target: { listId }, places: places.slice(chunk.length) });
-            return;
-          }
-          // The app takes a list missing here for one that somebody else shares.
-          await lists.refetch({ cancelRefetch: false });
-          if (mounted.current) openList(listId);
-        },
-        onError: (error) => {
+  async function saveBatches({ target, places }: ImportPlacesInput) {
+    let offset = 0;
+    const copied = await importPlaces.runBatches(async (send) => {
+      while (offset < places.length && mounted.current) {
+        const chunk = nextImportChunk(target, places, offset);
+        try {
+          const { listId } = await send({ target, places: chunk });
+          target = { listId };
+          offset += chunk.length;
+        } catch (error) {
           // Resume in the same list unless it has since been deleted.
-          if ("listId" in target) {
+          if (mounted.current && "listId" in target) {
             setRemaining(
-              isApiClientError(error) && error.status === 404 ? null : { target, places },
+              isApiClientError(error) && error.status === 404
+                ? null
+                : { target, places: places.slice(offset) },
             );
           }
-        },
-      },
-    );
+          return;
+        }
+      }
+      return "listId" in target ? target.listId : undefined;
+    });
+    if (!copied || !mounted.current) return;
+    // The app takes a list missing here for one that somebody else shares.
+    await lists.refetch({ cancelRefetch: false });
+    if (mounted.current) openList(copied);
   }
 
   const saveCopy = () =>
-    saveBatch(
+    void saveBatches(
       remaining ?? {
         // Own lists cannot start with "$", which marks the built-in ones.
         target: { name: resolveListName(share.name).replace(/^[$\s]+/, "") || t("sharedList") },

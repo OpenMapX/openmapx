@@ -159,6 +159,66 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
+  it.each(["complete", "failed", "aborted"])(
+    "refreshes a batched import only once when %s",
+    async (outcome) => {
+      const { id } = list();
+      const input = { target: { listId: id }, places: [{ name: "Cafe", lat: 52, lng: 13 }] };
+      const sent: unknown[] = [];
+      let reads = 0;
+      respond((url, init) => {
+        if (url.pathname.endsWith("/import")) {
+          sent.push(JSON.parse(String(init.body)));
+          if (sent.length === 2 && outcome === "failed") throw new Error("Offline");
+          return { listId: id, name: "Trip", imported: 1, skippedDuplicates: 0 };
+        }
+        reads++;
+        return { places: sent.length ? [place] : [] };
+      });
+      const client = createTestQueryClient();
+      const wrapper = createQueryWrapper(client);
+      const opened = renderHook(() => useSavedListPlaces(id), { wrapper });
+      const { result, unmount } = renderHook(() => useImportPlaces(), { wrapper });
+      try {
+        await waitFor(() => expect(opened.result.current.data).toEqual([]));
+        const invalidate = vi.spyOn(client, "invalidateQueries");
+        await act(async () => {
+          const run = result.current.runBatches(async (send) => {
+            await send(input);
+            expect(invalidate).not.toHaveBeenCalled();
+            if (outcome === "aborted") {
+              const controller = new AbortController();
+              const aborted = send({ ...input, signal: controller.signal });
+              controller.abort();
+              unmount();
+              await expect(aborted).rejects.toMatchObject({ code: "aborted" });
+              return;
+            }
+            await send(input);
+            expect(invalidate).not.toHaveBeenCalled();
+          });
+          if (outcome === "failed") await expect(run).rejects.toThrow("Offline");
+          else await run;
+        });
+        expect(sent).toEqual(outcome === "aborted" ? [input] : [input, input]);
+        await waitFor(() => expect(opened.result.current.data).toEqual([place]));
+        expect(reads).toBe(2);
+        expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual(
+          expect.arrayContaining([
+            ["savedLists", "u1"],
+            ["savedListPlaces", "u1", id],
+            ["savedCheck", "u1"],
+          ]),
+        );
+        expect(invalidate).toHaveBeenCalledTimes(3);
+      } finally {
+        if (outcome !== "aborted") unmount();
+        opened.unmount();
+        client.clear();
+      }
+    },
+  );
+
   it("refreshes a list that is closed when places are imported into it", async () => {
     const { id } = list();
     let places: (typeof place)[] = [];
