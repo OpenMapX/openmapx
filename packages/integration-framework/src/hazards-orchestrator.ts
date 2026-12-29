@@ -379,16 +379,20 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
         const items = new Array<SourcedCell>(len);
         let i = 0;
         for (const rawCell of cells) {
+          // Read inherited and non-enumerable source IDs before copying the other fields.
           const {
+            sources: cellSources,
+            nativeSources,
             policySources: _ps,
             collectionSources: _cs,
-            ...cell
+            ...fields
           }: FireDensityCell & {
             policySources?: unknown;
             collectionSources?: unknown;
           } = rawCell;
-          cell.sources = cell.sources ? snapshot(cell.sources) : [];
-          if (cell.nativeSources) cell.nativeSources = snapshot(cell.nativeSources);
+          const cell: FireDensityCell = fields;
+          cell.sources = cellSources ? snapshot(cellSources) : [];
+          if (nativeSources) cell.nativeSources = snapshot(nativeSources);
           cell.contributors = resolveItem(cell.contributors, cell.sources);
           items[i++] = {
             cell,

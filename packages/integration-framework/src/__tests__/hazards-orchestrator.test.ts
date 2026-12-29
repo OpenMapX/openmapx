@@ -489,6 +489,41 @@ test.each(["canonical", "native", "collection"])(
   },
 );
 
+test("checks inherited native sources once and returns the captured density sources", async () => {
+  let reads = 0;
+  class Cell {
+    point: [number, number] = [0, 0];
+    count = 1;
+    frpSumMW = 1;
+    frpMaxMW = 1;
+    sources = ["allowed"];
+    get nativeSources() {
+      return [++reads === 1 ? "blocked" : "native"];
+    }
+  }
+  const allowed = new Cell();
+  Object.defineProperty(allowed, "sources", { enumerable: false });
+  const host = orchestratorOver(
+    [
+      provider({
+        getFireDensity: async () => ({ cells: [new Cell(), allowed], sources: ["allowed"] }),
+      }),
+    ],
+    ["blocked"],
+  );
+
+  const result = await host.fireDensity([0, 0, 1, 1], {
+    since: "2026-10-09",
+    instrument: "viirs",
+    cellDeg: 1,
+  });
+  expect(result).toMatchObject({
+    cells: [{ sources: ["allowed"], nativeSources: ["native"] }],
+    sources: ["native"],
+  });
+  expect(reads).toBe(2);
+});
+
 test("drops provider-supplied policy fields and detaches shared native IDs", async () => {
   const nativeSources = ["native"];
   const cell = {
