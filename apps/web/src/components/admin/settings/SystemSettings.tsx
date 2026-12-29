@@ -59,6 +59,7 @@ import {
   savedEmailProvider,
 } from "./EmailSettingsSection";
 
+import { RemoteBindingCredential } from "./RemoteBindingCredential";
 import { useAdminSettings } from "./useAdminSettings";
 import { useSectionFocus, useSettingFocus } from "./useSettingFocus";
 
@@ -847,6 +848,13 @@ function SettingsGroupPanel({
                       }
                       text={text}
                     />
+                    {s.remoteCredentials?.map((target) => (
+                      <RemoteBindingCredential
+                        key={JSON.stringify([apiUrl, target.bindingKey, target.generation])}
+                        target={target}
+                        disabled={dirtyKeys.length > 0 || invalidKeys.size > 0 || save.isPending}
+                      />
+                    ))}
                     {s.key === "basemap.provider" && <MapProviderStatus />}
                     {s.key === "basemap.hostedFallback" && (
                       <Stack sx={{ gap: 0.5 }}>

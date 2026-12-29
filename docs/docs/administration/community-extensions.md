@@ -81,7 +81,7 @@ openmapx ext preview openconditions \
   --skip-service openconditions-contributions-api
 ```
 
-Read the review and set `FINGERPRINT` to the value shown after **Confirmation**. Replace the example URL with the public HTTPS API base URL, without credentials, a query or a fragment.
+Read the review and set `FINGERPRINT` to the value shown after **Confirmation**. Replace the example URL with the HTTPS API base URL, without credentials, a query or a fragment. If the endpoint requires a proxy token, follow the [authenticated setup](#authenticate-a-remote-endpoint) before granting access.
 
 ```bash
 openmapx ext install openconditions \
@@ -91,7 +91,7 @@ openmapx ext install openconditions \
   --set remoteEndpoint=https://conditions.example.org/api
 ```
 
-In **Admin → Settings**, save the following JSON in **Remote extension operations** for the installed OpenConditions extension version `0.12.0`. Use the extension version shown by the host. The remote URL must be a public HTTPS address without credentials, query parameters or a fragment. Keep any path prefix such as `/api`. Never enter a token here.
+In **Admin → Settings**, save the following JSON in **Remote extension operations** for the installed OpenConditions extension version `0.12.0`. Use the extension version shown by the host. This example uses a public HTTPS endpoint without authentication. Keep any path prefix such as `/api`. Never enter a token here.
 
 ```json
 [
@@ -178,6 +178,30 @@ After an extension or configuration update, check the installed version and revi
 Whenever you skip the contributions API, turn off `crowd-reports` in **Admin → Integrations**. Otherwise people can try to submit reports that cannot reach the local service. The remote API provides observations only. Report submission, federation, Data Manager traffic feeds and Martin flow tiles require local services.
 
 Check for a known observation in the remote server's coverage. Setting `remoteEndpoint` leaves local services running. Reads use the remote server even if it goes down. Clear the setting to use local ingest again. Without either source, the OpenConditions integration reports **unconfigured**, makes no requests and registers no providers.
+
+#### Authenticate a remote endpoint
+
+Use this option when OpenConditions runs on another machine and you want to limit access to its public data. Configure a dedicated HTTPS reverse proxy. It must check a separate bearer token on every read, return 401 or 403 on failure and **remove the Authorization header** before forwarding to ingest. Block direct access to the ingest port. Never use the OpenConditions operator token for remote access. The API container must trust the certificate for the configured hostname.
+
+1. Set the extension’s `remoteEndpoint` to the proxy URL, for example `https://conditions.internal:8443/api`. Use a DNS name or a canonical private IPv4 address. For private IPv6, use a DNS name. Verify the addresses with the operator.
+2. In **Remote extension operations**, keep the installed version, setting and operations from the example above. Replace the `"schemaVersion": 1` line in that entry with the following fields. Preserve any other entries.
+
+   ```json
+   {
+     "schemaVersion": 2,
+     "auth": "proxy-bearer",
+     "network": "private",
+     "privateAddresses": ["10.2.3.4"]
+   }
+   ```
+
+   Use only the four fields inside the braces. Enter one to eight distinct addresses in the private IPv4 ranges or IPv6 unique local range. Use canonical spelling. Every DNS answer must be on the list. For a literal address, list only that address. For an authenticated public HTTPS service set `network` to `"public"` and `privateAddresses` to `[]`. Loopback, link-local and metadata addresses are blocked. The host refuses redirects.
+
+3. Save the settings. Verify the installed extension, URL including port and path, addresses and operations shown in **Proxy access**. Enter the token alone in **Proxy token** and choose **Save token**. Keep the token out of the JSON, URL and extension configuration.
+4. Review discovery, queries and health separately under **Approved source IDs** as described above. **Local queries only** also blocks private remote endpoints. Verify that discovery succeeds and search an area with known data. A health permission alone does not run a probe.
+5. For rotation, allow the new token at the proxy, choose **Replace token**, approve the operations again and retire the old token at the proxy. Revoke a compromised token at the proxy immediately. **Remove token** stops authenticated reads. Deleting the declaration deletes its stored token. An installation or endpoint change requires a fresh review.
+
+If the endpoint stops working, check the last connection error, DNS answers, certificate chain and proxy logs without logging authorization headers. When restoring a backup, restore the matching secrets key. If the key is unavailable, replace the token and review the grants. Before downgrading to a host without version 2 support, remove the authenticated entries. Otherwise the older host can reject the entire list.
 
 ### Update or reinstall OpenConditions
 

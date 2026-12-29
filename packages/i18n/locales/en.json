@@ -7873,6 +7873,30 @@
     "noHealthResult": "No check result"
   },
   "adminSettings": {
+    "remoteCredential": {
+      "heading": "Proxy access for {extension} {version}",
+      "operations": "Review operations for {integration}",
+      "description": "The proxy checks the token. After saving or replacing it, review each operation under Approved source IDs.",
+      "addresses": "Private addresses: {addresses}",
+      "public": "Public HTTPS endpoint",
+      "input": "Proxy token",
+      "empty": "No token saved",
+      "stored": "Token saved",
+      "save": "Save token",
+      "replace": "Replace token",
+      "remove": "Remove token",
+      "confirm": "Confirm removal",
+      "cancel": "Cancel",
+      "clear": "Clear input",
+      "question": "Remove the token for {endpoint}? Remote reads will stop.",
+      "dirty": "Save or discard your settings changes before editing the token.",
+      "error": "Could not update the token. Review the latest settings and try again.",
+      "unreadable": "The vault cannot open the token. Check the secrets key or replace the token.",
+      "rejected": "The proxy rejected the token. Check the proxy and its credential.",
+      "destination": "The endpoint or a DNS address is outside the approved network.",
+      "connection": "Connection failed. Check the certificate, network and vault.",
+      "response": "The proxy did not return the expected data. Check for redirects or a sign-in page."
+    },
     "providerCodes": "Review codes for environment overrides",
     "codeHelp": "Use the current codes for the approved services in DATA_USE_APPROVED_SOURCES, separated by commas. A changed account or configuration needs a new review.",
     "providerReview": {

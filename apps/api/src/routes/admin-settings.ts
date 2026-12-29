@@ -68,7 +68,10 @@ async function adminSettingsView() {
           version: spec.version,
           base,
           privateAddresses: spec.privateAddresses,
-          operations: spec.operations.map((op) => op.purpose + " " + op.path),
+          operations: spec.operations.map((op) => {
+            const fields = Object.keys(op.query);
+            return `${op.purpose} GET ${op.path}${fields.length ? " (" + fields.join(", ") + ")" : ""}`;
+          }),
           generation: state?.generation ?? null,
           unreadable: state?.unreadable ?? false,
           failure: remoteFailure(owner, bindingKey, state?.generation),

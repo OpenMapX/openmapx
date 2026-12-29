@@ -71,7 +71,7 @@ export async function changeCredential(
     const binding = Array.from(resolve(setting.value)).find(
       (candidate) => candidate.bindingKey === key,
     );
-    if (!binding || binding.spec.schemaVersion !== 2) return false;
+    if (binding?.spec.schemaVersion !== 2) return false;
     const [current] = await tx
       .select({ generation: secrets.generation })
       .from(secrets)
