@@ -31,6 +31,7 @@ import {
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
+import { hasInteractiveHit } from "@/integration-api/map/mapInteractionArbiter";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
@@ -243,11 +244,7 @@ export function AmbientPlacesLayer() {
         const priorityLayers = [...INTERACTIVE_LAYER_IDS].filter(
           (id) => !LAYERS.includes(id) && !basemapLayers.includes(id) && map.getLayer(id),
         );
-        if (
-          priorityLayers.length &&
-          map.queryRenderedFeatures(event.point, { layers: priorityLayers }).length
-        )
-          return;
+        if (hasInteractiveHit(map, event.point, priorityLayers)) return;
         const feature = map.queryRenderedFeatures(event.point, { layers: live })[0];
         const place = feature ? fromFeature(feature) : null;
         if (!place) return;

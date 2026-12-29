@@ -5,6 +5,7 @@ import { usePlaceStore } from "@openmapx/core";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerMapOverlayInteraction } from "@/integration-api/map/mapInteractionArbiter";
 
 const webRequire = createRequire(resolve(process.cwd(), "apps/web/package.json"));
 const rendererRequire = createRequire(webRequire.resolve("maplibre-gl/package.json"));
@@ -480,6 +481,47 @@ describe("ambient generation lifecycle", () => {
     await waitFor(() => expect(test.group).not.toBeNull());
     expect(test.map.on).toHaveBeenCalledWith("click", expect.any(Function));
   });
+  it("can open an ambient place beneath a stale weather alert", async () => {
+    const unregister = registerMapOverlayInteraction(test.map as unknown as MapLibreMap, {
+      id: "weather",
+      layerIds: ["alerts"],
+      priority: 20,
+      acceptFeature: () => false,
+      onClick: vi.fn(),
+    });
+    try {
+      const landmark = renderedFeature({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [6.08, 50.77] },
+        properties: {
+          id: "osm:node/123",
+          rank: 800,
+          min_zoom: 13,
+          tenant: false,
+          name: "Clinic",
+          category: "amenity/hospital",
+          sources: "osm",
+        },
+      });
+      const alert = { ...landmark, layer: { ...landmark.layer, id: "alerts" } };
+      test.map.queryRenderedFeatures.mockImplementation((...args: unknown[]) => {
+        const { layers } = args[1] as { layers: string[] };
+        return layers.includes("alerts") ? [alert] : [landmark];
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, json: async () => ({ manifest }) })),
+      );
+      render(<AmbientPlacesLayer />);
+      await waitFor(() => expect(test.group).not.toBeNull());
+      const click = test.map.on.mock.calls.findLast(([name]) => name === "click")?.[1];
+      act(() => click?.({ point: { x: 1, y: 2 } }));
+      expect(usePlaceStore.getState().selectedPlace?.id).toBe("osm:node/123");
+    } finally {
+      unregister();
+    }
+  });
+
   it("opens the canonical tile identity, suppresses its selected marker and reapplies filters after style replacement", async () => {
     const feature = renderedFeature({
       type: "Feature",
