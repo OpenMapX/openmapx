@@ -799,6 +799,36 @@ describe("downloadOfflinePackage", () => {
     expect(retry.openArchive).not.toHaveBeenCalled();
   });
 
+  it.each(["wrong size", "wrong digest"])(
+    "recovers the good partial without fetching when the finalized OPFS copy has the %s",
+    async (damage) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const opfs = createPlatformOpfs(false);
+      vi.stubGlobal("navigator", { storage: opfs.storage });
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      resetOfflinePackageStorageForTests();
+      const storage = new IndexedDbOfflinePackageStorage();
+      await storeCompleteRecord(storage, current, "verifying");
+      const name = `${packageId}.pmtiles`;
+      opfs.files.set(
+        name,
+        damage === "wrong size" ? bytes.slice(0, 3) : new Uint8Array(bytes.length),
+      );
+      opfs.files.set(`${name}.part`, bytes);
+      const api = apiFor(response(bytes, 503));
+      vi.spyOn(storage, "estimate").mockImplementation(async () => {
+        expect(opfs.files.has(name)).toBe(false);
+        return { available: 0 };
+      });
+
+      expect((await downloadOfflinePackage(api, storage, current)).status).toBe("ready");
+      expect(Array.from(opfs.files.get(name) ?? [])).toEqual(Array.from(bytes));
+      expect(opfs.files.has(`${name}.part`)).toBe(false);
+      expect(api.openArchive).not.toHaveBeenCalled();
+    },
+  );
+
   it("checks the contents before trusting a file found after interrupted verification", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);
