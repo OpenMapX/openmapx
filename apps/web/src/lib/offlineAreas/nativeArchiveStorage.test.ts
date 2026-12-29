@@ -674,14 +674,19 @@ describe("NativeOfflinePackageStorage", () => {
       fake.records.set(PACKAGE_ID, verifying);
       const request = fake.client.request;
       fake.client.request = (type, payload, options) => {
-        if (type === command) throw new BridgeError("timeout");
+        if (type === command) {
+          // A subsequent write would succeed, including an erroneous restart.
+          fake.client.request = request;
+          throw new BridgeError("timeout");
+        }
         return request(type, payload, options);
       };
+      const timeoutOnce = fake.client.request;
       expect(await storage.list()).toEqual([verifying]);
+      fake.client.request = timeoutOnce;
       await expect(downloadOfflinePackage(api, storage, manifest)).rejects.toThrow("timeout");
       expect(fake.records.get(PACKAGE_ID)).toEqual(verifying);
 
-      fake.client.request = request;
       await expect(downloadOfflinePackage(api, storage, manifest)).resolves.toMatchObject({
         status: "ready",
       });
