@@ -67,6 +67,33 @@ describe("planSavedImport", () => {
     expect(plan.accepted.map(({ place: p }) => p.note)).toEqual(["first"]);
     expect(plan.skippedDuplicates).toBe(1);
   });
+
+  it("handles multiple same-name locations, overflow coordinates, and non-finite inputs", () => {
+    const plan = planSavedImport(
+      [
+        { ...place("Chain", 10, 10), sortOrder: 0 },
+        { ...place("Chain", 20, 20), sortOrder: 1 },
+        { ...place("Far", 400, 400), sortOrder: 2 },
+        { ...place("SubUlp", -1e-22, 0), sortOrder: 3 },
+      ],
+      [
+        place("Chain", 10.000005, 10.000005),
+        place("Chain", 20.000005, 20.000005),
+        place("Chain", 30, 30),
+        place("Far", 400.000005, 400.000005),
+        place("SubUlp", 1e-5, 0),
+        place("NonFinite", Number.NaN, 0),
+        place("NonFinite", Number.NaN, 0),
+      ],
+    );
+    expect(plan.accepted.map(({ place: p }) => [p.name, p.lat])).toEqual([
+      ["Chain", 30],
+      ["SubUlp", 1e-5],
+      ["NonFinite", Number.NaN],
+      ["NonFinite", Number.NaN],
+    ]);
+    expect(plan.skippedDuplicates).toBe(3);
+  });
 });
 
 describe("planSavedImport durable ids", () => {

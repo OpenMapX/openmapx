@@ -78,6 +78,77 @@ describe("transit reachability server helpers", () => {
     expect(thinned.thinning.gridMetres).toBeGreaterThanOrEqual(100);
   });
 
+  it("handles empty surfaces cleanly", () => {
+    const surface = {
+      queryTime: request.queryTime,
+      source: "self-hosted-motis",
+      capabilities: {
+        estimatedSurface: true,
+        exactPointChecks: false,
+        exactPointCheckReason: "operator-disabled",
+        exportableIsochrones: false,
+        exportableIsochroneReason: "operator-disabled",
+        maxDestinationsPerBatch: 128,
+        maxTravelTimeMinutes: 90,
+        datasetEpoch: "e1",
+      },
+      seeds: [],
+      thinning: { originalSeedCount: 0, seedCount: 0, gridMetres: 0 },
+    } satisfies TransitReachabilitySurface;
+    expect(thinTransitReachabilitySurface(surface)).toMatchObject({
+      seeds: [],
+      thinning: { originalSeedCount: 0, seedCount: 0, gridMetres: 100 },
+    });
+  });
+
+  it("preserves exact tie-breaking for negative coordinates and extreme fallback inputs", () => {
+    const baseSurface = {
+      queryTime: request.queryTime,
+      source: "self-hosted-motis" as const,
+      capabilities: {
+        estimatedSurface: true,
+        exactPointChecks: false,
+        exactPointCheckReason: "operator-disabled" as const,
+        exportableIsochrones: false,
+        exportableIsochroneReason: "operator-disabled" as const,
+        maxDestinationsPerBatch: 128,
+        maxTravelTimeMinutes: 90,
+        datasetEpoch: "e1",
+      },
+      thinning: { originalSeedCount: 0, seedCount: 0, gridMetres: 0 },
+    } satisfies Omit<TransitReachabilitySurface, "seeds">;
+
+    const first = { lng: -73.985, lat: -33.868, arrivalSeconds: 300 };
+    const second = { lng: -73.985, lat: -33.868, arrivalSeconds: 300 };
+    const smallerLng = { lng: -73.98501, lat: -33.868, arrivalSeconds: 300 };
+    const thinnedNeg = thinTransitReachabilitySurface({
+      ...baseSurface,
+      seeds: [first, second, smallerLng],
+    });
+    expect(thinnedNeg.seeds).toEqual([smallerLng]);
+
+    const identicalTie = thinTransitReachabilitySurface({
+      ...baseSurface,
+      seeds: [first, second],
+    });
+    expect(identicalTie.seeds[0]).toBe(first);
+
+    const extreme = thinTransitReachabilitySurface({
+      ...baseSurface,
+      seeds: [
+        ...Array.from({ length: 4_500 }, (_, i) => ({
+          lng: -74 + (i % 150) * 0.01,
+          lat: -34 + Math.floor(i / 150) * 0.01,
+          arrivalSeconds: 600 + (i % 20),
+        })),
+        { lng: 1e12, lat: 50, arrivalSeconds: 10 },
+      ],
+    });
+    expect(extreme.seeds.length).toBeLessThanOrEqual(MAX_TRANSIT_REACHABILITY_SEEDS);
+    expect(extreme.seeds[0]).toEqual({ lng: 1e12, lat: 50, arrivalSeconds: 10 });
+    expect(extreme.thinning.gridMetres).toBeGreaterThanOrEqual(200);
+  });
+
   it("uses time, epoch, and ordered destinations in cache identities", () => {
     expect(transitSurfaceCacheKey(request, "e1")).not.toBe(
       transitSurfaceCacheKey({ ...request, queryTime: "2026-08-29T08:32:00.000Z" }, "e1"),
