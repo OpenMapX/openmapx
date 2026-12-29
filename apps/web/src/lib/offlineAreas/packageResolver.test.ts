@@ -576,6 +576,41 @@ describe("offline package resolver index", () => {
     expect(resolver.packageForCoordinate([10.5, 0.5])?.id).toBe(packageIdFor(1));
   });
 
+  it.each(["refresh", "exclude"])(
+    "keeps removed coverage out when a list started before %s returns late",
+    async (operation) => {
+      const area = createRecord({
+        id: packageIdFor(1),
+        bbox: { west: 0, south: 0, east: 1, north: 1 },
+        generatedAt: GENERATED_AT[0],
+        status: "ready",
+        datasetId: "openmapx",
+        tileSchema: "openmaptiles",
+      });
+      const storage = createStorage([area]);
+      const resolver = createOfflinePackageResolver(storage, COMPATIBILITY);
+      await resolver.refresh();
+      let finish!: (records: OfflinePackageRecord[]) => void;
+      const delayed = new Promise<OfflinePackageRecord[]>((resolve) => {
+        finish = resolve;
+      });
+      const list = vi.spyOn(storage, "list").mockReturnValueOnce(delayed);
+      const old = resolver.refresh();
+      if (operation === "exclude") resolver.exclude(area.id);
+      else {
+        list.mockResolvedValueOnce([]);
+        await resolver.refresh();
+      }
+      finish([area]);
+      await old;
+      expect(resolver.get(area.id)).toBeUndefined();
+      expect(resolver.packageForCoordinate([0.5, 0.5])).toBeUndefined();
+      expect(resolver.compatiblePackageIds()).toEqual([]);
+      await resolver.refresh();
+      expect(resolver.get(area.id)).toBe(area);
+    },
+  );
+
   it("rebuilds the snapshot when refresh sees a changed catalogue", async () => {
     const first = createRecord({
       id: packageIdFor(1),

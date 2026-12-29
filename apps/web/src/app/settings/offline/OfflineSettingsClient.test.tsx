@@ -32,6 +32,9 @@ const mocks = (
     downloadOfflinePackage: vi.fn(),
     prepareOfflineNames: vi.fn(),
     deleteStoredNames: vi.fn(),
+    deleteGlyphs: vi.fn(),
+    notify: vi.fn(),
+    exclude: vi.fn(),
     requestPersistentStorage: vi.fn(),
     setRecentMapDataCacheEnabled: vi.fn(),
     session: { data: { user: { id: "user-a" } } as unknown, isPending: false },
@@ -70,10 +73,10 @@ vi.mock("@/lib/offlineAreas", async () => ({
   configureDefaultOfflinePackageResolver: vi.fn(),
   createOfflinePackageApi: () => mocks.api,
   createOfflinePackageStorage: () => mocks.storage,
-  deleteOfflineGlyphCacheIfUnused: vi.fn(),
+  deleteOfflineGlyphCacheIfUnused: mocks.deleteGlyphs,
   downloadOfflinePackage: mocks.downloadOfflinePackage,
-  getDefaultOfflinePackageResolver: () => null,
-  notifyOfflinePackageChanged: vi.fn(),
+  getDefaultOfflinePackageResolver: () => ({ exclude: mocks.exclude }),
+  notifyOfflinePackageChanged: mocks.notify,
   OFFLINE_PACKAGE_CHANGED_EVENT: "openmapx:offline-package-changed",
   validateOfflineStyleAssets: vi.fn(),
 }));
@@ -216,6 +219,82 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(mocks.storage.delete).toHaveBeenLastCalledWith("future");
   });
 
+  const berlin = {
+    id: "berlin",
+    name: "Berlin",
+    status: "ready",
+    manifest: {
+      packageId: "berlin",
+      archive: { byteLength: 1024 },
+      coverage: { minZoom: 10, maxZoom: 14 },
+    },
+  };
+
+  it("keeps removal and cancellation disabled until font cleanup finishes", async () => {
+    const cleanup = Promise.withResolvers<void>();
+    mocks.storage.list.mockResolvedValue([berlin]);
+    mocks.deleteGlyphs.mockReturnValueOnce(cleanup.promise);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    const dialog = await screen.findByRole("dialog", { name: en.settings.removeArea });
+    const remove = within(dialog).getByRole("button", { name: en.settings.remove });
+    mocks.storage.list.mockResolvedValue([]);
+    try {
+      await user.click(remove);
+      await waitFor(() => expect(mocks.deleteGlyphs).toHaveBeenCalledOnce());
+      expect(remove).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name: en.settings.cancel })).toBeDisabled();
+      await user.keyboard("{Escape}");
+      expect(dialog).toBeInTheDocument();
+      expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith(berlin.id);
+    } finally {
+      await act(async () => cleanup.resolve());
+    }
+    expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("checks storage when a timed-out removal already deleted the area", async () => {
+    mocks.storage.list.mockResolvedValue([berlin]);
+    mocks.storage.delete.mockRejectedValueOnce(new Error("bridge request failed: timeout"));
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    const other = { id: "other", name: "Hamburg", status: "unsupported" };
+    mocks.storage.list.mockResolvedValue([other]);
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    expect(await screen.findByText("Hamburg")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("Berlin")).not.toBeInTheDocument();
+    expect(screen.queryByText(en.settings.offlineDeleteFailed)).not.toBeInTheDocument();
+    expect(mocks.exclude).toHaveBeenCalledExactlyOnceWith(berlin.id);
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(berlin.id);
+    expect(mocks.storage.delete).toHaveBeenCalledOnce();
+    expect(mocks.deleteGlyphs).not.toHaveBeenCalled();
+  });
+
+  it("reports leftover fonts without offering to delete an already removed map again", async () => {
+    const id = berlin.id;
+    mocks.storage.list.mockResolvedValue([berlin]);
+    mocks.deleteGlyphs.mockRejectedValueOnce(new Error("Cache Storage unavailable"));
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    mocks.storage.list.mockResolvedValue([]);
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    await waitFor(() => expect(mocks.deleteGlyphs).toHaveBeenCalledOnce());
+    expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith(id);
+    expect(mocks.exclude).toHaveBeenCalledExactlyOnceWith(id);
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(id);
+    expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
+    expect(await screen.findByText(en.settings.offlineFontCleanupFailed)).toBeInTheDocument();
+    expect(screen.queryByText(en.settings.offlineDeleteFailed)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: en.settings.overview })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: en.settings.close }));
+    expect(screen.queryByText(en.settings.offlineFontCleanupFailed)).not.toBeInTheDocument();
+  });
+
   it("refuses removal during another tab's download and allows retry once it finishes", async ({
     onTestFinished,
   }) => {
@@ -244,6 +323,8 @@ describe("OfflineSettingsClient download dialog", () => {
     await locks.request(`openmapx-offline-package:${id}`, async () => {
       await user.click(await screen.findByRole("button", { name: en.settings.remove }));
       expect(mocks.storage.delete).not.toHaveBeenCalled();
+      expect(mocks.exclude).not.toHaveBeenCalled();
+      expect(mocks.notify).not.toHaveBeenCalled();
       expect(await screen.findByText(en.settings.offlineDeleteFailed)).toBeInTheDocument();
     });
 
