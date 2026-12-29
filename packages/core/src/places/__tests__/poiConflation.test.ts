@@ -1008,6 +1008,26 @@ it("keeps POI field credits with actual fusion winners and copied brand override
   expect(fused.fieldContributors?.phone?.[0]?.name).toBe("Overture phone");
 });
 
+it("aggregates tag credits after brand overwrites a nested tag receipt", () => {
+  const original = { sourceId: "osm", name: "Original brand" };
+  const localized = { sourceId: "fr", name: "French brand" };
+  const brand = { sourceId: "overture", name: "Overture brand" };
+  const osm = makePoi("osm:node/1", "Cafe", 52.52, 13.4, {
+    osmTags: { "brand.fr": "Ancien", brand: "Old" },
+    fieldContributors: { "osmTags.brand.fr": [original] },
+  });
+  const overture = makePoi("overture:gers-1", "Cafe", 52.52, 13.4, {
+    gersId: "gers-1",
+    osmTags: { brand: "New" },
+    fieldContributors: { "osmTags.brand": [brand], "osmTags.brand.fr": [localized] },
+  });
+
+  const fused = itemAt(fusePoiResults([osm], [overture], DEFAULT_CONFLATION_THRESHOLDS), 0);
+  expect(fused.fieldContributors?.["osmTags.brand.fr"]).toEqual([localized]);
+  expect(fused.fieldContributors?.osmTags).toEqual([localized, brand]);
+  expect(fused.contributors).not.toContainEqual(original);
+});
+
 it("preserves nested fieldContributors, duplicate receipts and provenance dedup in fusion", () => {
   const osmCredit = { sourceId: "overpass", name: "Overpass" };
   const osmDup = { sourceId: "overpass", name: "Overpass" };

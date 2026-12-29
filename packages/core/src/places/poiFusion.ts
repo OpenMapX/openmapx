@@ -214,18 +214,16 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
   }
 
   const tagKeys = Object.keys(mergedOsmTags);
-  const tagReceiptLists: (readonly Attribution[] | undefined)[] = [];
   for (let i = 0; i < tagKeys.length; i++) {
     const key = tagKeys[i];
     if (key === undefined) continue;
     const isOvertTag =
       (key === "brand" && Boolean(overtBrand)) ||
       (key === "brand:wikidata" && Boolean(overtBrandWikidata));
-    const fieldKey = `osmTags.${key}`;
-    captureFieldInto(fields, fieldKey, isOvertTag ? overtOwner : osmOwner);
-    tagReceiptLists.push(fields[fieldKey]);
+    captureFieldInto(fields, `osmTags.${key}`, isOvertTag ? overtOwner : osmOwner);
   }
-  fields.osmTags = unionValidatedReceipts(tagReceiptLists);
+  // Capturing a parent tag can replace receipts for an earlier dotted key.
+  fields.osmTags = unionValidatedReceipts(tagKeys.map((key) => fields[`osmTags.${key}`]));
   result.fieldContributors = fields;
   result.contributors = unionValidatedReceipts(Object.values(fields));
   return result;
