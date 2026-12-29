@@ -99,8 +99,8 @@ function freshAvailable(site: ParkingSite): number | undefined {
  * reading is unknown, never available. A status says full or almost full
  * without a count; a count of at most a fifth of the capacity is limited.
  */
-function variantOf(site: ParkingSite): string {
-  if (isClosed(site)) return "closed";
+function variantOf(site: ParkingSite, closed: boolean): string {
+  if (closed) return "closed";
   if (site.stale) return "unknown";
   const { available, capacity, status } = site;
   if (status === "full" || available === 0) return "full";
@@ -115,8 +115,8 @@ function kindToken(site: ParkingSite): I18nToken | undefined {
   return (site.type && TYPE_TOKEN[site.type]) ?? (site.layout && LAYOUT_TOKEN[site.layout]);
 }
 
-function summaryOf(site: ParkingSite): I18nToken | undefined {
-  if (isClosed(site)) return token("summary.closed");
+function summaryOf(site: ParkingSite, closed: boolean): I18nToken | undefined {
+  if (closed) return token("summary.closed");
   if (site.stale) return token("summary.stale");
   const { available, capacity, status } = site;
   if (status === "full" || available === 0) return token("summary.full");
@@ -166,11 +166,15 @@ export function feeOf(site: ParkingSite): "free" | "paid" | undefined {
  * leaves its spaces to anyone at the others.
  */
 function keptForGroups(site: ParkingSite): boolean {
-  if (!site.capacity) return false;
-  const kept = site.areas
-    .filter((area) => area.userGroup !== "any" && area.hours === undefined)
-    .reduce((spaces, area) => spaces + (area.capacity ?? 1), 0);
-  return kept >= site.capacity;
+  const capacity = site.capacity;
+  if (!capacity || site.areas.length === 0) return false;
+  let kept = 0;
+  for (const area of site.areas) {
+    if (area.userGroup !== "any" && area.hours === undefined) {
+      kept += area.capacity ?? 1;
+    }
+  }
+  return kept >= capacity;
 }
 
 /** Who may park at the site: its stated audience, else restricted when a group keeps every space. */
@@ -180,6 +184,7 @@ function accessOf(site: ParkingSite): DataSourceResult["access"] {
 }
 
 export function mapParkingSiteToResult(site: ParkingSite): DataSourceResult {
+  const closed = isClosed(site);
   const available = freshAvailable(site);
   const fee = feeOf(site);
   const access = accessOf(site);
@@ -191,9 +196,9 @@ export function mapParkingSiteToResult(site: ParkingSite): DataSourceResult {
     source: site.sources[0] ?? "unknown",
     sources: [...site.sources],
     contributors: siteAttributions([site]),
-    variant: variantOf(site),
-    status: isClosed(site) ? "non-operational" : undefined,
-    summary: summaryOf(site),
+    variant: variantOf(site, closed),
+    status: closed ? "non-operational" : undefined,
+    summary: summaryOf(site, closed),
     operator: site.operator,
     sortValues: available === undefined ? undefined : { freeSpaces: available },
   };
@@ -384,7 +389,9 @@ function durationToken(minutes: number): I18nToken {
 /** The parts as one token, each after the last, so any count reads as a list. */
 function joinParts(parts: I18nToken[]): I18nToken | undefined {
   let joined: I18nToken | undefined;
-  for (const part of parts.toReversed()) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i];
+    if (part === undefined) continue;
     joined = joined ? token("tariff.join", { head: part, tail: joined }) : part;
   }
   return joined;

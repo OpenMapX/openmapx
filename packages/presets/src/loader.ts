@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { freezeCatalogueSlice } from "./matcher";
 import type { PresetIndexEntry, RawPreset, RawTranslation } from "./types";
 
 const require = createRequire(import.meta.url);
@@ -119,11 +120,13 @@ function buildLangIndex(
  * as the source-locale fallback; languages that lack a translation file produce
  * an index identical to English.
  */
-export function loadPresetIndex(langs: readonly string[]): Map<string, PresetIndexEntry[]> {
+export function loadPresetIndex(
+  langs: readonly string[],
+): Map<string, readonly PresetIndexEntry[]> {
   const enFallback = getTranslations("en");
-  const index = new Map<string, PresetIndexEntry[]>();
+  const index = new Map<string, readonly PresetIndexEntry[]>();
   for (const lang of langs) {
-    index.set(lang, buildLangIndex(lang, enFallback));
+    index.set(lang, freezeCatalogueSlice(buildLangIndex(lang, enFallback)));
   }
   return index;
 }

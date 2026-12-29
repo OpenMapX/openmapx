@@ -81,6 +81,21 @@ function makeStation(overrides: Partial<FuelStation> = {}): FuelStation {
 }
 
 describe("mapFuelStationToResult", () => {
+  it.each(["constructor", "__proto__"])(
+    "stores %s as an own grade with the lowest price",
+    (grade) => {
+      const result = mapFuelStationToResult(
+        makeStation({
+          products: [product({ grade, price: eur(1.7) }), product({ grade, price: eur(1.5) })],
+        }),
+      );
+      expect(Object.getOwnPropertyDescriptor(result.sortValues, grade)).toMatchObject({
+        enumerable: true,
+        value: 1.5,
+      });
+    },
+  );
+
   it("sorts each grade by its lowest self-service or standard per-litre price", () => {
     const result = mapFuelStationToResult(
       makeStation({
@@ -534,4 +549,48 @@ it("captures complete canonical receipts before mapping results and details", ()
     { ...receipt, attributionText: "Required upstream notice" },
   ]);
   expect(detail.contributors).toEqual(result.contributors);
+});
+
+describe("mapFuelStationToResult fused-pricing edge-case parity", () => {
+  it("picks oldest priceAt across products and preserves first equal-price tie breaker", () => {
+    const t1 = "2026-10-01T07:10:00Z";
+    const t2 = "2026-10-01T06:30:00+02:00"; // 04:30:00Z, strictly oldest
+    const t3 = "2026-10-01T07:55:00Z";
+    const now = Date.parse("2026-10-01T08:00:00Z");
+
+    const station = makeStation({
+      products: [
+        product({ key: "d1", grade: "diesel", price: eur(1.599), priceAt: t3 }),
+        product({ key: "d2", grade: "diesel", price: eur(1.599), priceAt: t1 }),
+        product({
+          key: "d:served",
+          grade: "diesel",
+          service: "served",
+          price: eur(1.399),
+          priceAt: t2,
+        }),
+        product({
+          key: "d:hgv",
+          grade: "diesel",
+          vehicleScope: "hgv",
+          price: eur(1.299),
+          priceAt: t3,
+        }),
+        product({
+          key: "e5:chf",
+          grade: "e5",
+          price: { amount: 1.4, currency: "CHF" },
+          priceAt: t1,
+        }),
+        product({ key: "adblue:hgv", grade: "adblue", vehicleScope: "hgv", price: eur(0.899) }),
+      ],
+    });
+
+    const result = mapFuelStationToResult(station, { grade: "diesel", now });
+    expect(result.observedAt).toBe("2026-10-01T04:30:00.000Z");
+    expect(result.sortValues).toEqual({ diesel: 1.599 });
+    // First cheapest comparable diesel product (d1 at t3 = 5 min ago) wins tie-break.
+    expect(text(result.labelSummary)).toBe("D €1.599 (5 min)");
+    expect(text(result.summary)).toBe("D €1.599, AdBlue €0.899 (HGV)");
+  });
 });
