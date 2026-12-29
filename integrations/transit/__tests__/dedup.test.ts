@@ -119,6 +119,84 @@ describe("spatial stop clustering", () => {
     ];
     for (const stops of fixtures) expect(deduplicateStops(stops)).toEqual(legacy(stops));
   });
+
+  it("matches all-pairs clustering for dense hubs, out-of-range coordinates, and >512 unique names", () => {
+    let seed = 1337;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const priority = (p: string) => ({ db: 1, ms: 2, mo: 3, kvb: 4 })[p] ?? 10;
+    const providers = ["ms", "mo", "db", "kvb"];
+
+    // Dense hub within ~1.5 km: verifies Union-Find fast skip, chord² prefilter, and matrix cache
+    const dense = Array.from({ length: 320 }, (_, i) => {
+      const cluster = i % 16;
+      return stop(
+        `dense:${i}`,
+        50.94 + ((cluster % 4) - 2) * 0.0018 + (random() - 0.5) * 0.0012,
+        6.96 + (Math.floor(cluster / 4) - 2) * 0.0024 + (random() - 0.5) * 0.0016,
+        `Station ${cluster % 8} ${cluster < 8 ? "Hbf" : "Mitte"}`,
+        providers[i % 4] ?? "ms",
+      );
+    });
+    expect(deduplicateStops(dense, priority)).toEqual(legacy(dense, priority));
+
+    // Malformed / out-of-range coordinates (including lat=360 where haversine wraps to 0 m)
+    const malformed = [
+      stop("a", 360, 0, "Wrap Stop", "a"),
+      stop("b", 0, 0, "Wrap Stop", "b"),
+      stop("c", Number.POSITIVE_INFINITY, 0, "Inf Stop", "a"),
+      stop("d", 10, 185, "Far Lng", "a"),
+      stop("e", Number.NaN, 10, "Wrap Stop", "b"),
+    ];
+    expect(deduplicateStops(malformed, priority)).toEqual(legacy(malformed, priority));
+
+    // >512 unique normalized names exercises the bounded Map fallback cache path
+    const manyNames = Array.from({ length: 560 }, (_, i) =>
+      stop(
+        `u:${i}`,
+        50.9 + (i % 10) * 0.0005,
+        6.9 + Math.floor(i / 100) * 0.0005,
+        `Unique Stop Name ${i}`,
+        providers[i % 4] ?? "ms",
+      ),
+    );
+    expect(deduplicateStops(manyNames, priority)).toEqual(legacy(manyNames, priority));
+  });
+
+  it("caps fallback pair cache memory on dense >512 unique-name low-similarity inputs while matching legacy output", () => {
+    const denseStops: TransitStop[] = Array.from({ length: 600 }, (_, i) => {
+      // Distinct 10-character names so length prefilter passes while Dice similarity stays low.
+      const code = ((i * 2654435761) >>> 0).toString(36).padStart(7, "0");
+      return stop(
+        `dense:${i}`,
+        50.9 + (i % 5) * 0.00005,
+        6.9 + Math.floor(i / 120) * 0.00005,
+        `s${code}x${String.fromCharCode(97 + (i % 26))}`,
+        i % 2 === 0 ? "ms" : "mo",
+      );
+    });
+    const mapSetCalls: number[] = [];
+    const origSet = Map.prototype.set;
+    let totalMapSets = 0;
+    Map.prototype.set = function (...args) {
+      totalMapSets += 1;
+      const res = origSet.apply(this, args);
+      if (this.size > 16_384) mapSetCalls.push(this.size);
+      return res;
+    };
+    let result: TransitStop[];
+    try {
+      result = deduplicateStops(denseStops, (p) => (p === "ms" ? 1 : 2));
+    } finally {
+      Map.prototype.set = origSet;
+    }
+    expect(mapSetCalls).toEqual([]);
+    // 600 dense stops have 179,700 pairs; bounded cache keeps Map.set calls well below pair count.
+    expect(totalMapSets).toBeLessThan(20_000);
+    expect(result).toEqual(legacy(denseStops, (p) => (p === "ms" ? 1 : 2)));
+  });
 });
 
 it("finds the same departure across adjacent buckets despite 90 seconds of provider drift", () => {

@@ -57,8 +57,9 @@ function dismissOnTap(): void {
 export function MapClickHandler() {
   const mapContext = useMap();
   const { mapRef } = mapContext;
-  const { clickedLngLat, setClickedLngLat } = useMapClickStore();
-  const { selectedPlace } = usePlaceStore();
+  const clickedLngLat = useMapClickStore((s) => s.clickedLngLat);
+  const setClickedLngLat = useMapClickStore((s) => s.setClickedLngLat);
+  const selectedPlace = usePlaceStore((s) => s.selectedPlace);
   const markerRef = useRef<maplibregl.Marker | null>(null);
 
   // Register plain-map click handler

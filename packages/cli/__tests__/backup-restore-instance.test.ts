@@ -1435,6 +1435,43 @@ describe("recovering local transit inputs", () => {
 });
 
 describe("step 2", () => {
+  it("does not reinstate provider approvals from the recovery kit's environment", async () => {
+    await addBackup("b1", {
+      env: [
+        KIT_ENV,
+        "DATA_USE_APPROVED_SOURCES=old-review",
+        'export DATA_USE_APPROVED_SOURCES = "newer-review"',
+        "BASEMAP_ONLINE_APPROVED=true",
+        "MAPTILER_SATELLITE_PROXY_APPROVED=true",
+        "DATA_USE_ALLOW_NON_COMMERCIAL=true",
+        "DATA_USE_ALLOW_GREY_AREA=true",
+        "DATA_USE_LOCAL_QUERIES_ONLY=true",
+        "BASEMAP_PROVIDER=openfreemap",
+      ].join("\n"),
+    });
+    await run();
+    const env = envOf();
+    expect(env.BASEMAP_PROVIDER).toBe("openfreemap");
+    expect(env.DATA_USE_LOCAL_QUERIES_ONLY).toBe("true");
+    expect(env.DATA_USE_APPROVED_SOURCES).toBeFalsy();
+    expect(env.BASEMAP_ONLINE_APPROVED).toBeFalsy();
+    expect(env.MAPTILER_SATELLITE_PROXY_APPROVED).toBeFalsy();
+    expect(env.DATA_USE_ALLOW_NON_COMMERCIAL).toBeFalsy();
+    expect(env.DATA_USE_ALLOW_GREY_AREA).toBeFalsy();
+    expect(printed()).not.toContain("newer-review");
+  });
+
+  it("preserves explicit denials in the recovered environment", async () => {
+    await addBackup("b1", {
+      env: `${KIT_ENV}DATA_USE_ALLOW_GREY_AREA=0\nBASEMAP_ONLINE_APPROVED=false\n`,
+    });
+    await run();
+    expect(envOf()).toMatchObject({
+      DATA_USE_ALLOW_GREY_AREA: "0",
+      BASEMAP_ONLINE_APPROVED: "false",
+    });
+  });
+
   it("writes the kit with forced modes and rewrites the host's own settings", async () => {
     const feedProxy = Buffer.from([0, 1, 2, 0xff, 0x0a, 0x0d]);
     await addBackup("b1", {

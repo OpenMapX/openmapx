@@ -132,3 +132,130 @@ it("does not publish data if policy changes while acquiring the feed", async () 
   expect(f.runtime.values.size).toBe(0);
   expect(f.runtime.leases.size).toBe(0);
 });
+
+describe("bounded concurrent bucket publication", () => {
+  it("bounds write concurrency to 16 and publishes all 64 buckets before the manifest", async () => {
+    const f = fixture();
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let manifestWrittenAtBuckets = -1;
+    let bucketWrites = 0;
+    const origWrite = f.runtime.write.bind(f.runtime);
+    f.runtime.write = async (k, v, ttl) => {
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 2));
+      if (k.endsWith(":manifest")) manifestWrittenAtBuckets = bucketWrites;
+      else bucketWrites += 1;
+      await origWrite(k, v, ttl);
+      inFlight -= 1;
+    };
+
+    const client = createSiriClient(f.ctx, f.now);
+    await client.refresh();
+    expect(bucketWrites).toBe(64);
+    expect(manifestWrittenAtBuckets).toBe(64);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(16);
+    expect(f.runtime.leases.size).toBe(0);
+  });
+
+  it("stops scheduling buckets, skips manifest, and releases lease if a bucket write fails", async () => {
+    const f = fixture();
+    let writes = 0;
+    const origWrite = f.runtime.write.bind(f.runtime);
+    f.runtime.write = async (k, v, ttl) => {
+      const call = ++writes;
+      await new Promise((r) => setTimeout(r, 1));
+      if (call === 5) throw new Error("Simulated store failure");
+      await origWrite(k, v, ttl);
+    };
+
+    const client = createSiriClient(f.ctx, f.now);
+    await expect(client.refresh()).rejects.toThrow("Simulated store failure");
+    expect(f.runtime.values.has("delfi-siri:rhein-ruhr:manifest")).toBe(false);
+    expect(writes).toBeLessThan(64);
+    expect(f.runtime.leases.size).toBe(0);
+  });
+
+  it("stops bucket writes and skips manifest when source policy disables mid-publication", async () => {
+    const f = fixture();
+    let writes = 0;
+    const origWrite = f.runtime.write.bind(f.runtime);
+    f.runtime.write = async (k, v, ttl) => {
+      writes += 1;
+      if (writes === 4) f.disable();
+      await new Promise((r) => setTimeout(r, 1));
+      await origWrite(k, v, ttl);
+    };
+
+    const client = createSiriClient(f.ctx, f.now);
+    await client.refresh();
+    expect(f.runtime.values.has("delfi-siri:rhein-ruhr:manifest")).toBe(false);
+    expect(writes).toBeLessThan(64);
+    expect(f.runtime.leases.size).toBe(0);
+  });
+
+  it("drains in-flight bucket writes before releasing the lease when a policy check rejects", async () => {
+    const f = fixture();
+    let policyChecks = 0;
+    let unblockWrite: (() => void) | undefined;
+    let writeBlocked = false;
+    let writesStarted = 0;
+    let writesAfterLeaseRelease = 0;
+    let leaseReleased = false;
+
+    const origReleaseLease = f.runtime.releaseLease.bind(f.runtime);
+    f.runtime.releaseLease = async (leaseKey, token) => {
+      leaseReleased = true;
+      await origReleaseLease(leaseKey, token);
+    };
+
+    const origWrite = f.runtime.write.bind(f.runtime);
+    f.runtime.write = async (k, v, ttl) => {
+      if (leaseReleased) writesAfterLeaseRelease += 1;
+      writesStarted += 1;
+      if (!writeBlocked) {
+        writeBlocked = true;
+        await new Promise<void>((resolve) => {
+          unblockWrite = resolve;
+        });
+      }
+      await origWrite(k, v, ttl);
+    };
+
+    f.ctx.getDisallowedSourceIds = async () => {
+      policyChecks += 1;
+      // Reject once bucket workers have started and one write is blocked.
+      if (policyChecks === 5) throw new Error("Policy lookup failed");
+      return new Set();
+    };
+
+    const client = createSiriClient(f.ctx, f.now);
+    let settled = false;
+    const refreshPromise = client.refresh().then(
+      () => {
+        settled = true;
+      },
+      (err) => {
+        settled = true;
+        throw err;
+      },
+    );
+
+    // Wait a few ticks for workers to run into the blocked write and the rejected policy check.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writeBlocked).toBe(true);
+    expect(settled).toBe(false);
+    expect(leaseReleased).toBe(false);
+    expect(f.runtime.leases.size).toBe(1);
+
+    unblockWrite?.();
+    await expect(refreshPromise).rejects.toThrow("Policy lookup failed");
+    expect(leaseReleased).toBe(true);
+    expect(f.runtime.leases.size).toBe(0);
+    expect(writesAfterLeaseRelease).toBe(0);
+    expect(writesStarted).toBeLessThan(64);
+    expect(f.runtime.values.has("delfi-siri:rhein-ruhr:manifest")).toBe(false);
+  });
+});

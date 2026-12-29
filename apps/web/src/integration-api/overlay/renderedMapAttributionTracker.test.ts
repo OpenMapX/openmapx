@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttributionLabelStore } from "@/lib/attributionLabels";
 import { createFakeMap, type FakeMap } from "@/test";
 import { flowFeatureContributorKey, flowFeatureContributors } from "./flowContributors";
+import * as visibility from "./renderedFeatureVisibility";
 import { renderedMapAttributionTracker } from "./renderedMapAttributionTracker";
 
 let fake: FakeMap;
@@ -315,4 +316,115 @@ it("flushes newly painted car material before ordinary scheduled attribution wor
   tracker.refreshBeforePaint();
   expect(entries).toEqual([]);
   stop();
+});
+
+describe("visibility skip safety for already-credited keys and groups", () => {
+  it("skips redundant visibility checks only after a visible feature credits the key or raw group", () => {
+    const visibleSpy = vi.spyOn(visibility, "hasVisibleFeatureChannel");
+    const tracker = renderedMapAttributionTracker(fake.map);
+    let result: presentations.AttributionPresentation[] = [];
+
+    const makeHidden = (raw: unknown, extra: Record<string, unknown> = {}) => {
+      const f = feature(raw, extra);
+      f.layer = {
+        id: "flow",
+        type: "line",
+        paint: { "line-opacity": 0 },
+      } as MapGeoJSONFeature["layer"];
+      return f;
+    };
+
+    // Visible key A, then hidden key B, then visible key B, then 50 more key B features.
+    // Hidden key B must not poison seenProjections, and subsequent key B features skip visibility checks.
+    fake.setRenderedFeatures("flow", [
+      feature(undefined, { kind: "A" }),
+      makeHidden(undefined, { kind: "B" }),
+      feature(undefined, { kind: "B" }),
+      ...Array.from({ length: 50 }, () => feature(undefined, { kind: "B" })),
+      ...Array.from({ length: 50 }, () => feature(undefined, { kind: "A" })),
+    ]);
+
+    const stop = tracker.subscribe("keyed-skip", {
+      kind: "geometry",
+      layerIds: ["flow"],
+      featureContributorKey: (hit) => String(hit.properties?.kind ?? ""),
+      resolveFeatureContributors: (hit) => [
+        { sourceId: String(hit.properties?.kind), name: String(hit.properties?.kind) },
+      ],
+      publish: (entries) => {
+        result = entries;
+      },
+    });
+    refresh();
+    expect(result.map((entry) => entry.detail?.sourceId).sort()).toEqual(["A", "B"]);
+    // Checked only feature 0 (A visible), feature 1 (B hidden), and feature 2 (B visible).
+    expect(visibleSpy).toHaveBeenCalledTimes(3);
+    stop();
+
+    // Same invariant for raw _mapAttributions strings without a custom resolver.
+    visibleSpy.mockClear();
+    const raw = JSON.stringify([receipt]);
+    fake.setRenderedFeatures("flow", [
+      makeHidden(raw),
+      feature(raw),
+      ...Array.from({ length: 50 }, () => feature(raw)),
+    ]);
+    const stopRaw = tracker.subscribe("raw-skip", {
+      kind: "geometry",
+      layerIds: ["flow"],
+      publish: (entries) => {
+        result = entries;
+      },
+    });
+    refresh();
+    expect(result).toHaveLength(1);
+    expect(result[0]?.fullHtml).toContain("Required measurement notice");
+    expect(visibleSpy).toHaveBeenCalledTimes(2);
+    stopRaw();
+  });
+
+  it("scopes uniform layer fallback deduplication per layer", () => {
+    fake.map.addLayer({ id: "other", type: "line", source: "traffic" });
+    fake.setRenderedFeatures("flow", [feature(undefined), feature(undefined)]);
+    fake.setRenderedFeatures("other", [feature(undefined), feature(undefined)]);
+    let result: presentations.AttributionPresentation[] = [];
+    const stop = renderedMapAttributionTracker(fake.map).subscribe("multi-layer", {
+      kind: "geometry",
+      layerIds: ["flow", "other"],
+      layerContributors: {
+        flow: [{ sourceId: "src-flow", name: "Flow source" }],
+        other: [{ sourceId: "src-other", name: "Other source" }],
+      },
+      publish: (entries) => {
+        result = entries;
+      },
+    });
+    refresh();
+    expect(result.map((entry) => entry.detail?.sourceId).sort()).toEqual(["src-flow", "src-other"]);
+    stop();
+  });
+
+  it("preserves subscription method receiver for feature contributor callbacks", () => {
+    fake.setRenderedFeatures("flow", [feature(undefined), feature(undefined)]);
+    let result: presentations.AttributionPresentation[] = [];
+    const stop = renderedMapAttributionTracker(fake.map).subscribe("method-receiver", {
+      kind: "geometry",
+      layerIds: ["flow"],
+      layerContributors: {
+        flow: [{ sourceId: "receiver-src", name: "Receiver source" }],
+      },
+      featureContributorKey(hit) {
+        return this.layerContributors?.[hit.layer.id]?.[0]?.sourceId;
+      },
+      resolveFeatureContributors(hit) {
+        return this.layerContributors?.[hit.layer.id];
+      },
+      publish: (entries) => {
+        result = entries;
+      },
+    });
+    refresh();
+    expect(result.map((entry) => entry.detail?.sourceId)).toEqual(["receiver-src"]);
+    stop();
+  });
 });

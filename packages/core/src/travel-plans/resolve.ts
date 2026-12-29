@@ -11,6 +11,7 @@ import type {
 import type { TransitPlanParams, TransitPlanQuery, TransitReferenceParams } from "../api/transit";
 import { preferredModesToMotis } from "../constants/transit";
 import { haversineDistance, latLngOrNull } from "../utils/coordinates";
+import { createBoundedIntlCache } from "../utils/intlCache";
 import { timeZoneAt, tzOffsetMinutes, zonedWallClockToInstant } from "../utils/timezone";
 import { transitItineraryKey } from "../utils/transitItineraryKey";
 import { itineraryMatchesTransitReference } from "../utils/transitTripReference";
@@ -58,18 +59,55 @@ function departureNumber(d: Departure): string | undefined {
     ? trainNumber(d.route.shortName)
     : undefined;
 }
+const wallClockFormatters = createBoundedIntlCache<
+  Intl.DateTimeFormat,
+  typeof Intl.DateTimeFormat
+>();
+
+function getWallClockFormatter(zone: string): Intl.DateTimeFormat {
+  let formatter = wallClockFormatters.get(Intl.DateTimeFormat, zone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    wallClockFormatters.set(Intl.DateTimeFormat, zone, formatter);
+  }
+  return formatter;
+}
+
 function wallAt(ms: number, zone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(ms);
-  const get = (key: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === key)?.value;
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+  const parts = getWallClockFormatter(zone).formatToParts(ms);
+  let year: string | undefined;
+  let month: string | undefined;
+  let day: string | undefined;
+  let hour: string | undefined;
+  let minute: string | undefined;
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = part.value;
+        break;
+      case "month":
+        month = part.value;
+        break;
+      case "day":
+        day = part.value;
+        break;
+      case "hour":
+        hour = part.value;
+        break;
+      case "minute":
+        minute = part.value;
+        break;
+    }
+  }
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 function strictInstant(wall: string, zone: string): number {
   const at = zonedWallClockToInstant(zone, wall)?.getTime();

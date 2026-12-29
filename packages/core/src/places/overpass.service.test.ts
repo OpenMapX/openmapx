@@ -6,7 +6,7 @@ vi.mock("./overpass", async (importOriginal) => ({
   overpassQuery: mockOverpassQuery,
 }));
 
-const { searchByOsmTags } = await import("./overpass.service");
+const { operatorName, searchByOsmTags } = await import("./overpass.service");
 
 const bbox = { south: 52.5, west: 13.4, north: 52.6, east: 13.5 };
 
@@ -161,4 +161,8 @@ describe("searchByOsmTags", () => {
       "socket:type2:output": "22 kW",
     });
   });
+});
+
+it("uses the default brand for an inherited property name as amenity", () => {
+  expect(operatorName({ amenity: "__proto__", brand: "Cafe" })).toBe("Cafe");
 });

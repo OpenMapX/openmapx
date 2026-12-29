@@ -147,6 +147,47 @@ describe("readTileNames", () => {
     expect(names.map(({ names: { name } }) => name)).toEqual(["Hier", "Torstraße"]);
     expect(names[1]?.coordinates[0]).toBeLessThan(at(744, 0)[0]);
   });
+
+  it("selects a segment midpoint when it is closer to the tile center than either endpoint", () => {
+    // Line passes directly across the tile center from west to east; midpoint is at (0, 0).
+    const names = readTileNames(
+      encode({
+        transportation_name: [
+          {
+            tags: { name: "Mittelweg", class: "residential" },
+            at: [at(-400, 0), at(400, 0)],
+          },
+        ],
+      }),
+      TILE,
+    );
+    expect(names).toHaveLength(1);
+    expect(names[0]?.coordinates[0]).toBeCloseTo(HERE[0], 3);
+    expect(names[0]?.coordinates[1]).toBeCloseTo(HERE[1], 3);
+  });
+
+  it("excludes empty language tags and name:latin / name:nonlatin from fame count", () => {
+    const [place] = readTileNames(
+      encode({
+        poi: [
+          {
+            id: 41,
+            tags: {
+              name: "Park",
+              "name:latin": "Park",
+              "name:nonlatin": "公園",
+              "name:empty": "",
+              class: "park",
+            },
+            at: at(0, 0),
+          },
+        ],
+      }),
+      TILE,
+    );
+    expect(place?.names).toEqual({ name: "Park", "name:nonlatin": "公園" });
+    expect(place?.fame).toBe(0);
+  });
 });
 
 describe("findTileHouse", () => {

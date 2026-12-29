@@ -1,5 +1,6 @@
 import type { LngLat } from "../types/geometry";
 import type { ScheduleViolation, WaypointSchedule } from "../types/routing";
+import { createBoundedIntlCache } from "../utils/intlCache";
 import { isoWithOffsetInZone, timeZoneAt, zonedWallClockToInstant } from "../utils/timezone";
 
 /** A day. Longer stays are a different trip, not a dwell. */
@@ -49,9 +50,13 @@ export interface ResolvedSchedule {
   violations: ScheduleViolation[];
 }
 
+const knownTimeZones = createBoundedIntlCache<true, typeof Intl.DateTimeFormat>();
+
 function isKnownZone(zone: string): boolean {
+  if (knownTimeZones.get(Intl.DateTimeFormat, zone)) return true;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    knownTimeZones.set(Intl.DateTimeFormat, zone, true);
     return true;
   } catch {
     return false;

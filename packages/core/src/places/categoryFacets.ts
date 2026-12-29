@@ -1,7 +1,7 @@
 import type { CategoryPlace } from "../types/category";
 import { FOOD_FILTER_CATEGORY_IDS, HOURS_FILTER_CATEGORY_IDS } from "../types/category";
 import { BRAND_QID_KEYS, firstBrandIdentity } from "./brandFilter";
-import { osmListValues } from "./osmValues";
+import { collectOsmListValues, hasMatchingOsmListValue } from "./osmValues";
 import { CATEGORY_FILTERS } from "./overpass.service";
 
 export type FacetType = "toggle" | "multi";
@@ -203,14 +203,36 @@ export function isTagValueFacet(facet: Pick<CategoryFacet, "id" | "type">): bool
   return facet.type === "multi" && facet.id !== "brand";
 }
 
-/** The single values of a `;`-separated tag, as the facet offers and matches them. */
-function facetValues(facet: Pick<CategoryFacet, "id" | "type">, raw: string | undefined): string[] {
-  if (isTagValueFacet(facet)) return osmListValues(facet.id, raw);
-  return (raw ?? "")
-    .split(";")
-    .map((s) => s.trim())
-    .filter(Boolean);
+function hasMatchingRawToken(raw: string, allowed: ReadonlySet<string>): boolean {
+  if (!raw.includes(";")) {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 && allowed.has(trimmed);
+  }
+  let start = 0;
+  while (start <= raw.length) {
+    const sep = raw.indexOf(";", start);
+    const trimmed = (sep < 0 ? raw.slice(start) : raw.slice(start, sep)).trim();
+    if (trimmed.length > 0 && allowed.has(trimmed)) return true;
+    if (sep < 0) break;
+    start = sep + 1;
+  }
+  return false;
 }
+
+type ActiveFacetMatcher =
+  | {
+      readonly kind: "toggle";
+      readonly tag: string;
+      readonly matchSet: ReadonlySet<string>;
+    }
+  | {
+      readonly kind: "multi";
+      readonly id: string;
+      readonly isTagValue: boolean;
+      readonly tag: string;
+      readonly tags: readonly string[] | undefined;
+      readonly selectedSet: ReadonlySet<string>;
+    };
 
 /**
  * Filters results against the active facet selections. A `toggle` facet keeps
@@ -222,22 +244,81 @@ export function applyFacetFilters(
   results: CategoryPlace[],
   selections: Record<string, string[]>,
 ): CategoryPlace[] {
-  const active = CATEGORY_FACETS.filter((f) => isActive(selections[f.id]));
+  const active: ActiveFacetMatcher[] = [];
+  for (const f of CATEGORY_FACETS) {
+    const selected = selections[f.id];
+    if (!isActive(selected)) continue;
+    if (f.type === "toggle") {
+      active.push({
+        kind: "toggle",
+        tag: f.tag,
+        matchSet: new Set(f.matchValues),
+      });
+    } else {
+      active.push({
+        kind: "multi",
+        id: f.id,
+        isTagValue: isTagValueFacet(f),
+        tag: f.tag,
+        tags: f.tags,
+        selectedSet: new Set(selected),
+      });
+    }
+  }
   if (active.length === 0) return results;
-  return results.filter((p) =>
-    active.every((f) => {
-      if (f.type === "toggle") {
-        return facetValues(f, p.osmTags?.[f.tag]).some((v) => f.matchValues?.includes(v));
+
+  const filtered: CategoryPlace[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const place = results[i];
+    if (!place) continue;
+    const osmTags = place.osmTags;
+    if (!osmTags) continue;
+    let matched = true;
+    for (let j = 0; j < active.length; j++) {
+      const matcher = active[j];
+      if (!matcher) continue;
+      if (matcher.kind === "toggle") {
+        const raw = osmTags[matcher.tag];
+        if (!raw || !hasMatchingRawToken(raw, matcher.matchSet)) {
+          matched = false;
+          break;
+        }
+      } else if (!matcher.tags) {
+        const raw = osmTags[matcher.tag];
+        if (
+          !raw ||
+          !(matcher.isTagValue
+            ? hasMatchingOsmListValue(matcher.id, raw, matcher.selectedSet)
+            : hasMatchingRawToken(raw, matcher.selectedSet))
+        ) {
+          matched = false;
+          break;
+        }
+      } else {
+        let keyMatched = false;
+        for (let k = 0; k < matcher.tags.length; k++) {
+          const tagKey = matcher.tags[k];
+          if (!tagKey) continue;
+          const raw = osmTags[tagKey];
+          if (!raw) continue;
+          if (
+            matcher.isTagValue
+              ? hasMatchingOsmListValue(matcher.id, raw, matcher.selectedSet)
+              : hasMatchingRawToken(raw, matcher.selectedSet)
+          ) {
+            keyMatched = true;
+            break;
+          }
+        }
+        if (!keyMatched) {
+          matched = false;
+          break;
+        }
       }
-      const selected = selections[f.id] ?? [];
-      const keys = f.tags ?? [f.tag];
-      const raw = keys
-        .map((k) => p.osmTags?.[k])
-        .filter((v): v is string => !!v)
-        .join(";");
-      return facetValues(f, raw).some((v) => selected.includes(v));
-    }),
-  );
+    }
+    if (matched) filtered.push(place);
+  }
+  return filtered;
 }
 
 /** The facet's distinct values in the result set, sorted (for the multi-select). */
@@ -245,7 +326,29 @@ export function facetOptions(
   facet: Pick<CategoryFacet, "id" | "type" | "tag">,
   results: readonly CategoryPlace[],
 ): string[] {
-  return [...new Set(results.flatMap((p) => facetValues(facet, p.osmTags?.[facet.tag])))].sort();
+  const values = new Set<string>();
+  const tag = facet.tag;
+  const tagValue = isTagValueFacet(facet);
+  for (let i = 0; i < results.length; i++) {
+    const raw = results[i]?.osmTags?.[tag];
+    if (!raw) continue;
+    if (tagValue) {
+      collectOsmListValues(facet.id, raw, values);
+    } else if (!raw.includes(";")) {
+      const trimmed = raw.trim();
+      if (trimmed) values.add(trimmed);
+    } else {
+      let start = 0;
+      while (start <= raw.length) {
+        const sep = raw.indexOf(";", start);
+        const trimmed = (sep < 0 ? raw.slice(start) : raw.slice(start, sep)).trim();
+        if (trimmed) values.add(trimmed);
+        if (sep < 0) break;
+        start = sep + 1;
+      }
+    }
+  }
+  return [...values].sort();
 }
 
 /**

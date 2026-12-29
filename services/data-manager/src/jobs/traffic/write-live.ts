@@ -15,7 +15,12 @@ import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { type EdgeOverride, edgeKey } from "./conditions-to-edges.js";
 import { recordTrafficGraphSuccess, trafficEvidencePath } from "./evidence.js";
 import { readTrafficGraphGeneration } from "./graph-generation.js";
-import { mayLieUnderShortcut, type ShortcutEdges, shortcutLiveValue } from "./shortcut-edges.js";
+import {
+  mayLieUnderShortcut,
+  type ShortcutEdges,
+  type ShortcutPart,
+  shortcutLiveValue,
+} from "./shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
@@ -54,6 +59,11 @@ const TRAFFIC_SPEED_RECORD_SIZE = 8;
 const TILE_BATCH_MAX_GAP_RECORDS = 4096;
 /** Max batch buffer size (1 MiB, matching the `clearAll` recovery chunk size). */
 const TILE_BATCH_MAX_RECORDS = 131_072;
+const CLEAR_ALL_CHUNK_BYTES = 1024 * 1024;
+const GRAPH_GENERATION_HASH_CHUNK_CHARS = 32_768;
+const MAX_NUMERIC_LEVEL = 7;
+const MAX_NUMERIC_TILE_ID = 0x1fffffff;
+const CLOSED_SHORTCUT_VALUE: { closed: true } = { closed: true };
 
 const MAX_ENCODED_SPEED_BUCKET = 126;
 const CLEARED_SPEED_RECORD = encodeTrafficSpeed(null);
@@ -334,6 +344,162 @@ interface PlannedWrite {
   shortcut?: true;
 }
 
+function numericTileKey(level: number, tile: number): number {
+  if (
+    level >= 0 &&
+    level <= MAX_NUMERIC_LEVEL &&
+    tile >= 0 &&
+    tile <= MAX_NUMERIC_TILE_ID &&
+    Number.isInteger(level) &&
+    Number.isInteger(tile)
+  ) {
+    return tile * 8 + level;
+  }
+  return -1;
+}
+
+class EdgeMap<T> {
+  readonly byTile = new Map<number, Map<number, T>>();
+  private overflow: Map<string, T> | null = null;
+
+  get(id: EdgeIdentity): T | undefined {
+    const tileKey = numericTileKey(id.level, id.tile);
+    if (tileKey >= 0 && Number.isSafeInteger(id.index)) {
+      return this.byTile.get(tileKey)?.get(id.index);
+    }
+    return this.overflow?.get(edgeKey(id));
+  }
+
+  getOverflow(id: EdgeIdentity): T | undefined {
+    return this.overflow?.get(edgeKey(id));
+  }
+
+  has(id: EdgeIdentity): boolean {
+    const tileKey = numericTileKey(id.level, id.tile);
+    if (tileKey >= 0 && Number.isSafeInteger(id.index)) {
+      return this.byTile.get(tileKey)?.has(id.index) ?? false;
+    }
+    return this.overflow?.has(edgeKey(id)) ?? false;
+  }
+
+  set(id: EdgeIdentity, value: T): void {
+    const tileKey = numericTileKey(id.level, id.tile);
+    if (tileKey >= 0 && Number.isSafeInteger(id.index)) {
+      let tileMap = this.byTile.get(tileKey);
+      if (tileMap === undefined) {
+        tileMap = new Map<number, T>();
+        this.byTile.set(tileKey, tileMap);
+      }
+      tileMap.set(id.index, value);
+      return;
+    }
+    if (this.overflow === null) this.overflow = new Map<string, T>();
+    this.overflow.set(edgeKey(id), value);
+  }
+
+  clear(): void {
+    this.byTile.clear();
+    this.overflow?.clear();
+  }
+
+  *values(): IterableIterator<T> {
+    for (const tileMap of this.byTile.values()) {
+      yield* tileMap.values();
+    }
+    if (this.overflow !== null) {
+      yield* this.overflow.values();
+    }
+  }
+
+  toArray(): T[] {
+    const out: T[] = [];
+    for (const tileMap of this.byTile.values()) {
+      for (const value of tileMap.values()) out.push(value);
+    }
+    if (this.overflow !== null) {
+      for (const value of this.overflow.values()) out.push(value);
+    }
+    return out;
+  }
+}
+
+class EdgeSet {
+  private readonly byTile = new Map<number, Set<number>>();
+  private overflow: Set<string> | null = null;
+
+  has(id: EdgeIdentity): boolean {
+    const tileKey = numericTileKey(id.level, id.tile);
+    if (tileKey >= 0 && Number.isSafeInteger(id.index)) {
+      return this.byTile.get(tileKey)?.has(id.index) ?? false;
+    }
+    return this.overflow?.has(edgeKey(id)) ?? false;
+  }
+
+  add(id: EdgeIdentity): void {
+    const tileKey = numericTileKey(id.level, id.tile);
+    if (tileKey >= 0 && Number.isSafeInteger(id.index)) {
+      let tileSet = this.byTile.get(tileKey);
+      if (tileSet === undefined) {
+        tileSet = new Set<number>();
+        this.byTile.set(tileKey, tileSet);
+      }
+      tileSet.add(id.index);
+      return;
+    }
+    if (this.overflow === null) this.overflow = new Set<string>();
+    this.overflow.add(edgeKey(id));
+  }
+}
+
+/**
+ * Checks whether `breakpoint1` (bits 28..35 of a little-endian uint64
+ * `TrafficSpeed` record) is non-zero using 32-bit integer arithmetic.
+ *
+ * @internal
+ */
+export function hasNonZeroBreakpoint1(view: DataView, offset: number): boolean {
+  return (
+    ((view.getUint32(offset, true) >>> 28) | ((view.getUint32(offset + 4, true) & 0x0f) << 4)) !== 0
+  );
+}
+
+/**
+ * Computes the SHA-256 digest of the tar file identity and parsed `index.bin`
+ * entries by streaming the exact JSON representation in bounded chunks.
+ * Produces the bit-for-bit identical digest as hashing the monolithic
+ * `JSON.stringify` payload.
+ *
+ * @internal
+ */
+export function computeGraphGeneration(
+  file: { dev: number; ino: number; birthtimeMs: number; size: number },
+  declaredGeneration: string | undefined,
+  idxMap: ReadonlyMap<number, TileEntry>,
+): string {
+  const hash = createHash("sha256");
+  const prefix = JSON.stringify([
+    file.dev,
+    file.ino,
+    file.birthtimeMs,
+    file.size,
+    declaredGeneration ?? null,
+  ]);
+  let chunk = `${prefix.slice(0, -1)},[`;
+  let first = true;
+  for (const [key, value] of idxMap) {
+    chunk += first
+      ? `["${key}",{"dataOffset":${value.dataOffset},"directedEdgeCount":${value.directedEdgeCount}}]`
+      : `,["${key}",{"dataOffset":${value.dataOffset},"directedEdgeCount":${value.directedEdgeCount}}]`;
+    first = false;
+    if (chunk.length >= GRAPH_GENERATION_HASH_CHUNK_CHARS) {
+      hash.update(chunk);
+      chunk = "";
+    }
+  }
+  hash.update(`${chunk}]]`);
+  return hash.digest("hex");
+}
+
 /**
  * Resolves one edge identity to its write target through the CURRENT index
  * map. Returns `null` when the tile is absent from this tar (a way in our
@@ -348,14 +514,16 @@ interface PlannedWrite {
  * cases mean "already fresh-zero, nothing to clear".
  */
 function resolveIdentityOffset(
-  idxMap: Map<bigint, TileEntry>,
+  idxMap: Map<number, TileEntry>,
   id: EdgeIdentity,
   onOutOfBounds?: (id: EdgeIdentity, directedEdgeCount: number) => void,
 ): ResolvedOffset | null {
-  const baseGraphId = (BigInt(id.tile) << 3n) | BigInt(id.level);
+  const baseGraphId = numericTileKey(id.level, id.tile);
+  // A level wider than three bits would alias a different tile in the tar.
+  if (baseGraphId < 0) return null;
   const entry = idxMap.get(baseGraphId);
   if (entry === undefined) return null;
-  if (id.index < 0 || id.index >= entry.directedEdgeCount) {
+  if (!Number.isSafeInteger(id.index) || id.index < 0 || id.index >= entry.directedEdgeCount) {
     onOutOfBounds?.(id, entry.directedEdgeCount);
     return null;
   }
@@ -385,7 +553,7 @@ function readOctalField(buf: Buffer, offset: number, length: number): number {
  * count is derived from the entry's `size` field (`(size - 32) / 8`): kept so
  * writes can be bounds-checked against the live tile before touching the file.
  */
-function parseIndexBin(fd: number): Map<bigint, TileEntry> {
+function parseIndexBin(fd: number): Map<number, TileEntry> {
   const fileSize = fstatSync(fd).size;
   const header = Buffer.alloc(USTAR_HEADER_SIZE);
   if (
@@ -402,15 +570,18 @@ function parseIndexBin(fd: number): Map<bigint, TileEntry> {
     size + USTAR_HEADER_SIZE > fileSize
   )
     throw new Error("Invalid traffic tar index size");
-  const data = Buffer.alloc(size);
+  const data = Buffer.allocUnsafe(size);
   if (readSync(fd, data, 0, size, USTAR_HEADER_SIZE) !== size)
     throw new Error("Truncated traffic tar index");
-  const map = new Map<bigint, TileEntry>();
+  const map = new Map<number, TileEntry>();
   const ranges: Array<[number, number]> = [];
   const minimumOffset =
     USTAR_HEADER_SIZE + Math.ceil(size / USTAR_HEADER_SIZE) * USTAR_HEADER_SIZE + USTAR_HEADER_SIZE;
+  const tileHeader = Buffer.allocUnsafe(TRAFFIC_TILE_HEADER_SIZE);
+  let sorted = true;
+  let previousEnd = Number.NEGATIVE_INFINITY;
   for (let base = 0; base < size; base += INDEX_BIN_ENTRY_SIZE) {
-    const offset = Number(data.readBigUInt64LE(base));
+    const offset = data.readUInt32LE(base + 4) * 0x100000000 + data.readUInt32LE(base);
     const tileId = data.readUInt32LE(base + 8);
     const memberSize = data.readUInt32LE(base + 12);
     if (
@@ -420,82 +591,147 @@ function parseIndexBin(fd: number): Map<bigint, TileEntry> {
       memberSize < TRAFFIC_TILE_HEADER_SIZE ||
       (memberSize - TRAFFIC_TILE_HEADER_SIZE) % TRAFFIC_SPEED_RECORD_SIZE !== 0 ||
       offset + memberSize > fileSize ||
-      map.has(BigInt(tileId))
+      map.has(tileId)
     )
       throw new Error("Invalid traffic tile bounds");
     const directedEdgeCount = (memberSize - TRAFFIC_TILE_HEADER_SIZE) / TRAFFIC_SPEED_RECORD_SIZE;
-    const tileHeader = Buffer.alloc(TRAFFIC_TILE_HEADER_SIZE);
     if (
-      readSync(fd, tileHeader, 0, tileHeader.length, offset) !== tileHeader.length ||
-      tileHeader.readBigUInt64LE(0) !== BigInt(tileId) ||
+      readSync(fd, tileHeader, 0, TRAFFIC_TILE_HEADER_SIZE, offset) !== TRAFFIC_TILE_HEADER_SIZE ||
+      tileHeader.readUInt32LE(0) !== tileId ||
+      tileHeader.readUInt32LE(4) !== 0 ||
       tileHeader.readUInt32LE(16) !== directedEdgeCount ||
       tileHeader.readUInt32LE(20) !== 3
     )
       throw new Error("Invalid traffic tile header");
-    ranges.push([offset, offset + memberSize]);
-    map.set(BigInt(tileId), { dataOffset: offset, directedEdgeCount });
+    const end = offset + memberSize;
+    if (sorted) {
+      if (offset < previousEnd) sorted = false;
+      else previousEnd = end;
+    }
+    ranges.push([offset, end]);
+    map.set(tileId, { dataOffset: offset, directedEdgeCount });
   }
-  ranges.sort((a, b) => a[0] - b[0]);
-  let previousEnd = Number.NEGATIVE_INFINITY;
-  for (const [start, end] of ranges) {
-    if (start < previousEnd) throw new Error("Overlapping traffic tiles");
-    previousEnd = end;
+  if (!sorted) {
+    ranges.sort((a, b) => a[0] - b[0]);
+    let endCursor = Number.NEGATIVE_INFINITY;
+    for (const [start, end] of ranges) {
+      if (start < endCursor) throw new Error("Overlapping traffic tiles");
+      endCursor = end;
+    }
   }
   return map;
 }
 
-/** `way_id,dir,current_kph,free_flow_kph,los`: header line, then rows. */
-function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
-  const lines = csv.split(/\r?\n/);
-  const rows: CsvRow[] = [];
-  let total = 0;
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line || line.trim() === "") continue;
-    // Every non-blank data line counts toward the match-rate denominator,
-    // even malformed ones: a rising malformed-row count is itself signal.
-    total++;
-    const parts = line.split(",");
-    const wayId = Number(parts[0]);
-    const dirRaw = parts[1]?.trim();
-    if (!Number.isFinite(wayId) || (dirRaw !== "f" && dirRaw !== "b")) continue;
-    const kphRaw = parts[2]?.trim();
-    let currentKph: number | null = null;
-    if (kphRaw) {
-      const parsed = Number(kphRaw);
-      currentKph = Number.isFinite(parsed) ? parsed : null;
-    }
-    rows.push({ wayId, dir: dirRaw, currentKph });
+function parseNonNegativeAsciiInt(str: string, start: number, end: number): number {
+  const len = end - start;
+  if (len === 0 || len > 15) return -1;
+  let value = 0;
+  for (let i = start; i < end; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 48 || code > 57) return -1;
+    value = value * 10 + (code - 48);
   }
-  return { rows, total };
+  return value;
+}
+
+function isAsciiTrimWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
+function nextComma(csv: string, start: number, lineEnd: number): number {
+  for (let i = start; i < lineEnd; i++) {
+    if (csv.charCodeAt(i) === 44) return i;
+  }
+  return lineEnd;
+}
+
+function isBlankLine(csv: string, start: number, end: number): boolean {
+  if (start >= end) return true;
+  const first = csv.charCodeAt(start);
+  if (first < 127 && !isAsciiTrimWhitespace(first)) return false;
+  for (let i = start; i < end; i++) {
+    const code = csv.charCodeAt(i);
+    if (code >= 127) {
+      return csv.slice(start, end).trim() === "";
+    }
+    if (!isAsciiTrimWhitespace(code)) return false;
+  }
+  return true;
 }
 
 /**
- * Resolves the edges of `wayId` whose `forward` flag matches `dir` to their
- * in-bounds tar-file record offsets. A way whose tile isn't in `idxMap` (a way
- * in our spine that isn't in this Valhalla graph: expected in small numbers
- * from OSM-vintage drift) is silently dropped. An edge whose `index` falls
- * outside the tile's `directed_edge_count` (a stale `waysToEdges` vs a freshly
- * rebuilt tar) is NEVER written: it's counted in `outOfBounds` and logged, so
- * the caller can surface the version mismatch and trigger a rebuild.
+ * `way_id,dir,current_kph,free_flow_kph,los`: header line, then rows.
+ *
+ * @internal
  */
-function resolveOffsets(
-  waysToEdges: Map<number, WayEdge[]>,
-  idxMap: Map<bigint, TileEntry>,
-  wayId: number,
-  dir: "f" | "b",
-  onOutOfBounds?: (id: EdgeIdentity, directedEdgeCount: number) => void,
-): ResolvedOffset[] {
-  const edges = waysToEdges.get(wayId);
-  if (!edges) return [];
-  const forward = dir === "f";
-  const result: ResolvedOffset[] = [];
-  for (const edge of edges) {
-    if (edge.forward !== forward) continue;
-    const resolved = resolveIdentityOffset(idxMap, edge, onOutOfBounds);
-    if (resolved !== null) result.push(resolved);
+export function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
+  const rows: CsvRow[] = [];
+  let total = 0;
+  const firstNewline = csv.indexOf("\n");
+  if (firstNewline === -1) return { rows, total };
+
+  const len = csv.length;
+  let lineStart = firstNewline + 1;
+  while (lineStart < len) {
+    let nextNewline = csv.indexOf("\n", lineStart);
+    let lineEnd: number;
+    if (nextNewline === -1) {
+      lineEnd = len;
+      nextNewline = len;
+    } else {
+      lineEnd = nextNewline;
+    }
+    if (lineEnd > lineStart && csv.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+
+    if (!isBlankLine(csv, lineStart, lineEnd)) {
+      // Every non-blank data line counts toward the match-rate denominator,
+      // even malformed ones: a rising malformed-row count is itself signal.
+      total++;
+      const c1 = nextComma(csv, lineStart, lineEnd);
+      if (c1 < lineEnd) {
+        const c2 = nextComma(csv, c1 + 1, lineEnd);
+        const dirStart = c1 + 1;
+        const dirEnd = c2;
+        let dir: "f" | "b" | null = null;
+        if (dirEnd - dirStart === 1) {
+          const ch = csv.charCodeAt(dirStart);
+          if (ch === 102) dir = "f";
+          else if (ch === 98) dir = "b";
+        } else {
+          const trimmedDir = csv.slice(dirStart, dirEnd).trim();
+          if (trimmedDir === "f" || trimmedDir === "b") dir = trimmedDir;
+        }
+
+        if (dir !== null) {
+          let wayId = parseNonNegativeAsciiInt(csv, lineStart, c1);
+          if (wayId === -1) {
+            wayId = Number(csv.slice(lineStart, c1));
+          }
+          if (Number.isFinite(wayId)) {
+            let currentKph: number | null = null;
+            if (c2 < lineEnd) {
+              const kphStart = c2 + 1;
+              const kphEnd = nextComma(csv, kphStart, lineEnd);
+              const fastKph = parseNonNegativeAsciiInt(csv, kphStart, kphEnd);
+              if (fastKph !== -1) {
+                currentKph = fastKph;
+              } else if (kphEnd > kphStart) {
+                const kphRaw = csv.slice(kphStart, kphEnd).trim();
+                if (kphRaw) {
+                  const parsed = Number(kphRaw);
+                  currentKph = Number.isFinite(parsed) ? parsed : null;
+                }
+              }
+            }
+            rows.push({ wayId, dir, currentKph });
+          }
+        }
+      }
+    }
+
+    lineStart = nextNewline + 1;
   }
-  return result;
+  return { rows, total };
 }
 
 async function loadPreviousIdentities(statePath: string): Promise<EdgeIdentity[] | null> {
@@ -526,12 +762,9 @@ async function loadPreviousIdentities(statePath: string): Promise<EdgeIdentity[]
   }
 }
 
-async function saveIdentities(
-  statePath: string,
-  identities: Iterable<EdgeIdentity>,
-): Promise<void> {
+async function saveIdentities(statePath: string, identities: EdgeIdentity[]): Promise<void> {
   await mkdir(dirname(statePath), { recursive: true });
-  await atomicWriteFile(statePath, JSON.stringify([...identities]), {
+  await atomicWriteFile(statePath, JSON.stringify(identities), {
     durability: "full",
     mode: 0o600,
   });
@@ -591,18 +824,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
   try {
     const idxMap = parseIndexBin(fd);
     const file = fstatSync(fd);
-    const graphGeneration = createHash("sha256")
-      .update(
-        JSON.stringify([
-          file.dev,
-          file.ino,
-          file.birthtimeMs,
-          file.size,
-          deps.graphGeneration ?? null,
-          [...idxMap].map(([key, value]) => [String(key), value]),
-        ]),
-      )
-      .digest("hex");
+    const graphGeneration = computeGraphGeneration(file, deps.graphGeneration, idxMap);
     let previousIdentities = await loadPreviousIdentities(statePath);
     let clearAll = false;
     try {
@@ -647,7 +869,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     const unresolvedObservationIds = new Set<string>();
     // Keyed by identity so the reconciliation below can compare "written this
     // cycle" vs "previous" on tar-stable coordinates, never on byte offsets.
-    const writtenIdentities = new Map<string, EdgeIdentity>();
+    const writtenIdentities = new EdgeMap<EdgeIdentity>();
     const touchedTileDataOffsets = new Set<number>();
 
     const noteOutOfBounds = (id: EdgeIdentity, directedEdgeCount: number): void => {
@@ -662,18 +884,23 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
 
     // Everything to write is PLANNED per edge before a single byte moves, so an
     // edge that has both a live speed and an override resolves to exactly one
-    // record: `planned`'s key is the same `level:tile:index` the state file
-    // persists, which is what lets the two sources merge instead of racing.
-    const planned = new Map<string, PlannedWrite>();
+    // record: `planned` is keyed by the same `{level, tile, index}` coordinates
+    // the state file persists, which is what lets the two sources merge instead
+    // of racing.
+    const planned = new EdgeMap<PlannedWrite>();
 
     for (const row of rows) {
       const edges = deps.waysToEdges.get(row.wayId);
       if (!edges || edges.length === 0) continue;
       matched++;
 
-      const offsets = resolveOffsets(deps.waysToEdges, idxMap, row.wayId, row.dir, noteOutOfBounds);
-      for (const offset of offsets) {
-        planned.set(edgeKey(offset.identity), {
+      const forward = row.dir === "f";
+      for (let i = 0; i < edges.length; i++) {
+        const edge = edges[i] as WayEdge;
+        if (edge.forward !== forward) continue;
+        const offset = resolveIdentityOffset(idxMap, edge, noteOutOfBounds);
+        if (offset === null) continue;
+        planned.set(offset.identity, {
           offset,
           kph: row.currentKph,
           closed: false,
@@ -692,12 +919,11 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           unresolvedObservationIds.add(id);
         continue;
       }
-      const key = edgeKey(override.edge);
-      const previous = planned.get(key);
+      const previous = planned.get(override.edge);
       if (override.closed) {
         // A closure outranks any live speed: the record becomes CLOSED, never
         // a (possibly very low) speed the costing would still route over.
-        planned.set(key, {
+        planned.set(override.edge, {
           offset,
           kph: null,
           closed: true,
@@ -727,7 +953,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       // `closed` survives the merge so a cap can never revive an edge a closure
       // already took, without the writer having to trust the caller's map.
       const closed = previous?.closed ?? false;
-      planned.set(key, {
+      planned.set(override.edge, {
         offset,
         kph: previous?.kph != null ? Math.min(previous.kph, override.capKph) : override.capKph,
         closed,
@@ -747,48 +973,104 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     // Shortcut records come last, from the merged outcome of the regular edges
     // beneath them, so a closure or a cap reaches a shortcut the same cycle it
     // reaches its edges and leaves it the cycle it leaves them.
+    const plannedByTile = planned.byTile;
+    let lastTileKey = -1;
+    let lastTileMap: Map<number, PlannedWrite> | undefined;
+    const hitWrites: Array<PlannedWrite | undefined> = [];
+    const hitIndices: number[] = [];
+    const reusablePartState: { closed: false; kph: number | null } = { closed: false, kph: null };
+    let partCursor = 0;
+    const readCachedPartState = (): { closed: false; kph: number | null } | undefined => {
+      const below = hitWrites[partCursor++];
+      if (below === undefined) return undefined;
+      reusablePartState.kph = below.kph;
+      return reusablePartState;
+    };
+
     for (const shortcut of deps.shortcuts ?? []) {
-      // Every closed edge beneath the shortcut answers for its record, and
-      // loses its credit when that record cannot be written as closed.
-      const closing = new Set<string>();
-      for (const part of shortcut.parts) {
-        const below = planned.get(edgeKey(part));
-        if (below?.closed && !below.shortcut)
-          for (const id of below.contributorIds) closing.add(id);
+      const parts = shortcut.parts;
+      const partCount = parts.length;
+      let anyHit = false;
+      let hasClosedPart = false;
+      let closing: Set<string> | null = null;
+
+      for (let i = 0; i < partCount; i++) {
+        const part = parts[i] as ShortcutPart;
+        const tileKey = numericTileKey(part.level, part.tile);
+        let below: PlannedWrite | undefined;
+        if (tileKey >= 0 && Number.isSafeInteger(part.index)) {
+          if (tileKey !== lastTileKey) {
+            lastTileKey = tileKey;
+            lastTileMap = plannedByTile.get(tileKey);
+          }
+          below = lastTileMap?.get(part.index);
+        } else {
+          below = planned.getOverflow(part);
+        }
+        if (below === undefined) continue;
+        anyHit = true;
+        hitWrites[i] = below;
+        hitIndices.push(i);
+        if (below.closed) {
+          hasClosedPart = true;
+          // Every closed regular edge beneath the shortcut answers for its record,
+          // and loses its credit when that record cannot be written as closed.
+          if (!below.shortcut && below.contributorIds.length > 0) {
+            if (closing === null) closing = new Set<string>();
+            for (const id of below.contributorIds) closing.add(id);
+          }
+        }
       }
-      const withholdClosures = (): void => {
-        if (closing.size === 0) return;
-        overridesUnresolved++;
-        for (const id of closing) unresolvedObservationIds.add(id);
-      };
-      const key = edgeKey(shortcut);
-      // An unrecovered shortcut gets no record: which edges it replaces is not
-      // certain. Nor does one whose id is a way's edge: a shortcut never is,
-      // so the index belongs to another graph and must not overwrite the edge.
-      if (shortcut.unrecovered || planned.has(key)) {
-        withholdClosures();
-        continue;
+
+      if (!anyHit) continue;
+
+      try {
+        // An unrecovered shortcut gets no record: which edges it replaces is not
+        // certain. Nor does one whose id is a way's edge: a shortcut never is,
+        // so the index belongs to another graph and must not overwrite the edge.
+        if (shortcut.unrecovered || planned.has(shortcut)) {
+          if (closing !== null && closing.size > 0) {
+            overridesUnresolved++;
+            for (const id of closing) unresolvedObservationIds.add(id);
+          }
+          continue;
+        }
+
+        let value: { closed: true } | { closed: false; kph: number } | null;
+        if (hasClosedPart) {
+          value = CLOSED_SHORTCUT_VALUE;
+        } else {
+          partCursor = 0;
+          value = shortcutLiveValue(shortcut, readCachedPartState);
+        }
+        if (value === null) continue;
+
+        const offset = resolveIdentityOffset(idxMap, shortcut, noteOutOfBounds);
+        if (offset === null) {
+          if (value.closed && closing !== null && closing.size > 0) {
+            overridesUnresolved++;
+            for (const id of closing) unresolvedObservationIds.add(id);
+          }
+          continue;
+        }
+
+        planned.set(shortcut, {
+          offset,
+          kph: value.closed ? null : value.kph,
+          closed: value.closed,
+          capped: false,
+          observationId: null,
+          contributorIds: value.closed && closing !== null ? [...closing] : [],
+          shortcut: true,
+        });
+        lastTileKey = -1;
+        lastTileMap = undefined;
+      } finally {
+        for (let k = 0; k < hitIndices.length; k++) {
+          hitWrites[hitIndices[k] as number] = undefined;
+        }
+        hitIndices.length = 0;
       }
-      const value = shortcutLiveValue(shortcut, (part) => {
-        const below = planned.get(edgeKey(part));
-        if (!below) return undefined;
-        return below.closed ? { closed: true } : { closed: false, kph: below.kph };
-      });
-      if (value === null) continue;
-      const offset = resolveIdentityOffset(idxMap, shortcut, noteOutOfBounds);
-      if (offset === null) {
-        if (value.closed) withholdClosures();
-        continue;
-      }
-      planned.set(key, {
-        offset,
-        kph: value.closed ? null : value.kph,
-        closed: value.closed,
-        capped: false,
-        observationId: null,
-        contributorIds: value.closed ? [...closing] : [],
-        shortcut: true,
-      });
     }
 
     if (deps.shortcuts === null) {
@@ -799,9 +1081,11 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       }
     }
 
-    const identities = new Map((previousIdentities ?? []).map((id) => [edgeKey(id), id]));
-    for (const { offset } of planned.values())
-      identities.set(edgeKey(offset.identity), offset.identity);
+    const identities = new EdgeMap<EdgeIdentity>();
+    if (previousIdentities !== null) {
+      for (const id of previousIdentities) identities.set(id, id);
+    }
+    for (const { offset } of planned.values()) identities.set(offset.identity, offset.identity);
     const requestedDeadline =
       deps.validUntil === undefined
         ? Date.now() + TRAFFIC_LEASE_MAX_MS
@@ -816,7 +1100,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       routingGraphGeneration: deps.graphGeneration ?? null,
       engineBootId: deps.engineBootId ?? null,
       validUntil,
-      identities: [...identities.values()],
+      identities: identities.toArray(),
       ...(clearAll ? { uncertain: true } : {}),
     };
     if (
@@ -828,21 +1112,31 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     if (clearAll) {
       // Unknown journal state: clear every current record in place, never guess
       // whether an old edge identity still names the same road after a rebuild.
+      let maxRecordBytes = 0;
       for (const entry of idxMap.values()) {
-        const start = entry.dataOffset + TRAFFIC_TILE_HEADER_SIZE;
-        const end = start + entry.directedEdgeCount * TRAFFIC_SPEED_RECORD_SIZE;
-        for (let offset = start; offset < end; offset += 1024 * 1024) {
-          const block = Buffer.alloc(Math.min(1024 * 1024, end - offset));
-          if (readSync(fd, block, 0, block.length, offset) !== block.length)
-            throw new Error("Truncated traffic records during recovery");
-          let changed = false;
-          for (let i = 0; i < block.length; i += TRAFFIC_SPEED_RECORD_SIZE) {
-            if (((block.readBigUInt64LE(i) >> 28n) & 0xffn) !== 0n) {
-              clearedRecord.copy(block, i);
-              changed = true;
+        const recordBytes = entry.directedEdgeCount * TRAFFIC_SPEED_RECORD_SIZE;
+        if (recordBytes > maxRecordBytes) maxRecordBytes = recordBytes;
+      }
+      if (maxRecordBytes > 0) {
+        const scratch = Buffer.allocUnsafe(Math.min(CLEAR_ALL_CHUNK_BYTES, maxRecordBytes));
+        const scratchView = new DataView(scratch.buffer, scratch.byteOffset, scratch.byteLength);
+        for (const entry of idxMap.values()) {
+          const start = entry.dataOffset + TRAFFIC_TILE_HEADER_SIZE;
+          const end = start + entry.directedEdgeCount * TRAFFIC_SPEED_RECORD_SIZE;
+          for (let offset = start; offset < end; offset += CLEAR_ALL_CHUNK_BYTES) {
+            const chunkLen = Math.min(CLEAR_ALL_CHUNK_BYTES, end - offset);
+            const block = chunkLen === scratch.length ? scratch : scratch.subarray(0, chunkLen);
+            if (readSync(fd, block, 0, chunkLen, offset) !== chunkLen)
+              throw new Error("Truncated traffic records during recovery");
+            let changed = false;
+            for (let i = 0; i < chunkLen; i += TRAFFIC_SPEED_RECORD_SIZE) {
+              if (hasNonZeroBreakpoint1(scratchView, i)) {
+                clearedRecord.copy(block, i);
+                changed = true;
+              }
             }
+            if (changed) writeFullSync(fd, block, chunkLen, offset);
           }
-          if (changed) writeSync(fd, block, 0, block.length, offset);
         }
       }
     }
@@ -872,7 +1166,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       // error aborts the cycle before returning, and the unresolved set is
       // subtracted so a partly-written observation drops out entirely.
       for (const id of contributorIds) writtenObservationIds.add(id);
-      writtenIdentities.set(edgeKey(offset.identity), offset.identity);
+      writtenIdentities.set(offset.identity, offset.identity);
       touchedTileDataOffsets.add(offset.dataOffset);
     }
 
@@ -884,11 +1178,10 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     // stayed in the CSV but left `waysToEdges` still clears here, because its
     // identity re-resolves via idxMap directly, bypassing `waysToEdges`.
     if (previousIdentities !== null) {
-      const staleSeen = new Set<string>();
+      const staleSeen = new EdgeSet();
       for (const identity of previousIdentities) {
-        const key = edgeKey(identity);
-        if (writtenIdentities.has(key) || staleSeen.has(key)) continue;
-        staleSeen.add(key);
+        if (writtenIdentities.has(identity) || staleSeen.has(identity)) continue;
+        staleSeen.add(identity);
         const stale = resolveIdentityOffset(idxMap, identity);
         if (stale === null) continue;
         queueTileUpdate(stale.dataOffset, stale.identity.index, clearedRecord);
@@ -911,11 +1204,12 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     }
 
     fsyncSync(fd);
-    await saveIdentities(statePath, writtenIdentities.values());
+    const committedIdentities = writtenIdentities.toArray();
+    await saveIdentities(statePath, committedIdentities);
     await saveJournal(statePath, {
       ...journal,
       phase: "committed",
-      identities: [...writtenIdentities.values()],
+      identities: committedIdentities,
       uncertain: false,
     });
 
@@ -983,8 +1277,14 @@ async function readJournal(statePath: string): Promise<TrafficJournal | null> {
     value.validUntil > Date.now() + TRAFFIC_LEASE_MAX_MS ||
     (value.uncertain !== undefined && typeof value.uncertain !== "boolean") ||
     !Array.isArray(value.identities) ||
+    // Older writers could alias an invalid level to a real tile. Recover the whole tar
+    // when an identity cannot be resolved safely under the current addressing rules.
     value.identities.some(
-      (id) => !id || ![id.level, id.tile, id.index].every((n) => Number.isSafeInteger(n) && n >= 0),
+      (id) =>
+        !id ||
+        numericTileKey(id.level, id.tile) < 0 ||
+        !Number.isSafeInteger(id.index) ||
+        id.index < 0,
     )
   )
     throw new Error("Corrupt traffic journal");

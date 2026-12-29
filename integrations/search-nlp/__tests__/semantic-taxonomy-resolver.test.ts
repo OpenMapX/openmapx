@@ -1,11 +1,12 @@
-import type { SearchIntent } from "@openmapx/core";
+import { normalizeSearchTerm, type SearchIntent } from "@openmapx/core";
 import { nth } from "@openmapx/integration-framework/testing";
-import type { SemanticCategoryDocument } from "@openmapx/presets";
+import { buildSemanticCategoryCatalog, type SemanticCategoryDocument } from "@openmapx/presets";
 import { describe, expect, it, vi } from "vitest";
 import type { SemanticCategoryIndex } from "../semantic-category-index.js";
 import {
   createSemanticTaxonomyResolver,
   looksLikeAddressOrCodeIntent,
+  looksLikeGermanProperName,
   planSemanticResolution,
 } from "../semantic-taxonomy-resolver.js";
 import {
@@ -212,5 +213,178 @@ describe("semantic taxonomy policy", () => {
         shadow: false,
       }),
     ).resolves.toMatchObject({ outcome: { status: "unavailable", reason: "timeout" } });
+  });
+});
+
+describe("looksLikeGermanProperName caching and parity", () => {
+  const cues = [
+    "wo",
+    "suche",
+    "suchen",
+    "finde",
+    "finden",
+    "brauche",
+    "brauchen",
+    "möchte",
+    "irgendwo",
+    "in der nähe",
+    "zum",
+    "zur",
+  ];
+  const modifiers = new Set([
+    "nah",
+    "nahe",
+    "näher",
+    "nächste",
+    "nächster",
+    "ruhig",
+    "ruhige",
+    "günstig",
+    "günstige",
+    "geöffnet",
+    "barrierefrei",
+    "barrierefreie",
+    "gut",
+    "gute",
+    "beste",
+    "besten",
+  ]);
+
+  function naiveLooksLikeGermanProperName(
+    query: string,
+    cat: readonly SemanticCategoryDocument[],
+  ): boolean {
+    const trimmed = query.trim();
+    const tokens = trimmed
+      .split(/\s+/)
+      .map((token) => token.replace(/^\p{P}+|\p{P}+$/gu, ""))
+      .filter(Boolean);
+    if (tokens.length < 2) return false;
+    const normalized = normalizeSearchTerm(trimmed);
+    if (cues.some((cue) => normalized.includes(normalizeSearchTerm(cue)))) return false;
+    const covered = new Set<string>();
+    for (const category of cat) {
+      const phrases = [category.labels.de, ...category.document.split(/[,.\n:]+/)];
+      for (const phrase of phrases) {
+        for (const token of normalizeSearchTerm(phrase).split(" ")) covered.add(token);
+      }
+    }
+    return tokens.some((token) => {
+      if (!/^\p{Lu}/u.test(token)) return false;
+      const normalizedToken = normalizeSearchTerm(token);
+      return !covered.has(normalizedToken) && !modifiers.has(normalizedToken);
+    });
+  }
+
+  it("matches naive oracle across frozen production catalog on repeated calls", () => {
+    const fullCatalog = buildSemanticCategoryCatalog();
+    const queries = [
+      "Apotheke",
+      "24h Apotheke",
+      "Cafe Central",
+      "Hotel Adlon",
+      "gute Bäckerei",
+      "ruhige Bibliothek",
+      "wo finde ich ein Café",
+      "in der Nähe Bäckerei",
+      "Restaurant Bella Italia",
+      "nächster Supermarkt",
+      "geöffnet Krankenhaus",
+      "Krankenhaus Nord",
+      "barrierefrei Parkplatz",
+      "(Apotheke) (Bibliothek)",
+      "zum Bahnhof",
+      "lowercase only query",
+    ];
+    for (let round = 0; round < 3; round++) {
+      for (const query of queries) {
+        expect(looksLikeGermanProperName(query, fullCatalog)).toBe(
+          naiveLooksLikeGermanProperName(query, fullCatalog),
+        );
+      }
+    }
+  });
+
+  it("invalidates cached tokens when a mutable catalog is edited in place", () => {
+    const mutable: SemanticCategoryDocument[] = [
+      {
+        categoryId: "libraries",
+        labels: { en: "Libraries", de: "Bibliotheken" },
+        document: "German terms: bibliothek.",
+        filter: { selectors: [] },
+      },
+    ];
+    expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
+
+    // Push a new category covering Bäckerei
+    const labels = { en: "Bakeries", de: "Bäckereien" };
+    mutable.push({
+      categoryId: "bakeries",
+      labels,
+      document: "German terms: bäckerei.",
+      filter: { selectors: [] },
+    });
+    expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(false);
+
+    // Mutate document in place
+    const second = nth(mutable, 1);
+    mutable[1] = { ...second, document: "German terms: brot." };
+    expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
+
+    // Mutate labels.de in place on existing object
+    labels.de = "Bäckerei";
+    expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(false);
+
+    // Pop entry
+    mutable.pop();
+    expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
+  });
+
+  const frozenFilter: SemanticCategoryDocument["filter"] = Object.freeze({ selectors: [] });
+  Object.freeze(frozenFilter.selectors);
+
+  it("does not take the immutable shortcut for a frozen category with a labels getter", () => {
+    let currentLabels: SemanticCategoryDocument["labels"] = Object.freeze({
+      en: "Libraries",
+      de: "Bibliotheken",
+    });
+    const dynamicCategory: SemanticCategoryDocument = Object.freeze({
+      categoryId: "dynamic",
+      document: "German terms: bibliothek.",
+      filter: frozenFilter,
+      get labels() {
+        return currentLabels;
+      },
+    });
+    const frozenWithGetter = Object.freeze([dynamicCategory]);
+
+    expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(true);
+    currentLabels = Object.freeze({ en: "Bakeries", de: "Bäckerei" });
+    expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(false);
+  });
+
+  it("rechecks a frozen catalog with an index getter", () => {
+    let activeCategory: SemanticCategoryDocument = Object.freeze({
+      categoryId: "initial",
+      labels: Object.freeze({ en: "Libraries", de: "Bibliotheken" }),
+      document: "German terms: bibliothek.",
+      filter: frozenFilter,
+    });
+    const arrayWithIndexGetter: SemanticCategoryDocument[] = [];
+    Object.defineProperty(arrayWithIndexGetter, 0, {
+      enumerable: true,
+      configurable: false,
+      get: () => activeCategory,
+    });
+    Object.freeze(arrayWithIndexGetter);
+
+    expect(looksLikeGermanProperName("gute Bäckerei", arrayWithIndexGetter)).toBe(true);
+    activeCategory = Object.freeze({
+      categoryId: "updated",
+      labels: Object.freeze({ en: "Bakeries", de: "Bäckerei" }),
+      document: "German terms: bäckerei.",
+      filter: frozenFilter,
+    });
+    expect(looksLikeGermanProperName("gute Bäckerei", arrayWithIndexGetter)).toBe(false);
   });
 });

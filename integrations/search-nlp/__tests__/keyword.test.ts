@@ -228,4 +228,227 @@ describe("keywordProvider", () => {
       }
     });
   });
+
+  describe("exhaustive EN and DE query coverage across all keyword rule groups", () => {
+    it.each([
+      // REQUEST prefixes and suffixes
+      ["please show me cafes please", "amenity=cafe", undefined, null, "relevance", []],
+      ["bitte zeige mir eine Apotheke bitte", "amenity=pharmacy", undefined, null, "relevance", []],
+      ["I am looking for any bakeries", "shop=bakery", undefined, null, "relevance", []],
+      ["ich brauche alle Geldautomaten", "amenity=atm", undefined, null, "relevance", []],
+      ["where can I find a hospital", "amenity=hospital", undefined, null, "relevance", []],
+      ["wo gibt es eine Tankstelle", "amenity=fuel", undefined, null, "relevance", []],
+      ["gibt es eine Ladestation", "amenity=charging_station", undefined, null, "relevance", []],
+      // HOURS: open_24h, open_now, all 7 weekdays
+      ["open 24/7 pharmacy", "amenity=pharmacy", undefined, { type: "open_24h" }, "relevance", []],
+      [
+        "around the clock gas station",
+        "amenity=fuel",
+        undefined,
+        { type: "open_24h" },
+        "relevance",
+        [],
+      ],
+      [
+        "currently open pharmacy",
+        "amenity=pharmacy",
+        undefined,
+        { type: "open_now" },
+        "relevance",
+        [],
+      ],
+      [
+        "jetzt noch auf Apotheke",
+        "amenity=pharmacy",
+        undefined,
+        { type: "open_now" },
+        "relevance",
+        [],
+      ],
+      [
+        "pharmacies open on monday",
+        "amenity=pharmacy",
+        undefined,
+        { type: "open_at", day: "Monday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "bars open tuesday",
+        "amenity=bar",
+        undefined,
+        { type: "open_at", day: "Tuesday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "restaurants open wednesday",
+        "amenity=restaurant",
+        undefined,
+        { type: "open_at", day: "Wednesday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "cafes open thursday",
+        "amenity=cafe",
+        undefined,
+        { type: "open_at", day: "Thursday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "bakeries open friday",
+        "shop=bakery",
+        undefined,
+        { type: "open_at", day: "Friday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "supermarkets open saturday",
+        "shop=supermarket",
+        undefined,
+        { type: "open_at", day: "Saturday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "Apotheken am Montag geöffnet",
+        "amenity=pharmacy",
+        undefined,
+        { type: "open_at", day: "Monday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      [
+        "Bäckerei am Samstag offen",
+        "shop=bakery",
+        undefined,
+        { type: "open_at", day: "Saturday", time: "12:00" },
+        "relevance",
+        [],
+      ],
+      // UNCHECKED_TIME
+      ["open late bars", "amenity=bar", undefined, null, "relevance", ["open late"]],
+      [
+        "heute abend Restaurants",
+        "amenity=restaurant",
+        undefined,
+        null,
+        "relevance",
+        ["heute abend"],
+      ],
+      [
+        "bis 22 Uhr geöffnete Supermärkte",
+        "shop=supermarket",
+        undefined,
+        null,
+        "relevance",
+        ["bis 22 Uhr geöffnete"],
+      ],
+      // All ATTRIBUTES
+      ["kosher restaurants", "amenity=restaurant", ["diet:kosher"], null, "relevance", []],
+      ["halal food", "amenity=restaurant", ["diet:halal"], null, "relevance", []],
+      ["vegetarian cafes", "amenity=cafe", ["diet:vegetarian"], null, "relevance", []],
+      ["gluten-free bakery", "shop=bakery", ["diet:gluten_free"], null, "relevance", []],
+      ["glutenfreie Bäckerei", "shop=bakery", ["diet:gluten_free"], null, "relevance", []],
+      ["takeaway pizza", "amenity=restaurant", ["cuisine", "takeaway"], null, "relevance", []],
+      ["zum mitnehmen Sushi", "amenity=restaurant", ["cuisine", "takeaway"], null, "relevance", []],
+      ["free wifi cafes", "amenity=cafe", ["internet_access"], null, "relevance", []],
+      ["kostenloses WLAN Cafe", "amenity=cafe", ["internet_access"], null, "relevance", []],
+      ["toilets with wheelchair access", "amenity=toilets", ["wheelchair"], null, "relevance", []],
+      ["parks with toilets", "leisure=park", ["toilets"], null, "relevance", []],
+      ["free museums", "tourism=museum", ["fee"], null, "relevance", []],
+      ["kostenloser Eintritt Museum", "tourism=museum", ["fee"], null, "relevance", []],
+      ["dogs allowed bars", "amenity=bar", ["dog"], null, "relevance", []],
+      ["hunde erlaubt Restaurant", "amenity=restaurant", ["dog"], null, "relevance", []],
+      // NEAREST and BEST
+      ["closest to me hospital", "amenity=hospital", undefined, null, "distance", []],
+      ["top rated hotels", "tourism=hotel", undefined, null, "rating", []],
+      ["bestbewertete Hotels", "tourism=hotel", undefined, null, "rating", []],
+      // UNCHECKED_QUALITY and UNCHECKED_EXTRA
+      [
+        "restaurants for 4 people",
+        "amenity=restaurant",
+        undefined,
+        null,
+        "relevance",
+        ["for 4 people"],
+      ],
+      [
+        "Restaurants für 6 Personen",
+        "amenity=restaurant",
+        undefined,
+        null,
+        "relevance",
+        ["für 6 Personen"],
+      ],
+      ["outdoor bars", "amenity=bar", ["outdoor_seating"], null, "relevance", []],
+      ["cheap romantic cafes", "amenity=cafe", undefined, null, "relevance", ["cheap", "romantic"]],
+      [
+        "cheap quiet hotels with a sauna",
+        "tourism=hotel",
+        undefined,
+        null,
+        "relevance",
+        ["cheap", "quiet", "sauna"],
+      ],
+      // Multi-attribute + hours + sort + spatial
+      [
+        "please show me cheap wheelchair accessible vegan cafes with free wifi open on Sunday near Alexanderplatz",
+        "amenity=cafe",
+        ["diet:vegan", "internet_access", "wheelchair"],
+        { type: "open_at", day: "Sunday", time: "12:00" },
+        "relevance",
+        ["cheap"],
+      ],
+    ])(
+      "parses %j consistently",
+      async (query, expectedTag, expectedRequireKeys, expectedTime, expectedSort, expectedUnmapped) => {
+        const intent = await parse(query);
+        expect(tagsOf(intent.filter.selectors)).toContain(expectedTag);
+        expect(intent.filter.require?.map(({ key }) => key).sort()).toEqual(expectedRequireKeys);
+        expect(intent.time_constraint).toEqual(expectedTime);
+        expect(intent.sort_by).toBe(expectedSort);
+        expect(intent.unmapped_attributes).toEqual(expectedUnmapped);
+      },
+    );
+
+    it("handles multi-word alternatives and places in English and German", async () => {
+      const en = await parse("cafes or bakeries and bars in Munich");
+      expect(tagsOf(en.filter.selectors)).toEqual(
+        expect.arrayContaining(["amenity=cafe", "shop=bakery", "amenity=bar"]),
+      );
+      expect(en.spatial_constraint).toEqual({ type: "near_place", place_name: "Munich" });
+
+      const de = await parse("Cafés oder Bäckereien in Hamburg");
+      expect(tagsOf(de.filter.selectors)).toEqual(
+        expect.arrayContaining(["amenity=cafe", "shop=bakery"]),
+      );
+      expect(de.spatial_constraint).toEqual({ type: "near_place", place_name: "Hamburg" });
+    });
+
+    it.each([
+      "Friedrichstrasse 43 Berlin Mitte",
+      "Kaiser Wilhelm Gedächtniskirche",
+      "Potsdamer Platz Arkaden",
+      "Brandenburger Tor",
+      "Schloss Charlottenburg",
+      "East Side Gallery",
+      "Checkpoint Charlie",
+      "Times Square New York",
+      "Eiffel Tower Paris",
+      "London Eye",
+      "Sagrada Familia Barcelona",
+      "Colosseum Rome",
+      "Rijksmuseum Amsterdam",
+      "Stephansdom Wien",
+    ])("abstains on proper name or address %j", async (query) => {
+      const intent = await parse(query);
+      expect(intent.filter.selectors).toEqual([]);
+      expect(intent.confidence).toBe(0.2);
+      expect(isPlausibleNlSearch(intent)).toBe(false);
+    });
+  });
 });

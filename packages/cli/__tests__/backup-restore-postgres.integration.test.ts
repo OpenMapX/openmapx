@@ -1045,6 +1045,45 @@ VALUES (
     expect(await isServiceRunning("api")).toBe(true);
   }, 120_000);
 
+  it("restores the owner's list without reviving sharing or provider approvals", async () => {
+    await resetMigratedDatabase();
+    await seedRestoreScenario();
+    await psql(`
+INSERT INTO saved_list (user_id, name) VALUES ('${UNRELATED_USER_ID}', 'Weekend');
+INSERT INTO saved_list_grant (list_id, recipient_user_id)
+SELECT id, '${DELETED_USER_ID}' FROM saved_list;
+INSERT INTO share_link (user_id, token_hash, target_type, target_id, mode, label)
+SELECT user_id, mode, 'list', id, mode, name FROM saved_list CROSS JOIN (VALUES ('live'), ('invite')) AS modes(mode);
+INSERT INTO share_link (user_id, token_hash, target_type, mode, label, snapshot, snapshot_version)
+VALUES ('${UNRELATED_USER_ID}', 'old-route', 'route', 'snapshot', 'Trip', '{}', 1);
+INSERT INTO system_setting (key, value) VALUES
+  ('dataUse.approvedSources', '"weather.reviewed"'), ('dataUse.allowGreyArea', 'true'),
+  ('dataUse.allowNonCommercial', 'true'), ('basemap.onlineApproved', 'true'),
+  ('maptiler.satelliteProxyApproved', 'true'), ('basemap.hostedFallback', 'true'),
+  ('basemap.provider', '"openfreemap"'),
+  ('dataUse.localQueriesOnly', 'true')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+`);
+    await createDatabaseBackup("permissions");
+    // Both accounts survive. No erasure or cascading user delete can revoke these grants.
+    await resetJournal(GOOD_KEY);
+    await psql("DELETE FROM share_link; DELETE FROM saved_list_grant; DELETE FROM system_setting;");
+    await restoreBackup(fixture.infra, {
+      backupId: "permissions",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+
+    expect(await psql("SELECT name FROM saved_list;")).toBe("Weekend");
+    expect(await psql('SELECT count(*) FROM "user";')).toBe("2");
+    expect.soft(await psql("SELECT count(*) FROM share_link;")).toBe("0");
+    expect.soft(await psql("SELECT count(*) FROM saved_list_grant;")).toBe("0");
+    expect(
+      await psql(`SELECT key FROM system_setting
+      WHERE key LIKE 'dataUse.%' OR key LIKE 'basemap.%' OR key LIKE 'maptiler.%' ORDER BY key;`),
+    ).toBe("basemap.provider\ndataUse.localQueriesOnly");
+  }, 120_000);
+
   it("restores no sign-in token and keeps a privacy request's acting session id", async () => {
     await resetMigratedDatabase();
     await psql(`
@@ -1356,6 +1395,48 @@ VALUES ('warn', 'unsupported-schema-fixture', 'event for ${DELETED_EMAIL}', json
     await compose(["start", "api"]);
   }, 120_000);
 
+  it("keeps the replay marker until the permission reset commits and can resume it", async () => {
+    await resetMigratedDatabase();
+    await psql(`
+INSERT INTO system_setting (key, value) VALUES ('dataUse.approvedSources', '"weather.reviewed"');
+CREATE FUNCTION reject_approval_reset() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'fixture rejects permission reset'; END;
+$$;
+CREATE TRIGGER reject_approval_reset BEFORE DELETE ON system_setting
+FOR EACH ROW WHEN (OLD.key = 'dataUse.approvedSources') EXECUTE FUNCTION reject_approval_reset();
+`);
+    await createDatabaseBackup("reset-failure");
+    await resetJournal(GOOD_KEY);
+    await compose(["start", "api"]);
+    await expect(
+      restoreBackup(fixture.infra, {
+        backupId: "reset-failure",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
+    ).rejects.toThrow(/fixture rejects permission reset/);
+    expect(await isServiceRunning("api")).toBe(false);
+    expect(await psql("SELECT backup FROM restore_replay_pending;")).toBe("reset-failure");
+    expect(
+      await psql("SELECT count(*) FROM admin_audit_log WHERE action = 'backup.restored';"),
+    ).toBe("0");
+
+    await psql("DROP TRIGGER reject_approval_reset ON system_setting;", DATABASE, "openmapx_api");
+    await replayAndClose(fixtureCompose(), {
+      infraDir: fixture.infra,
+      serviceId: "postgis",
+      database: DATABASE,
+      backup: "reset-failure",
+      createdAt: null,
+      extensionDrift: [],
+    });
+    expect(
+      await psql("SELECT count(*) FROM system_setting WHERE key = 'dataUse.approvedSources';"),
+    ).toBe("0");
+    expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    await compose(["start", "api"]);
+  }, 120_000);
+
   it("keeps the API stopped when PostgreSQL rejects erasure replay", async () => {
     await resetMigratedDatabase();
     await psql(`
@@ -1497,7 +1578,8 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       await resetMigratedDatabase();
       const updateId = "da8921ca-60a7-4035-8645-7072259bcdbb";
       const backupId = revert ? "paired-pre-update" : "standalone-pre-update";
-      await psql(`INSERT INTO data_manager.configuration_fence
+      await psql(`INSERT INTO system_setting (key, value) VALUES ('dataUse.approvedSources', '"pre-update.review"');
+        INSERT INTO data_manager.configuration_fence
         (maintenance_id, fence_id, operation_key, candidate_id, plan_digest, input, status)
         VALUES ('${updateId}', gen_random_uuid(), 'restore-fixture', '${updateId}', repeat('a',64),
           '{"ownerPrepare":{"executor":"host-cli","principal":"host-cli"}}', 'prepared');`);
@@ -1517,6 +1599,9 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         ...(revert ? { hostRevertUpdateId: updateId } : {}),
       });
       if (revert) await compose(["start", "api"]);
+      expect(
+        await psql("SELECT count(*) FROM system_setting WHERE key = 'dataUse.approvedSources';"),
+      ).toBe("0");
       expect(
         await psql(
           "SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='prepared';",

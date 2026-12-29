@@ -16,6 +16,7 @@ import type { DirectionsState } from "../stores/directionsStore";
 import type { LngLat } from "../types/geometry";
 import { savedPlaceIds, validSavedIdentity } from "../types/placeIds";
 import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
+import { createBoundedIntlCache } from "../utils/intlCache";
 import {
   BIKE_HILL_PREFERENCES,
   BIKE_PROFILES,
@@ -59,6 +60,19 @@ export function waypointPlace(
   return identity.placeId ? { placeId: identity.placeId } : undefined;
 }
 
+const validTimeZones = createBoundedIntlCache<true, typeof Intl.DateTimeFormat>();
+
+function isValidTimeZone(timeZone: string): boolean {
+  if (validTimeZones.get(Intl.DateTimeFormat, timeZone)) return true;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    validTimeZones.set(Intl.DateTimeFormat, timeZone, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const journeyWaypointSchema = z.strictObject({
   lat: latitude,
   lng: longitude,
@@ -79,18 +93,7 @@ export const journeyScheduleSchema = z.strictObject({
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
     .optional(),
   dwellSeconds: z.number().int().min(0).max(86400).optional(),
-  timeZone: z
-    .string()
-    .max(256)
-    .refine((timeZone) => {
-      try {
-        new Intl.DateTimeFormat("en-US", { timeZone });
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .optional(),
+  timeZone: z.string().max(256).refine(isValidTimeZone).optional(),
 });
 
 const transitSchema = z.strictObject({

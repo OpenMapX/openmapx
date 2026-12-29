@@ -68,6 +68,7 @@ class RenderedMapAttributionTracker {
   private lastQueryAt = Number.NEGATIVE_INFINITY;
   private groups = new ContentCache<readonly AttributionPresentation[]>();
   private presentations = new ContentCache<AttributionPresentation>();
+  private presentationKeys = new WeakMap<AttributionPresentation, string>();
   private labels: AttributionLabels = useAttributionLabelStore.getState().labels;
   private unsubscribeLabels: (() => void) | undefined;
 
@@ -132,6 +133,15 @@ class RenderedMapAttributionTracker {
       Math.max(0, REFRESH_INTERVAL_MS - (performance.now() - this.lastQueryAt)),
     );
   };
+
+  private presentationKey(entry: AttributionPresentation): string {
+    let key = this.presentationKeys.get(entry);
+    if (key === undefined) {
+      key = JSON.stringify(entry);
+      this.presentationKeys.set(entry, key);
+    }
+    return key;
+  }
 
   /** A noninteractive car frame cannot defer a newly mandatory notice until
    * the throttled interactive-map refresh. Inspect the painted features now. */
@@ -198,10 +208,13 @@ class RenderedMapAttributionTracker {
       const entries = new Map<string, AttributionPresentation>();
       const seenGroups = new Set<string>();
       const addReceipts = (raw: unknown) => {
+        if (Array.isArray(raw) && raw.length === 0) return;
         const key = typeof raw === "string" ? raw : JSON.stringify(raw);
         if (key === undefined || seenGroups.has(key)) return;
         seenGroups.add(key);
-        for (const entry of projectGroup(key, raw)) entries.set(JSON.stringify(entry), entry);
+        for (const entry of projectGroup(key, raw)) {
+          entries.set(this.presentationKey(entry), entry);
+        }
       };
       if (subscription.kind === "raster") {
         for (const descriptor of subscription.descriptors) {
@@ -231,38 +244,64 @@ class RenderedMapAttributionTracker {
           continue;
         for (const id of group) partialGradientLayers.add(id);
       }
+      const resolveFeature = subscription.resolveFeatureContributors;
+      const keyFeature = resolveFeature ? subscription.featureContributorKey : undefined;
       for (const layerId of live) {
+        const layerFeatures = featuresByLayer.get(layerId);
+        if (!layerFeatures || layerFeatures.length === 0) continue;
+        const allowPartialGradient = partialGradientLayers.has(layerId);
         const resolved = new Map<string, readonly Attribution[] | undefined>();
         const seenProjections = new Set<string>();
-        for (const feature of featuresByLayer.get(layerId) ?? []) {
-          if (
-            !hasVisibleFeatureChannel(
-              feature,
-              this.map,
-              paintEvidence,
-              partialGradientLayers.has(layerId),
-            )
-          )
-            continue;
-          const key = subscription.resolveFeatureContributors
-            ? subscription.featureContributorKey?.(feature)
-            : undefined;
-          if (key !== undefined && seenProjections.has(key)) continue;
-          let receipts: readonly Attribution[] | undefined;
-          if (key !== undefined && resolved.has(key)) receipts = resolved.get(key);
-          else {
-            receipts = subscription.resolveFeatureContributors?.(feature);
-            if (key !== undefined) resolved.set(key, receipts);
-          }
-          if (receipts !== undefined) {
-            if (key !== undefined) seenProjections.add(key);
-            addReceipts(receipts);
-          } else {
-            // Present empty/invalid metadata blocks the uniform fallback.
+        const seenRawObjects = new Set<unknown>();
+        let seenUniformFallback = false;
+        for (let i = 0; i < layerFeatures.length; i++) {
+          const feature = layerFeatures[i] as MapGeoJSONFeature;
+          let key: string | undefined;
+          let hasKey = false;
+          if (keyFeature) {
+            // Only skip before visibility checks once an earlier visible feature
+            // has already credited this exact key in this layer.
+            if (seenProjections.size > 0) {
+              key = keyFeature.call(subscription, feature);
+              hasKey = true;
+              if (key !== undefined && seenProjections.has(key)) continue;
+            }
+          } else if (!resolveFeature) {
             const captured = feature.properties?._mapAttributions;
-            addReceipts(
-              captured === undefined ? (subscription.layerContributors?.[layerId] ?? []) : captured,
-            );
+            if (typeof captured === "string") {
+              if (seenGroups.has(captured)) continue;
+            } else if (captured === undefined) {
+              if (seenUniformFallback) continue;
+            } else if (captured !== null && typeof captured === "object") {
+              if (seenRawObjects.has(captured)) continue;
+            }
+          }
+          if (!hasVisibleFeatureChannel(feature, this.map, paintEvidence, allowPartialGradient)) {
+            continue;
+          }
+          if (resolveFeature) {
+            if (keyFeature && !hasKey) key = keyFeature.call(subscription, feature);
+            if (key !== undefined && seenProjections.has(key)) continue;
+            let receipts: readonly Attribution[] | undefined;
+            if (key !== undefined && resolved.has(key)) receipts = resolved.get(key);
+            else {
+              receipts = resolveFeature.call(subscription, feature);
+              if (key !== undefined) resolved.set(key, receipts);
+            }
+            if (receipts !== undefined) {
+              if (key !== undefined) seenProjections.add(key);
+              addReceipts(receipts);
+              continue;
+            }
+          }
+          // Present empty/invalid metadata blocks the uniform fallback.
+          const captured = feature.properties?._mapAttributions;
+          if (captured === undefined) {
+            seenUniformFallback = true;
+            addReceipts(subscription.layerContributors?.[layerId] ?? []);
+          } else {
+            if (captured !== null && typeof captured === "object") seenRawObjects.add(captured);
+            addReceipts(captured);
           }
         }
       }

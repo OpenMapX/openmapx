@@ -12,14 +12,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { DESTINATION_PIN, ORIGIN_SIZE, STOP_SIZE } from "./waypointGeometry";
 
 const PIN_SVG_NS = "http://www.w3.org/2000/svg";
 
 function createOriginElement(): HTMLDivElement {
   const el = document.createElement("div");
   const dot = document.createElement("div");
-  dot.style.cssText =
-    "width:16px;height:16px;border-radius:50%;border:3px solid #555;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);";
+  dot.style.cssText = `width:${ORIGIN_SIZE}px;height:${ORIGIN_SIZE}px;border-radius:50%;border:3px solid #555;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);`;
   el.appendChild(dot);
   return el;
 }
@@ -27,7 +27,7 @@ function createOriginElement(): HTMLDivElement {
 function createWaypointElement(number: number): HTMLDivElement {
   const el = document.createElement("div");
   const badge = document.createElement("div");
-  badge.style.cssText = `width:24px;height:24px;border-radius:4px;background:${BRAND};color:var(--omx-brand-contrast);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,0.3);line-height:1;`;
+  badge.style.cssText = `width:${STOP_SIZE}px;height:${STOP_SIZE}px;border-radius:4px;background:${BRAND};color:var(--omx-brand-contrast);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,0.3);line-height:1;`;
   badge.textContent = String(number);
   el.appendChild(badge);
   return el;
@@ -37,8 +37,8 @@ function createDestinationElement(): HTMLDivElement {
   const el = document.createElement("div");
 
   const svg = document.createElementNS(PIN_SVG_NS, "svg");
-  svg.setAttribute("width", "20");
-  svg.setAttribute("height", "32");
+  svg.setAttribute("width", String(DESTINATION_PIN.width));
+  svg.setAttribute("height", String(DESTINATION_PIN.height));
   svg.setAttribute("viewBox", "0 0 27 43");
 
   const path = document.createElementNS(PIN_SVG_NS, "path");
@@ -80,7 +80,8 @@ function markerRole(index: number, count: number): string {
  * by road or path, the stops of that trip, which stay where they are.
  */
 function useMarkedWaypoints() {
-  const { isOpen, waypoints } = useDirectionsStore();
+  const isOpen = useDirectionsStore((s) => s.isOpen);
+  const waypoints = useDirectionsStore((s) => s.waypoints);
   const journey = useNavigationStore((s) =>
     s.kind === "ground" && isLiveNavigationStatus(s.status) ? s.journey : null,
   );

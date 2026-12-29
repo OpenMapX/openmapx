@@ -66,7 +66,8 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     apiClient: { get: state.get },
     MODE_COLORS: { walking: "#757575" },
     routeColor: (route: { color?: string }, fallback: string) => route.color ?? fallback,
-    useDirectionsStore: () => state.directions,
+    useDirectionsStore: (selector?: (s: unknown) => unknown) =>
+      selector ? selector(state.directions) : state.directions,
     useNavigationStore: (selector: (s: unknown) => unknown) => selector(state.navigation),
   };
 });

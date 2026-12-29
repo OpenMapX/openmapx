@@ -67,13 +67,195 @@ const CURATED_FIELD_KEYS: ReadonlySet<string> = new Set([
   ...ADDRESS_COMPONENT_KEYS.map(([, key]) => key),
 ]);
 
+const LIFECYCLE_PREFIX_SET: ReadonlySet<string> = new Set(LIFECYCLE_PREFIXES);
+
+interface PreparedConcretePreset {
+  readonly entry: EditorPresetEntry;
+  readonly concreteEntries: ReadonlyArray<readonly [string, string]>;
+  readonly concreteKeyCount: number;
+}
+
+interface PreparedWildcardPreset {
+  readonly concreteEntries: ReadonlyArray<readonly [string, string]>;
+  readonly exactWildcardKeys: readonly string[];
+  readonly prefixWildcards: readonly string[];
+}
+
+interface PreparedSuggestablePreset {
+  readonly entry: EditorPresetEntry;
+  readonly normalizedName: string;
+  readonly normalizedTerms: readonly string[];
+}
+
+interface PreparedSuggestableBucket {
+  readonly byOneChar: ReadonlyMap<string, readonly PreparedSuggestablePreset[]>;
+  readonly byTwoChar: ReadonlyMap<string, readonly PreparedSuggestablePreset[]>;
+}
+
+interface EditorLookupIndex {
+  readonly concreteByKey: ReadonlyMap<
+    string,
+    ReadonlyMap<string, readonly PreparedConcretePreset[]>
+  >;
+  readonly wildcardByRequiredKey: ReadonlyMap<string, readonly PreparedWildcardPreset[]>;
+  readonly prefixOnlyWildcards: readonly PreparedWildcardPreset[];
+  readonly suggestableByGeometry: Readonly<Record<OsmEditorGeometry, readonly EditorPresetEntry[]>>;
+  readonly suggestableTextByGeometryAndLang: ReadonlyMap<string, PreparedSuggestableBucket>;
+}
+
+const editorLookupCache = new WeakMap<EditorIndex, EditorLookupIndex>();
+
+function getEditorLookupIndex(index: EditorIndex): EditorLookupIndex {
+  const existing = editorLookupCache.get(index);
+  if (existing) return existing;
+
+  const preparedConcrete: PreparedConcretePreset[] = [];
+  const pairFrequency = new Map<string, Map<string, number>>();
+  const wildcardByRequiredKey = new Map<string, PreparedWildcardPreset[]>();
+  const prefixOnlyWildcards: PreparedWildcardPreset[] = [];
+  const suggestableByGeometry: Record<OsmEditorGeometry, EditorPresetEntry[]> = {
+    point: [],
+    line: [],
+    area: [],
+    relation: [],
+  };
+
+  for (const entry of index.presets.values()) {
+    const concreteEntries = Object.entries(entry.concreteTags);
+    const concreteKeyCount = concreteEntries.length;
+
+    if (concreteKeyCount > 0) {
+      preparedConcrete.push({ entry, concreteEntries, concreteKeyCount });
+      for (const [key, value] of concreteEntries) {
+        let valueCounts = pairFrequency.get(key);
+        if (!valueCounts) {
+          valueCounts = new Map<string, number>();
+          pairFrequency.set(key, valueCounts);
+        }
+        valueCounts.set(value, (valueCounts.get(value) ?? 0) + 1);
+      }
+    }
+
+    if (entry.hasWildcardTags) {
+      const exactWildcardKeys: string[] = [];
+      const prefixWildcards: string[] = [];
+      for (const [key, value] of Object.entries(entry.tags)) {
+        if (key.endsWith("*")) {
+          prefixWildcards.push(key.slice(0, -1));
+        } else if (value === "*") {
+          exactWildcardKeys.push(key);
+        }
+      }
+      const prepared: PreparedWildcardPreset = {
+        concreteEntries,
+        exactWildcardKeys,
+        prefixWildcards,
+      };
+      const requiredKey = concreteEntries[0]?.[0] ?? exactWildcardKeys[0];
+      if (requiredKey !== undefined) {
+        const bucket = wildcardByRequiredKey.get(requiredKey);
+        if (bucket) bucket.push(prepared);
+        else wildcardByRequiredKey.set(requiredKey, [prepared]);
+      } else {
+        prefixOnlyWildcards.push(prepared);
+      }
+    }
+
+    if (
+      entry.searchable &&
+      !entry.deprecated &&
+      !entry.lifecycle &&
+      !entry.hasWildcardTags &&
+      concreteKeyCount > 0 &&
+      !concreteEntries.some(([key]) => CURATED_FIELD_KEYS.has(key))
+    ) {
+      for (const geom of entry.geometry) {
+        suggestableByGeometry[geom].push(entry);
+      }
+    }
+  }
+
+  // Index each concrete preset under its single rarest (key, value) pair so
+  // lookup visits each candidate preset at most once without deduplication.
+  const concreteByKey = new Map<string, Map<string, PreparedConcretePreset[]>>();
+  for (const prepared of preparedConcrete) {
+    let bestKey = "";
+    let bestValue = "";
+    let bestCount = Number.POSITIVE_INFINITY;
+    for (const [key, value] of prepared.concreteEntries) {
+      const count = pairFrequency.get(key)?.get(value) ?? Number.POSITIVE_INFINITY;
+      if (count < bestCount) {
+        bestCount = count;
+        bestKey = key;
+        bestValue = value;
+      }
+    }
+    let byValue = concreteByKey.get(bestKey);
+    if (!byValue) {
+      byValue = new Map<string, PreparedConcretePreset[]>();
+      concreteByKey.set(bestKey, byValue);
+    }
+    const bucket = byValue.get(bestValue);
+    if (bucket) bucket.push(prepared);
+    else byValue.set(bestValue, [prepared]);
+  }
+
+  const suggestableTextByGeometryAndLang = new Map<string, PreparedSuggestableBucket>();
+  const addIndexed = (
+    map: Map<string, PreparedSuggestablePreset[]>,
+    key: string,
+    item: PreparedSuggestablePreset,
+  ) => {
+    const bucket = map.get(key);
+    if (!bucket) map.set(key, [item]);
+    else if (bucket[bucket.length - 1] !== item) bucket.push(item);
+  };
+  for (const [lang, text] of index.text) {
+    for (const geom of ["point", "line", "area", "relation"] as const) {
+      const byOneChar = new Map<string, PreparedSuggestablePreset[]>();
+      const byTwoChar = new Map<string, PreparedSuggestablePreset[]>();
+      for (const entry of suggestableByGeometry[geom]) {
+        const localized = text.get(entry.presetId);
+        if (!localized) continue;
+        const item: PreparedSuggestablePreset = {
+          entry,
+          normalizedName: localized.normalizedName,
+          normalizedTerms: localized.normalizedTerms,
+        };
+        const name = item.normalizedName;
+        for (let i = 0; i < name.length; i++) {
+          addIndexed(byOneChar, name.charAt(i), item);
+          if (i + 1 < name.length) addIndexed(byTwoChar, name.slice(i, i + 2), item);
+        }
+        for (const term of item.normalizedTerms) {
+          if (term.length === 0) continue;
+          addIndexed(byOneChar, term.charAt(0), item);
+          if (term.length >= 2) addIndexed(byTwoChar, term.slice(0, 2), item);
+        }
+      }
+      suggestableTextByGeometryAndLang.set(`${geom}:${lang}`, { byOneChar, byTwoChar });
+    }
+  }
+
+  const built: EditorLookupIndex = {
+    concreteByKey,
+    wildcardByRequiredKey,
+    prefixOnlyWildcards,
+    suggestableByGeometry,
+    suggestableTextByGeometryAndLang,
+  };
+  editorLookupCache.set(index, built);
+  return built;
+}
+
 function countCodePoints(value: string): number {
   return Array.from(value).length;
 }
 
 function hasLifecyclePrefix(key: string): boolean {
-  const prefix = key.split(":", 1)[0];
-  return (LIFECYCLE_PREFIXES as readonly string[]).includes(prefix ?? "");
+  const colon = key.indexOf(":");
+  const prefix = colon === -1 ? key : key.slice(0, colon);
+  return LIFECYCLE_PREFIX_SET.has(prefix);
 }
 
 function summarize(
@@ -92,36 +274,78 @@ function summarize(
 /** Every preset whose concrete identifying tags are all present on the element. */
 function concreteCandidates(
   tags: Readonly<Record<string, string>>,
-  index: EditorIndex,
-): EditorPresetEntry[] {
-  const out: EditorPresetEntry[] = [];
-  for (const entry of index.presets.values()) {
-    const keys = Object.keys(entry.concreteTags);
-    if (keys.length === 0) continue;
-    if (!keys.every((key) => tags[key] === entry.concreteTags[key])) continue;
-    out.push(entry);
+  lookup: EditorLookupIndex,
+): PreparedConcretePreset[] {
+  const out: PreparedConcretePreset[] = [];
+  for (const key in tags) {
+    if (!Object.hasOwn(tags, key)) continue;
+    const byValue = lookup.concreteByKey.get(key);
+    if (!byValue) continue;
+    const value = tags[key];
+    if (typeof value !== "string") continue;
+    const bucket = byValue.get(value);
+    if (!bucket) continue;
+    for (const prepared of bucket) {
+      let matched = true;
+      for (const [k, v] of prepared.concreteEntries) {
+        if (tags[k] !== v) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) out.push(prepared);
+    }
   }
   return out;
+}
+
+function wildcardMatches(
+  prepared: PreparedWildcardPreset,
+  tags: Readonly<Record<string, string>>,
+  getTagKeys: () => string[],
+): boolean {
+  for (const [key, value] of prepared.concreteEntries) {
+    if (tags[key] !== value) return false;
+  }
+  for (const key of prepared.exactWildcardKeys) {
+    if (typeof tags[key] !== "string") return false;
+  }
+  if (prepared.prefixWildcards.length > 0) {
+    const tagKeys = getTagKeys();
+    for (const prefix of prepared.prefixWildcards) {
+      let found = false;
+      for (const tagKey of tagKeys) {
+        if (tagKey.startsWith(prefix)) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+    }
+  }
+  return true;
 }
 
 /** True when a wildcard-valued preset would have matched this element. */
 function matchesWildcardPreset(
   tags: Readonly<Record<string, string>>,
-  index: EditorIndex,
+  lookup: EditorLookupIndex,
 ): boolean {
-  for (const entry of index.presets.values()) {
-    if (!entry.hasWildcardTags) continue;
-    const concrete = Object.entries(entry.concreteTags);
-    if (!concrete.every(([key, value]) => tags[key] === value)) continue;
-    const wildcardKeys = Object.entries(entry.tags)
-      .filter(([key, value]) => value === "*" || key.endsWith("*"))
-      .map(([key]) => key);
-    const matched = wildcardKeys.every((key) =>
-      key.endsWith("*")
-        ? Object.keys(tags).some((tagKey) => tagKey.startsWith(key.slice(0, -1)))
-        : typeof tags[key] === "string",
-    );
-    if (matched) return true;
+  let cachedTagKeys: string[] | undefined;
+  const getTagKeys = () => {
+    if (!cachedTagKeys) cachedTagKeys = Object.keys(tags);
+    return cachedTagKeys;
+  };
+  for (const key in tags) {
+    if (!Object.hasOwn(tags, key)) continue;
+    const bucket = lookup.wildcardByRequiredKey.get(key);
+    if (!bucket) continue;
+    for (const prepared of bucket) {
+      if (wildcardMatches(prepared, tags, getTagKeys)) return true;
+    }
+  }
+  for (const prepared of lookup.prefixOnlyWildcards) {
+    if (wildcardMatches(prepared, tags, getTagKeys)) return true;
   }
   return false;
 }
@@ -130,18 +354,31 @@ function matchesWildcardPreset(
  * Top candidates by identifying specificity, then schema match score. Lexical
  * order only stabilizes output: it is never a semantic tiebreaker.
  */
-function topCandidates(candidates: readonly EditorPresetEntry[]): EditorPresetEntry[] {
+function topCandidates(candidates: readonly PreparedConcretePreset[]): EditorPresetEntry[] {
   if (candidates.length === 0) return [];
-  const maxSpecificity = Math.max(
-    ...candidates.map((entry) => Object.keys(entry.concreteTags).length),
-  );
-  const bySpecificity = candidates.filter(
-    (entry) => Object.keys(entry.concreteTags).length === maxSpecificity,
-  );
-  const maxScore = Math.max(...bySpecificity.map((entry) => entry.matchScore));
-  return bySpecificity
-    .filter((entry) => entry.matchScore === maxScore)
-    .sort((a, b) => (a.presetId < b.presetId ? -1 : a.presetId > b.presetId ? 1 : 0));
+  let maxSpecificity = -1;
+  let maxScore = Number.NEGATIVE_INFINITY;
+  const best: EditorPresetEntry[] = [];
+  for (const candidate of candidates) {
+    if (candidate.concreteKeyCount > maxSpecificity) {
+      maxSpecificity = candidate.concreteKeyCount;
+      maxScore = candidate.entry.matchScore;
+      best.length = 0;
+      best.push(candidate.entry);
+    } else if (candidate.concreteKeyCount === maxSpecificity) {
+      if (candidate.entry.matchScore > maxScore) {
+        maxScore = candidate.entry.matchScore;
+        best.length = 0;
+        best.push(candidate.entry);
+      } else if (candidate.entry.matchScore === maxScore) {
+        best.push(candidate.entry);
+      }
+    }
+  }
+  if (best.length > 1) {
+    best.sort((a, b) => (a.presetId < b.presetId ? -1 : a.presetId > b.presetId ? 1 : 0));
+  }
+  return best;
 }
 
 /**
@@ -155,17 +392,20 @@ export function matchEditablePreset(
   lang?: string,
 ): EditablePresetMatch {
   const index = loadEditorIndex();
+  const lookup = getEditorLookupIndex(index);
   const resolved = resolveEditorLang(lang);
 
-  if (Object.keys(tags).some(hasLifecyclePrefix)) {
-    return { status: "unsupported", reason: "LIFECYCLE" };
+  for (const key in tags) {
+    if (Object.hasOwn(tags, key) && hasLifecyclePrefix(key)) {
+      return { status: "unsupported", reason: "LIFECYCLE" };
+    }
   }
 
-  const candidates = concreteCandidates(tags, index);
+  const candidates = concreteCandidates(tags, lookup);
   if (candidates.length === 0) {
     return {
       status: "unsupported",
-      reason: matchesWildcardPreset(tags, index) ? "WILDCARD_ONLY" : "NO_MATCH",
+      reason: matchesWildcardPreset(tags, lookup) ? "WILDCARD_ONLY" : "NO_MATCH",
     };
   }
 
@@ -208,9 +448,12 @@ function scoreQuery(
   if (normalizedName === query) return 1000 * matchScore;
   if (normalizedName.startsWith(query)) return 500 * matchScore;
   if (normalizedName.includes(query)) return 250 * matchScore;
-  if (normalizedTerms.includes(query)) return 100 * matchScore;
-  if (normalizedTerms.some((term) => term.startsWith(query))) return 50 * matchScore;
-  return undefined;
+  let prefixMatched = false;
+  for (const term of normalizedTerms) {
+    if (term === query) return 100 * matchScore;
+    if (!prefixMatched && term.startsWith(query)) prefixMatched = true;
+  }
+  return prefixMatched ? 50 * matchScore : undefined;
 }
 
 /**
@@ -230,22 +473,24 @@ export function suggestEditablePresets(input: {
   const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 20) : 10;
 
   const index = loadEditorIndex();
+  const lookup = getEditorLookupIndex(index);
   const lang = resolveEditorLang(input.lang);
-  const text = index.text.get(lang);
+  const bucket = lookup.suggestableTextByGeometryAndLang.get(`${input.geometry}:${lang}`);
+  if (!bucket) return [];
+  const prepared =
+    query.length >= 2 ? bucket.byTwoChar.get(query.slice(0, 2)) : bucket.byOneChar.get(query);
+  if (!prepared || prepared.length === 0) return [];
 
   const hits: Array<{ entry: EditorPresetEntry; score: number }> = [];
-  for (const entry of index.presets.values()) {
-    if (!isSuggestableTarget(entry, input.geometry)) continue;
-    const localized = text?.get(entry.presetId);
-    if (!localized) continue;
+  for (const item of prepared) {
     const score = scoreQuery(
-      localized.normalizedName,
-      localized.normalizedTerms,
+      item.normalizedName,
+      item.normalizedTerms,
       query,
-      entry.matchScore,
+      item.entry.matchScore,
     );
     if (score === undefined) continue;
-    hits.push({ entry, score });
+    hits.push({ entry: item.entry, score });
   }
 
   hits.sort(
@@ -282,7 +527,8 @@ export function inferEditableWayGeometry(
   if (tags.area === "no") return "line";
 
   const index = loadEditorIndex();
-  const top = topCandidates(concreteCandidates(tags, index));
+  const lookup = getEditorLookupIndex(index);
+  const top = topCandidates(concreteCandidates(tags, lookup));
   if (top.length === 0) return "unknown";
 
   const supportsArea = top.every((entry) => entry.geometry.includes("area"));

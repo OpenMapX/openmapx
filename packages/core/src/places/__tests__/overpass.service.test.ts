@@ -5,6 +5,7 @@ import {
   CATEGORY_FILTERS,
   escapeOverpassRegex,
   mapOverpassElements,
+  overpassPoiSearch,
   searchByCategoryWithAttributes,
   searchByText,
 } from "../overpass.service";
@@ -219,5 +220,33 @@ describe("mapOverpassElements names", () => {
     expect(terminal).toMatchObject({ category: "terminal", osmTags: { aeroway: "terminal" } });
     const [turbine] = mapOverpassElements([node(1, { building: "yes", power: "generator" })]);
     expect(turbine).toMatchObject({ category: "generator", osmTags: { power: "generator" } });
+  });
+
+  it("gives each search result detached contributors and provenance arrays", async () => {
+    const dispatch = vi.fn().mockResolvedValue({
+      elements: [
+        node(1, { amenity: "cafe", name: "First" }),
+        { type: "node", id: 2, lat: 48.71, lon: 9.11 },
+      ],
+      contributors: [
+        { sourceId: "overpass", name: "Overpass API" },
+        { sourceId: "openstreetmap", name: "OpenStreetMap" },
+      ],
+    });
+    const outcome = await overpassPoiSearch("q", undefined, undefined, dispatch);
+    expect(outcome.results).toHaveLength(2);
+    const [first, second] = outcome.results;
+    expect(first?.contributors).not.toBe(second?.contributors);
+    expect(first?.provenance).not.toBe(second?.provenance);
+    (first?.contributors as { sourceId: string; name: string }[] | undefined)?.push({
+      sourceId: "extra",
+      name: "Extra",
+    });
+    expect(second?.contributors).toHaveLength(2);
+    if (first?.provenance?.[0]) first.provenance[0].dataset = "Changed";
+    expect(second?.provenance?.[0]?.dataset).toBe("OpenStreetMap");
+    expect(second?.addressComponents).toEqual({});
+    expect(second?.phone).toBeUndefined();
+    expect(second?.website).toBeUndefined();
   });
 });

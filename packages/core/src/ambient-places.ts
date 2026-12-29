@@ -19,7 +19,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { overtureTaxonomyCategoryEvidence } from "./places/overtureCategoryMap";
-import { captureOvertureFieldContributors, type OvertureSourceItem } from "./places/overtureSource";
+import { type OvertureSourceItem, overtureDatasetSourceId } from "./places/overtureSource";
 import type { CategoryPlace } from "./types/category";
 import type { Place } from "./types/place";
 import { haversineDistance } from "./utils/coordinates";
@@ -171,8 +171,151 @@ const everyday = new Set([
   "dentist",
   "post_office",
 ]);
+const OSM_RECEIPTS: readonly Attribution[] = Object.freeze(
+  snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
+);
+const NAME_PRIMARY_POINTERS: readonly string[] = Object.freeze(["/names/primary"]);
+const NAME_DE_POINTERS: readonly string[] = Object.freeze(["/names/common/de"]);
+const NAME_EN_POINTERS: readonly string[] = Object.freeze(["/names/common/en"]);
+const GEOMETRY_POINTERS: readonly string[] = Object.freeze(["/geometry"]);
+const BASIC_CATEGORY_POINTERS: readonly string[] = Object.freeze(["/basic_category"]);
+const EMPTY_POINTERS: readonly string[] = Object.freeze([]);
+
+interface CachedOvertureCatalogue {
+  readonly dedupedCatalogue: readonly Attribution[];
+  readonly overtureReceipts: readonly Attribution[];
+}
+
+const cachedOvertureCatalogues = new WeakMap<object, CachedOvertureCatalogue>();
+
+function isDeeplyFrozenPlain(value: unknown, seen = new Set<object>()): boolean {
+  if (value === null || typeof value !== "object") return true;
+  if (seen.has(value)) return true;
+  if (!Object.isFrozen(value)) return false;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return false;
+  } else {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+  }
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || "get" in desc || "set" in desc) return false;
+    if (!isDeeplyFrozenPlain(desc.value, seen)) return false;
+  }
+  return true;
+}
+
+function cloneOvertureSources(
+  sources: readonly OvertureSourceItem[] | null | undefined,
+): OvertureSourceItem[] {
+  if (!sources || sources.length === 0) return [];
+  const out = new Array<OvertureSourceItem>(sources.length);
+  for (let i = 0; i < sources.length; i++) {
+    const item = sources[i];
+    if (
+      item === null ||
+      typeof item !== "object" ||
+      Object.getPrototypeOf(item) !== Object.prototype
+    ) {
+      return structuredClone(sources as OvertureSourceItem[]);
+    }
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(item)) {
+      if (key === "__proto__") return structuredClone(sources as OvertureSourceItem[]);
+      const value = (item as Record<string, unknown>)[key];
+      if (
+        value !== null &&
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        typeof value !== "boolean" &&
+        typeof value !== "undefined"
+      ) {
+        return structuredClone(sources as OvertureSourceItem[]);
+      }
+      copy[key] = value;
+    }
+    out[i] = copy as OvertureSourceItem;
+  }
+  return out;
+}
+
+function propertyMatchesPointer(pointer: string, property: string): boolean {
+  return (
+    property === "" ||
+    pointer === property ||
+    (pointer.length > property.length &&
+      pointer.charCodeAt(property.length) === 47 &&
+      pointer.startsWith(property))
+  );
+}
+
+function overtureFieldReceipts(
+  sources: readonly OvertureSourceItem[] | null | undefined,
+  resolved: CachedOvertureCatalogue,
+  pointers: readonly string[],
+): Attribution[] {
+  if (pointers.length === 0) return [];
+  if (!sources || sources.length === 0) return resolved.overtureReceipts.slice();
+  let extraIds: Set<string> | null = null;
+  for (const pointer of pointers) {
+    let specificity = -1;
+    for (const source of sources) {
+      const prop = source.property;
+      if (typeof prop === "string" && propertyMatchesPointer(pointer, prop)) {
+        if (prop.length > specificity) specificity = prop.length;
+      }
+    }
+    if (specificity < 0) continue;
+    for (const source of sources) {
+      const prop = source.property;
+      if (
+        typeof prop === "string" &&
+        prop.length === specificity &&
+        propertyMatchesPointer(pointer, prop) &&
+        source.dataset?.trim()
+      ) {
+        const sourceId = overtureDatasetSourceId(source.dataset);
+        if (sourceId !== "overture") {
+          if (extraIds === null) extraIds = new Set<string>();
+          extraIds.add(sourceId);
+        }
+      }
+    }
+  }
+  if (extraIds === null) return resolved.overtureReceipts.slice();
+  const out: Attribution[] = [];
+  for (const receipt of resolved.dedupedCatalogue) {
+    if (receipt.sourceId === "overture" || extraIds.has(receipt.sourceId)) {
+      out.push(receipt);
+    }
+  }
+  return out;
+}
+
 function label(value: unknown): string {
-  return typeof value === "string" ? [...value.trim()].slice(0, 120).join("") : "";
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  // Every Unicode code point takes 1 or 2 UTF-16 code units, so <= 120 code
+  // units always has <= 120 code points and never needs truncation.
+  if (trimmed.length <= 120) return trimmed;
+  let cpCount = 0;
+  let idx = 0;
+  while (idx < trimmed.length && cpCount < 120) {
+    const code = trimmed.charCodeAt(idx);
+    if (code >= 0xd800 && code <= 0xdbff && idx + 1 < trimmed.length) {
+      const next = trimmed.charCodeAt(idx + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        idx += 2;
+        cpCount++;
+        continue;
+      }
+    }
+    idx++;
+    cpCount++;
+  }
+  return trimmed.slice(0, idx);
 }
 function point(lng: number, lat: number): boolean {
   return (
@@ -235,28 +378,39 @@ function policy(
   };
 }
 export function ambientPlaceFromOsm(row: AmbientOsmRow): AmbientPlace | null {
-  const rawTags: unknown = row.tags ?? {};
-  if (
-    !rawTags ||
-    typeof rawTags !== "object" ||
-    Array.isArray(rawTags) ||
-    !Object.values(rawTags).every((value) => typeof value === "string")
-  )
-    return null;
-  const tags = rawTags as Record<string, string>;
   const name = label(row.name);
   if (
     !name ||
     !row.category?.trim() ||
     !point(row.lng, row.lat) ||
-    !/^(node|way|relation)$/.test(row.osm_type) ||
-    !/^\d+$/.test(row.osm_id) ||
-    tags.access === "private" ||
-    ["disused", "abandoned", "demolished", "removed", "closed"].some(
-      (k) => tags[k] === "yes" || Object.keys(tags).some((t) => t.startsWith(`${k}:`)),
-    )
+    (row.osm_type !== "node" && row.osm_type !== "way" && row.osm_type !== "relation") ||
+    !/^\d+$/.test(row.osm_id)
   )
     return null;
+  const rawTags: unknown = row.tags ?? {};
+  if (!rawTags || typeof rawTags !== "object" || Array.isArray(rawTags)) return null;
+  const tags = rawTags as Record<string, string>;
+  if (tags.access === "private") return null;
+  for (const key in tags) {
+    if (!Object.hasOwn(tags, key)) continue;
+    const value = tags[key];
+    if (typeof value !== "string") return null;
+    const c = key.charCodeAt(0);
+    if (c === 100) {
+      if (
+        (value === "yes" && (key === "disused" || key === "demolished")) ||
+        key.startsWith("disused:") ||
+        key.startsWith("demolished:")
+      )
+        return null;
+    } else if (c === 97) {
+      if ((value === "yes" && key === "abandoned") || key.startsWith("abandoned:")) return null;
+    } else if (c === 114) {
+      if ((value === "yes" && key === "removed") || key.startsWith("removed:")) return null;
+    } else if (c === 99) {
+      if ((value === "yes" && key === "closed") || key.startsWith("closed:")) return null;
+    }
+  }
   const category = row.category ?? "place";
   const landmark = landmarkZoom(category, tags);
   // An explicitly mapped whole cultural building is a destination, not an
@@ -264,17 +418,29 @@ export function ambientPlaceFromOsm(row: AmbientOsmRow): AmbientPlace | null {
   const wholeBuilding =
     landmark !== null &&
     row.osm_type !== "node" &&
-    ["cathedral", "church", "castle", "museum"].includes(tags.building ?? "") &&
+    (tags.building === "cathedral" ||
+      tags.building === "church" ||
+      tags.building === "castle" ||
+      tags.building === "museum") &&
     !tags.indoor &&
     !tags["building:part"];
   const tenant =
     !wholeBuilding &&
-    [tags.level, tags.floor].some((v) => v !== undefined && v !== "0" && v !== "0.0");
+    ((tags.level !== undefined && tags.level !== "0" && tags.level !== "0.0") ||
+      (tags.floor !== undefined && tags.floor !== "0" && tags.floor !== "0.0"));
   const names: Record<string, string> = {};
-  for (const lang of ["de", "en"]) {
-    const v = label(tags[`name:${lang}`]);
-    if (v) names[lang] = v;
-  }
+  const nameDe = label(tags["name:de"]);
+  if (nameDe) names.de = nameDe;
+  const nameEn = label(tags["name:en"]);
+  if (nameEn) names.en = nameEn;
+  const fieldContributors: Record<string, Attribution[]> = {
+    name: OSM_RECEIPTS.slice(),
+    ...(nameDe ? { "names.de": OSM_RECEIPTS.slice() } : {}),
+    ...(nameEn ? { "names.en": OSM_RECEIPTS.slice() } : {}),
+    coordinates: OSM_RECEIPTS.slice(),
+    category: OSM_RECEIPTS.slice(),
+    id: OSM_RECEIPTS.slice(),
+  };
   return {
     id: `osm:${row.osm_type}/${row.osm_id}`,
     name,
@@ -284,16 +450,8 @@ export function ambientPlaceFromOsm(row: AmbientOsmRow): AmbientPlace | null {
     ...policy(category, row.importance, tenant, landmark),
     tenant,
     sources: "osm",
-    contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
-    fieldContributors: Object.fromEntries(
-      [
-        "name",
-        ...Object.keys(names).map((lang) => `names.${lang}`),
-        "coordinates",
-        "category",
-        "id",
-      ].map((field) => [field, snapshotContributors([OPENSTREETMAP_ATTRIBUTION])]),
-    ),
+    contributors: OSM_RECEIPTS.slice(),
+    fieldContributors,
   };
 }
 export function ambientPlaceFromOverture(row: AmbientOvertureRow): AmbientPlace | null {
@@ -309,10 +467,10 @@ export function ambientPlaceFromOverture(row: AmbientOvertureRow): AmbientPlace 
   )
     return null;
   const names: Record<string, string> = {};
-  for (const lang of ["de", "en"]) {
-    const v = label(row.names?.common?.[lang]);
-    if (v) names[lang] = v;
-  }
+  const nameDe = label(row.names?.common?.de);
+  if (nameDe) names.de = nameDe;
+  const nameEn = label(row.names?.common?.en);
+  if (nameEn) names.en = nameEn;
   const categoryEvidence = overtureTaxonomyCategoryEvidence({
     basicCategory: row.basic_category,
     primary: row.taxonomy_primary,
@@ -320,7 +478,47 @@ export function ambientPlaceFromOverture(row: AmbientOvertureRow): AmbientPlace 
     alternates: row.taxonomy_alternates,
   });
   const category = ambientCategory(categoryEvidence.category ?? row.basic_category ?? "place");
-  const place: AmbientPlace = {
+  const resolved = resolveOvertureCatalogue(row);
+  const sourceLineage = { sources: cloneOvertureSources(row.sources), release: row.release };
+  const fieldContributors: Record<string, Attribution[]> = {
+    name: overtureFieldReceipts(row.sources, resolved, NAME_PRIMARY_POINTERS),
+  };
+  if (nameDe) {
+    fieldContributors["names.de"] = overtureFieldReceipts(row.sources, resolved, NAME_DE_POINTERS);
+  }
+  if (nameEn) {
+    fieldContributors["names.en"] = overtureFieldReceipts(row.sources, resolved, NAME_EN_POINTERS);
+  }
+  fieldContributors.coordinates = overtureFieldReceipts(row.sources, resolved, GEOMETRY_POINTERS);
+  fieldContributors.category = overtureFieldReceipts(
+    row.sources,
+    resolved,
+    categoryEvidence.category
+      ? categoryEvidence.propertyPointers
+      : row.basic_category
+        ? BASIC_CATEGORY_POINTERS
+        : EMPTY_POINTERS,
+  );
+  fieldContributors.gersId = resolved.overtureReceipts.slice();
+
+  const contributors: Attribution[] = [];
+  const seen = resolved.dedupedCatalogue.length > 16 ? new Set<Attribution>() : null;
+  for (const field in fieldContributors) {
+    if (!Object.hasOwn(fieldContributors, field)) continue;
+    const group = fieldContributors[field];
+    if (!group) continue;
+    for (const receipt of group) {
+      if (seen !== null) {
+        if (seen.has(receipt)) continue;
+        seen.add(receipt);
+        contributors.push(receipt);
+      } else if (!contributors.includes(receipt)) {
+        contributors.push(receipt);
+      }
+    }
+  }
+
+  return {
     id: `overture:${row.gers_id}`,
     gersId: row.gers_id,
     name,
@@ -330,28 +528,10 @@ export function ambientPlaceFromOverture(row: AmbientOvertureRow): AmbientPlace 
     ...policy(category, overtureRankImportance(row.confidence), false),
     tenant: false,
     sources: "overture",
+    fieldContributors,
+    contributors,
+    sourceLineage,
   };
-  const catalogue = overtureCatalogue(row);
-  const sourceLineage = { sources: structuredClone(row.sources ?? []), release: row.release };
-  const captured = captureOvertureFieldContributors(place, row.sources, catalogue, {
-    name: ["/names/primary"],
-    ...Object.fromEntries(
-      Object.keys(names).map((lang) => [`names.${lang}`, [`/names/common/${lang}`]]),
-    ),
-    coordinates: ["/geometry"],
-    category: categoryEvidence.category
-      ? categoryEvidence.propertyPointers
-      : row.basic_category
-        ? ["/basic_category"]
-        : [],
-  });
-  captured.fieldContributors.gersId = snapshotContributors(
-    catalogue.filter((r) => r.sourceId === "overture"),
-  );
-  captured.contributors = contributorsForRecords(
-    Object.values(captured.fieldContributors).map((contributors) => ({ contributors })),
-  );
-  return { ...captured, sourceLineage };
 }
 export function mergeAmbientPlaces(
   osm: AmbientPlace[],
@@ -360,11 +540,26 @@ export function mergeAmbientPlaces(
   excludedOsm: ReadonlySet<string> = new Set(),
   identityEvidence: ReadonlyMap<string, AmbientOvertureIdentityEvidence> = new Map(),
 ): AmbientPlace[] {
-  const byGers = new Map(overture.map((p) => [p.gersId, p]));
+  if (links.size === 0) {
+    const result = osm.slice();
+    for (const p of overture) {
+      if (!p.gersId) continue;
+      result.push(p);
+    }
+    return result.sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id, "en"));
+  }
+  const byGers = new Map<string | undefined, AmbientPlace>();
+  for (const p of overture) byGers.set(p.gersId, p);
   const consumed = new Set<string>();
-  const result = osm.map((p) => {
+  const result = new Array<AmbientPlace>(osm.length);
+  for (let i = 0; i < osm.length; i++) {
+    const p = osm[i];
+    if (!p) continue;
     const gersId = links.get(p.id);
-    if (!gersId) return p;
+    if (!gersId) {
+      result[i] = p;
+      continue;
+    }
     consumed.add(gersId);
     const o = byGers.get(gersId);
     const identity = o ?? identityEvidence.get(gersId);
@@ -372,22 +567,19 @@ export function mergeAmbientPlaces(
     // An accepted GERS alias must keep the Overture receipt that identifies it.
     if (gersContributors === undefined)
       throw new Error(`Linked Overture identity ${gersId} has no captured attribution`);
-    const fieldContributors =
-      p.fieldContributors === undefined && o?.fieldContributors === undefined
-        ? undefined
-        : {
-            ...p.fieldContributors,
-            ...Object.fromEntries(
-              Object.keys(o?.names ?? {})
-                .filter((lang) => !p.names[lang])
-                .map((lang) => [
-                  `names.${lang}`,
-                  o?.fieldContributors?.[`names.${lang}`] ?? o?.contributors ?? [],
-                ]),
-            ),
-            gersId: gersContributors,
-          };
-    return {
+    let fieldContributors: Record<string, readonly Attribution[]> | undefined;
+    if (p.fieldContributors !== undefined || o?.fieldContributors !== undefined) {
+      fieldContributors = { ...p.fieldContributors };
+      if (o?.names) {
+        for (const lang in o.names) {
+          if (!Object.hasOwn(o.names, lang) || p.names[lang]) continue;
+          fieldContributors[`names.${lang}`] =
+            o.fieldContributors?.[`names.${lang}`] ?? o.contributors ?? [];
+        }
+      }
+      fieldContributors.gersId = gersContributors;
+    }
+    result[i] = {
       ...p,
       gersId,
       names: { ...o?.names, ...p.names },
@@ -400,8 +592,9 @@ export function mergeAmbientPlaces(
         : snapshotContributors(p.contributors ?? [], gersContributors),
       sourceLineage: identity?.sourceLineage,
     };
-  });
-  const canonicalByGers = new Map([...links].map(([id, gers]) => [gers, id]));
+  }
+  const canonicalByGers = new Map<string, string>();
+  for (const [id, gers] of links) canonicalByGers.set(gers, id);
   for (const p of overture) {
     if (!p.gersId || consumed.has(p.gersId)) continue;
     const canonicalId = canonicalByGers.get(p.gersId);
@@ -418,23 +611,47 @@ export type AmbientOvertureIdentityEvidence = Pick<
 export function ambientOvertureIdentityEvidence(
   row: Pick<AmbientOvertureRow, "gers_id" | "sources" | "sources_catalogue" | "release">,
 ): AmbientOvertureIdentityEvidence {
+  const { overtureReceipts } = resolveOvertureCatalogue(row);
   return {
     fieldContributors: {
-      gersId: snapshotContributors(
-        overtureCatalogue(row).filter((receipt) => receipt.sourceId === "overture"),
-      ),
+      gersId: overtureReceipts.slice(),
     },
-    sourceLineage: { sources: structuredClone(row.sources ?? []), release: row.release },
+    sourceLineage: { sources: cloneOvertureSources(row.sources), release: row.release },
   };
 }
 /** Every ingested Overture row carries its source catalogue; a row without one is refused. */
-function overtureCatalogue(row: Pick<AmbientOvertureRow, "gers_id" | "sources_catalogue">) {
-  const catalogue = parseContributors(row.sources_catalogue);
-  if (catalogue === undefined)
+function resolveOvertureCatalogue(
+  row: Pick<AmbientOvertureRow, "gers_id" | "sources_catalogue">,
+): CachedOvertureCatalogue {
+  const raw: unknown = row.sources_catalogue;
+  if (Array.isArray(raw)) {
+    const cached = cachedOvertureCatalogues.get(raw);
+    if (cached !== undefined) return cached;
+    const parsed = parseContributors(raw);
+    if (parsed === undefined)
+      throw new Error(
+        `Overture place ${row.gers_id} has no valid sources catalogue; re-pull and re-ingest the Overture release`,
+      );
+    const dedupedCatalogue = snapshotContributors(parsed);
+    const entry: CachedOvertureCatalogue = {
+      dedupedCatalogue,
+      overtureReceipts: dedupedCatalogue.filter((receipt) => receipt.sourceId === "overture"),
+    };
+    if (isDeeplyFrozenPlain(raw)) {
+      cachedOvertureCatalogues.set(raw, entry);
+    }
+    return entry;
+  }
+  const parsed = parseContributors(raw);
+  if (parsed === undefined)
     throw new Error(
       `Overture place ${row.gers_id} has no valid sources catalogue; re-pull and re-ingest the Overture release`,
     );
-  return catalogue;
+  const dedupedCatalogue = snapshotContributors(parsed);
+  return {
+    dedupedCatalogue,
+    overtureReceipts: dedupedCatalogue.filter((receipt) => receipt.sourceId === "overture"),
+  };
 }
 /** The language subtag of a locale such as `de-CH`. */
 function localeLanguage(locale: string): string {

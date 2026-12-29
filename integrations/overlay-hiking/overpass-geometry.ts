@@ -38,6 +38,13 @@ export async function fetchRouteGeometry(
   const raw = await overpassQuery(query);
   const elements = raw.elements as unknown as GeomElement[];
 
+  const waysById = new Map<number, GeomElement>();
+  for (const el of elements) {
+    if (el.type === "way" && !waysById.has(el.id)) {
+      waysById.set(el.id, el);
+    }
+  }
+
   const features: GeomFeature[] = [];
 
   for (const el of elements) {
@@ -46,7 +53,7 @@ export async function fetchRouteGeometry(
         if (member.type !== "way" || !member.geometry || member.geometry.length < 2) continue;
 
         const coordinates: [number, number][] = member.geometry.map((p) => [p.lon, p.lat]);
-        const wayEl = elements.find((e) => e.type === "way" && e.id === member.ref);
+        const wayEl = waysById.get(member.ref);
         const tags = wayEl?.tags ?? {};
 
         features.push({

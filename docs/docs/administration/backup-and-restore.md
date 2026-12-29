@@ -302,7 +302,7 @@ Use `backup restore` on an intact installation with the original keys. It leaves
 
 :::danger[Restore replaces live data]
 
-Selected targets lose all changes since the backup. Restoring the OpenMapX database signs everyone out. Manual and scheduled database backups omit generated indexes, so allow time to [rebuild them](#rebuild-search-and-place-data). Schedule downtime and take a fresh safety backup. Once the previous database is deleted, only a backup can undo the replacement.
+Selected targets lose all changes since the backup. Restoring the OpenMapX database signs everyone out and ends sharing, even for links and invitations that were valid at backup time. It keeps the owners' saved data from the backup and clears stored provider approvals. Manual and scheduled database backups omit generated indexes, so allow time to [rebuild them](#rebuild-search-and-place-data). Schedule downtime and take a fresh safety backup. Once the previous database is deleted, only a backup can undo the replacement.
 
 :::
 
@@ -310,7 +310,8 @@ Selected targets lose all changes since the backup. Restoring the OpenMapX datab
 2. In **System → Backups**, choose **Restore instructions** to preview linked targets and exclusions. Compare service IDs, volume names and schema. An older release can refuse a newer migration. Use the original release for unsupported formats.
 3. Confirm the **current** erasure journal and matching key, the original secrets key and the database roles are present. Reinstall missing extensions whose roles own data in the dump. Keep PostgreSQL running. For an empty volume, start `postgis` first.
 4. Allow room for a second database and at least three times the dump size above the disk reserve. Each volume needs space for its unpacked contents beside the current ones.
-5. Check the [notable places schedule](../install/configuration.md#notable-places-for-search). On startup, Data Manager can rebuild a missing index from public QLever. Set `NOTABLE_PLACES_REFRESH_CRON=off` to skip initial and scheduled builds.
+5. Review the current host's provider overrides in `infra/docker/.env` before restarting clients. They still apply, even when the database has no approvals. Restrict outbound access until you have checked the restored accounts and endpoints. Use `--leave-stopped` to keep database clients offline after the restore.
+6. Check the [notable places schedule](../install/configuration.md#notable-places-for-search). On startup, Data Manager can rebuild a missing index from public QLever. Set `NOTABLE_PLACES_REFRESH_CRON=off` to skip initial and scheduled builds.
 
 Replace `weekly` with the verified name. Confirm at the prompt only when ready to overwrite **all targets** in this backup. For only the OpenMapX database, add `--services postgis`. The optional `--yes` skips confirmation.
 
@@ -322,7 +323,15 @@ openmapx backup restore weekly --stop-running
 
 Before restarting clients, OpenMapX replays later erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services.
 
-**If a restore fails**, check each target separately. An interrupted volume replacement leaves the service stopped and blocks backups of that volume until you repeat the restore. Check for [pending erasure replay](#if-erasure-replay-stops) and [remaining locks](#if-a-restore-lock-remains) first.
+### Check sharing and providers after recovery
+
+Check that an old list or route link no longer opens. Live links, snapshots, invitations and access granted through accepted invitations all end. Ask owners to sign in, check their saved lists and trips and create new links or invitations for the people they still want to share with. This cannot recall copies already saved by recipients.
+
+Review the provider accounts and destinations before allowing traffic. Check [source approvals and restricted sources](./integrations-administration.md#approve-a-provider), [online maps and hosted fallback](../guides/map-tiles.md#online-openfreemap) and any MapTiler proxy permission. Reapprove only the services you intend to use. Reload the map and check the credits. A credential or provider selection alone does not grant permission.
+
+### If a restore fails
+
+Check each target separately. An interrupted volume replacement leaves the service stopped and blocks backups of that volume until you repeat the restore. Check for [pending erasure replay](#if-erasure-replay-stops) and [remaining locks](#if-a-restore-lock-remains) first.
 
 <details>
 <summary>If the replaced database still exists</summary>

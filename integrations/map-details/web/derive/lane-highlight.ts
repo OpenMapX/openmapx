@@ -150,27 +150,21 @@ function offsetLine(line: P[], offset: number): P[] {
 export function laneHighlight(input: LaneHighlightInput): LaneHighlightAnswer {
   const maneuver = input.approach[input.approach.length - 1];
   if (!maneuver || input.approach.length < 2) return { polygons: null, reason: "no-way" };
-  const frame = localFrame(maneuver);
-  const approach = input.approach.map(frame.toLocal);
 
-  // The way's pieces (clipped per tile) and the other roads, in local metres.
-  const wayLines: P[][] = [];
-  const others: { feature: TileFeature; lines: P[][] }[] = [];
+  // Pass 1: find the target way without projecting unrelated roads.
+  const wayParts: { x: number; y: number; extent: number; geometry: P[][] }[] = [];
   let wayFeature: TileFeature | null = null;
   let anyId = false;
   for (const { x, y, tile } of input.tiles) {
-    for (const feature of tile.layers.roads ?? []) {
+    const roads = tile.layers.roads;
+    if (!roads) continue;
+    for (const feature of roads) {
       if (feature.type !== 2) continue;
-      const lines = feature.geometry.map((line) =>
-        line.map((p) => frame.toLocal(tileToLngLat(x, y, tile.extent, p))),
-      );
       const id = wayIdOf(feature);
       if (id !== null) anyId = true;
       if (id === input.wayId) {
         wayFeature ??= feature;
-        wayLines.push(...lines);
-      } else if (isMotorRoad(feature.props)) {
-        others.push({ feature, lines });
+        wayParts.push({ x, y, extent: tile.extent, geometry: feature.geometry });
       }
     }
   }
@@ -179,6 +173,15 @@ export function laneHighlight(input: LaneHighlightInput): LaneHighlightAnswer {
   const roadClass = String(wayFeature.props.class ?? "");
   const kind = MOTORWAY_CLASSES.has(roadClass) ? "motorway" : "urban";
   if (!input.classes.includes(kind)) return { polygons: null, reason: "class-excluded" };
+
+  const frame = localFrame(maneuver);
+  const approach = input.approach.map(frame.toLocal);
+  const wayLines: P[][] = [];
+  for (const part of wayParts) {
+    for (const line of part.geometry) {
+      wayLines.push(line.map((p) => frame.toLocal(tileToLngLat(part.x, part.y, part.extent, p))));
+    }
+  }
 
   // Digitised direction of the way where it meets the maneuver, against the travel direction.
   let nearest: { d: number; a: P; b: P } | null = null;
@@ -218,14 +221,59 @@ export function laneHighlight(input: LaneHighlightInput): LaneHighlightAnswer {
   );
   if (!match.agree) return { polygons: null, reason: match.reason };
 
-  // The junction begins where the widest crossing road's edge is, plus a metre.
+  // Pass 2: the junction begins where the widest crossing road's edge is, plus a metre.
+  // Pre-filter vertices in tile units before applying trig projection and local-frame conversion.
+  const canPrefilterManeuver =
+    Number.isFinite(maneuver[0]) &&
+    Number.isFinite(maneuver[1]) &&
+    Math.abs(maneuver[1]) <= 85 &&
+    Math.abs(maneuver[0]) <= 179.9;
+  const n = 2 ** 16;
+  const maneuverTileX = canPrefilterManeuver ? ((maneuver[0] + 180) / 360) * n : 0;
+  let maneuverTileY = 0;
+  let metresPerTile = 0;
+  if (canPrefilterManeuver) {
+    const latRad = (maneuver[1] * Math.PI) / 180;
+    const s = Math.sin(latRad);
+    maneuverTileY = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+    metresPerTile = (2 * Math.PI * EARTH_RADIUS_M * Math.cos(latRad)) / n;
+  }
+
   let cut = 0;
-  for (const other of others) {
-    const touches = other.lines.some((line) =>
-      line.some((p) => Math.hypot(p[0], p[1]) <= JUNCTION_VERTEX_M),
-    );
-    if (!touches) continue;
-    cut = Math.max(cut, crossSection(other.feature.props, leftHand).width / 2 + CUT_MARGIN_M);
+  for (const { x, y, tile } of input.tiles) {
+    const roads = tile.layers.roads;
+    if (!roads) continue;
+    const extent = tile.extent;
+    const useTileBox = canPrefilterManeuver && Number.isFinite(extent) && extent > 0;
+    const mx = useTileBox ? (maneuverTileX - x) * extent : 0;
+    const my = useTileBox ? (maneuverTileY - y) * extent : 0;
+    const marginUnits = useTileBox ? ((JUNCTION_VERTEX_M + 2) / metresPerTile) * extent : 0;
+
+    for (const feature of roads) {
+      if (feature.type !== 2 || wayIdOf(feature) === input.wayId || !isMotorRoad(feature.props)) {
+        continue;
+      }
+      let touches = false;
+      for (const line of feature.geometry) {
+        for (let i = 0; i < line.length; i++) {
+          const p = line[i] as P;
+          if (
+            useTileBox &&
+            (Math.abs(p[0] - mx) > marginUnits || Math.abs(p[1] - my) > marginUnits)
+          ) {
+            continue;
+          }
+          const local = frame.toLocal(tileToLngLat(x, y, extent, p));
+          if (Math.hypot(local[0], local[1]) <= JUNCTION_VERTEX_M) {
+            touches = true;
+            break;
+          }
+        }
+        if (touches) break;
+      }
+      if (!touches) continue;
+      cut = Math.max(cut, crossSection(feature.props, leftHand).width / 2 + CUT_MARGIN_M);
+    }
   }
 
   // Walk back from the cut-back while the approach stays on the way.

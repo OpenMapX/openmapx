@@ -54,6 +54,8 @@ When the backup includes a selected transit catalogue pair, recovery uses it and
 
 </details>
 
+Restoring the database ends link and list sharing and clears stored provider approvals. The rebuild also clears provider approvals from the recovery kit's `.env` when writing the new host file. Provider choices and credentials can still be present.
+
 Replace `weekly` with the backup whose **data** you want. Check outbound access first. Data Manager can [request Wikidata on startup](../install/configuration.md#notable-places-for-search).
 
 ```bash
@@ -68,7 +70,7 @@ OpenMapX restores configuration, keys and extension records, recreates database 
 
 **Verify erasures while the replacement is still isolated.** Compare completed privacy requests with the newest available journal, including requests made since the last copy. Check that erased accounts remain absent. Resolve any gaps before reopening. Replay deletes OpenMapX users. Check [pending extension erasures and separately deleted Dawarich history](./data-subject-requests.md#external-systems) as well.
 
-1. **Check access.** Review restored service overrides, credentials and proxy rules. Replace retired passwords and apply changes. For [Traefik basic authentication](../guides/supporting-infrastructure.md#check-the-routes), confirm a private window asks for credentials, current ones work and old ones fail.
+1. **Check access.** [Check sharing and provider permissions](./backup-and-restore.md#check-sharing-and-providers-after-recovery) before allowing traffic. Review restored service overrides, credentials and proxy rules. Replace retired passwords and apply changes. For [Traefik basic authentication](../guides/supporting-infrastructure.md#check-the-routes), confirm a private window asks for credentials, current ones work and old ones fail.
 2. **Check encryption.** The restored `infra/docker/.env` can include revoked recipients. The import key does not set future recipients. [Correct `BACKUP_RECIPIENTS`](./backup-and-restore.md#encryption) or clear it to block transfers. Run `openmapx services recover-due` to publish the instance ID and policy. Test a new export with a current identity before allowing downloads or off-host copies.
 3. **Check retention.** Review [backup schedules and copy limits](./backup-and-restore.md#scheduled-backups) and [maximum age](./backup-and-restore.md#count-retention) before reconnecting storage. On the replacement host only, set up the [watchdog timer](./monitoring.md#set-up-the-watchdog-timer) and [backup timer](./backup-and-restore.md#set-up-the-host-timer).
 4. **Restore coverage.** Check feed edits and catalogue versions. Recover private files before the next transit build. Use `openmapx data status` to identify [missing engine data](../install/preparing-data.md) and [rebuild search and place indexes](./backup-and-restore.md#rebuild-search-and-place-data).

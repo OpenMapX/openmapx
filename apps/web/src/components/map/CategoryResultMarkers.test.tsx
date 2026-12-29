@@ -799,3 +799,110 @@ it("dims distant category names by projected position without re-uploading resul
     clear.mockRestore();
   }
 });
+
+it("coalesces concurrent brand logo loads into a single GeoJSON upload and ignores late unmounted loads", async () => {
+  const OriginalImage = globalThis.Image;
+  const images: Array<{ onload: (() => void) | null; onerror: (() => void) | null; src: string }> =
+    [];
+  globalThis.Image = class {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    src = "";
+    constructor() {
+      images.push(this);
+    }
+  } as unknown as typeof Image;
+  const oldResults = reach.filtered;
+  let view: ReturnType<typeof render> | undefined;
+  try {
+    fake.map.setStyle({} as never);
+    fake.map.addImage("category-marker-supermarket", {} as never);
+    const { apiClient } = await import("@openmapx/core");
+    vi.spyOn(apiClient, "get").mockImplementation(async (url) => {
+      const match = /Q(\d+)/.exec(String(url));
+      const num = match?.[1] ?? "0";
+      if (String(url).endsWith("logo-attribution")) {
+        return {
+          logoFile: `Logo${num}.svg`,
+          url: `https://upload.wikimedia.org/wikipedia/commons/a/ab/Logo${num}.svg`,
+          source: "wikimedia-commons",
+          author: `Creator ${num}`,
+          licensing: licensingFromDeclaration(
+            "CC BY 4.0",
+            "https://creativecommons.org/licenses/by/4.0/",
+          ),
+          pageUrl: `https://commons.wikimedia.org/wiki/File:Logo${num}.svg`,
+          contributors: [
+            {
+              sourceId: "wikimedia-commons",
+              name: `Commons ${num}`,
+              attributionText: `Artist ${num}`,
+              url: `https://commons.wikimedia.org/wiki/File:Logo${num}.svg`,
+            },
+          ],
+        };
+      }
+      return {
+        logoFile: `Logo${num}.svg`,
+        fieldContributors: {
+          logoFile: [{ sourceId: "name-suggestion-index", name: `NSI ${num}` }],
+        },
+      };
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(new Blob(["logo"])));
+
+    const brandCount = 30;
+    reach.filtered = Array.from({ length: brandCount * 2 }, (_, i) => ({
+      id: `shop-${i}`,
+      name: `Shop ${i}`,
+      coordinates: [8 + i * 0.001, 50] as [number, number],
+      osmTags: { "brand:wikidata": `Q${1000 + (i % brandCount)}` },
+    }));
+    useCategorySearchStore.setState({
+      activeCategory: "supermarket",
+      hoveredCategoryPlaceId: null,
+    });
+    view = render(<CategoryResultMarkers />);
+    await waitFor(() =>
+      expect(images.filter((img) => decodeURIComponent(img.src).includes("<image ")).length).toBe(
+        brandCount,
+      ),
+    );
+    const uploadsBefore = fake.state.counts.setData.get("category-results-source") ?? 0;
+    await act(async () => {
+      for (const img of images) {
+        if (decodeURIComponent(img.src).includes("<image ")) img.onload?.();
+      }
+    });
+    const uploadsAfter = fake.state.counts.setData.get("category-results-source") ?? 0;
+    expect(uploadsAfter - uploadsBefore).toBe(1);
+    const data = fake.state.sources.get("category-results-source")
+      ?.data as GeoJSON.FeatureCollection;
+    const brandedFeatures = data.features.filter((feature) =>
+      String(feature.properties?.imageId ?? "").startsWith("brand-marker-Q"),
+    );
+    expect(brandedFeatures).toHaveLength(brandCount * 2);
+
+    // Unmounting before a pending microtask flush must not fail or update state.
+    const pendingFrom = images.length;
+    act(() => fake.map.setStyle({} as never));
+    await waitFor(() =>
+      expect(
+        images.slice(pendingFrom).filter((img) => decodeURIComponent(img.src).includes("<image "))
+          .length,
+      ).toBe(brandCount),
+    );
+    const beforeUnmount = images.slice(pendingFrom);
+    for (const img of beforeUnmount) {
+      if (decodeURIComponent(img.src).includes("<image ")) img.onload?.();
+    }
+    view.unmount();
+    view = undefined;
+    await act(async () => {});
+  } finally {
+    view?.unmount();
+    globalThis.Image = OriginalImage;
+    reach.filtered = oldResults;
+    vi.restoreAllMocks();
+  }
+});

@@ -133,6 +133,44 @@ describe("collection orchestrator", () => {
   test("with no provider the read is empty", async () => {
     expect(await collection(ctxWith([])).read(BBOX)).toEqual({ items: [] });
   });
+
+  test("handles more than 150,000 items without stack overflow and preserves provider order", async () => {
+    const count = 160_000;
+    const singleItems: Item[] = new Array(count);
+    for (let i = 0; i < count; i++) {
+      singleItems[i] = { id: `p1:${i}`, sources: ["src-a"] };
+    }
+    const singleProvider = provider("p1", singleItems);
+    const singleAnswer = await collection(ctxWith([singleProvider])).read(BBOX);
+    expect(singleAnswer.items).toHaveLength(count);
+    expect(singleAnswer.items[0]?.id).toBe("p1:0");
+    expect(singleAnswer.items[count - 1]?.id).toBe(`p1:${count - 1}`);
+    // Returned array must be detached from the provider's internal array.
+    expect(singleAnswer.items).not.toBe(singleItems);
+    singleAnswer.items.pop();
+    expect(singleItems).toHaveLength(count);
+
+    const halfA = singleItems.slice(0, 80_000);
+    const halfB: Item[] = new Array(80_000);
+    for (let i = 0; i < 80_000; i++) {
+      halfB[i] = { id: `p2:${i}`, sources: i % 2 === 0 ? ["src-b"] : ["src-blocked"] };
+    }
+    const multiUnfiltered = await collection(
+      ctxWith([provider("p1", halfA), provider("p2", halfB)]),
+    ).read(BBOX);
+    expect(multiUnfiltered.items).toHaveLength(160_000);
+    expect(multiUnfiltered.items[0]?.id).toBe("p1:0");
+    expect(multiUnfiltered.items[79_999]?.id).toBe("p1:79999");
+    expect(multiUnfiltered.items[80_000]?.id).toBe("p2:0");
+    expect(multiUnfiltered.items[159_999]?.id).toBe("p2:79999");
+
+    const multiFiltered = await collection(
+      ctxWith([provider("p1", halfA), provider("p2", halfB)], ["src-blocked"]),
+    ).read(BBOX);
+    expect(multiFiltered.items).toHaveLength(120_000);
+    expect(multiFiltered.items[80_000]?.id).toBe("p2:0");
+    expect(multiFiltered.items[80_001]?.id).toBe("p2:2");
+  });
 });
 
 test("deduplicates each outage reason, logs recovery once, and reports a later outage", async () => {

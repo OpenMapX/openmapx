@@ -1,5 +1,6 @@
 import type { MapGeoJSONFeature, Map as MaplibreMap, PointLike } from "maplibre-gl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createFakeMap } from "@/test";
 import {
   filterWithoutFeature,
   findStylePoiAtPoint,
@@ -72,6 +73,63 @@ describe("mapStylePoiTarget", () => {
 
     // The stop labels re-publish basemap stops, so a click on a name opens the stop.
     expect(getStylePoiLayerIds(map)).toEqual(["poi-label", "poi-transit-stop-labels"]);
+  });
+
+  it("discovers POI layers via live StyleLayer lookup and fakeMap without calling getStyle", () => {
+    const liveLayers = new Map<string, Record<string, unknown>>([
+      [
+        "poi-label",
+        { id: "poi-label", type: "symbol", source: "openmaptiles", sourceLayer: "poi" },
+      ],
+      [
+        "road-label",
+        {
+          id: "road-label",
+          type: "symbol",
+          source: "openmaptiles",
+          sourceLayer: "transportation_name",
+        },
+      ],
+      [
+        "poi-circle",
+        { id: "poi-circle", type: "circle", source: "openmaptiles", sourceLayer: "poi" },
+      ],
+      [
+        "category-results-labels",
+        { id: "category-results-labels", type: "symbol", source: "cat", sourceLayer: "poi" },
+      ],
+      [
+        "poi-transit-stop-labels",
+        { id: "poi-transit-stop-labels", type: "symbol", source: "stops" },
+      ],
+    ]);
+    const getStyle = vi.fn();
+    const liveMap = {
+      getLayersOrder: () => [...liveLayers.keys()],
+      getLayer: (id: string) => liveLayers.get(id),
+      getStyle,
+    } as unknown as MaplibreMap;
+
+    expect(getStylePoiLayerIds(liveMap)).toEqual(["poi-label", "poi-transit-stop-labels"]);
+    expect(getStyle).not.toHaveBeenCalled();
+
+    const emptyLiveMap = {
+      getLayersOrder: () => [],
+      getLayer: () => undefined,
+      getStyle,
+    } as unknown as MaplibreMap;
+    expect(getStylePoiLayerIds(emptyLiveMap)).toEqual([]);
+    expect(getStyle).not.toHaveBeenCalled();
+
+    const fake = createFakeMap({
+      baseLayers: [
+        { id: "poi-label", type: "symbol", source: "openmaptiles", "source-layer": "poi" } as never,
+        { id: "poi-transit-stop-labels", type: "symbol", source: "stops" } as never,
+      ],
+    });
+    const fakeGetStyle = vi.spyOn(fake.map, "getStyle");
+    expect(getStylePoiLayerIds(fake.map)).toEqual(["poi-label", "poi-transit-stop-labels"]);
+    expect(fakeGetStyle).not.toHaveBeenCalled();
   });
 
   it("maps the top named point to the shared target shape", () => {
@@ -225,6 +283,50 @@ describe("findStylePoiFeatureId", () => {
     expect(
       findStylePoiFeatureId(map, ["poi-level-1"], { coordinates: tower, names: ["Starbucks"] }),
     ).toBeNull();
+  });
+
+  it("queries live StyleLayer sources in style order without calling getStyle even with unsorted poiLayerIds", () => {
+    const queried: Array<{ source: string; sourceLayer?: string }> = [];
+    const getStyle = vi.fn();
+    const liveLayers = new Map<string, Record<string, unknown>>([
+      ["poi-first", { id: "poi-first", type: "symbol", source: "src-a", sourceLayer: "poi_a" }],
+      ["poi-second", { id: "poi-second", type: "symbol", source: "src-b", sourceLayer: "poi_b" }],
+      ["no-source", { id: "no-source", type: "background" }],
+    ]);
+    const liveMap = {
+      getLayersOrder: () => [...liveLayers.keys()],
+      getLayer: (id: string) => liveLayers.get(id),
+      getStyle,
+      querySourceFeatures: (source: string, options: { sourceLayer?: string }) => {
+        queried.push({ source, sourceLayer: options.sourceLayer });
+        if (source === "src-a") {
+          return [pointFeature({ name: "Fernsehturm" }, { id: 101, coordinates: tower })];
+        }
+        return [pointFeature({ name: "Fernsehturm" }, { id: 202, coordinates: tower })];
+      },
+    } as unknown as MaplibreMap;
+
+    // Equal-distance tie-breaking must follow style order (src-a before src-b),
+    // even when poiLayerIds is passed in reverse order.
+    expect(
+      findStylePoiFeatureId(liveMap, ["poi-second", "poi-first", "no-source"], {
+        coordinates: tower,
+        names: ["Fernsehturm"],
+      }),
+    ).toBe(101);
+    expect(queried).toEqual([
+      { source: "src-a", sourceLayer: "poi_a" },
+      { source: "src-b", sourceLayer: "poi_b" },
+    ]);
+    expect(getStyle).not.toHaveBeenCalled();
+
+    expect(
+      findStylePoiFeatureId(liveMap, [], {
+        coordinates: tower,
+        names: ["Fernsehturm"],
+      }),
+    ).toBeNull();
+    expect(getStyle).not.toHaveBeenCalled();
   });
 });
 

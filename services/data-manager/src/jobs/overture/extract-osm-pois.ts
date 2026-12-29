@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
 import type { CategoryFilter, OsmFilter } from "@openmapx/core/places/osmCategoryFilters";
-import { CATEGORY_FILTERS, matchesCategoryFilter } from "@openmapx/core/places/osmCategoryFilters";
+import { CATEGORY_FILTERS } from "@openmapx/core/places/osmCategoryFilters";
 import { execa } from "execa";
 import { latLngToCell } from "h3-js";
 import type postgres from "postgres";
@@ -40,32 +40,65 @@ export async function publishOsmPoisSnapshot(
   await publishTableSwap(sql, { schema, live: "osm_pois", staging: "osm_pois__staging", retry });
 }
 
-type FilterOfCategory = { catId: string; filter: CategoryFilter };
+type FilterOfCategory = {
+  catId: string;
+  filter: CategoryFilter;
+  extraTags: readonly [string, string][] | undefined;
+};
 
-/** The filters that ask for each `key=value`, those of the later categories first. */
-function indexFiltersByTag(): Map<string, FilterOfCategory[]> {
-  const byTag = new Map<string, FilterOfCategory[]>();
+/** The filters grouped by tag key then value, those of the later categories first. */
+function indexFiltersByKeyThenValue(): Map<string, Map<string, FilterOfCategory[]>> {
+  const byKey = new Map<string, Map<string, FilterOfCategory[]>>();
   for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
     for (const filter of filters) {
-      const tag = `${filter.key}=${filter.value}`;
-      byTag.set(tag, [...(byTag.get(tag) ?? []), { catId, filter }]);
+      let byValue = byKey.get(filter.key);
+      if (!byValue) {
+        byValue = new Map<string, FilterOfCategory[]>();
+        byKey.set(filter.key, byValue);
+      }
+      let list = byValue.get(filter.value);
+      if (!list) {
+        list = [];
+        byValue.set(filter.value, list);
+      }
+      const extraEntries = filter.tags ? Object.entries(filter.tags) : undefined;
+      list.push({
+        catId,
+        filter,
+        extraTags: extraEntries && extraEntries.length > 0 ? extraEntries : undefined,
+      });
     }
   }
-  return byTag;
+  return byKey;
 }
 
-const filtersByTag = indexFiltersByTag();
+const filtersByKeyThenValue = indexFiltersByKeyThenValue();
 
 /**
  * Maps a set of OSM tags to the first matching OpenMapX category, using the
  * CATEGORY_FILTERS reverse index. Returns `undefined` when no filter matches.
  */
 export function osmTagsToCategory(tags: Record<string, string>): string | undefined {
-  for (const [key, value] of Object.entries(tags)) {
-    const match = filtersByTag
-      .get(`${key}=${value}`)
-      ?.find(({ filter }) => matchesCategoryFilter(filter, tags));
-    if (match) return match.catId;
+  for (const key in tags) {
+    if (!Object.hasOwn(tags, key)) continue;
+    const byValue = filtersByKeyThenValue.get(key);
+    if (!byValue) continue;
+    const value = tags[key];
+    if (value === undefined) continue;
+    const candidates = byValue.get(value);
+    if (!candidates) continue;
+    for (const candidate of candidates) {
+      const extraTags = candidate.extraTags;
+      if (!extraTags) return candidate.catId;
+      let allMatch = true;
+      for (const pair of extraTags) {
+        if (tags[pair[0]] !== pair[1]) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) return candidate.catId;
+    }
   }
   return undefined;
 }
@@ -110,6 +143,9 @@ interface GeoJsonFeature {
   properties?: Record<string, unknown>;
 }
 
+const INTEGER_ID_RE = /^-?\d+$/;
+const FEATURE_ID_RE = /^([nwa])(-?\d+)$/;
+
 function sourceIdentity(feature: GeoJsonFeature): {
   osmType: "node" | "way" | "relation";
   osmId: string;
@@ -120,11 +156,20 @@ function sourceIdentity(feature: GeoJsonFeature): {
     (attributeType === "node" || attributeType === "way" || attributeType === "relation") &&
     (typeof attributeId === "string" || typeof attributeId === "number")
   ) {
-    const osmId = String(attributeId);
-    if (/^-?\d+$/.test(osmId)) return { osmType: attributeType, osmId };
+    if (typeof attributeId === "number") {
+      if (Number.isSafeInteger(attributeId)) {
+        return { osmType: attributeType, osmId: String(attributeId) };
+      }
+      const osmId = String(attributeId);
+      if (INTEGER_ID_RE.test(osmId)) return { osmType: attributeType, osmId };
+    } else if (INTEGER_ID_RE.test(attributeId)) {
+      return { osmType: attributeType, osmId: attributeId };
+    }
   }
 
-  const [, kind, encodedId] = /^([nwa])(-?\d+)$/.exec(feature.id ?? "") ?? [];
+  const idMatch = FEATURE_ID_RE.exec(feature.id ?? "");
+  const kind = idMatch?.[1];
+  const encodedId = idMatch?.[2];
   if (encodedId === undefined) return null;
   if (kind === "n") return { osmType: "node", osmId: encodedId };
   if (kind === "w") return { osmType: "way", osmId: encodedId };
@@ -145,13 +190,10 @@ function sourceIdentity(feature: GeoJsonFeature): {
  * Exported for testing only: internal helper used by `extractOsmPois`.
  */
 export function featureToOsmPoiRecord(feature: GeoJsonFeature): OsmPoiRecord | null {
-  const props = Object.fromEntries(
-    Object.entries(feature.properties ?? {}).filter(
-      ([key, value]) => !key.startsWith("@") && typeof value === "string",
-    ),
-  ) as Record<string, string>;
-  const name = props.name;
-  if (!name) return null;
+  const rawProps = feature.properties;
+  if (!rawProps || !Object.hasOwn(rawProps, "name")) return null;
+  const name = rawProps.name;
+  if (typeof name !== "string" || name.length === 0) return null;
 
   const geom = feature.geometry;
   if (!geom) return null;
@@ -159,7 +201,9 @@ export function featureToOsmPoiRecord(feature: GeoJsonFeature): OsmPoiRecord | n
   let lat: number;
   let lng: number;
   if (geom.type === "Point") {
-    const [lngVal, latVal] = geom.coordinates as number[];
+    const coords = geom.coordinates as number[];
+    const lngVal = coords[0];
+    const latVal = coords[1];
     if (lngVal === undefined || latVal === undefined) return null;
     lng = lngVal;
     lat = latVal;
@@ -170,7 +214,8 @@ export function featureToOsmPoiRecord(feature: GeoJsonFeature): OsmPoiRecord | n
   ) {
     const coords = representativePoint(geom);
     if (!coords) return null;
-    [lng, lat] = coords;
+    lng = coords[0];
+    lat = coords[1];
   } else {
     return null;
   }
@@ -188,8 +233,36 @@ export function featureToOsmPoiRecord(feature: GeoJsonFeature): OsmPoiRecord | n
   const identity = sourceIdentity(feature);
   if (!identity) return null;
 
+  const props: Record<string, string> = {};
+  for (const key in rawProps) {
+    if (!Object.hasOwn(rawProps, key)) continue;
+    if (key.charCodeAt(0) === 64) continue;
+    const value = rawProps[key];
+    if (typeof value === "string") {
+      if (key === "__proto__") {
+        Object.defineProperty(props, key, {
+          value,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        props[key] = value;
+      }
+    }
+  }
+
   const category = osmTagsToCategory(props);
-  return { ...identity, name, lat, lng, h3R8: latLngToCell(lat, lng, 8), category, tags: props };
+  return {
+    osmType: identity.osmType,
+    osmId: identity.osmId,
+    name,
+    lat,
+    lng,
+    h3R8: latLngToCell(lat, lng, 8),
+    category,
+    tags: props,
+  };
 }
 
 /**

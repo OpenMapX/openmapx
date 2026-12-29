@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { getPresetById, suggestPresets } from "./index";
 
 describe("suggestPresets", () => {
+  it("keeps the static catalogue isolated from returned tag edits", () => {
+    const hit = suggestPresets("eisdiele", "de", 1)[0];
+    if (!hit) throw new Error("Missing ice cream hit");
+    hit.tags.amenity = "changed";
+    const byId = getPresetById(hit.id);
+    expect(byId?.tags.amenity).toBe("ice_cream");
+    if (byId) byId.tags.amenity = "changed";
+    expect(suggestPresets("eisdiele", "de", 1)[0]?.tags.amenity).toBe("ice_cream");
+  });
+
   it.each([
     // Also a word of "Mountain Hostel", which mountain huts go by.
     ["Hostel", "en", "tourism/hostel"],

@@ -38,6 +38,22 @@ describe("applyFacetFilters", () => {
     expect(ids).toEqual(["yes", "designated", "limited"]);
   });
 
+  it("uses the current toggle values each time a filter is applied", () => {
+    const facet = CATEGORY_FACETS.find(({ id }) => id === "wheelchairAccessible");
+    assert.isDefined(facet);
+    const original = facet.matchValues;
+    const yes = place("yes", { wheelchair: "yes" });
+    const results = [yes, place("limited", { wheelchair: "limited" })];
+    const selection = { wheelchairAccessible: ["on"] };
+    expect(applyFacetFilters(results, selection)).toEqual(results);
+    try {
+      facet.matchValues = ["yes"];
+      expect(applyFacetFilters(results, selection)).toEqual([yes]);
+    } finally {
+      facet.matchValues = original;
+    }
+  });
+
   it("keeps places that name their kind of outdoor seating", () => {
     const results = [
       place("yes", { outdoor_seating: "yes" }),
@@ -103,6 +119,19 @@ describe("applyFacetFilters", () => {
     ];
     const ids = applyFacetFilters(results, { brand: ["Q42717773"] }).map((p) => p.id);
     expect(ids).toEqual(["ionity"]);
+  });
+
+  it("handles semicolon-separated brand QIDs, missing tags and whitespace gracefully", () => {
+    const results = [
+      place("multiBrand", { "operator:wikidata": " Q1 ; Q42717773 " }),
+      place("blank", { wheelchair: "  ;  ", cuisine: " ; unknown ; " }),
+      place("noTags"),
+    ];
+    expect(applyFacetFilters(results, { brand: ["Q42717773"] }).map((p) => p.id)).toEqual([
+      "multiBrand",
+    ]);
+    expect(applyFacetFilters(results, { wheelchairAccessible: ["on"] })).toEqual([]);
+    expect(applyFacetFilters(results, { cuisine: ["italian"] })).toEqual([]);
   });
 });
 

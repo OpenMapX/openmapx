@@ -224,11 +224,16 @@ function servesMode(tags: Record<string, string>, mode: string): boolean {
   return true;
 }
 
-function ifoptTags(tags: Record<string, string>): string[] {
-  return (tags["ref:IFOPT"] ?? "")
-    .split(";")
-    .map((id) => id.trim().toLowerCase())
-    .filter(Boolean);
+const EMPTY_STRINGS: readonly string[] = [];
+
+function parseIfoptTags(raw: string): readonly string[] {
+  const parts = raw.split(";");
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const id = (parts[i] as string).trim().toLowerCase();
+    if (id) out.push(id);
+  }
+  return out.length > 0 ? out : EMPTY_STRINGS;
 }
 
 function refTokens(tags: Record<string, string>): string[] {
@@ -270,29 +275,6 @@ function normaliseName(name: string): string[] {
   const comma = name.lastIndexOf(",");
   const local = comma >= 0 ? plain(name.slice(comma + 1)) : full;
   return [...new Set([full, local])].filter(Boolean);
-}
-
-function namesMatch(a: string, b: string): boolean {
-  for (const left of normaliseName(a)) {
-    for (const right of normaliseName(b)) {
-      if (left === right || diceSimilarity(left, right) >= MIN_NAME_SIMILARITY) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Whether a map object carries a stop's name, in any language it is mapped in.
- * A timetable can give the name in English or in both languages of a bilingual
- * place, as in "Gand-Saint-Pierre / Gent-Sint-Pieters".
- */
-function carriesName(tags: Record<string, string> | undefined, stopName: string): boolean {
-  const spellings = [stopName, ...stopName.split(" / ")];
-  return Object.entries(tags ?? {}).some(
-    ([key, name]) =>
-      (key === "name" || key.startsWith("name:")) &&
-      spellings.some((spelling) => namesMatch(name, spelling)),
-  );
 }
 
 function featureDistance(feature: Feature, point: LngLat): number {
@@ -346,8 +328,8 @@ function boundShapes(shapes: TransitStopAreaShape[]): TransitStopAreaShape[] {
 /** A hull around points, as a station area; null when degenerate or implausibly wide. */
 function hullShape(points: LngLat[], bufferMeters: number): TransitStopAreaShape | null {
   if (points.length === 0) return null;
-  if (spanMeters(convexHull(points)) > MAX_STATION_SPAN_METERS) return null;
   const hull = convexHull(points);
+  if (spanMeters(hull) > MAX_STATION_SPAN_METERS) return null;
   const [only] = hull;
   if (hull.length === 1 && only) return { type: "point", coordinates: only, bufferMeters };
   if (hull.length === 2) return { type: "line", coordinates: hull, bufferMeters };
@@ -361,17 +343,96 @@ export function deriveStopAreaFromOsm(
 ): TransitStopArea | null {
   const elements = response.elements as unknown as RawElement[];
   const features = new Map<string, Feature>();
+  const stopAreas: RawElement[] = [];
   for (const element of elements) {
+    if (element.type === "relation" && element.tags?.public_transport === "stop_area") {
+      stopAreas.push(element);
+      continue;
+    }
     const feature = toFeature(element);
     if (feature && !features.has(feature.key)) features.set(feature.key, feature);
   }
-  const stopAreas = elements.filter(
-    (element) => element.type === "relation" && element.tags?.public_transport === "stop_area",
-  );
-  const membersOf = (relation: RawElement) =>
-    (relation.members ?? [])
-      .map((member) => features.get(`${member.type}/${member.ref}`))
-      .filter((feature): feature is Feature => feature !== undefined);
+
+  const memberCache = new Map<RawElement, Feature[]>();
+  const membersOf = (relation: RawElement): Feature[] => {
+    let cached = memberCache.get(relation);
+    if (cached === undefined) {
+      cached = [];
+      const members = relation.members;
+      if (members) {
+        for (let i = 0; i < members.length; i++) {
+          const member = members[i];
+          if (!member) continue;
+          const feature = features.get(`${member.type}/${member.ref}`);
+          if (feature !== undefined) cached.push(feature);
+        }
+      }
+      memberCache.set(relation, cached);
+    }
+    return cached;
+  };
+
+  const ifoptCache = new Map<string, readonly string[]>();
+  const ifoptTags = (tags: Record<string, string> | undefined): readonly string[] => {
+    const raw = tags?.["ref:IFOPT"];
+    if (!raw) return EMPTY_STRINGS;
+    let cached = ifoptCache.get(raw);
+    if (cached === undefined) {
+      cached = parseIfoptTags(raw);
+      ifoptCache.set(raw, cached);
+    }
+    return cached;
+  };
+
+  let queryNames: string[] | null = null;
+  const nameMatchCache = new Map<string, boolean>();
+  const getQueryNames = (): string[] => {
+    if (queryNames !== null) return queryNames;
+    if (!query.name) {
+      queryNames = [];
+      return queryNames;
+    }
+    const seen = new Set<string>();
+    const spellings = [query.name, ...query.name.split(" / ")];
+    for (const spelling of spellings) {
+      for (const norm of normaliseName(spelling)) {
+        seen.add(norm);
+      }
+    }
+    queryNames = [...seen];
+    return queryNames;
+  };
+  const valueMatchesQueryName = (value: string, targets: readonly string[]): boolean => {
+    const cached = nameMatchCache.get(value);
+    if (cached !== undefined) return cached;
+    const lefts = normaliseName(value);
+    let matchedName = false;
+    for (let i = 0; i < lefts.length && !matchedName; i++) {
+      const left = lefts[i] as string;
+      for (let j = 0; j < targets.length; j++) {
+        const right = targets[j] as string;
+        if (left === right || diceSimilarity(left, right) >= MIN_NAME_SIMILARITY) {
+          matchedName = true;
+          break;
+        }
+      }
+    }
+    nameMatchCache.set(value, matchedName);
+    return matchedName;
+  };
+  const carriesQueryName = (tags: Record<string, string> | undefined): boolean => {
+    if (!tags) return false;
+    const targets = getQueryNames();
+    if (targets.length === 0) return false;
+    for (const key in tags) {
+      if (!Object.hasOwn(tags, key)) continue;
+      if (key !== "name" && !key.startsWith("name:")) continue;
+      const value = tags[key];
+      if (!value) continue;
+      if (valueMatchesQueryName(value, targets)) return true;
+    }
+    return false;
+  };
 
   const point: LngLat = [query.lng, query.lat];
   const ifopt = ifoptOf(query.stopId);
@@ -389,31 +450,47 @@ export function deriveStopAreaFromOsm(
   // The stop place: the relation holding the platform, else one carrying or
   // holding the stop place's id, else one by name.
   const stopPlace = ifopt?.stopPlace.toLowerCase();
-  const belongsToStopPlace = (f: Feature) =>
-    stopPlace !== undefined &&
-    ifoptTags(f.tags).some((id) => id === stopPlace || id.startsWith(`${stopPlace}:`));
-  let places = stopAreas.filter((relation) =>
-    membersOf(relation).some((member) => matched.includes(member)),
-  );
-  if (places.length === 0 && stopPlace) {
+  const stopPlacePrefix = stopPlace !== undefined ? `${stopPlace}:` : "";
+  const belongsToStopPlace = (f: Feature) => {
+    if (stopPlace === undefined) return false;
+    const ids = ifoptTags(f.tags);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i] as string;
+      if (id === stopPlace || id.startsWith(stopPlacePrefix)) return true;
+    }
+    return false;
+  };
+  let places: RawElement[] = [];
+  if (matched.length > 0 && stopAreas.length > 0) {
+    const matchedSet = matched.length === 1 ? null : new Set(matched);
+    const singleMatched = matched.length === 1 ? matched[0] : null;
+    places = stopAreas.filter((relation) =>
+      membersOf(relation).some((member) =>
+        matchedSet ? matchedSet.has(member) : member === singleMatched,
+      ),
+    );
+  }
+  if (places.length === 0 && stopPlace && stopAreas.length > 0) {
     places = stopAreas.filter(
       (relation) =>
-        ifoptTags(relation.tags ?? {}).includes(stopPlace) ||
+        ifoptTags(relation.tags).includes(stopPlace) ||
         membersOf(relation).some(belongsToStopPlace),
     );
   }
-  if (places.length === 0 && query.name) {
-    places = stopAreas.filter((relation) => carriesName(relation.tags, query.name));
+  if (places.length === 0 && query.name && stopAreas.length > 0) {
+    places = stopAreas.filter((relation) => carriesQueryName(relation.tags));
   }
   const placeMembers = places.flatMap(membersOf);
   // Without a stop place relation, the transit features that share the stop's
   // id or name are its stop place: the two poles of a bus stop, say.
-  const looseMembers = all.filter(
-    (f) =>
-      (isPlatform(f.tags) || isStopPosition(f.tags)) &&
-      (belongsToStopPlace(f) || carriesName(f.tags, query.name)),
-  );
-  const stationFeatures = placeMembers.length > 0 ? placeMembers : looseMembers;
+  const stationFeatures =
+    placeMembers.length > 0
+      ? placeMembers
+      : all.filter(
+          (f) =>
+            (isPlatform(f.tags) || isStopPosition(f.tags)) &&
+            (belongsToStopPlace(f) || carriesQueryName(f.tags)),
+        );
 
   if (matched.length === 0 && query.platform) {
     const code = normalisePlatformCode(query.platform);
@@ -430,12 +507,18 @@ export function deriveStopAreaFromOsm(
     (ifopt !== null && ifopt.id.split(":").length <= 3) || (isRail(query.mode) && !query.platform);
   if (matched.length === 0 && !stationLevel) {
     const limit = isRail(query.mode) ? NEAREST_PLATFORM_METERS.rail : NEAREST_PLATFORM_METERS.local;
-    const nearest = platforms
-      .filter((f) => servesMode(f.tags, query.mode))
-      .map((f) => ({ f, distance: featureDistance(f, point) }))
-      .filter(({ distance }) => distance <= limit)
-      .sort((a, b) => a.distance - b.distance)[0];
-    if (nearest) matched = [nearest.f];
+    let nearest: Feature | null = null;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < platforms.length; i++) {
+      const f = platforms[i] as Feature;
+      if (!servesMode(f.tags, query.mode)) continue;
+      const distance = featureDistance(f, point);
+      if (distance <= limit && distance < nearestDistance) {
+        nearest = f;
+        nearestDistance = distance;
+      }
+    }
+    if (nearest) matched = [nearest];
   }
 
   const platform: TransitStopAreaShape[] = matched.flatMap((f) =>
@@ -468,11 +551,21 @@ export function stopAreaFromSiblings(
   query: StopAreaQuery,
   siblings: ReadonlyArray<{ lat: number; lng: number }>,
 ): TransitStopArea | null {
+  let hasDistinct = false;
+  for (let i = 0; i < siblings.length; i++) {
+    const stop = siblings[i] as { lat: number; lng: number };
+    const sameLng = stop.lng === query.lng || (Number.isNaN(stop.lng) && Number.isNaN(query.lng));
+    const sameLat = stop.lat === query.lat || (Number.isNaN(stop.lat) && Number.isNaN(query.lat));
+    if (!sameLng || !sameLat) {
+      hasDistinct = true;
+      break;
+    }
+  }
+  if (!hasDistinct) return null;
   const points: LngLat[] = [
     [query.lng, query.lat],
     ...siblings.map((stop): LngLat => [stop.lng, stop.lat]),
   ];
-  if (new Set(points.map((p) => `${p[0]},${p[1]}`)).size < 2) return null;
   const buffer = isRail(query.mode) ? BUFFER.feedStation.rail : BUFFER.feedStation.local;
   const hull = hullShape(points, buffer);
   return hull ? { stopId: query.stopId, platform: [], station: [hull], source: "feed" } : null;

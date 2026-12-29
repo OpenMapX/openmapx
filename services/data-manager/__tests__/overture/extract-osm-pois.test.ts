@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CATEGORY_FILTERS, matchesCategoryFilter } from "@openmapx/core/places/osmCategoryFilters";
 import { describe, expect, it } from "vitest";
 import {
   cleanupFilteredOsmPbf,
@@ -188,6 +189,111 @@ describe("featureToOsmPoiRecord", () => {
         properties: { name: "Invalid" },
       }),
     ).toBeNull();
+  });
+
+  it("rejects empty, non-string, or inherited names and preserves tag filtering parity", () => {
+    expect(
+      featureToOsmPoiRecord({
+        id: "n1",
+        geometry: { type: "Point", coordinates: [13.4, 52.5] },
+        properties: { name: "", amenity: "cafe" },
+      }),
+    ).toBeNull();
+    expect(
+      featureToOsmPoiRecord({
+        id: "n2",
+        geometry: { type: "Point", coordinates: [13.4, 52.5] },
+        properties: { name: 42, amenity: "cafe" },
+      }),
+    ).toBeNull();
+    const inheritedProps = Object.assign(Object.create({ name: "Inherited" }), {
+      amenity: "cafe",
+    }) as Record<string, unknown>;
+    expect(
+      featureToOsmPoiRecord({
+        id: "n3",
+        geometry: { type: "Point", coordinates: [13.4, 52.5] },
+        properties: inheritedProps,
+      }),
+    ).toBeNull();
+
+    const rec = featureToOsmPoiRecord({
+      id: "n4",
+      geometry: { type: "Point", coordinates: [13.4, 52.5] },
+      properties: {
+        "@type": "node",
+        "@id": 987654,
+        "@version": 2,
+        name: "Coffee Spot",
+        amenity: "cafe",
+        seats: 24,
+        outdoor: true,
+      },
+    });
+    expect(rec).toEqual({
+      osmType: "node",
+      osmId: "987654",
+      name: "Coffee Spot",
+      lat: 52.5,
+      lng: 13.4,
+      h3R8: expect.any(String),
+      category: "cafes",
+      tags: { name: "Coffee Spot", amenity: "cafe" },
+    });
+  });
+
+  it("matches reference CATEGORY_FILTERS lookup with zero parity mismatches", () => {
+    const referenceByTag = new Map<
+      string,
+      Array<{ catId: string; filter: (typeof CATEGORY_FILTERS)[string][number] }>
+    >();
+    for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
+      for (const filter of filters) {
+        const tag = `${filter.key}=${filter.value}`;
+        referenceByTag.set(tag, [...(referenceByTag.get(tag) ?? []), { catId, filter }]);
+      }
+    }
+    const referenceLookup = (tags: Record<string, string>): string | undefined => {
+      for (const [key, value] of Object.entries(tags)) {
+        const match = referenceByTag
+          .get(`${key}=${value}`)
+          ?.find(({ filter }) => matchesCategoryFilter(filter, tags));
+        if (match) return match.catId;
+      }
+      return undefined;
+    };
+
+    const samples: Record<string, string>[] = [
+      {},
+      { name: "Plain", highway: "residential", surface: "asphalt" },
+      { amenity: "bank", atm: "yes" },
+      { atm: "yes", amenity: "bank" },
+      { amenity: "place_of_worship", religion: "christian" },
+      { amenity: "place_of_worship", religion: "jewish" },
+      { amenity: "place_of_worship", religion: "unknown" },
+      { amenity: "recycling", recycling_type: "container" },
+      { amenity: "recycling", recycling_type: "centre" },
+      Object.assign(Object.create({ amenity: "cafe" }), { shop: "books" }) as Record<
+        string,
+        string
+      >,
+    ];
+    for (const filters of Object.values(CATEGORY_FILTERS)) {
+      for (const filter of filters) {
+        samples.push({
+          name: "Test POI",
+          [filter.key]: filter.value,
+          ...(filter.tags ?? {}),
+        });
+        if (filter.tags) {
+          samples.push({ name: "Missing extra tag", [filter.key]: filter.value });
+        }
+      }
+    }
+
+    for (const tags of samples) {
+      expect(osmTagsToCategory(tags)).toBe(referenceLookup(tags));
+    }
   });
 });
 

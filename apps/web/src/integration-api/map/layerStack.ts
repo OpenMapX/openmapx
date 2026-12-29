@@ -268,27 +268,54 @@ export function removeSlottedLayers(
   }
 }
 
+function basemapAnchorId(
+  map: Pick<maplibregl.Map, "getStyle"> &
+    Partial<Pick<maplibregl.Map, "getLayersOrder" | "getLayer">>,
+  position: "before-water" | "before-lines" | "before-labels",
+): string | undefined {
+  if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    let firstLineId: string | undefined;
+    for (const id of map.getLayersOrder()) {
+      const layer = map.getLayer(id) as
+        | { id: string; type: string; sourceLayer?: unknown; "source-layer"?: unknown }
+        | undefined;
+      if (!layer) continue;
+      if (position === "before-water") {
+        const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+        if (layer.type === "fill" && sourceLayer === "water") return layer.id;
+        if (firstLineId === undefined && layer.type === "line") firstLineId = layer.id;
+      } else if (position === "before-lines") {
+        if (layer.type === "line") return layer.id;
+      } else if (layer.type === "symbol") {
+        return layer.id;
+      }
+    }
+    return position === "before-water" ? firstLineId : undefined;
+  }
+
+  const layers = map.getStyle()?.layers ?? [];
+  return position === "before-water"
+    ? (layers.find(
+        (layer) =>
+          layer.type === "fill" && "source-layer" in layer && layer["source-layer"] === "water",
+      )?.id ?? layers.find((layer) => layer.type === "line")?.id)
+    : position === "before-lines"
+      ? layers.find((layer) => layer.type === "line")?.id
+      : layers.find((layer) => layer.type === "symbol")?.id;
+}
+
 /**
  * Insert an extension of the base style among its own layers. Relief belongs
  * below water, contour strokes below roads, and contour text below the base
  * labels; these are not application overlays and must not enter overlay slots.
  */
 export function addLayerWithinBasemap(
-  map: Pick<maplibregl.Map, "getStyle" | "addLayer">,
+  map: Pick<maplibregl.Map, "getStyle" | "addLayer"> &
+    Partial<Pick<maplibregl.Map, "getLayersOrder" | "getLayer">>,
   spec: maplibregl.AddLayerObject,
   position: "before-water" | "before-lines" | "before-labels",
 ): void {
-  const layers = map.getStyle().layers ?? [];
-  const anchor =
-    position === "before-water"
-      ? (layers.find(
-          (layer) =>
-            layer.type === "fill" && "source-layer" in layer && layer["source-layer"] === "water",
-        )?.id ?? layers.find((layer) => layer.type === "line")?.id)
-      : position === "before-lines"
-        ? layers.find((layer) => layer.type === "line")?.id
-        : layers.find((layer) => layer.type === "symbol")?.id;
-  map.addLayer(spec, anchor);
+  map.addLayer(spec, basemapAnchorId(map, position));
 }
 
 /**

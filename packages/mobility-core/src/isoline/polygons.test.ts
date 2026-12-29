@@ -165,4 +165,114 @@ describe("contour nesting", () => {
       expect(pointInRingLngLat(xy(vertex), outerRing)).toBe(true);
     }
   });
+
+  it("matches recursive Douglas-Peucker and brute-force self-intersection checks on large rings", () => {
+    const orient = (p: [number, number], q: [number, number], r: [number, number]) =>
+      Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    const naiveSelfIntersects = (ring: readonly [number, number][]): boolean => {
+      for (let i = 0; i < ring.length - 1; i += 1) {
+        for (let j = i + 2; j < ring.length - 1; j += 1) {
+          if (i === 0 && j === ring.length - 2) continue;
+          const a = ring[i];
+          const b = ring[i + 1];
+          const c = ring[j];
+          const d = ring[j + 1];
+          if (
+            a &&
+            b &&
+            c &&
+            d &&
+            orient(a, b, c) !== orient(a, b, d) &&
+            orient(c, d, a) !== orient(c, d, b)
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const naiveDp = (
+      points: readonly [number, number][],
+      tolerance: number,
+    ): [number, number][] => {
+      const start = points[0];
+      const end = points.at(-1);
+      if (points.length < 3 || !start || !end) return [...points];
+      let maxDistance = -1;
+      let index = 0;
+      const dx = end[0] - start[0];
+      const dy = end[1] - start[1];
+      const span = Math.hypot(dx, dy);
+      for (let i = 1; i < points.length - 1; i += 1) {
+        const point = points[i];
+        if (!point) continue;
+        const distance =
+          span === 0
+            ? Math.hypot(point[0] - start[0], point[1] - start[1])
+            : Math.abs(dy * point[0] - dx * point[1] + end[0] * start[1] - end[1] * start[0]) /
+              span;
+        if (distance > maxDistance) {
+          maxDistance = distance;
+          index = i;
+        }
+      }
+      if (maxDistance <= tolerance) return [start, end];
+      return [
+        ...naiveDp(points.slice(0, index + 1), tolerance).slice(0, -1),
+        ...naiveDp(points.slice(index), tolerance),
+      ];
+    };
+    const naiveSimplify = (ring: readonly [number, number][], tolerance: number) => {
+      if (ring.length <= 4) return [...ring];
+      const simplified = naiveDp(ring, tolerance);
+      if (simplified.length < 4) return [...ring];
+      const first = simplified[0];
+      const last = simplified.at(-1);
+      if (!first || !last) return [...ring];
+      if (first[0] !== last[0] || first[1] !== last[1]) simplified.push([first[0], first[1]]);
+      if (simplified.length < 4) return [...ring];
+      if (naiveSelfIntersects(simplified)) return [...ring];
+      return simplified;
+    };
+
+    // Exercise >32 segments (sweep-line path) for both clean rings and self-crossing rings.
+    for (const count of [24, 64, 240]) {
+      const clean: [number, number][] = [];
+      const crossing: [number, number][] = [];
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2;
+        const r = 2_000 + Math.sin(angle * 7) * 180;
+        clean.push([Math.cos(angle) * r, Math.sin(angle) * r]);
+        const rCross = i === Math.floor(count / 2) ? -1_500 : r;
+        crossing.push([Math.cos(angle) * rCross, Math.sin(angle) * rCross]);
+      }
+      const firstClean = clean[0];
+      const firstCrossing = crossing[0];
+      if (firstClean) clean.push([firstClean[0], firstClean[1]]);
+      if (firstCrossing) crossing.push([firstCrossing[0], firstCrossing[1]]);
+
+      for (const tolerance of [2, 15, 80]) {
+        expect(simplifyRing(clean, tolerance)).toEqual(naiveSimplify(clean, tolerance));
+        expect(simplifyRing(crossing, tolerance)).toEqual(naiveSimplify(crossing, tolerance));
+      }
+    }
+  });
+
+  it("classifies nested exteriors, holes, and islands inside holes with bbox pre-filtering", () => {
+    const outer = square(0, 0, 10_000);
+    const hole = square(0, 0, 5_000);
+    const island = square(0, 0, 1_500);
+    const sibling = square(40_000, 0, 2_000);
+    const geometry = ringsToGeometry([island, sibling, outer, hole], LATTICE);
+    expect(geometry?.type).toBe("MultiPolygon");
+    const polygons = (geometry as GeoJSON.MultiPolygon).coordinates;
+    expect(polygons).toHaveLength(3);
+    // Largest polygon has outer CCW ring and CW hole.
+    expect(polygons[0]).toHaveLength(2);
+    expect(signedArea(polygons[0]?.[0])).toBeGreaterThan(0);
+    expect(signedArea(polygons[0]?.[1])).toBeLessThan(0);
+    // Sibling and nested island are separate CCW exteriors.
+    expect(signedArea(polygons[1]?.[0])).toBeGreaterThan(0);
+    expect(signedArea(polygons[2]?.[0])).toBeGreaterThan(0);
+  });
 });

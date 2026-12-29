@@ -216,4 +216,80 @@ describe("laneHighlight", () => {
       reason: "class-excluded",
     });
   });
+
+  it("matches crossing road cut-back accurately near the 2 m junction boundary", () => {
+    const inside = laneHighlight(
+      input({
+        tiles: berlin.tiles(
+          berlin.road(
+            WAY,
+            {
+              class: "primary",
+              lanes: 4,
+              lanes_fw: 2,
+              lanes_bw: 2,
+              turn_fw: "left|through;right",
+            },
+            [-180, 0],
+            [0, 0],
+          ),
+          berlin.road(901, { class: "primary" }, [1.95, -80], [1.95, 0], [1.95, 80]),
+        ),
+      }),
+    );
+    const outside = laneHighlight(
+      input({
+        tiles: berlin.tiles(
+          berlin.road(
+            WAY,
+            {
+              class: "primary",
+              lanes: 4,
+              lanes_fw: 2,
+              lanes_bw: 2,
+              turn_fw: "left|through;right",
+            },
+            [-180, 0],
+            [0, 0],
+          ),
+          berlin.road(902, { class: "primary" }, [2.05, -80], [2.05, 0], [2.05, 80]),
+        ),
+      }),
+    );
+    expect("endBeforeManeuver" in inside && inside.endBeforeManeuver).toBeCloseTo(4.25, 1);
+    expect("endBeforeManeuver" in outside && outside.endBeforeManeuver).toBe(0);
+  });
+
+  it("preserves junction detection at polar and antimeridian fallback coordinates", () => {
+    for (const [lng, lat] of [
+      [15.0, 85.04],
+      [179.95, 10.0],
+    ] as const) {
+      const edge = scene(lng, lat);
+      const answer = laneHighlight({
+        tiles: edge.tiles(
+          edge.road(
+            WAY,
+            {
+              class: "primary",
+              lanes: 4,
+              lanes_fw: 2,
+              lanes_bw: 2,
+              turn_fw: "left|through;right",
+            },
+            [-180, 0],
+            [0, 0],
+          ),
+          edge.road(900, { class: "primary" }, [0, -100], [0, 0], [0, 100]),
+        ),
+        wayId: WAY,
+        approach: edge.approach,
+        engineLanes: engine(["left"], ["through", "right"]),
+        recommended: [1],
+        classes: ["urban"],
+      });
+      expect(answer.polygons).toHaveLength(1);
+      expect("endBeforeManeuver" in answer && answer.endBeforeManeuver).toBeCloseTo(4.25, 1);
+    }
+  });
 });

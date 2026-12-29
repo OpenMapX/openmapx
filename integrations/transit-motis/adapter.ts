@@ -196,26 +196,66 @@ type RouteMapResponse = {
   zoomFiltered: boolean;
 };
 
+type DecodedPolylineCache = Array<[number, number][] | null | undefined>;
+
 function coordinatesEqual(a: [number, number], b: [number, number]): boolean {
   return a[0] === b[0] && a[1] === b[1];
 }
 
-function orderedRouteLines(route: RouteInfo, polylines: RoutePolyline[]): [number, number][][] {
+function decodeRoutePolyline(
+  polylines: RoutePolyline[],
+  polylineIndex: number,
+  cache?: DecodedPolylineCache,
+): [number, number][] | null {
+  if (cache && polylineIndex >= 0 && polylineIndex < cache.length) {
+    const cached = cache[polylineIndex];
+    if (cached !== undefined) return cached;
+  }
+  const polyline = polylines[polylineIndex];
+  const points = polyline?.polyline?.points;
+  let decoded: [number, number][] | null = null;
+  if (points) {
+    const coords = decodePolyline(points, polyline.polyline.precision ?? 6);
+    if (coords.length >= 2) decoded = coords;
+  }
+  if (cache && polylineIndex >= 0 && polylineIndex < cache.length) {
+    cache[polylineIndex] = decoded;
+  }
+  return decoded;
+}
+
+function orderedRouteLines(
+  route: RouteInfo,
+  polylines: RoutePolyline[],
+  decodedPolylines?: DecodedPolylineCache,
+): [number, number][][] {
   const lines: [number, number][][] = [];
   for (const segment of route.segments) {
-    const polyline = polylines[segment.polyline];
-    if (!polyline?.polyline?.points) continue;
-    const decoded = decodePolyline(polyline.polyline.points, polyline.polyline.precision ?? 6);
+    const decoded = decodeRoutePolyline(polylines, segment.polyline, decodedPolylines);
+    if (!decoded) continue;
     const first = decoded[0];
-    const last = decoded.at(-1);
-    if (decoded.length < 2 || !first || !last) continue;
-    const previous = lines.at(-1);
-    const previousEnd = previous?.at(-1);
+    const last = decoded[decoded.length - 1];
+    if (!first || !last) continue;
+    const previous = lines[lines.length - 1];
+    const previousEnd = previous ? previous[previous.length - 1] : undefined;
     if (previous && previousEnd && coordinatesEqual(previousEnd, first)) {
-      previous.push(...decoded.slice(1));
+      for (let i = 1; i < decoded.length; i++) {
+        const coord = decoded[i];
+        if (coord) previous.push(decodedPolylines ? [coord[0], coord[1]] : coord);
+      }
     } else if (previous && previousEnd && coordinatesEqual(previousEnd, last)) {
       // Shared polylines may be stored in the opposite traversal direction.
-      previous.push(...decoded.slice(0, -1).reverse());
+      for (let i = decoded.length - 2; i >= 0; i--) {
+        const coord = decoded[i];
+        if (coord) previous.push(decodedPolylines ? [coord[0], coord[1]] : coord);
+      }
+    } else if (decodedPolylines) {
+      const copied = new Array<[number, number]>(decoded.length);
+      for (let i = 0; i < decoded.length; i++) {
+        const coord = decoded[i];
+        if (coord) copied[i] = [coord[0], coord[1]];
+      }
+      lines.push(copied);
     } else {
       lines.push(decoded);
     }
@@ -223,17 +263,20 @@ function orderedRouteLines(route: RouteInfo, polylines: RoutePolyline[]): [numbe
   return lines;
 }
 
-export function mapMotisRoute(
+function mapMotisRouteInternal(
   response: RouteMapResponse,
   responseRouteIndex: number,
   activeEpoch: string,
-  includeGeometry = true,
+  includeGeometry: boolean,
+  decodedPolylines?: DecodedPolylineCache,
 ): TransitRoute | null {
   const route = response.routes[responseRouteIndex];
   if (!route) return null;
   const sourceRouteIds = route.transitRoutes.map((candidate) => candidate.id);
   const info = route.transitRoutes[0];
-  const lines = includeGeometry ? orderedRouteLines(route, response.polylines) : [];
+  const lines = includeGeometry
+    ? orderedRouteLines(route, response.polylines, decodedPolylines)
+    : [];
   return {
     id: encodeMotisRoutePatternId(activeEpoch, route.routeIdx, sourceRouteIds),
     shortName: info?.shortName ?? "",
@@ -249,6 +292,15 @@ export function mapMotisRoute(
           ? { type: "MultiLineString", coordinates: lines }
           : undefined,
   };
+}
+
+export function mapMotisRoute(
+  response: RouteMapResponse,
+  responseRouteIndex: number,
+  activeEpoch: string,
+  includeGeometry = true,
+): TransitRoute | null {
+  return mapMotisRouteInternal(response, responseRouteIndex, activeEpoch, includeGeometry);
 }
 
 export async function getRoutesInBbox(
@@ -269,17 +321,20 @@ export async function getRoutesInBbox(
   });
   if (!Array.isArray(data?.routes)) throw new Error("MOTIS routes unavailable");
 
-  return data.routes
-    .map((_, routeIndex) => {
-      // One oversized or malformed pattern must not blank the whole overlay.
-      try {
-        return mapMotisRoute(data, routeIndex, activeEpoch);
-      } catch (error) {
-        coreLog.error("MOTIS bbox route mapping failed", { routeIndex, error });
-        return null;
-      }
-    })
-    .filter((route): route is TransitRoute => route !== null);
+  const decodedPolylines: DecodedPolylineCache = new Array(
+    Array.isArray(data.polylines) ? data.polylines.length : 0,
+  );
+  const routes: TransitRoute[] = [];
+  for (let routeIndex = 0; routeIndex < data.routes.length; routeIndex++) {
+    // One oversized or malformed pattern must not blank the whole overlay.
+    try {
+      const mapped = mapMotisRouteInternal(data, routeIndex, activeEpoch, true, decodedPolylines);
+      if (mapped !== null) routes.push(mapped);
+    } catch (error) {
+      coreLog.error("MOTIS bbox route mapping failed", { routeIndex, error });
+    }
+  }
+  return routes;
 }
 
 /** Fetch a single stop by ID (using stoptimes with n=0). */

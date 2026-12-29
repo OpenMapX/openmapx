@@ -1,6 +1,7 @@
+import type * as maplibregl from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeMap } from "@/test";
-import { createGeoJsonSourceDataBridge } from "./layerStyleUtils";
+import { createGeoJsonSourceDataBridge, findVectorLineReference } from "./layerStyleUtils";
 
 const EMPTY_FC = { type: "FeatureCollection" as const, features: [] };
 
@@ -154,5 +155,71 @@ describe("createGeoJsonSourceDataBridge", () => {
       missingSourceIds: ["missing"],
     });
     expect(fake.state.sources.get("vector")?.data).toBeUndefined();
+  });
+});
+
+describe("findVectorLineReference", () => {
+  it("resolves line references from live StyleLayer camelCase sourceLayer without calling getStyle", () => {
+    const getStyle = vi.fn();
+    const layers = new Map<string, Record<string, unknown>>([
+      ["water", { id: "water", type: "fill", source: "openmaptiles", sourceLayer: "water" }],
+      [
+        "rail-line",
+        { id: "rail-line", type: "line", source: "openmaptiles", sourceLayer: "transportation" },
+      ],
+    ]);
+    const liveMap = {
+      getLayersOrder: () => [...layers.keys()],
+      getLayer: (id: string) => layers.get(id),
+      getStyle,
+    } as unknown as maplibregl.Map;
+
+    expect(findVectorLineReference(liveMap, [/transportation/])).toEqual({
+      source: "openmaptiles",
+      sourceLayer: "transportation",
+    });
+    expect(findVectorLineReference(liveMap, [/^rail-/])).toEqual({
+      source: "openmaptiles",
+      sourceLayer: "transportation",
+    });
+    expect(findVectorLineReference(liveMap, [/ferry/])).toBeNull();
+    expect(getStyle).not.toHaveBeenCalled();
+  });
+
+  it("supports fakeMap without calling getStyle and falls back for getStyle-only mocks", () => {
+    const fake = createFakeMap({
+      baseLayers: [
+        {
+          id: "transit-rail",
+          type: "line",
+          source: "basemap",
+          "source-layer": "transportation",
+        } as never,
+      ],
+    });
+    const fakeGetStyle = vi.spyOn(fake.map, "getStyle");
+    expect(findVectorLineReference(fake.map, [/rail/])).toEqual({
+      source: "basemap",
+      sourceLayer: "transportation",
+    });
+    expect(fakeGetStyle).not.toHaveBeenCalled();
+
+    const stubMap = {
+      getStyle: () => ({
+        layers: [
+          {
+            id: "transit-rail",
+            type: "line",
+            source: "basemap",
+            "source-layer": "transportation",
+          },
+        ],
+      }),
+    } as unknown as maplibregl.Map;
+    expect(findVectorLineReference(stubMap, [/transportation/])).toEqual({
+      source: "basemap",
+      sourceLayer: "transportation",
+    });
+    expect(findVectorLineReference({ getStyle: () => undefined } as never, [/rail/])).toBeNull();
   });
 });

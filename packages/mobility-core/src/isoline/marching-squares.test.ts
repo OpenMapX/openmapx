@@ -152,4 +152,51 @@ describe("traceContourRings", () => {
   it("rejects a field whose length does not match the lattice", () => {
     expect(() => traceContourRings([1, 2, 3], LATTICE, 600)).toThrow(/lattice/i);
   });
+
+  it("joins a reachable saddle when the corner mean is within the threshold", () => {
+    const rings = traceContourRings(
+      field((column, row) => {
+        if (column === 2 && row === 2) return 100;
+        if (column === 3 && row === 3) return 100;
+        if (column === 3 && row === 2) return 700;
+        if (column === 2 && row === 3) return 700;
+        return 900;
+      }),
+      LATTICE,
+      600,
+    );
+    // Mean is (100 + 100 + 700 + 700) / 4 = 400 <= 600, so the saddle joins into one ring.
+    expect(rings).toHaveLength(1);
+    expectClosed(onlyRing(rings));
+  });
+
+  it("traces closed rings across complex multi-modal fields with barriers and holes", () => {
+    const largeLattice = planIsochroneLattice({
+      bbox: [13.25, 52.42, 13.55, 52.58],
+      maxSamples: 3600,
+      minSpacingMetres: 10,
+    });
+    const values: (number | null)[] = [];
+    const cx = (largeLattice.nx - 1) / 2;
+    const cy = (largeLattice.ny - 1) / 2;
+    for (let row = 0; row < largeLattice.ny; row += 1) {
+      for (let col = 0; col < largeLattice.nx; col += 1) {
+        if (col === Math.floor(largeLattice.nx * 0.6) && row > 5 && row < largeLattice.ny - 5) {
+          values.push(null);
+          continue;
+        }
+        const radialVal = Math.hypot(col - cx, row - cy) * 35;
+        const ripple = Math.sin(col * 0.35) * Math.cos(row * 0.3) * 140;
+        const hole = Math.hypot(col - cx * 0.6, row - cy * 0.6) < 4 ? 1200 : 0;
+        values.push(Math.max(0, radialVal + ripple + hole));
+      }
+    }
+    for (const threshold of [250, 500, 800]) {
+      const rings = traceContourRings(values, largeLattice, threshold);
+      expect(rings.length).toBeGreaterThan(0);
+      for (const ring of rings) {
+        expectClosed(ring);
+      }
+    }
+  });
 });

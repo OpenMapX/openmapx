@@ -1,12 +1,231 @@
 import {
-  captureFieldContributors,
+  contributorKey,
   contributorsForField,
   contributorsForFields,
+  type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { BrandKind, BrandSummary } from "../types/brand";
 import type { DataSourceBranding } from "../types/dataSource";
 import type { OverpassFilter } from "./overpassFilter";
+
+type Receipt = NonNullable<BrandSummary["contributors"]>[number];
+
+interface CachedCatalogueBranding {
+  noLogoEntries: readonly (readonly [string, readonly Receipt[]])[];
+  noLogoContributors: readonly Receipt[];
+  withLogoEntries: readonly (readonly [string, readonly Receipt[]])[];
+  withLogoContributors: readonly Receipt[];
+}
+
+const frozenCatalogueCache = new WeakMap<FieldContributors, CachedCatalogueBranding>();
+
+function isDeeplyFrozen(value: unknown, ancestors = new Set<object>()): boolean {
+  if (typeof value === "function") return false;
+  if (typeof value !== "object" || value === null) return true;
+  if (!Object.isFrozen(value) || ancestors.has(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (
+    Array.isArray(value)
+      ? prototype !== Array.prototype
+      : prototype !== Object.prototype && prototype !== null
+  )
+    return false;
+  ancestors.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !("value" in descriptor) || !isDeeplyFrozen(descriptor.value, ancestors))
+      return false;
+  }
+  ancestors.delete(value);
+  return true;
+}
+
+function setField(target: Record<string, Receipt[]>, key: string, value: Receipt[]): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
+function anyDottedKey(keys: readonly string[]): boolean {
+  for (const key of keys) {
+    if (key.includes(".")) return true;
+  }
+  return false;
+}
+
+/**
+ * Union receipt groups already validated and deduplicated by `snapshotContributors`,
+ * preserving first-seen receipt order without re-validating every group copy.
+ */
+function unionValidatedGroups(groups: readonly (readonly Receipt[])[]): Receipt[] {
+  let first: readonly Receipt[] | undefined;
+  let hasDistinctSecond = false;
+  for (const group of groups) {
+    if (group.length === 0) continue;
+    if (first === undefined) {
+      first = group;
+    } else if (group !== first) {
+      hasDistinctSecond = true;
+      break;
+    }
+  }
+  if (first === undefined) return [];
+  if (!hasDistinctSecond) return first.slice();
+
+  const result: Receipt[] = first.slice();
+  let keys: string[] | undefined;
+  let seen: Set<string> | undefined;
+
+  for (const group of groups) {
+    if (group.length === 0 || group === first) continue;
+    for (const receipt of group) {
+      if (seen !== undefined) {
+        const key = contributorKey(receipt);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(receipt);
+        continue;
+      }
+      let duplicate = false;
+      for (const existing of result) {
+        if (existing === receipt) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (duplicate) continue;
+      if (keys === undefined) {
+        keys = new Array<string>(result.length);
+        for (let i = 0; i < result.length; i++) {
+          const existing = result[i];
+          if (existing !== undefined) keys[i] = contributorKey(existing);
+        }
+      }
+      const key = contributorKey(receipt);
+      if (keys.includes(key)) continue;
+      result.push(receipt);
+      keys.push(key);
+      if (result.length > 8) {
+        seen = new Set(keys);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Copy direct and nested receipts from the same captured field map, even
+ * when the original record exposes it through a getter.
+ * Returns true if any existing own key on `target` was overwritten.
+ */
+function copyCapturedFieldTree(
+  target: Record<string, Receipt[]>,
+  groups: Receipt[][],
+  fc: FieldContributors,
+  fcKeys: readonly string[],
+  hasDottedKeys: boolean,
+  field: string,
+  targetField: string,
+): boolean {
+  let overwrote = Object.hasOwn(target, targetField);
+  const direct = contributorsForField({ fieldContributors: fc }, field);
+  setField(target, targetField, direct);
+  if (direct.length > 0) groups.push(direct);
+
+  if (hasDottedKeys) {
+    const fieldLen = field.length;
+    for (const key of fcKeys) {
+      if (key.length > fieldLen && key.charCodeAt(fieldLen) === 46 && key.startsWith(field)) {
+        const destKey = targetField + key.slice(fieldLen);
+        if (Object.hasOwn(target, destKey)) overwrote = true;
+        const child = snapshotContributors(fc[key] ?? []);
+        setField(target, destKey, child);
+        if (child.length > 0) groups.push(child);
+      }
+    }
+  }
+  return overwrote;
+}
+
+function getCachedCatalogueBranding(fc: FieldContributors): CachedCatalogueBranding | undefined {
+  const existing = frozenCatalogueCache.get(fc);
+  if (existing !== undefined) return existing;
+  if (!isDeeplyFrozen(fc)) return undefined;
+
+  const fcKeys = Object.keys(fc);
+  const hasDotted = anyDottedKey(fcKeys);
+
+  const noLogoMap: Record<string, Receipt[]> = {};
+  const noLogoGroups: Receipt[][] = [];
+  const noLogoOverwrote = copyCapturedFieldTree(
+    noLogoMap,
+    noLogoGroups,
+    fc,
+    fcKeys,
+    hasDotted,
+    "name",
+    "name",
+  );
+  const noLogoEntries = Object.entries(noLogoMap);
+  const noLogoContributors = noLogoOverwrote
+    ? unionValidatedGroups(Object.values(noLogoMap))
+    : unionValidatedGroups(noLogoGroups);
+
+  const withLogoMap: Record<string, Receipt[]> = {};
+  const withLogoGroups: Receipt[][] = [];
+  let withLogoOverwrote = false;
+  for (const [k, v] of noLogoEntries) {
+    setField(withLogoMap, k, v);
+    if (v.length > 0) withLogoGroups.push(v);
+  }
+  if (
+    copyCapturedFieldTree(
+      withLogoMap,
+      withLogoGroups,
+      fc,
+      fcKeys,
+      hasDotted,
+      "qid",
+      "catalogueLogo.qid",
+    )
+  ) {
+    withLogoOverwrote = true;
+  }
+  if (
+    copyCapturedFieldTree(
+      withLogoMap,
+      withLogoGroups,
+      fc,
+      fcKeys,
+      hasDotted,
+      "logoFile",
+      "catalogueLogo.file",
+    )
+  ) {
+    withLogoOverwrote = true;
+  }
+  const withLogoEntries = Object.entries(withLogoMap);
+  const withLogoContributors = withLogoOverwrote
+    ? unionValidatedGroups(Object.values(withLogoMap))
+    : unionValidatedGroups(withLogoGroups);
+
+  const cached: CachedCatalogueBranding = {
+    noLogoEntries,
+    noLogoContributors,
+    withLogoEntries,
+    withLogoContributors,
+  };
+  frozenCatalogueCache.set(fc, cached);
+  return cached;
+}
 
 /** Every OSM key that can carry a brand identity, in precedence order. */
 export const BRAND_QID_KEYS = ["brand:wikidata", "network:wikidata", "operator:wikidata"] as const;
@@ -88,28 +307,201 @@ export function gapFillBranding(
   if (existing?.logoUrl || existing?.imageUrl || existing?.catalogueLogo) return existing;
   const catalogued = resolveBrand(osmTags);
   if (!catalogued) return existing;
-  const fieldContributors = {
-    ...Object.fromEntries(
-      Object.keys(existing ?? {})
-        .filter((field) => !["contributors", "fieldContributors"].includes(field))
-        .flatMap((field) => Object.entries(captureFieldContributors(existing ?? {}, field))),
-    ),
-    ...(existing?.name === undefined ? captureFieldContributors(catalogued, "name") : {}),
-    ...(catalogued.logoFile
-      ? {
-          ...captureFieldContributors(catalogued, "qid", "catalogueLogo.qid"),
-          ...captureFieldContributors(catalogued, "logoFile", "catalogueLogo.file"),
+
+  const logoFile = catalogued.logoFile;
+  if (existing === undefined) {
+    const fc = catalogued.fieldContributors;
+    if (fc === undefined) {
+      const credits = snapshotContributors(catalogued.contributors ?? []);
+      const fieldContributors: Record<string, Receipt[]> = { name: credits.slice() };
+      if (logoFile) {
+        fieldContributors["catalogueLogo.qid"] = credits.slice();
+        fieldContributors["catalogueLogo.file"] = credits.slice();
+      }
+      return {
+        name: catalogued.name,
+        ...(logoFile ? { catalogueLogo: { qid: catalogued.qid, file: logoFile } } : {}),
+        fieldContributors,
+        contributors: credits.slice(),
+      };
+    }
+
+    const cached = getCachedCatalogueBranding(fc);
+    if (cached !== undefined) {
+      const entries = logoFile ? cached.withLogoEntries : cached.noLogoEntries;
+      const contributors = logoFile ? cached.withLogoContributors : cached.noLogoContributors;
+      const fieldContributors: Record<string, Receipt[]> = {};
+      for (const [key, receipts] of entries) {
+        setField(fieldContributors, key, receipts.slice());
+      }
+      return {
+        name: catalogued.name,
+        ...(logoFile ? { catalogueLogo: { qid: catalogued.qid, file: logoFile } } : {}),
+        fieldContributors,
+        contributors: contributors.slice(),
+      };
+    }
+
+    const fcKeys = Object.keys(fc);
+    const hasDotted = anyDottedKey(fcKeys);
+    const fieldContributors: Record<string, Receipt[]> = {};
+    const groups: Receipt[][] = [];
+    let overwrote = copyCapturedFieldTree(
+      fieldContributors,
+      groups,
+      fc,
+      fcKeys,
+      hasDotted,
+      "name",
+      "name",
+    );
+    if (logoFile) {
+      if (
+        copyCapturedFieldTree(
+          fieldContributors,
+          groups,
+          fc,
+          fcKeys,
+          hasDotted,
+          "qid",
+          "catalogueLogo.qid",
+        )
+      ) {
+        overwrote = true;
+      }
+      if (
+        copyCapturedFieldTree(
+          fieldContributors,
+          groups,
+          fc,
+          fcKeys,
+          hasDotted,
+          "logoFile",
+          "catalogueLogo.file",
+        )
+      ) {
+        overwrote = true;
+      }
+    }
+    return {
+      name: catalogued.name,
+      ...(logoFile ? { catalogueLogo: { qid: catalogued.qid, file: logoFile } } : {}),
+      fieldContributors,
+      contributors: overwrote
+        ? unionValidatedGroups(Object.values(fieldContributors))
+        : unionValidatedGroups(groups),
+    };
+  }
+
+  const fieldContributors: Record<string, Receipt[]> = {};
+  const groups: Receipt[][] = [];
+  let overwrote = false;
+
+  const existingKeys = Object.keys(existing);
+  const existingFc = existing.fieldContributors;
+  if (existingFc === undefined) {
+    const existingCredits = snapshotContributors(existing.contributors ?? []);
+    let addedExisting = false;
+    for (const field of existingKeys) {
+      if (field === "contributors" || field === "fieldContributors") continue;
+      setField(fieldContributors, field, existingCredits.slice());
+      addedExisting = true;
+    }
+    if (addedExisting && existingCredits.length > 0) groups.push(existingCredits);
+  } else {
+    const existingFcKeys = Object.keys(existingFc);
+    const existingHasDotted = anyDottedKey(existingFcKeys);
+    for (const field of existingKeys) {
+      if (field === "contributors" || field === "fieldContributors") continue;
+      if (
+        copyCapturedFieldTree(
+          fieldContributors,
+          groups,
+          existingFc,
+          existingFcKeys,
+          existingHasDotted,
+          field,
+          field,
+        )
+      ) {
+        overwrote = true;
+      }
+    }
+  }
+
+  const needName = existing.name === undefined;
+  if (needName || logoFile) {
+    const catFc = catalogued.fieldContributors;
+    if (catFc === undefined) {
+      const catCredits = snapshotContributors(catalogued.contributors ?? []);
+      if (needName) {
+        if (Object.hasOwn(fieldContributors, "name")) overwrote = true;
+        fieldContributors.name = catCredits.slice();
+      }
+      if (logoFile) {
+        if (Object.hasOwn(fieldContributors, "catalogueLogo.qid")) overwrote = true;
+        fieldContributors["catalogueLogo.qid"] = catCredits.slice();
+        if (Object.hasOwn(fieldContributors, "catalogueLogo.file")) overwrote = true;
+        fieldContributors["catalogueLogo.file"] = catCredits.slice();
+      }
+      if (catCredits.length > 0) groups.push(catCredits);
+    } else {
+      const catFcKeys = Object.keys(catFc);
+      const catHasDotted = anyDottedKey(catFcKeys);
+      if (needName) {
+        if (
+          copyCapturedFieldTree(
+            fieldContributors,
+            groups,
+            catFc,
+            catFcKeys,
+            catHasDotted,
+            "name",
+            "name",
+          )
+        ) {
+          overwrote = true;
         }
-      : {}),
-  };
+      }
+      if (logoFile) {
+        if (
+          copyCapturedFieldTree(
+            fieldContributors,
+            groups,
+            catFc,
+            catFcKeys,
+            catHasDotted,
+            "qid",
+            "catalogueLogo.qid",
+          )
+        ) {
+          overwrote = true;
+        }
+        if (
+          copyCapturedFieldTree(
+            fieldContributors,
+            groups,
+            catFc,
+            catFcKeys,
+            catHasDotted,
+            "logoFile",
+            "catalogueLogo.file",
+          )
+        ) {
+          overwrote = true;
+        }
+      }
+    }
+  }
+
   return {
     ...existing,
-    name: existing?.name ?? catalogued.name,
-    ...(catalogued.logoFile
-      ? { catalogueLogo: { qid: catalogued.qid, file: catalogued.logoFile } }
-      : {}),
+    name: existing.name ?? catalogued.name,
+    ...(logoFile ? { catalogueLogo: { qid: catalogued.qid, file: logoFile } } : {}),
     fieldContributors,
-    contributors: contributorsForFields(fieldContributors, Object.keys(fieldContributors)),
+    contributors: overwrote
+      ? unionValidatedGroups(Object.values(fieldContributors))
+      : unionValidatedGroups(groups),
   };
 }
 
@@ -121,28 +513,92 @@ export function withBrandingContributors<
     branding?: DataSourceBranding;
   },
 >(record: T): T {
-  if (!record.branding?.contributors && !record.branding?.fieldContributors) return record;
-  const fieldContributors = {
-    ...Object.fromEntries(
-      Object.keys(record)
-        .filter((field) => !["contributors", "fieldContributors", "branding"].includes(field))
-        .flatMap((field) => Object.entries(captureFieldContributors(record, field))),
-    ),
-    branding: snapshotContributors(record.branding.contributors ?? []),
-    ...Object.fromEntries(
-      Object.keys(record.branding)
-        .filter((field) => !["contributors", "fieldContributors"].includes(field))
-        .flatMap((field) =>
-          Object.entries(
-            captureFieldContributors(record.branding ?? {}, field, `branding.${field}`),
-          ),
-        ),
-    ),
-  };
+  const branding = record.branding;
+  if (!branding?.contributors && !branding?.fieldContributors) return record;
+
+  const fieldContributors: Record<string, Receipt[]> = {};
+  const groups: Receipt[][] = [];
+  let overwrote = false;
+
+  const recordFc = record.fieldContributors;
+  if (recordFc === undefined) {
+    const baseCredits = snapshotContributors(record.contributors ?? []);
+    let addedBase = false;
+    for (const field in record) {
+      if (!Object.hasOwn(record, field)) continue;
+      if (field === "contributors" || field === "fieldContributors" || field === "branding") {
+        continue;
+      }
+      setField(fieldContributors, field, baseCredits.slice());
+      addedBase = true;
+    }
+    if (addedBase && baseCredits.length > 0) groups.push(baseCredits);
+  } else {
+    const recordFcKeys = Object.keys(recordFc);
+    const recordHasDotted = anyDottedKey(recordFcKeys);
+    for (const field in record) {
+      if (!Object.hasOwn(record, field)) continue;
+      if (field === "contributors" || field === "fieldContributors" || field === "branding") {
+        continue;
+      }
+      if (
+        copyCapturedFieldTree(
+          fieldContributors,
+          groups,
+          recordFc,
+          recordFcKeys,
+          recordHasDotted,
+          field,
+          field,
+        )
+      ) {
+        overwrote = true;
+      }
+    }
+  }
+
+  const brandingCredits = snapshotContributors(branding.contributors ?? []);
+  if (Object.hasOwn(fieldContributors, "branding")) overwrote = true;
+  fieldContributors.branding = brandingCredits.slice();
+  if (brandingCredits.length > 0) groups.push(brandingCredits);
+
+  const brandingFc = branding.fieldContributors;
+  if (brandingFc === undefined) {
+    for (const field in branding) {
+      if (!Object.hasOwn(branding, field)) continue;
+      if (field === "contributors" || field === "fieldContributors") continue;
+      const destKey = `branding.${field}`;
+      if (Object.hasOwn(fieldContributors, destKey)) overwrote = true;
+      setField(fieldContributors, destKey, brandingCredits.slice());
+    }
+  } else {
+    const brandingFcKeys = Object.keys(brandingFc);
+    const brandingHasDotted = anyDottedKey(brandingFcKeys);
+    for (const field in branding) {
+      if (!Object.hasOwn(branding, field)) continue;
+      if (field === "contributors" || field === "fieldContributors") continue;
+      if (
+        copyCapturedFieldTree(
+          fieldContributors,
+          groups,
+          brandingFc,
+          brandingFcKeys,
+          brandingHasDotted,
+          field,
+          `branding.${field}`,
+        )
+      ) {
+        overwrote = true;
+      }
+    }
+  }
+
   return {
     ...record,
     fieldContributors,
-    contributors: contributorsForFields(fieldContributors, Object.keys(fieldContributors)),
+    contributors: overwrote
+      ? unionValidatedGroups(Object.values(fieldContributors))
+      : unionValidatedGroups(groups),
   };
 }
 

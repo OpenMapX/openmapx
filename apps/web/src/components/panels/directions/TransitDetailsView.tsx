@@ -93,7 +93,7 @@ export function TransitDetailsView({
     departure: MergedDeparture;
     from: TripLeg["from"];
   } | null>(null);
-  const { setSelectedPlace } = usePlaceStore();
+  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const { selectWithEnrichment } = usePlaceEnrichment();
   const { flyTo } = useMap();
 

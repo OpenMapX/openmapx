@@ -726,3 +726,47 @@ it("captures complete canonical receipts before mapping results and details", ()
   ]);
   expect(detail.contributors).toEqual(result.contributors);
 });
+
+describe("mapParkingSiteToResult keptForGroups and closed-state edge-case parity", () => {
+  it("sums multiple untimed group areas against site capacity and ignores timed or any areas", () => {
+    const combinedRestricted = mapParkingSiteToResult(
+      makeSite({
+        capacity: 5,
+        areas: [
+          area("car", "disabled", { capacity: 2 }),
+          area("car", "ev_charging", { capacity: 2 }),
+          area("car", "women"),
+          area("car", "residents", { capacity: 10, hours: "Mo-Fr 08:00-18:00" }),
+        ],
+      }),
+    );
+    expect(combinedRestricted.access).toBe("restricted");
+
+    const oneShort = mapParkingSiteToResult(
+      makeSite({
+        capacity: 6,
+        areas: [
+          area("car", "disabled", { capacity: 2 }),
+          area("car", "ev_charging", { capacity: 2 }),
+          area("car", "women"),
+          area("car", "any", { capacity: 1 }),
+          area("car", "residents", { capacity: 10, hours: "Mo-Fr 08:00-18:00" }),
+        ],
+      }),
+    );
+    expect(oneShort.access).toBeUndefined();
+
+    const closedStale = mapParkingSiteToResult(
+      makeSite({
+        status: "closed_abnormally",
+        stale: true,
+        capacity: 100,
+        available: 50,
+      }),
+    );
+    expect(closedStale.variant).toBe("closed");
+    expect(closedStale.status).toBe("non-operational");
+    expect(closedStale.summary).toEqual({ $t: "summary.closed" });
+    expect(closedStale.sortValues).toBeUndefined();
+  });
+});

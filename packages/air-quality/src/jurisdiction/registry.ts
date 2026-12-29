@@ -150,6 +150,40 @@ export const JURISDICTION_PROGRAMS: readonly JurisdictionProgramEntry[] = CORE_P
     (left.subdivisionCode ?? "").localeCompare(right.subdivisionCode ?? ""),
 );
 
+// The index and callers share these scalar-only entries.
+for (const entry of JURISDICTION_PROGRAMS) Object.freeze(entry);
+Object.freeze(JURISDICTION_PROGRAMS);
+
+interface CompiledProgramEntry {
+  readonly entry: JurisdictionProgramEntry;
+  readonly effectiveFromMs: number;
+  readonly effectiveUntilMs: number;
+}
+
+const PROGRAMS_BY_COUNTRY: ReadonlyMap<string, readonly CompiledProgramEntry[]> = (() => {
+  const byCountry = new Map<string, CompiledProgramEntry[]>();
+  for (const entry of JURISDICTION_PROGRAMS) {
+    let list = byCountry.get(entry.countryCode);
+    if (list === undefined) {
+      list = [];
+      byCountry.set(entry.countryCode, list);
+    }
+    list.push({
+      entry,
+      effectiveFromMs: Date.parse(entry.effectiveFrom),
+      effectiveUntilMs:
+        entry.effectiveUntil === null ? Number.POSITIVE_INFINITY : Date.parse(entry.effectiveUntil),
+    });
+  }
+  for (const list of byCountry.values()) {
+    list.sort(
+      (left, right) =>
+        Number(right.entry.subdivisionCode !== null) - Number(left.entry.subdivisionCode !== null),
+    );
+  }
+  return byCountry;
+})();
+
 export function resolveProgramEntry(
   countryCode: string,
   subdivisionCode: string | null,
@@ -157,20 +191,19 @@ export function resolveProgramEntry(
 ): JurisdictionProgramEntry | null {
   const instant = Date.parse(at);
   if (!Number.isFinite(instant)) return null;
-  return (
-    JURISDICTION_PROGRAMS.filter(
-      (entry) =>
-        entry.countryCode === countryCode &&
-        (entry.subdivisionCode === null || entry.subdivisionCode === subdivisionCode),
-    )
-      .filter(
-        (entry) =>
-          instant >= Date.parse(entry.effectiveFrom) &&
-          (entry.effectiveUntil === null || instant < Date.parse(entry.effectiveUntil)),
-      )
-      .sort(
-        (left, right) =>
-          Number(right.subdivisionCode !== null) - Number(left.subdivisionCode !== null),
-      )[0] ?? null
-  );
+  const candidates = PROGRAMS_BY_COUNTRY.get(countryCode);
+  if (candidates === undefined) return null;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    if (candidate === undefined) continue;
+    const { entry } = candidate;
+    if (
+      (entry.subdivisionCode === null || entry.subdivisionCode === subdivisionCode) &&
+      instant >= candidate.effectiveFromMs &&
+      instant < candidate.effectiveUntilMs
+    ) {
+      return entry;
+    }
+  }
+  return null;
 }

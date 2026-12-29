@@ -305,6 +305,52 @@ describe("deriveStopAreaFromOsm", () => {
     expect(far).toBeNull();
   });
 
+  it("keeps the first platform in input order when two platforms are equidistant", () => {
+    const area = deriveStopAreaFromOsm(
+      query({ stopId: "mo:us-feed_tie", name: "No Match", mode: "bus" }),
+      response([
+        node(61, 10, 0, { highway: "bus_stop" }),
+        node(62, -10, 0, { highway: "bus_stop" }),
+      ]),
+    );
+    expect(area?.platform).toEqual([
+      { type: "point", coordinates: lngLat(10, 0), bufferMeters: 12 },
+    ]);
+  });
+
+  it("falls back to loose named members only when no stop_area relation matches", () => {
+    const area = deriveStopAreaFromOsm(
+      query({
+        stopId: "mo:be-sncb_midi",
+        name: "Bruxelles-Midi / Brussel-Zuid",
+        mode: "rail",
+        platform: "2",
+      }),
+      response([
+        node(71, 0, 0, {
+          railway: "platform",
+          train: "yes",
+          ref: "2",
+          name: "Brussel-Zuid",
+        }),
+        node(72, 30, 0, {
+          railway: "platform",
+          train: "yes",
+          ref: "3",
+          "name:fr": "Bruxelles-Midi",
+        }),
+        node(73, 120, 0, {
+          highway: "bus_stop",
+          name: "Unrelated Stop",
+        }),
+      ]),
+    );
+    expect(area?.platform).toEqual([
+      { type: "point", coordinates: lngLat(0, 0), bufferMeters: 25 },
+    ]);
+    expect(area?.station).toHaveLength(1);
+  });
+
   it("turns a one-node platform way into a point the package accepts", () => {
     const area = deriveStopAreaFromOsm(
       query({ stopId: "mo:de-DELFI_de:05334:2:1:1", mode: "bus" }),
@@ -365,6 +411,9 @@ describe("stopAreaFromSiblings", () => {
 
   it("has nothing to wrap for a lone stop", () => {
     expect(stopAreaFromSiblings(query({ stopId: "s" }), [{ lat: LAT, lng: LNG }])).toBeNull();
+    expect(
+      stopAreaFromSiblings(query({ stopId: "s", lat: 0, lng: 0 }), [{ lat: -0, lng: -0 }]),
+    ).toBeNull();
   });
 });
 

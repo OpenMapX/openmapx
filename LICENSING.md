@@ -45,6 +45,10 @@ rather than a refactor. See
 [the mobile release runbook](docs/docs/developer/mobile-release.md) for the full
 audit.
 
+## Reusing the extension contracts
+
+You can use the [extension schemas](packages/extension-contracts/schemas), validators and [compatibility tests](packages/extension-contracts/src/platform.test.ts) under [Apache-2.0](packages/extension-contracts/LICENSE) to build independent tools. The [integration SDK](packages/integration-sdk) and [web SDK](packages/web-sdk) also use Apache-2.0. The host application remains AGPL-3.0-or-later. Third-party material retains its own terms.
+
 ## Trademarks
 
 The code licenses above cover the **code**. They do not grant any right to the
@@ -85,4 +89,14 @@ notice text is reproduced on the `/licenses` page.
 
 ## Contributing and relicensing
 
-Under the [individual CLA](CLA.md), you retain ownership. The steward may sublicense and relicense your contributions, including on commercial terms. Recipients rely on the applicable distribution license for copyright permissions. The CLA grants a separate, limited patent license. It does not change rights already granted or cover third-party material. See [how to sign](CONTRIBUTING.md#licensing-and-the-cla).
+You own your contributions. The [individual CLA](CLA.md) lets the steward license them commercially, including through distributors and resellers. If you use the software, your copyright permissions come from the license you received it under. Section 3 describes the separate patent grant.
+
+Suppose you submit a patch to an Apache-2.0 library. The steward uses it in a hosted service without merging your PR. Under [Section 2 of v3](CLA.md#open-source-commitment), the steward must publish the parts of your patch used in that service under Apache-2.0. The steward must keep a free public copy under their control and include enough context to apply the patch to the public revision you started from. A public merge covers only the changes it contains.
+
+The license notices in effect when you submit each part determine its license. Third-party material keeps its own terms even in the same directory. The steward must keep the source available throughout the uses listed in Section 2 and for at least three years after the last non-open-source grant covering it. Section 2 also explains when a failure to publish or restore access requires the steward to suspend licensing, distribution and hosting.
+
+The promise covers your contribution. It doesn’t guarantee that future versions or private features will be open source. Obligations under other licenses still apply. Only a successor who accepts the same duties in writing can take over project licensing or gain independent authority to relicense contributions separately on proprietary terms.
+
+When you sign v3 publicly, the steward’s promises also cover your previously accepted work from that day on. Earlier grants stay in place. The steward follows the same publication, availability and succession rules for earlier contributors who haven’t signed v3, as a matter of project policy.
+
+See [how to sign](CONTRIBUTING.md#licensing-and-the-cla) and [how project decisions are made](CONTRIBUTING.md#project-governance).

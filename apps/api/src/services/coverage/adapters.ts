@@ -11,6 +11,7 @@ import { serviceUrl } from "../service-registry.js";
 const DATA_MANAGER_TIMEOUT_MS = 3_000;
 const DATA_MANAGER_MAX_PAGES = 100;
 const DATA_MANAGER_PAGE_SIZE = 100;
+const DATA_MANAGER_PAGE_CONCURRENCY = 8;
 
 export interface DataManagerEvidenceSnapshot {
   snapshotId: string;
@@ -86,6 +87,28 @@ function combinePages(
   };
 }
 
+function validateContinuationPage(
+  first: DataManagerCoverageEvidencePage,
+  next: DataManagerCoverageEvidencePage,
+  expectedOffset: number,
+): void {
+  if (next.snapshotId !== first.snapshotId) {
+    throw new DataManagerEvidenceUnavailableError("data-manager revision changed during read", 409);
+  }
+  if (
+    next.pagination.offset !== expectedOffset ||
+    next.pagination.total !== first.pagination.total
+  ) {
+    throw new DataManagerEvidenceUnavailableError(
+      "data-manager evidence page sequence changed",
+      409,
+    );
+  }
+  if (next.evidence.length === 0 && next.pagination.hasMore) {
+    throw new DataManagerEvidenceUnavailableError("empty continuation page");
+  }
+}
+
 /** Read the single immutable data-manager revision, retrying one expired page chain. */
 export async function readDataManagerEvidence(
   client: DataManagerCoverageClient,
@@ -96,32 +119,79 @@ export async function readDataManagerEvidence(
       const first = await client.coverageEvidence({ limit: DATA_MANAGER_PAGE_SIZE });
       const pages = [first];
       let offset = first.pagination.offset + first.evidence.length;
-      for (let page = 1; page < DATA_MANAGER_MAX_PAGES && first.pagination.hasMore; page++) {
-        if (Date.now() >= deadline)
-          throw new DataManagerEvidenceUnavailableError("data-manager evidence read timed out");
-        const next = await client.coverageEvidence({
-          snapshotId: first.snapshotId,
-          offset,
-          limit: DATA_MANAGER_PAGE_SIZE,
-        });
-        if (next.snapshotId !== first.snapshotId) {
-          throw new DataManagerEvidenceUnavailableError(
-            "data-manager revision changed during read",
-            409,
-          );
+      let finished = !first.pagination.hasMore;
+      let fallbackSequential = first.evidence.length === 0;
+
+      if (!finished && !fallbackSequential) {
+        const pageStep = first.evidence.length;
+        const expectedTotal = first.retainedTotal ?? first.pagination.total;
+        const remainingItems = Math.max(0, expectedTotal - offset);
+        const plannedPages = Math.min(
+          DATA_MANAGER_MAX_PAGES - 1,
+          Math.max(1, Math.ceil(remainingItems / pageStep)),
+        );
+        let waveStart = 0;
+        while (waveStart < plannedPages && !finished && !fallbackSequential) {
+          if (Date.now() >= deadline) {
+            throw new DataManagerEvidenceUnavailableError("data-manager evidence read timed out");
+          }
+          const waveCount = Math.min(DATA_MANAGER_PAGE_CONCURRENCY, plannedPages - waveStart);
+          const expectedOffsets: number[] = [];
+          const requests: Array<Promise<DataManagerCoverageEvidencePage>> = [];
+          for (let i = 0; i < waveCount; i++) {
+            const expectedOffset = offset + i * pageStep;
+            expectedOffsets.push(expectedOffset);
+            requests.push(
+              client.coverageEvidence({
+                snapshotId: first.snapshotId,
+                offset: expectedOffset,
+                limit: DATA_MANAGER_PAGE_SIZE,
+              }),
+            );
+          }
+          const settled = await Promise.allSettled(requests);
+          for (let i = 0; i < settled.length; i++) {
+            const outcome = settled[i];
+            if (!outcome) continue;
+            if (outcome.status === "rejected") throw outcome.reason;
+            const next = outcome.value;
+            const expectedOffset = expectedOffsets[i] ?? offset;
+            validateContinuationPage(first, next, expectedOffset);
+            pages.push(next);
+            offset += next.evidence.length;
+            if (!next.pagination.hasMore) {
+              finished = true;
+              break;
+            }
+            if (next.evidence.length !== pageStep) {
+              fallbackSequential = true;
+              break;
+            }
+          }
+          waveStart += waveCount;
         }
-        if (next.pagination.offset !== offset || next.pagination.total !== first.pagination.total) {
-          throw new DataManagerEvidenceUnavailableError(
-            "data-manager evidence page sequence changed",
-            409,
-          );
+        if (!finished && pages.length < DATA_MANAGER_MAX_PAGES) {
+          fallbackSequential = true;
         }
-        if (next.evidence.length === 0 && next.pagination.hasMore)
-          throw new DataManagerEvidenceUnavailableError("empty continuation page");
-        pages.push(next);
-        offset += next.evidence.length;
-        if (!next.pagination.hasMore) break;
       }
+
+      if (!finished && fallbackSequential) {
+        while (pages.length < DATA_MANAGER_MAX_PAGES) {
+          if (Date.now() >= deadline) {
+            throw new DataManagerEvidenceUnavailableError("data-manager evidence read timed out");
+          }
+          const next = await client.coverageEvidence({
+            snapshotId: first.snapshotId,
+            offset,
+            limit: DATA_MANAGER_PAGE_SIZE,
+          });
+          validateContinuationPage(first, next, offset);
+          pages.push(next);
+          offset += next.evidence.length;
+          if (!next.pagination.hasMore) break;
+        }
+      }
+
       if (pages.at(-1)?.pagination.hasMore) {
         throw new DataManagerEvidenceUnavailableError("data-manager evidence page limit exceeded");
       }

@@ -650,4 +650,141 @@ describe("the stop a merged row leaves from", () => {
     );
     expect(rows.map((row) => row.atOtherStop ?? false)).toEqual([false, true]);
   });
+
+  it("does not mutate input fieldContributors while tracking per-field receipts across merges", async () => {
+    const credit = (id: string) => ({ sourceId: id, name: id, url: `https://example.org/${id}` });
+    const inputFieldContributors = { scheduledAt: [credit("ms")] };
+    const firstDep = dep("ms:t1", "RE1", "Aachen Hbf", "10:01:00", {
+      platform: "4",
+      contributors: [credit("ms")],
+      fieldContributors: inputFieldContributors,
+    });
+    const secondDep = dep("mo:t1", "RE 1 (26826)", "Aachen Hauptbahnhof", "10:00:00", {
+      platform: "4",
+      expectedAt: "2026-10-31T10:02:00Z",
+      delaySeconds: 120,
+      contributors: [credit("mo")],
+    });
+    const thirdDep = dep("kvb:t1", "RE1RRX", "Aachen Hbf", "10:00:30", {
+      platform: "5",
+      scheduledPlatform: "4",
+      contributors: [credit("kvb")],
+    });
+
+    const rows = await board(
+      {
+        "ms:hbf": [firstDep],
+        "mo:hbf": [secondDep],
+        "kvb:breslauer": [thirdDep],
+      },
+      {
+        "ms:hbf": "Köln Hbf",
+        "mo:hbf": "Köln Hauptbahnhof",
+        "kvb:breslauer": "Köln Breslauer Platz/Hbf",
+      },
+      "Köln Hauptbahnhof",
+    );
+
+    expect(rows).toHaveLength(1);
+    // Input's fieldContributors object must remain untouched
+    expect(Object.keys(inputFieldContributors)).toEqual(["scheduledAt"]);
+    expect(inputFieldContributors.scheduledAt.map((c) => c.sourceId)).toEqual(["ms"]);
+    // Merged row carries accurate per-field receipts: since firstDep supplied an
+    // explicit fieldContributors map omitting "providers", only mo and kvb certify it.
+    const row = rows[0];
+    expect(row?.scheduledAt).toBe("2026-10-31T10:00:00Z");
+    expect(row?.platform).toBe("5");
+    expect(row?.scheduledPlatform).toBe("4");
+    expect(contributorsForField(row ?? {}, "scheduledAt").map((c) => c.sourceId)).toEqual(["mo"]);
+    expect(contributorsForField(row ?? {}, "expectedAt").map((c) => c.sourceId)).toEqual(["mo"]);
+    expect(contributorsForField(row ?? {}, "platform").map((c) => c.sourceId)).toEqual(["kvb"]);
+    expect(contributorsForField(row ?? {}, "providers").map((c) => c.sourceId)).toEqual([
+      "mo",
+      "kvb",
+    ]);
+
+    // When firstDep omits fieldContributors, retainFieldReceipt initializes from record.contributors.
+    const plainRows = await board(
+      {
+        "ms:hbf": [
+          dep("ms:t2", "RE1", "Aachen Hbf", "10:31:00", {
+            platform: "4",
+            contributors: [credit("ms")],
+          }),
+        ],
+        "mo:hbf": [
+          dep("mo:t2", "RE 1", "Aachen Hauptbahnhof", "10:30:00", {
+            platform: "4",
+            contributors: [credit("mo")],
+          }),
+        ],
+      },
+      { "ms:hbf": "Köln Hbf", "mo:hbf": "Köln Hauptbahnhof" },
+      "Köln Hauptbahnhof",
+    );
+    expect(plainRows).toHaveLength(1);
+    expect(contributorsForField(plainRows[0] ?? {}, "providers").map((c) => c.sourceId)).toEqual([
+      "ms",
+      "mo",
+    ]);
+    expect(contributorsForField(plainRows[0] ?? {}, "scheduledAt").map((c) => c.sourceId)).toEqual([
+      "mo",
+    ]);
+    expect(contributorsForField(plainRows[0] ?? {}, "platform").map((c) => c.sourceId)).toEqual([
+      "ms",
+    ]);
+  });
+
+  it("handles unparseable scheduledAt timestamps without colliding with numeric buckets", async () => {
+    const rows = await board({
+      "ms:central": [
+        dep("ms:bad", "RE1", "Köln Hbf", "10:00:00", { scheduledAt: "1767225600000" }),
+        dep("ms:good", "RE1", "Köln Hbf", "10:00:00", { scheduledAt: "2026-01-01T00:00:00.000Z" }),
+      ],
+    });
+    expect(rows.map((r) => r.tripId)).toEqual(["ms:bad", "ms:good"]);
+  });
+
+  it("defines own __proto__ keys safely when initializing fieldContributors from parsed provider records", async () => {
+    const credit = (id: string) => ({ sourceId: id, name: id, url: `https://example.org/${id}` });
+    const parsedProto = JSON.parse('{"__proto__":"kept-value"}') as Record<string, unknown>;
+    const firstDep = {
+      ...dep("ms:proto1", "RE1", "Aachen Hbf", "10:00:00", {
+        platform: "4",
+        contributors: [credit("ms")],
+      }),
+      ...parsedProto,
+    };
+    expect(Object.hasOwn(firstDep, "__proto__")).toBe(true);
+    const secondDep = dep("mo:proto1", "RE1", "Aachen Hbf", "10:00:00", {
+      platform: "4",
+      contributors: [credit("mo")],
+    });
+
+    const rows = await board({
+      "ms:central": [firstDep],
+      "mo:central": [secondDep],
+    });
+
+    expect(rows).toHaveLength(1);
+    const fc = rows[0]?.fieldContributors;
+    expect(fc).toBeDefined();
+    expect(Object.getPrototypeOf(fc)).toBe(Object.prototype);
+    expect(Object.hasOwn(fc ?? {}, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(fc, "__proto__")?.value).toEqual([credit("ms")]);
+  });
+
+  it("preserves trip:-prefix classification for a bus line literally named Trip", async () => {
+    const bus = (id: string, headsign: string) =>
+      dep(id, "Trip", headsign, "10:00:00", {
+        platform: "1",
+        route: { id, shortName: "Trip", longName: "", mode: "bus" },
+      });
+    const rows = await board({
+      "a:central": [bus("a:1", "North Terminal")],
+      "b:central": [bus("b:1", "South Harbor")],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tripIds).toEqual(["a:1", "b:1"]);
+  });
 });

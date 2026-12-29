@@ -49,6 +49,110 @@ const GERMAN_REQUEST_CUES = [
   "zur",
 ];
 
+const NORMALIZED_GERMAN_REQUEST_CUES: readonly string[] = Object.freeze(
+  GERMAN_REQUEST_CUES.map((cue) => normalizeSearchTerm(cue)),
+);
+
+interface CachedGermanCatalogTokens {
+  readonly frozen: boolean;
+  readonly length: number;
+  readonly deLabels: readonly string[];
+  readonly documents: readonly string[];
+  readonly covered: ReadonlySet<string>;
+}
+
+const germanCatalogTokenCache = new WeakMap<
+  readonly SemanticCategoryDocument[],
+  CachedGermanCatalogTokens
+>();
+
+function isOwnDataDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
+  const desc = Object.getOwnPropertyDescriptor(target, key);
+  if (!desc || "get" in desc || "set" in desc) return undefined;
+  return desc;
+}
+
+function isCatalogImmutable(catalog: readonly SemanticCategoryDocument[]): boolean {
+  if (
+    !Array.isArray(catalog) ||
+    Object.getPrototypeOf(catalog) !== Array.prototype ||
+    !Object.isFrozen(catalog)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < catalog.length; i++) {
+    const elemDesc = isOwnDataDescriptor(catalog, i);
+    if (!elemDesc) return false;
+    const category = elemDesc.value as unknown;
+    if (!category || typeof category !== "object" || !Object.isFrozen(category)) {
+      return false;
+    }
+    const docDesc = isOwnDataDescriptor(category, "document");
+    const labelsDesc = isOwnDataDescriptor(category, "labels");
+    if (!docDesc || typeof docDesc.value !== "string" || !labelsDesc) {
+      return false;
+    }
+    const labels = labelsDesc.value as unknown;
+    if (!labels || typeof labels !== "object" || !Object.isFrozen(labels)) {
+      return false;
+    }
+    const deDesc = isOwnDataDescriptor(labels, "de");
+    if (!deDesc || typeof deDesc.value !== "string") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getGermanCatalogCoveredTokens(
+  catalog: readonly SemanticCategoryDocument[],
+): ReadonlySet<string> {
+  const cached = germanCatalogTokenCache.get(catalog);
+  if (cached) {
+    if (cached.frozen) return cached.covered;
+    if (cached.length === catalog.length) {
+      let match = true;
+      for (let i = 0; i < cached.length; i++) {
+        const category = catalog[i];
+        if (
+          !category ||
+          category.labels.de !== cached.deLabels[i] ||
+          category.document !== cached.documents[i]
+        ) {
+          match = false;
+          break;
+        }
+      }
+      if (match) return cached.covered;
+    }
+  }
+
+  const covered = new Set<string>();
+  const deLabels = new Array<string>(catalog.length);
+  const documents = new Array<string>(catalog.length);
+  for (let i = 0; i < catalog.length; i++) {
+    const category = catalog[i];
+    if (!category) continue;
+    const deLabel = category.labels.de;
+    const doc = category.document;
+    deLabels[i] = deLabel;
+    documents[i] = doc;
+    for (const token of normalizeSearchTerm(deLabel).split(" ")) covered.add(token);
+    for (const phrase of doc.split(/[,.\n:]+/)) {
+      for (const token of normalizeSearchTerm(phrase).split(" ")) covered.add(token);
+    }
+  }
+
+  germanCatalogTokenCache.set(catalog, {
+    frozen: isCatalogImmutable(catalog),
+    length: catalog.length,
+    deLabels,
+    documents,
+    covered,
+  });
+  return covered;
+}
+
 const GERMAN_GENERIC_MODIFIERS = new Set([
   "nah",
   "nahe",
@@ -217,15 +321,9 @@ export function looksLikeGermanProperName(
     .filter(Boolean);
   if (tokens.length < 2) return false;
   const normalized = normalizeSearchTerm(trimmed);
-  if (GERMAN_REQUEST_CUES.some((cue) => normalized.includes(normalizeSearchTerm(cue))))
-    return false;
-  const covered = new Set<string>();
-  for (const category of catalog) {
-    const phrases = [category.labels.de, ...category.document.split(/[,.\n:]+/)];
-    for (const phrase of phrases) {
-      for (const token of normalizeSearchTerm(phrase).split(" ")) covered.add(token);
-    }
-  }
+  if (NORMALIZED_GERMAN_REQUEST_CUES.some((cue) => normalized.includes(cue))) return false;
+  if (!tokens.some((token) => /^\p{Lu}/u.test(token))) return false;
+  const covered = getGermanCatalogCoveredTokens(catalog);
   return tokens.some((token) => {
     if (!/^\p{Lu}/u.test(token)) return false;
     const normalizedToken = normalizeSearchTerm(token);

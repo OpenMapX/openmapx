@@ -1,5 +1,6 @@
 import { ambientPlaceFromOsm } from "@openmapx/core/ambient-places";
 import { assert, describe, expect, it } from "vitest";
+import { freezeOvertureCatalogue } from "../../src/jobs/ambient-places/publication.js";
 import {
   featureToSearchPlace,
   type SearchGeoJsonFeature,
@@ -55,5 +56,23 @@ describe("real OSM extractor to ambient policy contract", () => {
         evaluate({ ...cathedral, properties: { ...cathedral.properties, ...tags } }).minZoom,
       ).toBe(18);
     }
+  });
+  it("deep-freezes loaded Overture catalogues and leaves invalid primitives untouched", () => {
+    const catalogue = [
+      {
+        sourceId: "overture",
+        name: "Overture Maps",
+        licensing: { version: 1, bindings: [{ scope: "data", subject: "Data" }] },
+      },
+    ];
+    const frozen = freezeOvertureCatalogue(catalogue);
+    expect(frozen).toBe(catalogue);
+    expect(Object.isFrozen(frozen)).toBe(true);
+    expect(Object.isFrozen(frozen[0])).toBe(true);
+    expect(Object.isFrozen(frozen[0]?.licensing)).toBe(true);
+    expect(Object.isFrozen(frozen[0]?.licensing.bindings)).toBe(true);
+    expect(Object.isFrozen(frozen[0]?.licensing.bindings[0])).toBe(true);
+    expect(freezeOvertureCatalogue(null)).toBeNull();
+    expect(freezeOvertureCatalogue("not-json")).toBe("not-json");
   });
 });

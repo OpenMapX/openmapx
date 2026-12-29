@@ -8,7 +8,19 @@ const mocks = vi.hoisted(() => ({
   stops: vi.fn(),
   stoptimes: vi.fn(),
   trip: vi.fn(),
+  decodePolylineCalls: 0,
 }));
+
+vi.mock("@openmapx/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@openmapx/core")>();
+  return {
+    ...actual,
+    decodePolyline: (...args: Parameters<typeof actual.decodePolyline>) => {
+      mocks.decodePolylineCalls++;
+      return actual.decodePolyline(...args);
+    },
+  };
+});
 
 vi.mock("@motis-project/motis-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@motis-project/motis-client")>()),
@@ -73,6 +85,7 @@ const route = (
 describe("MOTIS static route adapter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.decodePolylineCalls = 0;
   });
 
   it("exposes a source-backed GTFS stop code without exposing the prefixed stop id", () => {
@@ -156,6 +169,144 @@ describe("MOTIS static route adapter", () => {
       zoomFiltered: false,
     };
     expect(mapMotisRoute(response, 0, "epoch")?.geometry?.type).toBe("MultiLineString");
+  });
+
+  it("decodes each shared polyline at most once in getRoutesInBbox without mutating cached arrays", async () => {
+    const p0: [number, number][] = [
+      [1, 1],
+      [2, 2],
+    ];
+    const p1: [number, number][] = [
+      [2, 2],
+      [3, 3],
+    ];
+    // Stored reversed relative to [3, 3] -> [4, 4]
+    const p2Reversed: [number, number][] = [
+      [4, 4],
+      [3.5, 3.5],
+      [3, 3],
+    ];
+    mocks.routes.mockResolvedValue({
+      data: {
+        routes: [
+          // Extends p0 forward with p1, then reversed p2Reversed
+          route(1, [
+            { from: 0, to: 1, polyline: 0 },
+            { from: 1, to: 2, polyline: 1 },
+            { from: 2, to: 3, polyline: 2 },
+          ]),
+          // Uses p0 standalone; must not be mutated by route 1 extending its copy of p0
+          route(2, [{ from: 0, to: 1, polyline: 0 }]),
+          // Traverses p2Reversed forward then p1 reversed
+          route(3, [
+            { from: 3, to: 2, polyline: 2 },
+            { from: 2, to: 1, polyline: 1 },
+          ]),
+        ],
+        polylines: [line(p0, [0, 1]), line(p1, [0, 2]), line(p2Reversed, [0, 2])],
+        stops: [stop("a", 1, 1), stop("b", 2, 2), stop("c", 3, 3), stop("d", 4, 4)],
+        zoomFiltered: false,
+      },
+    });
+
+    const mapped = await getRoutesInBbox(instance, [0, 0, 5, 5], "epoch-1", 12);
+    expect(mocks.decodePolylineCalls).toBe(3);
+    expect(mapped[0]?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [1, 1],
+        [2, 2],
+        [3, 3],
+        [3.5, 3.5],
+        [4, 4],
+      ],
+    });
+    expect(mapped[1]?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [1, 1],
+        [2, 2],
+      ],
+    });
+    expect(mapped[2]?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [4, 4],
+        [3.5, 3.5],
+        [3, 3],
+        [2, 2],
+      ],
+    });
+
+    // Mutating inner coordinate tuples on one route must not affect sibling routes sharing cached polylines.
+    if (mapped[0]?.geometry?.type === "LineString") {
+      for (const coord of mapped[0].geometry.coordinates) {
+        coord[0] = 999;
+        coord[1] = -999;
+      }
+    }
+    expect(mapped[1]?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [1, 1],
+        [2, 2],
+      ],
+    });
+    expect(mapped[2]?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [4, 4],
+        [3.5, 3.5],
+        [3, 3],
+        [2, 2],
+      ],
+    });
+  });
+
+  it("merges long 20,000-point connected and reversed polylines without stack overflow", async () => {
+    const segA: [number, number][] = Array.from({ length: 10_001 }, (_, i) => [
+      Number((6 + i * 0.0001).toFixed(6)),
+      50,
+    ]);
+    const endA = nth(segA, segA.length - 1);
+    const segB: [number, number][] = Array.from({ length: 10_001 }, (_, i) => [
+      Number((endA[0] + i * 0.0001).toFixed(6)),
+      50.001,
+    ]);
+    segB[0] = endA;
+    const endB = nth(segB, segB.length - 1);
+    // Reversed continuation ending at endB
+    const segCReversed: [number, number][] = Array.from({ length: 5_001 }, (_, i) => [
+      Number((endB[0] + (5_000 - i) * 0.0001).toFixed(6)),
+      50.002,
+    ]);
+    segCReversed[segCReversed.length - 1] = endB;
+
+    mocks.routes.mockResolvedValue({
+      data: {
+        routes: [
+          route(10, [
+            { from: 0, to: 1, polyline: 0 },
+            { from: 1, to: 2, polyline: 1 },
+            { from: 2, to: 3, polyline: 2 },
+          ]),
+        ],
+        polylines: [line(segA, [0]), line(segB, [0]), line(segCReversed, [0])],
+        stops: [],
+        zoomFiltered: false,
+      },
+    });
+
+    const mapped = await getRoutesInBbox(instance, [5, 49, 9, 51], "epoch-1", 12);
+    const geom = mapped[0]?.geometry;
+    expect(geom?.type).toBe("LineString");
+    if (geom?.type === "LineString") {
+      expect(geom.coordinates).toHaveLength(25_001);
+      expect(geom.coordinates[0]).toEqual(segA[0]);
+      expect(geom.coordinates[10_000]).toEqual(endA);
+      expect(geom.coordinates[20_000]).toEqual(endB);
+      expect(geom.coordinates[25_000]).toEqual(segCReversed[0]);
+    }
   });
 
   it("rejects stale pattern IDs before requesting route-details", async () => {

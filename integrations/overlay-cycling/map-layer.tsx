@@ -21,7 +21,19 @@ import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersC
 import { useCyclingStore } from "./store";
 
 /** The basemap source whose tiles carry `sourceLayer`, or null when the style has none. */
-function findBasemapSource(map: maplibregl.Map, sourceLayer: string): string | null {
+export function findBasemapSource(map: maplibregl.Map, sourceLayer: string): string | null {
+  if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    for (const id of map.getLayersOrder()) {
+      const layer = map.getLayer(id) as
+        | { source?: unknown; sourceLayer?: unknown; "source-layer"?: unknown }
+        | undefined;
+      if (!layer || typeof layer.source !== "string") continue;
+      const layerSourceLayer = layer.sourceLayer ?? layer["source-layer"];
+      if (layerSourceLayer === sourceLayer) return layer.source;
+    }
+    return null;
+  }
+
   const layers = map.getStyle()?.layers;
   if (!layers) return null;
 
@@ -218,8 +230,8 @@ const POI_LAYER_IDS = [
  * Add whichever of these layers are missing, reading from the basemap source
  * that carries `sourceLayer`. The layers share the basemap's vector source, so
  * they cannot be a layer group: tearing one down would remove the basemap's
- * source with it. Looking the source up serializes the whole style, so it is
- * skipped once every layer is present.
+ * source with it. Skipping the lookup once every layer is present avoids
+ * scanning the style unnecessarily.
  */
 function addMissingLayers(
   map: maplibregl.Map,
