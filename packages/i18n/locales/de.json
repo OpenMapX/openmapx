@@ -1329,6 +1329,10 @@
     "searchAirport": "Flughafen suchen",
     "evMode": "E-Auto",
     "ev": {
+      "switchTitle": "Zum E-Auto wechseln?",
+      "switchMode": "Wechseln",
+      "removeStops": "Deine Zwischenstopps gehen verloren.",
+      "resetArrival": "Statt deiner Ankunftszeit gilt „Jetzt abfahren“.",
       "vehicle": "Fahrzeug",
       "vehicleHint": "Wähle ein Fahrzeug, um die Route zu planen.",
       "batteryStart": "Akkustand",

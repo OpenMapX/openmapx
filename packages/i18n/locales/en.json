@@ -1329,6 +1329,10 @@
     "searchAirport": "Search airport",
     "evMode": "EV",
     "ev": {
+      "switchTitle": "Switch to EV planning?",
+      "switchMode": "Switch to EV",
+      "removeStops": "You’ll lose the stops between your start and destination.",
+      "resetArrival": "Your arrival time will be replaced with “Depart now”.",
       "vehicle": "Vehicle",
       "vehicleHint": "Choose a vehicle to plan the route.",
       "batteryStart": "Current battery",

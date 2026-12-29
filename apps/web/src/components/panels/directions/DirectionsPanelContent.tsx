@@ -188,6 +188,14 @@ export function DirectionsPanelContent() {
       {mode === "driving" && (
         <DrivingKindRow
           isEvMode={isEvMode}
+          hasStops={waypoints.some(
+            (stop, index) =>
+              stop.type === "waypoint" &&
+              Boolean(
+                stop.coords || stop.schedule || stop.label || fields.inputValues[index]?.trim(),
+              ),
+          )}
+          arriveBy={time.mode === "arrive"}
           inSheet={inSheet}
           timeChip={timeInModeRow ? timeChip : null}
           onChange={(ev) => {

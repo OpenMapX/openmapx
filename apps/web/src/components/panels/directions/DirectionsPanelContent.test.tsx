@@ -1133,12 +1133,7 @@ describe("DirectionsPanelContent", () => {
     expect(screen.queryByText("directions.noRoutesFound")).toBeNull();
   });
 
-  it("EV mode hides the add-stop control and drops any existing intermediate waypoint", () => {
-    // ev-plan.ts's re-route only splices charge stops between the first and
-    // last waypoint (see the doc comment above its `wps` construction): an
-    // intermediate waypoint added before switching to EV mode would silently
-    // stop matching what the map draws, so entering EV mode must both trim
-    // any existing via and hide the control that would let the user add one.
+  it("only removes intermediate stops after confirming the switch to EV mode", () => {
     seedOriginDestination();
     act(() => {
       useDirectionsStore.getState().addWaypoint(0);
@@ -1151,12 +1146,68 @@ describe("DirectionsPanelContent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
 
+    expect(useDirectionsStore.getState().isEvMode).toBe(false);
+    expect(screen.getByRole("dialog")).toHaveTextContent("directions.ev.removeStops");
+    expect(screen.queryByText("directions.ev.resetArrival")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "directions.ev.switchMode" }));
+
     expect(useDirectionsStore.getState().isEvMode).toBe(true);
     expect(useDirectionsStore.getState().waypoints.map((w) => w.label)).toEqual([
       "Berlin",
       "Munich",
     ]);
     expect(screen.queryByText("directions.addStop")).toBeNull();
+  });
+
+  it("keeps the scheduled stop and arrival time when the EV switch is cancelled", () => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.addWaypoint(0);
+    store.setWaypoint(1, [12.37, 51.34], "Leipzig");
+    store.setWaypointSchedule(1, { dwellSeconds: 900 });
+    store.setTimeMode("arrive");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    const { waypoints, tripTime } = useDirectionsStore.getState();
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("directions.ev.removeStops");
+    expect(dialog).toHaveTextContent("directions.ev.resetArrival");
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(useDirectionsStore.getState()).toMatchObject({
+      isEvMode: false,
+      waypoints,
+      timeMode: "arrive",
+      tripTime,
+    });
+  });
+
+  it("keeps a typed intermediate stop when the EV switch is cancelled", () => {
+    seedOriginDestination();
+    useDirectionsStore.getState().addWaypoint(0);
+    renderPanel();
+    const field = screen.getByPlaceholderText(/directions.addStop 1/);
+    fireEvent.change(field, { target: { value: "Leip" } });
+    fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(field).toHaveValue("Leip");
+    expect(useDirectionsStore.getState().waypoints).toHaveLength(3);
+  });
+
+  it("enters EV mode directly when the trip has no stops or arrival deadline to lose", () => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.setTimeMode("depart");
+    const departure = new Date(2026, 8, 1, 9, 30);
+    store.setTripTime(departure);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(useDirectionsStore.getState()).toMatchObject({
+      isEvMode: true,
+      timeMode: "depart",
+      tripTime: departure,
+    });
   });
 
   describe("mobile sheet interactions", () => {
@@ -1434,13 +1485,22 @@ describe("the panel and the map plan the same journey", () => {
     expect(lastArg(useEvDirectionsMock)).toEqual(request);
   });
 
-  it("does not offer an unsupported arrival deadline when entering EV mode", () => {
+  it("does not offer an unsupported arrival deadline when entering EV mode", async () => {
     seedOriginDestination();
     const store = useDirectionsStore.getState();
     store.setTimeMode("arrive");
     store.setTripTime(new Date(2026, 8, 1, 9, 30));
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("directions.ev.resetArrival");
+    expect(screen.queryByText("directions.ev.removeStops")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "directions.ev.switchMode" }));
+    expect(useDirectionsStore.getState()).toMatchObject({
+      isEvMode: true,
+      timeMode: "now",
+      tripTime: null,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByText("directions.departNow"));
     expect(screen.getByText("directions.departAt")).toBeTruthy();
     expect(

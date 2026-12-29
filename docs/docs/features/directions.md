@@ -53,7 +53,9 @@ Search covers the first 1,000 km. A partial result can omit places. Check the de
 
 ## EV route and charge planning
 
-Choose the electric vehicle option for driving. Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve. Enter the **Outside temperature** when it is cold or hot. Without it, the plan assumes 20 °C and can promise too much range in winter.
+Choose the electric vehicle option for driving. If you have intermediate stops or an arrival time, OpenMapX asks before removing the stops or changing **Arrive by** to **Depart now**. Choose **Cancel** to keep your trip. A scheduled departure stays in place.
+
+Select a [saved vehicle](./vehicles-and-parking.md), a model from Open EV Data or a custom vehicle. Check battery size, consumption, charging limits and connectors. Set your starting charge, target at charging stops and minimum arrival reserve. Enter the **Outside temperature** when it is cold or hot. Without it, the plan assumes 20 °C and can promise too much range in winter.
 
 If several tariffs apply to the same charge in different currencies, OpenMapX leaves out the estimate for that stop and the trip total. Check the tariffs in the station details. If you enter a home electricity price and every stop has a known price, the plan shows a total for each currency.
 
