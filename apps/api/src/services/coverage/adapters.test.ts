@@ -216,4 +216,25 @@ describe("generated data-manager evidence acquisition", () => {
       message: "data-manager evidence page limit exceeded",
     });
   });
+
+  it("plans continuation offsets from retainedTotal on truncated snapshots", async () => {
+    const requestedOffsets: Array<number | undefined> = [];
+    const snapshot = await readDataManagerEvidence({
+      async coverageEvidence(query = {}) {
+        requestedOffsets.push(query.offset);
+        const offset = query.offset ?? 0;
+        const count = offset === 0 ? 100 : offset === 100 ? 50 : 0;
+        const hasMore = offset === 0;
+        return makeEvidencePage("truncated-snap", offset, 10_000, count, hasMore, {
+          retainedTotal: 150,
+          truncated: true,
+        });
+      },
+    });
+    expect(requestedOffsets).toEqual([undefined, 100]);
+    expect(snapshot.evidence).toHaveLength(150);
+    expect(snapshot.total).toBe(10_000);
+    expect(snapshot.retainedTotal).toBe(150);
+    expect(snapshot.truncated).toBe(true);
+  });
 });

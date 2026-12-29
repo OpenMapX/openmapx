@@ -124,7 +124,8 @@ export async function readDataManagerEvidence(
 
       if (!finished && !fallbackSequential) {
         const pageStep = first.evidence.length;
-        const remainingItems = Math.max(0, first.pagination.total - offset);
+        const expectedTotal = first.retainedTotal ?? first.pagination.total;
+        const remainingItems = Math.max(0, expectedTotal - offset);
         const plannedPages = Math.min(
           DATA_MANAGER_MAX_PAGES - 1,
           Math.max(1, Math.ceil(remainingItems / pageStep)),

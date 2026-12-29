@@ -26,12 +26,13 @@ const INTERNAL_COMPRESSION_GZIP = 2;
 const TILE_COMPRESSION_NONE = 1;
 const TILE_COMPRESSION_GZIP = 2;
 const TILE_TYPE_MVT = 1;
-const LEAF_CACHE_MAX_ENTRIES = 128;
+const LEAF_CACHE_MAX_LEAVES = 4;
+const LEAF_CACHE_MAX_TOTAL_ENTRIES = 250_000;
 const IO_BUFFER_BYTES = 1024 * 1024;
-const HILBERT_FLAT_SORT_LIMIT = 4_194_304;
-const HILBERT_BLOCK_SHIFT = 10;
-const HILBERT_BLOCK_SIZE = 1 << HILBERT_BLOCK_SHIFT;
 const MAX_PMTILES_READ_LENGTH = 16_777_216;
+const HILBERT_CHILD_OX = [0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1] as const;
+const HILBERT_CHILD_OY = [0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0] as const;
+const HILBERT_CHILD_STATE = [1, 0, 0, 3, 0, 1, 1, 2, 3, 2, 2, 1, 2, 3, 3, 0] as const;
 const ZXY_OFFSETS_U32 = [
   0, 1, 5, 21, 85, 341, 1_365, 5_461, 21_845, 87_381, 349_525, 1_398_101, 5_592_405, 22_369_621,
   89_478_485, 357_913_941,
@@ -647,67 +648,59 @@ function visitHilbertRange(
   yMax: number,
   visit: (tileId: bigint) => void,
 ): void {
-  const width = xMax - xMin + 1;
-  const height = yMax - yMin + 1;
-  const totalCount = width * height;
-  if (totalCount <= 0) return;
+  if (zoom < 0 || xMin > xMax || yMin > yMax) return;
+  if (zoom === 0) {
+    if (xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) {
+      visit(0n);
+    }
+    return;
+  }
+  const rootSize = 2 ** zoom;
+  if (xMax < 0 || xMin >= rootSize || yMax < 0 || yMin >= rootSize) return;
+  const baseOffset = ((1n << BigInt(2 * zoom)) - 1n) / 3n;
 
-  const visitBox = (bxMin: number, bxMax: number, byMin: number, byMax: number): void => {
-    const count = (bxMax - bxMin + 1) * (byMax - byMin + 1);
-    if (zoom <= 15) {
-      const ids = new Uint32Array(count);
-      let cursor = 0;
-      for (let x = bxMin; x <= bxMax; x++) {
-        for (let y = byMin; y <= byMax; y++) {
-          ids[cursor++] = zxyToTileIdU32(zoom, x, y);
+  if (zoom <= 26) {
+    const walkSafe = (level: number, x0: number, y0: number, state: number, d: number): void => {
+      if (level === 0) {
+        visit(baseOffset + BigInt(d));
+        return;
+      }
+      const half = 2 ** (level - 1);
+      const baseIdx = state * 4;
+      const nextBaseD = d * 4;
+      for (let q = 0; q < 4; q++) {
+        const idx = baseIdx + q;
+        const cx0 = x0 + (HILBERT_CHILD_OX[idx] ?? 0) * half;
+        const cy0 = y0 + (HILBERT_CHILD_OY[idx] ?? 0) * half;
+        if (cx0 > xMax || cx0 + half - 1 < xMin || cy0 > yMax || cy0 + half - 1 < yMin) {
+          continue;
         }
+        walkSafe(level - 1, cx0, cy0, HILBERT_CHILD_STATE[idx] ?? 0, nextBaseD + q);
       }
-      ids.sort();
-      for (let i = 0; i < count; i++) {
-        visit(BigInt(ids[i] ?? 0));
-      }
-      return;
-    }
-    const ids = new BigUint64Array(count);
-    let cursor = 0;
-    for (let x = bxMin; x <= bxMax; x++) {
-      for (let y = byMin; y <= byMax; y++) {
-        ids[cursor++] = zxyToTileId(zoom, x, y);
-      }
-    }
-    ids.sort();
-    for (let i = 0; i < count; i++) {
-      visit(ids[i] ?? 0n);
-    }
-  };
-
-  if (totalCount <= HILBERT_FLAT_SORT_LIMIT || zoom <= HILBERT_BLOCK_SHIFT) {
-    visitBox(xMin, xMax, yMin, yMax);
+    };
+    walkSafe(zoom, 0, 0, 0, 0);
     return;
   }
 
-  // Aligned 2^k x 2^k blocks map to disjoint contiguous Hilbert intervals.
-  // Sorting covered blocks by their (zoom - k) Hilbert ID keeps global ascending
-  // tileId order while bounding temporary typed-array memory to a single block.
-  const blockZoom = zoom - HILBERT_BLOCK_SHIFT;
-  const bxStart = xMin >>> HILBERT_BLOCK_SHIFT;
-  const bxEnd = xMax >>> HILBERT_BLOCK_SHIFT;
-  const byStart = yMin >>> HILBERT_BLOCK_SHIFT;
-  const byEnd = yMax >>> HILBERT_BLOCK_SHIFT;
-  const blocks: Array<{ blockId: bigint; bx: number; by: number }> = [];
-  for (let bx = bxStart; bx <= bxEnd; bx++) {
-    for (let by = byStart; by <= byEnd; by++) {
-      blocks.push({ blockId: zxyToTileId(blockZoom, bx, by), bx, by });
+  const walkBig = (level: number, x0: number, y0: number, state: number, d: bigint): void => {
+    if (level === 0) {
+      visit(baseOffset + d);
+      return;
     }
-  }
-  blocks.sort((a, b) => (a.blockId < b.blockId ? -1 : a.blockId > b.blockId ? 1 : 0));
-  for (const block of blocks) {
-    const startX = Math.max(xMin, block.bx * HILBERT_BLOCK_SIZE);
-    const endX = Math.min(xMax, (block.bx + 1) * HILBERT_BLOCK_SIZE - 1);
-    const startY = Math.max(yMin, block.by * HILBERT_BLOCK_SIZE);
-    const endY = Math.min(yMax, (block.by + 1) * HILBERT_BLOCK_SIZE - 1);
-    visitBox(startX, endX, startY, endY);
-  }
+    const half = 2 ** (level - 1);
+    const baseIdx = state * 4;
+    const nextBaseD = d << 2n;
+    for (let q = 0; q < 4; q++) {
+      const idx = baseIdx + q;
+      const cx0 = x0 + (HILBERT_CHILD_OX[idx] ?? 0) * half;
+      const cy0 = y0 + (HILBERT_CHILD_OY[idx] ?? 0) * half;
+      if (cx0 > xMax || cx0 + half - 1 < xMin || cy0 > yMax || cy0 + half - 1 < yMin) {
+        continue;
+      }
+      walkBig(level - 1, cx0, cy0, HILBERT_CHILD_STATE[idx] ?? 0, nextBaseD | BigInt(q));
+    }
+  };
+  walkBig(zoom, 0, 0, 0, 0n);
 }
 
 export async function extractPmtilesPackage(
@@ -1136,6 +1129,7 @@ export function openLocalPmtiles(path: string) {
       }).toString(),
     ) as Record<string, unknown>;
     const leaves = new Map<bigint, TileEntry[]>();
+    let cachedLeafEntries = 0;
     let lastLeafOffset = -1n;
     let lastLeaf: TileEntry[] | undefined;
 
@@ -1157,14 +1151,28 @@ export function openLocalPmtiles(path: string) {
               read(header.leafOffset + entry.offset, BigInt(entry.length)),
               header.internalCompression,
             );
-            if (leaves.size >= LEAF_CACHE_MAX_ENTRIES) {
-              const oldest = leaves.keys().next().value;
-              if (oldest !== undefined) leaves.delete(oldest);
+            while (
+              leaves.size > 0 &&
+              (leaves.size >= LEAF_CACHE_MAX_LEAVES ||
+                cachedLeafEntries + leaf.length > LEAF_CACHE_MAX_TOTAL_ENTRIES)
+            ) {
+              const oldest = leaves.entries().next().value;
+              if (!oldest) break;
+              leaves.delete(oldest[0]);
+              cachedLeafEntries -= oldest[1].length;
             }
-            leaves.set(entry.offset, leaf);
+            if (leaf.length <= LEAF_CACHE_MAX_TOTAL_ENTRIES) {
+              leaves.set(entry.offset, leaf);
+              cachedLeafEntries += leaf.length;
+            }
           }
-          lastLeafOffset = entry.offset;
-          lastLeaf = leaf;
+          if (leaf.length <= LEAF_CACHE_MAX_TOTAL_ENTRIES) {
+            lastLeafOffset = entry.offset;
+            lastLeaf = leaf;
+          } else {
+            lastLeafOffset = -1n;
+            lastLeaf = undefined;
+          }
         }
         entry = readDirectoryEntry(leaf, id);
       }
@@ -1197,6 +1205,12 @@ export function openLocalPmtiles(path: string) {
       readRangeInto,
       get bytesRead() {
         return bytesRead;
+      },
+      get leafCacheCount() {
+        return leaves.size;
+      },
+      get leafCacheEntries() {
+        return cachedLeafEntries;
       },
       close: () => closeSync(fd),
     };
