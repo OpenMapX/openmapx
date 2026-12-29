@@ -679,6 +679,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         address: p.address,
         note: p.note,
         placeId: p.placeId,
+        ids: p.ids,
       }));
 
     const body =

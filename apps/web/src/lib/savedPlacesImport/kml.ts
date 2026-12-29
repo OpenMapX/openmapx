@@ -37,17 +37,13 @@ export function parseKml(
       if (!validCoordinates(lat, lng)) return [];
       const extended = elements(mark, "ExtendedData")[0];
       const data = extended ? elements(extended, "Data") : [];
-      const capture = data.find((element) => element.getAttribute("name") === "fieldContributors");
-      const placeIdData = data.find((element) => element.getAttribute("name") === "placeId");
-      const fieldContributors = parseSavedPlaceContributors(capture && childText(capture, "value"));
+      const value = (name: string) => {
+        const entry = data.find((element) => element.getAttribute("name") === name);
+        return entry && childText(entry, "value");
+      };
+      const fieldContributors = parseSavedPlaceContributors(value("fieldContributors"));
       // The explicit format marker also identifies our exports without acquired credits.
-      const ownExport =
-        fieldContributors !== undefined ||
-        data.some(
-          (element) =>
-            element.getAttribute("name") === "openmapx:savedPlace" &&
-            childText(element, "value") === "1",
-        );
+      const ownExport = fieldContributors !== undefined || value("openmapx:savedPlace") === "1";
       const mwm = (name: string) =>
         extended
           ? Array.from(extended.getElementsByTagName("*"))
@@ -73,7 +69,7 @@ export function parseKml(
           lng,
           status: "exact",
           address,
-          ...(ownExport && placeIdData ? { placeId: childText(placeIdData, "value") } : {}),
+          ...(ownExport ? { placeId: value("placeId"), ids: value("ids") } : {}),
           fieldContributors,
           note: ownExport
             ? savedPlaceNoteFromDescription(description, { address, fieldContributors })

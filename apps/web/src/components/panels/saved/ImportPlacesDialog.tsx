@@ -77,6 +77,7 @@ function payloadPlaces(list: ReviewList): ImportPlacesInput["places"] {
               ...(place.address ? { address: place.address } : {}),
               ...(place.note ? { note: place.note } : {}),
               ...(place.placeId ? { placeId: place.placeId } : {}),
+              ...(place.ids ? { ids: place.ids } : {}),
               ...(place.fieldContributors === undefined
                 ? {}
                 : { fieldContributors: place.fieldContributors }),

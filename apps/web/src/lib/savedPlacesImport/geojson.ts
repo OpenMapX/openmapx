@@ -86,7 +86,8 @@ export function parseGeojson(
         address,
         note,
         ...coords,
-        placeId: text(p.placeId),
+        placeId: p.placeId == null ? undefined : text(p.placeId),
+        ids: saved ? undefined : p["openmapx:ids"],
         fieldContributors: parseSavedPlaceContributors(p.fieldContributors) ?? unread,
       }),
     ];
