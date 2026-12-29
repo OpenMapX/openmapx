@@ -460,14 +460,17 @@ function listSituationEntries(
   return entries;
 }
 
-function listSiriValidityPeriods(node: SiriElement): SiriValidityPeriod[] {
-  const periodsContainer = getXmlChild(node, "ValidityPeriods");
-  if (!periodsContainer) return [];
-
-  return getXmlChildren(periodsContainer, "ValidityPeriod").map((period) => ({
-    endTime: xmlText(period.EndTime),
-    startTime: xmlText(period.StartTime),
-  }));
+function listSiriPeriods(
+  node: SiriElement,
+  name: "ValidityPeriod" | "PublicationWindow",
+): SiriValidityPeriod[] {
+  const periods = [
+    ...getXmlChildren(node, name),
+    ...getXmlChildren(getXmlChild(node, `${name}s`), name),
+  ];
+  return periods
+    .map((period) => ({ endTime: xmlText(period.EndTime), startTime: xmlText(period.StartTime) }))
+    .filter(({ startTime, endTime }) => startTime || endTime);
 }
 
 function listSiriConsequences(node: SiriElement): SiriSituationConsequence[] {
@@ -477,16 +480,6 @@ function listSiriConsequences(node: SiriElement): SiriSituationConsequence[] {
     condition: xmlText(consequence.Condition),
     effect: xmlText(consequence.Effect),
     severity: xmlText(consequence.Severity),
-  }));
-}
-
-function listSiriPublicationWindows(node: SiriElement): SiriValidityPeriod[] {
-  const windows = getXmlChild(node, "PublicationWindows");
-  if (!windows) return [];
-
-  return getXmlChildren(windows, "PublicationWindow").map((window) => ({
-    endTime: xmlText(window.EndTime),
-    startTime: xmlText(window.StartTime),
   }));
 }
 
@@ -534,7 +527,7 @@ export function normalizeSiriSituation(element: SiriElement, elementName: string
     operatorRefs: affects.operatorRefs,
     participantRef: xmlText(element.ParticipantRef),
     progress: xmlText(element.Progress),
-    publicationWindows: listSiriPublicationWindows(element),
+    publicationWindows: listSiriPeriods(element, "PublicationWindow"),
     reality: xmlText(element.Reality),
     reportType: xmlText(element.ReportType),
     routeRefs: affects.routeRefs,
@@ -544,7 +537,7 @@ export function normalizeSiriSituation(element: SiriElement, elementName: string
     stopPointRefs: affects.stopPointRefs,
     summaries: listSiriTextValues(summaryNode),
     type: elementName,
-    validityPeriods: listSiriValidityPeriods(element),
+    validityPeriods: listSiriPeriods(element, "ValidityPeriod"),
     vehicleJourneyRefs: affects.vehicleJourneyRefs,
     vehicleRefs: affects.vehicleRefs,
     affects,

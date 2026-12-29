@@ -7,6 +7,21 @@ import {
 } from "../index.js";
 
 describe("SIRI transit adapter", () => {
+  it("reads repeated validity periods directly on a situation", () => {
+    const [situation] = listSiriSituations(`
+      <Siri><ServiceDelivery><SituationExchangeDelivery><Situations>
+        <PtSituationElement>
+          <ValidityPeriod><EndTime>2026-04-21T08:00:00Z</EndTime></ValidityPeriod>
+          <ValidityPeriod><StartTime>2026-04-22T09:00:00Z</StartTime></ValidityPeriod>
+        </PtSituationElement>
+      </Situations></SituationExchangeDelivery></ServiceDelivery></Siri>`);
+
+    expect(situation?.validityPeriods).toEqual([
+      { endTime: "2026-04-21T08:00:00Z" },
+      { startTime: "2026-04-22T09:00:00Z" },
+    ]);
+  });
+
   it("normalizes deliveries, realtime visits, and situations", () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <Siri xmlns="http://www.siri.org.uk/siri" version="2.0">
