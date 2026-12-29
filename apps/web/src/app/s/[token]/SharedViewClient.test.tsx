@@ -1,4 +1,4 @@
-import { PANEL, useDirectionsStore, useSidebarStore } from "@openmapx/core";
+import { PANEL, useDirections, useDirectionsStore, useSidebarStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -26,7 +26,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const original = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...original,
-    useDirections: () => ({ data: undefined, isError: false }),
+    useDirections: vi.fn(() => ({ data: undefined, isError: false })),
   };
 });
 
@@ -134,6 +134,34 @@ describe("SharedViewClient", () => {
     ]);
   });
 
+  it("routes the preview via the shared entrance and keeps the selected pin", () => {
+    const place = { placeId: "osm:way/9", routingEntrance: [13.40525, 52.52] as [number, number] };
+    renderShare({
+      type: "route",
+      mode: "snapshot",
+      route: {
+        version: 2,
+        mode: "walking",
+        waypoints: [
+          { lat: 52.519, lng: 13.405 },
+          { lat: 52.52, lng: 13.405, label: "Museum", place },
+        ],
+      },
+    });
+    expect(useDirections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ waypoints: [[13.405, 52.519], place.routingEntrance] }),
+    );
+    expect(map?.points).toEqual([
+      { lat: 52.519, lng: 13.405 },
+      { lat: 52.52, lng: 13.405 },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
+    expect(useDirectionsStore.getState().waypoints[1]).toMatchObject({
+      coords: [13.405, 52.52],
+      place,
+    });
+  });
+
   it("shows nearby waypoints while directions load and opens the original coordinates", () => {
     renderShare({
       type: "route",
@@ -172,6 +200,7 @@ describe("SharedViewClient", () => {
         schedules: [null, { dwellSeconds: 90 }],
       },
     });
+    expect(useDirections).toHaveBeenLastCalledWith(expect.objectContaining({ waypoints: [] }));
     fireEvent.click(screen.getByRole("button", { name: "Open in OpenMapX" }));
     expect(useDirectionsStore.getState()).toMatchObject({
       mode: "transit",
