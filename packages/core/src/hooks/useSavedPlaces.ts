@@ -9,7 +9,7 @@ import { expectedOwner, OfflineWriteError, personalWrite } from "./personalWrite
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
 
-import type { ImportPlacesInput } from "../api/contracts/saved";
+import type { ImportPlacesInput, SavedPlace } from "../api/contracts/saved";
 import type { MutationHookOptions } from "./mutationErrorDisplay";
 
 /**
@@ -294,6 +294,18 @@ export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {
       sdk
         .updateSavedPlace(id, data, { ...expectedOwner(owner), timeoutMs: 30_000 })
         .then(sdk.unwrapSavedResponse),
+    onSuccess: (_data, { note }) => {
+      if (note === undefined) return;
+      // The editor can reopen before the list refresh returns. Publish only
+      // the confirmed change and let the next server response supersede it.
+      queryClient.setQueriesData<SavedPlace[]>(
+        { queryKey: ["savedListPlaces", owner] },
+        (places) => {
+          if (!places?.some((place) => place.id === id)) return;
+          return places.map((place) => (place.id === id ? { ...place, note } : place));
+        },
+      );
+    },
     onSettled: (_data, error, { listId }) => {
       if (isSavedPlaceUpdateRejected(error)) return;
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });

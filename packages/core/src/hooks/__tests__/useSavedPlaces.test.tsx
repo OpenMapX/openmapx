@@ -393,6 +393,34 @@ describe("saved query acquisition", () => {
     }
   });
 
+  it("shows a confirmed note while refreshing the list without affecting other accounts", async () => {
+    respond(() => ({ ok: true }));
+    const client = createTestQueryClient();
+    const key = ["savedListPlaces", "u1", place.listId];
+    const other = ["savedListPlaces", "u2", place.listId];
+    client.setQueryDefaults(["savedListPlaces"], { gcTime: Infinity });
+    client.setQueryData(key, [place]);
+    client.setQueryData(other, [place]);
+    const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
+      wrapper: createQueryWrapper(client),
+    });
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({ note: "New" });
+      });
+      expect(client.getQueryData(key)).toEqual([{ ...place, note: "New" }]);
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(client.getQueryData(other)).toEqual([place]);
+      await act(async () => {
+        await result.current.mutateAsync({ note: null });
+      });
+      expect(client.getQueryData(key)).toEqual([place]);
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
+
   it("refreshes the lists and the saved state of places only when a place is moved", async () => {
     respond(() => ({ ok: true }));
     const client = createTestQueryClient();
