@@ -613,6 +613,52 @@ describe("writeLiveTraffic overrides", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("clears a legacy closure whose journal level aliased another tile", async () => {
+    const edge = { forward: true, level: 2, tile: 1, index: 0 };
+    writeFileSync(tarPath, buildFixtureTar({ ...edge, edgeCount: 2 }));
+    const cycle = { tarPath, statePath, csv: EMPTY_CSV, waysToEdges: new Map() };
+    await writeDirect({
+      ...cycle,
+      overrides: overrideMap({ closed: true, observationId: "legacy", edge }),
+    });
+    const offset = TILE_DATA_OFFSET + TRAFFIC_TILE_HEADER_SIZE;
+    expect(readRecordBytes(tarPath, offset)).toEqual(encodeClosedTrafficSpeed());
+
+    // The old writer used graph ID 10 for both (level 2, tile 1) and (level 10, tile 0).
+    const identities = [{ level: 10, tile: 0, index: 0 }];
+    const journalPath = `${statePath}.journal.json`;
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+    writeFileSync(journalPath, JSON.stringify({ ...journal, identities }));
+    writeFileSync(statePath, JSON.stringify(identities));
+
+    await writeDirect(cycle);
+    expect(readRecordBytes(tarPath, offset)).toEqual(encodeTrafficSpeed(null));
+    expect(JSON.parse(readFileSync(journalPath, "utf8"))).toMatchObject({
+      phase: "committed",
+      identities: [],
+      uncertain: false,
+    });
+  });
+
+  it("reports a negative index only when its tile exists", async () => {
+    const warn = vi.fn();
+    const edge = { ...FORWARD_EDGE, index: -1 };
+    const result = await writeDirect({
+      tarPath,
+      statePath,
+      csv: `${EMPTY_CSV}6003,f,100\n`,
+      waysToEdges: new Map([[6003, [edge, { ...edge, tile: TILE + 1 }]]]),
+      logger: { warn },
+    });
+    expect(result).toMatchObject({ written: 0, outOfBounds: 1 });
+    expect(warn).toHaveBeenCalledWith("traffic-live: edge index out of range, skipping write", {
+      level: LEVEL,
+      tile: TILE,
+      index: -1,
+      directedEdgeCount: EDGE_COUNT,
+    });
+  });
+
   it("rejects malformed identities that alias a credited closure in the tar", async () => {
     const edge = { forward: true, level: 2, tile: 1, index: 0 };
     const alias = { ...edge, level: 10, tile: 0 };

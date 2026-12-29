@@ -520,10 +520,10 @@ function resolveIdentityOffset(
 ): ResolvedOffset | null {
   const baseGraphId = numericTileKey(id.level, id.tile);
   // A level wider than three bits would alias a different tile in the tar.
-  if (baseGraphId < 0 || !Number.isSafeInteger(id.index) || id.index < 0) return null;
+  if (baseGraphId < 0) return null;
   const entry = idxMap.get(baseGraphId);
   if (entry === undefined) return null;
-  if (id.index >= entry.directedEdgeCount) {
+  if (!Number.isSafeInteger(id.index) || id.index < 0 || id.index >= entry.directedEdgeCount) {
     onOutOfBounds?.(id, entry.directedEdgeCount);
     return null;
   }
@@ -1277,8 +1277,14 @@ async function readJournal(statePath: string): Promise<TrafficJournal | null> {
     value.validUntil > Date.now() + TRAFFIC_LEASE_MAX_MS ||
     (value.uncertain !== undefined && typeof value.uncertain !== "boolean") ||
     !Array.isArray(value.identities) ||
+    // Older writers could alias an invalid level to a real tile. Recover the whole tar
+    // when an identity cannot be resolved safely under the current addressing rules.
     value.identities.some(
-      (id) => !id || ![id.level, id.tile, id.index].every((n) => Number.isSafeInteger(n) && n >= 0),
+      (id) =>
+        !id ||
+        numericTileKey(id.level, id.tile) < 0 ||
+        !Number.isSafeInteger(id.index) ||
+        id.index < 0,
     )
   )
     throw new Error("Corrupt traffic journal");
