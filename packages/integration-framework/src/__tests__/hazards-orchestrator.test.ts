@@ -629,3 +629,86 @@ test("detaches alert sources when capturing their receipts", async () => {
   sources.length = 0;
   expect(result.alerts[0]?.sources).toEqual(["wind"]);
 });
+
+test.each([false, true])(
+  "captures density IDs before getters reuse the buffer (receipt also mutates it: %s)",
+  async (mutateOnReceipt) => {
+    const shared: string[] = [];
+    let canonicalReads = 0;
+    let nativeReads = 0;
+    const cells = ["allowed", "blocked"].map((id, i) => ({
+      point: [0, 0] as [number, number],
+      count: i + 1,
+      frpSumMW: 1,
+      frpMaxMW: 1,
+      get sources() {
+        canonicalReads++;
+        shared[0] = id;
+        return shared;
+      },
+      get nativeSources() {
+        nativeReads++;
+        shared[0] = "allowed";
+        return shared;
+      },
+      get contributors() {
+        if (mutateOnReceipt) shared[0] = "later";
+        return [{ sourceId: id, name: id }];
+      },
+    }));
+    const host = orchestratorOver(
+      [provider({ getFireDensity: async () => ({ cells, sources: ["allowed"] }) })],
+      ["blocked"],
+    );
+    const result = await host.fireDensity([0, 0, 1, 1], {
+      since: "2026-10-09",
+      instrument: "viirs",
+      cellDeg: 1,
+    });
+    expect(result).toMatchObject({
+      cells: [
+        {
+          count: 1,
+          sources: ["allowed"],
+          nativeSources: ["allowed"],
+          contributors: [{ sourceId: "allowed", name: "allowed" }],
+        },
+      ],
+      sources: ["allowed"],
+    });
+    expect(canonicalReads).toBe(2);
+    expect(nativeReads).toBe(2);
+  },
+);
+
+test("copies enumerable density extras without reading policy fields or invoking setters", async () => {
+  const marker = Symbol("provider");
+  const cell = {
+    point: [0, 0] as [number, number],
+    count: 1,
+    frpSumMW: 1,
+    frpMaxMW: 1,
+    lineageComplete: false,
+    [marker]: "kept",
+    ["__proto__"]: { injected: true },
+    get policySources(): never {
+      throw new Error("provider cannot supply policy fields");
+    },
+  };
+  Object.defineProperty(cell, "hidden", { value: "private" });
+  const host = orchestratorOver([
+    provider({ getFireDensity: async () => ({ cells: [cell], sources: ["native"] }) }),
+  ]);
+  const result = await host.fireDensity([0, 0, 1, 1], {
+    since: "2026-10-09",
+    instrument: "viirs",
+    cellDeg: 1,
+  });
+  const [copy] = result.cells;
+  expect(copy?.lineageComplete).toBe(false);
+  expect(Object.getOwnPropertyDescriptor(copy, marker)?.value).toBe("kept");
+  expect(Object.getOwnPropertyDescriptor(copy, "__proto__")?.value).toEqual({ injected: true });
+  expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+  expect(copy).not.toHaveProperty("hidden");
+  expect(copy).not.toHaveProperty("policySources");
+});

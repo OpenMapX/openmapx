@@ -35,6 +35,42 @@ interface SourcedCell {
   collectionSources: readonly string[];
 }
 
+function copyExtraField(cell: FireDensityCell, raw: FireDensityCell, key: PropertyKey) {
+  Object.defineProperty(cell, key, {
+    value: Reflect.get(raw, key),
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/** Copy enumerable provider fields without invoking the source getters again. */
+function copyDensityFields(raw: FireDensityCell): FireDensityCell {
+  const cell: FireDensityCell = {
+    point: raw.point,
+    count: raw.count,
+    frpSumMW: raw.frpSumMW,
+    frpMaxMW: raw.frpMaxMW,
+  };
+  for (const key of Object.keys(raw)) {
+    if (
+      key === "sources" ||
+      key === "nativeSources" ||
+      key === "policySources" ||
+      key === "collectionSources" ||
+      Object.hasOwn(cell, key)
+    )
+      continue;
+    if (key === "contributors") cell.contributors = raw.contributors;
+    else if (key === "lineageComplete") cell.lineageComplete = raw.lineageComplete;
+    else copyExtraField(cell, raw, key);
+  }
+  for (const key of Object.getOwnPropertySymbols(raw)) {
+    if (Object.prototype.propertyIsEnumerable.call(raw, key)) copyExtraField(cell, raw, key);
+  }
+  return cell;
+}
+
 /** Cache source lookups by ID within this provider batch. */
 function createBatchContributorResolver(ctx: HostIntegrationContext) {
   const resolveId = (id: string) => ctx.attributionIndex?.getById(id);
@@ -304,12 +340,13 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
       logPrefix: "hazards",
       name: "getFireDensity",
       run: async (provider, bbox, query) => {
-        const { cells, sources, partial } = await provider.getFireDensity(
-          bbox,
-          query as FireDensityQuery,
-        );
+        const batch = await provider.getFireDensity(bbox, query as FireDensityQuery);
+        const { cells } = batch;
         const len = cells.length;
-        if (len === 0) return partial ? { items: [], partial } : { items: [] };
+        if (len === 0) {
+          const { partial } = batch;
+          return partial ? { items: [], partial } : { items: [] };
+        }
         const resolveItem = createBatchContributorResolver(ctx);
         // Filtering waits for every provider. Keep the IDs captured with the
         // receipts even if a provider reuses its arrays while another is pending.
@@ -327,30 +364,25 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
           snapshots.set(ids, copy);
           return copy;
         };
-        const collectionSources = snapshot(sources);
+        const collectionSources = snapshot(batch.sources);
+        const { partial } = batch;
         const resolvePolicySources = createBatchPolicySourcesResolver(collectionSources);
         const items = new Array<SourcedCell>(len);
         let i = 0;
         for (const rawCell of cells) {
-          // Read inherited and non-enumerable source IDs before copying the other fields.
-          const {
-            sources: cellSources,
-            nativeSources,
-            policySources: _ps,
-            collectionSources: _cs,
-            ...fields
-          }: FireDensityCell & {
-            policySources?: unknown;
-            collectionSources?: unknown;
-          } = rawCell;
-          const cell: FireDensityCell = fields;
-          cell.sources = cellSources ? snapshot(cellSources) : [];
-          if (nativeSources) cell.nativeSources = snapshot(nativeSources);
-          cell.contributors = resolveItem(cell.contributors, cell.sources);
+          // A provider can reuse one mutable buffer across getters, even on the same cell.
+          const canonical = rawCell.sources;
+          const cellSources = canonical ? snapshot(canonical) : [];
+          const native = rawCell.nativeSources;
+          const nativeSources = native ? snapshot(native) : undefined;
+          const cell = copyDensityFields(rawCell);
+          cell.sources = cellSources;
+          if (nativeSources) cell.nativeSources = nativeSources;
+          cell.contributors = resolveItem(cell.contributors, cellSources);
           items[i++] = {
             cell,
             // Collection IDs remain a conservative rights gate/diagnostic, never display evidence.
-            policySources: resolvePolicySources(cell.nativeSources, cell.sources),
+            policySources: resolvePolicySources(nativeSources, cellSources),
             collectionSources,
           };
         }
