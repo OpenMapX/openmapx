@@ -518,15 +518,12 @@ function resolveIdentityOffset(
   id: EdgeIdentity,
   onOutOfBounds?: (id: EdgeIdentity, directedEdgeCount: number) => void,
 ): ResolvedOffset | null {
-  let baseGraphId = numericTileKey(id.level, id.tile);
-  if (baseGraphId < 0) {
-    const big = (BigInt(id.tile) << 3n) | BigInt(id.level);
-    if (big < 0n || big > 0xffffffffn) return null;
-    baseGraphId = Number(big);
-  }
+  const baseGraphId = numericTileKey(id.level, id.tile);
+  // A level wider than three bits would alias a different tile in the tar.
+  if (baseGraphId < 0 || !Number.isSafeInteger(id.index) || id.index < 0) return null;
   const entry = idxMap.get(baseGraphId);
   if (entry === undefined) return null;
-  if (id.index < 0 || id.index >= entry.directedEdgeCount) {
+  if (id.index >= entry.directedEdgeCount) {
     onOutOfBounds?.(id, entry.directedEdgeCount);
     return null;
   }
@@ -641,6 +638,13 @@ function isAsciiTrimWhitespace(code: number): boolean {
   return code === 32 || (code >= 9 && code <= 13);
 }
 
+function nextComma(csv: string, start: number, lineEnd: number): number {
+  for (let i = start; i < lineEnd; i++) {
+    if (csv.charCodeAt(i) === 44) return i;
+  }
+  return lineEnd;
+}
+
 function isBlankLine(csv: string, start: number, end: number): boolean {
   if (start >= end) return true;
   const first = csv.charCodeAt(start);
@@ -683,11 +687,11 @@ export function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
       // Every non-blank data line counts toward the match-rate denominator,
       // even malformed ones: a rising malformed-row count is itself signal.
       total++;
-      const c1 = csv.indexOf(",", lineStart);
-      if (c1 !== -1 && c1 < lineEnd) {
-        const c2 = csv.indexOf(",", c1 + 1);
+      const c1 = nextComma(csv, lineStart, lineEnd);
+      if (c1 < lineEnd) {
+        const c2 = nextComma(csv, c1 + 1, lineEnd);
         const dirStart = c1 + 1;
-        const dirEnd = c2 === -1 || c2 >= lineEnd ? lineEnd : c2;
+        const dirEnd = c2;
         let dir: "f" | "b" | null = null;
         if (dirEnd - dirStart === 1) {
           const ch = csv.charCodeAt(dirStart);
@@ -705,10 +709,9 @@ export function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
           }
           if (Number.isFinite(wayId)) {
             let currentKph: number | null = null;
-            if (c2 !== -1 && c2 < lineEnd) {
+            if (c2 < lineEnd) {
               const kphStart = c2 + 1;
-              const c3 = csv.indexOf(",", kphStart);
-              const kphEnd = c3 === -1 || c3 >= lineEnd ? lineEnd : c3;
+              const kphEnd = nextComma(csv, kphStart, lineEnd);
               const fastKph = parseNonNegativeAsciiInt(csv, kphStart, kphEnd);
               if (fastKph !== -1) {
                 currentKph = fastKph;
@@ -1127,11 +1130,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
               throw new Error("Truncated traffic records during recovery");
             let changed = false;
             for (let i = 0; i < chunkLen; i += TRAFFIC_SPEED_RECORD_SIZE) {
-              if (
-                ((scratchView.getUint32(i, true) >>> 28) |
-                  ((scratchView.getUint32(i + 4, true) & 0x0f) << 4)) !==
-                0
-              ) {
+              if (hasNonZeroBreakpoint1(scratchView, i)) {
                 clearedRecord.copy(block, i);
                 changed = true;
               }

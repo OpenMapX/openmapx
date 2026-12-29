@@ -613,6 +613,51 @@ describe("writeLiveTraffic overrides", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("rejects malformed identities that alias a credited closure in the tar", async () => {
+    const edge = { forward: true, level: 2, tile: 1, index: 0 };
+    const alias = { ...edge, level: 10, tile: 0 };
+    writeFileSync(tarPath, buildFixtureTar({ ...edge, edgeCount: 2 }));
+    const result = await writeDirect({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV + "6003,f,100\n",
+      waysToEdges: new Map([[6003, [alias]]]),
+      overrides: overrideMap(
+        { closed: true, observationId: "valid", edge },
+        { closed: true, observationId: "invalid", edge: { ...alias, index: 1 } },
+      ),
+    });
+
+    const record = TILE_DATA_OFFSET + TRAFFIC_TILE_HEADER_SIZE;
+    expect(readRecordBytes(tarPath, record)).toEqual(encodeClosedTrafficSpeed());
+    expect(readRecordBytes(tarPath, record + TRAFFIC_SPEED_RECORD_SIZE)).toEqual(Buffer.alloc(8));
+    expect(result.appliedObservationIds).toEqual(["valid"]);
+    expect(result.overridesUnresolved).toBe(1);
+  });
+
+  it.each([
+    { tile: 0.5 },
+    { level: 1.5 },
+    { index: 0.5 },
+    { index: NaN },
+    { tile: -1 },
+    { index: Number.MAX_SAFE_INTEGER + 1 },
+  ])("withholds receipts for invalid graph fields %j", async (fields) => {
+    const result = await writeDirect({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges: new Map(),
+      overrides: overrideMap({
+        closed: true,
+        observationId: "invalid",
+        edge: { ...FORWARD_EDGE, ...fields },
+      }),
+    });
+    expect(result.appliedObservationIds).toEqual([]);
+    expect(result.overridesUnresolved).toBe(1);
+  });
+
   it("retains every overlapping contributor and rejects partial contributors", async () => {
     const result = await writeLiveTraffic({
       tarPath,
@@ -1676,6 +1721,13 @@ describe("writeLiveTraffic numeric indexing and streaming parity", () => {
     expect(computeGraphGeneration(file, "routing-gen-42", new Map(many))).toBe(
       referenceDigest(file, "routing-gen-42", many),
     );
+  });
+
+  it("counts a long run of comma-free lines and resumes at the next valid row", () => {
+    expect(parseCsv("header\n" + "bad\n".repeat(100_000) + "42,f,50")).toEqual({
+      total: 100_001,
+      rows: [{ wayId: 42, dir: "f", currentKph: 50 }],
+    });
   });
 
   it("matches legacy split-based parseCsv on CRLF, blanks, whitespace, and malformed rows", () => {

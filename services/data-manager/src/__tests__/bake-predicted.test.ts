@@ -1,7 +1,13 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, writeFile: vi.fn(fs.writeFile) };
+});
 
 vi.mock("../jobs/traffic/ways-to-edges.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../jobs/traffic/ways-to-edges.js")>()),
@@ -173,6 +179,24 @@ describe("bakePredicted", () => {
         );
       },
     );
+  });
+
+  it("waits for a delayed sibling write before removing a failed preparation", async () => {
+    const failure = new Error("out of space");
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    let siblingFinished = false;
+    vi.mocked(writeFile)
+      .mockRejectedValueOnce(failure)
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await fs.writeFile(...args);
+        siblingFinished = true;
+      });
+
+    await expect(bakePredicted(makeDeps())).rejects.toBe(failure);
+    expect(siblingFinished).toBe(true);
+    expect(existsSync(csvDir)).toBe(false);
+    expect(opsCalls).toEqual([]);
   });
 
   it("writes one CSV per tile at its tileSuffix path with the forward-matching row only", async () => {

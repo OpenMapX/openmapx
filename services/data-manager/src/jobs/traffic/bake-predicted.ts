@@ -375,7 +375,6 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   }
 
   await rm(csvDir, { recursive: true, force: true });
-  await mkdir(csvDir, { recursive: true });
   const tileWrites: Array<{ filePath: string; lines: string[] }> = [];
   const parentDirs = new Set<string>();
   for (const group of tiles.values()) {
@@ -383,14 +382,21 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
     tileWrites.push({ filePath, lines: group.lines });
     parentDirs.add(dirname(filePath));
   }
-  await pMap(parentDirs, (dir) => mkdir(dir, { recursive: true }), {
-    concurrency: TILE_WRITE_CONCURRENCY,
-  });
-  await pMap(
-    tileWrites,
-    ({ filePath, lines }) => writeFile(filePath, `${lines.join("\n")}\n`, "utf8"),
-    { concurrency: TILE_WRITE_CONCURRENCY },
-  );
+  // Drain each batch before cleanup so no sibling can recreate a failed generation.
+  const options = { concurrency: TILE_WRITE_CONCURRENCY, stopOnError: false } as const;
+  try {
+    await pMap(parentDirs, (dir) => mkdir(dir, { recursive: true }), options);
+    await pMap(
+      tileWrites,
+      ({ filePath, lines }) => writeFile(filePath, `${lines.join("\n")}\n`, "utf8"),
+      options,
+    );
+  } catch (error) {
+    await rm(csvDir, { recursive: true, force: true }).catch((cleanupError) => {
+      deps.logger?.warn("bake-predicted: failed to remove incomplete CSVs", { cleanupError });
+    });
+    throw error instanceof AggregateError ? error.errors[0] : error;
+  }
 
   const maintained = await requestTrafficMaintenance({
     plan: "apply-predicted-and-rebuild",
