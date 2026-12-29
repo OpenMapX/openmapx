@@ -1,10 +1,60 @@
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../types/geometry";
-import { decodePlusCode, decodeShortPlusCode, parsePlusCodeInput } from "./plusCode";
+import {
+  computePlusCode,
+  decodePlusCode,
+  decodeShortPlusCode,
+  detectShortPlusCodeCity,
+  parsePlusCodeInput,
+} from "./plusCode";
+
+// Boundary cases from https://github.com/google/open-location-code/tree/main/test_data
+describe("computePlusCode", () => {
+  it.each<[LngLat, string]>([
+    [[3.033, 35.6], "8F75J22M+26"],
+    [[-106, 66.89], "95RPV2R2+22"],
+    [[1, 90], "CFX3X2X2+X2"],
+    [[728.0000625, 47.0000625], "8FVC2222+22"],
+    [[180, 1], "62H22222+22"],
+    [[-180, -90], "22222222+22"],
+  ])("encodes the cell containing %j", (point, expected) => {
+    expect(computePlusCode(point)).toBe(expected);
+  });
+
+  it("keeps a point just south and west of a boundary in the preceding cell", () => {
+    expect(computePlusCode([3.0329999999, 35.5999999999])).toBe("8F75H2XM+X5");
+  });
+});
+
+describe("decodePlusCode", () => {
+  it.each([
+    ["7FG49QCJ+2V", 2.7821875, 20.3700625],
+    ["7FG49QCJ+2VX", 2.782234375, 20.3701125],
+    ["7FG49QCJ+2VXGJ", 2.7822353515625, 20.3701135],
+    ["CP34GQPV+6V5JWJH", 102.7947230834961, 71.5355197],
+  ] as const)("locates the centre at the precision written in %s", (code, lng, lat) => {
+    const point = parsePlusCodeInput(code);
+    expect(point?.lngLat[0]).toBeCloseTo(lng, 10);
+    expect(point?.lngLat[1]).toBeCloseTo(lat, 10);
+  });
+
+  it.each(["FF222222+22", "6W222222+22", "7FG49QCJ+2V!", "7FG49QCJ+2V+"])(
+    "rejects an impossible cell or malformed suffix in %s",
+    (code) => {
+      expect(decodePlusCode(code)).toBeNull();
+      expect(parsePlusCodeInput(code)).toBeNull();
+    },
+  );
+
+  it("does not reserve an ordinary search for an odd-length short prefix", () => {
+    expect(detectShortPlusCodeCity("49QCJ+2V Berlin")).toBeNull();
+  });
+});
 
 describe("decodeShortPlusCode", () => {
   it.each<[string, string, LngLat, string]>([
     // [name, short code, reference [lng, lat], expected full code]
+    ["refined cell across the meridian", "G322+22X", [-0.1276, 51.5072], "9F32G322+22X"],
     // ≈ [0.05006, 51.50006]
     [
       "code east of the 0° meridian, reference west (London)",
