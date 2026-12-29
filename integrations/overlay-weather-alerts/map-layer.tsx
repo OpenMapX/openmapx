@@ -39,15 +39,10 @@ type AlertCollection = GeoJSON.FeatureCollection & { sources?: unknown };
 
 const NO_ALERTS: AlertCollection = { type: "FeatureCollection", features: [] };
 
-/** The alerts still in force at `now`: one whose expiry has passed is not drawn. */
-export function currentAlerts(data: AlertCollection, now: number): AlertCollection {
-  return {
-    ...data,
-    features: data.features.filter((f) => {
-      const expires: unknown = f.properties?.expires;
-      return typeof expires !== "string" || !(Date.parse(expires) <= now);
-    }),
-  };
+/** An absent or unreadable expiry leaves the feed's own time limit in force. */
+function alertExpiry(properties: GeoJSON.GeoJsonProperties): number {
+  const expires: unknown = properties?.expires;
+  return typeof expires === "string" ? Date.parse(expires) : NaN;
 }
 
 export const SEVERITY_COLORS: Record<string, string> = {
@@ -258,7 +253,8 @@ export function WeatherAlertLayer() {
   const openAlertsRef = useRef<Record<string, unknown>[]>([]);
   /** The last successful load and when it arrived; null once it is too old to show. */
   const lastLoadRef = useRef<{ at: number; data: AlertCollection } | null>(null);
-  /** Clears the layer when the last successful load passes the bound, whatever the refreshes do. */
+  /** The properties published to the source, even while the map worker still returns old hits. */
+  const drawnRef = useRef(new Map<unknown, Record<string, unknown>>());
   const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
@@ -267,36 +263,50 @@ export function WeatherAlertLayer() {
     visible: layerVisible,
   });
 
-  const draw = useCallback(
-    (data: AlertCollection) => {
-      const current = currentAlerts(data, Date.now());
+  // Redraw at the next alert expiry or the original feed deadline, whichever
+  // comes first. Focus, failed requests and redraws never extend that deadline.
+  const expireStale = useCallback(
+    function redraw() {
+      const last = lastLoadRef.current;
+      if (!last) return;
+      if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
+      const now = Date.now();
+      let next = last.at + ALERT_DISPLAY_MAX_AGE_MS + 1;
+      const drawn = drawnRef.current;
+      drawn.clear();
+      let current = NO_ALERTS;
+      if (now < next) {
+        const features = last.data.features.filter(({ properties }) => {
+          const expires = alertExpiry(properties);
+          if (!properties || expires <= now) return false;
+          if (expires < next) next = expires;
+          drawn.set(properties.id, properties);
+          return true;
+        });
+        current = { ...last.data, features };
+        clearTimerRef.current = setTimeout(redraw, next - now);
+      } else {
+        lastLoadRef.current = null;
+      }
       publishGeoJson([{ sourceId: SOURCE_ID, data: current }]);
       setAlertCount(current.features.length);
-      const drawn = new Set(current.features.map((f) => f.properties?.id));
-      if (openAlertsRef.current.some(({ id }) => !drawn.has(id))) {
+      if (
+        openAlertsRef.current.some(({ id, sent, severity, expires }) => {
+          const alert = drawn.get(id);
+          return (
+            !alert ||
+            alert.sent !== sent ||
+            alert.severity !== severity ||
+            alert.expires !== expires
+          );
+        })
+      ) {
         closePopup();
         openAlertsRef.current = [];
       }
     },
     [publishGeoJson, setAlertCount, closePopup],
   );
-
-  /**
-   * Clears the layer once its last successful load is older than the bound,
-   * so a failed refresh or a sleeping tab never shows alerts past it; else
-   * redraws it without the alerts that have expired since.
-   */
-  const expireStale = useCallback(() => {
-    const last = lastLoadRef.current;
-    if (!last) return;
-    if (Date.now() - last.at <= ALERT_DISPLAY_MAX_AGE_MS) {
-      draw(last.data);
-      return;
-    }
-    lastLoadRef.current = null;
-    closePopup();
-    draw(NO_ALERTS);
-  }, [draw, closePopup]);
 
   const fetchAlerts = useCallback(async () => {
     const map = mapRef.current;
@@ -319,12 +329,11 @@ export function WeatherAlertLayer() {
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
         Array.isArray(feature.properties?.sources) ? feature.properties.sources : [],
       );
-      lastLoadRef.current = { at: Date.now(), data: captured };
-      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
-      clearTimerRef.current = setTimeout(expireStale, ALERT_DISPLAY_MAX_AGE_MS + 1);
+      const at = Date.now();
+      lastLoadRef.current = { at, data: captured };
       setUnavailable(false);
-      setLastUpdated(Date.now());
-      draw(captured);
+      setLastUpdated(at);
+      expireStale();
     } catch {
       // A network failure is a failed refresh; an aborted request is not.
       if (request.isCurrent()) {
@@ -336,7 +345,6 @@ export function WeatherAlertLayer() {
     }
   }, [
     beginRequest,
-    draw,
     env.apiUrl,
     expireStale,
     locale,
@@ -363,6 +371,9 @@ export function WeatherAlertLayer() {
       void fetchAlerts();
     } else {
       lastLoadRef.current = null;
+      drawnRef.current.clear();
+      openAlertsRef.current = [];
+      if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
       setAlertCount(0);
     }
   }, [mapReady, layerVisible, fetchAlerts, setAlertCount]);
@@ -377,7 +388,7 @@ export function WeatherAlertLayer() {
 
   useEffect(
     () => () => {
-      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+      if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
     },
     [],
   );
@@ -418,15 +429,31 @@ export function WeatherAlertLayer() {
     layerIds: [...ALL_LAYER_IDS],
     priority: 20,
     enabled: layerVisible,
+    // A worker can still return an old tile before the expiry timer runs.
+    // Reject it before choosing the overlay so the one underneath can open.
+    acceptFeature: ({ properties }) => {
+      const last = lastLoadRef.current;
+      const now = Date.now();
+      if (!last || now - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
+      const alert = drawnRef.current.get(properties.id);
+      if (!alert || alert.sent !== properties.sent || !activeSeverities.has(String(alert.severity)))
+        return false;
+      const expires = alertExpiry(alert);
+      return !Number.isFinite(expires) || expires > now;
+    },
     onClick: ({ event, features }) => {
-      const top = features[0];
+      const hits = features.flatMap((feature) => {
+        const alert = drawnRef.current.get(feature.properties.id);
+        return alert ? [{ properties: alert }] : [];
+      });
+      const top = features[0]?.geometry;
       if (!top) return;
-      const alerts = clickedAlerts(features);
+      const alerts = clickedAlerts(hits);
 
       // A single point has one place to open at; everything else opens where it was clicked.
       const coords: [number, number] =
-        top.geometry.type === "Point"
-          ? (top.geometry.coordinates as [number, number])
+        top.type === "Point"
+          ? (top.coordinates as [number, number])
           : [event.lngLat.lng, event.lngLat.lat];
 
       const captured = alerts.map((p) => readCapturedContributors(p._mapAttributions));

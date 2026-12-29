@@ -2,6 +2,7 @@ import type { CategoryPlace } from "@openmapx/core";
 import { coordinateId, haversineDistance } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import type { FilterSpecification, MapGeoJSONFeature, StyleSpecification } from "maplibre-gl";
+import { hasInteractiveHit } from "@/integration-api/map/mapInteractionArbiter";
 import { resolveLabelName } from "@/lib/labelNames";
 import { getAmbientIdentity } from "./ambientPlaceIdentity";
 import { STOP_LABEL_LAYER_ID } from "./stopLabelPoints";
@@ -97,12 +98,7 @@ export function findStylePoiAtPoint(
   const overlayLayers = [...interactiveLayerIds].filter(
     (id) => !livePoiLayers.includes(id) && Boolean(map.getLayer(id)),
   );
-  if (
-    overlayLayers.length > 0 &&
-    map.queryRenderedFeatures(point, { layers: overlayLayers }).length > 0
-  ) {
-    return null;
-  }
+  if (hasInteractiveHit(map, point, overlayLayers)) return null;
   const features = map.queryRenderedFeatures(point, { layers: livePoiLayers });
   for (const feature of features) {
     const target = targetFromFeature(feature, locale);

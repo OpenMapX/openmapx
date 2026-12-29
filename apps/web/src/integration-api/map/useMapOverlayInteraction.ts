@@ -6,6 +6,7 @@ import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   type MapOverlayInteractionEvent,
+  type RenderedHitFilter,
   registerMapOverlayInteraction,
   removeMapOverlayPopup,
   replaceMapOverlayPopup,
@@ -30,14 +31,17 @@ export function useMapOverlayInteraction({
   onClick,
   onHover,
   hitTest,
+  acceptFeature,
   enabled = true,
-}: MapOverlayInteractionOptions): void {
+}: MapOverlayInteractionOptions & RenderedHitFilter): void {
   const { mapRef, mapReady } = useMap();
   const click = useEffectEvent((event: MapOverlayInteractionEvent) => onClick?.(event));
   const hover = useEffectEvent((features: MapGeoJSONFeature[] | null, event?: MapMouseEvent) =>
     onHover?.(features, event),
   );
   const test = useEffectEvent((point: Point) => hitTest?.(point) ?? false);
+  const accept = useEffectEvent((feature: MapGeoJSONFeature) => acceptFeature?.(feature) ?? true);
+  const hasFilter = acceptFeature !== undefined;
   const hasClick = onClick !== undefined;
   const hasHover = onHover !== undefined;
   const hasHitTest = hitTest !== undefined;
@@ -50,11 +54,23 @@ export function useMapOverlayInteraction({
       id,
       layerIds: layerKey.split("\n"),
       priority,
+      ...(hasFilter ? { acceptFeature: accept } : {}),
       ...(hasClick ? { onClick: click } : {}),
       ...(hasHover ? { onHover: hover } : {}),
       ...(hasHitTest ? { hitTest: test } : {}),
     });
-  }, [mapRef, mapReady, enabled, id, layerKey, priority, hasClick, hasHover, hasHitTest]);
+  }, [
+    mapRef,
+    mapReady,
+    enabled,
+    id,
+    layerKey,
+    priority,
+    hasClick,
+    hasHover,
+    hasHitTest,
+    hasFilter,
+  ]);
 }
 
 /**

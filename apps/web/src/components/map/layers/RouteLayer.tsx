@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
+import { hasInteractiveHit } from "@/integration-api/map/mapInteractionArbiter";
 import {
   EMPTY_FEATURE_COLLECTION,
   type MapLayerGroup,
@@ -479,12 +480,7 @@ export function RouteLayer() {
           const type = map.getLayer(id)?.type;
           return type === "symbol" || type === "circle";
         });
-        if (
-          interactive.length > 0 &&
-          map.queryRenderedFeatures(e.point, { layers: interactive }).length > 0
-        ) {
-          return;
-        }
+        if (hasInteractiveHit(map, e.point, interactive)) return;
         const idx = e.features?.[0]?.properties?.routeIndex as number | undefined;
         if (idx !== undefined) setActiveRouteIndex(idx);
       };

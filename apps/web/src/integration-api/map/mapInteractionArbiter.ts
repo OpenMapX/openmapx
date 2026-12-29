@@ -2,14 +2,25 @@ import type {
   MapOverlayInteractionEvent,
   MapOverlayInteractionRegistration,
 } from "@openmapx/web-sdk";
-import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent, Popup } from "maplibre-gl";
+import type {
+  MapGeoJSONFeature,
+  Map as MaplibreMap,
+  MapMouseEvent,
+  PointLike,
+  Popup,
+} from "maplibre-gl";
 import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import { type AnimationFrameCoalescer, createAnimationFrameCoalescer } from "@/lib/timers";
 
 export type { MapOverlayInteractionEvent, MapOverlayInteractionRegistration };
 
-interface RegistrationRecord extends MapOverlayInteractionRegistration {
+/** A built-in layer may know that a worker still reports a superseded feature. */
+export interface RenderedHitFilter {
+  acceptFeature?: (feature: MapGeoJSONFeature) => boolean;
+}
+
+interface RegistrationRecord extends MapOverlayInteractionRegistration, RenderedHitFilter {
   order: number;
   releaseLayers?: () => void;
 }
@@ -64,12 +75,31 @@ function hitForRegistration(
   if (layers.length === 0) return null;
   try {
     const features = map.queryRenderedFeatures(event.point, { layers }) as MapGeoJSONFeature[];
-    return features.length > 0 ? features : null;
+    const hits = registration.acceptFeature
+      ? features.filter(registration.acceptFeature)
+      : features;
+    return hits.length > 0 ? hits : null;
   } catch {
     // The style may have been torn down during a style swap. A missed hover or
     // click is safer than breaking the map event pipeline in that frame.
     return null;
   }
+}
+
+/** Basemap and route handlers must ignore the same stale hits as the overlay. */
+export function hasInteractiveHit(map: MaplibreMap, point: PointLike, layers: string[]): boolean {
+  if (!layers.length) return false;
+  const registrations = mapStates.get(map)?.sortedClickRegistrations;
+  return map.queryRenderedFeatures(point, { layers }).some((feature) => {
+    let owned = false;
+    for (const registration of registrations ?? []) {
+      if (!registration.layerIds.includes(feature.layer?.id)) continue;
+      if (!registration.acceptFeature || registration.acceptFeature(feature)) return true;
+      owned = true;
+    }
+    // Host layers with their own click handlers have no overlay registration.
+    return !owned;
+  });
 }
 
 function winningHit(
@@ -171,7 +201,7 @@ function createMapState(map: MaplibreMap): MapInteractionState {
  */
 export function registerMapOverlayInteraction(
   map: MaplibreMap,
-  registration: MapOverlayInteractionRegistration,
+  registration: MapOverlayInteractionRegistration & RenderedHitFilter,
 ): () => void {
   const state = mapStates.get(map) ?? createMapState(map);
   const record: RegistrationRecord = { ...registration, order: state.nextOrder++ };

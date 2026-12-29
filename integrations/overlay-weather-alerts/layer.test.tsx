@@ -1,9 +1,10 @@
 import { ALERT_DISPLAY_MAX_AGE_MS } from "@openmapx/core";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerMapOverlayInteraction } from "@/integration-api/map/mapInteractionArbiter";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { act, createFakeMap, type FakeMap, render, waitFor } from "@/test";
-import { useWeatherAlertStore } from "./store";
+import { ALL_SEVERITIES, useWeatherAlertStore } from "./store";
 
 const mapContext = vi.hoisted(() => ({ mapRef: { current: null as FakeMap["map"] | null } }));
 
@@ -78,6 +79,7 @@ const drawn = () =>
   )?.features.map((f) => f.properties.id);
 
 beforeEach(() => {
+  popups.open = 0;
   fake = createFakeMap({ styleLoaded: true });
   mapContext.mapRef.current = fake.map;
   now = T;
@@ -88,7 +90,12 @@ beforeEach(() => {
     "fetch",
     vi.fn(async () => answer()),
   );
-  useWeatherAlertStore.setState({ layerVisible: true, alertCount: 0, unavailable: false });
+  useWeatherAlertStore.setState({
+    layerVisible: true,
+    alertCount: 0,
+    unavailable: false,
+    activeSeverities: new Set(ALL_SEVERITIES),
+  });
 });
 
 afterEach(() => {
@@ -99,6 +106,14 @@ afterEach(() => {
 function changeVisibility() {
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+function clickMap() {
+  fake.emit("click", {
+    point: { x: 0, y: 0 },
+    lngLat: { lng: 8, lat: 50 },
+    originalEvent: new MouseEvent("click"),
   });
 }
 
@@ -165,6 +180,36 @@ describe("WeatherAlertLayer freshness", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("retires individual alerts at expiry without waiting for a refresh or extending the feed lifetime", async () => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    answer = () =>
+      Response.json({
+        ...ALERTS,
+        features: [
+          feature("soon", new Date(T + 30_000).toISOString()),
+          feature("later", new Date(T + 90_000).toISOString()),
+          feature("open-ended", null),
+        ],
+      });
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["soon", "later", "open-ended"]));
+
+    function advanceTo(time: number) {
+      const timer = timers.mock.calls.find(([, delay]) => delay === time - now);
+      expect(timer).toBeDefined();
+      now = time;
+      act(() => (timer?.[0] as () => void)());
+    }
+    advanceTo(T + 30_000);
+    expect(drawn()).toEqual(["later", "open-ended"]);
+    expect(useWeatherAlertStore.getState().alertCount).toBe(2);
+    advanceTo(T + 90_000);
+    expect(drawn()).toEqual(["open-ended"]);
+    advanceTo(T + ALERT_DISPLAY_MAX_AGE_MS + 1);
+    expect(drawn()).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("refetches at once when the tab becomes visible", async () => {
     render(<WeatherAlertLayer />);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
@@ -174,7 +219,6 @@ describe("WeatherAlertLayer freshness", () => {
   });
 
   it("closes an alert's popup once the alert expires or leaves the feed, or its severity is hidden", async () => {
-    popups.open = 0;
     const soon = feature("soon", new Date(T + 60_000).toISOString());
     answer = () =>
       new Response(
@@ -190,11 +234,7 @@ describe("WeatherAlertLayer freshness", () => {
         fake.setRenderedFeatures("openmapx-weather-alerts-fill", [
           { ...feature(id, null), layer: { id: "openmapx-weather-alerts-fill" } } as never,
         ]);
-        fake.emit("click", {
-          point: { x: 0, y: 0 },
-          lngLat: { lng: 8, lat: 50 },
-          originalEvent: new MouseEvent("click"),
-        });
+        clickMap();
       });
 
     // The alert expires while its popup is open.
@@ -207,12 +247,18 @@ describe("WeatherAlertLayer freshness", () => {
     expect(drawn()).toEqual(["dropped", "kept"]);
     expect(popups.open).toBe(0);
 
+    click("soon");
+    expect(popups.open).toBe(0);
+
     // A refresh no longer carries the alert.
     click("dropped");
     expect(popups.open).toBe(1);
     answer = () => new Response(JSON.stringify({ ...ALERTS, features: [feature("kept", null)] }));
     changeVisibility();
     await waitFor(() => expect(drawn()).toEqual(["kept"]));
+    expect(popups.open).toBe(0);
+
+    click("dropped");
     expect(popups.open).toBe(0);
 
     // Its severity is switched off in the legend.
@@ -222,10 +268,77 @@ describe("WeatherAlertLayer freshness", () => {
       useWeatherAlertStore.setState({ activeSeverities: new Set(["Minor"]) });
     });
     expect(popups.open).toBe(0);
+    click("kept");
+    expect(popups.open).toBe(0);
   });
 
+  it.each([
+    ["individual alert", 60_000],
+    ["whole feed", ALERT_DISPLAY_MAX_AGE_MS + 1],
+  ] as const)(
+    "passes clicks through after the %s expires but before its timer runs",
+    async (_, delay) => {
+      const alert = feature("current", delay === 60_000 ? new Date(T + delay).toISOString() : null);
+      answer = () => Response.json({ ...ALERTS, features: [alert] });
+      render(<WeatherAlertLayer />);
+      await waitFor(() => expect(drawn()).toEqual(["current"]));
+      const underneath = vi.fn();
+      const unregister = registerMapOverlayInteraction(fake.map, {
+        id: "underneath",
+        layerIds: ["underneath"],
+        priority: 10,
+        hitTest: () => true,
+        onClick: underneath,
+      });
+      now = T + delay;
+      act(() => {
+        fake.setRenderedFeatures("openmapx-weather-alerts-points", [alert] as never);
+        clickMap();
+      });
+      unregister();
+      expect(popups.open).toBe(0);
+      expect(underneath).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["sent", "expires"])(
+    "closes a popup when the %s field changes under the same alert ID",
+    async (field) => {
+      const original = feature("revised", new Date(T + 90_000).toISOString());
+      const hit = {
+        ...original,
+        properties: {
+          ...original.properties,
+          sent: new Date(T - 5_000).toISOString(),
+          title: "Original",
+        },
+      };
+      answer = () => Response.json({ ...ALERTS, features: [hit] });
+      render(<WeatherAlertLayer />);
+      await waitFor(() => expect(drawn()).toEqual(["revised"]));
+      fake.setRenderedFeatures("openmapx-weather-alerts-points", [hit] as never);
+      act(clickMap);
+      expect(popups.open).toBe(1);
+      now += 1_000;
+      const revised = {
+        ...hit,
+        properties: {
+          ...hit.properties,
+          title: "Revised",
+          [field]: new Date(field === "sent" ? now : now + 60_000).toISOString(),
+        },
+      };
+      answer = () => Response.json({ ...ALERTS, features: [revised] });
+      changeVisibility();
+      await waitFor(() => expect(useWeatherAlertStore.getState().lastUpdated).toBe(now));
+      expect(popups.open).toBe(0);
+      act(clickMap);
+      if (field === "sent") expect(popups.open).toBe(0);
+      else expect(popups.html).toContain("Revised");
+    },
+  );
+
   it("opens every alert of a spot in one popup, which closes once one of them is gone", async () => {
-    popups.open = 0;
     const alert = (id: string, severity: string, expires: string | null) => {
       const { properties, ...rest } = feature(id, expires);
       return { ...rest, properties: { ...properties, title: `${id} alert`, severity } };
@@ -238,11 +351,7 @@ describe("WeatherAlertLayer freshness", () => {
     act(() => {
       fake.setRenderedFeatures("openmapx-weather-alerts-fill", [wind, storm] as never);
       fake.setRenderedFeatures("openmapx-weather-alerts-outline", [wind] as never);
-      fake.emit("click", {
-        point: { x: 0, y: 0 },
-        lngLat: { lng: 8, lat: 50 },
-        originalEvent: new MouseEvent("click"),
-      });
+      clickMap();
     });
     const popup = document.createElement("div");
     popup.innerHTML = popups.html;
@@ -256,6 +365,12 @@ describe("WeatherAlertLayer freshness", () => {
     });
     expect(drawn()).toEqual(["storm"]);
     expect(popups.open).toBe(0);
+
+    // MapLibre can still return hits from before the redraw.
+    act(clickMap);
+    expect(popups.open).toBe(1);
+    expect(popups.html).toContain("storm alert");
+    expect(popups.html).not.toContain("wind alert");
   });
 
   it("opens at a point alert, and where the user clicked for one with several points", async () => {

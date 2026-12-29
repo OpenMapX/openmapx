@@ -20,6 +20,7 @@ import {
   getMapClickOwner,
   pickRegisteredMode,
 } from "@/integration-api/map/mapClickOwnership";
+import { hasInteractiveHit } from "@/integration-api/map/mapInteractionArbiter";
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
@@ -85,10 +86,7 @@ export function MapClickHandler() {
       if (useNavigationStore.getState().status !== "idle") return;
 
       const activeLayers = [...INTERACTIVE_LAYER_IDS].filter((id) => !!map.getLayer(id));
-      if (activeLayers.length > 0) {
-        const features = map.queryRenderedFeatures(e.point, { layers: activeLayers });
-        if (features.length > 0) return;
-      }
+      if (hasInteractiveHit(map, e.point, activeLayers)) return;
 
       // When directions panel is open, fill the next empty waypoint
       const dirStore = useDirectionsStore.getState();
