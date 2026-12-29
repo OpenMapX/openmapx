@@ -246,6 +246,44 @@ describe("gapFillBranding and withBrandingContributors differential parity", () 
   const commons = { sourceId: "commons", name: "Wikimedia Commons" };
   const extra = { sourceId: "extra", name: "Extra Source" };
 
+  it("uses only the first field map returned by a changing catalogue getter", () => {
+    const first = deepFreeze({ name: [nsi], qid: [wikidata], logoFile: [commons] });
+    const other = deepFreeze({ name: [feed], qid: [feed], logoFile: [feed] });
+    const brand = { name: "Brand", qid: "Q1", logoFile: "Brand.svg" };
+    let reads = 0;
+    const initial = gapFillBranding(undefined, {}, () => ({
+      ...brand,
+      get fieldContributors() {
+        return ++reads === 1 ? first : other;
+      },
+    }));
+    const cached = gapFillBranding(undefined, {}, () => ({ ...brand, fieldContributors: first }));
+    for (const result of [initial, cached]) {
+      expect(result?.fieldContributors).toEqual({
+        name: [nsi],
+        "catalogueLogo.qid": [wikidata],
+        "catalogueLogo.file": [commons],
+      });
+      expect(result?.contributors).toEqual([nsi, wikidata, commons]);
+    }
+    expect(reads).toBe(1);
+  });
+
+  it("projects a frozen receipt with a cyclic publisher without caching it", () => {
+    const receipt: typeof feed & { publisher?: { name: string } } = { ...feed };
+    receipt.publisher = receipt;
+    Object.freeze(receipt);
+    const fieldContributors = Object.freeze({ name: Object.freeze([receipt]) });
+    const result = gapFillBranding(undefined, {}, () => ({
+      name: "Brand",
+      qid: "Q1",
+      fieldContributors,
+    }));
+    const projected = { ...feed, publisher: { name: feed.name } };
+    expect(result?.fieldContributors?.name).toEqual([projected]);
+    expect(result?.contributors).toEqual([projected]);
+  });
+
   it.each(["inherited", "getter"])("rereads %s receipts on frozen field maps", (kind) => {
     const source = { name: deepFreeze([feed]) };
     const fields = Object.freeze(

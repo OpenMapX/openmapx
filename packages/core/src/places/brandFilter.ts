@@ -1,5 +1,4 @@
 import {
-  type ContributingRecord,
   contributorKey,
   contributorsForField,
   contributorsForFields,
@@ -11,7 +10,6 @@ import type { DataSourceBranding } from "../types/dataSource";
 import type { OverpassFilter } from "./overpassFilter";
 
 type Receipt = NonNullable<BrandSummary["contributors"]>[number];
-type ContributableRecord = ContributingRecord & { fieldContributors?: FieldContributors };
 
 interface CachedCatalogueBranding {
   noLogoEntries: readonly (readonly [string, readonly Receipt[]])[];
@@ -22,10 +20,10 @@ interface CachedCatalogueBranding {
 
 const frozenCatalogueCache = new WeakMap<FieldContributors, CachedCatalogueBranding>();
 
-function isDeeplyFrozen(value: unknown): boolean {
+function isDeeplyFrozen(value: unknown, ancestors = new Set<object>()): boolean {
   if (typeof value === "function") return false;
   if (typeof value !== "object" || value === null) return true;
-  if (!Object.isFrozen(value)) return false;
+  if (!Object.isFrozen(value) || ancestors.has(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (
     Array.isArray(value)
@@ -33,10 +31,13 @@ function isDeeplyFrozen(value: unknown): boolean {
       : prototype !== Object.prototype && prototype !== null
   )
     return false;
+  ancestors.add(value);
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !("value" in descriptor) || !isDeeplyFrozen(descriptor.value)) return false;
+    if (!descriptor || !("value" in descriptor) || !isDeeplyFrozen(descriptor.value, ancestors))
+      return false;
   }
+  ancestors.delete(value);
   return true;
 }
 
@@ -121,14 +122,13 @@ function unionValidatedGroups(groups: readonly (readonly Receipt[])[]): Receipt[
 }
 
 /**
- * Copies one field's receipt tree from `source` (whose `fieldContributors` is
- * defined) into `target`, matching `captureFieldContributors` semantics.
+ * Copy direct and nested receipts from the same captured field map, even
+ * when the original record exposes it through a getter.
  * Returns true if any existing own key on `target` was overwritten.
  */
 function copyCapturedFieldTree(
   target: Record<string, Receipt[]>,
   groups: Receipt[][],
-  source: ContributableRecord,
   fc: FieldContributors,
   fcKeys: readonly string[],
   hasDottedKeys: boolean,
@@ -136,7 +136,7 @@ function copyCapturedFieldTree(
   targetField: string,
 ): boolean {
   let overwrote = Object.hasOwn(target, targetField);
-  const direct = contributorsForField(source, field);
+  const direct = contributorsForField({ fieldContributors: fc }, field);
   setField(target, targetField, direct);
   if (direct.length > 0) groups.push(direct);
 
@@ -155,13 +155,7 @@ function copyCapturedFieldTree(
   return overwrote;
 }
 
-function getCachedCatalogueBranding(
-  catalogued: Pick<
-    BrandSummary,
-    "qid" | "name" | "logoFile" | "contributors" | "fieldContributors"
-  >,
-  fc: FieldContributors,
-): CachedCatalogueBranding | undefined {
+function getCachedCatalogueBranding(fc: FieldContributors): CachedCatalogueBranding | undefined {
   const existing = frozenCatalogueCache.get(fc);
   if (existing !== undefined) return existing;
   if (!isDeeplyFrozen(fc)) return undefined;
@@ -174,7 +168,6 @@ function getCachedCatalogueBranding(
   const noLogoOverwrote = copyCapturedFieldTree(
     noLogoMap,
     noLogoGroups,
-    catalogued,
     fc,
     fcKeys,
     hasDotted,
@@ -197,7 +190,6 @@ function getCachedCatalogueBranding(
     copyCapturedFieldTree(
       withLogoMap,
       withLogoGroups,
-      catalogued,
       fc,
       fcKeys,
       hasDotted,
@@ -211,7 +203,6 @@ function getCachedCatalogueBranding(
     copyCapturedFieldTree(
       withLogoMap,
       withLogoGroups,
-      catalogued,
       fc,
       fcKeys,
       hasDotted,
@@ -335,7 +326,7 @@ export function gapFillBranding(
       };
     }
 
-    const cached = getCachedCatalogueBranding(catalogued, fc);
+    const cached = getCachedCatalogueBranding(fc);
     if (cached !== undefined) {
       const entries = logoFile ? cached.withLogoEntries : cached.noLogoEntries;
       const contributors = logoFile ? cached.withLogoContributors : cached.noLogoContributors;
@@ -358,7 +349,6 @@ export function gapFillBranding(
     let overwrote = copyCapturedFieldTree(
       fieldContributors,
       groups,
-      catalogued,
       fc,
       fcKeys,
       hasDotted,
@@ -370,7 +360,6 @@ export function gapFillBranding(
         copyCapturedFieldTree(
           fieldContributors,
           groups,
-          catalogued,
           fc,
           fcKeys,
           hasDotted,
@@ -384,7 +373,6 @@ export function gapFillBranding(
         copyCapturedFieldTree(
           fieldContributors,
           groups,
-          catalogued,
           fc,
           fcKeys,
           hasDotted,
@@ -429,7 +417,6 @@ export function gapFillBranding(
         copyCapturedFieldTree(
           fieldContributors,
           groups,
-          existing,
           existingFc,
           existingFcKeys,
           existingHasDotted,
@@ -466,7 +453,6 @@ export function gapFillBranding(
           copyCapturedFieldTree(
             fieldContributors,
             groups,
-            catalogued,
             catFc,
             catFcKeys,
             catHasDotted,
@@ -482,7 +468,6 @@ export function gapFillBranding(
           copyCapturedFieldTree(
             fieldContributors,
             groups,
-            catalogued,
             catFc,
             catFcKeys,
             catHasDotted,
@@ -496,7 +481,6 @@ export function gapFillBranding(
           copyCapturedFieldTree(
             fieldContributors,
             groups,
-            catalogued,
             catFc,
             catFcKeys,
             catHasDotted,
@@ -561,7 +545,6 @@ export function withBrandingContributors<
         copyCapturedFieldTree(
           fieldContributors,
           groups,
-          record,
           recordFc,
           recordFcKeys,
           recordHasDotted,
@@ -598,7 +581,6 @@ export function withBrandingContributors<
         copyCapturedFieldTree(
           fieldContributors,
           groups,
-          branding,
           brandingFc,
           brandingFcKeys,
           brandingHasDotted,
