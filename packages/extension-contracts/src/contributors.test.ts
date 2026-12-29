@@ -505,3 +505,26 @@ describe("displayed contributor selection", () => {
     expect(reads).toBe(1);
   });
 });
+
+it("credits the descendant yielded by a custom array iterator", () => {
+  const descendants = [{ field: "child", record: { contributors: [osmReceipt] } }];
+  descendants[Symbol.iterator] = () =>
+    [{ field: "child", record: { contributors: [thirdReceipt] } }].values();
+  expect(contributorsForNestedRecordFields({}, descendants, ["name"])).toEqual([thirdReceipt]);
+});
+
+it("uses indexed display fields whether or not a nested path needs a prefix", () => {
+  const fields = ["name"];
+  fields[Symbol.iterator] = () => ["hidden"].values();
+  const root = {
+    fieldContributors: {
+      name: [osmReceipt],
+      "child.name": [thirdReceipt],
+      hidden: [overpassReceipt],
+    },
+  };
+  expect(contributorsForNestedRecordFields(root, [], fields)).toEqual([osmReceipt]);
+  expect(contributorsForNestedRecordFields(root, [{ field: "child", record: {} }], fields)).toEqual(
+    [thirdReceipt],
+  );
+});

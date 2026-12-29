@@ -553,3 +553,55 @@ it("does not re-read an invalid supplier name during catalogue validation", asyn
   expect(result.fieldContributors.name).toEqual([]);
   expect(reads).toBe(1);
 });
+
+it("rejects a matched invalid supplier using its first source ID", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  let reads = 0;
+  const entry = {
+    get sourceId() {
+      return ++reads === 1 ? "meta-places" : "unused";
+    },
+    name: "",
+  };
+  const result = captureOvertureFieldContributors(
+    {},
+    [{ property: "", dataset: "Meta" }],
+    [{ sourceId: "overture", name: "Overture" }, entry],
+    { name: ["/names"] },
+  );
+  expect(result.fieldContributors.name).toEqual([]);
+  expect(result.contributors).toEqual([]);
+  expect(reads).toBe(1);
+});
+
+it("keeps non-enumerable aliases invalid when capturing an inherited supplier ID", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  let reads = 0;
+  class Supplier {
+    get sourceId() {
+      return ++reads === 1 ? "overture" : "unused";
+    }
+    name = "Overture";
+  }
+  const entry = Object.defineProperty(new Supplier(), "license", { value: "invalid alias" });
+  const result = captureOvertureFieldContributors({}, [], [entry], { name: ["/names"] });
+  expect(result.fieldContributors.name).toEqual([]);
+  expect(reads).toBe(1);
+});
+
+it("validates the first supplier ID without changing the receiver of other getters", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  let reads = 0;
+  class Supplier {
+    #label = "Overture";
+    get sourceId() {
+      return ++reads === 1 ? "overture" : "unused";
+    }
+    get name() {
+      return this.#label;
+    }
+  }
+  const result = captureOvertureFieldContributors({}, [], [new Supplier()], { name: ["/names"] });
+  expect(result.fieldContributors.name).toEqual([{ sourceId: "overture", name: "Overture" }]);
+  expect(reads).toBe(1);
+});

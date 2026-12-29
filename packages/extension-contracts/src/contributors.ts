@@ -572,18 +572,16 @@ export function contributorsForNestedRecordFields(
 ): Attribution[] {
   let owner = root;
   let prefix = "";
-  for (let i = 0; i < descendants.length; i++) {
-    const entry = descendants[i];
-    if (entry === undefined) continue;
-    prefix = prefix ? `${prefix}.${entry.field}` : entry.field;
-    const record = entry.record;
+  for (const { field, record } of descendants) {
+    prefix = prefix ? `${prefix}.${field}` : field;
     if (record.contributors !== undefined || record.fieldContributors !== undefined) {
       owner = record;
       prefix = "";
     }
   }
   if (prefix === "") {
-    return contributorsForRecordFields(owner, displayedFields);
+    // As with prefixed paths below, display fields are selected by array index.
+    return contributorsForRecordFields(owner, displayedFields.values());
   }
   const len = displayedFields.length;
   if (len === 0) return [];
