@@ -567,6 +567,29 @@ describe("downloadOfflinePackage", () => {
     expect((await storage.get(packageId))?.status).toBe("error");
   });
 
+  it("waits for a stopping download before resuming the same area", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const controller = new AbortController();
+    const lookup = Promise.withResolvers<undefined>();
+    vi.spyOn(storage, "get").mockReturnValueOnce(lookup.promise);
+
+    const previous = downloadOfflinePackage(api, storage, current, { signal: controller.signal });
+    controller.abort();
+    const resumed = downloadOfflinePackage(api, storage, current);
+    const joined = downloadOfflinePackage(api, storage, current);
+    expect(api.openArchive).not.toHaveBeenCalled();
+    lookup.resolve(undefined);
+
+    await expect(previous).rejects.toMatchObject({ name: "AbortError" });
+    await expect(resumed).resolves.toMatchObject({ status: "ready" });
+    await expect(joined).resolves.toMatchObject({ status: "ready" });
+    expect(api.openArchive).toHaveBeenCalledOnce();
+    expect(hasActiveOfflinePackageDownload()).toBe(false);
+  });
+
   it("shares one same-package download and keeps active state until it settles", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

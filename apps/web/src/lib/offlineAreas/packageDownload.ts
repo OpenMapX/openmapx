@@ -20,8 +20,10 @@ const PROGRESS_BYTES = 4 * 1024 * 1024;
 const PROGRESS_INTERVAL_MS = 1_000;
 /** Failures of a complete archive that only lacks fonts, styles or sprites. */
 const ASSET_FAILURES = ["OFFLINE_ASSETS_UNAVAILABLE", "OFFLINE_ASSETS_QUOTA"];
-const activeDownloads = new Set<string>();
-const downloadFlights = new Map<string, Promise<OfflinePackageRecord>>();
+const downloadFlights = new Map<
+  string,
+  { signal?: AbortSignal; result: Promise<OfflinePackageRecord> }
+>();
 
 export const OFFLINE_PACKAGE_CHANGED_EVENT = "openmapx:offline-package-changed";
 
@@ -33,7 +35,7 @@ export function notifyOfflinePackageChanged(packageId: string): void {
 }
 
 export function hasActiveOfflinePackageDownload(): boolean {
-  return activeDownloads.size > 0;
+  return downloadFlights.size > 0;
 }
 
 /** What went wrong, in one word that is stored with the area and chooses the text people see. */
@@ -124,20 +126,22 @@ export function downloadOfflinePackage(
 ): Promise<OfflinePackageRecord> {
   const packageId = rawManifest.packageId;
   const existing = downloadFlights.get(packageId);
-  if (existing) return existing;
+  if (existing && !existing.signal?.aborted) return existing.result;
 
-  activeDownloads.add(packageId);
-  const operation = withOfflinePackageLock(
-    packageId,
-    "download",
-    () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
-    options.signal,
-  );
+  const start = () =>
+    withOfflinePackageLock(
+      packageId,
+      "download",
+      () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
+      options.signal,
+    );
+  // A paused transfer can still be flushing its prefix. Wait for it to release
+  // the lock before resuming, whether it returns a paused record or aborts.
+  const operation = existing ? existing.result.then(start, start) : start();
   const tracked = operation.finally(() => {
-    if (downloadFlights.get(packageId) === tracked) downloadFlights.delete(packageId);
-    activeDownloads.delete(packageId);
+    if (downloadFlights.get(packageId)?.result === tracked) downloadFlights.delete(packageId);
   });
-  downloadFlights.set(packageId, tracked);
+  downloadFlights.set(packageId, { signal: options.signal, result: tracked });
   return tracked;
 }
 
