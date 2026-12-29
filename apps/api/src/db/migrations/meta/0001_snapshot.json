@@ -1,6 +1,6 @@
 {
-  "id": "de3513b0-b01c-4c14-9488-4288b99577b8",
-  "prevId": "8780195f-6d50-4381-bac5-4a45831e66d5",
+  "id": "ac545536-4bac-4da7-89f8-8a4ded5fab68",
+  "prevId": "e6f2cd94-5335-4305-b990-f0969eb8e2ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7463,10 +7463,26 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "remote_binding_secret_extension_id_idx": {
+          "name": "remote_binding_secret_extension_id_idx",
+          "columns": [
+            {
+              "expression": "extension_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
       "foreignKeys": {
-        "remote_binding_secret_extension_id_installed_extension_id_fk": {
-          "name": "remote_binding_secret_extension_id_installed_extension_id_fk",
+        "remote_binding_secret_extension_id_fkey": {
+          "name": "remote_binding_secret_extension_id_fkey",
           "tableFrom": "remote_binding_secret",
           "columnsFrom": [
             "extension_id"

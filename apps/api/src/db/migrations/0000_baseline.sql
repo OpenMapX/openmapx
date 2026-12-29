@@ -1132,7 +1132,7 @@ ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_user_id_us
 ALTER TABLE "passkey" ADD CONSTRAINT "passkey_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "personal_timeline_connection" ADD CONSTRAINT "personal_timeline_connection_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "personal_vehicle" ADD CONSTRAINT "personal_vehicle_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "remote_binding_secret" ADD CONSTRAINT "remote_binding_secret_extension_id_installed_extension_id_fk" FOREIGN KEY ("extension_id") REFERENCES "public"."installed_extension"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "remote_binding_secret" ADD CONSTRAINT "remote_binding_secret_extension_id_fkey" FOREIGN KEY ("extension_id") REFERENCES "public"."installed_extension"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_journey" ADD CONSTRAINT "saved_journey_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_list" ADD CONSTRAINT "saved_list_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_list_grant" ADD CONSTRAINT "saved_list_grant_list_id_fkey" FOREIGN KEY ("list_id") REFERENCES "public"."saved_list"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1244,6 +1244,7 @@ CREATE UNIQUE INDEX "passkey_credential_id_key" ON "passkey" USING btree ("crede
 CREATE INDEX "passkey_userId_idx" ON "passkey" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "passkey_credentialID_idx" ON "passkey" USING btree ("credential_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "personal_vehicle_user_id_default_key" ON "personal_vehicle" USING btree ("user_id") WHERE "personal_vehicle"."is_default";--> statement-breakpoint
+CREATE INDEX "remote_binding_secret_extension_id_idx" ON "remote_binding_secret" USING btree ("extension_id");--> statement-breakpoint
 CREATE INDEX "saved_journey_user_id_idx" ON "saved_journey" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "saved_list_grant_recipient_user_id_idx" ON "saved_list_grant" USING btree ("recipient_user_id");--> statement-breakpoint
 CREATE INDEX "saved_place_list_id_idx" ON "saved_place" USING btree ("list_id");--> statement-breakpoint
