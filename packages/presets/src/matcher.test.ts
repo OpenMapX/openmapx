@@ -315,15 +315,43 @@ describe("searchPresets parity", () => {
     const queries = [
       "",
       "   ",
+      "a",
+      "c",
+      "e",
+      "p",
+      "x",
+      "z",
+      "ä",
+      "ö",
+      "ü",
+      "ß",
+      "ca",
+      "ba",
+      "ei",
+      "st",
+      "sh",
+      "zz",
+      "äu",
+      "üb",
+      "ße",
       "cafe",
       "CAFÉ",
+      "  Ice Cream  ",
       "coff",
+      "coffee",
+      "banana",
+      "tattoo",
       "rest",
       "hosp",
       "park",
       "supe",
       "phar",
       "bake",
+      "Bäckerei",
+      "Bücherei",
+      "ÖPNV",
+      "Straße",
+      "Fußball",
       "hote",
       "muse",
       "stat",
@@ -339,12 +367,97 @@ describe("searchPresets parity", () => {
 
     for (const lang of ["en", "de", "fr"]) {
       for (const suppress of [noSuppression, suppressSome]) {
-        for (const q of queries) {
-          const actual = searchPresets(index, { q, lang, limit: 8, suppressTagSets: suppress });
-          const expected = naiveSearch(q, lang, 8, suppress);
-          expect(actual).toEqual(expected);
+        for (const limit of [0, 1, 5, 50]) {
+          for (const q of queries) {
+            const actual = searchPresets(index, { q, lang, limit, suppressTagSets: suppress });
+            const expected = naiveSearch(q, lang, limit, suppress);
+            expect(actual, `lang=${lang} limit=${limit} q=${JSON.stringify(q)}`).toEqual(expected);
+          }
         }
       }
     }
+  });
+
+  it("preserves exact equal-score tie-breaking order and invalidates when a slice is mutated", () => {
+    const entries = [
+      {
+        presetId: "shop/first",
+        displayName: "Alpha Bakery",
+        normalizedName: "alpha bakery",
+        normalizedAliases: ["fresh bread"],
+        normalizedTerms: ["pastry", "rolls"],
+        tags: { shop: "bakery_1" },
+        matchScore: 1,
+      },
+      {
+        presetId: "shop/second",
+        displayName: "Beta Bakery",
+        normalizedName: "beta bakery",
+        normalizedAliases: ["fresh buns"],
+        normalizedTerms: ["pastry", "cake"],
+        tags: { shop: "bakery_2" },
+        matchScore: 1,
+      },
+      {
+        presetId: "shop/third",
+        displayName: "Gamma Bakery",
+        normalizedName: "gamma bakery",
+        normalizedAliases: ["fresh loaf"],
+        normalizedTerms: ["pastry", "pie"],
+        tags: { shop: "bakery_3" },
+        matchScore: 1,
+      },
+    ];
+    const dynamicIndex = new Map([["en", entries]]);
+
+    expect(
+      searchPresets(dynamicIndex, {
+        q: "bakery",
+        lang: "en",
+        limit: 10,
+        suppressTagSets: noSuppression,
+      }).map((r) => r.id),
+    ).toEqual(["shop/first", "shop/second", "shop/third"]);
+
+    expect(
+      searchPresets(dynamicIndex, {
+        q: "fresh",
+        lang: "en",
+        limit: 10,
+        suppressTagSets: noSuppression,
+      }).map((r) => [r.id, r.matchedOn, r.matchedValue]),
+    ).toEqual([
+      ["shop/first", "alias", "fresh bread"],
+      ["shop/second", "alias", "fresh buns"],
+      ["shop/third", "alias", "fresh loaf"],
+    ]);
+
+    expect(
+      searchPresets(dynamicIndex, {
+        q: "pastry",
+        lang: "en",
+        limit: -1,
+        suppressTagSets: noSuppression,
+      }),
+    ).toEqual([]);
+
+    entries.push({
+      presetId: "shop/fourth",
+      displayName: "Delta Bakery",
+      normalizedName: "delta bakery",
+      normalizedAliases: [],
+      normalizedTerms: ["sourdough"],
+      tags: { shop: "bakery_4" },
+      matchScore: 1,
+    });
+
+    expect(
+      searchPresets(dynamicIndex, {
+        q: "sourdough",
+        lang: "en",
+        limit: 10,
+        suppressTagSets: noSuppression,
+      }).map((r) => r.id),
+    ).toEqual(["shop/fourth"]);
   });
 });

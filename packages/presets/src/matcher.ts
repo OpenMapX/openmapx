@@ -9,11 +9,20 @@ interface SearchOptions {
 }
 
 function normalize(input: string): string {
-  return input
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
+  let hasUpper = false;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code >= 128) {
+      return input
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+    }
+    if (code >= 65 && code <= 90) hasUpper = true;
+  }
+  const trimmed = input.trim();
+  return hasUpper ? trimmed.toLowerCase() : trimmed;
 }
 
 /** Canonical, deterministic representation of a tag set for equality comparison. */
@@ -48,71 +57,84 @@ interface ScoredHit {
   matchedValue: string;
 }
 
-function scoreEntry(entry: PresetIndexEntry, qn: string): ScoredHit | undefined {
+function scoreEntry(entry: PresetIndexEntry, qn: string, cutoff: number): ScoredHit | undefined {
+  const matchScore = entry.matchScore;
+  const canPrune = cutoff !== Number.NEGATIVE_INFINITY && matchScore >= 0;
+  if (canPrune && 1000 * matchScore <= cutoff) return undefined;
+
   const nameIdx = entry.normalizedName.indexOf(qn);
   if (nameIdx !== -1) {
-    if (nameIdx === 0) {
-      return {
-        entry,
-        score: (entry.normalizedName.length === qn.length ? 1000 : 500) * entry.matchScore,
-        matchedOn: "name",
-        matchedValue: entry.displayName,
-      };
-    }
+    const score =
+      (nameIdx === 0 ? (entry.normalizedName.length === qn.length ? 1000 : 500) : 250) * matchScore;
+    if (score <= cutoff) return undefined;
     return {
       entry,
-      score: 250 * entry.matchScore,
+      score,
       matchedOn: "name",
       matchedValue: entry.displayName,
     };
   }
 
+  if (canPrune && 200 * matchScore <= cutoff) return undefined;
+
   const aliases = entry.normalizedAliases;
   if (aliases.length > 0) {
+    const checkPrefix = !canPrune || 150 * matchScore > cutoff;
     let prefixAlias: string | undefined;
     for (const alias of aliases) {
       if (alias === qn) {
+        const score = 200 * matchScore;
+        if (score <= cutoff) return undefined;
         return {
           entry,
-          score: 200 * entry.matchScore,
+          score,
           matchedOn: "alias",
           matchedValue: alias,
         };
       }
-      if (prefixAlias === undefined && alias.startsWith(qn)) {
+      if (checkPrefix && prefixAlias === undefined && alias.startsWith(qn)) {
         prefixAlias = alias;
       }
     }
     if (prefixAlias !== undefined) {
+      const score = 150 * matchScore;
+      if (score <= cutoff) return undefined;
       return {
         entry,
-        score: 150 * entry.matchScore,
+        score,
         matchedOn: "alias",
         matchedValue: prefixAlias,
       };
     }
   }
 
+  if (canPrune && 100 * matchScore <= cutoff) return undefined;
+
   const terms = entry.normalizedTerms;
   if (terms.length > 0) {
+    const checkPartial = !canPrune || 50 * matchScore > cutoff;
     let partialTerm: string | undefined;
     for (const term of terms) {
       if (term === qn) {
+        const score = 100 * matchScore;
+        if (score <= cutoff) return undefined;
         return {
           entry,
-          score: 100 * entry.matchScore,
+          score,
           matchedOn: "term",
           matchedValue: term,
         };
       }
-      if (partialTerm === undefined && term.includes(qn)) {
+      if (checkPartial && partialTerm === undefined && term.includes(qn)) {
         partialTerm = term;
       }
     }
     if (partialTerm !== undefined) {
+      const score = 50 * matchScore;
+      if (score <= cutoff) return undefined;
       return {
         entry,
-        score: 50 * entry.matchScore,
+        score,
         matchedOn: "term",
         matchedValue: partialTerm,
       };
@@ -122,29 +144,257 @@ function scoreEntry(entry: PresetIndexEntry, qn: string): ScoredHit | undefined 
   return undefined;
 }
 
+interface PreparedPresetSlice {
+  length: number;
+  first: PresetIndexEntry | undefined;
+  last: PresetIndexEntry | undefined;
+  canonicalTags: readonly string[];
+  byChar: ReadonlyMap<number, readonly number[]>;
+  byBigram: ReadonlyMap<number, readonly number[]>;
+}
+
+const preparedSlices = new WeakMap<readonly PresetIndexEntry[], PreparedPresetSlice>();
+
+function indexText(
+  text: string,
+  idx: number,
+  byChar: Map<number, number[]>,
+  byBigram: Map<number, number[]>,
+): void {
+  const len = text.length;
+  if (len === 0) return;
+  let prev = text.charCodeAt(0);
+  let charList = byChar.get(prev);
+  if (charList === undefined) {
+    byChar.set(prev, [idx]);
+  } else if (charList[charList.length - 1] !== idx) {
+    charList.push(idx);
+  }
+  for (let j = 1; j < len; j++) {
+    const curr = text.charCodeAt(j);
+    charList = byChar.get(curr);
+    if (charList === undefined) {
+      byChar.set(curr, [idx]);
+    } else if (charList[charList.length - 1] !== idx) {
+      charList.push(idx);
+    }
+    const bigram = (prev << 16) | curr;
+    const bigramList = byBigram.get(bigram);
+    if (bigramList === undefined) {
+      byBigram.set(bigram, [idx]);
+    } else if (bigramList[bigramList.length - 1] !== idx) {
+      bigramList.push(idx);
+    }
+    prev = curr;
+  }
+}
+
+function getPreparedSlice(slice: readonly PresetIndexEntry[]): PreparedPresetSlice {
+  const len = slice.length;
+  const first = slice[0];
+  const last = slice[len - 1];
+  const cached = preparedSlices.get(slice);
+  if (
+    cached !== undefined &&
+    cached.length === len &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached;
+  }
+
+  const canonicalTags = new Array<string>(len);
+  const byChar = new Map<number, number[]>();
+  const byBigram = new Map<number, number[]>();
+
+  for (let i = 0; i < len; i++) {
+    const entry = slice[i];
+    if (entry === undefined) continue;
+    canonicalTags[i] = canonicalTagSet(entry.tags);
+    indexText(entry.normalizedName, i, byChar, byBigram);
+    for (const alias of entry.normalizedAliases) {
+      indexText(alias, i, byChar, byBigram);
+    }
+    for (const term of entry.normalizedTerms) {
+      indexText(term, i, byChar, byBigram);
+    }
+  }
+
+  const prepared: PreparedPresetSlice = {
+    length: len,
+    first,
+    last,
+    canonicalTags,
+    byChar,
+    byBigram,
+  };
+  preparedSlices.set(slice, prepared);
+  return prepared;
+}
+
+function intersectSorted(a: readonly number[], b: readonly number[]): number[] {
+  const out: number[] = [];
+  const aLen = a.length;
+  const bLen = b.length;
+  if (bLen > aLen * 4) {
+    let lo = 0;
+    for (let i = 0; i < aLen; i++) {
+      const target = a[i];
+      if (target === undefined) continue;
+      let hi = bLen - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const v = b[mid];
+        if (v === undefined) break;
+        if (v < target) {
+          lo = mid + 1;
+        } else if (v > target) {
+          hi = mid - 1;
+        } else {
+          out.push(target);
+          lo = mid + 1;
+          break;
+        }
+      }
+      if (lo >= bLen) break;
+    }
+    return out;
+  }
+  let i = 0;
+  let j = 0;
+  while (i < aLen && j < bLen) {
+    const av = a[i];
+    const bv = b[j];
+    if (av === undefined || bv === undefined) break;
+    if (av === bv) {
+      out.push(av);
+      i++;
+      j++;
+    } else if (av < bv) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return out;
+}
+
+function findCandidates(prepared: PreparedPresetSlice, qn: string): readonly number[] | undefined {
+  const len = qn.length;
+  if (len === 1) return prepared.byChar.get(qn.charCodeAt(0));
+  if (len === 2) return prepared.byBigram.get((qn.charCodeAt(0) << 16) | qn.charCodeAt(1));
+
+  const lists: (readonly number[])[] = [];
+  let prev = qn.charCodeAt(0);
+  for (let i = 1; i < len; i++) {
+    const curr = qn.charCodeAt(i);
+    const list = prepared.byBigram.get((prev << 16) | curr);
+    if (list === undefined) return undefined;
+    if (!lists.includes(list)) lists.push(list);
+    prev = curr;
+  }
+
+  if (lists.length === 1) return lists[0];
+
+  // Insertion sort by ascending posting-list length so intersection starts from the smallest list.
+  for (let i = 1; i < lists.length; i++) {
+    const item = lists[i];
+    if (item === undefined) continue;
+    let j = i - 1;
+    while (j >= 0) {
+      const earlier = lists[j];
+      if (earlier === undefined || earlier.length <= item.length) break;
+      lists[j + 1] = earlier;
+      j--;
+    }
+    lists[j + 1] = item;
+  }
+
+  let cur = lists[0];
+  if (cur === undefined || cur.length <= 4) return cur;
+
+  for (let i = 1; i < lists.length; i++) {
+    const next = lists[i];
+    if (next === undefined) continue;
+    cur = intersectSorted(cur, next);
+    if (cur.length === 0) return undefined;
+    if (cur.length <= 4) break;
+  }
+  return cur;
+}
+
 export function searchPresets(
   index: ReadonlyMap<string, readonly PresetIndexEntry[]>,
   opts: SearchOptions,
 ): PresetMatch[] {
   const qn = normalize(opts.q);
-  if (qn.length === 0) return [];
+  if (qn.length === 0 || opts.limit <= 0) return [];
 
   const slice = index.get(opts.lang) ?? index.get("en") ?? [];
+  if (slice.length === 0) return [];
+
+  const prepared = getPreparedSlice(slice);
+  const candidates = findCandidates(prepared, qn);
+  if (candidates === undefined || candidates.length === 0) return [];
+
   const checkSuppression = opts.suppressTagSets.size > 0;
+  const canonicalTags = prepared.canonicalTags;
+  const limit = opts.limit;
 
   const hits: ScoredHit[] = [];
-  for (const entry of slice) {
-    const hit = scoreEntry(entry, qn);
-    if (!hit) continue;
-    if (checkSuppression && opts.suppressTagSets.has(canonicalTagSet(entry.tags))) continue;
-    hits.push(hit);
+  if (limit <= 64 && candidates.length > limit * 2) {
+    // Bounded top-K insertion: because candidates are visited in strictly ascending
+    // slice order, once `hits.length === limit`, any later hit with score <= cutoff
+    // can never displace an earlier equal-or-higher-scoring hit.
+    let cutoff = Number.NEGATIVE_INFINITY;
+    for (const idx of candidates) {
+      if (checkSuppression) {
+        const tagKey = canonicalTags[idx];
+        if (tagKey !== undefined && opts.suppressTagSets.has(tagKey)) continue;
+      }
+      const entry = slice[idx];
+      if (entry === undefined) continue;
+      const hit = scoreEntry(entry, qn, cutoff);
+      if (!hit) continue;
+      let pos = hits.length;
+      while (pos > 0) {
+        const prev = hits[pos - 1];
+        if (prev === undefined || prev.score >= hit.score) break;
+        pos--;
+      }
+      if (hits.length < limit) {
+        hits.splice(pos, 0, hit);
+        if (hits.length === limit) {
+          const tail = hits[limit - 1];
+          if (tail !== undefined) cutoff = tail.score;
+        }
+      } else if (pos < limit) {
+        hits.splice(pos, 0, hit);
+        hits.pop();
+        const tail = hits[limit - 1];
+        if (tail !== undefined) cutoff = tail.score;
+      }
+    }
+  } else {
+    for (const idx of candidates) {
+      if (checkSuppression) {
+        const tagKey = canonicalTags[idx];
+        if (tagKey !== undefined && opts.suppressTagSets.has(tagKey)) continue;
+      }
+      const entry = slice[idx];
+      if (entry === undefined) continue;
+      const hit = scoreEntry(entry, qn, Number.NEGATIVE_INFINITY);
+      if (!hit) continue;
+      hits.push(hit);
+    }
+    hits.sort((a, b) => b.score - a.score);
   }
 
-  hits.sort((a, b) => b.score - a.score);
-
   const out: PresetMatch[] = [];
-  for (const hit of hits) {
-    if (out.length >= opts.limit) break;
+  const cap = Math.min(hits.length, limit);
+  for (let i = 0; i < cap; i++) {
+    const hit = hits[i];
+    if (hit === undefined) break;
     out.push({
       id: hit.entry.presetId,
       name: hit.entry.displayName,

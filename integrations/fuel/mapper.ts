@@ -50,40 +50,39 @@ function stationCurrency(station: FuelStation): string | undefined {
  * prices, lorry-only pumps and per-kg/m³ grades are left out: a sort by price
  * must compare what a driver pays at the pump they work themselves.
  */
-function comparableProducts(station: FuelStation, currency: string | undefined): PricedProduct[] {
-  return station.products.filter(
-    (product): product is PricedProduct =>
-      isPriced(product) &&
-      product.per === "L" &&
-      product.service !== "served" &&
-      product.vehicleScope !== "hgv" &&
-      product.price.currency === currency,
-  );
-}
-
-/** The cheapest of a grade's comparable products, if any. */
-function cheapestOf(products: readonly PricedProduct[], grade: string): PricedProduct | undefined {
-  let best: PricedProduct | undefined;
-  for (const product of products) {
-    if (product.grade !== grade) continue;
-    if (best === undefined || product.price.amount < best.price.amount) best = product;
-  }
-  return best;
-}
-
-/** Each grade's lowest comparable price, the values the result list sorts by. */
-function buildSortValues(
+function collectComparablePricing(
   station: FuelStation,
   currency: string | undefined,
-): Record<string, number> | undefined {
-  const values: Record<string, number> = {};
-  for (const product of comparableProducts(station, currency)) {
-    const current = values[product.grade];
+  grade: string,
+): { sortValues: Record<string, number> | undefined; cheapestForGrade: PricedProduct | undefined } {
+  if (currency === undefined) {
+    return { sortValues: undefined, cheapestForGrade: undefined };
+  }
+  let sortValues: Record<string, number> | undefined;
+  let cheapestForGrade: PricedProduct | undefined;
+  for (const product of station.products) {
+    if (
+      !isPriced(product) ||
+      product.per !== "L" ||
+      product.service === "served" ||
+      product.vehicleScope === "hgv" ||
+      product.price.currency !== currency
+    ) {
+      continue;
+    }
+    if (sortValues === undefined) sortValues = {};
+    const current = sortValues[product.grade];
     if (current === undefined || product.price.amount < current) {
-      values[product.grade] = product.price.amount;
+      sortValues[product.grade] = product.price.amount;
+    }
+    if (
+      product.grade === grade &&
+      (cheapestForGrade === undefined || product.price.amount < cheapestForGrade.price.amount)
+    ) {
+      cheapestForGrade = product;
     }
   }
-  return Object.keys(values).length > 0 ? values : undefined;
+  return { sortValues, cheapestForGrade };
 }
 
 /**
@@ -113,13 +112,11 @@ function priceAge(at: number, now: number): I18nToken {
  * label rather than showing another grade's price.
  */
 function formatLabelSummary(
-  station: FuelStation,
-  currency: string | undefined,
+  product: PricedProduct | undefined,
   grade: string,
   now: number,
 ): I18nToken {
   const label = summaryLabel(grade);
-  const product = cheapestOf(comparableProducts(station, currency), grade);
   if (!product) return token("summary.noGradePrice", { label });
   const amount = fuelMoney(product.price.amount, product.price.currency);
   const priceAt = validObservedAt(product.priceAt);
@@ -129,13 +126,15 @@ function formatLabelSummary(
 
 /** The oldest report time among the priced products: the result is no fresher than that. */
 function oldestPriceAt(station: FuelStation): string | undefined {
-  let oldest: string | undefined;
+  let oldestMs = Number.POSITIVE_INFINITY;
   for (const product of station.products) {
     if (!isPriced(product)) continue;
     const at = validObservedAt(product.priceAt);
-    if (at && (oldest === undefined || Date.parse(at) < Date.parse(oldest))) oldest = at;
+    if (!at) continue;
+    const ms = Date.parse(at);
+    if (ms < oldestMs) oldestMs = ms;
   }
-  return oldest === undefined ? undefined : new Date(oldest).toISOString();
+  return oldestMs === Number.POSITIVE_INFINITY ? undefined : new Date(oldestMs).toISOString();
 }
 
 /** One price the result card shows: a grade's, for cars or lorries, in its unit. */
@@ -200,19 +199,40 @@ function formatPriceSummary(
       (held.served === price.served && price.amount < held.amount);
     if (better) best.set(key, price);
   }
-  const prices = [...best.values()];
-  const shown = prices
-    .filter((p) => !p.hgv || !prices.some((o) => !o.hgv && o.grade === p.grade))
-    .sort((a, b) => summaryRank(a.grade) - summaryRank(b.grade));
-  if (shown.length === 0) return undefined;
+  if (best.size === 0) return undefined;
+  const carPrices: SummaryPrice[] = [];
+  const hgvCandidates: SummaryPrice[] = [];
+  let carGrades: Set<string> | undefined;
+  for (const p of best.values()) {
+    if (p.hgv) {
+      hgvCandidates.push(p);
+    } else {
+      carPrices.push(p);
+    }
+  }
+  let hgvPrices: SummaryPrice[] = [];
+  if (hgvCandidates.length > 0) {
+    if (carPrices.length === 0) {
+      hgvPrices = hgvCandidates;
+    } else {
+      carGrades = new Set<string>();
+      for (const p of carPrices) carGrades.add(p.grade);
+      for (const p of hgvCandidates) {
+        if (!carGrades.has(p.grade)) hgvPrices.push(p);
+      }
+    }
+  }
+  if (carPrices.length === 0 && hgvPrices.length === 0) return undefined;
+  if (carPrices.length > 1) carPrices.sort((a, b) => summaryRank(a.grade) - summaryRank(b.grade));
+  if (hgvPrices.length > 1) hgvPrices.sort((a, b) => summaryRank(a.grade) - summaryRank(b.grade));
   const part = (p: SummaryPrice): I18nToken =>
     token("summary.price", {
       label: summaryLabel(p.grade),
       // A price per litre needs no unit on the card.
       amount: p.per === "L" ? fuelMoney(p.amount, currency) : pricePer(p.amount, currency, p.per),
     });
-  const car = joinParts(shown.filter((p) => !p.hgv).map(part));
-  const hgv = joinParts(shown.filter((p) => p.hgv).map(part));
+  const car = carPrices.length > 0 ? joinParts(carPrices.map(part)) : undefined;
+  const hgv = hgvPrices.length > 0 ? joinParts(hgvPrices.map(part)) : undefined;
   const scope = car ? (hgv ? "both" : "car") : "hgv";
   return token("summary.priceList", { prices: car ?? "", hgvPrices: hgv ?? "", scope });
 }
@@ -220,7 +240,9 @@ function formatPriceSummary(
 /** The parts as one token, each after the last, so any count reads as a list. */
 function joinParts(parts: I18nToken[]): I18nToken | undefined {
   let joined: I18nToken | undefined;
-  for (const part of parts.toReversed()) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i];
+    if (part === undefined) continue;
     joined = joined ? token("summary.join", { head: part, tail: joined }) : part;
   }
   return joined;
@@ -276,7 +298,7 @@ export function mapFuelStationToResult(
   { grade = comparisonGrade([]), now = Date.now() }: FuelResultOptions = {},
 ): DataSourceResult {
   const currency = stationCurrency(station);
-  const sortValues = buildSortValues(station, currency);
+  const { sortValues, cheapestForGrade } = collectComparablePricing(station, currency, grade);
   const variant = openVariant(station);
   const summary = formatPriceSummary(station, currency);
   const result: DataSourceResult = {
@@ -290,7 +312,7 @@ export function mapFuelStationToResult(
     variant,
     status: variant,
     summary,
-    labelSummary: formatLabelSummary(station, currency, grade, now),
+    labelSummary: formatLabelSummary(cheapestForGrade, grade, now),
     operator: station.brand,
     sortValues,
     observedAt: oldestPriceAt(station),

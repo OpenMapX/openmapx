@@ -14,7 +14,7 @@ import {
   type EvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
 import { describe, expect, it } from "vitest";
-import { mapChargingSiteToDetail, mapChargingSiteToResult } from "../mapper.js";
+import { mapChargingSiteToDetail, mapChargingSiteToResult, outOfService } from "../mapper.js";
 import de from "../strings/de.json";
 import en from "../strings/en.json";
 
@@ -1287,4 +1287,76 @@ it("captures complete canonical receipts before mapping results and details", ()
     { ...receipt, attributionText: "Required upstream notice" },
   ]);
   expect(detail.contributors).toEqual(result.contributors);
+});
+
+describe("mapChargingSiteToResult single-pass edge-case parity", () => {
+  it("handles empty EVSEs, unknown standards, multi-standard insertion order and status states", () => {
+    const empty = mapChargingSiteToResult(makeSite({ evses: [] }));
+    expect(empty.variant).toBe("unknown");
+    expect(empty.status).toBe("unknown");
+    expect(empty.availability).toBeUndefined();
+    expect(empty.summary).toBeUndefined();
+    expect(empty.sortValues).toBeUndefined();
+    expect(outOfService(makeSite({ evses: [] }))).toBe(false);
+
+    const closedWithAvailable = makeSite({
+      closed: true,
+      evses: [live("e1", "available")],
+    });
+    expect(outOfService(closedWithAvailable)).toBe(true);
+    expect(mapChargingSiteToResult(closedWithAvailable)).toMatchObject({
+      status: "non-operational",
+      availability: { available: 1, total: 1 },
+      sortValues: { powerKw: 22, available: 1 },
+    });
+
+    const plannedStale = makeSite({
+      planned: true,
+      evses: [live("e1", "out_of_order", { stale: true })],
+    });
+    expect(outOfService(plannedStale)).toBe(false);
+    expect(mapChargingSiteToResult(plannedStale).status).toBe("planned");
+
+    const unknownStandardsOnly = mapChargingSiteToResult(
+      makeSite({
+        evses: [
+          evse({
+            key: "u1",
+            quantity: 2,
+            connectors: [connector({ standard: "UNKNOWN", maxPowerKw: undefined })],
+          }),
+        ],
+      }),
+    );
+    expect(unknownStandardsOnly.variant).toBe("unknown");
+    expect(unknownStandardsOnly.summary).toEqual({
+      $t: "summary.connectorsCount",
+      values: { count: 2 },
+    });
+
+    // More than 4 distinct standards plus duplicates and UNKNOWN preserves first-seen order.
+    const multiStandard = mapChargingSiteToResult(
+      makeSite({
+        evses: [
+          evse({
+            key: "m1",
+            connectors: [
+              connector({ key: "m1/1", standard: "UNKNOWN", maxPowerKw: 11 }),
+              connector({ key: "m1/2", standard: "CHADEMO", maxPowerKw: 50 }),
+              connector({ key: "m1/3", standard: "IEC_62196_T2", maxPowerKw: 22 }),
+              connector({ key: "m1/4", standard: "IEC_62196_T2_COMBO", maxPowerKw: 300 }),
+              connector({ key: "m1/5", standard: "TESLA_S", maxPowerKw: 250 }),
+              connector({ key: "m1/6", standard: "DOMESTIC_F", maxPowerKw: 3.7 }),
+              connector({ key: "m1/7", standard: "CHADEMO", maxPowerKw: 50 }),
+              connector({ key: "m1/8", standard: "CUSTOM_PLUG", maxPowerKw: 43 }),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(multiStandard.variant).toBe("ultra-rapid");
+    expect(text(multiStandard.summary)).toBe(
+      "8 connectors up to 300 kW: CHAdeMO, Type 2, CCS (Type 2), Tesla, Schuko (Type F), CUSTOM PLUG",
+    );
+  });
 });
