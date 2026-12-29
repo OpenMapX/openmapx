@@ -15,6 +15,7 @@ import {
 } from "../services/osm-query-engine-state";
 import { satelliteIdentity } from "../services/provider-policy";
 import { changeCredential, credentialStates } from "../services/remote-binding-credentials";
+import { remoteFailure } from "../services/remote-sessions";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -55,7 +56,7 @@ async function adminSettingsView() {
   const definitions = configuredBindings(operations?.value, getAllIntegrations());
   const states = await credentialStates(definitions.values());
   if (operations && definitions.size) {
-    operations.remoteCredentials = Array.from(definitions.values()).flatMap((binding) => {
+    operations.remoteCredentials = Array.from(definitions).flatMap(([owner, binding]) => {
       const { spec, bindingKey, base } = binding;
       if (spec.schemaVersion !== 2) return [];
       const state = states.get(bindingKey);
@@ -70,6 +71,7 @@ async function adminSettingsView() {
           operations: spec.operations.map((op) => op.purpose + " " + op.path),
           generation: state?.generation ?? null,
           unreadable: state?.unreadable ?? false,
+          failure: remoteFailure(owner, bindingKey, state?.generation),
         },
       ];
     });

@@ -18,6 +18,7 @@ import {
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
 import { activateCredentials, credentialStates } from "./remote-binding-credentials";
 import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-service-binding";
+import { retireRemoteSessions } from "./remote-sessions";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
 type Bindings = ReturnType<typeof configuredBindings>;
@@ -575,6 +576,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         )
         .digest("hex")
         .slice(0, 20)}:`;
+      if (access.revision !== revision) retireRemoteSessions(access.bindings);
       access = {
         ready: authoritative,
         missingAccounts: absent,
@@ -646,6 +648,7 @@ export function stopDataUsePolicyRefresh(): void {
 export function invalidateDataUsePolicy(
   committed: readonly { key: string; value: unknown }[] = [],
 ): void {
+  retireRemoteSessions(access.bindings);
   generation++;
   inFlight = null;
   if (!cache) return;

@@ -706,11 +706,45 @@ export async function resolveFetchConnectionAddresses(
   allowPrivateHosts: string[],
   signal?: AbortSignal,
   engineOrigins?: readonly string[],
+  reviewedRemote?: { origin: string; privateAddresses: readonly string[] },
 ): Promise<FetchConnectionAddress[]> {
   signal?.throwIfAborted();
   const parsed = assertHttpProtocol(url);
   let resolution: Promise<FetchConnectionAddress[]>;
-  if (engineOrigins?.includes(parsed.origin)) {
+  if (reviewedRemote) {
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.origin !== reviewedRemote.origin ||
+      parsed.username ||
+      parsed.password
+    )
+      throw new HttpDestinationError();
+    const approved = reviewedRemote.privateAddresses;
+    if (!approved.length) {
+      validatePublicUrl(url);
+      resolution = resolvePublicAddresses(parsed.hostname);
+    } else {
+      resolution = resolveHostname(parsed.hostname).then((answers) =>
+        answers.map(({ address, family }) => {
+          if (
+            address.includes("%") ||
+            isIP(address) !== family ||
+            engineAddressClass(address) !== "lan"
+          )
+            throw new HttpDestinationError();
+          const canonical = new SocketAddress({ address, family: family === 4 ? "ipv4" : "ipv6" })
+            .address;
+          if (
+            !approved.includes(canonical) ||
+            canonical.startsWith("127.") ||
+            canonical.startsWith("::")
+          )
+            throw new HttpDestinationError();
+          return { address: canonical, family };
+        }),
+      );
+    }
+  } else if (engineOrigins?.includes(parsed.origin)) {
     resolution = resolveHostname(parsed.hostname).then((addresses) => {
       if (addresses.some(({ address }) => engineAddressClass(address) === "blocked"))
         throw new HttpDestinationError();

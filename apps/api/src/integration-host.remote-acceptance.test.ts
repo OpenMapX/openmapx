@@ -35,6 +35,7 @@ import {
   refreshDataUsePolicy,
 } from "./services/data-use-policy";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
+import * as vault from "./services/remote-binding-credentials";
 import { getSecret } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
@@ -177,7 +178,8 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     if (!roads) throw new Error("No road provider");
     return roads;
   };
-  const preview = () => providerSettingsPreview(settings.values);
+  const states = new Map<string, { generation: string; unreadable: boolean }>();
+  const preview = () => providerSettingsPreview(settings.values, undefined, states);
   const approve = async (...purposes: string[]) => {
     const grants = purposes.map(
       (p) => preview().choices.find((c) => c.id === `remote.${id}.${p}`)?.code,
@@ -229,6 +231,7 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     });
   });
   afterEach(async () => {
+    states.clear();
     await shutdownIntegrations();
     await app?.close();
     setIntegrationSourcesChangedHook(() => {});
@@ -241,6 +244,45 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     rmSync(root, { recursive: true, force: true });
+  });
+  it("keeps a private proxy separate from local operator access through rotation", async () => {
+    const [spec] = declaration();
+    settings.values["dataUse.remoteBindings"] = [
+      {
+        ...spec,
+        schemaVersion: 2,
+        auth: "proxy-bearer",
+        network: "private",
+        privateAddresses: ["10.2.3.4"],
+      },
+    ];
+    let key = "";
+    vi.spyOn(vault, "credentialStates").mockImplementation(async (bindings) => {
+      for (const binding of bindings) key = binding.bindingKey;
+      return states;
+    });
+    const read = vi.spyOn(vault, "readForDispatch").mockResolvedValue("proxy-only");
+    await start("https://10.2.3.4:8443/v1", true);
+    expect(preview().choices).toHaveLength(0);
+    expect(key).not.toBe("");
+    states.set(key, { generation: "first", unreadable: false });
+    await refreshDataUsePolicy();
+    expect(network.requests).toHaveLength(0);
+    await approve("discover", "query");
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await provider().getEvents([7, 51, 9, 53])).toMatchObject([{ id: event.id }]);
+    expect(network.requests).toHaveLength(3);
+    for (const request of network.requests) {
+      expect(request.url.origin).toBe("https://10.2.3.4:8443");
+      expect(request.headers.get("authorization")).toBe("Bearer proxy-only");
+    }
+    expect(read).toHaveBeenCalledWith(key, "first");
+    expect(vi.mocked(getSecret)).not.toHaveBeenCalledWith(id, "operatorToken");
+    states.set(key, { generation: "second", unreadable: false });
+    await refreshDataUsePolicy();
+    expect(preview().approved).toHaveLength(0);
+    await expect(provider().getEvents([7, 51, 9, 53])).rejects.toThrow();
+    expect(network.requests).toHaveLength(3);
   });
   it("without either service makes no requests and reports unconfigured", async () => {
     await start("", false);

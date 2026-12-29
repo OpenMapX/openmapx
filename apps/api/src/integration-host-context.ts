@@ -72,6 +72,7 @@ import {
   ProviderHealth,
   setProviderHealth,
 } from "./services/provider-health/registry";
+import { authenticatedRemote, retireRemoteSession } from "./services/remote-sessions";
 import { getSecret } from "./services/secrets";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
 import {
@@ -495,8 +496,11 @@ export function buildIntegrationContext(args: {
   }
   captureRemoteOwner(integration, args.extensionId);
   policy.rejectAmbiguousUrls = !integration.isBuiltIn;
-  if (!integration.isBuiltIn && manifest.runtimeDataSources)
+  if (!integration.isBuiltIn && manifest.runtimeDataSources) {
     policy.completed = (url) => completeDiscovery(integration, url);
+    policy.authenticated = () => authenticatedRemote(integration);
+    shutdownHandlers.push(async () => retireRemoteSession(integration));
+  }
   const endpointAllowed = policy.allowDestination;
   policy.allowDestination = (url, request) => {
     if (scope.revoked || endpointAllowed?.(url, request) === false) return false;

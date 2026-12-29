@@ -380,3 +380,33 @@ it("keeps status, retry delay and size limits without logging echoed endpoint cr
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+it("requires every address of a reviewed HTTPS origin to stay within its exact private set", async () => {
+  const url = "https://reports.internal:8443/sources";
+  const authenticated = () => ({
+    origin: new URL(url).origin,
+    privateAddresses: ["10.2.3.4", "fd10::2"],
+    lifetime: new AbortController().signal,
+    credential: async () => "unused",
+    report: vi.fn(),
+  });
+  const policy = { authenticated, allowDestination: () => true };
+  const valid = { family: 4, address: "10.2.3.4" };
+  lookup.mockResolvedValueOnce([valid, { family: 6, address: "fd10::2" }]);
+  expect(await assertIntegrationHttpDestination(url, policy)).toHaveLength(2);
+  for (const [family, address] of [
+    [4, "10.2.3.5"],
+    [4, "169.254.169.254"],
+    [4, "1.1.1.1"],
+    [4, "127.0.0.1"],
+    [6, "fd00:ec2::254"],
+    [6, "::ffff:10.2.3.5"],
+  ]) {
+    lookup.mockResolvedValueOnce([valid, { family, address }]);
+    await expect(assertIntegrationHttpDestination(url, policy)).rejects.toThrow();
+  }
+  lookup.mockResolvedValue([valid]);
+  await expect(
+    assertIntegrationHttpDestination("https://reports.internal/sources", policy),
+  ).rejects.toThrow();
+});
