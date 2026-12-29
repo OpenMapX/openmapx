@@ -5,6 +5,7 @@ import {
   encodeJourneyIntent,
   journeyDraft,
   journeyIntentSchema,
+  journeyScheduleSchema,
   journeyWithoutStop,
   journeyWithStop,
   readJourneyParams,
@@ -219,4 +220,26 @@ it("leaves out a stop together with its appointment", () => {
   expect(next.waypoints.map((stop) => stop.lng)).toEqual([1, 3]);
   expect(next.schedules).toEqual([null, null]);
   expect(journey.waypoints).toHaveLength(3);
+});
+
+it("caches valid timezone checks in journeyScheduleSchema without caching invalid zones", () => {
+  const Original = Intl.DateTimeFormat;
+  let constructed = 0;
+  Intl.DateTimeFormat = new Proxy(Original, {
+    construct(target, args, newTarget) {
+      constructed += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    expect(journeyScheduleSchema.safeParse({ timeZone: "Europe/Berlin" }).success).toBe(true);
+    expect(journeyScheduleSchema.safeParse({ timeZone: "Europe/Berlin" }).success).toBe(true);
+    expect(constructed).toBe(1);
+
+    expect(journeyScheduleSchema.safeParse({ timeZone: "Not/AZone" }).success).toBe(false);
+    expect(journeyScheduleSchema.safeParse({ timeZone: "Not/AZone" }).success).toBe(false);
+    expect(constructed).toBe(3);
+  } finally {
+    Intl.DateTimeFormat = Original;
+  }
 });

@@ -356,3 +356,25 @@ it("a skipped intermediate stop does not cancel the ridden leg", async () => {
   const result = await resolveSharedTravelPlan(f.plan, f.port, new AbortController().signal);
   expect(itemAt(result.plan.data.itineraries, 0).legs[0]?.cancelled).toBe(false);
 });
+
+it("reuses wall-clock formatters across repeated travel plan resolutions", async () => {
+  const Original = Intl.DateTimeFormat;
+  let constructed = 0;
+  Intl.DateTimeFormat = new Proxy(Original, {
+    construct(target, args, newTarget) {
+      constructed += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    const f1 = fixture();
+    await resolveSharedTravelPlan(f1.plan, f1.port, new AbortController().signal);
+    const afterFirst = constructed;
+
+    const f2 = fixture();
+    await resolveSharedTravelPlan(f2.plan, f2.port, new AbortController().signal);
+    expect(constructed).toBe(afterFirst);
+  } finally {
+    Intl.DateTimeFormat = Original;
+  }
+});

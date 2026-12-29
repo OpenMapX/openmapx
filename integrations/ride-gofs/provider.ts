@@ -25,9 +25,25 @@ import type { GofsFeedConfig, GofsStaticFeed } from "./types.js";
 
 const QUOTE_TTL_SECONDS = 60;
 
-/** Local wall-clock `YYYY-MM-DDTHH:mm` in the feed's own timezone. */
-function localWallClock(timezone: string, at: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+const MAX_CACHED_ZONES = 256;
+let activeDateTimeFormat: typeof Intl.DateTimeFormat | undefined;
+const localWallClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getLocalWallClockFormatter(timezone: string): Intl.DateTimeFormat {
+  const ctor = Intl.DateTimeFormat;
+  if (ctor !== activeDateTimeFormat) {
+    localWallClockFormatters.clear();
+    activeDateTimeFormat = ctor;
+  }
+  const cached = localWallClockFormatters.get(timezone);
+  if (cached !== undefined) {
+    if (localWallClockFormatters.size >= MAX_CACHED_ZONES) {
+      localWallClockFormatters.delete(timezone);
+      localWallClockFormatters.set(timezone, cached);
+    }
+    return cached;
+  }
+  const formatter = new ctor("en-CA", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
@@ -35,9 +51,43 @@ function localWallClock(timezone: string, at: Date): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+  });
+  if (localWallClockFormatters.size >= MAX_CACHED_ZONES) {
+    const oldest = localWallClockFormatters.keys().next().value;
+    if (oldest !== undefined) localWallClockFormatters.delete(oldest);
+  }
+  localWallClockFormatters.set(timezone, formatter);
+  return formatter;
+}
+
+/** Local wall-clock `YYYY-MM-DDTHH:mm` in the feed's own timezone. */
+function localWallClock(timezone: string, at: Date): string {
+  const parts = getLocalWallClockFormatter(timezone).formatToParts(at);
+  let year = "00";
+  let month = "00";
+  let day = "00";
+  let hour = "00";
+  let minute = "00";
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = part.value;
+        break;
+      case "month":
+        month = part.value;
+        break;
+      case "day":
+        day = part.value;
+        break;
+      case "hour":
+        hour = part.value;
+        break;
+      case "minute":
+        minute = part.value;
+        break;
+    }
+  }
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 /**

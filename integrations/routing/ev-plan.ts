@@ -239,17 +239,42 @@ function stopContributorFields(stop: PlannedStop, route: Route, vehicle: EvVehic
   return fields;
 }
 
-/** An amount rounded to its currency's minor unit (cents, or none for yen). */
-function roundToMinorUnit(amount: number, currency: string): number {
-  let digits = 2;
+const MAX_CACHED_CURRENCIES = 256;
+let activeNumberFormat: typeof Intl.NumberFormat | undefined;
+const currencyFractionDigits = new Map<string, number>();
+
+function minorUnitDigits(currency: string): number {
+  const ctor = Intl.NumberFormat;
+  if (ctor !== activeNumberFormat) {
+    currencyFractionDigits.clear();
+    activeNumberFormat = ctor;
+  }
+  const cached = currencyFractionDigits.get(currency);
+  if (cached !== undefined) {
+    if (currencyFractionDigits.size >= MAX_CACHED_CURRENCIES) {
+      currencyFractionDigits.delete(currency);
+      currencyFractionDigits.set(currency, cached);
+    }
+    return cached;
+  }
   try {
-    digits =
-      new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-        .maximumFractionDigits ?? 2;
+    const digits =
+      new ctor("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    if (currencyFractionDigits.size >= MAX_CACHED_CURRENCIES) {
+      const oldest = currencyFractionDigits.keys().next().value;
+      if (oldest !== undefined) currencyFractionDigits.delete(oldest);
+    }
+    currencyFractionDigits.set(currency, digits);
+    return digits;
   } catch {
     // An unknown currency code keeps two digits.
+    return 2;
   }
-  const scale = 10 ** digits;
+}
+
+/** An amount rounded to its currency's minor unit (cents, or none for yen). */
+function roundToMinorUnit(amount: number, currency: string): number {
+  const scale = 10 ** minorUnitDigits(currency);
   return Math.round(amount * scale) / scale;
 }
 

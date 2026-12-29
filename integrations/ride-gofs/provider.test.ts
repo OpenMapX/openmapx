@@ -948,5 +948,38 @@ describe("static feed lifetime across provider operations", () => {
       expect((await provider.getAvailability(request)).data.available).toBe(true);
       expect(source.takeFetches()).toHaveLength(2 * STATIC_FILE_COUNT);
     });
+
+    it("reuses the wall-clock formatter per feed timezone and throws RangeError on invalid timezones", async () => {
+      const Original = Intl.DateTimeFormat;
+      let constructed = 0;
+      Intl.DateTimeFormat = new Proxy(Original, {
+        construct(target, args, newTarget) {
+          constructed += 1;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+      try {
+        const { provider } = providerWith();
+        expect(
+          (await provider.getAvailability({ pickup: inZone, dropoff: inZone })).data.available,
+        ).toBe(true);
+        expect(
+          (await provider.getAvailability({ pickup: inZone, dropoff: inZone })).data.available,
+        ).toBe(true);
+        expect(constructed).toBe(1);
+
+        const { provider: badProvider } = providerWith({
+          "https://feed.example/system_information.json": {
+            ...SYSTEM_INFORMATION,
+            data: { ...SYSTEM_INFORMATION.data, timezone: "Not/A_Zone" },
+          },
+        });
+        await expect(
+          badProvider.getAvailability({ pickup: inZone, dropoff: inZone }),
+        ).rejects.toThrow(RangeError);
+      } finally {
+        Intl.DateTimeFormat = Original;
+      }
+    });
   });
 });

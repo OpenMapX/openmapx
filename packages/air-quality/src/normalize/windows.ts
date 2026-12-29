@@ -111,8 +111,25 @@ interface ZonedParts {
   second: number;
 }
 
-function zonedParts(instant: number, timeZone: string): ZonedParts {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+const MAX_ZONES_CACHED = 256;
+let activeDateTimeFormat: typeof Intl.DateTimeFormat | undefined;
+const zonedPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  const ctor = Intl.DateTimeFormat;
+  if (ctor !== activeDateTimeFormat) {
+    zonedPartsFormatters.clear();
+    activeDateTimeFormat = ctor;
+  }
+  const cached = zonedPartsFormatters.get(timeZone);
+  if (cached !== undefined) {
+    if (zonedPartsFormatters.size >= MAX_ZONES_CACHED) {
+      zonedPartsFormatters.delete(timeZone);
+      zonedPartsFormatters.set(timeZone, cached);
+    }
+    return cached;
+  }
+  const formatter = new ctor("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -121,20 +138,50 @@ function zonedParts(instant: number, timeZone: string): ZonedParts {
     minute: "2-digit",
     second: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(instant);
-  const value = (type: Intl.DateTimeFormatPartTypes): number =>
-    Number(parts.find((part) => part.type === type)?.value);
-  return {
-    year: value("year"),
-    month: value("month"),
-    day: value("day"),
-    hour: value("hour"),
-    minute: value("minute"),
-    second: value("second"),
-  };
+  });
+  if (zonedPartsFormatters.size >= MAX_ZONES_CACHED) {
+    const oldest = zonedPartsFormatters.keys().next().value;
+    if (oldest !== undefined) zonedPartsFormatters.delete(oldest);
+  }
+  zonedPartsFormatters.set(timeZone, formatter);
+  return formatter;
+}
+
+function zonedParts(instant: number, formatter: Intl.DateTimeFormat): ZonedParts {
+  const parts = formatter.formatToParts(instant);
+  let year = Number.NaN;
+  let month = Number.NaN;
+  let day = Number.NaN;
+  let hour = Number.NaN;
+  let minute = Number.NaN;
+  let second = Number.NaN;
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value);
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "second":
+        second = Number(part.value);
+        break;
+    }
+  }
+  return { year, month, day, hour, minute, second };
 }
 
 function zonedLocalToInstant(parts: ZonedParts, timeZone: string): number {
+  const formatter = getZonedPartsFormatter(timeZone);
   const desiredUtc = Date.UTC(
     parts.year,
     parts.month - 1,
@@ -145,7 +192,7 @@ function zonedLocalToInstant(parts: ZonedParts, timeZone: string): number {
   );
   let candidate = desiredUtc;
   for (let iteration = 0; iteration < 4; iteration += 1) {
-    const actual = zonedParts(candidate, timeZone);
+    const actual = zonedParts(candidate, formatter);
     const actualUtc = Date.UTC(
       actual.year,
       actual.month - 1,
