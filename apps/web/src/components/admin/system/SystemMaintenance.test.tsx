@@ -313,7 +313,7 @@ describe("the Updates page", () => {
     expect(screen.getByText("This restores the pre-update backup pre-update-1.")).toBeVisible();
     expect(
       screen.getByText(
-        "The database returns to 2026-12-01T04:23:00.000Z. Everything written after that is lost.",
+        "The database returns to 2026-12-01T04:23:00.000Z. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.",
       ),
     ).toBeVisible();
     expect(screen.queryByText(/has changed since this configuration was applied/)).toBeNull();

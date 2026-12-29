@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { failRestoredJobsSql, RESTORED_JOB_FAILURE_REASON } from "../restored-jobs";
 import { pinnedRestoreReplayColumns, unpinnedColumns } from "./restore-replay-columns";
 
-const listing = join(import.meta.dirname, "fixtures", "restore-replay-columns-v1.json");
+const listing = (version: number) =>
+  join(import.meta.dirname, "fixtures", `restore-replay-columns-v${version}.json`);
 const baselineSnapshot = resolve(
   import.meta.dirname,
   "../../../../../apps/api/src/db/migrations/meta/0000_snapshot.json",
@@ -26,10 +27,15 @@ describe("restore replay column listing", () => {
   // Every later release must read this listing as it is: a later release's
   // restore runs the replay against this release's schema. The file is never
   // edited; a release that needs more columns adds a new listing.
-  it("is the frozen first listing", () => {
-    expect(createHash("sha256").update(readFileSync(listing)).digest("hex")).toBe(
-      "86364d3b2218062f5581ceb65dc86a0451fe64ee15ee69d216fa3d3f56b11cda",
-    );
+  it.each([
+    [1, "86364d3b2218062f5581ceb65dc86a0451fe64ee15ee69d216fa3d3f56b11cda"],
+    [2, "f18b80b09fd7bc2096227323be53ccb8f526810f3b1cb3121800765f857e2ff6"],
+  ] as const)("keeps listing v%d frozen", (version, digest) => {
+    expect(
+      createHash("sha256")
+        .update(readFileSync(listing(version)))
+        .digest("hex"),
+    ).toBe(digest);
   });
 
   it("names only columns of the baseline schema", () => {
