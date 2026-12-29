@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { getMapObstructionInsets } from "@/lib/mapObstructions";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
-import { createQueryWrapper } from "@/test";
+import { createQueryWrapper, nth } from "@/test";
 import { moveTrip, showTransitTrip } from "@/test/trips";
 
 const calls = { watch: [] as boolean[], wakeLock: [] as boolean[] };
@@ -113,6 +113,37 @@ describe("TransitNavigation overview", () => {
   afterEach(() => {
     cleanup();
     useNavigationStore.getState().clearTrip();
+  });
+
+  it("frames a crossing and the following leg in one world copy", () => {
+    const trip = structuredClone(itinerary);
+    const first = nth(trip.legs, 0);
+    first.geometry.coordinates = [
+      [179, 50],
+      [-179, 51],
+    ];
+    trip.legs.push({
+      ...first,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [-179, 51],
+          [-178, 52],
+        ],
+      },
+    });
+    showTransitTrip(trip);
+    const view = mount({});
+    fireEvent.click(view.getByLabelText("navigation.moreOptions"));
+    fireEvent.click(view.getByText("navigation.overview"));
+    expect(mapCtx.fitBounds).toHaveBeenCalledWith(
+      [
+        [179, 50],
+        [182, 52],
+      ],
+      64,
+      { bearing: 0, pitch: 0 },
+    );
   });
 
   it("frames the whole trip north-up and level", () => {

@@ -1,6 +1,12 @@
 "use client";
 
-import { routeColor, usePlaceStore, useRouteStops, useTransitRoute } from "@openmapx/core";
+import {
+  type LngLat,
+  routeColor,
+  usePlaceStore,
+  useRouteStops,
+  useTransitRoute,
+} from "@openmapx/core";
 import {
   contributorsForField,
   contributorsForRecords,
@@ -14,6 +20,7 @@ import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
 import { positionBounds } from "@/lib/positionBounds";
+import { lineOnMap } from "@/lib/routeOnMap";
 
 const SOURCE_ID = "transit-route-detail-source";
 const LINE_LAYER_ID = "transit-route-detail-line";
@@ -38,17 +45,26 @@ function routeLineGeometry(
 ): GeoJSON.LineString | GeoJSON.MultiLineString {
   const geometry = route?.geometry;
   if (!geometry) {
-    return { type: "LineString", coordinates: stops.map((s): [number, number] => [s.lng, s.lat]) };
+    return { type: "LineString", coordinates: lineOnMap(stops.map((s) => [s.lng, s.lat])) };
   }
-  return geometry.type === "MultiLineString"
-    ? { type: "MultiLineString", coordinates: geometry.coordinates as [number, number][][] }
-    : { type: "LineString", coordinates: geometry.coordinates as [number, number][] };
+  if (geometry.type === "LineString") {
+    return { type: "LineString", coordinates: lineOnMap(geometry.coordinates as LngLat[]) };
+  }
+  // Separate parts can meet at the date line. Fit them in the same world copy.
+  let previous: LngLat | undefined;
+  const coordinates = (geometry.coordinates as LngLat[][]).map((part) => {
+    const local = lineOnMap(part, previous);
+    previous = local.at(-1) ?? previous;
+    return local;
+  });
+  return { type: "MultiLineString", coordinates };
 }
 
 function transitRouteGroup(
   route: TransitRoute,
   stops: readonly PlacedRouteStop[],
   selectedPlaceId: string | undefined,
+  geometry: GeoJSON.LineString | GeoJSON.MultiLineString,
 ): MapLayerGroup {
   const lineColor = routeColor(route, PRIMARY_BLUE_HEX);
   return {
@@ -70,7 +86,7 @@ function transitRouteGroup(
                   ),
             ),
           },
-          geometry: routeLineGeometry(route, stops),
+          geometry,
         },
       },
       [STOPS_SOURCE_ID]: {
@@ -147,6 +163,11 @@ export function TransitRouteLayer() {
     return placed.length ? placed : null;
   }, [activeRouteId, stops]);
 
+  const geometry = useMemo(
+    () => (shownStops ? routeLineGeometry(route, shownStops) : null),
+    [route, shownStops],
+  );
+
   useRenderedMapAttributions(
     "transit-route-detail",
     [LINE_LAYER_ID, STOPS_LAYER_ID, CURRENT_STOP_LAYER_ID],
@@ -154,15 +175,17 @@ export function TransitRouteLayer() {
   );
   useMapLayerGroup(
     useMemo(
-      () => (shownStops ? transitRouteGroup(route, shownStops, selectedPlaceId) : null),
-      [route, shownStops, selectedPlaceId],
+      () =>
+        shownStops && geometry
+          ? transitRouteGroup(route, shownStops, selectedPlaceId, geometry)
+          : null,
+      [route, shownStops, selectedPlaceId, geometry],
     ),
   );
 
   useEffect(() => {
     void selectedPlaceId; // selecting another stop on the route re-fits it
-    if (!mapReady || !shownStops) return;
-    const geometry = routeLineGeometry(route, shownStops);
+    if (!mapReady || !geometry) return;
     const lineCoords =
       geometry.type === "MultiLineString" ? geometry.coordinates.flat() : geometry.coordinates;
     if (lineCoords.length < 2) return;
@@ -175,7 +198,7 @@ export function TransitRouteLayer() {
       ],
       60,
     );
-  }, [mapReady, route, shownStops, selectedPlaceId, fitBounds]);
+  }, [mapReady, geometry, selectedPlaceId, fitBounds]);
 
   return null;
 }

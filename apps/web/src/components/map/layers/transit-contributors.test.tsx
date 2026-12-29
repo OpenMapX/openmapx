@@ -135,6 +135,48 @@ describe("core transit map acquisition receipts", () => {
     }
   });
 
+  const first = [179, 50];
+  const last = [-179, 51];
+  const edge = [180, 51];
+  const localLast = [181, 51];
+  it.each([
+    {
+      name: "a route shape",
+      shape: { type: "LineString", coordinates: [first, last] },
+      expected: [first, localLast],
+    },
+    {
+      name: "separate parts",
+      shape: {
+        type: "MultiLineString",
+        coordinates: [
+          [first, edge],
+          [[-180, 51], last],
+        ],
+      },
+      expected: [
+        [first, edge],
+        [edge, localLast],
+      ],
+    },
+    { name: "a stop sequence", shape: undefined, expected: [first, localLast] },
+  ])("keeps $name crossing the date line local on the route detail map", ({ shape, expected }) => {
+    const route = state.route;
+    try {
+      state.route = { ...route, geometry: shape } as typeof state.route;
+      state.stops = [
+        { id: "first", name: "First", lat: 50, lng: 179, contributors: [state.a] },
+        { id: "last", name: "Last", lat: 51, lng: -179, contributors: [state.a] },
+      ];
+      render(<TransitRouteLayer />);
+      expect(fake.state.sources.get("transit-route-detail-source")?.data).toMatchObject({
+        geometry: { coordinates: expected },
+      });
+    } finally {
+      state.route = route;
+    }
+  });
+
   it("moves a vehicle in place instead of re-adding its layer", () => {
     const { rerender } = render(<Layers />);
     const added = fake.state.counts.addLayer.get("vehicle-live-layer");
