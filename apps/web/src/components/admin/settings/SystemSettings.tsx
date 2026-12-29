@@ -65,6 +65,21 @@ import { useSectionFocus, useSettingFocus } from "./useSettingFocus";
 
 export type ResolvedSetting = AdminSetting;
 
+// Capture the reviewed configuration when loading or selecting an approval.
+// A background refetch must never upgrade an unsaved selection to a new code.
+function approvalCodes(setting: ResolvedSetting) {
+  return new Map(setting.providerChoices?.map(({ id, code }) => [id, code]));
+}
+
+function settingDraftValue(setting: ResolvedSetting) {
+  if (setting.key !== "dataUse.approvedSources" || !setting.providerChoices) return setting.value;
+  const codes = approvalCodes(setting);
+  return String(setting.value ?? "")
+    .split(",")
+    .map((id) => codes.get(id) ?? id)
+    .join(",");
+}
+
 function isVisible(setting: ResolvedSetting, values: Record<string, unknown>): boolean {
   const cond = setting.showWhen;
   if (!cond) return true;
@@ -219,16 +234,20 @@ function SettingField({
           .filter(Boolean),
       ),
     ];
-    const choices = new Map(setting.providerChoices?.map((item) => [item.id, item]));
-    const label = (id: string) => {
-      const row = choices.get(id);
-      return row && row.name !== id ? `${row.name} (${id})` : id;
+    const codes = approvalCodes(setting);
+    const choices = new Map(setting.providerChoices?.map((item) => [item.code, item]));
+    const options = setting.options.map((id) => codes.get(id) ?? id);
+    const label = (code: string) => {
+      const row = choices.get(code);
+      if (!row) return setting.providerChoices ? tSettings("providerReview.stale") : code;
+      return row.name !== row.id ? `${row.name} (${row.id})` : row.id;
     };
     return (
       <Stack spacing={1}>
         <Autocomplete
           multiple
           getOptionLabel={label}
+          getOptionKey={(code) => code}
           getOptionDisabled={(id) =>
             !selected.includes(id) &&
             ["unqualified", "unsupported"].includes(
@@ -254,7 +273,7 @@ function SettingField({
           }}
           disableCloseOnSelect
           disabled={disabled}
-          options={[...new Set([...setting.options, ...selected])]}
+          options={[...new Set([...options, ...selected])]}
           value={selected}
           onChange={(_, ids) => onChange(ids.join(","))}
           renderInput={(params) => (
@@ -584,7 +603,7 @@ function SettingsGroupPanel({
   const owner = useAdminMutationOwner(client, group.id);
   const qc = useQueryClient();
   const serverValues = Object.fromEntries(
-    group.settings.map((setting) => [setting.key, setting.value]),
+    group.settings.map((setting) => [setting.key, settingDraftValue(setting)]),
   );
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
   const [invalidSerialized, setInvalidSerialized] = useState<Record<string, string>>({});
@@ -615,6 +634,16 @@ function SettingsGroupPanel({
       .filter(([key, serialized]) => JSON.stringify(renderedValues[key] ?? null) === serialized)
       .map(([key]) => key),
   );
+  const grants = group.settings.find((s) => s.key === "dataUse.approvedSources");
+  if (grants?.providerChoices) {
+    const current = new Set(grants.providerChoices.map((choice) => choice.code));
+    if (
+      String(renderedValues[grants.key] ?? "")
+        .split(",")
+        .some((code) => code && !current.has(code))
+    )
+      invalidKeys.add(grants.key);
+  }
   const dirtyKeys = group.settings
     .filter(
       (setting) =>
@@ -657,19 +686,9 @@ function SettingsGroupPanel({
         // Form values are JSON scalars or the server's own JSON; the API validates each type.
         body[s.key] = renderedValues[s.key] as SettingsUpdate[string];
       }
-      const grants = group.settings.find((s) => s.key === "dataUse.approvedSources");
-      if (grants?.providerChoices && body[grants.key]) {
-        const codes = new Map(grants.providerChoices.map((choice) => [choice.id, choice.code]));
-        body[grants.key] = String(body[grants.key])
-          .split(",")
-          .map((id) => codes.get(id) ?? id)
-          .join(",");
-      }
       if (resuming && recipients && confirmed === preview)
         body.confirmHostedRecipients = recipients;
       unwrapAdminResponse(await updateAdminSettings(body, { client }));
-      if (grants && Object.hasOwn(body, grants.key))
-        body[grants.key] = renderedValues[grants.key] as SettingsUpdate[string];
       delete body.confirmHostedRecipients;
       setConfirmed(undefined);
       acknowledge(
@@ -972,7 +991,7 @@ function SettingsGroupPanel({
               row.id.startsWith("remote.") ||
               String(renderedValues["dataUse.approvedSources"] ?? "")
                 .split(",")
-                .includes(row.id),
+                .includes(row.code),
           )
           .map((row) => (
             <Box
@@ -1320,9 +1339,11 @@ export function SystemSettings({
         ]),
       ),
     ),
-    baseline: Object.fromEntries(ordinarySettings.map((setting) => [setting.key, setting.value])),
+    baseline: Object.fromEntries(
+      ordinarySettings.map((setting) => [setting.key, settingDraftValue(setting)]),
+    ),
     editableKeys: ordinarySettings.map((setting) => setting.key),
-    signature: "settings-v1",
+    signature: "settings-v2",
     ready: !!data,
   });
 

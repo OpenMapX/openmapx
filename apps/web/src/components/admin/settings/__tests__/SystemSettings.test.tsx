@@ -636,3 +636,34 @@ describe("remote endpoint credentials", () => {
     expect(screen.queryByText("private failure detail")).toBeNull();
   });
 });
+
+it("does not grant a replacement credential from an unsaved approval", async () => {
+  const id = "remote.reports.discover";
+  const grant = (code: string) => ({
+    group: "policy",
+    key: "dataUse.approvedSources",
+    label: "Approvals",
+    type: "string",
+    secret: false,
+    value: "",
+    source: "database" as const,
+    envOverride: false,
+    options: [id],
+    providerChoices: [{ id, code, name: "Reports", reason: "approval", mode: "" }],
+  });
+  mockGroup("General", [grant("first")]);
+  const client = createTestQueryClient();
+  render(<SystemSettings />, { wrapper: createQueryWrapper(client) });
+  fireEvent.mouseDown(await screen.findByRole("combobox"));
+  fireEvent.click(await screen.findByRole("option"));
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+  act(() => {
+    client.setQueriesData(
+      { queryKey: ["admin", "settings"] },
+      { groups: [{ id: "general", label: "General", settings: [grant("second")] }] },
+    );
+  });
+  await screen.findByText(/Settings changed. Check again./);
+  expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+});
