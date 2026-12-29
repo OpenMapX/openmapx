@@ -370,6 +370,67 @@ describe("contributor fast paths and caching invariants", () => {
     });
   });
 
+  describe.each([2, 3])("mutable receipts in a group of %i", (length) => {
+    function repairableGroup() {
+      const first = { sourceId: "first", name: "" };
+      const group = Array<Attribution>(length).fill(overpassReceipt);
+      group[0] = first;
+      Object.defineProperty(group, 1, {
+        get() {
+          first.name = "Repaired";
+          return overpassReceipt;
+        },
+      });
+      return group;
+    }
+
+    it("rejects an invalid receipt before a later getter can repair it", () => {
+      expect(snapshotContributors(repairableGroup())).toEqual([]);
+    });
+
+    it("serializes an invalid group as empty before a later getter can repair it", () => {
+      expect(serializeContributors(repairableGroup())).toBe("[]");
+    });
+  });
+
+  it("ignores inherited receipt serialization cache entries", () => {
+    const receipts = snapshotContributors([
+      { sourceId: "a", name: "A" },
+      { sourceId: "b", name: "B" },
+    ]);
+    const json = Object.getOwnPropertyDescriptor(Object.prototype, "json");
+    const single = Object.getOwnPropertyDescriptor(Object.prototype, "singleJson");
+    let one: string;
+    let both: string;
+    try {
+      Object.defineProperties(Object.prototype, {
+        json: { configurable: true, value: "inherited" },
+        singleJson: { configurable: true, value: "inherited" },
+      });
+      one = serializeContributors(receipts.slice(0, 1));
+      both = serializeContributors(receipts);
+    } finally {
+      if (json) Object.defineProperty(Object.prototype, "json", json);
+      else Reflect.deleteProperty(Object.prototype, "json");
+      if (single) Object.defineProperty(Object.prototype, "singleJson", single);
+      else Reflect.deleteProperty(Object.prototype, "singleJson");
+    }
+    expect(one).toBe('[{"sourceId":"a","name":"A"}]');
+    expect(both).toBe('[{"sourceId":"a","name":"A"},{"sourceId":"b","name":"B"}]');
+  });
+
+  it("projects each displayed array field before the next getter changes the record", () => {
+    const record = { contributors: [osmReceipt] };
+    const fields = ["name", "city"];
+    Object.defineProperty(fields, 1, {
+      get() {
+        record.contributors = [overpassReceipt];
+        return "city";
+      },
+    });
+    expect(contributorsForRecordFields(record, fields)).toEqual([osmReceipt, overpassReceipt]);
+  });
+
   it("captures contributors at each field yield before the generator mutates the record", () => {
     const record = { contributors: [osmReceipt] };
     function* fields() {

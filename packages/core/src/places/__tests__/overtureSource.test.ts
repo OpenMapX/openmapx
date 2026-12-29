@@ -283,6 +283,54 @@ describe("Overture string, contact, and address sanitization", () => {
 describe("captureOvertureFieldContributors parity edge cases", () => {
   const receipt = (sourceId: string) => ({ sourceId, name: sourceId });
 
+  function withInheritedCacheEntry<T>(run: () => T): T {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, 0);
+    const length = Array.prototype.length;
+    try {
+      Object.defineProperty(Array.prototype, 0, {
+        configurable: true,
+        writable: true,
+        value: "overture",
+      });
+      return run();
+    } finally {
+      if (previous) Object.defineProperty(Array.prototype, 0, previous);
+      else Reflect.deleteProperty(Array.prototype, 0);
+      Array.prototype.length = length;
+    }
+  }
+
+  it.each(["array", "iterable", "capture"])(
+    "rejects unknown datasets despite inherited cache entries for %s",
+    async (mode) => {
+      const { captureOvertureFieldContributors, overturePropertyContributors } = await import(
+        "../overtureSource"
+      );
+      const sources = [{ property: "", dataset: "Unknown supplier" }];
+      const catalogue = [receipt("overture")];
+      expect(() =>
+        withInheritedCacheEntry(() => {
+          if (mode === "capture")
+            return captureOvertureFieldContributors({}, sources, catalogue, { name: ["/names"] });
+          return overturePropertyContributors(
+            sources,
+            catalogue,
+            mode === "array" ? ["/names"] : new Set(["/names"]),
+          );
+        }),
+      ).toThrow(/Unsupported Overture/);
+    },
+  );
+
+  it("ignores inherited cache entries when validating a partially invalid catalogue", async () => {
+    const { captureOvertureFieldContributors } = await import("../overtureSource");
+    const catalogue = [receipt("overture"), { sourceId: "unused", name: "" }];
+    const captured = withInheritedCacheEntry(() =>
+      captureOvertureFieldContributors({}, [], catalogue, { name: ["/names"] }),
+    );
+    expect(captured.contributors).toEqual([receipt("overture")]);
+  });
+
   it("preserves catalogue order per field, field-entry order for top-level union, and non-aliased arrays", async () => {
     const { captureOvertureFieldContributors } = await import("../overtureSource");
     const catalogue = ["overture", "meta-places", "microsoft-places", "foursquare"].map(receipt);

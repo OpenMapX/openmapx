@@ -21,7 +21,6 @@ interface ValidatedReceiptCache {
 
 const MAX_PARSE_CACHE_ENTRIES = 256;
 const MAX_PARSE_CACHE_STRING_LENGTH = 8_192;
-const EMPTY_RECEIPTS: readonly Attribution[] = Object.freeze([]);
 
 /**
  * Receipts validated here, each with its union key and serialized JSON once
@@ -161,7 +160,7 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
       };
     }
     freeze(receipt);
-    validated.set(receipt, {});
+    validated.set(receipt, Object.create(null));
     receipts.push(receipt);
   }
   if (rawString !== undefined && rawString.length <= MAX_PARSE_CACHE_STRING_LENGTH) {
@@ -195,38 +194,6 @@ export function contributorKey(receipt: Attribution): string {
   ]);
   if (known) known.key = key;
   return key;
-}
-
-/**
- * Only bypasses `parseContributors` when `group` is an array whose every
- * element is already validated, preserving fail-closed drop-entire-group
- * semantics if any element is unvalidated or invalid.
- */
-function resolveGroup(
-  group: readonly Attribution[] | undefined,
-): readonly Attribution[] | undefined {
-  if (group === undefined) return undefined;
-  if (!Array.isArray(group)) return parseContributors(group);
-  const len = group.length;
-  if (len === 0) return EMPTY_RECEIPTS;
-  // Accessors may change their result. Validate exactly the values we inspected.
-  if (len === 1) {
-    const r0 = group[0];
-    return validated.has(r0) ? [r0] : parseContributors([r0]);
-  }
-  if (len === 2) {
-    const r0 = group[0];
-    const r1 = group[1];
-    return validated.has(r0) && validated.has(r1) ? [r0, r1] : parseContributors([r0, r1]);
-  }
-  const captured = new Array<Attribution>(len);
-  let allValidated = true;
-  for (let i = 0; i < len; i++) {
-    const item = group[i];
-    captured[i] = item;
-    if (!validated.has(item)) allValidated = false;
-  }
-  return allValidated ? captured : parseContributors(captured);
 }
 
 /** Deduplicate a group whose every element is already validated, always returning a fresh array. */
@@ -283,7 +250,7 @@ class ContributorUnion {
   private result: Attribution[] | undefined;
 
   addGroup(group: readonly Attribution[] | undefined): void {
-    const resolved = resolveGroup(group);
+    const resolved = parseContributors(group);
     if (resolved === undefined || resolved.length === 0) return;
     for (let i = 0; i < resolved.length; i++) {
       const receipt = resolved[i];
@@ -329,7 +296,7 @@ export function snapshotContributors(
   const count = groups.length;
   if (count === 0) return [];
   if (count === 1) {
-    const resolved = resolveGroup(groups[0]);
+    const resolved = parseContributors(groups[0]);
     return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
   }
   const union = new ContributorUnion();
@@ -349,7 +316,7 @@ export function contributorsForRecords(
     if (len === 1) {
       const contributors = records[0]?.contributors;
       if (contributors === undefined) return [];
-      const resolved = resolveGroup(contributors);
+      const resolved = parseContributors(contributors);
       return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
     }
     const union = new ContributorUnion();
@@ -423,19 +390,18 @@ export function serializeContributors(receipts: readonly Attribution[]): string 
       }
       captured = [r0];
     } else if (len === 2) {
-      const r0 = receipts[0];
+      // Capture the first receipt before a later accessor can mutate it.
+      const first = receipts[0];
+      const r0 = validated.has(first) ? first : parseContributors([first])?.[0];
+      if (!r0) return "[]";
       const r1 = receipts[1];
-      if (r0) {
-        const c0 = validated.get(r0);
-        if (c0 !== undefined) {
-          if (r0 === r1) return singleReceiptJson(r0, c0);
-          if (r1) {
-            const c1 = validated.get(r1);
-            if (c1 !== undefined) {
-              if (contributorKey(r0) === contributorKey(r1)) return singleReceiptJson(r0, c0);
-              return `[${receiptJson(r0, c0)},${receiptJson(r1, c1)}]`;
-            }
-          }
+      const c0 = validated.get(r0);
+      if (c0 !== undefined) {
+        if (r0 === r1) return singleReceiptJson(r0, c0);
+        const c1 = validated.get(r1);
+        if (c1 !== undefined) {
+          if (contributorKey(r0) === contributorKey(r1)) return singleReceiptJson(r0, c0);
+          return `[${receiptJson(r0, c0)},${receiptJson(r1, c1)}]`;
         }
       }
       captured = [r0, r1];
@@ -578,7 +544,7 @@ export function contributorsForFields(
       if (field === undefined) return [];
       const receipts = fields[field];
       if (receipts === undefined) return [];
-      const resolved = resolveGroup(receipts);
+      const resolved = parseContributors(receipts);
       return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
     }
     const union = new ContributorUnion();
@@ -624,7 +590,7 @@ export function contributorsForField(
     return snapshotContributors(record.contributors ?? []);
   const receipts = lookupFieldReceipts(record.fieldContributors, field);
   if (receipts === undefined) return [];
-  const resolved = resolveGroup(receipts);
+  const resolved = parseContributors(receipts);
   return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
 }
 
@@ -633,33 +599,9 @@ export function contributorsForRecordFields(
   record: ContributingRecord & { fieldContributors?: FieldContributors },
   displayedFields: Iterable<string>,
 ): Attribution[] {
-  if (!Array.isArray(displayedFields)) {
-    const union = new ContributorUnion();
-    for (const field of displayedFields) {
-      union.addGroup(contributorsForField(record, field));
-    }
-    return union.finish();
-  }
-  const fieldContributors = record.fieldContributors;
-  if (fieldContributors === undefined) {
-    return displayedFields.length === 0 ? [] : snapshotContributors(record.contributors ?? []);
-  }
-  const len = displayedFields.length;
-  if (len === 0) return [];
-  if (len === 1) {
-    const field = displayedFields[0];
-    if (field === undefined) return [];
-    const receipts = lookupFieldReceipts(fieldContributors, field);
-    if (receipts === undefined) return [];
-    const resolved = resolveGroup(receipts);
-    return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
-  }
   const union = new ContributorUnion();
-  for (let i = 0; i < len; i++) {
-    const field = displayedFields[i];
-    if (field === undefined) continue;
-    const receipts = lookupFieldReceipts(fieldContributors, field);
-    if (receipts !== undefined) union.addGroup(receipts);
+  for (const field of displayedFields) {
+    union.addGroup(contributorsForField(record, field));
   }
   return union.finish();
 }
@@ -701,7 +643,7 @@ export function contributorsForNestedRecordFields(
     if (field === undefined) return [];
     const receipts = lookupFieldReceipts(fieldContributors, `${prefix}.${field}`);
     if (receipts === undefined) return [];
-    const resolved = resolveGroup(receipts);
+    const resolved = parseContributors(receipts);
     return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
   }
   const union = new ContributorUnion();

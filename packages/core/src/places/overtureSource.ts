@@ -387,7 +387,7 @@ export function overturePropertyContributors(
   return matchPointersForContributors(
     validProps,
     validDatasets,
-    new Array<string | undefined>(validProps.length),
+    new Array<string | undefined>(validProps.length).fill(undefined),
     propertyPointers,
     undefined,
     catalogue,
@@ -419,7 +419,7 @@ export function captureOvertureFieldContributors<T extends object>(
       }
     }
   }
-  const resolvedIds = new Array<string | undefined>(validProps.length);
+  const resolvedIds = new Array<string | undefined>(validProps.length).fill(undefined);
   const parsedCatalogue = parseContributors(catalogue);
   const dedupedCatalogue =
     parsedCatalogue === undefined
@@ -498,7 +498,9 @@ export function captureOvertureFieldContributors<T extends object>(
     };
   }
 
-  const rawValidatedCache = new Array<Attribution | null | undefined>(catalogue.length);
+  const rawValidatedCache = new Array<Attribution | null | undefined>(catalogue.length).fill(
+    undefined,
+  );
   const fieldGroups: Attribution[][] = [];
   for (let f = 0; f < fieldCount; f++) {
     const field = fieldNames[f];
