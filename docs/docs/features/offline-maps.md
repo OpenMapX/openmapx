@@ -14,9 +14,11 @@ Download an area on the device you'll take with you. You can view the map, [sear
 3. Choose **Start download**. Stay online until the area says **Ready**. Keep the app open while it saves a copy for offline use.
 4. Before leaving, disconnect briefly. Open the map, zoom in along the journey and try a search. On a phone, check [which map opens](#open-the-phone-app-offline).
 
+If you pause while the server is preparing the area, keep the dialog open and choose **Resume** to check the same request. Closing the dialog and submitting the area again counts as another request.
+
 If downloads are unavailable, ask the operator to check [local map data and the OpenMapX style](../guides/map-tiles.md). The complete MapTiler hosted style does not support downloads.
 
-If you hit a request limit, wait ten minutes before trying again. Repeating the same request counts. If space is tight, try a smaller area or lower the maximum zoom.
+If you hit a request limit, wait ten minutes before trying again. If space is tight, try a smaller area or lower the maximum zoom.
 
 ### Use several areas {/* #rendering-one-or-many-areas */}
 

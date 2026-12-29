@@ -1,9 +1,4 @@
-import {
-  type OfflineMapPackageManifest,
-  type OfflinePackageRequest,
-  parseOfflinePackageRequest,
-  validateOfflineMapPackageManifest,
-} from "@openmapx/core";
+import { type OfflinePackageRequest, parseOfflinePackageRequest } from "@openmapx/core";
 import { apiErrorSchema } from "@openmapx/core/api-contracts";
 import {
   type OfflinePackageCapability,
@@ -29,7 +24,6 @@ export interface OfflinePackageApi {
   capability(signal?: AbortSignal): Promise<OfflinePackageCapability>;
   prepare(request: OfflinePackageRequest, signal?: AbortSignal): Promise<OfflinePackagePreparation>;
   getJob(jobId: string, signal?: AbortSignal): Promise<OfflinePackagePreparation>;
-  getManifest(packageId: string, signal?: AbortSignal): Promise<OfflineMapPackageManifest>;
   openArchive(
     packageId: string,
     range?: { start: number; etag: string },
@@ -133,15 +127,6 @@ export function createOfflinePackageApi(apiBaseUrl = ""): OfflinePackageApi {
         { credentials: "include", signal },
       );
       return expectJob(response);
-    },
-
-    async getManifest(packageId, signal) {
-      const response = await fetch(
-        apiPath(`/api/offline/packages/${encodeURIComponent(packageId)}/manifest`),
-        { signal },
-      );
-      const manifest = validateOfflineMapPackageManifest(await expectJson(response));
-      return manifest;
     },
 
     async openArchive(packageId, range, signal) {
