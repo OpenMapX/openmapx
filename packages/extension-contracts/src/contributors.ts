@@ -206,31 +206,27 @@ function resolveGroup(
   group: readonly Attribution[] | undefined,
 ): readonly Attribution[] | undefined {
   if (group === undefined) return undefined;
-  if (Array.isArray(group)) {
-    const len = group.length;
-    if (len === 0) return EMPTY_RECEIPTS;
-    if (len === 1) {
-      const r0 = group[0];
-      if (r0 && validated.has(r0)) return [r0];
-    } else if (len === 2) {
-      const r0 = group[0];
-      const r1 = group[1];
-      if (r0 && validated.has(r0) && r1 && validated.has(r1)) return [r0, r1];
-    } else {
-      const captured = new Array<Attribution>(len);
-      let allValidated = true;
-      for (let i = 0; i < len; i++) {
-        const item = group[i];
-        if (!item || !validated.has(item)) {
-          allValidated = false;
-          break;
-        }
-        captured[i] = item;
-      }
-      if (allValidated) return captured;
-    }
+  if (!Array.isArray(group)) return parseContributors(group);
+  const len = group.length;
+  if (len === 0) return EMPTY_RECEIPTS;
+  // Accessors may change their result. Validate exactly the values we inspected.
+  if (len === 1) {
+    const r0 = group[0];
+    return validated.has(r0) ? [r0] : parseContributors([r0]);
   }
-  return parseContributors(group);
+  if (len === 2) {
+    const r0 = group[0];
+    const r1 = group[1];
+    return validated.has(r0) && validated.has(r1) ? [r0, r1] : parseContributors([r0, r1]);
+  }
+  const captured = new Array<Attribution>(len);
+  let allValidated = true;
+  for (let i = 0; i < len; i++) {
+    const item = group[i];
+    captured[i] = item;
+    if (!validated.has(item)) allValidated = false;
+  }
+  return allValidated ? captured : parseContributors(captured);
 }
 
 /** Deduplicate a group whose every element is already validated, always returning a fresh array. */
@@ -415,6 +411,7 @@ export function captureResultContributors(
 }
 
 export function serializeContributors(receipts: readonly Attribution[]): string {
+  let captured = receipts;
   if (Array.isArray(receipts)) {
     const len = receipts.length;
     if (len === 0) return "[]";
@@ -424,6 +421,7 @@ export function serializeContributors(receipts: readonly Attribution[]): string 
         const c0 = validated.get(r0);
         if (c0 !== undefined) return singleReceiptJson(r0, c0);
       }
+      captured = [r0];
     } else if (len === 2) {
       const r0 = receipts[0];
       const r1 = receipts[1];
@@ -440,9 +438,10 @@ export function serializeContributors(receipts: readonly Attribution[]): string 
           }
         }
       }
+      captured = [r0, r1];
     }
   }
-  const snapshot = snapshotContributors(receipts);
+  const snapshot = snapshotContributors(captured);
   const len = snapshot.length;
   if (len === 0) return "[]";
   if (len === 1) {
@@ -634,39 +633,31 @@ export function contributorsForRecordFields(
   record: ContributingRecord & { fieldContributors?: FieldContributors },
   displayedFields: Iterable<string>,
 ): Attribution[] {
-  const fieldContributors = record.fieldContributors;
-  if (fieldContributors === undefined) {
-    if (Array.isArray(displayedFields)) {
-      return displayedFields.length === 0 ? [] : snapshotContributors(record.contributors ?? []);
-    }
-    let sawAny = false;
-    for (const _ of displayedFields) {
-      sawAny = true;
-    }
-    return sawAny ? snapshotContributors(record.contributors ?? []) : [];
-  }
-  if (Array.isArray(displayedFields)) {
-    const len = displayedFields.length;
-    if (len === 0) return [];
-    if (len === 1) {
-      const field = displayedFields[0];
-      if (field === undefined) return [];
-      const receipts = lookupFieldReceipts(fieldContributors, field);
-      if (receipts === undefined) return [];
-      const resolved = resolveGroup(receipts);
-      return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
-    }
+  if (!Array.isArray(displayedFields)) {
     const union = new ContributorUnion();
-    for (let i = 0; i < len; i++) {
-      const field = displayedFields[i];
-      if (field === undefined) continue;
-      const receipts = lookupFieldReceipts(fieldContributors, field);
-      if (receipts !== undefined) union.addGroup(receipts);
+    for (const field of displayedFields) {
+      union.addGroup(contributorsForField(record, field));
     }
     return union.finish();
   }
+  const fieldContributors = record.fieldContributors;
+  if (fieldContributors === undefined) {
+    return displayedFields.length === 0 ? [] : snapshotContributors(record.contributors ?? []);
+  }
+  const len = displayedFields.length;
+  if (len === 0) return [];
+  if (len === 1) {
+    const field = displayedFields[0];
+    if (field === undefined) return [];
+    const receipts = lookupFieldReceipts(fieldContributors, field);
+    if (receipts === undefined) return [];
+    const resolved = resolveGroup(receipts);
+    return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
+  }
   const union = new ContributorUnion();
-  for (const field of displayedFields) {
+  for (let i = 0; i < len; i++) {
+    const field = displayedFields[i];
+    if (field === undefined) continue;
     const receipts = lookupFieldReceipts(fieldContributors, field);
     if (receipts !== undefined) union.addGroup(receipts);
   }

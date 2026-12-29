@@ -349,6 +349,38 @@ describe("contributor fast paths and caching invariants", () => {
     ).toEqual([valid0, valid1]);
   });
 
+  describe.each([1, 2, 3])("changing getters in a group of %i", (length) => {
+    function changingGroup() {
+      const group = Array<Attribution>(length).fill(overpassReceipt);
+      let reads = 0;
+      Object.defineProperty(group, 0, {
+        get() {
+          return ++reads === 1 ? { sourceId: "invalid", name: "" } : osmReceipt;
+        },
+      });
+      return group;
+    }
+
+    it("drops the entire group when the first read is invalid", () => {
+      expect(snapshotContributors(changingGroup())).toEqual([]);
+    });
+
+    it("serializes the rejected group as empty without rereading it", () => {
+      expect(serializeContributors(changingGroup())).toBe("[]");
+    });
+  });
+
+  it("captures contributors at each field yield before the generator mutates the record", () => {
+    const record = { contributors: [osmReceipt] };
+    function* fields() {
+      yield "name";
+      record.contributors = [overpassReceipt];
+      yield "city";
+      record.contributors = [thirdReceipt];
+    }
+    expect(contributorsForRecordFields(record, fields())).toEqual([osmReceipt, overpassReceipt]);
+  });
+
   it("fully consumes arbitrary iterables when field maps are absent so throws propagate", () => {
     const [v0] = snapshotContributors([osmReceipt]);
     if (!v0) throw new Error("expected validated receipt");
