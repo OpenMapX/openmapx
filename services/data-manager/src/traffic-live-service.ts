@@ -27,12 +27,18 @@ import { createLiveTrafficWriter } from "./jobs/traffic/live-writer-client.js";
 import { plannedClosures } from "./jobs/traffic/planned-closures.js";
 import { fetchTrafficPolicy, type TrafficPolicy } from "./jobs/traffic/policy.js";
 import { buildTrafficReceipts, type TrafficApplicationSnapshot } from "./jobs/traffic/receipts.js";
-import { readConditionsDocument, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
+import {
+  readConditionsDocument,
+  readSpeedCsv,
+  SPEED_CSV_HEADER,
+} from "./jobs/traffic/road-conditions-documents.js";
 import { defaultShortcutIndexPath, type ShortcutEdges } from "./jobs/traffic/shortcut-edges.js";
 import {
   loadSpanEdgeCache,
   type ResolveSpanEdgesResult,
   resolveSpanEdges,
+  resolveSpeedEdges,
+  SPAN_TRACE_BUDGET_MS,
   type SpanEdgeCache,
   type SpanEdgesDeps,
   saveSpanEdgeCache,
@@ -276,6 +282,8 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // Read from disk once, on the first cycle after boot; every later cycle
   // works on this in-memory map and rewrites the file from it.
   let spanEdgeCache: SpanEdgeCache | null = null;
+  const speedCache: SpanEdgeCache = new Map();
+  let speedGeneration: string | undefined;
 
   // Never rejects: a conditions failure must degrade the closures, not the
   // live-speed write that shares this cycle.
@@ -363,7 +371,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
     }
     try {
       const conditionsPromise = currentConditions();
-      let csv = "way_id,dir,current_kph,free_flow_kph,los\n";
+      let csv = `${SPEED_CSV_HEADER}\n`;
       let flowValidated = false;
       try {
         csv = await fetchLiveTrafficCsv();
@@ -505,7 +513,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         shortcuts = [];
         policy = null;
         graphUnattested = true;
-        csv = "way_id,dir,current_kph,free_flow_kph,los\n";
+        csv = `${SPEED_CSV_HEADER}\n`;
         deps.scheduleGraphMaintenanceCheck();
       }
       // The shortcut index is no part of this: it is rebuilt with the map by
@@ -515,12 +523,38 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         c.cacheGeneration = `${hostGraphGeneration}:${c.routingEvidence.graph_generation}:${c.routingEvidence.record_revision}`;
       // Failed partial traces remain unapplied; only complete proven spans route.
       let spans: ResolveSpanEdgesResult | null = null;
+      const traceStart = Date.now();
       try {
         spanEdgeCache ??= await loadSpanEdgeCache(spanEdgeCachePath);
         const spanDeps: SpanEdgesDeps = { valhallaUrl, waysToEdges, logger: log };
         spans = await resolveSpanEdges(conditions, spanEdgeCache, spanDeps, traceSpan);
       } catch (err) {
         log.warn("traffic-live: span tracing failed; partial spans remain unapplied", {
+          err: (err as Error).message,
+        });
+      }
+      // Prioritise incidents within the same trace budget. Missing speed proof
+      // must still reach reconciliation so an earlier write is cleared.
+      let speedEdges: Map<string, WayEdge[]> | undefined;
+      if (speedGeneration !== hostGraphGeneration) {
+        speedCache.clear();
+        speedGeneration = hostGraphGeneration;
+      }
+      try {
+        const speeds = await resolveSpeedEdges(
+          csv,
+          speedCache,
+          {
+            valhallaUrl,
+            waysToEdges,
+            logger: log,
+            budgetMs: Math.max(0, SPAN_TRACE_BUDGET_MS - (Date.now() - traceStart)),
+          },
+          traceSpan,
+        );
+        speedEdges = speeds.resolved;
+      } catch (err) {
+        log.warn("traffic-live: measured link tracing failed; partial speeds withheld", {
           err: (err as Error).message,
         });
       }
@@ -633,6 +667,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         graphGeneration: hostGraphGeneration,
         expectedGraphGeneration: options.readTrafficGraphState ? undefined : engineGeneration,
         csv,
+        speedEdges,
         waysToEdges,
         overrides,
         shortcuts,

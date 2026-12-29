@@ -12,7 +12,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type EdgeOverride, edgeKey } from "../jobs/traffic/conditions-to-edges.js";
+import { type EdgeOverride, edgeKey, spanKey } from "../jobs/traffic/conditions-to-edges.js";
 import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
 import type { ShortcutEdges } from "../jobs/traffic/shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "../jobs/traffic/traffic-speed.js";
@@ -205,6 +205,59 @@ describe("writeLiveTraffic", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("writes a partial link only to its proven edge and clears it when proof disappears", async () => {
+    const waysToEdges = new Map([
+      [700, [FORWARD_EDGE, BACKWARD_EDGE, { ...FORWARD_EDGE, index: 1 }]],
+    ]);
+    const header = "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
+    const csv = `${header}\n700,f,30,,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12`;
+    const key = spanKey("speed", {
+      wayId: 700,
+      dir: "f",
+      startFraction: 0.25,
+      endFraction: 0.75,
+      geometry: [
+        [5.1225, 52.12],
+        [5.1275, 52.12],
+      ],
+    });
+    const speeds = new Map([[key, [FORWARD_EDGE]]]);
+    const deps = { tarPath, statePath, waysToEdges, csv };
+    expect(await writeLiveTraffic({ ...deps, speedEdges: speeds })).toMatchObject({
+      written: 1,
+      matched: 1,
+      total: 1,
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(30));
+    expect(await writeLiveTraffic(deps)).toMatchObject({ written: 0, matched: 0, total: 1 });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(null));
+    expect((await writeLiveTraffic({ ...deps, csv: `${header}\n700,f,15,,heavy` })).written).toBe(
+      0,
+    );
+    for (const bad of [
+      "0,0x1,",
+      "0.5,0.5,",
+      "0.1,1,",
+      "0,1,broken",
+      "0.7,0.2,1 2;3 4",
+      ",1,",
+      "0.25,0.75,1 2;3 4",
+    ]) {
+      expect(
+        (
+          await writeLiveTraffic({
+            ...deps,
+            csv: `${header}\n700,f,15,,heavy,${bad}`,
+            speedEdges: speeds,
+          })
+        ).written,
+      ).toBe(0);
+    }
+    expect(
+      (await writeLiveTraffic({ ...deps, csv: `${header}\n700,f,15,,heavy,0,1,` })).written,
+    ).toBe(2);
+  });
+
   it("writes the CSV row's speed to the matching edge's record offset", async () => {
     const wayId = 5001;
     const waysToEdges = new Map<number, WayEdge[]>([
@@ -215,7 +268,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`,
     });
 
     expect(result).toEqual({
@@ -251,7 +304,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`,
     });
     // directed_edge_count (offset 16), version (20), tile_id (0) must all survive:
     // Valhalla silently discards the entire tile if the count is garbage.
@@ -265,7 +318,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: "way_id,dir,current_kph,free_flow_kph,los",
+      csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
     });
     expectTileValhallaValid(tarPath, TILE_DATA_OFFSET, valid);
   });
@@ -280,7 +333,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`,
     });
     const written = decodeOverallAndBreakpoint1(readRecordBytes(tarPath, forwardRecordOffset()));
     expect(written.overall).toBe(50);
@@ -289,7 +342,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: "way_id,dir,current_kph,free_flow_kph,los",
+      csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
     });
     expect(second).toEqual({
       written: 0,
@@ -312,7 +365,7 @@ describe("writeLiveTraffic", () => {
 
   it("clears a record that stays in the CSV but becomes unresolvable (staleness leak fix)", async () => {
     const wayId = 5004;
-    const csv = `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`;
+    const csv = `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`;
 
     // Run 1: way is mapped, so it's written and recorded in the state file.
     const first = await writeLiveTraffic({
@@ -384,7 +437,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges: new Map<number, WayEdge[]>(),
-      csv: "way_id,dir,current_kph,free_flow_kph,los",
+      csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
     });
     expect(result).toEqual({
       written: 0,
@@ -417,7 +470,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges: new Map<number, WayEdge[]>(),
-      csv: "way_id,dir,current_kph,free_flow_kph,los",
+      csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
     });
     expect(result).toEqual({
       written: 0,
@@ -451,7 +504,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`,
     });
     expect(result).toEqual({
       written: 1,
@@ -481,7 +534,7 @@ describe("writeLiveTraffic", () => {
       tarPath,
       statePath,
       waysToEdges,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,80,100,moderate`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,80,100,moderate,0,1,`,
     });
 
     expect(result).toEqual({
@@ -520,7 +573,7 @@ describe("writeLiveTraffic", () => {
       waysToEdges: new Map<number, WayEdge[]>([
         [wayId, [{ forward: true, level: LEVEL, tile: TILE, index: outOfRangeIndex }]],
       ]),
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,heavy`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,heavy,0,1,`,
       logger: { warn },
     });
 
@@ -556,10 +609,10 @@ describe("writeLiveTraffic", () => {
     // non-numeric way id. All three count toward `total`; only the good one
     // matches and writes.
     const csv = [
-      "way_id,dir,current_kph,free_flow_kph,los",
-      `${wayId},f,100,120,heavy`,
-      `${wayId},x,50,60,light`,
-      "notanumber,f,40,60,light",
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
+      `${wayId},f,100,120,heavy,0,1,`,
+      `${wayId},x,50,60,light,0,1,`,
+      "notanumber,f,40,60,light,0,1,",
     ].join("\n");
 
     const result = await writeLiveTraffic({ tarPath, statePath, waysToEdges, csv });
@@ -579,7 +632,7 @@ describe("writeLiveTraffic", () => {
   });
 });
 
-const EMPTY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
+const EMPTY_CSV = "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n";
 const FORWARD_EDGE: WayEdge = { forward: true, level: LEVEL, tile: TILE, index: FORWARD_INDEX };
 const BACKWARD_EDGE: WayEdge = { forward: false, level: LEVEL, tile: TILE, index: BACKWARD_INDEX };
 
@@ -683,7 +736,7 @@ describe("writeLiveTraffic overrides", () => {
     const res = await writeLiveTraffic({
       tarPath,
       statePath,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,free_flow\n`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,free_flow,0,1,\n`,
       waysToEdges: new Map<number, WayEdge[]>([[wayId, [FORWARD_EDGE, BACKWARD_EDGE]]]),
       overrides: overrideMap(
         { closed: false, capKph: 60, observationId: "rw", edge: FORWARD_EDGE },
@@ -865,7 +918,7 @@ describe("writeLiveTraffic overrides", () => {
     const res = await writeLiveTraffic({
       tarPath,
       statePath,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,40,120,heavy\n`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,40,120,heavy,0,1,\n`,
       waysToEdges: new Map<number, WayEdge[]>([[wayId, [FORWARD_EDGE]]]),
       overrides: overrideMap({
         closed: false,
@@ -886,7 +939,7 @@ describe("writeLiveTraffic overrides", () => {
     const res = await writeLiveTraffic({
       tarPath,
       statePath,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,120,free_flow\n`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,120,free_flow,0,1,\n`,
       waysToEdges: new Map<number, WayEdge[]>([[wayId, [FORWARD_EDGE]]]),
       overrides: overrideMap({ closed: true, observationId: "a:2", edge: FORWARD_EDGE }),
     });
@@ -1122,7 +1175,7 @@ describe("writeLiveTraffic shortcuts", () => {
   let statePath: string;
   const wayId = 7001;
   const waysToEdges = new Map<number, WayEdge[]>([[wayId, [FORWARD_EDGE]]]);
-  const jam = `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,10,100,jam\n`;
+  const jam = `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,10,100,jam,0,1,\n`;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "openmapx-traffic-live-shortcut-"));
@@ -1186,7 +1239,7 @@ describe("writeLiveTraffic shortcuts", () => {
     await writeLiveTraffic({
       tarPath,
       statePath,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,3,100,jam\n`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,3,100,jam,0,1,\n`,
       waysToEdges,
       shortcuts: [SHORTCUT],
     });
@@ -1205,7 +1258,7 @@ describe("writeLiveTraffic shortcuts", () => {
     await writeLiveTraffic({
       tarPath,
       statePath,
-      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,100,free_flow\n`,
+      csv: `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${wayId},f,100,100,free_flow,0,1,\n`,
       waysToEdges,
       overrides: overrideMap({
         closed: false,
@@ -1445,12 +1498,14 @@ describe("writeLiveTraffic multi-tile batching and recovery", () => {
     writeFileSync(tarPath, trafficFixture(tileCount, edgesPerTile));
 
     const waysToEdges = new Map<number, WayEdge[]>();
-    const cycle1Lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    const cycle1Lines = [
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
+    ];
     let nextWay = 1;
     const addEdge = (tile: number, index: number, kph: number, includeInCycle1 = true) => {
       const wayId = nextWay++;
       waysToEdges.set(wayId, [{ forward: true, level: 2, tile, index }]);
-      if (includeInCycle1) cycle1Lines.push(`${wayId},f,${kph},100,free`);
+      if (includeInCycle1) cycle1Lines.push(`${wayId},f,${kph},100,free,0,1,`);
       return wayId;
     };
 
@@ -1518,9 +1573,11 @@ describe("writeLiveTraffic multi-tile batching and recovery", () => {
     // keep their exact prior last_update timestamp (matching pre-batching behavior).
     const t1PrevLastUpdate = readTileHeader(tarPath, t1Off).lastUpdate;
     const t2PrevLastUpdate = readTileHeader(tarPath, t2Off).lastUpdate;
-    const cycle2Lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    const cycle2Lines = [
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape",
+    ];
     for (let i = 0; i < tile0Ways.length; i += 2) {
-      cycle2Lines.push(`${tile0Ways[i]},f,110,120,free`);
+      cycle2Lines.push(`${tile0Ways[i]},f,110,120,free,0,1,`);
     }
 
     const res2 = await writeDirect({
@@ -1553,13 +1610,13 @@ describe("writeLiveTraffic multi-tile batching and recovery", () => {
     writeFileSync(tarPath, trafficFixture(tileCount, edgesPerTile));
 
     const waysToEdges = new Map<number, WayEdge[]>();
-    const lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    const lines = ["way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape"];
     for (let i = 0; i < 80; i++) {
       const wayId = 100 + i;
       waysToEdges.set(wayId, [
         { forward: true, level: 2, tile: i % tileCount, index: Math.floor(i / tileCount) },
       ]);
-      lines.push(`${wayId},f,70,100,free`);
+      lines.push(`${wayId},f,70,100,free,0,1,`);
     }
 
     // Cycle 1 establishes committed baseline state.
@@ -1585,7 +1642,7 @@ describe("writeLiveTraffic multi-tile batching and recovery", () => {
           tarPath,
           statePath,
           waysToEdges,
-          csv: "way_id,dir,current_kph,free_flow_kph,los\n100,f,30,100,jam\n",
+          csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n100,f,30,100,jam,0,1,\n",
         }),
       ).rejects.toThrow(/ENOSPC/);
     } finally {

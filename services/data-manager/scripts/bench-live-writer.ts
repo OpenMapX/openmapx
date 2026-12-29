@@ -25,8 +25,8 @@ try {
       ]),
     );
     const csv =
-      "way_id,dir,current_kph,free_flow_kph,los\n" +
-      Array.from({ length: tiles }, (_, tile) => `${tile + 1},f,30,50,queuing`).join("\n");
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n" +
+      Array.from({ length: tiles }, (_, tile) => `${tile + 1},f,30,50,queuing,0,1,`).join("\n");
     const histogram = monitorEventLoopDelay({ resolution: 10 });
     histogram.enable();
     await delay(30);

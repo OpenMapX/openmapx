@@ -408,3 +408,74 @@ describe("span edge cache persistence", () => {
     expect((await loadSpanEdgeCache(wrongShape)).size).toBe(0);
   });
 });
+
+describe("measured speed boundaries", () => {
+  const waysToEdges = new Map([
+    [10, [5, 6, 7].map((index) => ({ level: 0, tile: 1, index, forward: true }))],
+  ]);
+  const edges = [5, 6, 7].map((index) => ({ id: gid(0, 1, index), way_id: 10, length: 0.1 }));
+  const first = {
+    type: "matched",
+    edge_index: 0,
+    distance_along_edge: 0.7,
+    distance_from_trace_point: 0,
+  };
+  const last = {
+    type: "matched",
+    edge_index: 2,
+    distance_along_edge: 0.5,
+    distance_from_trace_point: 0,
+  };
+  const trace = (rows: unknown[], points: unknown[]) =>
+    traceSpanEdges(
+      span,
+      {
+        valhallaUrl: "http://v:8002",
+        waysToEdges,
+        fetch: fetchReturning({ edges: rows, matched_points: points }),
+      },
+      "speed",
+    );
+  it("uses only completely covered edges and checks both endpoints", async () => {
+    expect(await trace(edges, [first, last])).toEqual([
+      { level: 0, tile: 1, index: 6, forward: true },
+    ]);
+    expect(
+      await trace(edges, [
+        { ...first, distance_along_edge: 0 },
+        { ...last, distance_along_edge: 1 },
+      ]),
+    ).toHaveLength(3);
+    expect(
+      await trace([edges[0], { ...edges[1], target_percent_along: 0.8 }, edges[2]], [first, last]),
+    ).toBeNull();
+    expect(
+      await trace(edges.slice(0, 1), [first, { ...last, edge_index: 0, distance_along_edge: 0.8 }]),
+    ).toBeNull();
+  });
+  it("rejects incomplete or disconnected traces and never accepts a wrong-way edge", async () => {
+    for (const override of [
+      { distance_along_edge: undefined },
+      { distance_along_edge: -1 },
+      { edge_index: 1 },
+      { begin_route_discontinuity: true },
+      { distance_from_trace_point: 80 },
+    ])
+      expect(await trace(edges, [{ ...first, ...override }, last])).toBeNull();
+    expect(
+      await trace([edges[0], { ...edges[1], way_id: 11 }, edges[2]], [first, last]),
+    ).toBeNull();
+    expect(await trace([edges[0], edges[1], edges[0]], [first, last])).toBeNull();
+    expect(
+      await traceSpanEdges(
+        { ...span, dir: "b" },
+        {
+          valhallaUrl: "http://v:8002",
+          waysToEdges,
+          fetch: fetchReturning({ edges, matched_points: [first, last] }),
+        },
+        "speed",
+      ),
+    ).toBeNull();
+  });
+});

@@ -4,8 +4,7 @@ const COVERED_WAYS_FETCH_TIMEOUT_MS = 30_000;
 
 /**
  * Parses the set of OSM way ids from an OpenConditions `/segments/speed.csv`
- * body (header `way_id,dir,current_kph,free_flow_kph,los`; the `way_id` is the
- * first column). Directions collapse to the underlying way id: the way→edge
+ * body. The first column holds the way ID. Both directions use the same ID. The way→edge
  * map `refreshWaysToEdges` builds is keyed by way id, and `valhalla_ways_to_edges`
  * emits every directed edge for a way regardless of the sensor's direction.
  */

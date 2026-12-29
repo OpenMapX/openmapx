@@ -230,8 +230,10 @@ it("produces identical traffic.tar bytes on repeated keyed writes and updates cl
       parts: [{ level: 2, tile: 0, index: 1, length: 500, speed: 50 }],
     },
   ];
-  const csv1 = "way_id,dir,current_kph,free_flow_kph,los\n1,f,30,50,queuing\n";
-  const csv2 = "way_id,dir,current_kph,free_flow_kph,los\n1,f,20,50,congested\n2,f,40,50,free\n";
+  const csv1 =
+    "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n1,f,30,50,queuing,0,1,\n";
+  const csv2 =
+    "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n1,f,20,50,congested,0,1,\n2,f,40,50,free,0,1,\n";
 
   const cachedWriter = createLiveTrafficWriter();
   const freshWriter = createLiveTrafficWriter();

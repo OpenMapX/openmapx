@@ -10,20 +10,20 @@ import {
 } from "../jobs/traffic/covered-ways.js";
 
 describe("parseCoveredWayIds", () => {
-  const HEADER = "way_id,dir,current_kph,free_flow_kph,los";
+  const HEADER = "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
 
   it("extracts the way_id column, collapsing directions to unique way ids", () => {
     const csv = [
       HEADER,
-      "100118219,f,45,59.4,heavy",
-      "100118219,b,50,59.4,heavy",
-      "1021132485,f,101,75,free_flow",
+      "100118219,f,45,59.4,heavy,0,1,",
+      "100118219,b,50,59.4,heavy,0,1,",
+      "1021132485,f,101,75,free_flow,0,1,",
     ].join("\n");
     expect(parseCoveredWayIds(csv)).toEqual(new Set([100118219, 1021132485]));
   });
 
   it("ignores the header, blank lines, and a trailing newline", () => {
-    const csv = `${HEADER}\n\n100118219,f,45,59.4,heavy\n\n1021132485,f,101,75,free_flow\n`;
+    const csv = `${HEADER}\n\n100118219,f,45,59.4,heavy,0,1,\n\n1021132485,f,101,75,free_flow,0,1,\n`;
     expect(parseCoveredWayIds(csv)).toEqual(new Set([100118219, 1021132485]));
   });
 
@@ -32,9 +32,12 @@ describe("parseCoveredWayIds", () => {
   });
 
   it("skips rows whose way_id is not an integer", () => {
-    const csv = [HEADER, ",f,45,59.4,heavy", "abc,f,45,59.4,heavy", "42,f,45,59.4,heavy"].join(
-      "\n",
-    );
+    const csv = [
+      HEADER,
+      ",f,45,59.4,heavy,0,1,",
+      "abc,f,45,59.4,heavy,0,1,",
+      "42,f,45,59.4,heavy,0,1,",
+    ].join("\n");
     expect(parseCoveredWayIds(csv)).toEqual(new Set([42]));
   });
 });
@@ -98,7 +101,8 @@ describe("parseConditionsWayIds", () => {
 });
 
 describe("fetchCoveredWayIds", () => {
-  const SPEED_CSV = "way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n";
+  const SPEED_CSV =
+    "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n11,f,50,100,heavy,0,1,\n";
   const profile = (wayId: string) => ({
     way_id: wayId,
     dir: "f",
@@ -161,6 +165,16 @@ describe("fetchCoveredWayIds", () => {
     stub(ok(SPEED_CSV), ok(PROFILES));
     expect(await fetchIds()).toEqual(new Set([11, 22]));
     expect(warnings).toEqual([]);
+  });
+
+  it("keeps measured partial ways in the routing graph lookup", async () => {
+    stub(
+      ok(
+        "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n700,f,30,,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12",
+      ),
+      ok("[]"),
+    );
+    expect(await fetchIds()).toEqual(new Set([700]));
   });
 
   it("de-duplicates a way present in both feeds", async () => {
@@ -233,7 +247,9 @@ describe("a consumed endpoint that redirects", () => {
       (request, response) => {
         reached.push(request.headers.authorization);
         response.writeHead(200);
-        response.end("way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n");
+        response.end(
+          "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n11,f,50,100,heavy,0,1,\n",
+        );
       },
       async (target) =>
         withLoopbackServer(

@@ -25,7 +25,8 @@ import { bakePredicted } from "../jobs/traffic/bake-predicted.js";
 import { fetchCoveredWayIds } from "../jobs/traffic/covered-ways.js";
 
 const TOKEN = "op-token";
-const HEADER_ONLY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
+const HEADER_ONLY_CSV =
+  "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n";
 
 type Seen = { url: string; authorization: string | undefined };
 

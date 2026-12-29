@@ -23,7 +23,7 @@ const overrides = new Map(
 await writeLiveTraffic({
   tarPath: join(directory, "traffic.tar"),
   statePath: join(directory, "probe-state.json"),
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n",
   waysToEdges: new Map(),
   overrides: overrides as Parameters<typeof writeLiveTraffic>[0]["overrides"],
 });

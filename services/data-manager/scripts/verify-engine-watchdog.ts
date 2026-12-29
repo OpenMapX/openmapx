@@ -33,7 +33,7 @@ const deadline = Date.now() + 8000;
 await writeLiveTraffic({
   tarPath: join(directory, "traffic.tar"),
   statePath: join(directory, "watchdog-state/live-state.json"),
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n",
   waysToEdges: new Map(),
   overrides: overrides as Parameters<typeof writeLiveTraffic>[0]["overrides"],
   validUntil: new Date(deadline).toISOString(),

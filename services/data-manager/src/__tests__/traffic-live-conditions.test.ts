@@ -41,7 +41,8 @@ function liveClosure(
 
 const A1 = "a:1#closure";
 const ROAD_CONDITIONS_FEED_URL = "http://road-conditions-feed:4100";
-const HEADER_ONLY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
+const HEADER_ONLY_CSV =
+  "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n";
 
 /** One exact, feed-origin closure bound to way 10 in the forward direction. */
 function closureFeed(): string {
@@ -830,4 +831,46 @@ it("reconciles conditions even when the flow request fails", async () => {
   expect(checks).toBe(1);
   expect(writes).toBe(1);
   cron.stop();
+});
+
+it("reuses measured geometry across speed changes but never across graph generations", async () => {
+  let generation = "before",
+    speed = 30;
+  const edge = { forward: true, level: 0, tile: 1, index: 7 };
+  const trace = vi.fn(async () => (generation === "before" ? [edge] : null));
+  const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+  const handles = setupCronWithSeams({
+    readTrafficGraphState: async () => ({
+      generation,
+      engineBootId: "e2630bd0-5a85-4c93-9b7d-cf174bd0dd45",
+    }),
+    fetchLiveTrafficCsv: async () =>
+      `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,${speed},,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12`,
+    fetchConditionsJson: async () => conditionsBody([]),
+    loadWaysToEdges: async () => waysToEdgesWithTwoForwardEdges(),
+    traceSpanEdges: trace,
+    writeLiveTraffic: write,
+  });
+  await handles.trafficLive.run();
+  speed = 42;
+  await handles.trafficLive.run();
+  expect(trace).toHaveBeenCalledTimes(1);
+  expect(trace).toHaveBeenCalledWith(
+    expect.objectContaining({
+      wayId: 10,
+      geometry: [
+        [5.1225, 52.12],
+        [5.1275, 52.12],
+      ],
+    }),
+    expect.anything(),
+    "speed",
+  );
+  expect(write.mock.calls[1]?.[0].csv).toContain("10,f,42,");
+  expect(Array.from(write.mock.calls[1]?.[0].speedEdges?.values() ?? [])).toEqual([[edge]]);
+  generation = "after";
+  await handles.trafficLive.run();
+  expect(trace).toHaveBeenCalledTimes(2);
+  expect(write.mock.calls[2]?.[0].speedEdges?.size).toBe(0);
+  handles.stop();
 });

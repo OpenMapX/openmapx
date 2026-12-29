@@ -145,7 +145,7 @@ describe("traffic-live graph data caching", () => {
         fetchLiveTrafficCsv: async () =>
           overrides.csv
             ? overrides.csv()
-            : "way_id,dir,current_kph,free_flow_kph,los\n10,f,30,50,queuing\n",
+            : "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,30,50,queuing,0,1,\n",
         fetchConditionsJson: async () =>
           overrides.conditions ? overrides.conditions() : conditionsBody([]),
         fetchTrafficPolicy: async () => ({
@@ -400,9 +400,9 @@ describe("traffic-live graph data caching", () => {
     }
 
     const cycleCsvs = [
-      "way_id,dir,current_kph,free_flow_kph,los\n10,f,32,60,queuing\n",
-      "way_id,dir,current_kph,free_flow_kph,los\n10,f,24,60,congested\n20,f,48,60,free\n",
-      "way_id,dir,current_kph,free_flow_kph,los\n20,f,42,60,free\n",
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,32,60,queuing,0,1,\n",
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,24,60,congested,0,1,\n20,f,48,60,free,0,1,\n",
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n20,f,42,60,free,0,1,\n",
     ];
     const closureDoc = conditionsBody([
       conditionRow("obs:1", {

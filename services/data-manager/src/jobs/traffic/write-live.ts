@@ -15,7 +15,9 @@ import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { type EdgeOverride, edgeKey } from "./conditions-to-edges.js";
 import { recordTrafficGraphSuccess, trafficEvidencePath } from "./evidence.js";
 import { readTrafficGraphGeneration } from "./graph-generation.js";
+import { SPEED_CSV_HEADER } from "./road-conditions-documents.js";
 import { mayLieUnderShortcut, type ShortcutEdges, shortcutLiveValue } from "./shortcut-edges.js";
+import { parseSpeedCsv } from "./speed-rows.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
@@ -184,8 +186,10 @@ export interface WriteLiveTrafficDeps {
   engineBootId?: string;
   /** Epoch captured before trace resolution; rechecked under the writer lock. */
   expectedGraphGeneration?: string;
-  /** Raw `way_id,dir,current_kph,free_flow_kph,los` CSV body (header + rows). */
+  /** Speed CSV with directed bounds and clipped shapes. */
   csv: string;
+  /** Only completely covered directed edges, keyed by the measured geometry. */
+  speedEdges?: Map<string, WayEdge[]>;
   waysToEdges: Map<number, WayEdge[]>;
   /**
    * Per-directed-edge closures and speed caps from bound road conditions,
@@ -279,12 +283,6 @@ export interface WriteLiveTrafficResult {
    * and for one that may lie under a shortcut while the shortcuts are unknown.
    */
   appliedObservationIds: string[];
-}
-
-interface CsvRow {
-  wayId: number;
-  dir: "f" | "b";
-  currentKph: number | null;
 }
 
 /** One index.bin entry: where a tile's data lives and how many records it has. */
@@ -444,32 +442,6 @@ function parseIndexBin(fd: number): Map<bigint, TileEntry> {
   return map;
 }
 
-/** `way_id,dir,current_kph,free_flow_kph,los`: header line, then rows. */
-function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
-  const lines = csv.split(/\r?\n/);
-  const rows: CsvRow[] = [];
-  let total = 0;
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line || line.trim() === "") continue;
-    // Every non-blank data line counts toward the match-rate denominator,
-    // even malformed ones: a rising malformed-row count is itself signal.
-    total++;
-    const parts = line.split(",");
-    const wayId = Number(parts[0]);
-    const dirRaw = parts[1]?.trim();
-    if (!Number.isFinite(wayId) || (dirRaw !== "f" && dirRaw !== "b")) continue;
-    const kphRaw = parts[2]?.trim();
-    let currentKph: number | null = null;
-    if (kphRaw) {
-      const parsed = Number(kphRaw);
-      currentKph = Number.isFinite(parsed) ? parsed : null;
-    }
-    rows.push({ wayId, dir: dirRaw, currentKph });
-  }
-  return { rows, total };
-}
-
 /**
  * Resolves the edges of `wayId` whose `forward` flag matches `dir` to their
  * in-bounds tar-file record offsets. A way whose tile isn't in `idxMap` (a way
@@ -480,14 +452,11 @@ function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
  * the caller can surface the version mismatch and trigger a rebuild.
  */
 function resolveOffsets(
-  waysToEdges: Map<number, WayEdge[]>,
+  edges: WayEdge[],
   idxMap: Map<bigint, TileEntry>,
-  wayId: number,
   dir: "f" | "b",
   onOutOfBounds?: (id: EdgeIdentity, directedEdgeCount: number) => void,
 ): ResolvedOffset[] {
-  const edges = waysToEdges.get(wayId);
-  if (!edges) return [];
   const forward = dir === "f";
   const result: ResolvedOffset[] = [];
   for (const edge of edges) {
@@ -585,7 +554,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
   if (existsSync(join(dirname(deps.tarPath), ".traffic-maintenance.json")))
     throw new Error("Traffic graph maintenance is in progress");
   const statePath = deps.statePath || defaultStatePath();
-  const { rows, total } = parseCsv(deps.csv);
+  const { rows, total } = parseSpeedCsv(deps.csv);
 
   const fd = openSync(deps.tarPath, "r+");
   try {
@@ -669,9 +638,15 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     for (const row of rows) {
       const edges = deps.waysToEdges.get(row.wayId);
       if (!edges || edges.length === 0) continue;
+      const proof = row.partial && deps.speedEdges?.get(row.partial.key);
+      const selected = row.partial
+        ? edges.filter((edge) =>
+            proof?.some((e) => e.forward === edge.forward && edgeKey(e) === edgeKey(edge)),
+          )
+        : edges;
+      if (!selected.some((edge) => edge.forward === (row.dir === "f"))) continue;
       matched++;
-
-      const offsets = resolveOffsets(deps.waysToEdges, idxMap, row.wayId, row.dir, noteOutOfBounds);
+      const offsets = resolveOffsets(selected, idxMap, row.dir, noteOutOfBounds);
       for (const offset of offsets) {
         planned.set(edgeKey(offset.identity), {
           offset,
@@ -1059,7 +1034,7 @@ export async function expireLiveTraffic(deps: {
     }
     await writeLiveTrafficLocked({
       ...deps,
-      csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+      csv: SPEED_CSV_HEADER,
       waysToEdges: new Map(),
     });
     return true;
