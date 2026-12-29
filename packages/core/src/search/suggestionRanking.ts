@@ -5,7 +5,12 @@ import type { AutocompleteResult } from "../types/geocoding";
 import type { ChipTranslation, PresetMatch } from "../types/presetMatch";
 import type { SearchSuggestionMatch } from "../types/searchSuggestion";
 import { exactCategoryAlias } from "./categoryAliases";
-import { categoryWords } from "./categoryNames";
+import {
+  addPhraseForms,
+  type PrecomputedCategoryWord,
+  type PrecomputedCategoryWords,
+  precomputedCategoryWords,
+} from "./categoryNames";
 import {
   CONFIDENT_TEXT_SCORE,
   comparePreparedScores,
@@ -14,7 +19,6 @@ import {
   isSameDestination,
   MIN_SUGGESTION_TEXT_SCORE,
   matchKey,
-  nameInFull,
   normalizeSearchTerm,
   type PreparedQuery,
   prepareQuery,
@@ -363,27 +367,257 @@ const CATEGORY_MATCH_FLOOR = 0.7;
  */
 const MIN_TERM_PREFIX_SHARE = 0.5;
 
-function bestCategoryMatch(
-  names: readonly (string | undefined)[],
-  terms: readonly string[],
+interface PrecomputedTextEntry {
+  readonly raw: string;
+  readonly normalized: string;
+  readonly labelCache: { labelKey: string; sublabelKey: string };
+  readonly labelWords: readonly string[];
+  readonly firstWordC0: number;
+  readonly firstWordC1: number;
+}
+
+interface CachedChipTranslation {
+  readonly name: string;
+  readonly nameEntry: PrecomputedTextEntry | undefined;
+  readonly nameFullMatchByPhrase: ReadonlyMap<string, string> | undefined;
+  readonly termsRef: readonly string[];
+  readonly termsSnapshot: readonly string[];
+  readonly termEntries: readonly PrecomputedTextEntry[];
+  readonly termsFullMatchByPhrase: ReadonlyMap<string, string>;
+}
+
+type SearchCategoryItem = (CategoryDefinition & { name?: string }) | IntegrationSearchCategory;
+
+interface CachedCategoryEntry {
+  readonly id: string;
+  readonly snakeId: string;
+  readonly hasHyphen: boolean;
+  readonly rowId: string;
+  readonly label: string;
+  readonly name: string | undefined;
+  readonly nameEntry: PrecomputedTextEntry | undefined;
+  readonly nameFullMatchByPhrase: ReadonlyMap<string, string> | undefined;
+  readonly labelEntry: PrecomputedTextEntry | undefined;
+  readonly labelFullMatchByPhrase: ReadonlyMap<string, string> | undefined;
+  readonly staticWords: PrecomputedCategoryWords;
+}
+
+const ASCII_DIGIT_RE = /\d/;
+const chipTranslationCache = new WeakMap<ChipTranslation, CachedChipTranslation>();
+const categoryEntryCache = new WeakMap<SearchCategoryItem, CachedCategoryEntry>();
+
+function makePrecomputedTextEntry(raw: string): PrecomputedTextEntry {
+  const labelKey = matchKey(raw);
+  const labelWords = labelKey.length === 0 ? [] : labelKey.split(" ");
+  const firstWord = labelWords[0];
+  return {
+    raw,
+    normalized: normalizeSearchTerm(raw),
+    labelCache: { labelKey, sublabelKey: "" },
+    labelWords,
+    firstWordC0: firstWord !== undefined && firstWord.length > 0 ? firstWord.charCodeAt(0) : -1,
+    firstWordC1: firstWord !== undefined && firstWord.length > 1 ? firstWord.charCodeAt(1) : -1,
+  };
+}
+
+/**
+ * Fast necessary-condition filter for `textMatchScoreForLabel("category", ..., undefined, pq) >= 0.7`.
+ * Exact, prefix and word-prefix matches require some word in `labelWords` to start with
+ * `firstToken[0]`; 1-edit fuzzy matches on `labelWords[0]` require at least one of its first two
+ * characters to overlap with the first two characters of `firstToken`.
+ */
+function couldMeetCategoryFloor(
+  entry: PrecomputedTextEntry,
+  a0: number,
+  a1: number,
+  canFuzzyFirst: boolean,
+): boolean {
+  if (a0 < 0) return true;
+  if (entry.firstWordC0 === a0) return true;
+  if (
+    canFuzzyFirst &&
+    (entry.firstWordC1 === a1 || entry.firstWordC0 === a1 || entry.firstWordC1 === a0)
+  ) {
+    return true;
+  }
+  const labelWords = entry.labelWords;
+  for (let i = 1; i < labelWords.length; i++) {
+    const word = labelWords[i];
+    if (word !== undefined && word.charCodeAt(0) === a0) return true;
+  }
+  return false;
+}
+
+function buildSingleNameFullMatchMap(raw: string): Map<string, string> {
+  const map = new Map<string, string>();
+  addPhraseForms(raw, raw, map);
+  return map;
+}
+
+function isCachedTranslationValid(
+  cached: CachedChipTranslation,
+  translation: ChipTranslation,
+): boolean {
+  if (cached.name !== translation.name || cached.termsRef !== translation.terms) return false;
+  const terms = translation.terms;
+  const snapshot = cached.termsSnapshot;
+  if (terms.length !== snapshot.length) return false;
+  for (let i = 0; i < terms.length; i++) {
+    if (terms[i] !== snapshot[i]) return false;
+  }
+  return true;
+}
+
+function getCachedChipTranslation(translation: ChipTranslation): CachedChipTranslation {
+  let cached = chipTranslationCache.get(translation);
+  if (cached && isCachedTranslationValid(cached, translation)) return cached;
+
+  const name = translation.name;
+  const nameEntry = name ? makePrecomputedTextEntry(name) : undefined;
+  const nameFullMatchByPhrase = name ? buildSingleNameFullMatchMap(name) : undefined;
+  const terms = translation.terms;
+  const termsSnapshot = terms.slice();
+  const termEntries: PrecomputedTextEntry[] = new Array(terms.length);
+  const termsFullMatchByPhrase = new Map<string, string>();
+  for (let i = 0; i < terms.length; i++) {
+    const raw = terms[i] ?? "";
+    termEntries[i] = makePrecomputedTextEntry(raw);
+    if (raw) addPhraseForms(raw, raw, termsFullMatchByPhrase);
+  }
+  cached = {
+    name,
+    nameEntry,
+    nameFullMatchByPhrase,
+    termsRef: terms,
+    termsSnapshot,
+    termEntries,
+    termsFullMatchByPhrase,
+  };
+  chipTranslationCache.set(translation, cached);
+  return cached;
+}
+
+function getCachedCategoryEntry(category: SearchCategoryItem): CachedCategoryEntry {
+  let cached = categoryEntryCache.get(category);
+  if (
+    cached &&
+    cached.id === category.id &&
+    cached.label === category.label &&
+    cached.name === category.name
+  ) {
+    return cached;
+  }
+  const { id, label, name } = category;
+  const hasHyphen = id.includes("-");
+  const snakeId = hasHyphen ? id.replaceAll("-", "_") : id;
+  cached = {
+    id,
+    snakeId,
+    hasHyphen,
+    rowId: `category-${id}`,
+    label,
+    name,
+    nameEntry: name ? makePrecomputedTextEntry(name) : undefined,
+    nameFullMatchByPhrase: name ? buildSingleNameFullMatchMap(name) : undefined,
+    labelEntry: label ? makePrecomputedTextEntry(label) : undefined,
+    labelFullMatchByPhrase: label ? buildSingleNameFullMatchMap(label) : undefined,
+    staticWords: precomputedCategoryWords(snakeId),
+  };
+  categoryEntryCache.set(category, cached);
+  return cached;
+}
+
+interface QueryFloorFilter {
+  readonly a0: number;
+  readonly a1: number;
+  readonly canFuzzyFirst: boolean;
+  readonly normFirstChar: number;
+}
+
+function makeQueryFloorFilter(pq: PreparedQuery): QueryFloorFilter {
+  if (pq.key === undefined) pq.key = matchKey(pq.raw);
+  const qKey = pq.key;
+  const firstSpace = qKey.indexOf(" ");
+  const firstToken = firstSpace < 0 ? qKey : qKey.slice(0, firstSpace);
+  return {
+    a0: firstToken.length > 0 ? firstToken.charCodeAt(0) : -1,
+    a1: firstToken.length > 1 ? firstToken.charCodeAt(1) : -1,
+    canFuzzyFirst: firstToken.length >= 4 && !ASCII_DIGIT_RE.test(firstToken),
+    normFirstChar: pq.normalized.charCodeAt(0),
+  };
+}
+
+function bestCategoryMatchPrepared(
+  translationName: PrecomputedTextEntry | undefined,
+  categoryName: PrecomputedTextEntry | undefined,
+  categoryLabel: PrecomputedTextEntry | undefined,
+  termEntries: readonly PrecomputedTextEntry[] | undefined,
+  staticWords: readonly PrecomputedCategoryWord[],
   pq: PreparedQuery,
-): { value: string; score: number; normalized?: string } | undefined {
-  let best: { value: string; score: number; normalized?: string } | undefined;
-  const queryLength = pq.normalized.length;
-  const consider = (value: string, isTerm: boolean) => {
-    let normalized: string | undefined;
-    if (isTerm) {
-      normalized = normalizeSearchTerm(value);
-      if (queryLength < normalized.length * MIN_TERM_PREFIX_SHARE) return;
-    }
-    const score = textMatchScoreForLabel("category", value, undefined, pq);
-    if (score >= CATEGORY_MATCH_FLOOR && (!best || score > best.score)) {
-      best = { value, score, normalized };
+  filter: QueryFloorFilter,
+): { value: string; score: number; normalized: string } | undefined {
+  let bestValue: string | undefined;
+  let bestScore = -1;
+  let bestNormalized = "";
+  const normalizedQuery = pq.normalized;
+  const queryLength = normalizedQuery.length;
+  const { a0, a1, canFuzzyFirst, normFirstChar } = filter;
+
+  const considerName = (entry: PrecomputedTextEntry | undefined) => {
+    if (!entry || !couldMeetCategoryFloor(entry, a0, a1, canFuzzyFirst)) return;
+    const score = textMatchScoreForLabel("category", entry.raw, undefined, pq, entry.labelCache);
+    if (score >= CATEGORY_MATCH_FLOOR && score > bestScore) {
+      bestValue = entry.raw;
+      bestScore = score;
+      bestNormalized = entry.normalized;
     }
   };
-  for (const value of names) if (value) consider(value, false);
-  for (const value of terms) consider(value, true);
-  return best;
+
+  considerName(translationName);
+  considerName(categoryName);
+  considerName(categoryLabel);
+
+  if (termEntries) {
+    for (let i = 0; i < termEntries.length; i++) {
+      const entry = termEntries[i];
+      if (!entry) continue;
+      if (
+        queryLength < entry.normalized.length * MIN_TERM_PREFIX_SHARE ||
+        !couldMeetCategoryFloor(entry, a0, a1, canFuzzyFirst)
+      ) {
+        continue;
+      }
+      const score = textMatchScoreForLabel("category", entry.raw, undefined, pq, entry.labelCache);
+      if (score >= CATEGORY_MATCH_FLOOR && score > bestScore) {
+        bestValue = entry.raw;
+        bestScore = score;
+        bestNormalized = entry.normalized;
+      }
+    }
+  }
+
+  // The words are in every language, so a slip of one is mostly another word.
+  for (let i = 0; i < staticWords.length; i++) {
+    const entry = staticWords[i];
+    if (!entry) continue;
+    if (
+      entry.normalized.charCodeAt(0) !== normFirstChar ||
+      queryLength < entry.normalized.length * MIN_TERM_PREFIX_SHARE ||
+      !entry.normalized.startsWith(normalizedQuery)
+    ) {
+      continue;
+    }
+    const score = textMatchScoreForLabel("category", entry.raw, undefined, pq, entry.labelCache);
+    if (score >= CATEGORY_MATCH_FLOOR && score > bestScore) {
+      bestValue = entry.raw;
+      bestScore = score;
+      bestNormalized = entry.normalized;
+    }
+  }
+
+  return bestValue === undefined
+    ? undefined
+    : { value: bestValue, score: bestScore, normalized: bestNormalized };
 }
 
 export interface IntegrationSearchCategory {
@@ -421,48 +655,67 @@ export function matchCategorySuggestions({
   const normalizedQuery = pq.normalized;
   if (!normalizedQuery) return [];
 
-  const rows = new Map<string, AutocompleteResult>();
+  const filter = makeQueryFloorFilter(pq);
+  const rows: AutocompleteResult[] = [];
+  const seenRowIds = new Set<string>();
+
+  const processList = (list: readonly SearchCategoryItem[]) => {
+    for (let i = 0; i < list.length; i++) {
+      const category = list[i];
+      if (!category) continue;
+      const meta = getCachedCategoryEntry(category);
+      if (seenRowIds.has(meta.rowId)) continue;
+      // Integration ids are kebab-case ("ev-charging"); chip ids are snake_case.
+      const translation =
+        chipTranslations[meta.id] ?? (meta.hasHyphen ? chipTranslations[meta.snakeId] : undefined);
+      const cachedTranslation = translation ? getCachedChipTranslation(translation) : undefined;
+
+      const named =
+        cachedTranslation?.nameFullMatchByPhrase?.get(normalizedQuery) ??
+        meta.nameFullMatchByPhrase?.get(normalizedQuery) ??
+        meta.labelFullMatchByPhrase?.get(normalizedQuery) ??
+        cachedTranslation?.termsFullMatchByPhrase.get(normalizedQuery) ??
+        exactCategoryAlias(meta.id, normalizedQuery);
+      const inFull = named ?? meta.staticWords.fullMatchByPhrase.get(normalizedQuery);
+      const best = inFull
+        ? undefined
+        : bestCategoryMatchPrepared(
+            cachedTranslation?.nameEntry,
+            meta.nameEntry,
+            meta.labelEntry,
+            cachedTranslation?.termEntries,
+            meta.staticWords.entries,
+            pq,
+            filter,
+          );
+      const value = inFull ?? best?.value;
+      if (!value) continue;
+      seenRowIds.add(meta.rowId);
+      rows.push({
+        id: meta.rowId,
+        label: translation?.name || category.name || category.label,
+        sublabel,
+        type: "category",
+        iconPath: category.iconPath,
+        searchMatch: {
+          // Names and search terms in the app's language are curated aliases of
+          // the category, so typing one out in full is as explicit as a place
+          // alias. Its other words may be foreign: Strand is a street in London.
+          kind: named ? "explicit_alias" : "name",
+          value,
+          normalized: inFull ? normalizedQuery : (best?.normalized ?? normalizeSearchTerm(value)),
+        },
+      });
+    }
+  };
+
   // An integration can own the same category ID as the built-in POI list
   // (parking does); selection already routes that ID to the integration.
   // Localized names and terms are keyed by category ID, so they apply to
   // integration categories too ("Tankstelle" finds fuel).
-  for (const category of [...integrationCategories, ...categories]) {
-    const rowId = `category-${category.id}`;
-    if (rows.has(rowId)) continue;
-    // Integration ids are kebab-case ("ev-charging"); chip ids are snake_case.
-    const translation =
-      chipTranslations[category.id] ?? chipTranslations[category.id.replaceAll("-", "_")];
-    const names = [translation?.name, category.name, category.label];
-    const terms = translation?.terms ?? [];
-    const words = categoryWords(category.id);
-    const named =
-      nameInFull(normalizedQuery, [...names, ...terms]) ??
-      exactCategoryAlias(category.id, normalizedQuery);
-    const inFull = named ?? nameInFull(normalizedQuery, words);
-    // The words are in every language, so a slip of one is mostly another word.
-    const startedWords = words.filter((word) =>
-      normalizeSearchTerm(word).startsWith(normalizedQuery),
-    );
-    const best = inFull ? undefined : bestCategoryMatch(names, [...terms, ...startedWords], pq);
-    const value = inFull ?? best?.value;
-    if (!value) continue;
-    rows.set(rowId, {
-      id: rowId,
-      label: translation?.name || category.name || category.label,
-      sublabel,
-      type: "category",
-      iconPath: category.iconPath,
-      searchMatch: {
-        // Names and search terms in the app's language are curated aliases of
-        // the category, so typing one out in full is as explicit as a place
-        // alias. Its other words may be foreign: Strand is a street in London.
-        kind: named ? "explicit_alias" : "name",
-        value,
-        normalized: inFull ? normalizedQuery : (best?.normalized ?? normalizeSearchTerm(value)),
-      },
-    });
-  }
-  return [...rows.values()];
+  processList(integrationCategories);
+  processList(categories);
+  return rows;
 }
 
 /** Relevance travels with the winning candidate while the row keeps its canonical label. */

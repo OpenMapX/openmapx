@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
-import { categoryNamed } from "../categoryNames";
+import { exactCategoryAlias } from "../categoryAliases";
+import { categoryNamed, categoryWords, type NamedCategory } from "../categoryNames";
+import { CATEGORY_WORDS } from "../categoryWords";
+import { nameInFull, normalizeSearchTerm } from "../searchSuggestion";
 import { findWhere, placeCategoryAnswer, splitWhatAndWhere } from "../whatAndWhere";
 
 /** The names the German app gives some categories, one of them owned by an integration. */
@@ -273,5 +276,180 @@ describe("placeCategoryAnswer", () => {
   it("keeps saved places first", () => {
     const home = row("Home", BERLIN, { type: "labeled_place" });
     expect(order([home])).toEqual([home, answer]);
+  });
+});
+
+function referenceCategoryNamed(
+  phrase: string,
+  list: readonly NamedCategory[],
+): string | undefined {
+  return list.find(
+    ({ id, label, name }) =>
+      nameInFull(phrase, [name, label, ...categoryWords(id)]) !== undefined ||
+      exactCategoryAlias(id, phrase) !== undefined,
+  )?.id;
+}
+
+describe("categoryNamed differential parity and mutation safety", () => {
+  it("matches reference implementation across all categories, plurals, compounds and aliases", () => {
+    const fullCategories: NamedCategory[] = [
+      { id: "fuel", label: "Gas Stations", name: "Tankstellen" },
+      { id: "ev-charging", label: "EV Charging", name: "Ladestationen" },
+      { id: "parking", label: "Parking", name: "Parken" },
+      { id: "s_edge", label: "S", name: "S" },
+      ...CATEGORY_DEFINITIONS.map((c) => ({ ...c, name: GERMAN[c.id] })),
+    ];
+
+    const phrases = new Set<string>([
+      "",
+      "s",
+      "ss",
+      "cafe",
+      "cafes",
+      "cafess",
+      "park",
+      "parks",
+      "bar",
+      "bars",
+      "kneipe",
+      "kneipen",
+      "bars kneipen",
+      "doctors",
+      "clinics",
+      "aeds",
+      "aed",
+      "defibrillator",
+      "defibrillators",
+      "pharmacie",
+      "farmacia",
+      "apteka",
+      "supermarche",
+      "supermercado",
+      "caffe",
+      "kawiarnia",
+      "カフェ",
+      "喫茶店",
+      "Cafe",
+      "PARK",
+      "berlin",
+      "alexanderplatz",
+      "trust",
+      "machine",
+      "ev charging",
+      "ladestation",
+      "ladestationen",
+    ]);
+
+    for (const cat of fullCategories) {
+      for (const raw of [cat.label, cat.name]) {
+        if (!raw) continue;
+        for (const part of [raw, ...raw.split(/[&/()]/u)]) {
+          const norm = normalizeSearchTerm(part);
+          if (!norm) continue;
+          phrases.add(norm);
+          phrases.add(`${norm}s`);
+          if (norm.endsWith("s")) phrases.add(norm.slice(0, -1));
+        }
+      }
+    }
+    for (const words of Object.values(CATEGORY_WORDS)) {
+      for (const word of words) {
+        const norm = normalizeSearchTerm(word);
+        if (!norm) continue;
+        phrases.add(norm);
+        phrases.add(`${norm}s`);
+        if (norm.endsWith("s")) phrases.add(norm.slice(0, -1));
+      }
+    }
+
+    for (const phrase of phrases) {
+      expect(categoryNamed(phrase, fullCategories), `phrase=${JSON.stringify(phrase)}`).toBe(
+        referenceCategoryNamed(phrase, fullCategories),
+      );
+    }
+  });
+
+  it("preserves first-category-wins ordering across names, words and exact aliases", () => {
+    const duplicateCategories: NamedCategory[] = [
+      { id: "first_parks", label: "Parks" },
+      { id: "second_parks", label: "Parks" },
+      { id: "cafes", label: "Coffee" },
+      { id: "other_caffe", label: "Caffè" },
+    ];
+    for (const phrase of ["park", "parks", "caffe", "cafe", "cafes"]) {
+      expect(categoryNamed(phrase, duplicateCategories), phrase).toBe(
+        referenceCategoryNamed(phrase, duplicateCategories),
+      );
+    }
+    expect(categoryNamed("park", duplicateCategories)).toBe("first_parks");
+    expect(categoryNamed("caffe", duplicateCategories)).toBe("cafes");
+  });
+
+  it("stays sound under in-place mutation of the categories array and its items", () => {
+    const first: NamedCategory = { id: "cafes", label: "Cafes", name: "Cafés" };
+    const second: NamedCategory = { id: "parks", label: "Parks" };
+    const mutable: NamedCategory[] = [first, second];
+    expect(categoryNamed("cafe", mutable)).toBe("cafes");
+    expect(categoryNamed("bakery", mutable)).toBeUndefined();
+
+    // Mutate item name in place.
+    first.name = "Kaffeehaus";
+    expect(categoryNamed("kaffeehaus", mutable)).toBe("cafes");
+    expect(categoryNamed("cafe", mutable)).toBe("cafes");
+
+    // Mutate item label and id in place.
+    second.id = "bakeries";
+    second.label = "Bakeries";
+    expect(categoryNamed("bakery", mutable)).toBe("bakeries");
+    expect(categoryNamed("parks", mutable)).toBeUndefined();
+
+    // Push and pop items in place.
+    mutable.push({ id: "pharmacies", label: "Pharmacies" });
+    expect(categoryNamed("pharmacie", mutable)).toBe("pharmacies");
+    mutable.pop();
+    expect(categoryNamed("pharmacie", mutable)).toBeUndefined();
+  });
+
+  it("matches reference categoryNamed inside splitWhatAndWhere across diverse EN and DE queries", () => {
+    const queries = [
+      "Apotheke Köln",
+      "Köln Apotheke",
+      "Apotheke in der Nähe von Köln",
+      "Restaurants rund um den Alexanderplatz",
+      "parking close to the Louvre",
+      "pharmacy in The Hague",
+      "Hotels in Den Haag",
+      "Apotheke in der Nähe",
+      "restaurants nearby",
+      "nearby cafes",
+      "hier Apotheke",
+      "Apotheke hier",
+      "in meiner Umgebung Bäckerei",
+      "close by bar",
+      "around here coffee",
+      "Pharmacie Paris",
+      "Caffè Roma",
+      "カフェ Tokyo",
+      "EV Charging Berlin",
+      "charging station near Alexanderplatz",
+      "public toilet near Hyde Park",
+      "Hotel Restaurant",
+      "coffee shop",
+      "Hotel am Park",
+      "in Apotheke",
+      "Apotheke in",
+      "Tankstelle an der Route",
+      "Friedrichstraße 43",
+      "Unter den Linden",
+      "near me",
+      "in der nahe hier",
+      "",
+      "   ",
+    ];
+    const refNamed = (phrase: string) => referenceCategoryNamed(phrase, categories);
+    const fastNamed = (phrase: string) => categoryNamed(phrase, categories);
+    for (const q of queries) {
+      expect(splitWhatAndWhere(q, fastNamed), q).toEqual(splitWhatAndWhere(q, refNamed));
+    }
   });
 });

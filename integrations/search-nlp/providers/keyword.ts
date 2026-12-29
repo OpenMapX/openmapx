@@ -8,6 +8,7 @@ import {
   normalizeSearchTerm,
   splitWhatAndWhere,
   type TagPredicate,
+  type TimeConstraint,
   validateOverpassFilter,
 } from "@openmapx/core";
 import { cuisineNamed, getPresetById, presetNamed } from "@openmapx/presets";
@@ -41,7 +42,42 @@ const FOOD_PRESET =
 const MAX_WORDS = 20;
 /** In "Berlin with a pool" the place ends before it. */
 const WITH = / (?:with|mit) /iu;
+const WORD_SPLIT_RE = /[\s,;]+/u;
 const ALTERNATIVES = new Set(["or", "and", "oder", "und"]);
+
+const CONDITION_PREFIX =
+  "(?:^| )(?:(?:with|and|that|which|who|is|are|has|a|an|the|for|mit|und|der|die|das|dem|den|einen?|eine[rsm]?|fur) )*(?<what>";
+const CONDITION_SUFFIX = ")(?: (?:is|ist|sind|hat|haben))?(?= |$)";
+
+function buildCombinedGuard(patterns: readonly RegExp[]): RegExp {
+  const innerConditionBranches: string[] = [];
+  const rawBranches: string[] = [];
+  for (let i = 0; i < patterns.length; i++) {
+    const source = patterns[i]?.source;
+    if (!source) continue;
+    if (source.startsWith(CONDITION_PREFIX) && source.endsWith(CONDITION_SUFFIX)) {
+      const inner = source.slice(CONDITION_PREFIX.length, -CONDITION_SUFFIX.length);
+      if (!inner.includes("^") && !inner.includes("$")) {
+        innerConditionBranches.push(inner);
+        continue;
+      }
+    }
+    rawBranches.push(source.replace(/\(\?<what>/gu, "(?:"));
+  }
+  const parts: string[] = [];
+  if (innerConditionBranches.length > 0) {
+    parts.push(`(?:^| )(?:${innerConditionBranches.join("|")})(?= |$)`);
+  }
+  for (let i = 0; i < rawBranches.length; i++) {
+    const branch = rawBranches[i];
+    if (branch) parts.push(branch);
+  }
+  return new RegExp(parts.length === 1 ? (parts[0] ?? "(?!)") : `(?:${parts.join("|")})`, "u");
+}
+
+const ANY_REQUEST_RE = buildCombinedGuard(REQUEST);
+const ANY_HOUR_RE = buildCombinedGuard(HOURS.map(([pattern]) => pattern));
+const ANY_ATTRIBUTE_RE = buildCombinedGuard(ATTRIBUTES.map(([pattern]) => pattern));
 
 /** The category or else the preset a phrase names. */
 function kindNamed(phrase: string): string | undefined {
@@ -94,25 +130,70 @@ function placeAtTheEnd(words: readonly string[]): string | undefined {
 
 /** The words of a search, from which each condition takes the ones that say it. */
 class Words {
-  constructor(public left: string[]) {}
+  public left: string[];
+  private keys: string[];
+  private joinedCache: string;
+  private startsCache: number[] | undefined;
+
+  constructor(left: string[], keys: string[]) {
+    this.left = left;
+    this.keys = keys;
+    this.joinedCache = keys.join(" ");
+  }
+
+  get joined(): string {
+    return this.joinedCache;
+  }
+
+  private getStarts(): number[] {
+    if (this.startsCache === undefined) {
+      const len = this.keys.length;
+      const starts = new Array<number>(len);
+      let offset = 0;
+      for (let i = 0; i < len; i++) {
+        starts[i] = offset;
+        offset += (this.keys[i]?.length ?? 0) + 1;
+      }
+      this.startsCache = starts;
+    }
+    return this.startsCache;
+  }
+
+  private removeRange(from: number, to: number): void {
+    const count = to - from + 1;
+    this.left.splice(from, count);
+    this.keys.splice(from, count);
+    this.joinedCache = this.keys.join(" ");
+    this.startsCache = undefined;
+  }
 
   /**
    * Takes the words a pattern matches, and returns those of its group `what`.
    * They have to be whole words as typed: the "free" in "alcohol-free" is none.
    */
   take(pattern: RegExp): string | undefined {
-    const keys = this.left.map(normalizeSearchTerm);
-    const match = pattern.exec(keys.join(" "));
+    const match = pattern.exec(this.joinedCache);
     const what = match?.indices?.groups?.what;
     if (!match || !what) return undefined;
-    const starts = keys.map((_, i) => keys.slice(0, i).join(" ").length + (i > 0 ? 1 : 0));
+    const starts = this.getStarts();
     const from = starts.indexOf(match.index + (match[0].startsWith(" ") ? 1 : 0));
     const end = match.index + match[0].length;
-    const to = keys.findIndex((key, i) => (starts[i] ?? 0) + key.length === end);
+    let to = -1;
+    for (let i = 0; i < this.keys.length; i++) {
+      if ((starts[i] ?? 0) + (this.keys[i]?.length ?? 0) === end) {
+        to = i;
+        break;
+      }
+    }
     if (from < 0 || to < 0) return undefined;
-    const wordAt = (offset: number) => starts.findLastIndex((start) => start <= offset);
+    const wordAt = (offset: number): number => {
+      for (let i = starts.length - 1; i >= 0; i--) {
+        if ((starts[i] ?? 0) <= offset) return i;
+      }
+      return -1;
+    };
     const taken = this.left.slice(wordAt(what[0]), wordAt(what[1] - 1) + 1).join(" ");
-    this.left = this.left.filter((_, i) => i < from || i > to);
+    this.removeRange(from, to);
     return taken;
   }
 
@@ -121,13 +202,33 @@ class Words {
    * of the place keeps its words: "near Burger King" does not ask for burgers.
    */
   takeCuisine(place?: string | null): string | undefined {
-    const size = place ? place.split(" ").length : 0;
-    const from = this.left.findIndex((_, i) => this.left.slice(i, i + size).join(" ") === place);
-    for (const [i, word] of this.left.entries()) {
+    let from = -1;
+    let size = 0;
+    if (place) {
+      const placeWords = place.split(" ");
+      size = placeWords.length;
+      const limit = this.left.length - size;
+      for (let i = 0; i <= limit; i++) {
+        let matched = true;
+        for (let j = 0; j < size; j++) {
+          if (this.left[i + j] !== placeWords[j]) {
+            matched = false;
+            break;
+          }
+        }
+        if (matched) {
+          from = i;
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < this.keys.length; i++) {
       if (from >= 0 && i >= from && i < from + size) continue;
-      const cuisine = cuisineNamed(normalizeSearchTerm(word));
+      const key = this.keys[i];
+      if (!key) continue;
+      const cuisine = cuisineNamed(key);
       if (!cuisine) continue;
-      this.left = this.left.filter((_, at) => at !== i);
+      this.removeRange(i, i);
       return cuisine;
     }
     return undefined;
@@ -140,19 +241,50 @@ class Words {
  * probably part of a name, which the search by name finds: "Café Central".
  */
 function understand(query: string): Omit<SearchIntent, "confidence" | "explanation"> | undefined {
-  const words = new Words(query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word)));
-  if (words.left.length > MAX_WORDS) return undefined;
-  for (const pattern of REQUEST) words.take(pattern);
+  const rawWords = query.split(WORD_SPLIT_RE);
+  const left: string[] = [];
+  const keys: string[] = [];
+  for (let i = 0; i < rawWords.length; i++) {
+    const raw = rawWords[i];
+    if (!raw) continue;
+    const key = normalizeSearchTerm(raw);
+    if (!key) continue;
+    left.push(raw);
+    keys.push(key);
+    if (left.length > MAX_WORDS) return undefined;
+  }
+  const words = new Words(left, keys);
+  if (ANY_REQUEST_RE.test(words.joined)) {
+    for (let i = 0; i < REQUEST.length; i++) {
+      const pattern = REQUEST[i];
+      if (pattern) words.take(pattern);
+    }
+  }
 
-  const hours = HOURS.find(([pattern]) => words.take(pattern) !== undefined)?.[1];
+  let hours: TimeConstraint | undefined;
+  if (ANY_HOUR_RE.test(words.joined)) {
+    for (let i = 0; i < HOURS.length; i++) {
+      const entry = HOURS[i];
+      if (entry && words.take(entry[0]) !== undefined) {
+        hours = entry[1];
+        break;
+      }
+    }
+  }
   const unchecked: string[] = [];
   const time = words.take(UNCHECKED_TIME);
   if (time) unchecked.push(time);
   const openNow = !hours && !time && words.take(OPEN_NOW) !== undefined;
 
-  const require: TagPredicate[] = ATTRIBUTES.filter(
-    ([pattern]) => words.take(pattern) !== undefined,
-  ).map(([, predicate]) => predicate);
+  const require: TagPredicate[] = [];
+  if (ANY_ATTRIBUTE_RE.test(words.joined)) {
+    for (let i = 0; i < ATTRIBUTES.length; i++) {
+      const entry = ATTRIBUTES[i];
+      if (entry && words.take(entry[0]) !== undefined) {
+        require.push(entry[1]);
+      }
+    }
+  }
   const nearest = words.take(NEAREST) !== undefined;
   const best = words.take(BEST) !== undefined;
   // "Pizza or burgers" names two kinds, "pizza near me" any place with that cuisine.
