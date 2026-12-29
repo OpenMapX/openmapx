@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type * as maplibregl from "maplibre-gl";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   buildingExtrusionColor,
   CLOSE_OPACITY,
@@ -219,6 +219,72 @@ describe("3D building style compatibility", () => {
 
     expect(findBuildingRoofColor(map, { source: "city", sourceLayer: "building" })).toBe("#242b35");
     expect(findBuildingRoofColor(map, { source: "other", sourceLayer: "building" })).toBeNull();
+  });
+
+  it("resolves building source and roof color from live StyleLayer methods without calling getStyle", () => {
+    const getStyle = vi.fn();
+    const sources = new Map<string, { type: string }>([
+      ["raster", { type: "raster" }],
+      ["hiddenBuildings", { type: "vector" }],
+      ["city", { type: "vector" }],
+    ]);
+    const layers = new Map<string, Record<string, unknown>>([
+      [
+        "raster-building",
+        { id: "raster-building", type: "fill", source: "raster", sourceLayer: "building" },
+      ],
+      [
+        "hidden-buildings",
+        {
+          id: "hidden-buildings",
+          type: "fill",
+          source: "hiddenBuildings",
+          sourceLayer: "building",
+        },
+      ],
+      [
+        "city-buildings-base",
+        { id: "city-buildings-base", type: "fill", source: "city", sourceLayer: "building" },
+      ],
+      [
+        "city-buildings-expr",
+        { id: "city-buildings-expr", type: "fill", source: "city", sourceLayer: "building" },
+      ],
+    ]);
+    const layoutProps = new Map<string, Record<string, unknown>>([
+      ["hidden-buildings", { visibility: "none" }],
+    ]);
+    const paintProps = new Map<string, Record<string, unknown>>([
+      ["city-buildings-base", { "fill-color": "#242b35" }],
+      ["city-buildings-expr", { "fill-color": ["interpolate", ["linear"], ["zoom"], 15, "#aaa"] }],
+    ]);
+
+    const liveMap = {
+      getLayersOrder: () => [...layers.keys()],
+      getLayer: (id: string) => layers.get(id),
+      getSource: (id: string) => sources.get(id),
+      getLayoutProperty: (id: string, name: string) => layoutProps.get(id)?.[name],
+      getPaintProperty: (id: string, name: string) => paintProps.get(id)?.[name],
+      getStyle,
+    } as unknown as maplibregl.Map;
+
+    expect(findBuildingSourceReference(liveMap)).toEqual({
+      source: "city",
+      sourceLayer: "building",
+    });
+    expect(findBuildingRoofColor(liveMap, { source: "city", sourceLayer: "building" })).toBe(
+      "#242b35",
+    );
+
+    // When only hidden building layers remain, fall back to the first hidden one.
+    layers.delete("city-buildings-base");
+    layers.delete("city-buildings-expr");
+    expect(findBuildingSourceReference(liveMap)).toEqual({
+      source: "hiddenBuildings",
+      sourceLayer: "building",
+    });
+    expect(findBuildingRoofColor(liveMap, { source: "city", sourceLayer: "building" })).toBeNull();
+    expect(getStyle).not.toHaveBeenCalled();
   });
 });
 
