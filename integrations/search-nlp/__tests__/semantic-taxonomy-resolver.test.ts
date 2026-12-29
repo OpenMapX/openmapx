@@ -317,9 +317,10 @@ describe("looksLikeGermanProperName caching and parity", () => {
     expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
 
     // Push a new category covering Bäckerei
+    const labels = { en: "Bakeries", de: "Bäckereien" };
     mutable.push({
       categoryId: "bakeries",
-      labels: { en: "Bakeries", de: "Bäckereien" },
+      labels,
       document: "German terms: bäckerei.",
       filter: { selectors: [] },
     });
@@ -331,7 +332,7 @@ describe("looksLikeGermanProperName caching and parity", () => {
     expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
 
     // Mutate labels.de in place on existing object
-    (nth(mutable, 1).labels as { de: string }).de = "Bäckerei";
+    labels.de = "Bäckerei";
     expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(false);
 
     // Pop entry
@@ -339,36 +340,36 @@ describe("looksLikeGermanProperName caching and parity", () => {
     expect(looksLikeGermanProperName("gute Bäckerei", mutable)).toBe(true);
   });
 
+  const frozenFilter: SemanticCategoryDocument["filter"] = Object.freeze({ selectors: [] });
+  Object.freeze(frozenFilter.selectors);
+
   it("does not take the immutable shortcut for a frozen category with a labels getter", () => {
-    let currentLabels = Object.freeze({ en: "Libraries", de: "Bibliotheken" });
-    const dynamicCategory: SemanticCategoryDocument = Object.freeze(
-      Object.defineProperties(
-        {
-          categoryId: "dynamic",
-          document: "German terms: bibliothek.",
-          filter: Object.freeze({ selectors: Object.freeze([]) }),
-        },
-        {
-          labels: {
-            enumerable: true,
-            configurable: false,
-            get: () => currentLabels,
-          },
-        },
-      ) as SemanticCategoryDocument,
-    );
+    let currentLabels: SemanticCategoryDocument["labels"] = Object.freeze({
+      en: "Libraries",
+      de: "Bibliotheken",
+    });
+    const dynamicCategory: SemanticCategoryDocument = Object.freeze({
+      categoryId: "dynamic",
+      document: "German terms: bibliothek.",
+      filter: frozenFilter,
+      get labels() {
+        return currentLabels;
+      },
+    });
     const frozenWithGetter = Object.freeze([dynamicCategory]);
 
     expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(true);
     currentLabels = Object.freeze({ en: "Bakeries", de: "Bäckerei" });
     expect(looksLikeGermanProperName("gute Bäckerei", frozenWithGetter)).toBe(false);
+  });
 
-    let activeCategory = Object.freeze({
+  it("rechecks a frozen catalog with an index getter", () => {
+    let activeCategory: SemanticCategoryDocument = Object.freeze({
       categoryId: "initial",
       labels: Object.freeze({ en: "Libraries", de: "Bibliotheken" }),
       document: "German terms: bibliothek.",
-      filter: Object.freeze({ selectors: Object.freeze([]) }),
-    }) as SemanticCategoryDocument;
+      filter: frozenFilter,
+    });
     const arrayWithIndexGetter: SemanticCategoryDocument[] = [];
     Object.defineProperty(arrayWithIndexGetter, 0, {
       enumerable: true,
@@ -382,8 +383,8 @@ describe("looksLikeGermanProperName caching and parity", () => {
       categoryId: "updated",
       labels: Object.freeze({ en: "Bakeries", de: "Bäckerei" }),
       document: "German terms: bäckerei.",
-      filter: Object.freeze({ selectors: Object.freeze([]) }),
-    }) as SemanticCategoryDocument;
+      filter: frozenFilter,
+    });
     expect(looksLikeGermanProperName("gute Bäckerei", arrayWithIndexGetter)).toBe(false);
   });
 });
