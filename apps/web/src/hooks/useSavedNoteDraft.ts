@@ -7,19 +7,27 @@ export function useSavedNoteDraft(
   initialNote: string,
   onSaved: (token: symbol) => void,
 ) {
-  const { mutateAsync, noteWrites } = useUpdatePlace(placeId);
+  const { mutateAsync, noteWrites, discardFailedNotes } = useUpdatePlace(placeId);
   // The list can still contain the old note when returning from another row.
-  const [openingWrite] = useState(() => noteWrites.findLast((write) => write.status === "pending"));
+  const [openingWrite] = useState(() => {
+    const latest = noteWrites.at(-1);
+    if (!latest || (latest.status !== "pending" && latest.status !== "error")) return;
+    return { ...latest, onlyWrite: noteWrites.length === 1 };
+  });
   const [value, setValue] = useState(openingWrite?.value ?? initialNote);
   // A background refresh must not turn an untouched draft into a write.
   const baseline = useRef<string | null | undefined>(undefined);
   const pending = useRef<{ value: string; token: symbol | null; id?: number } | null>(
-    openingWrite ? { value: openingWrite.value, token: null, id: openingWrite.id } : null,
+    openingWrite?.status === "pending"
+      ? { value: openingWrite.value, token: null, id: openingWrite.id }
+      : null,
   );
   const previous = openingWrite && noteWrites.find((write) => write.id === openingWrite.id);
   const [original] = useState(initialNote.trim());
+  // A queued predecessor could have changed the server value while this
+  // editor was closed, even if the latest write was definitely rejected.
   const initialBaseline =
-    !openingWrite || isSavedPlaceUpdateRejected(previous?.error)
+    !openingWrite || (openingWrite.onlyWrite && isSavedPlaceUpdateRejected(previous?.error))
       ? original
       : previous?.status === "success"
         ? previous.value
@@ -58,5 +66,5 @@ export function useSavedNoteDraft(
     }
   };
 
-  return { value, setValue, saveDraft };
+  return { value, setValue, saveDraft, discardFailedNotes };
 }

@@ -79,6 +79,11 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   },
   useUpdatePlace: (id: string) => ({
     noteWrites: state.noteWrites.filter((write) => write.placeId === id),
+    discardFailedNotes: () => {
+      state.noteWrites = state.noteWrites.filter(
+        (write) => write.placeId !== id || write.status !== "error",
+      );
+    },
     mutate: (data: object, options: unknown) => state.updatePlace({ id, ...data }, options),
     mutateAsync: (data: object) =>
       new Promise<void>((onSuccess, onError) => {
@@ -566,6 +571,45 @@ describe("saved note editor ownership", () => {
       ]);
     },
   );
+
+  it("restores a failed note until the user discards it with Escape", () => {
+    state.places = [notePlace("a", "Old")];
+    state.noteWrites = [
+      { id: 1, placeId: "a", value: "New", status: "error", error: new TypeError("Offline") },
+    ];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("New");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("Old");
+  });
+
+  it("sends a revert when a queued save fails after a predecessor succeeds", () => {
+    state.places = [notePlace("a", "Old")];
+    state.noteWrites = [
+      { id: 1, placeId: "a", value: "First", status: "pending" },
+      { id: 2, placeId: "a", value: "Second", status: "pending" },
+    ];
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("Second");
+    state.noteWrites = [
+      { id: 1, placeId: "a", value: "First", status: "success" },
+      {
+        id: 2,
+        placeId: "a",
+        value: "Second",
+        status: "error",
+        error: new ApiClientError(400, { error: "Rejected" }, null),
+      },
+    ];
+    state.places = [notePlace("a", "Old")];
+    view.rerender(detail());
+    draft("Old");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace).toHaveBeenCalledWith({ id: "a", note: "Old" }, expect.anything());
+  });
 
   it("can restore the cached value after reopening a pending edit", () => {
     state.places = [notePlace("a", "Old")];

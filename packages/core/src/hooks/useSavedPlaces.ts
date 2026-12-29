@@ -299,7 +299,18 @@ export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
-  return { ...mutation, noteWrites: noteWrites.filter((write) => write !== undefined) };
+  const discardFailedNotes = () => {
+    const cache = queryClient.getMutationCache();
+    for (const failed of cache.findAll({ mutationKey, exact: true, status: "error" })) {
+      const data = failed.state.variables as sdk.UpdateSavedPlaceInput | undefined;
+      if (data?.note !== undefined) cache.remove(failed);
+    }
+  };
+  return {
+    ...mutation,
+    noteWrites: noteWrites.filter((write) => write !== undefined),
+    discardFailedNotes,
+  };
 }
 
 export function useUpdateLabel(options: MutationHookOptions = {}) {

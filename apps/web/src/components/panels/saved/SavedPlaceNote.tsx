@@ -117,8 +117,10 @@ function SavedPlaceNoteEditor({
   coordinator: NoteEditCoordinator;
 }) {
   const t = useTranslations("saved");
-  const { value, setValue, saveDraft } = useSavedNoteDraft(placeId, initialNote, (token) =>
-    coordinator.closeIfTokenMatches(listId, placeId, token),
+  const { value, setValue, saveDraft, discardFailedNotes } = useSavedNoteDraft(
+    placeId,
+    initialNote,
+    (token) => coordinator.closeIfTokenMatches(listId, placeId, token),
   );
   const submit = () => {
     const token = coordinator.getActiveToken(listId, placeId);
@@ -137,6 +139,7 @@ function SavedPlaceNoteEditor({
     } else if (e.key === "Escape") {
       // Ends the edit only; the panel stays open.
       e.preventDefault();
+      discardFailedNotes();
       coordinator.close(listId, placeId, true);
     }
   };
