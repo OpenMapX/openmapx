@@ -136,6 +136,31 @@ describe("useOpeningHoursText: week schedule", () => {
     expect(textFor("de").weekday(0)).toBe("Sonntag");
   });
 
+  it("matches Intl.DateTimeFormat for all weekdays, out-of-range indices, and invalid ISO dates", () => {
+    for (const locale of ["en", "de"] as const) {
+      const api = textFor(locale);
+      const longFmt = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
+      for (const day of [-1, 0, 1, 2, 3, 4, 5, 6, 7]) {
+        expect(api.weekday(day)).toBe(longFmt.format(new Date(Date.UTC(2024, 0, 7 + day))));
+      }
+      const badDate = {
+        isOpen: false,
+        nextChange: {
+          kind: "opens" as const,
+          at: "09:00",
+          weekday: MONDAY,
+          day: "other" as const,
+          date: "not-a-date",
+        },
+      };
+      const noDate = {
+        isOpen: false,
+        nextChange: { kind: "opens" as const, at: "09:00", weekday: MONDAY, day: "other" as const },
+      };
+      expect(api.detail(badDate)).toBe(api.detail(noDate));
+    }
+  });
+
   it("renders open ends and a day without definite hours", () => {
     const day = (from: string, to: string) => ({
       weekday: 0,

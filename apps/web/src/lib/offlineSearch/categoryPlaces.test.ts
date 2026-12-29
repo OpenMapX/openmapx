@@ -254,8 +254,13 @@ describe("findCategoryPlaces", () => {
   });
 
   it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
-    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
-    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    // Spans 30 zoom-14 tiles (~2 waves at concurrency 16), all within 8 km of the center.
+    const multiWave: BoundingBox = { west: 13.34, south: 52.49, east: 13.45, north: 52.55 };
+    const later = poi("pharmacy/pharmacy", "Adler", [13.44, 52.495]);
+    const { resolver, isStored } = downloadedAreas([
+      area([], multiWave),
+      area([later], multiWave, "old"),
+    ]);
     const reader = await resolver.openReader("berlin");
     const open = resolver.openReader.bind(resolver);
     vi.spyOn(resolver, "openReader").mockImplementation((id) =>
@@ -267,17 +272,44 @@ describe("findCategoryPlaces", () => {
       .mockRejectedValue(new Error("storage unavailable"));
     const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
     const index = new OfflineNameIndex(resolver, isStored);
+    const query = { ...pharmacies, bbox: multiWave };
+    expect(await findCategoryPlaces(index, query)).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+      total: undefined,
+    });
+    // Wave 1 reads 16 tiles; wave 2 is never dispatched once the header check fails.
+    expect(tile).toHaveBeenCalledTimes(16);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    tile.mockRestore();
+    header.mockRestore();
+    expect(await findCategoryPlaces(index, query)).toMatchObject({ areas: "all", places: [] });
+  });
+
+  it("marks later same-wave tiles as failed when an earlier tile reports an unavailable archive", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      id === "berlin" ? Promise.resolve(reader) : open(id),
+    );
+    // Tile 0 succeeds, tile 1 rejects and header is unreadable, tiles 2..5 resolve.
+    // Even though tiles 2..5 resolved in the same wave, processing in ascending order
+    // must mark them failed so "Adler" still falls back to "old".
+    vi.spyOn(reader, "tile")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("storage unavailable"))
+      .mockResolvedValue(undefined);
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
     expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
       areas: "some",
       places: [{ name: "Adler" }],
       total: undefined,
     });
-    expect(tile).toHaveBeenCalledTimes(2);
     expect(header).toHaveBeenCalledTimes(1);
-
-    tile.mockRestore();
-    header.mockRestore();
-    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({ areas: "all", places: [] });
   });
 
   it("discards places from a download removed during the search", async () => {

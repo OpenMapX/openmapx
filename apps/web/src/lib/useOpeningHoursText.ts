@@ -32,6 +32,55 @@ function wallClock(hhmm: string): Date {
   return d;
 }
 
+const MAX_LOCALE_CACHE_SIZE = 64;
+
+interface OpeningHoursFormatters {
+  longWeekday: Intl.DateTimeFormat;
+  shortWeekday: Intl.DateTimeFormat;
+  datedLabel: Intl.DateTimeFormat;
+  longWeekdays: readonly string[];
+  shortWeekdays: readonly string[];
+}
+
+const openingHoursFormatters = new Map<string, OpeningHoursFormatters>();
+
+function getOpeningHoursFormatters(locale: string): OpeningHoursFormatters {
+  const cached = openingHoursFormatters.get(locale);
+  if (cached) {
+    openingHoursFormatters.delete(locale);
+    openingHoursFormatters.set(locale, cached);
+    return cached;
+  }
+  const longWeekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
+  const shortWeekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+  const datedLabel = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  // 2024-01-07 is a Sunday, so adding the weekday index lands on that day.
+  const longWeekdays = Array.from({ length: 7 }, (_, day) =>
+    longWeekday.format(new Date(Date.UTC(2024, 0, 7 + day))),
+  );
+  const shortWeekdays = Array.from({ length: 7 }, (_, day) =>
+    shortWeekday.format(new Date(Date.UTC(2024, 0, 7 + day))),
+  );
+  const bundle: OpeningHoursFormatters = {
+    longWeekday,
+    shortWeekday,
+    datedLabel,
+    longWeekdays,
+    shortWeekdays,
+  };
+  if (openingHoursFormatters.size >= MAX_LOCALE_CACHE_SIZE) {
+    const oldest = openingHoursFormatters.keys().next().value;
+    if (oldest !== undefined) openingHoursFormatters.delete(oldest);
+  }
+  openingHoursFormatters.set(locale, bundle);
+  return bundle;
+}
+
 /**
  * Turns the server's structured `OpeningHoursStatus` into display text.
  *
@@ -48,24 +97,18 @@ export function useOpeningHoursText(): OpeningHoursText {
   const { time } = useDateTimeFormat();
 
   return useMemo<OpeningHoursText>(() => {
-    // 2024-01-07 is a Sunday, so adding the weekday index lands on that day.
-    const nameFor = (style: "long" | "short") => (weekday: number) =>
-      new Intl.DateTimeFormat(locale, { weekday: style, timeZone: "UTC" }).format(
-        new Date(Date.UTC(2024, 0, 7 + weekday)),
-      );
-    const longName = nameFor("long");
-    const shortName = nameFor("short");
+    const { longWeekday, shortWeekday, datedLabel, longWeekdays, shortWeekdays } =
+      getOpeningHoursFormatters(locale);
+    const longName = (weekday: number) =>
+      longWeekdays[weekday] ?? longWeekday.format(new Date(Date.UTC(2024, 0, 7 + weekday)));
+    const shortName = (weekday: number) =>
+      shortWeekdays[weekday] ?? shortWeekday.format(new Date(Date.UTC(2024, 0, 7 + weekday)));
     // A change a week or more away arrives dated; "Sat, Jun 6" rather than a
     // bare "Sat", which would read as the coming Saturday.
     const dateLabel = (isoDate: string, weekday: number) => {
       const date = new Date(`${isoDate}T00:00:00Z`);
       if (Number.isNaN(date.getTime())) return shortName(weekday);
-      return new Intl.DateTimeFormat(locale, {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        timeZone: "UTC",
-      }).format(date);
+      return datedLabel.format(date);
     };
     const at = (hhmm: string) => time(wallClock(hhmm));
 

@@ -178,4 +178,29 @@ describe("otherDayText", () => {
   it("leaves out an unreadable time", () => {
     expect(otherDayText("soon", { locale: "en", now })).toBeUndefined();
   });
+  it("reuses cached formatters without caching invalid locales or time zones", () => {
+    expect(() =>
+      otherDayText("2026-11-07T08:00:00Z", {
+        locale: "not_a_valid_locale!!!",
+        now,
+        timeZone: "UTC",
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      otherDayText("2026-11-07T08:00:00Z", {
+        locale: "not_a_valid_locale!!!",
+        now,
+        timeZone: "UTC",
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      otherDayText("2026-11-09T08:00:00Z", { locale: "en", now, timeZone: "Invalid/Zone" }),
+    ).toThrow(RangeError);
+    expect(otherDayText("2026-11-07T08:00:00Z", { locale: "en", now, timeZone: "UTC" })).toBe(
+      "tomorrow",
+    );
+    expect(otherDayText("2026-11-09T08:00:00Z", { locale: "en", now, timeZone: "UTC" })).toBe(
+      "Mon, Nov 9",
+    );
+  });
 });

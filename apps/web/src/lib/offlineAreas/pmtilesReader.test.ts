@@ -512,4 +512,110 @@ describe("LocalPmtilesReader", () => {
       }
     }
   });
+
+  it("validates multi-wave leaf directories and reports the earliest root-index error without dispatching later waves", async () => {
+    const z = 6;
+    const base = (4 ** z - 1) / 3;
+    const leafCount = 20;
+    const tilesPerLeaf = 4;
+    const totalTiles = leafCount * tilesPerLeaf;
+    const tileData = new Uint8Array(totalTiles * 2);
+    for (let i = 0; i < totalTiles; i++) {
+      tileData[i * 2] = 0x1a;
+      tileData[i * 2 + 1] = i & 0xff;
+    }
+
+    const buildMultiLeaf = (badLeaves?: Map<number, Uint8Array>) => {
+      const chunks: Uint8Array[] = [];
+      const rootEntries: Entry[] = [];
+      let leafOffset = 0;
+      for (let l = 0; l < leafCount; l++) {
+        const entries: Entry[] = [];
+        for (let t = 0; t < tilesPerLeaf; t++) {
+          const idx = l * tilesPerLeaf + t;
+          entries.push({ tileId: base + idx, offset: idx * 2, length: 2, runLength: 1 });
+        }
+        const encoded = badLeaves?.get(l) ?? encodeDirectory(entries);
+        rootEntries.push({
+          tileId: base + l * tilesPerLeaf,
+          offset: leafOffset,
+          length: encoded.byteLength,
+          runLength: 0,
+        });
+        chunks.push(encoded);
+        leafOffset += encoded.byteLength;
+      }
+      const leafBytes = Buffer.concat(chunks);
+      return fixture({
+        minZoom: z,
+        maxZoom: z,
+        tileCompression: 1,
+        tileData,
+        rootEntries,
+        leafBytes: new Uint8Array(leafBytes),
+        counts: {
+          addressedTiles: totalTiles,
+          tileEntries: totalTiles,
+          tileContents: totalTiles,
+        },
+      });
+    };
+
+    // Valid 20-leaf archive passes validation across two waves.
+    const validFile = buildMultiLeaf();
+    await expect(new LocalPmtilesReader(validFile).validate()).resolves.toBeUndefined();
+
+    // When leaf 1 has an out-of-range tileId and leaf 5 has a nested directory pointer,
+    // validation must deterministically throw leaf 1's error and skip wave 2 (leaves 16..19).
+    const outOfRangeLeaf = encodeDirectory([
+      { tileId: base, offset: 0, length: 2, runLength: 1 }, // < root[1].tileId (base + 4)
+    ]);
+    const nestedLeaf = encodeDirectory([
+      { tileId: base + 5 * tilesPerLeaf, offset: 0, length: 2, runLength: 0 },
+    ]);
+    const failingFile = buildMultiLeaf(
+      new Map([
+        [1, outOfRangeLeaf],
+        [5, nestedLeaf],
+      ]),
+    );
+    const { read } = failingFile;
+    const readOffsets: number[] = [];
+    failingFile.read = async (offset, length) => {
+      readOffsets.push(offset);
+      return read(offset, length);
+    };
+    const error = await failure(() => new LocalPmtilesReader(failingFile).validate());
+    expect(error.message).toBe("PMTiles leaf directory lies outside its root tile range");
+    // Header + root + 16 wave-1 leaves = 18 reads; wave 2 (leaves 16..19) must not be dispatched.
+    expect(readOffsets.length).toBe(18);
+  });
+
+  it("rejects directory trailing data, truncation, and varint overflow", async () => {
+    const validEntry = encodeDirectory([{ tileId: 0, offset: 0, length: 2, runLength: 1 }]);
+    // Truncated: enough bytes to pass the count check, but the varint never terminates.
+    const truncated = gzipSync(Buffer.from([1, 0x80, 0x80, 0x80, 0x80]));
+    expect(
+      (
+        await failure(() =>
+          validateLocalPmtilesArchive(fixture({ rootBytes: truncated }), expected),
+        )
+      ).message,
+    ).toBe("truncated PMTiles directory");
+
+    // Trailing data: valid single-entry directory plus one extra byte.
+    const trailing = gzipSync(Buffer.from([1, 0, 1, 2, 1, 0x99]));
+    expect(
+      (await failure(() => validateLocalPmtilesArchive(fixture({ rootBytes: trailing }), expected)))
+        .message,
+    ).toBe("PMTiles directory has trailing data");
+
+    // Overflow: 9 continuation bytes exceed Number.MAX_SAFE_INTEGER.
+    const overflow = gzipSync(Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]));
+    expect(
+      (await failure(() => validateLocalPmtilesArchive(fixture({ rootBytes: overflow }), expected)))
+        .message,
+    ).toBe("PMTiles directory value is too large");
+    expect(validEntry.byteLength).toBeGreaterThan(0);
+  });
 });

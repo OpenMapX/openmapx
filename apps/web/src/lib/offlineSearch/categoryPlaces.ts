@@ -20,6 +20,8 @@ import { readTilePois, type TileAddress, type TileKind, type TilePoi } from "./t
 const REACH_M = 8_000;
 /** The platforms and directions of a stop share its name. */
 const SAME_STOP_M = 300;
+/** Bounded tile reads per wave so storage I/O overlaps without unbounded fan-out. */
+const TILE_READ_CONCURRENCY = 16;
 
 /** What the categories below are named after, but OpenMapTiles has no places of. */
 const NOT_ON_MAPS: ReadonlySet<string> = new Set([
@@ -175,27 +177,47 @@ export async function findCategoryPlaces(
     const failed = new Set<string>();
     let readAny = false;
     const tiles = parts.flatMap((part) => tilesOf(part, nameZoom));
-    for (const [i, tile] of tiles.entries()) {
+    let archiveUnavailable = false;
+    for (
+      let start = 0;
+      start < tiles.length && !archiveUnavailable;
+      start += TILE_READ_CONCURRENCY
+    ) {
       signal?.throwIfAborted();
-      let pois: TilePoi[];
-      try {
-        const bytes = await reader.tile(tile.z, tile.x, tile.y);
-        signal?.throwIfAborted();
-        pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
-      } catch {
-        signal?.throwIfAborted();
-        failed.add(tileKey(tile));
-        if (!(await reader.canReadHeader())) {
-          // Unread tiles must also allow fallback to an overlapping download.
-          for (const unread of tiles.slice(i + 1)) failed.add(tileKey(unread));
-          break;
+      const waveEnd = Math.min(start + TILE_READ_CONCURRENCY, tiles.length);
+      const settled = await Promise.allSettled(
+        tiles.slice(start, waveEnd).map((tile) => reader.tile(tile.z, tile.x, tile.y)),
+      );
+      signal?.throwIfAborted();
+      for (let offset = 0; offset < settled.length; offset++) {
+        const tileIndex = start + offset;
+        const tile = tiles[tileIndex];
+        const result = settled[offset];
+        if (!tile || !result) continue;
+        let pois: TilePoi[];
+        try {
+          if (result.status === "rejected") throw result.reason;
+          const bytes = result.value;
+          pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
+        } catch {
+          signal?.throwIfAborted();
+          failed.add(tileKey(tile));
+          if (!(await reader.canReadHeader())) {
+            // Unread tiles must also allow fallback to an overlapping download.
+            for (let unread = tileIndex + 1; unread < tiles.length; unread++) {
+              const unreadTile = tiles[unread];
+              if (unreadTile) failed.add(tileKey(unreadTile));
+            }
+            archiveUnavailable = true;
+            break;
+          }
+          continue;
         }
-        continue;
-      }
-      readAny = true;
-      for (const poi of pois) {
-        if (isNear(poi.coordinates) && parts.some((part) => isInside(poi.coordinates, part)))
-          matches.push(poi);
+        readAny = true;
+        for (const poi of pois) {
+          if (isNear(poi.coordinates) && parts.some((part) => isInside(poi.coordinates, part)))
+            matches.push(poi);
+        }
       }
     }
     if (readAny) scanned.push({ packageId, contributors, nameZoom, failed, matches });
