@@ -230,6 +230,51 @@ describe("fetchGbfsData", () => {
 });
 
 describe("fetchSwissSharedMobilityData", () => {
+  it.each(["status", "information"])(
+    "ignores an empty vehicle type ID in station %s",
+    async (feed) => {
+      vi.mocked(fetchGbfsSystem).mockResolvedValue({
+        systemInfo: { systemId: "sharedmobility.ch", name: "Bikes", timezone: "Europe/Zurich" },
+        stations: [
+          {
+            stationId: "s1",
+            name: "Bahnhof",
+            lat: 46.95,
+            lon: 7.44,
+            vehicleTypesAvailable: feed === "information" ? [""] : undefined,
+          },
+        ],
+        stationStatuses: new Map([
+          [
+            "s1",
+            {
+              stationId: "s1",
+              numBikesAvailable: 2,
+              isInstalled: true,
+              isRenting: true,
+              isReturning: true,
+              vehicleTypesAvailable:
+                feed === "status" ? [{ vehicleTypeId: "", count: 2 }] : undefined,
+            },
+          ],
+        ]),
+        vehicles: [],
+        vehicleTypes: new Map([
+          ["", { vehicleTypeId: "", formFactor: "bicycle", propulsionType: "human" }],
+        ]),
+        pricingPlans: new Map(),
+      });
+
+      const result = await fetchSwissSharedMobilityData(
+        { south: 46.9, west: 7.3, north: 47.0, east: 7.5 },
+        new Set(["bicycle"]),
+        dependencies(),
+      );
+
+      expect(result.stations).toEqual([]);
+    },
+  );
+
   it("probes the official sharedmobility.ch discovery feed directly", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.mocked(fetchGbfsSystem).mockClear();

@@ -412,7 +412,7 @@ async function fetchSystemData(
     const infoVta = stInfo.vehicleTypesAvailable;
     if (statusVta) {
       for (const vta of statusVta) {
-        const prepared = getPreparedVehicleType(vta.vehicleTypeId);
+        const prepared = vta.vehicleTypeId ? getPreparedVehicleType(vta.vehicleTypeId) : undefined;
         const ff = prepared ? prepared.formFactor : defaultFormFactor;
         if (!stationVehicleTypes.includes(ff)) stationVehicleTypes.push(ff);
         if (prepared ? prepared.isTarget : defaultFormFactorIsTarget) {
@@ -423,7 +423,7 @@ async function fetchSystemData(
       }
     } else if (infoVta) {
       for (const vtId of infoVta) {
-        const prepared = getPreparedVehicleType(vtId);
+        const prepared = vtId ? getPreparedVehicleType(vtId) : undefined;
         const ff = prepared ? prepared.formFactor : defaultFormFactor;
         if (!stationVehicleTypes.includes(ff)) stationVehicleTypes.push(ff);
         if (prepared ? prepared.isTarget : defaultFormFactorIsTarget) {
