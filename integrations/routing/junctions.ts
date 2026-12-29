@@ -152,18 +152,12 @@ interface PreparedJunctionWay {
 }
 
 interface PreparedJunctionElements {
-  readonly length: number;
-  readonly first: OverpassWayElement | undefined;
-  readonly mid: OverpassWayElement | undefined;
-  readonly last: OverpassWayElement | undefined;
   readonly ways: readonly PreparedJunctionWay[];
   readonly grid: Map<number, number[]>;
   readonly overflow: readonly number[];
   readonly seen: Int32Array;
   stamp: number;
 }
-
-const PREPARED_JUNCTION_CACHE = new WeakMap<OverpassWayElement[], PreparedJunctionElements>();
 
 function prepareJunctionElements(elements: OverpassWayElement[]): PreparedJunctionElements {
   const ways: PreparedJunctionWay[] = [];
@@ -252,10 +246,6 @@ function prepareJunctionElements(elements: OverpassWayElement[]): PreparedJuncti
   }
 
   return {
-    length: elements.length,
-    first: elements[0],
-    mid: elements[elements.length >> 1],
-    last: elements[elements.length - 1],
     ways,
     grid,
     overflow,
@@ -264,20 +254,12 @@ function prepareJunctionElements(elements: OverpassWayElement[]): PreparedJuncti
   };
 }
 
-function getPreparedJunctionElements(elements: OverpassWayElement[]): PreparedJunctionElements {
-  const cached = PREPARED_JUNCTION_CACHE.get(elements);
-  if (
-    cached &&
-    cached.length === elements.length &&
-    cached.first === elements[0] &&
-    cached.mid === elements[elements.length >> 1] &&
-    cached.last === elements[elements.length - 1]
-  ) {
-    return cached;
-  }
+/** Reuse the index only while processing one unchanged Overpass response. */
+export function createJunctionMapper(
+  elements: OverpassWayElement[],
+): (point: JunctionLookupPoint) => Omit<JunctionLookupResult, "index"> {
   const prepared = prepareJunctionElements(elements);
-  PREPARED_JUNCTION_CACHE.set(elements, prepared);
-  return prepared;
+  return (point) => mapPreparedJunction(prepared, point);
 }
 
 /** Metres from `(nodeLng, nodeLat)` to the nearest point on the polyline, in a local planar frame. */
@@ -403,7 +385,13 @@ export function mapJunctionWays(
   elements: OverpassWayElement[],
   point: JunctionLookupPoint,
 ): Omit<JunctionLookupResult, "index"> {
-  const prepared = getPreparedJunctionElements(elements);
+  return mapPreparedJunction(prepareJunctionElements(elements), point);
+}
+
+function mapPreparedJunction(
+  prepared: PreparedJunctionElements,
+  point: JunctionLookupPoint,
+): Omit<JunctionLookupResult, "index"> {
   if (prepared.ways.length === 0 || point.trace.length < 2) {
     return { approach: [], ramps: [], onMotorway: false };
   }

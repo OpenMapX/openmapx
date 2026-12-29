@@ -14,6 +14,29 @@ const route = prepareRouteMatcher([
 const north = (metres: number) => 50 + metres / 111_320;
 
 describe("isNearRoute", () => {
+  it("rechecks an enclosing polygon after an in-place route edit of the same length", () => {
+    const start: LngLat = [6, 50];
+    const end: LngLat = [6.1, 50];
+    const matcher = prepareRouteMatcher([start, end]);
+    const area: Geometry = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [9.9, 49.9],
+          [10.2, 49.9],
+          [10.2, 50.1],
+          [9.9, 50.1],
+          [9.9, 49.9],
+        ],
+      ],
+    };
+    expect(isNearRoute(area, matcher)).toBe(false);
+    start[0] = 10;
+    end[0] = 10.1;
+    expect(isNearRoute(area, matcher)).toBe(true);
+    expect(isNearRoute({ type: "Point", coordinates: [10.05, 50] }, matcher)).toBe(true);
+  });
+
   it("keeps events on and beside the route", () => {
     expect(isNearRoute({ type: "Point", coordinates: [6.05, 50.0] }, route)).toBe(true);
     expect(isNearRoute({ type: "Point", coordinates: [6.05, north(600)] }, route)).toBe(true);

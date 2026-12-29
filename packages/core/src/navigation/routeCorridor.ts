@@ -5,6 +5,7 @@ import {
   isSphericalCapPrunable,
   matcherBoundingCap,
   type PreparedRouteMatcher,
+  prepareRouteMatcher,
   type SphericalBoundingCap,
   snapPreparedRoute,
   snapPreparedRouteWithin,
@@ -43,7 +44,6 @@ const RING_BBOX_EPS_DEG = 1e-9;
 type Parts = { points: Position[]; lines: Position[][]; rings: Position[][] };
 
 interface RouteCorridorBounds {
-  readonly geometryLength: number;
   readonly allFinite: boolean;
   readonly minLng: number;
   readonly maxLng: number;
@@ -55,7 +55,12 @@ interface RouteCorridorBounds {
   readonly cap: SphericalBoundingCap | null;
 }
 
-const ROUTE_BOUNDS_CACHE = new WeakMap<PreparedRouteMatcher, RouteCorridorBounds>();
+interface RouteCorridor {
+  readonly route: PreparedRouteMatcher;
+  readonly bounds: RouteCorridorBounds;
+}
+
+const corridors = new WeakMap<PreparedRouteMatcher, RouteCorridor>();
 
 function computeRouteCorridorBounds(route: PreparedRouteMatcher): RouteCorridorBounds {
   const geometry = route.geometry;
@@ -100,7 +105,6 @@ function computeRouteCorridorBounds(route: PreparedRouteMatcher): RouteCorridorB
   const canUseBBox = inSafeBounds && allFinite && maxLng - minLng < 180 && maxSegDeltaDeg <= 1;
 
   return {
-    geometryLength: len,
     allFinite,
     minLng,
     maxLng,
@@ -113,12 +117,25 @@ function computeRouteCorridorBounds(route: PreparedRouteMatcher): RouteCorridorB
   };
 }
 
-function getRouteCorridorBounds(route: PreparedRouteMatcher): RouteCorridorBounds {
-  const cached = ROUTE_BOUNDS_CACHE.get(route);
-  if (cached && cached.geometryLength === route.geometry.length) return cached;
-  const computed = computeRouteCorridorBounds(route);
-  ROUTE_BOUNDS_CACHE.set(route, computed);
-  return computed;
+function sameVertices(current: LngLat[], snapshot: LngLat[]): boolean {
+  if (current.length !== snapshot.length) return false;
+  for (let i = 0; i < current.length; i++) {
+    const a = itemAt(current, i);
+    const b = itemAt(snapshot, i);
+    if (!Object.is(a[0], b[0]) || !Object.is(a[1], b[1])) return false;
+  }
+  return true;
+}
+
+function getRouteCorridor(input: PreparedRouteMatcher): RouteCorridor {
+  const cached = corridors.get(input);
+  if (cached && sameVertices(input.geometry, cached.route.geometry)) return cached;
+  // The caller can edit vertices without changing the array identity. Keep the
+  // bounds and spherical index on the same private snapshot, including on first use.
+  const route = prepareRouteMatcher(input.geometry.map(([lng, lat]): LngLat => [lng, lat]));
+  const corridor = { route, bounds: computeRouteCorridorBounds(route) };
+  corridors.set(input, corridor);
+  return corridor;
 }
 
 interface GeometryScan {
@@ -318,7 +335,7 @@ interface BoundedRing {
  */
 export function isNearRoute(
   geometry: Geometry | null | undefined,
-  route: PreparedRouteMatcher,
+  input: PreparedRouteMatcher,
   corridorMeters: number = ROUTE_CORRIDOR_METERS,
 ): boolean {
   if (!geometry) return false;
@@ -332,7 +349,7 @@ export function isNearRoute(
   scanGeometry(geometry, scan);
   if (!scan.hasAnyValid) return false;
 
-  const bounds = getRouteCorridorBounds(route);
+  const { route, bounds } = getRouteCorridor(input);
   const finiteNonNegCorridor = Number.isFinite(corridorMeters) && corridorMeters >= 0;
   let useLatBBox = false;
   let useLngBBox = false;

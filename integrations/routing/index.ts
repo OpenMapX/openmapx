@@ -40,9 +40,9 @@ import {
 import { EvNoRouteError, runEvPlan } from "./ev-plan.js";
 import {
   buildJunctionsQuery,
+  createJunctionMapper,
   JUNCTION_CACHE_TTL_SECONDS,
   junctionCacheKey,
-  mapJunctionWays,
   parseJunctionPoints,
 } from "./junctions.js";
 import { routeUsesLocalAccessRoad } from "./local-access.js";
@@ -54,10 +54,10 @@ import {
 } from "./navigation-alerts.js";
 import {
   buildLandmarksQuery,
+  createLandmarkMapper,
   LANDMARK_CACHE_TTL_SECONDS,
   type LandmarkPointResult,
   landmarkCacheKey,
-  mapLandmarkElements,
   type OverpassLandmarkElement,
   parseLandmarkPoints,
 } from "./navigation-landmarks.js";
@@ -1036,10 +1036,11 @@ export function setup(ctx: HostIntegrationContext): void {
         // and a `remark`, over elements that may be cut short: no answer, and
         // nothing to cache for a week.
         if (data && !data.remark) {
+          const mapJunction = createJunctionMapper(data.elements ?? []);
           await Promise.all(
             missing.map(async ({ point, index, key }) => {
               const result: JunctionPointAnswer = {
-                ...mapJunctionWays(data.elements ?? [], point),
+                ...mapJunction(point),
                 ...(data.contributors ? { contributors: data.contributors } : {}),
               };
               fetched.set(index, result);
@@ -1089,11 +1090,13 @@ export function setup(ctx: HostIntegrationContext): void {
           { area: coverageAreaOfPoints(missing.map(({ point }) => [point.lon, point.lat])) },
         );
         if (data && !data.remark) {
-          const elements = (data.elements ?? []) as OverpassLandmarkElement[];
+          const mapLandmarks = createLandmarkMapper(
+            (data.elements ?? []) as OverpassLandmarkElement[],
+          );
           await Promise.all(
             missing.map(async ({ point, index, key }) => {
               const result: LandmarkPointResult = {
-                candidates: mapLandmarkElements(elements, point),
+                candidates: mapLandmarks(point),
                 ...(data.contributors ? { contributors: data.contributors } : {}),
               };
               fetched.set(index, result);

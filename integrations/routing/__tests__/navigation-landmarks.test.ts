@@ -12,6 +12,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 
 import {
   buildLandmarksQuery,
+  createLandmarkMapper,
   landmarkCacheKey,
   mapLandmarkElements,
   type OverpassLandmarkElement,
@@ -86,6 +87,40 @@ describe("buildLandmarksQuery", () => {
 });
 
 describe("mapLandmarkElements", () => {
+  it.each([
+    ["brand", "Airport"],
+    ["amenity", "pharmacy"],
+  ])("reclassifies an edited %s", (key, value) => {
+    const tags: Record<string, string> = { amenity: "fuel", brand: "Station" };
+    const elements = [node(1, tags)];
+    expect(mapLandmarkElements(elements, POINT)[0]).toMatchObject({
+      category: "fuel",
+      brand: "Station",
+    });
+    tags[key] = value;
+    expect(mapLandmarkElements(elements, POINT)[0]).toMatchObject({
+      category: tags.amenity,
+      brand: tags.brand,
+    });
+  });
+
+  it("rereads a node moved into range", () => {
+    const station = node(1, { amenity: "fuel" }, FAR.lat, FAR.lon);
+    const elements = [station];
+    expect(mapLandmarkElements(elements, POINT)).toEqual([]);
+    Object.assign(station, POINT);
+    expect(mapLandmarkElements(elements, POINT)).toEqual([{ category: "fuel", ...POINT }]);
+  });
+
+  it("updates the outline after a vertex changes in place", () => {
+    const church = structuredClone(CHURCH_WAY);
+    const elements = [church];
+    const vertex = nth(church.geometry ?? [], 1);
+    expect(mapLandmarkElements(elements, POINT)[0]?.outline?.[1]).toEqual([vertex.lon, vertex.lat]);
+    vertex.lon = 13.40525;
+    expect(mapLandmarkElements(elements, POINT)[0]?.outline?.[1]).toEqual([13.40525, vertex.lat]);
+  });
+
   it("maps node landmarks from out body elements", () => {
     expect(
       mapLandmarkElements(
@@ -486,10 +521,11 @@ describe("mapLandmarkElements differential parity", () => {
       { lat: 89.5, lon: 10.01 },
     ];
 
+    const mapPoint = createLandmarkMapper(elements);
     let mismatches = 0;
     for (const p of [...points, ...extraPoints]) {
       const expected = mapLandmarkElementsReference(elements, p);
-      const actual = mapLandmarkElements(elements, p);
+      const actual = mapPoint(p);
       try {
         expect(actual).toEqual(expected);
       } catch {
@@ -499,11 +535,12 @@ describe("mapLandmarkElements differential parity", () => {
     expect(mismatches).toBe(0);
   });
 
-  it("isolates returned candidates from the cache and invalidates on in-place array mutation", () => {
+  it("isolates returned candidates and rereads the array after in-place mutation", () => {
     const mutable: OverpassLandmarkElement[] = [CHURCH_WAY];
     const queryPoint = { lat: 52.52, lon: 13.405 };
 
-    const first = mapLandmarkElements(mutable, queryPoint);
+    const mapPoint = createLandmarkMapper(mutable);
+    const first = mapPoint(queryPoint);
     expect(first).toEqual(mapLandmarkElementsReference(mutable, queryPoint));
 
     // Mutate returned outline and properties; cached index must stay pristine.
@@ -511,7 +548,7 @@ describe("mapLandmarkElements differential parity", () => {
     if (outlineVertex) outlineVertex[0] = -123;
     if (first[0]) first[0].lat = -99;
 
-    const second = mapLandmarkElements(mutable, queryPoint);
+    const second = mapPoint(queryPoint);
     expect(second).toEqual(mapLandmarkElementsReference(mutable, queryPoint));
 
     // Mutate input array in place.

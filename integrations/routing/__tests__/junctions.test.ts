@@ -22,6 +22,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 
 import {
   buildJunctionsQuery,
+  createJunctionMapper,
   junctionCacheKey,
   mapJunctionWays,
   type OverpassWayElement,
@@ -165,6 +166,36 @@ describe("junctionCacheKey", () => {
 });
 
 describe("mapJunctionWays", () => {
+  it("rereads ramp tags added to an existing way", () => {
+    const tags: Record<string, string> = { highway: "motorway_link" };
+    const elements = [{ ...RAMP_WAY, tags }];
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    tags.destination = "Airport";
+    expect(mapJunctionWays(elements, point()).ramps[0]?.tags.destination).toBe("Airport");
+  });
+
+  it("finds a way moved into the trace by editing its vertices", () => {
+    const vertices = [
+      { lon: 7, lat: 51 },
+      { lon: 7.1, lat: 51 },
+    ];
+    const elements = [{ ...RAMP_WAY, geometry: vertices }];
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    Object.assign(nth(vertices, 0), { lon: 6.6768, lat: 51.1789 });
+    Object.assign(nth(vertices, 1), { lon: 6.6764, lat: 51.179 });
+    expect(mapJunctionWays(elements, point()).ramps[0]?.wayId).toBe(RAMP_WAY.id);
+  });
+
+  it("sees a replacement between sampled positions of a five-way array", () => {
+    const elements = Array.from(
+      { length: 5 },
+      (_, id): OverpassWayElement => ({ type: "way", id }),
+    );
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    elements[1] = RAMP_WAY;
+    expect(mapJunctionWays(elements, point()).ramps[0]?.wayId).toBe(RAMP_WAY.id);
+  });
+
   it("skips a clipped way and still maps the complete ways", () => {
     const result = mapJunctionWays(
       [
@@ -815,10 +846,11 @@ describe("mapJunctionWays differential parity", () => {
       { lng: 6.5, lat: 50.5, bearing: 90, trace: [[6.5, 50.5]] },
     ];
 
+    const mapPoint = createJunctionMapper(elements);
     let mismatches = 0;
     for (const p of [...decisionPoints, ...extraPoints]) {
       const expected = mapJunctionWaysReference(elements, p);
-      const actual = mapJunctionWays(elements, p);
+      const actual = mapPoint(p);
       try {
         expect(actual).toEqual(expected);
       } catch {
@@ -832,16 +864,17 @@ describe("mapJunctionWays differential parity", () => {
     const mutable: OverpassWayElement[] = [APPROACH_WAY];
     const target = parseJunctionPoints({ points: [point()] })?.[0] as JunctionLookupPoint;
 
-    const first = mapJunctionWays(mutable, target);
+    const mapPoint = createJunctionMapper(mutable);
+    const first = mapPoint(target);
     expect(first).toEqual(mapJunctionWaysReference(mutable, target));
 
     // Mutate returned geometry and verify subsequent call is unaffected.
-    const firstCoord = first.approach[0]?.geometry[0];
-    if (firstCoord) firstCoord[0] = -999;
-    const second = mapJunctionWays(mutable, target);
+    const firstCoord = nth(nth(first.approach, 0).geometry ?? [], 0);
+    firstCoord[0] = -999;
+    const second = mapPoint(target);
     expect(second).toEqual(mapJunctionWaysReference(mutable, target));
 
-    // Mutate elements array in place (push + replace) and verify cache invalidates.
+    // Reuse the same input array after appending and replacing ways.
     mutable.push(RAMP_WAY);
     expect(mapJunctionWays(mutable, target)).toEqual(mapJunctionWaysReference(mutable, target));
     mutable[0] = DOWNSTREAM_WAY;

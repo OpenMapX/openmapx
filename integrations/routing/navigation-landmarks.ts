@@ -125,18 +125,12 @@ interface PreparedLandmarkItem {
 }
 
 interface PreparedLandmarkElements {
-  readonly length: number;
-  readonly first: OverpassLandmarkElement | undefined;
-  readonly mid: OverpassLandmarkElement | undefined;
-  readonly last: OverpassLandmarkElement | undefined;
   readonly items: readonly PreparedLandmarkItem[];
   readonly grid: Map<number, number[]>;
   readonly overflow: readonly number[];
   readonly seen: Int32Array;
   stamp: number;
 }
-
-const PREPARED_LANDMARK_CACHE = new WeakMap<OverpassLandmarkElement[], PreparedLandmarkElements>();
 
 function positionOf(element: OverpassLandmarkElement): {
   lat: number;
@@ -272,10 +266,6 @@ function prepareLandmarkElements(elements: OverpassLandmarkElement[]): PreparedL
   }
 
   return {
-    length: elements.length,
-    first: elements[0],
-    mid: elements[elements.length >> 1],
-    last: elements[elements.length - 1],
     items,
     grid,
     overflow,
@@ -284,22 +274,12 @@ function prepareLandmarkElements(elements: OverpassLandmarkElement[]): PreparedL
   };
 }
 
-function getPreparedLandmarkElements(
+/** Reuse the index only while processing one unchanged Overpass response. */
+export function createLandmarkMapper(
   elements: OverpassLandmarkElement[],
-): PreparedLandmarkElements {
-  const cached = PREPARED_LANDMARK_CACHE.get(elements);
-  if (
-    cached &&
-    cached.length === elements.length &&
-    cached.first === elements[0] &&
-    cached.mid === elements[elements.length >> 1] &&
-    cached.last === elements[elements.length - 1]
-  ) {
-    return cached;
-  }
+): (point: LandmarkPoint) => LandmarkCandidate[] {
   const prepared = prepareLandmarkElements(elements);
-  PREPARED_LANDMARK_CACHE.set(elements, prepared);
-  return prepared;
+  return (point) => mapPreparedLandmark(prepared, point);
 }
 
 /** The allowlisted candidates of the shared answer that lie near `point`. */
@@ -307,7 +287,13 @@ export function mapLandmarkElements(
   elements: OverpassLandmarkElement[],
   point: LandmarkPoint,
 ): LandmarkCandidate[] {
-  const prepared = getPreparedLandmarkElements(elements);
+  return mapPreparedLandmark(prepareLandmarkElements(elements), point);
+}
+
+function mapPreparedLandmark(
+  prepared: PreparedLandmarkElements,
+  point: LandmarkPoint,
+): LandmarkCandidate[] {
   if (prepared.items.length === 0) return [];
 
   const centre: [number, number] = [point.lon, point.lat];
