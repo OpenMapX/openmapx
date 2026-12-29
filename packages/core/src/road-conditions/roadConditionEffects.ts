@@ -386,15 +386,123 @@ export function speedCapKph(effect: RoadConditionEffect): number | undefined {
   return effect.limit.unit === "km/h" ? effect.limit.value : undefined;
 }
 
+const MS_PER_DAY = 86_400_000;
+// Integer UTC day number for 0000-01-01 (lower bound of 4-digit YYYY-MM-DD dates).
+const MIN_ISO_YEAR_DAY = -719_468;
+const HH_MM_PATTERN = /^(\d{1,2}):(\d{2})/;
+
 function parseHhMm(s: string | undefined): number | null {
   if (!s) return null;
-  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  const m = HH_MM_PATTERN.exec(s);
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
 const ICAL_DAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
-/** iCal weekday code for a local "YYYY-MM-DD" date (UTC-parsed → calendar day). */
+function iCalDayBit(code: string): number {
+  switch (code) {
+    case "SU":
+      return 1 << 0;
+    case "MO":
+      return 1 << 1;
+    case "TU":
+      return 1 << 2;
+    case "WE":
+      return 1 << 3;
+    case "TH":
+      return 1 << 4;
+    case "FR":
+      return 1 << 5;
+    case "SA":
+      return 1 << 6;
+    default:
+      return 0;
+  }
+}
+
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/**
+ * Parses the leading `YYYY-MM-DD` calendar date of `value` into an integer UTC
+ * day number (days since 1970-01-01), or `null` if the prefix is not a valid
+ * Gregorian calendar date in `0000-01-01..9999-12-31`.
+ */
+function parseIsoCalendarDay(value: string): number | null {
+  if (value.length < 10 || value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) {
+    return null;
+  }
+  const y0 = value.charCodeAt(0) - 48;
+  const y1 = value.charCodeAt(1) - 48;
+  const y2 = value.charCodeAt(2) - 48;
+  const y3 = value.charCodeAt(3) - 48;
+  const m0 = value.charCodeAt(5) - 48;
+  const m1 = value.charCodeAt(6) - 48;
+  const d0 = value.charCodeAt(8) - 48;
+  const d1 = value.charCodeAt(9) - 48;
+  if (
+    y0 < 0 ||
+    y0 > 9 ||
+    y1 < 0 ||
+    y1 > 9 ||
+    y2 < 0 ||
+    y2 > 9 ||
+    y3 < 0 ||
+    y3 > 9 ||
+    m0 < 0 ||
+    m0 > 9 ||
+    m1 < 0 ||
+    m1 > 9 ||
+    d0 < 0 ||
+    d0 > 9 ||
+    d1 < 0 ||
+    d1 > 9
+  ) {
+    return null;
+  }
+  const year = y0 * 1000 + y1 * 100 + y2 * 10 + y3;
+  const month = m0 * 10 + m1;
+  const day = d0 * 10 + d1;
+  if (month < 1 || month > 12 || day < 1) return null;
+  let maxDay = 31;
+  if (month === 2) {
+    maxDay = isLeapYear(year) ? 29 : 28;
+  } else if (month === 4 || month === 6 || month === 9 || month === 11) {
+    maxDay = 30;
+  }
+  if (day > maxDay) return null;
+
+  // Howard Hinnant's civil-from-days inverse: days since 1970-01-01.
+  const yr = year - (month <= 2 ? 1 : 0);
+  const era = Math.floor(yr / 400);
+  const yoe = yr - era * 400;
+  const doy = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146_097 + doe - 719_468;
+}
+
+/** Formats an integer UTC day number (days since 1970-01-01) as `YYYY-MM-DD`. */
+function formatUtcDay(dayNumber: number): string {
+  const z = dayNumber + 719_468;
+  const era = Math.floor(z / 146_097);
+  const doe = z - era * 146_097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36_524) - Math.floor(doe / 146_096)) / 365,
+  );
+  const y = yoe + era * 400;
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp < 10 ? mp + 3 : mp - 9;
+  const year = y + (m <= 2 ? 1 : 0);
+  const yearStr = year < 1000 ? String(year).padStart(4, "0") : String(year);
+  const monthStr = m < 10 ? `0${m}` : String(m);
+  const dayStr = d < 10 ? `0${d}` : String(d);
+  return `${yearStr}-${monthStr}-${dayStr}`;
+}
+
+/** iCal weekday code for a local "YYYY-MM-DD" date (UTC-parsed -> calendar day). */
 function iCalDayOf(localDate: string): string | undefined {
   const d = new Date(`${localDate}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? undefined : ICAL_DAY[d.getUTCDay()];
@@ -406,7 +514,7 @@ function addDaysLocal(localDate: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Elapsed duration → milliseconds, retaining null for the schedule fallback. */
+/** Elapsed duration -> milliseconds, retaining null for the schedule fallback. */
 function durationToMs(iso: string | undefined): number | null {
   const seconds = parseElapsedDurationSeconds(iso);
   if (seconds === undefined) return null;
@@ -414,7 +522,7 @@ function durationToMs(iso: string | undefined): number | null {
   return Number.isFinite(milliseconds) ? milliseconds : null;
 }
 
-/** Length of each occurrence: explicit `duration`, else endTime−startTime
+/** Length of each occurrence: explicit `duration`, else endTime - startTime
  * (overnight-aware), else the whole day. */
 function occurrenceDurationMs(schedule: RoadConditionSchedule): number {
   const explicit = durationToMs(schedule.duration);
@@ -455,14 +563,85 @@ export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boo
   const atLocalDate = localDateInZone(at, tz);
   // An occurrence longer than a day can have started that many days back, as
   // a one-off period OpenConditions writes as one start day and its duration.
-  const lookbackDays = Math.min(366, Math.max(1, Math.ceil(durMs / 86_400_000)));
-  for (let back = 0; back <= lookbackDays; back++) {
-    const startDate = addDaysLocal(atLocalDate, -back);
-    if (!occurrenceStartsOn(schedule, startDate)) continue;
+  const lookbackDays = Math.min(366, Math.max(1, Math.ceil(durMs / MS_PER_DAY)));
+  const atMs = at.getTime();
+  const atDay = parseIsoCalendarDay(atLocalDate);
+  if (atDay === null || atDay - lookbackDays < MIN_ISO_YEAR_DAY) {
+    for (let back = 0; back <= lookbackDays; back++) {
+      const startDate = addDaysLocal(atLocalDate, -back);
+      if (!occurrenceStartsOn(schedule, startDate)) continue;
+      const start = zonedWallClockToInstant(tz, `${startDate}T${startTime}`);
+      if (!start) continue;
+      const startMs = start.getTime();
+      if (atMs >= startMs && atMs < startMs + durMs) return true;
+    }
+    return false;
+  }
+
+  let minDay = atDay - lookbackDays;
+  let maxDay = atDay;
+
+  let startFallbackPrefix: string | null = null;
+  if (schedule.startDate) {
+    const startDay = parseIsoCalendarDay(schedule.startDate);
+    if (startDay !== null) {
+      if (startDay > minDay) minDay = startDay;
+    } else {
+      startFallbackPrefix = schedule.startDate.slice(0, 10);
+    }
+  }
+
+  let endFallbackPrefix: string | null = null;
+  if (schedule.endDate) {
+    const endDay = parseIsoCalendarDay(schedule.endDate);
+    if (endDay !== null) {
+      if (endDay < maxDay) maxDay = endDay;
+    } else {
+      endFallbackPrefix = schedule.endDate.slice(0, 10);
+    }
+  }
+
+  if (minDay > maxDay) return false;
+
+  let byDayMask = 0x7f;
+  if (schedule.byDay && schedule.byDay.length > 0) {
+    byDayMask = 0;
+    for (let i = 0; i < schedule.byDay.length; i++) {
+      byDayMask |= iCalDayBit(schedule.byDay[i] ?? "");
+    }
+    if (byDayMask === 0) return false;
+  }
+
+  let singleExceptDay: number | null = null;
+  let exceptDaySet: Set<number> | null = null;
+  if (schedule.exceptDate && schedule.exceptDate.length > 0) {
+    if (schedule.exceptDate.length === 1) {
+      singleExceptDay = parseIsoCalendarDay(schedule.exceptDate[0] ?? "");
+    } else {
+      exceptDaySet = new Set<number>();
+      for (let i = 0; i < schedule.exceptDate.length; i++) {
+        const exDay = parseIsoCalendarDay(schedule.exceptDate[i] ?? "");
+        if (exDay !== null) exceptDaySet.add(exDay);
+      }
+    }
+  }
+
+  for (let day = maxDay; day >= minDay; day--) {
+    if (byDayMask !== 0x7f) {
+      const dow = (((day + 4) % 7) + 7) % 7;
+      if ((byDayMask & (1 << dow)) === 0) continue;
+    }
+    if (singleExceptDay !== null && day === singleExceptDay) continue;
+    if (exceptDaySet?.has(day)) continue;
+
+    const startDate = formatUtcDay(day);
+    if (startFallbackPrefix !== null && startDate < startFallbackPrefix) continue;
+    if (endFallbackPrefix !== null && startDate > endFallbackPrefix) continue;
+
     const start = zonedWallClockToInstant(tz, `${startDate}T${startTime}`);
     if (!start) continue;
     const startMs = start.getTime();
-    if (at.getTime() >= startMs && at.getTime() < startMs + durMs) return true;
+    if (atMs >= startMs && atMs < startMs + durMs) return true;
   }
   return false;
 }
@@ -477,8 +656,26 @@ export function validityWindowHoldsAt(validity: RoadConditionValidity, at: Date)
   const t = at.getTime();
   if (validity.start && t < Date.parse(validity.start)) return false;
   if (validity.end && t >= Date.parse(validity.end)) return false;
-  if (validity.periods && !validity.periods.some((p) => scheduleOccursAt(p, at))) return false;
-  return !validity.exceptions?.some((p) => scheduleOccursAt(p, at));
+  const periods = validity.periods;
+  if (periods) {
+    let matched = false;
+    for (let i = 0; i < periods.length; i++) {
+      const period = periods[i];
+      if (period && scheduleOccursAt(period, at)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return false;
+  }
+  const exceptions = validity.exceptions;
+  if (exceptions) {
+    for (let i = 0; i < exceptions.length; i++) {
+      const exception = exceptions[i];
+      if (exception && scheduleOccursAt(exception, at)) return false;
+    }
+  }
+  return true;
 }
 
 /**

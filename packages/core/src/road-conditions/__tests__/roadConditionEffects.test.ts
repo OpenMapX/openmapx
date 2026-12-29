@@ -236,6 +236,62 @@ describe("when an effect is in force", () => {
     expect(validityHoldsAt(works, new Date("2026-09-10T03:59:00Z"))).toBe(false);
   });
 
+  it("clamps long one-off DATEX periods and respects byDay, exceptDate, and malformed bounds", () => {
+    const longWorks = {
+      startDate: "2026-02-01",
+      endDate: "2026-02-01",
+      startTime: "06:00",
+      duration: "P300D",
+      scheduleTimezone: "Europe/Berlin",
+    };
+    // Starts 2026-02-01 05:00Z (CET, UTC+1), ends 300 * 86400s later at 2026-11-28 05:00Z.
+    expect(scheduleOccursAt(longWorks, new Date("2026-02-01T04:59:59Z"))).toBe(false);
+    expect(scheduleOccursAt(longWorks, new Date("2026-02-01T05:00:00Z"))).toBe(true);
+    expect(scheduleOccursAt(longWorks, new Date("2026-09-11T12:00:00Z"))).toBe(true);
+    expect(scheduleOccursAt(longWorks, new Date("2026-11-28T04:59:59Z"))).toBe(true);
+    expect(scheduleOccursAt(longWorks, new Date("2026-11-28T05:00:00Z"))).toBe(false);
+
+    // Overnight endTime <= startTime with byDay and exceptDate (including timestamped entry).
+    const overnight = {
+      startTime: "22:00",
+      endTime: "05:00",
+      byDay: ["FR", "INVALID"],
+      exceptDate: ["2026-09-18T00:00:00Z", "2026-09-25"],
+      scheduleTimezone: "Europe/Paris",
+    };
+    // 2026-09-11 is Friday; 2026-09-12 01:30Z (03:30 Paris) belongs to Friday's occurrence.
+    expect(scheduleOccursAt(overnight, new Date("2026-09-12T01:30:00Z"))).toBe(true);
+    // 2026-09-18 is excluded by exceptDate.
+    expect(scheduleOccursAt(overnight, new Date("2026-09-19T01:30:00Z"))).toBe(false);
+
+    // Unknown or prototype-named byDay entries never match.
+    expect(
+      scheduleOccursAt(
+        { startTime: "08:00", endTime: "18:00", byDay: ["toString"], scheduleTimezone: "UTC" },
+        new Date("2026-09-11T12:00:00Z"),
+      ),
+    ).toBe(false);
+
+    // Malformed calendar dates fall back to exact prefix comparison.
+    const invalidCalendarStart = {
+      startDate: "2026-02-30",
+      endDate: "2026-03-05",
+      startTime: "08:00",
+      endTime: "18:00",
+      scheduleTimezone: "UTC",
+    };
+    expect(scheduleOccursAt(invalidCalendarStart, new Date("2026-02-28T12:00:00Z"))).toBe(false);
+    expect(scheduleOccursAt(invalidCalendarStart, new Date("2026-03-01T12:00:00Z"))).toBe(true);
+
+    // Invalid timezone still throws RangeError.
+    expect(() =>
+      scheduleOccursAt(
+        { startDate: "2026-09-11", endDate: "2026-09-11", scheduleTimezone: "Mars/Olympus" },
+        new Date("2026-09-11T12:00:00Z"),
+      ),
+    ).toThrow(RangeError);
+  });
+
   it("evaluates an effect against its own window, else its situation's", () => {
     const e = event();
     const phase = effect("p", "closure", {
