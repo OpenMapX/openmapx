@@ -587,10 +587,20 @@ export function CategoryResultMarkers() {
   );
 
   const mounted = useRef(true);
+  const brandLoadFlushScheduled = useRef(false);
+  const scheduleBrandLoadFlush = useCallback(() => {
+    if (brandLoadFlushScheduled.current) return;
+    brandLoadFlushScheduled.current = true;
+    queueMicrotask(() => {
+      brandLoadFlushScheduled.current = false;
+      if (mounted.current) setBrandLoads((count) => count + 1);
+    });
+  }, []);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      brandLoadFlushScheduled.current = false;
     };
   }, []);
   /** The images the current descriptor asks for; a load for any other is stale. */
@@ -666,7 +676,7 @@ export function CategoryResultMarkers() {
       images[brandImageId(qid)] = (map) => {
         const isCurrent = wantsImage(map, brandImageId(qid));
         void loadBrandMarkerImage(map, qid, isCurrent).then((loaded) => {
-          if (loaded && isCurrent()) setBrandLoads((count) => count + 1);
+          if (loaded && isCurrent()) scheduleBrandLoadFlush();
         });
       };
     }
@@ -706,6 +716,7 @@ export function CategoryResultMarkers() {
     hoverLabelOpacity,
     categoryData,
     wantsImage,
+    scheduleBrandLoadFlush,
     dark,
   ]);
   useEffect(() => {

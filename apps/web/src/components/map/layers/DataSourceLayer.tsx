@@ -371,13 +371,18 @@ export function DataSourceLayer() {
   );
   const trackGeojson = useMemo(() => buildTrackGeoJson(filteredResults), [filteredResults]);
 
-  // Brand logos load asynchronously. Each finished load re-renders, so the
-  // results that carry that logo switch to it with the receipts of its file.
+  // Brand logos load asynchronously. Coalesced flushes re-render once per turn
+  // so matching results switch to their logo with the receipts of its file.
   const [brandLoads, setBrandLoads] = useState(0);
-  const logoUrls = useMemo(
-    () => [...new Set(geojson.features.map((f) => f.properties.logoUrl).filter(Boolean))],
-    [geojson],
-  );
+  const firstFeatureByLogoUrl = useMemo(() => {
+    const byUrl = new Map<string, (typeof geojson.features)[number]>();
+    for (const feature of geojson.features) {
+      const url = feature.properties.logoUrl;
+      if (url && !byUrl.has(url)) byUrl.set(url, feature);
+    }
+    return byUrl;
+  }, [geojson]);
+  const logoUrls = useMemo(() => [...firstFeatureByLogoUrl.keys()], [firstFeatureByLogoUrl]);
   const [loadedBrands, setLoadedBrands] = useState<{
     styleVersion: number;
     urls: ReadonlySet<string>;
@@ -444,10 +449,20 @@ export function DataSourceLayer() {
   }, [geojson, activeLoadedBrands]);
 
   const mounted = useRef(true);
+  const brandLoadFlushScheduled = useRef(false);
+  const scheduleBrandLoadFlush = useCallback(() => {
+    if (brandLoadFlushScheduled.current) return;
+    brandLoadFlushScheduled.current = true;
+    queueMicrotask(() => {
+      brandLoadFlushScheduled.current = false;
+      if (mounted.current) setBrandLoads((count) => count + 1);
+    });
+  }, []);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      brandLoadFlushScheduled.current = false;
     };
   }, []);
 
@@ -471,8 +486,7 @@ export function DataSourceLayer() {
         // keep their selector receipts; they do not retroactively supply its bytes.
         const acquisitionReceipts = snapshotContributors(
           readCapturedContributors(
-            geojson.features.find((feature) => feature.properties.logoUrl === url)?.properties
-              ._mapLogoFileAttributions,
+            firstFeatureByLogoUrl.get(url)?.properties._mapLogoFileAttributions,
           ) ?? [],
         );
         void loadDataSourceBrandMarker(map, url, isCurrent).then((loaded) => {
@@ -483,7 +497,7 @@ export function DataSourceLayer() {
             loadedBrandAssets.set(map, assets);
           }
           assets.set(url, acquisitionReceipts);
-          setBrandLoads((count) => count + 1);
+          scheduleBrandLoadFlush();
         });
       };
     }
@@ -655,13 +669,14 @@ export function DataSourceLayer() {
     activeMeta,
     viewportZoom,
     logoUrls,
-    geojson,
+    firstFeatureByLogoUrl,
     brandedData,
     trackGeojson,
     mapContextData,
     inspectedArea,
     isDark,
     mapRef,
+    scheduleBrandLoadFlush,
   ]);
   useEffect(() => {
     wantedImages.current = new Set(Object.keys(group?.images ?? {}));
