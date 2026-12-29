@@ -37,11 +37,7 @@ import {
 } from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
-import {
-  appliesBetween,
-  inStopAlertWindow,
-  mapMotisAlert,
-} from "@openmapx/mobility-core/motis-alerts";
+import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { motisPlatform, motisTrack } from "@openmapx/mobility-core/motis-platform";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
@@ -63,6 +59,7 @@ import type {
   VehicleJourney,
   VehicleJourneyStop,
 } from "@openmapx/mobility-core/transit";
+import { appliesBetween, inStopAlertWindow } from "@openmapx/mobility-core/transit-alerts";
 import { type AlternativeContext, alternativeReplacement } from "./alternative-itinerary.js";
 import { delfiTripIdentity } from "./delfi-platforms.js";
 import { motisLegMode, uniqueModes } from "./mode-map.js";

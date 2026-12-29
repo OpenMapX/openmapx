@@ -209,6 +209,10 @@
       "types": "./src/types/transit.ts",
       "default": "./src/types/transit.ts"
     },
+    "./transit-alerts": {
+      "types": "./src/transit-alerts.ts",
+      "default": "./src/transit-alerts.ts"
+    },
     "./transit-delay": {
       "types": "./src/transit-delay.ts",
       "default": "./src/transit-delay.ts"
