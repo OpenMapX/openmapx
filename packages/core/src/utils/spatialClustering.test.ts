@@ -47,6 +47,16 @@ describe("clusterSpatialItems", () => {
     expect(clusterSpatialItems(points, options)).toEqual([points]);
   });
 
+  it("searches exactly five longitude buckets at the 300 m rounding threshold", () => {
+    const latitude = 70.31390951783875;
+    const origin: Point = { id: "origin", coordinates: [0, latitude] };
+    const fifth: Point = { id: "fifth", coordinates: [0.0105, latitude] };
+    const sixth: Point = { id: "sixth", coordinates: [0.0125, latitude] };
+    const threshold = { ...options, searchRadiusMeters: 300, shouldJoin: () => true };
+    expect(clusterSpatialItems([origin, fifth], threshold)).toEqual([[origin, fifth]]);
+    expect(clusterSpatialItems([origin, sixth], threshold)).toEqual([[origin], [sixth]]);
+  });
+
   it("widens longitude discovery near the poles without an unbounded scan", () => {
     const points: Point[] = [
       { id: "west", coordinates: [10, 89], group: "site" },

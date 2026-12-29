@@ -8,7 +8,6 @@ const MAX_PACKED_BUCKET_COORD = 1_000_000;
 const BUCKET_OFFSET = 2_000_000;
 const BUCKET_STRIDE = 4_000_000;
 const SPARSE_PROBE_THRESHOLD = 256;
-const DEG_TO_RAD = Math.PI / 180;
 
 export interface SpatialClusteringOptions<T> {
   coordinates: (item: T) => readonly [longitude: number, latitude: number];
@@ -190,7 +189,11 @@ export function clusterSpatialItems<T>(
     const bx = numberAt(bxs, index);
     const by = numberAt(bys, index);
 
-    const cosine = Math.max(Math.abs(Math.cos(latitude * DEG_TO_RAD)), MINIMUM_LATITUDE_COSINE);
+    // Multiplying by a precomputed conversion factor can widen the range by one bucket.
+    const cosine = Math.max(
+      Math.abs(Math.cos((latitude * Math.PI) / 180)),
+      MINIMUM_LATITUDE_COSINE,
+    );
     const longitudeDegrees = searchRadiusMeters / (METERS_PER_LATITUDE_DEGREE * cosine);
     const longitudeRange = Math.ceil(longitudeDegrees / DEFAULT_BUCKET_SIZE_DEGREES) + 1;
     if (!Number.isFinite(longitudeRange)) continue;
