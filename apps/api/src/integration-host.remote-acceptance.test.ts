@@ -36,6 +36,7 @@ import {
 } from "./services/data-use-policy";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
 import * as vault from "./services/remote-binding-credentials";
+import { authenticatedRemote, remoteFailure } from "./services/remote-sessions";
 import { getSecret } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
@@ -278,11 +279,23 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     }
     expect(read).toHaveBeenCalledWith(key, "first");
     expect(vi.mocked(getSecret)).not.toHaveBeenCalledWith(id, "operatorToken");
+    const owner = getIntegration(id);
+    if (!owner) throw Error("missing provider");
+    const session = authenticatedRemote(owner);
+    expect(session).toBeDefined();
+    session?.report("response");
+    expect(remoteFailure(owner, key, "first")).toBe("response");
+    await vi.advanceTimersByTimeAsync(300_001);
+    expect(remoteFailure(owner, key, "first")).toBeUndefined();
+    const count = network.requests.length;
+    expect(count).toBeGreaterThan(3);
+    expect(session?.lifetime.aborted).toBe(false);
     states.set(key, { generation: "second", unreadable: false });
     await refreshDataUsePolicy();
     expect(preview().approved).toHaveLength(0);
     await expect(provider().getEvents([7, 51, 9, 53])).rejects.toThrow();
-    expect(network.requests).toHaveLength(3);
+    expect(network.requests).toHaveLength(count);
+    expect(session?.lifetime.aborted).toBe(true);
   });
   it("without either service makes no requests and reports unconfigured", async () => {
     await start("", false);

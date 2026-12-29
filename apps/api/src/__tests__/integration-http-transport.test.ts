@@ -765,6 +765,52 @@ describe("authenticated remote reads", () => {
     });
     return { client, observed, lifetime, credential, report };
   };
+  const jsonOptions = { maxBytes: 1024, contentTypes: ["application/json"] };
+  it("keeps denied operations distinct from DNS failures", async () => {
+    const { client, report } = setup();
+    await expect(client.get(url + "/denied")).rejects.toThrow();
+    expect(report).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+  it("keeps missing records optional and discards the proxy response", async () => {
+    const { client, report } = setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("test-secret", {
+            status: 404,
+            statusText: "test-secret",
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    await expect(client.getResponse(url, jsonOptions)).resolves.toMatchObject({
+      status: 404,
+      body: null,
+    });
+    expect(report).not.toHaveBeenCalled();
+    await expect(client.get(url)).rejects.toThrow(/^HTTP 404$/);
+    expect(report).toHaveBeenCalledWith("response");
+    await client.dispose();
+  });
+  it.each(["get", "getResponse"] as const)(
+    "redacts malformed authenticated JSON in %s",
+    async (method) => {
+      const { client, report } = setup();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response("test-secret", { headers: { "content-type": "application/json" } }),
+        ),
+      );
+      const call = method === "get" ? client.get(url) : client.getResponse(url, jsonOptions);
+      await expect(call).rejects.toThrow(/^invalid response payload$/);
+      expect(report.mock.calls).toEqual([["response"]]);
+      await client.dispose();
+    },
+  );
   it("adds the credential only on the transport's final copy", async () => {
     const { client, observed } = setup();
     const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));

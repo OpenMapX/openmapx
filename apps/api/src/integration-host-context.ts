@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { USER_AGENT_TRANSIT } from "@openmapx/core";
 import {
   type ActivationTransactionScope,
@@ -64,6 +65,7 @@ import {
   allowProviderRequest,
   completeDiscovery,
   hostedSourceAllowed,
+  remoteCatalogueIdentity,
   revalidateProviderAccess,
 } from "./services/provider-access";
 import { admitTransitousRequest } from "./services/provider-daily-budget";
@@ -256,6 +258,7 @@ function setRuntimeDataSources(
   integration: LoadedIntegration,
   log: Logger,
   list: IntegrationDataSource[],
+  previousIdentity: string | undefined,
   liveIntegrations: ReadonlyMap<string, LoadedIntegration>,
   fastifyLog?: FastifyInstance["log"],
   incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>,
@@ -296,6 +299,16 @@ function setRuntimeDataSources(
     seen.add(result.dataSource.sourceId);
     accepted.push(result.dataSource);
   }
+  // A repeated publication shouldn't invalidate grants or abort unrelated
+  // readers. A new endpoint or credential must still establish its catalogue.
+  const remote = authenticatedRemote(integration);
+  remote?.report(accepted.length === list.length ? undefined : "response");
+  if (
+    previousIdentity !== undefined &&
+    previousIdentity === remoteCatalogueIdentity(integration) &&
+    isDeepStrictEqual(manifest.dataSources, accepted)
+  )
+    return [...accepted];
   manifest.dataSources = accepted;
   if (liveIntegrations.get(integration.id) === integration) {
     void refreshAttributionFromRegistry(liveIntegrations, fastifyLog);
@@ -640,6 +653,7 @@ export function buildIntegrationContext(args: {
     setDataSources: live(
       "setDataSources",
       (list) => {
+        const previousIdentity = remoteCatalogueIdentity(integration);
         if (
           !integration.isBuiltIn &&
           manifest.runtimeDataSources &&
@@ -650,6 +664,7 @@ export function buildIntegrationContext(args: {
           integration,
           log,
           list,
+          previousIdentity,
           liveIntegrations,
           fastifyLog,
           args.incoming,

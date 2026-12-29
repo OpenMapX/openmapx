@@ -410,3 +410,23 @@ it("requires every address of a reviewed HTTPS origin to stay within its exact p
     assertIntegrationHttpDestination("https://reports.internal/sources", policy),
   ).rejects.toThrow();
 });
+
+it("rejects platform metadata in mixed authenticated public answers", async () => {
+  const url = "https://reports.test/sources";
+  const authenticated = () => ({
+    origin: new URL(url).origin,
+    privateAddresses: [],
+    lifetime: new AbortController().signal,
+    credential: async () => "unused",
+    report: vi.fn(),
+  });
+  for (const address of ["168.63.129.16", "::ffff:168.63.129.16"]) {
+    lookup.mockResolvedValueOnce([
+      { address: "1.1.1.1", family: 4 },
+      { address, family: address.includes(":") ? 6 : 4 },
+    ]);
+    await expect(
+      assertIntegrationHttpDestination(url, { authenticated, allowDestination: () => true }),
+    ).rejects.toThrow();
+  }
+});

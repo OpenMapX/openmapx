@@ -97,10 +97,10 @@ async function resolveIntegrationAddresses(
   remote?: AuthenticatedRemote,
 ) {
   if (policy.configurationError) throw new Error(policy.configurationError);
+  const parsed = URL.parse(url);
+  if (!parsed || parsed.username || parsed.password || allowRequest?.(parsed) === false)
+    throw new HttpDestinationError();
   try {
-    const parsed = new URL(url);
-    if (parsed.username || parsed.password || allowRequest?.(parsed) === false)
-      throw new HttpDestinationError();
     return await resolveFetchConnectionAddresses(
       url,
       [...(policy.allowPrivateHosts ?? [])],
@@ -263,6 +263,13 @@ export async function fetchIntegrationResponse(
             remote.report("connection");
             throw Error("Remote connection failed");
           }
+          // A missing feature is an ordinary result. Never expose the proxy's
+          // body, headers or status text to the installed integration.
+          if (upstream.status === 404) {
+            await upstream.body?.cancel().catch(() => {});
+            await transport.releaseResponse(upstream, { force: true });
+            return Response.json(null, { status: 404 });
+          }
           if (
             !upstream.ok ||
             upstream.headers.get("content-type")?.toLowerCase().includes("text/html")
@@ -274,7 +281,6 @@ export async function fetchIntegrationResponse(
             await transport.releaseResponse(upstream, { force: true });
             throw Error("Remote service refused the request");
           }
-          remote.report();
           return upstream;
         },
         releaseResponse: (intermediate, options) =>

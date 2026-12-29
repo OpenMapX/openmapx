@@ -722,7 +722,11 @@ export async function resolveFetchConnectionAddresses(
     const approved = reviewedRemote.privateAddresses;
     if (!approved.length) {
       validatePublicUrl(url);
-      resolution = resolvePublicAddresses(parsed.hostname);
+      resolution = resolvePublicAddresses(parsed.hostname).then((answers) => {
+        if (answers.some(({ address }) => engineAddressClass(address) !== "public"))
+          throw new HttpDestinationError();
+        return answers;
+      });
     } else {
       resolution = resolveHostname(parsed.hostname).then((answers) =>
         answers.map(({ address, family }) => {
