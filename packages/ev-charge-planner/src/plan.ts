@@ -328,14 +328,14 @@ function departureKwh(
 }
 
 interface ClockCache {
-  siteZones: Map<ChargingSite, string>;
+  siteZones: WeakMap<ChargingSite, string>;
   statedValid: Map<string, boolean>;
   tzOffsets: Map<string, Map<number, number>>;
 }
 
 function createClockCache(): ClockCache {
   return {
-    siteZones: new Map(),
+    siteZones: new WeakMap(),
     statedValid: new Map(),
     tzOffsets: new Map(),
   };
@@ -782,8 +782,9 @@ function costOn(
   let anyTime = false;
   let anyFlat = false;
   let anySession = false;
-  let anyClockRestricted = false;
+  let anyClockEdge = false;
 
+  const cutElements: { element: TariffElement; from: number; until: number }[] = [];
   const elements: {
     element: TariffElement;
     from: number;
@@ -802,11 +803,14 @@ function costOn(
     if (eligible) {
       if (energy) hasBaseEnergy = true;
       if (time) hasBaseTime = true;
-    } else {
-      continue;
     }
     const [from, until] = shareSpan(element.restrictions, session);
     if (from < until) {
+      cutElements.push({ element, from, until });
+      if (element.restrictions?.startTime || element.restrictions?.endTime) {
+        anyClockEdge = true;
+      }
+      if (!eligible) continue;
       const flat = findComponent(element.components, "flat");
       const sess = findComponent(element.components, "session");
       const clockRestricted = hasClockRestriction(element.restrictions);
@@ -814,7 +818,6 @@ function costOn(
       if (time) anyTime = true;
       if (flat) anyFlat = true;
       if (sess) anySession = true;
-      if (clockRestricted) anyClockRestricted = true;
       elements.push({ element, from, until, clockRestricted, energy, time, flat, session: sess });
     }
   }
@@ -840,7 +843,7 @@ function costOn(
   };
 
   const cutSet = new Set<number>([0, 1]);
-  for (const e of elements) {
+  for (const e of cutElements) {
     if (e.from >= 0 && e.from <= 1) cutSet.add(e.from);
     if (e.until >= 0 && e.until <= 1) cutSet.add(e.until);
   }
@@ -848,11 +851,11 @@ function costOn(
   const startSec = minutesOf(arrivalLocal.time) * 60 + (arrivalLocal.second ?? 0);
   const mayCrossClockEdge =
     chargeSeconds > 0 &&
-    (anyClockRestricted ||
+    (anyClockEdge ||
       arrivalLocal.change !== undefined ||
       startSec + chargeSeconds >= MINUTES_PER_DAY * 60);
   if (mayCrossClockEdge) {
-    for (const cut of clockCuts(elements, session)) {
+    for (const cut of clockCuts(cutElements, session)) {
       if (cut >= 0 && cut <= 1) cutSet.add(cut);
     }
   }
@@ -871,7 +874,6 @@ function costOn(
       const cut = cuts[c];
       if (from === undefined || cut === undefined) continue;
       const middle = (from + cut) / 2;
-      const width = cut - from;
       let midSession: (SessionFacts & { connector: ChargingConnector }) | undefined;
       let matchedEnergy: Component | undefined;
       let matchedTime: Component | undefined;
@@ -900,7 +902,7 @@ function costOn(
 
       if (energyShares) {
         if (matchedEnergy) {
-          energyShares.set(matchedEnergy, (energyShares.get(matchedEnergy) ?? 0) + width);
+          energyShares.set(matchedEnergy, (energyShares.get(matchedEnergy) ?? 0) + cut - from);
         } else {
           energyUncovered = true;
           if (base === "energy") return null;
@@ -908,7 +910,7 @@ function costOn(
       }
       if (timeShares) {
         if (matchedTime) {
-          timeShares.set(matchedTime, (timeShares.get(matchedTime) ?? 0) + width);
+          timeShares.set(matchedTime, (timeShares.get(matchedTime) ?? 0) + cut - from);
         } else {
           timeUncovered = true;
           if (base === "time") return null;
@@ -1033,7 +1035,7 @@ export function estimateSessionCost(
   return eligible[0]?.cost ?? null;
 }
 
-type OccupancyCache = Map<ChargingSite, { pub?: number; cust?: number }>;
+type OccupancyCache = WeakMap<ChargingSite, { pub?: number; cust?: number }>;
 
 /**
  * Ranking penalty (seconds) for a site's CURRENT live occupancy, gated by how
@@ -1405,7 +1407,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     ambientTempC: input.ambientTempC,
   });
   const clockCache = createClockCache();
-  const occupancyCache: OccupancyCache = new Map();
+  const occupancyCache: OccupancyCache = new WeakMap();
   const networkBiasCache = new Map<string, number>();
   const isOpenCache = new WeakMap<Visit, Promise<boolean>>();
   const tripKwh = energy.usedAt(energy.lengthM);

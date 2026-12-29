@@ -2104,30 +2104,155 @@ describe("estimateSessionCost", () => {
 });
 
 describe("parity and edge cases for planner optimizations", () => {
-  it("handles DST spring-forward and fall-back transitions identically across cached zones", async () => {
-    const todTariff = tariff("tod", [
-      energy(0.25, { startTime: "00:00", endTime: "02:30" }),
-      energy(0.55, { startTime: "02:30", endTime: "24:00" }),
+  it("handles DST spring-forward and fall-back transitions with exact split prices across cached zones", async () => {
+    // 2026-03-29 01:00 UTC: Europe/Berlin jumps 02:00 CET -> 03:00 CEST.
+    // Driving ~240 km of the 500 km route at 100 km/h takes ~8640s (2h 24m), so starting at
+    // 22:26 UTC arrives ~600s before the 01:00 UTC transition (inside the first search window
+    // around 246 km, so firstM === alongM). Two sites at km 240 share the cached zone.
+    const springTariff = tariff("spring", [
+      energy(0.2, { startTime: "00:00", endTime: "03:00" }),
+      energy(0.6, { startTime: "03:00", endTime: "24:00" }),
     ]);
-    // 2026-03-29 01:00 UTC is Europe/Berlin spring-forward (02:00 -> 03:00).
-    // 2026-10-25 01:00 UTC is Europe/Berlin fall-back (03:00 -> 02:00).
-    for (const startIso of ["2026-03-29T00:00:00Z", "2026-10-25T00:00:00Z"]) {
-      const startMs = Date.parse(startIso);
-      const s1 = atKm(200, { timeZone: "Europe/Berlin", tariffs: [todTariff] });
-      const s2 = atKm(201, { timeZone: "Europe/Berlin", tariffs: [todTariff] });
-      const cb = onRoad([s1, s2]);
-      const plan = await planCharges(
-        {
-          ...trip(500, 80),
-          nowMs: startMs,
-          tripStartMs: startMs,
+    const springStart = Date.parse("2026-03-28T22:26:00Z");
+    const springTransitionMs = Date.parse("2026-03-29T01:00:00Z");
+    const springS1 = site("spring-a", lngAt(240), {
+      timeZone: "Europe/Berlin",
+      tariffs: [springTariff],
+    });
+    const springS2 = site("spring-b", lngAt(240), {
+      timeZone: "Europe/Berlin",
+      tariffs: [springTariff],
+    });
+    let springFrom: LngLat | undefined;
+    const springRoad = onRoad([springS1, springS2]);
+    const springPlan = await planCharges(
+      { ...trip(500, 80), nowMs: springStart, tripStartMs: springStart },
+      {
+        ...springRoad,
+        requestMatrix: async (from, to) => {
+          springFrom ??= from[0];
+          return springRoad.requestMatrix(from, to);
         },
-        cb,
-      );
-      expect(plan.stops).toHaveLength(1);
-      expect(plan.stops[0]?.estimatedCost?.tariffId).toBe("tod");
-      expect(plan.stops[0]?.estimatedCost?.amount).toBeGreaterThan(0);
+      },
+    );
+    expect(springPlan.stops).toHaveLength(1);
+    const springStop = springPlan.stops[0];
+    expect(springStop?.estimatedCost?.tariffId).toBe("spring");
+    expect(springStop?.chargeSeconds).toBeGreaterThan(600);
+    expect(springFrom).toBeDefined();
+    if (springStop && springFrom) {
+      // Exact arrival time: fromM = alongM - 5 km, plus any positive approach detour.
+      const fromKm = springFrom[0] * KM_PER_DEG;
+      const alongKm = fromKm + 5;
+      const arrivalSec = Math.max(alongKm * 36, fromKm * 36 + (240 - fromKm) * 36);
+      const preSeconds = (springTransitionMs - springStart) / 1000 - arrivalSec;
+      expect(preSeconds).toBeGreaterThan(590);
+      expect(preSeconds).toBeLessThan(610);
+      const preShare = preSeconds / springStop.chargeSeconds;
+      const expectedSpring = springStop.addedKwh * (preShare * 0.2 + (1 - preShare) * 0.6);
+      expect(springStop.estimatedCost?.amount).toBeCloseTo(expectedSpring, 4);
     }
+
+    // 2026-10-25 01:00 UTC: Europe/Berlin falls back 03:00 CEST -> 02:00 CET.
+    // Starting at 22:26 UTC arrives ~600s before 01:00 UTC (02:50 CEST), charging ~600s
+    // at 0.60 (02:50 to 03:00) and then falling back into 02:00 to 02:30 at 0.20.
+    const fallTariff = tariff("fall", [
+      energy(0.2, { startTime: "00:00", endTime: "02:30" }),
+      energy(0.6, { startTime: "02:30", endTime: "24:00" }),
+    ]);
+    const fallStart = Date.parse("2026-10-24T22:26:00Z");
+    const fallTransitionMs = Date.parse("2026-10-25T01:00:00Z");
+    const fallS1 = site("fall-a", lngAt(240), {
+      timeZone: "Europe/Berlin",
+      tariffs: [fallTariff],
+    });
+    const fallS2 = site("fall-b", lngAt(240), {
+      timeZone: "Europe/Berlin",
+      tariffs: [fallTariff],
+    });
+    let fallFrom: LngLat | undefined;
+    const fallRoad = onRoad([fallS1, fallS2]);
+    const fallPlan = await planCharges(
+      { ...trip(500, 80), nowMs: fallStart, tripStartMs: fallStart },
+      {
+        ...fallRoad,
+        requestMatrix: async (from, to) => {
+          fallFrom ??= from[0];
+          return fallRoad.requestMatrix(from, to);
+        },
+      },
+    );
+    expect(fallPlan.stops).toHaveLength(1);
+    const fallStop = fallPlan.stops[0];
+    expect(fallStop?.estimatedCost?.tariffId).toBe("fall");
+    expect(fallStop?.chargeSeconds).toBeGreaterThan(600);
+    expect(fallStop?.chargeSeconds).toBeLessThan(2400);
+    expect(fallFrom).toBeDefined();
+    if (fallStop && fallFrom) {
+      const fromKm = fallFrom[0] * KM_PER_DEG;
+      const alongKm = fromKm + 5;
+      const arrivalSec = Math.max(alongKm * 36, fromKm * 36 + (240 - fromKm) * 36);
+      const preSeconds = (fallTransitionMs - fallStart) / 1000 - arrivalSec;
+      expect(preSeconds).toBeGreaterThan(590);
+      expect(preSeconds).toBeLessThan(610);
+      const preShare = preSeconds / fallStop.chargeSeconds;
+      const expectedFall = fallStop.addedKwh * (preShare * 0.6 + (1 - preShare) * 0.2);
+      expect(fallStop.estimatedCost?.amount).toBeCloseTo(expectedFall, 4);
+    }
+  });
+
+  it("preserves exact share accumulation order for mixed-VAT minimum prices across cuts", () => {
+    const mixedVatMin = tariff(
+      "mixed-vat-min",
+      [
+        {
+          components: [
+            { type: "energy", price: 1, vatPct: 0 },
+            { type: "flat", price: 0.8, vatPct: 25 },
+          ],
+        },
+      ],
+      { priceIncludesVat: false, minPrice: 4 },
+    );
+    const s = site("vat-min", 1, { tariffs: [mixedVatMin] });
+    const pick = pickEvses(s, vehicle)[0];
+    expect(pick).toBeDefined();
+    if (!pick) return;
+
+    // 600s session starting 23:56 splits at midnight (share 0.4). Left-associative
+    // (0.4 + 1) - 0.4 = 0.9999999999999999 < 1, making the 25% VAT flat fee (1.0)
+    // the largest component so the EUR 4 ex-VAT minimum grosses up to EUR 5.
+    const midnightCost = estimateSessionCost(s, pick, {
+      powerKw: 6,
+      arrivalLocal: { date: "2026-10-05", time: "23:56", day: "MO", second: 0 },
+      addedKwh: 1,
+      chargeSeconds: 600,
+    });
+    expect(midnightCost?.amount).toBe(5);
+
+    // An ineligible element with a clock boundary at share 0.4 must also preserve its cut.
+    const withIneligibleCut = tariff(
+      "ineligible-cut",
+      [
+        ...mixedVatMin.elements,
+        {
+          components: [{ type: "energy", price: 9, vatPct: 0 }],
+          restrictions: { minPowerKw: 500, startTime: "12:04", endTime: "12:10" },
+        },
+      ],
+      { priceIncludesVat: false, minPrice: 4 },
+    );
+    const s2 = site("vat-min-ineligible", 1, { tariffs: [withIneligibleCut] });
+    const pick2 = pickEvses(s2, vehicle)[0];
+    expect(pick2).toBeDefined();
+    if (!pick2) return;
+    const ineligibleCutCost = estimateSessionCost(s2, pick2, {
+      powerKw: 6,
+      arrivalLocal: { date: "2026-10-05", time: "12:00", day: "MO", second: 0 },
+      addedKwh: 1,
+      chargeSeconds: 600,
+    });
+    expect(ineligibleCutCost?.amount).toBe(5);
   });
 
   it("prices midnight-crossing and tiered tariffs with VAT and caps accurately", () => {
@@ -2169,8 +2294,8 @@ describe("parity and edge cases for planner optimizations", () => {
     expect(cost?.price).toEqual(eurPer(0.36, "kWh"));
   });
 
-  it("finds the exact closest route point across the antimeridian", async () => {
-    // Route crossing from 179.4 east across 180/-180 to -179.4 at lat 0 (~133 km).
+  it("finds the exact closest route point across the antimeridian matching a linear scan", async () => {
+    // Route crossing from 179.4 east across 180/-180 to -179.4 at lat 0 (~133.4 km).
     const pts: LngLat[] = Array.from({ length: 121 }, (_, i) => {
       const raw = 179.4 + i * 0.01;
       const lng = raw > 180 ? raw - 360 : raw;
@@ -2184,25 +2309,90 @@ describe("parity and edge cases for planner optimizations", () => {
       steps: [],
       mode: "driving" as const,
     };
+    // Both sites are reachable within reserve; eastOfLine is right on the east side
+    // of the antimeridian (-179.95, 0.002) while westOfLine is at (179.95, 0.005).
     const westOfLine = site("west", 179.95, { coordinates: [179.95, 0.005] });
     const eastOfLine = site("east", -179.95, { coordinates: [-179.95, 0.002] });
-    const cb: PlanCallbacks = {
-      requestCorridorChargers: async () => [westOfLine, eastOfLine],
-      requestMatrix: flatMatrix(60, 1),
-      isOpenThroughout: async () => true,
+
+    // Reference linear scan over 100 m sampled route points (exact match to planner).
+    const linearClosest = (target: LngLat): { alongM: number; lng: number } => {
+      const totalM = 1.2 * 111_194.92664455873;
+      const stepM = 100;
+      const lngScale = Math.cos((target[1] * Math.PI) / 180);
+      let bestAlong = 0;
+      let bestLng = 179.4;
+      let least = Number.POSITIVE_INFINITY;
+      for (let along = 0; along <= totalM; along += stepM) {
+        const raw = 179.4 + (along / totalM) * 1.2;
+        const pLng = raw > 180 ? raw - 360 : raw;
+        const delta = Math.abs(pLng - target[0]);
+        const apart = (Math.min(delta, 360 - delta) * lngScale) ** 2 + target[1] ** 2;
+        if (apart < least) {
+          least = apart;
+          bestAlong = along;
+          bestLng = pLng;
+        }
+      }
+      return { alongM: bestAlong, lng: bestLng };
     };
-    const plan = await planCharges(
+
+    // Use socStartKwh=25 so centreM (~82 km) is past both sites, letting firstM equal
+    // the exact linear-scan nearest point of the earlier candidate.
+    const westOriginCalls: LngLat[] = [];
+    const planBoth = await planCharges(
       {
         ...baseInput,
         route: antiRoute,
-        socStartKwh: 20,
+        socStartKwh: 25,
         socArrivalMinKwh: 6,
         socTargetKwh: 48,
       },
-      cb,
+      {
+        requestCorridorChargers: async () => [westOfLine, eastOfLine],
+        requestMatrix: async (sources, targets) => {
+          if (sources[0]) westOriginCalls.push(sources[0]);
+          return sources.map(() => targets.map(() => ({ seconds: 60, km: 1 })));
+        },
+        isOpenThroughout: async () => true,
+      },
     );
-    expect(plan.stops.length).toBeGreaterThanOrEqual(1);
-    expect(["west", "east"]).toContain(plan.stops[0]?.site.id);
+    expect(planBoth.stops).toHaveLength(1);
+    expect(planBoth.stops[0]?.site.id).toBe("west");
+    const westClosest = linearClosest(westOfLine.coordinates);
+    expect(westClosest.lng).toBeCloseTo(179.95, 3);
+    const expectedWestFromLng = 179.95 - 5_000 / 111_194.92664455873;
+    expect(westOriginCalls[0]?.[0]).toBeCloseTo(expectedWestFromLng, 3);
+    expect(westOriginCalls[0]?.[1]).toBe(0);
+
+    // Also verify a site on the negative-longitude side of the antimeridian (-179.95)
+    // selects the exact linear-scan nearest point across the 180/-180 seam.
+    const eastOriginCalls: LngLat[] = [];
+    const planEast = await planCharges(
+      {
+        ...baseInput,
+        route: antiRoute,
+        socStartKwh: 25,
+        socArrivalMinKwh: 6,
+        socTargetKwh: 48,
+      },
+      {
+        requestCorridorChargers: async () => [eastOfLine],
+        requestMatrix: async (sources, targets) => {
+          if (sources[0]) eastOriginCalls.push(sources[0]);
+          return sources.map(() => targets.map(() => ({ seconds: 60, km: 1 })));
+        },
+        isOpenThroughout: async () => true,
+      },
+    );
+    expect(planEast.stops).toHaveLength(1);
+    expect(planEast.stops[0]?.site.id).toBe("east");
+    const eastClosest = linearClosest(eastOfLine.coordinates);
+    expect(eastClosest.lng).toBeCloseTo(-179.95, 3);
+    const expectedEastFromRaw = 180.05 - 5_000 / 111_194.92664455873;
+    const expectedEastFromLng =
+      expectedEastFromRaw > 180 ? expectedEastFromRaw - 360 : expectedEastFromRaw;
+    expect(eastOriginCalls[0]?.[0]).toBeCloseTo(expectedEastFromLng, 3);
+    expect(eastOriginCalls[0]?.[1]).toBe(0);
   });
 
   it("keeps power-tie availability selection and customer-only fallbacks exact", () => {
